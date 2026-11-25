@@ -45,7 +45,7 @@ defmodule Geared.Otlp do
       attrs = Map.merge(resource, attributes(record["attributes"]))
 
       %{
-        name: event_name(any_value(record["body"]), attrs),
+        name: event_name(any_value(record["body"]), record["eventName"], attrs),
         session_id: session_id(attrs),
         time: time(record["timeUnixNano"]) || time(record["observedTimeUnixNano"]),
         attributes: attrs
@@ -77,8 +77,14 @@ defmodule Geared.Otlp do
   # Claude Code sends `session.id`. Codex sends `conversation.id`.
   defp session_id(attrs), do: attrs["session.id"] || attrs["conversation.id"]
 
-  defp event_name(body, _attrs) when is_binary(body), do: body
-  defp event_name(_body, attrs), do: attrs["event.name"] || "unknown"
+  # Claude Code puts the event name in the body. Codex puts it in the
+  # `event.name` attribute and sends some log lines with free text as the
+  # body. Free text is not a name: it can be long or hold private data.
+  defp event_name(body, event_name, attrs) do
+    Enum.find([body, event_name, attrs["event.name"]], "log", &name?/1)
+  end
+
+  defp name?(v), do: is_binary(v) and v =~ ~r/^[A-Za-z0-9_.:-]{1,200}$/
 
   @doc "Reads a number that OTLP/JSON may send as a number or as a string."
   def number(v) when is_number(v), do: v

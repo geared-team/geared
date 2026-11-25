@@ -40,10 +40,16 @@ defmodule Geared.Import do
     known = known_files(Enum.map(files, & &1.path))
     changed = Enum.reject(files, &(known[&1.path] == {&1.size, &1.mtime}))
 
-    rows =
+    parsed =
       changed
-      |> Task.async_stream(&parse/1, timeout: :infinity, ordered: false)
-      |> Enum.flat_map(fn {:ok, rows} -> rows end)
+      |> Task.async_stream(&{&1, parse(&1)}, timeout: :infinity, ordered: false)
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    rows =
+      parsed
+      |> Enum.flat_map(fn {_file, result} ->
+        if match?({:ok, _}, result), do: elem(result, 1), else: []
+      end)
       |> Enum.reject(&is_nil(&1.session_id))
 
     otel = otel_sessions(rows |> Enum.map(& &1.session_id) |> Enum.uniq())
@@ -53,7 +59,8 @@ defmodule Geared.Import do
     {events, points} = Enum.split_with(rows, & &1.event)
     inserted_events = insert(Event, Enum.map(events, &event_row/1))
     inserted_points = insert(MetricPoint, Enum.map(points, &point_row/1))
-    remember_files(changed)
+    # A file that failed is not remembered, so the next import reads it again.
+    remember_files(for {file, {:ok, _}} <- parsed, do: file)
 
     Phoenix.PubSub.broadcast(Geared.PubSub, Telemetry.topic(), {:ingested, "import"})
 
@@ -81,11 +88,11 @@ defmodule Geared.Import do
     end)
   end
 
+  # One unreadable file must not stop the import of the others.
   defp parse(%{parser: parser, path: path}) do
-    parser.parse(path)
+    {:ok, parser.parse(path)}
   rescue
-    # One unreadable file must not stop the import of the others.
-    _ -> []
+    e -> {:error, e}
   end
 
   defp known_files(paths) do

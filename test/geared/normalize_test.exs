@@ -41,6 +41,16 @@ defmodule Geared.NormalizeTest do
              }
   end
 
+  test "gives a request a dedup key only when it has a request ID" do
+    request = fn id ->
+      Normalize.event(%{name: "claude_code.api_request", attributes: %{"request_id" => id}})
+    end
+
+    assert request.("req_1").source_key == "claude_code:request:req_1"
+    assert request.("").source_key == nil
+    assert request.(nil).source_key == nil
+  end
+
   test "maps tool results and decisions of both agents to the same kinds" do
     claude = events("claude_logs")
     codex = events("codex_logs")
@@ -63,7 +73,7 @@ defmodule Geared.NormalizeTest do
   end
 
   test "log lines that are not events keep no kind" do
-    line = "codex_logs" |> events() |> Enum.find(&(&1.name == "flushing OTEL metrics"))
+    line = "codex_logs" |> events() |> Enum.find(&(&1.name == "log"))
 
     assert line.agent == "codex"
     assert line.kind == nil
@@ -107,6 +117,13 @@ defmodule Geared.NormalizeTest do
     assert prefix.("/usr/bin/git log -5") == "git log"
     assert prefix.("cat secrets/.env") == "cat"
     assert prefix.("ls -la /home/dev") == "ls"
+    assert prefix.("PGPASSWORD=hunter2 psql -h db") == "psql"
+    assert prefix.("OPENAI_API_KEY=sk-live-xyz uv run app.py") == "uv run"
+    assert prefix.("echo sk-proj-abc") == "echo"
+    assert prefix.("cat secrets") == "cat"
+    assert prefix.("(PORT=8181 TOKEN=abc mix phx.server)") == "mix phx.server"
+    assert prefix.("{ echo hi; }") == "echo"
+    assert prefix.("'quoted command'") == nil
     assert Normalize.command_prefix(%{"arguments" => "const r = await tools.exec()"}) == nil
 
     claude = %{

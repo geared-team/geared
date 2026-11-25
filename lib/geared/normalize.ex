@@ -155,7 +155,7 @@ defmodule Geared.Normalize do
 
   # Claude Code sends request IDs. A request that arrives twice, by OTel and
   # by transcript import, keeps one row.
-  defp source_key(agent, "request", %{"request_id" => id}) when is_binary(id),
+  defp source_key(agent, "request", %{"request_id" => id}) when is_binary(id) and id != "",
     do: "#{agent}:request:#{id}"
 
   defp source_key(_agent, _kind, _data), do: nil
@@ -189,16 +189,39 @@ defmodule Geared.Normalize do
     end
   end
 
+  # Tools whose second word names a subcommand, as in `git status`. For any
+  # other tool the second word can be a file name or a secret, so Geared drops it.
+  @subcommand_tools ~w(git gh npm pnpm yarn bun npx mix cargo go docker podman kubectl helm
+                       uv pip pipx poetry bundle rails make brew terraform aws gcloud dotnet deno)
+
   defp prefix(cmd) do
-    case String.split(cmd) do
-      [first, second | _] -> if word?(second), do: "#{base(first)} #{second}", else: base(first)
-      [first] -> base(first)
+    # Leading `NAME=value` words set environment variables and can hold
+    # secrets. Subshell and group brackets are not part of the command.
+    words =
+      cmd
+      |> String.split()
+      |> Enum.map(&String.replace(&1, ~r/^[({]+|[)};]+$/, ""))
+      |> Enum.drop_while(&(&1 == "" or &1 =~ ~r/^[A-Za-z_][A-Za-z0-9_]*=/))
+
+    case words do
+      [first | rest] -> command_name(Path.basename(first), List.first(rest))
       [] -> nil
     end
   end
 
-  defp base(word), do: Path.basename(word)
-  defp word?(word), do: word =~ ~r/^[a-z][a-z0-9_-]*$/
+  # Geared stores a word only when it has the shape of a command name.
+  defp command_name(tool, second) do
+    cond do
+      not (tool =~ ~r/^[A-Za-z0-9_.+-]+$/) ->
+        nil
+
+      tool in @subcommand_tools and is_binary(second) and second =~ ~r/^[a-z][a-z0-9.-]*$/ ->
+        "#{tool} #{second}"
+
+      true ->
+        tool
+    end
+  end
 
   defp int(nil), do: 0
   defp int(v), do: v |> number() |> trunc()

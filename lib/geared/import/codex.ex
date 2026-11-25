@@ -38,16 +38,27 @@ defmodule Geared.Import.Codex do
       rows: []
     }
 
-    acc = Enum.reduce(lines, acc, &record/2)
+    acc = Enum.reduce(lines, acc, &safe_record/2)
 
     Enum.map(acc.rows, fn row ->
       %{row | session_id: acc.session, attributes: Map.merge(row.attributes, acc.context)}
     end)
   end
 
+  # A record with an unexpected shape is skipped. It must not stop the rest
+  # of the file.
+  defp safe_record(d, acc) do
+    record(d, acc)
+  rescue
+    _ -> acc
+  end
+
+  # A record counts only with a type and a valid timestamp.
   defp decode(line) do
-    case Jason.decode(line) do
-      {:ok, %{"type" => _, "timestamp" => _} = d} -> d
+    with {:ok, %{"type" => _, "timestamp" => ts} = d} <- Jason.decode(line),
+         {:ok, _, _} <- DateTime.from_iso8601(ts) do
+      d
+    else
       _ -> nil
     end
   end
@@ -102,7 +113,8 @@ defmodule Geared.Import.Codex do
     case acc.turns[p["turn_id"]] do
       %DateTime{} = started ->
         seconds = DateTime.diff(Claude.time(d["timestamp"]), started, :millisecond) / 1000
-        add(acc, metric(d, "agent_seconds", seconds, "codex:turn:#{acc.session}:#{p["turn_id"]}"))
+        turn = p["turn_id"] || d["ordinal"] || d["timestamp"]
+        add(acc, metric(d, "agent_seconds", seconds, "codex:turn:#{acc.session}:#{turn}"))
 
       nil ->
         acc

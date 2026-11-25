@@ -79,6 +79,17 @@ defmodule Geared.OtlpTest do
     assert [%{name: "tool_result", time: ~U[1970-01-01 00:00:01.000000Z]}] = Otlp.events(body)
   end
 
+  test "does not use a free-text log body as the event name" do
+    record = %{
+      "timeUnixNano" => "1",
+      "body" => %{"stringValue" => String.duplicate("long log line ", 30)}
+    }
+
+    body = %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => [record]}]}]}
+
+    assert [%{name: "log"}] = Otlp.events(body)
+  end
+
   test "decodes every AnyValue shape" do
     assert Otlp.any_value(%{"intValue" => "42"}) == 42
     assert Otlp.any_value(%{"intValue" => 42}) == 42

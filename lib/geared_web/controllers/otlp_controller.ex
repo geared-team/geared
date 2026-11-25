@@ -35,6 +35,7 @@ defmodule GearedWeb.OtlpController do
       |> put_resp_content_type("application/x-protobuf", nil)
       |> send_resp(200, "")
     else
+      {:more, _partial, conn} -> send_resp(conn, 413, "")
       _ -> send_resp(conn, 400, "")
     end
   end

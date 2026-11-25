@@ -21,15 +21,26 @@ defmodule Geared.Import.Claude do
     path
     |> File.stream!(:line, read_ahead: 1_000_000)
     |> Stream.map(&decode/1)
-    |> Enum.reduce(%{requests: %{}, tools: %{}, rows: [], context: %{}}, &record/2)
+    |> Enum.reduce(%{requests: %{}, tools: %{}, rows: [], context: %{}}, &safe_record/2)
     |> finish()
   end
 
+  # A record counts only with a session and a valid timestamp.
   defp decode(line) do
-    case Jason.decode(line) do
-      {:ok, %{"sessionId" => _, "timestamp" => _} = d} -> d
+    with {:ok, %{"sessionId" => _, "timestamp" => ts} = d} <- Jason.decode(line),
+         {:ok, _, _} <- DateTime.from_iso8601(ts) do
+      d
+    else
       _ -> nil
     end
+  end
+
+  # A record with an unexpected shape is skipped. It must not stop the rest
+  # of the file.
+  defp safe_record(d, acc) do
+    record(d, acc)
+  rescue
+    _ -> acc
   end
 
   defp record(nil, acc), do: acc
@@ -76,7 +87,7 @@ defmodule Geared.Import.Claude do
   end
 
   defp request(acc, d, m, usage) do
-    key = d["requestId"] || m["id"]
+    key = Enum.find([d["requestId"], m["id"], d["uuid"]], &(is_binary(&1) and &1 != ""))
     output = usage["output_tokens"] || 0
 
     case acc.requests[key] do
@@ -164,8 +175,12 @@ defmodule Geared.Import.Claude do
 
   defp line_changes("MultiEdit", %{"edits" => edits}) when is_list(edits) do
     Enum.reduce(edits, %{added: 0, removed: 0}, fn edit, acc ->
-      %{added: a, removed: r} = line_changes("Edit", edit)
-      %{added: acc.added + a, removed: acc.removed + r}
+      change = line_changes("Edit", edit)
+
+      %{
+        added: acc.added + Map.get(change, :added, 0),
+        removed: acc.removed + Map.get(change, :removed, 0)
+      }
     end)
   end
 
@@ -260,6 +275,7 @@ defmodule Geared.Import.Claude do
     blocks |> Enum.filter(&match?(%{"type" => "text"}, &1)) |> Enum.map_join(" ", & &1["text"])
   end
 
+  @doc false
   def time(iso) do
     {:ok, dt, _} = DateTime.from_iso8601(iso)
 

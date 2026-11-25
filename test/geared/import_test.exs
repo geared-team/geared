@@ -113,6 +113,86 @@ defmodule Geared.ImportTest do
            )
   end
 
+  defp tmp_dir(name) do
+    dir = Path.join(System.tmp_dir!(), "geared-#{name}-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    dir
+  end
+
+  defp write_jsonl(dir, file, records) do
+    File.write!(Path.join(dir, file), Enum.map_join(records, "\n", &Jason.encode!/1) <> "\n")
+  end
+
+  test "skips a record with an unexpected shape and keeps the rest of the file" do
+    dir = tmp_dir("claude")
+    base = %{"type" => "assistant", "sessionId" => "s-bad", "requestId" => "r1"}
+
+    write_jsonl(dir, "s-bad.jsonl", [
+      Map.merge(base, %{
+        "timestamp" => "2026-11-20T10:00:00Z",
+        "message" => %{
+          "id" => "m1",
+          "model" => "claude-haiku-5-5",
+          "usage" => %{"output_tokens" => 7},
+          "content" => [
+            %{
+              "type" => "tool_use",
+              "id" => "t1",
+              "name" => "MultiEdit",
+              "input" => %{"edits" => [%{"old_string" => "a"}]}
+            }
+          ]
+        }
+      }),
+      Map.merge(base, %{
+        "timestamp" => "not a time",
+        "requestId" => "r2",
+        "message" => %{
+          "id" => "m2",
+          "model" => "claude-haiku-5-5",
+          "usage" => %{"output_tokens" => 1}
+        }
+      })
+    ])
+
+    result = Import.run(claude_dir: dir, codex_dir: tmp_dir("none"), days: 100_000)
+
+    assert result.files_read == 1
+
+    assert [%{data: %{"output_tokens" => 7}}] =
+             Repo.all(from e in Event, where: e.kind == "request")
+  end
+
+  test "Codex: keeps every turn when the rollout has no turn IDs" do
+    dir = tmp_dir("codex")
+
+    event = fn type, ts, ord ->
+      %{
+        "type" => "event_msg",
+        "timestamp" => ts,
+        "ordinal" => ord,
+        "payload" => %{"type" => type}
+      }
+    end
+
+    write_jsonl(dir, "rollout.jsonl", [
+      %{
+        "type" => "session_meta",
+        "timestamp" => "2026-11-20T11:00:00Z",
+        "payload" => %{"id" => "x-old"}
+      },
+      event.("task_started", "2026-11-20T11:00:00Z", 1),
+      event.("task_complete", "2026-11-20T11:00:05Z", 2),
+      event.("task_started", "2026-11-20T11:01:00Z", 3),
+      event.("task_complete", "2026-11-20T11:01:03Z", 4)
+    ])
+
+    assert rows = Codex.parse(Path.join(dir, "rollout.jsonl"))
+    assert measure(rows, "agent_seconds") == 8.0
+    assert rows |> Enum.map(& &1.source_key) |> Enum.uniq() |> length() == 2
+  end
+
   test "sets the team on imported rows" do
     Import.run(Keyword.put(@opts, :team, "platform"))
 

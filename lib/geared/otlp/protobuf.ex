@@ -166,7 +166,17 @@ defmodule Geared.Otlp.Protobuf do
     _ -> {:error, :invalid_protobuf}
   end
 
-  defp decode_message(binary, message), do: decode_fields(binary, @schema[message], %{})
+  # Repeated fields collect in reverse order while the message is read, so
+  # each element is added in constant time. They are reversed at the end.
+  defp decode_message(binary, message) do
+    fields = @schema[message]
+
+    binary
+    |> decode_fields(fields, %{})
+    |> Map.new(fn {name, value} ->
+      {name, if(is_list(value), do: Enum.reverse(value), else: value)}
+    end)
+  end
 
   defp decode_fields(<<>>, _fields, acc), do: acc
 
@@ -181,21 +191,30 @@ defmodule Geared.Otlp.Protobuf do
           acc
 
         {name, type, :repeated} ->
-          Map.update(acc, name, values(type, wire, raw), &(&1 ++ values(type, wire, raw)))
+          Map.put(acc, name, Enum.reverse(values(type, wire, raw), Map.get(acc, name, [])))
 
         {name, type, :optional} ->
           Map.put(acc, name, value(type, wire, raw))
 
         {name, type, :single} ->
-          put_unless_default(acc, name, value(type, wire, raw))
+          put_unless_default(acc, name, type, value(type, wire, raw))
       end
 
     decode_fields(rest, fields, acc)
   end
 
-  # Proto3 fields without explicit presence treat the default value as absent.
-  defp put_unless_default(acc, _name, v) when v in [0, "", "0", false] or v === 0.0, do: acc
-  defp put_unless_default(acc, name, v), do: Map.put(acc, name, v)
+  # Proto3 fields without explicit presence treat the default value of their
+  # type as absent.
+  defp put_unless_default(acc, name, type, v) do
+    if v === default(type), do: acc, else: Map.put(acc, name, v)
+  end
+
+  defp default(type) when type in [:string, :hex, :base64], do: ""
+  defp default(type) when type in [:uint64, :int64, :fixed64, :sfixed64], do: "0"
+  defp default(:bool), do: false
+  defp default(:double), do: 0.0
+  defp default({:msg, _}), do: nil
+  defp default(_integer), do: 0
 
   defp read(0, binary), do: varint(binary)
   defp read(1, <<raw::binary-size(8), rest::binary>>), do: {raw, rest}
@@ -236,7 +255,11 @@ defmodule Geared.Otlp.Protobuf do
   defp value(:fixed32, 5, <<v::little-unsigned-32>>), do: v
   defp value(:fixed64, 1, <<v::little-unsigned-64>>), do: Integer.to_string(v)
   defp value(:sfixed64, 1, <<v::little-signed-64>>), do: Integer.to_string(v)
+  # The OTLP/JSON mapping writes NaN and the infinities as strings.
   defp value(:double, 1, <<v::little-float-64>>), do: v
+  defp value(:double, 1, <<0x7FF0000000000000::little-64>>), do: "Infinity"
+  defp value(:double, 1, <<0xFFF0000000000000::little-64>>), do: "-Infinity"
+  defp value(:double, 1, _nan), do: "NaN"
 
   defp signed64(v) when v >= 1 <<< 63, do: v - (1 <<< 64)
   defp signed64(v), do: v
