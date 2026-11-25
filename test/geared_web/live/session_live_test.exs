@@ -5,7 +5,7 @@ defmodule GearedWeb.SessionLiveTest do
   import Geared.Fixtures
 
   test "shows the events of a session in time order", %{conn: conn} do
-    Geared.Telemetry.ingest("logs", otlp("claude_logs"))
+    Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
     {:ok, view, _html} = live(conn, ~p"/sessions/00000000-0000-4000-8000-000000000001")
 
@@ -31,7 +31,7 @@ defmodule GearedWeb.SessionLiveTest do
         }
       end
 
-    Geared.Telemetry.ingest("logs", %{
+    Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]
     })
 

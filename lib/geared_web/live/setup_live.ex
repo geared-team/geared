@@ -3,11 +3,11 @@ defmodule GearedWeb.SetupLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.Telemetry
+  alias Geared.Activity
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Telemetry.topic())
+    if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
 
     {:ok,
      socket
@@ -47,7 +47,7 @@ defmodule GearedWeb.SetupLive do
   defp blank(""), do: nil
   defp blank(team), do: team
 
-  defp load_seen(socket), do: assign(socket, seen: Telemetry.last_seen_by_agent())
+  defp load_seen(socket), do: assign(socket, seen: Activity.last_seen_by_agent())
 
   @impl true
   def render(assigns) do

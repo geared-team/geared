@@ -1,10 +1,10 @@
-defmodule Geared.Otlp.Protobuf do
+defmodule Geared.Ingest.Protobuf do
   @moduledoc """
   Decodes OTLP protobuf export requests into the OTLP/JSON map shape.
 
   The output follows the OTLP/JSON encoding: lowerCamelCase keys, 64-bit
   integers as strings, enums as integers, trace and span IDs as hex and
-  `bytesValue` as base64. `Geared.Otlp` then reads both encodings the same way.
+  `bytesValue` as base64. `Geared.Ingest.Otlp` then reads both encodings the same way.
 
   Only the metrics and logs messages are in the schema. Unknown fields are
   skipped, as protobuf requires.

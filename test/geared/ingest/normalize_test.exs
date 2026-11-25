@@ -1,8 +1,8 @@
-defmodule Geared.NormalizeTest do
+defmodule Geared.Ingest.NormalizeTest do
   use ExUnit.Case, async: true
 
   import Geared.Fixtures
-  alias Geared.{Normalize, Otlp}
+  alias Geared.Ingest.{Normalize, Otlp}
 
   defp events(name), do: name |> otlp() |> Otlp.events() |> Enum.map(&Normalize.event/1)
   defp metrics(name), do: name |> otlp() |> Otlp.metric_points() |> Enum.map(&Normalize.metric/1)

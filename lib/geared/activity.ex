@@ -1,0 +1,50 @@
+defmodule Geared.Activity do
+  @moduledoc """
+  The normalized record of what coding agents did: events and metric points
+  with a common `agent`, `kind` and `measure` for every agent.
+
+  Two sources write here: OpenTelemetry (`Geared.Ingest`) and local
+  transcripts (`Geared.Import`). `Geared.Analytics` reads from here.
+  """
+
+  import Ecto.Query
+  alias Geared.Repo
+  alias Geared.Activity.Event
+
+  @topic "telemetry"
+
+  def topic, do: @topic
+
+  @doc "Tells open pages that new rows arrived from `source`."
+  def broadcast(source), do: Phoenix.PubSub.broadcast(Geared.PubSub, @topic, {:ingested, source})
+
+  @doc """
+  Inserts rows into `schema` and returns the number of inserted rows.
+  Denylisted attributes are removed. A row with a known `source_key` is
+  skipped, so a second insert of the same rows inserts nothing.
+  """
+  def insert(schema, rows, payload_id \\ nil) do
+    denylist = Application.fetch_env!(:geared, :attribute_denylist)
+
+    rows
+    |> Enum.map(fn row ->
+      row |> Map.update!(:attributes, &Map.drop(&1, denylist)) |> Map.put(:payload_id, payload_id)
+    end)
+    |> Enum.chunk_every(1000)
+    |> Enum.reduce(0, fn chunk, total ->
+      {count, _} = Repo.insert_all(schema, chunk, on_conflict: :nothing)
+      total + count
+    end)
+  end
+
+  @doc "The time of the last event from each agent, as a map."
+  def last_seen_by_agent do
+    from(e in Event,
+      where: not is_nil(e.agent),
+      group_by: e.agent,
+      select: {e.agent, max(e.time)}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+end

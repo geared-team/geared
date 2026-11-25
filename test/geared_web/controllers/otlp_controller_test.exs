@@ -4,7 +4,8 @@ defmodule GearedWeb.OtlpControllerTest do
   import Ecto.Query
   import Geared.Fixtures
   alias Geared.Repo
-  alias Geared.Telemetry.{Event, MetricPoint, Payload}
+  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.Ingest.Payload
 
   defp post_json(conn, path, body) do
     conn |> put_req_header("content-type", "application/json") |> post(path, Jason.encode!(body))

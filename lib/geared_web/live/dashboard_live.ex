@@ -1,7 +1,7 @@
 defmodule GearedWeb.DashboardLive do
   use GearedWeb, :live_view
 
-  alias Geared.{Dashboard, Telemetry}
+  alias Geared.{Activity, Analytics}
   alias GearedWeb.Charts
 
   @ranges [
@@ -19,7 +19,7 @@ defmodule GearedWeb.DashboardLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Telemetry.topic())
+    if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
     {:ok, assign(socket, ranges: @ranges, token_types: @token_types)}
   end
 
@@ -43,25 +43,25 @@ defmodule GearedWeb.DashboardLive do
     since =
       if seconds,
         do: DateTime.add(now, -seconds),
-        else: Dashboard.first_time() || DateTime.add(now, -30 * 86_400)
+        else: Analytics.first_time() || DateTime.add(now, -30 * 86_400)
 
     filters = %{since: since, until: now, team: socket.assigns.team, agent: socket.assigns.agent}
 
     # A comparison needs data for the whole previous window. Without it, the
     # change would compare against a partial window and look too large.
     previous_since = seconds && DateTime.add(since, -seconds)
-    first = Dashboard.first_time()
+    first = Analytics.first_time()
 
     previous =
       if previous_since && first && DateTime.compare(first, previous_since) != :gt,
-        do: Dashboard.headline(%{filters | since: previous_since, until: since})
+        do: Analytics.headline(%{filters | since: previous_since, until: since})
 
-    s = Dashboard.summary(filters)
-    series = Dashboard.series(filters, bucket)
-    agents = Dashboard.agents()
+    s = Analytics.summary(filters)
+    series = Analytics.series(filters, bucket)
+    agents = Analytics.agents()
 
     assign(socket,
-      teams: Dashboard.teams(),
+      teams: Analytics.teams(),
       agents: agents,
       s: s,
       previous: previous,

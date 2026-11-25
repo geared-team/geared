@@ -3,7 +3,7 @@ defmodule GearedWeb.SessionLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.Dashboard
+  alias Geared.Analytics
 
   @limit 500
 
@@ -14,7 +14,7 @@ defmodule GearedWeb.SessionLive do
   def handle_params(%{"id" => id} = params, _uri, socket) do
     requested = page_number(params["page"])
 
-    case Dashboard.session(id, @limit, (requested - 1) * @limit) do
+    case Analytics.session(id, @limit, (requested - 1) * @limit) do
       nil ->
         {:noreply,
          socket |> put_flash(:error, "No data for this session.") |> push_navigate(to: ~p"/")}
@@ -23,10 +23,10 @@ defmodule GearedWeb.SessionLive do
         pages = max(ceil(session.events / @limit), 1)
         page = min(requested, pages)
         offset = (page - 1) * @limit
-        session = if page == requested, do: session, else: Dashboard.session(id, @limit, offset)
+        session = if page == requested, do: session, else: Analytics.session(id, @limit, offset)
 
         # The running cost of a later page starts from the cost of the earlier pages.
-        before = if offset > 0, do: Dashboard.session_cost_before(id, offset), else: 0.0
+        before = if offset > 0, do: Analytics.session_cost_before(id, offset), else: 0.0
 
         {:noreply,
          assign(socket,
@@ -77,7 +77,7 @@ defmodule GearedWeb.SessionLive do
       <section id="session-summary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
         <.fact
           label="Started"
-          value={"#{Calendar.strftime(@session.started_local, "%Y-%m-%d %H:%M")} #{Geared.Dashboard.timezone()}"}
+          value={"#{Calendar.strftime(@session.started_local, "%Y-%m-%d %H:%M")} #{Analytics.timezone()}"}
         />
         <.fact label="Duration" value={duration(DateTime.diff(@session.ended, @session.started))} />
         <.fact

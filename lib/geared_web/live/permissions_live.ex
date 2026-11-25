@@ -6,7 +6,7 @@ defmodule GearedWeb.PermissionsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.Dashboard
+  alias Geared.Analytics
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
 
@@ -21,7 +21,7 @@ defmodule GearedWeb.PermissionsLive do
     since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
 
     rows =
-      Dashboard.permissions(%{
+      Analytics.permissions(%{
         since: since,
         until: now,
         team: params["team"],

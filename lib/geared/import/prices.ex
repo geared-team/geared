@@ -1,4 +1,4 @@
-defmodule Geared.Prices do
+defmodule Geared.Import.Prices do
   @moduledoc """
   List prices in USD per million tokens, used to estimate cost when an agent
   does not report it, for example for imported Claude Code transcripts.

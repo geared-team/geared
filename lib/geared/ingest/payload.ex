@@ -1,4 +1,4 @@
-defmodule Geared.Telemetry.Payload do
+defmodule Geared.Ingest.Payload do
   use Ecto.Schema
 
   schema "otlp_payloads" do

@@ -10,10 +10,11 @@ defmodule Geared.Import.Claude do
     request keeps the record with the largest `output_tokens`.
   - Subagent transcripts are separate files with the parent `sessionId`, so
     their requests count for the parent session.
-  - Cost comes from `Geared.Prices` and is marked as estimated.
+  - Cost comes from `Geared.Import.Prices` and is marked as estimated.
   """
 
-  alias Geared.{Normalize, Prices}
+  alias Geared.Activity.Command
+  alias Geared.Import.Prices
 
   @edit_tools ~w(Edit MultiEdit Write NotebookEdit)
 
@@ -161,7 +162,7 @@ defmodule Geared.Import.Claude do
 
   defp summarize("Bash", %{"command" => cmd}) when is_binary(cmd) do
     %{
-      command: Normalize.command_prefix(%{"arguments" => Jason.encode!(%{"cmd" => cmd})}),
+      command: Command.prefix(cmd),
       commit?: cmd =~ ~r/\bgit\s+(-C\s+\S+\s+)?commit\b/,
       pr?: cmd =~ ~r/\bgh\s+pr\s+create\b/
     }
@@ -251,7 +252,7 @@ defmodule Geared.Import.Claude do
       name: "claude_code.import.#{kind}",
       kind: kind,
       session_id: d["sessionId"],
-      time: time(d["timestamp"]),
+      time: Geared.Import.time(d["timestamp"]),
       data: Map.reject(data, fn {_, v} -> is_nil(v) end),
       attributes: %{}
     }
@@ -265,7 +266,7 @@ defmodule Geared.Import.Claude do
       name: "claude_code.import.#{measure}",
       measure: measure,
       session_id: d["sessionId"],
-      time: time(d["timestamp"]),
+      time: Geared.Import.time(d["timestamp"]),
       value: value * 1.0,
       attributes: %{}
     }
@@ -273,13 +274,5 @@ defmodule Geared.Import.Claude do
 
   defp text(blocks) do
     blocks |> Enum.filter(&match?(%{"type" => "text"}, &1)) |> Enum.map_join(" ", & &1["text"])
-  end
-
-  @doc false
-  def time(iso) do
-    {:ok, dt, _} = DateTime.from_iso8601(iso)
-
-    DateTime.truncate(dt, :microsecond)
-    |> then(&%{&1 | microsecond: {elem(&1.microsecond, 0), 6}})
   end
 end

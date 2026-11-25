@@ -9,14 +9,13 @@ defmodule Geared.Import.Codex do
     response ID. Older files have `token_count` events, which repeat the last
     usage, so Geared keeps a `token_count` only when its usage changed.
   - Codex input tokens include cached tokens. Geared subtracts them, like
-    `Geared.Normalize` does for OpenTelemetry.
+    `Geared.Ingest.Normalize` does for OpenTelemetry.
   - Turn time is the time between the `task_started` and `task_complete`
     events of a turn.
   - Codex reports no cost, and Geared does not estimate one.
   """
 
-  alias Geared.Normalize
-  alias Geared.Import.Claude
+  alias Geared.Activity.Command
 
   def parse(path) do
     lines =
@@ -104,7 +103,7 @@ defmodule Geared.Import.Codex do
   end
 
   defp record(%{"type" => "event_msg", "payload" => %{"type" => "task_started"} = p} = d, acc) do
-    put_in(acc.turns[p["turn_id"]], Claude.time(d["timestamp"]))
+    put_in(acc.turns[p["turn_id"]], Geared.Import.time(d["timestamp"]))
   end
 
   # The event timestamps have millisecond precision. The payload times have
@@ -112,7 +111,7 @@ defmodule Geared.Import.Codex do
   defp record(%{"type" => "event_msg", "payload" => %{"type" => "task_complete"} = p} = d, acc) do
     case acc.turns[p["turn_id"]] do
       %DateTime{} = started ->
-        seconds = DateTime.diff(Claude.time(d["timestamp"]), started, :millisecond) / 1000
+        seconds = DateTime.diff(Geared.Import.time(d["timestamp"]), started, :millisecond) / 1000
         turn = p["turn_id"] || d["ordinal"] || d["timestamp"]
         add(acc, metric(d, "agent_seconds", seconds, "codex:turn:#{acc.session}:#{turn}"))
 
@@ -124,7 +123,7 @@ defmodule Geared.Import.Codex do
   defp record(%{"type" => "response_item", "payload" => %{"type" => type} = p}, acc)
        when type in ["function_call", "custom_tool_call"] do
     args = p["arguments"] || p["input"]
-    command = if is_binary(args), do: Normalize.command_prefix(%{"arguments" => args})
+    command = Command.from_json(args)
     put_in(acc.tools[p["call_id"]], %{name: p["name"], command: command})
   end
 
@@ -206,7 +205,7 @@ defmodule Geared.Import.Codex do
       name: "codex.import.#{kind}",
       kind: kind,
       session_id: nil,
-      time: Claude.time(d["timestamp"]),
+      time: Geared.Import.time(d["timestamp"]),
       data: Map.reject(data, fn {_, v} -> is_nil(v) end),
       attributes: %{}
     }
@@ -220,7 +219,7 @@ defmodule Geared.Import.Codex do
       name: "codex.import.#{measure}",
       measure: measure,
       session_id: nil,
-      time: Claude.time(d["timestamp"]),
+      time: Geared.Import.time(d["timestamp"]),
       value: value * 1.0,
       attributes: %{}
     }

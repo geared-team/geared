@@ -1,34 +1,16 @@
-defmodule Geared.Dashboard do
+defmodule Geared.Analytics do
   @moduledoc """
-  Aggregates for the dashboard.
-
-  Queries read only the normalized columns: `kind` and `data` on events,
-  `measure` on metric points. They have no branches for each agent.
-
-  Only delta-temporality points are summed (the Claude Code and Codex
-  default). Summing cumulative points would count the same usage many times.
+  Reads activity for the pages. This module has the dashboard aggregates.
+  `Geared.Analytics.Sessions` has the session timeline and
+  `Geared.Analytics.Permissions` has the permission report.
+  `Geared.Analytics.Query` has the shared SQL and the rules for summing.
   """
 
   import Ecto.Query
+  import Geared.Analytics.Query
+  alias Geared.Analytics.{Permissions, Sessions}
   alias Geared.Repo
-  alias Geared.Telemetry.{Event, MetricPoint}
-
-  @delta 1
-
-  defmacrop tokens_sql(data) do
-    quote do
-      fragment(
-        "coalesce((?->>'input_tokens')::bigint, 0) + coalesce((?->>'output_tokens')::bigint, 0) + coalesce((?->>'cache_read_tokens')::bigint, 0) + coalesce((?->>'cache_creation_tokens')::bigint, 0)",
-        unquote(data),
-        unquote(data),
-        unquote(data),
-        unquote(data)
-      )
-    end
-  end
-
-  defmacrop cost_sql(data), do: quote(do: fragment("(?->>'cost_usd')::float", unquote(data)))
-  defmacrop team_sql(attrs), do: quote(do: fragment("?->>'team.name'", unquote(attrs)))
+  alias Geared.Activity.{Event, MetricPoint}
 
   @doc """
   Filters: `since` and `until` (DateTime), `team` and `agent` (nil for all).
@@ -109,121 +91,9 @@ defmodule Geared.Dashboard do
     %{buckets: buckets(filters, bucket), rows: rows}
   end
 
-  @doc """
-  One session: its normalized events in time order, a summary and its
-  measures. `limit` caps the events, because an imported session can have
-  thousands.
-  """
-  def session(session_id, limit \\ 500, offset \\ 0) do
-    tz = timezone()
-    base = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
-
-    summary =
-      from(e in base,
-        select: %{
-          agent: max(e.agent),
-          team: max(team_sql(e.attributes)),
-          project: max(fragment("?->>'project'", e.attributes)),
-          branch: max(fragment("?->>'git.branch'", e.attributes)),
-          started: min(e.time),
-          started_local:
-            type(
-              fragment("((min(?) AT TIME ZONE 'UTC') AT TIME ZONE ?)", e.time, ^tz),
-              :naive_datetime_usec
-            ),
-          ended: max(e.time),
-          events: count(e.id),
-          requests: filter(count(e.id), e.kind == "request"),
-          cost: filter(sum(cost_sql(e.data)), e.kind == "request"),
-          tokens: filter(sum(tokens_sql(e.data)), e.kind == "request"),
-          estimated: filter(count(e.id), fragment("(?->>'cost_estimated')::boolean", e.data))
-        }
-      )
-      |> Repo.one()
-
-    events =
-      from(e in base,
-        order_by: [e.time, e.id],
-        limit: ^limit,
-        offset: ^offset,
-        select: %{time: e.time, kind: e.kind, data: e.data, source: e.source}
-      )
-      |> Repo.all()
-
-    measures =
-      from(p in MetricPoint,
-        where: p.session_id == ^session_id and not is_nil(p.measure) and p.temporality == @delta,
-        group_by: p.measure,
-        select: {p.measure, sum(p.value)}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    if summary.events == 0,
-      do: nil,
-      else:
-        %{summary | tokens: to_number(summary.tokens)}
-        |> Map.merge(%{list: events, measures: measures})
-  end
-
-  @doc "The cost of the first `offset` events of a session, in time order."
-  def session_cost_before(session_id, offset) do
-    first =
-      from(e in Event,
-        where: e.session_id == ^session_id and not is_nil(e.kind),
-        order_by: [e.time, e.id],
-        limit: ^offset,
-        select: %{cost: cost_sql(e.data)}
-      )
-
-    from(f in subquery(first), select: coalesce(sum(f.cost), 0.0)) |> Repo.one()
-  end
-
-  @doc """
-  Permission decisions grouped by agent, tool and command prefix. The
-  command comes from the tool call with the same call ID, when the agent
-  sent one.
-  """
-  def permissions(filters) do
-    # Codex can send two tool results for one call, and an exporter can send a
-    # batch twice. One command for each call keeps every decision counted once.
-    commands =
-      from(r in Event,
-        where: r.kind == "tool_result" and not is_nil(fragment("?->>'call_id'", r.data)),
-        group_by: [r.session_id, fragment("?->>'call_id'", r.data)],
-        select: %{
-          session_id: r.session_id,
-          call_id: fragment("?->>'call_id'", r.data),
-          command: max(fragment("?->>'command'", r.data))
-        }
-      )
-
-    from(d in Event,
-      left_join: r in subquery(commands),
-      on: r.session_id == d.session_id and r.call_id == fragment("?->>'call_id'", d.data),
-      where: d.kind == "tool_decision",
-      group_by: [d.agent, selected_as(:tool), selected_as(:command_prefix)],
-      select: %{
-        agent: d.agent,
-        tool: selected_as(fragment("?->>'tool'", d.data), :tool),
-        command:
-          selected_as(fragment("coalesce(?->>'command', ?)", d.data, r.command), :command_prefix),
-        by_user:
-          selected_as(
-            filter(
-              count(d.id),
-              fragment("?->>'decided_by' = 'user' AND ?->>'decision' = 'accept'", d.data, d.data)
-            ),
-            :by_user
-          ),
-        rejected: filter(count(d.id), fragment("?->>'decision' = 'reject'", d.data)),
-        automatic: filter(count(d.id), fragment("?->>'decided_by' = 'config'", d.data))
-      },
-      order_by: [desc: selected_as(:by_user), desc: count(d.id)]
-    )
-    |> scope(filters)
-    |> Repo.all()
-  end
+  defdelegate session(session_id, limit \\ 500, offset \\ 0), to: Sessions
+  defdelegate session_cost_before(session_id, offset), to: Sessions
+  defdelegate permissions(filters), to: Permissions
 
   @doc "Distinct team names, from events and metric points."
   def teams do
@@ -260,17 +130,6 @@ defmodule Geared.Dashboard do
   def first_time, do: Repo.one(from e in Event, where: not is_nil(e.kind), select: min(e.time))
 
   def timezone, do: Application.get_env(:geared, :timezone, "Etc/UTC")
-
-  defp requests(filters), do: from(e in Event, where: e.kind == "request") |> scope(filters)
-
-  defp scope(query, filters) do
-    query
-    |> where([r], r.time >= ^filters.since and r.time < ^filters.until)
-    |> then(fn q ->
-      if filters[:team], do: where(q, [r], team_sql(r.attributes) == ^filters.team), else: q
-    end)
-    |> then(fn q -> if filters[:agent], do: where(q, [r], r.agent == ^filters.agent), else: q end)
-  end
 
   defp sessions(filters) do
     events =
@@ -328,7 +187,7 @@ defmodule Geared.Dashboard do
 
   defp measures(filters) do
     from(p in MetricPoint,
-      where: not is_nil(p.measure) and p.temporality == @delta,
+      where: not is_nil(p.measure) and p.temporality == delta(),
       group_by: p.measure,
       select: {p.measure, sum(p.value)}
     )
@@ -401,7 +260,7 @@ defmodule Geared.Dashboard do
 
     measures =
       from(p in MetricPoint,
-        where: p.session_id in ^ids and not is_nil(p.measure) and p.temporality == @delta,
+        where: p.session_id in ^ids and not is_nil(p.measure) and p.temporality == delta(),
         group_by: [p.session_id, p.measure],
         select: {p.session_id, p.measure, sum(p.value)}
       )
@@ -425,8 +284,4 @@ defmodule Geared.Dashboard do
     ).rows
     |> Enum.map(&hd/1)
   end
-
-  defp to_number(%Decimal{} = d), do: Decimal.to_integer(d)
-  defp to_number(nil), do: 0
-  defp to_number(n), do: n
 end

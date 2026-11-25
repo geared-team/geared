@@ -1,0 +1,78 @@
+defmodule Geared.Analytics.Sessions do
+  @moduledoc "The timeline of one session, for the session page."
+
+  import Ecto.Query
+  import Geared.Analytics.Query
+  alias Geared.{Analytics, Repo}
+  alias Geared.Activity.{Event, MetricPoint}
+
+  @doc """
+  One session: its normalized events in time order, a summary and its
+  measures. `limit` caps the events, because an imported session can have
+  thousands.
+  """
+  def session(session_id, limit \\ 500, offset \\ 0) do
+    tz = Analytics.timezone()
+    base = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
+
+    summary =
+      from(e in base,
+        select: %{
+          agent: max(e.agent),
+          team: max(team_sql(e.attributes)),
+          project: max(fragment("?->>'project'", e.attributes)),
+          branch: max(fragment("?->>'git.branch'", e.attributes)),
+          started: min(e.time),
+          started_local:
+            type(
+              fragment("((min(?) AT TIME ZONE 'UTC') AT TIME ZONE ?)", e.time, ^tz),
+              :naive_datetime_usec
+            ),
+          ended: max(e.time),
+          events: count(e.id),
+          requests: filter(count(e.id), e.kind == "request"),
+          cost: filter(sum(cost_sql(e.data)), e.kind == "request"),
+          tokens: filter(sum(tokens_sql(e.data)), e.kind == "request"),
+          estimated: filter(count(e.id), fragment("(?->>'cost_estimated')::boolean", e.data))
+        }
+      )
+      |> Repo.one()
+
+    events =
+      from(e in base,
+        order_by: [e.time, e.id],
+        limit: ^limit,
+        offset: ^offset,
+        select: %{time: e.time, kind: e.kind, data: e.data, source: e.source}
+      )
+      |> Repo.all()
+
+    measures =
+      from(p in MetricPoint,
+        where: p.session_id == ^session_id and not is_nil(p.measure) and p.temporality == delta(),
+        group_by: p.measure,
+        select: {p.measure, sum(p.value)}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    if summary.events == 0,
+      do: nil,
+      else:
+        %{summary | tokens: to_number(summary.tokens)}
+        |> Map.merge(%{list: events, measures: measures})
+  end
+
+  @doc "The cost of the first `offset` events of a session, in time order."
+  def session_cost_before(session_id, offset) do
+    first =
+      from(e in Event,
+        where: e.session_id == ^session_id and not is_nil(e.kind),
+        order_by: [e.time, e.id],
+        limit: ^offset,
+        select: %{cost: cost_sql(e.data)}
+      )
+
+    from(f in subquery(first), select: coalesce(sum(f.cost), 0.0)) |> Repo.one()
+  end
+end

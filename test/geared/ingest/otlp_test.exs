@@ -1,8 +1,8 @@
-defmodule Geared.OtlpTest do
+defmodule Geared.Ingest.OtlpTest do
   use ExUnit.Case, async: true
 
   import Geared.Fixtures
-  alias Geared.Otlp
+  alias Geared.Ingest.Otlp
 
   @session "00000000-0000-4000-8000-000000000001"
 

@@ -15,9 +15,9 @@ defmodule Geared.Import do
   """
 
   import Ecto.Query
-  alias Geared.{Repo, Telemetry}
+  alias Geared.{Activity, Repo}
+  alias Geared.Activity.{Event, MetricPoint}
   alias Geared.Import.{Claude, Codex}
-  alias Geared.Telemetry.{Event, MetricPoint}
 
   def run(opts \\ []) do
     dirs =
@@ -59,12 +59,12 @@ defmodule Geared.Import do
     rows = Enum.map(rows, &put_team(&1, opts[:team]))
 
     {events, points} = Enum.split_with(rows, & &1.event)
-    inserted_events = insert(Event, Enum.map(events, &event_row/1))
-    inserted_points = insert(MetricPoint, Enum.map(points, &point_row/1))
+    inserted_events = Activity.insert(Event, Enum.map(events, &event_row/1))
+    inserted_points = Activity.insert(MetricPoint, Enum.map(points, &point_row/1))
     # A file that failed is not remembered, so the next import reads it again.
     remember_files(for {file, {:ok, _}} <- parsed, do: file)
 
-    Phoenix.PubSub.broadcast(Geared.PubSub, Telemetry.topic(), {:ingested, "import"})
+    Activity.broadcast("import")
 
     %{
       files: length(files),
@@ -157,14 +157,11 @@ defmodule Geared.Import do
     |> Map.merge(%{source: "import", temporality: 1, instrument: "sum"})
   end
 
-  defp insert(schema, rows) do
-    rows
-    |> Enum.chunk_every(2000)
-    |> Enum.reduce(0, fn chunk, total ->
-      {count, _} =
-        Repo.insert_all(schema, chunk, on_conflict: :nothing, conflict_target: :source_key)
+  @doc false
+  def time(iso) do
+    {:ok, dt, _} = DateTime.from_iso8601(iso)
 
-      total + count
-    end)
+    DateTime.truncate(dt, :microsecond)
+    |> then(&%{&1 | microsecond: {elem(&1.microsecond, 0), 6}})
   end
 end

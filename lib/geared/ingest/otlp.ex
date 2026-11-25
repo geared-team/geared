@@ -1,4 +1,4 @@
-defmodule Geared.Otlp do
+defmodule Geared.Ingest.Otlp do
   @moduledoc """
   Flattens OTLP/JSON export requests into rows.
 

@@ -1,8 +1,8 @@
-defmodule Geared.DashboardTest do
+defmodule Geared.AnalyticsTest do
   use Geared.DataCase, async: true
 
   import Geared.Fixtures
-  alias Geared.{Dashboard, Telemetry}
+  alias Geared.{Analytics, Ingest}
 
   @all %{since: ~U[1970-01-01 00:00:00Z], until: ~U[2100-01-01 00:00:00Z], team: nil, agent: nil}
 
@@ -32,13 +32,13 @@ defmodule Geared.DashboardTest do
   end
 
   setup do
-    for name <- ~w(claude_metrics codex_metrics), do: Telemetry.ingest("metrics", otlp(name))
-    for name <- ~w(claude_logs codex_logs), do: Telemetry.ingest("logs", otlp(name))
+    for name <- ~w(claude_metrics codex_metrics), do: Ingest.ingest("metrics", otlp(name))
+    for name <- ~w(claude_logs codex_logs), do: Ingest.ingest("logs", otlp(name))
     :ok
   end
 
   test "shows Claude Code and Codex in one summary" do
-    s = Dashboard.summary(@all)
+    s = Analytics.summary(@all)
 
     assert s.headline.sessions == 2
     assert_in_delta s.headline.cost, 0.00697, 0.00001
@@ -58,25 +58,25 @@ defmodule Geared.DashboardTest do
   end
 
   test "sums only delta points" do
-    Telemetry.ingest("metrics", cumulative_lines(100))
+    Ingest.ingest("metrics", cumulative_lines(100))
 
-    assert Dashboard.summary(@all).measures["lines_added"] == 2.0
+    assert Analytics.summary(@all).measures["lines_added"] == 2.0
   end
 
   test "filters by team and by agent" do
-    assert Dashboard.teams() == ["probe"]
-    assert Dashboard.agents() == ["claude_code", "codex"]
-    assert Dashboard.summary(%{@all | team: "probe"}).headline.cost > 0
-    assert Dashboard.summary(%{@all | team: "other"}).headline.sessions == 0
+    assert Analytics.teams() == ["probe"]
+    assert Analytics.agents() == ["claude_code", "codex"]
+    assert Analytics.summary(%{@all | team: "probe"}).headline.cost > 0
+    assert Analytics.summary(%{@all | team: "other"}).headline.sessions == 0
 
-    codex = Dashboard.summary(%{@all | agent: "codex"})
+    codex = Analytics.summary(%{@all | agent: "codex"})
     assert codex.headline.sessions == 1
     assert codex.headline.cost == 0.0
   end
 
   test "gives every series one value for each bucket, with empty buckets included" do
     filters = %{@all | since: ~U[2026-11-22 12:00:00Z], until: ~U[2026-11-25 23:00:00Z]}
-    %{buckets: buckets, rows: rows} = Dashboard.series(filters, "day")
+    %{buckets: buckets, rows: rows} = Analytics.series(filters, "day")
 
     assert Enum.map(buckets, &NaiveDateTime.truncate(&1, :second)) ==
              [

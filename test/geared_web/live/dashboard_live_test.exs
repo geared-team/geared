@@ -8,7 +8,7 @@ defmodule GearedWeb.DashboardLiveTest do
     {:ok, view, _html} = live(conn, ~p"/?range=all")
     assert has_element?(view, "#empty")
 
-    Geared.Telemetry.ingest("logs", otlp("claude_logs"))
+    Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
     refute has_element?(view, "#empty")
     assert has_element?(view, "#models", "claude-haiku-5-5")
@@ -17,15 +17,15 @@ defmodule GearedWeb.DashboardLiveTest do
   end
 
   test "shows a change only when data covers the previous period", %{conn: conn} do
-    Geared.Telemetry.ingest("logs", otlp("claude_logs"))
+    Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
     {:ok, view, _html} = live(conn, ~p"/?range=30d")
     refute has_element?(view, "#stat-cost", "new")
   end
 
   test "filters by agent", %{conn: conn} do
-    Geared.Telemetry.ingest("logs", otlp("claude_logs"))
-    Geared.Telemetry.ingest("logs", otlp("codex_logs"))
+    Geared.Ingest.ingest("logs", otlp("claude_logs"))
+    Geared.Ingest.ingest("logs", otlp("codex_logs"))
 
     {:ok, view, _html} = live(conn, ~p"/?range=all")
     assert has_element?(view, "#models", "Codex")

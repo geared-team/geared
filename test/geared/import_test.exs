@@ -1,9 +1,9 @@
 defmodule Geared.ImportTest do
   use Geared.DataCase, async: true
 
-  alias Geared.{Dashboard, Import, Telemetry}
+  alias Geared.{Analytics, Import, Ingest}
   alias Geared.Import.{Claude, Codex}
-  alias Geared.Telemetry.{Event, MetricPoint}
+  alias Geared.Activity.{Event, MetricPoint}
 
   @dir "test/support/fixtures/transcripts"
   @claude_session "11111111-1111-4111-8111-111111111111"
@@ -72,14 +72,14 @@ defmodule Geared.ImportTest do
   test "a second import inserts nothing new" do
     first = Import.run(@opts)
     assert first.rows_inserted > 0
-    totals = Dashboard.summary(@all)
+    totals = Analytics.summary(@all)
 
     Repo.delete_all("imported_files")
     second = Import.run(@opts)
 
     assert second.files_read == first.files_read
     assert second.rows_inserted == 0
-    assert Dashboard.summary(@all) == totals
+    assert Analytics.summary(@all) == totals
   end
 
   test "does not import a session that already has OpenTelemetry data" do
@@ -94,7 +94,7 @@ defmodule Geared.ImportTest do
       ]
     }
 
-    Telemetry.ingest("logs", %{
+    Ingest.ingest("logs", %{
       "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => [record]}]}]
     })
 
@@ -219,6 +219,6 @@ defmodule Geared.ImportTest do
   test "sets the team on imported rows" do
     Import.run(Keyword.put(@opts, :team, "platform"))
 
-    assert Dashboard.teams() == ["platform"]
+    assert Analytics.teams() == ["platform"]
   end
 end

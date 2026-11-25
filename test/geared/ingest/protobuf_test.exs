@@ -1,9 +1,9 @@
-defmodule Geared.Otlp.ProtobufTest do
+defmodule Geared.Ingest.ProtobufTest do
   use ExUnit.Case, async: true
 
   import Geared.Fixtures
   import Bitwise
-  alias Geared.Otlp.Protobuf
+  alias Geared.Ingest.Protobuf
 
   for {name, signal} <- [
         {"claude_logs", "logs"},

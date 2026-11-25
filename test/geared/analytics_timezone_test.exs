@@ -1,14 +1,14 @@
-defmodule Geared.DashboardTimezoneTest do
+defmodule Geared.AnalyticsTimezoneTest do
   # Changes the global time zone setting, so it cannot run with other tests.
   use Geared.DataCase, async: false
 
   import Geared.Fixtures
-  alias Geared.{Dashboard, Telemetry}
+  alias Geared.{Analytics, Ingest}
 
   setup do
     Application.put_env(:geared, :timezone, "America/Sao_Paulo")
     on_exit(fn -> Application.put_env(:geared, :timezone, "Etc/UTC") end)
-    Telemetry.ingest("logs", otlp("claude_logs"))
+    Ingest.ingest("logs", otlp("claude_logs"))
     :ok
   end
 
@@ -21,14 +21,14 @@ defmodule Geared.DashboardTimezoneTest do
       agent: nil
     }
 
-    %{buckets: buckets, rows: [row]} = Dashboard.series(filters, "hour")
+    %{buckets: buckets, rows: [row]} = Analytics.series(filters, "hour")
 
     assert NaiveDateTime.truncate(row.bucket, :second) == ~N[2026-11-25 10:00:00]
     assert row.bucket in buckets
   end
 
   test "gives the session start in the local time zone" do
-    summary = Dashboard.session("00000000-0000-4000-8000-000000000001")
+    summary = Analytics.session("00000000-0000-4000-8000-000000000001")
 
     assert NaiveDateTime.truncate(summary.started_local, :second).hour == 10
   end
