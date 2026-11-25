@@ -1,0 +1,199 @@
+defmodule Geared.Outcomes do
+  @moduledoc """
+  Links agent sessions to pull requests, and reads the outcome of each
+  linked pull request from GitHub.
+
+  A link is an activity event with kind `pull_request`, one for each
+  session and pull request. Links come from two sources:
+
+  - The output of a `gh pr create` call in a transcript (`Geared.Import`).
+    Other pull request URLs in a transcript, for example of a review, do
+    not count.
+  - A `Geared-Session: <id>` trailer in a commit of a pull request, in the
+    repositories of `GEARED_GITHUB_REPOS`.
+
+  `sync/1` reads only the linked pull requests. A merged or closed pull
+  request is not read again.
+  """
+
+  import Ecto.Query
+  alias Geared.{Activity, Repo}
+  alias Geared.Activity.Event
+  alias Geared.Outcomes.{GitHub, PullRequest}
+
+  @trailer ~r/^Geared-Session:[ \t]*(\S+)[ \t]*$/m
+
+  @doc """
+  Reads trailers from the configured repositories, then the linked pull
+  requests. Options: `days` (30), how far back to scan the repositories,
+  and `repos`, which defaults to `GEARED_GITHUB_REPOS`.
+  """
+  def sync(opts \\ []) do
+    started = System.monotonic_time(:millisecond)
+    days = Keyword.get(opts, :days, 30)
+
+    repos = Keyword.get_lazy(opts, :repos, &repos/0)
+    trailer_links = Enum.flat_map(repos, &scan_repo(&1, days))
+    links_inserted = Activity.insert(Event, trailer_links)
+
+    done = done_urls()
+    targets = Enum.reject(linked(), &MapSet.member?(done, &1["url"]))
+
+    results =
+      targets
+      |> Task.async_stream(&fetch/1, max_concurrency: 4, timeout: 120_000, ordered: false)
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    fetched = for {:ok, attrs} <- results, do: attrs
+    upsert(fetched)
+    Activity.broadcast("github")
+
+    %{
+      linked: length(linked()),
+      trailer_links: links_inserted,
+      fetched: length(fetched),
+      errors: for({:error, url, reason} <- results, do: {url, reason}),
+      milliseconds: System.monotonic_time(:millisecond) - started
+    }
+  end
+
+  @doc "The session IDs in the `Geared-Session` trailers of a commit message."
+  def trailer_sessions(message) when is_binary(message) do
+    @trailer |> Regex.scan(message) |> Enum.map(fn [_, id] -> id end) |> Enum.uniq()
+  end
+
+  def trailer_sessions(_message), do: []
+
+  @doc "The linked pull requests: url, repo and number."
+  def linked do
+    from(e in Event,
+      where: e.kind == "pull_request",
+      distinct: true,
+      select: %{
+        "url" => fragment("?->>'url'", e.data),
+        "repo" => fragment("?->>'repo'", e.data),
+        "number" => fragment("(?->>'number')::int", e.data)
+      }
+    )
+    |> Repo.all()
+  end
+
+  defp done_urls do
+    from(p in PullRequest, where: p.state in ["merged", "closed"], select: p.url)
+    |> Repo.all()
+    |> MapSet.new()
+  end
+
+  defp repos, do: Application.get_env(:geared, :github, [])[:repos] || []
+
+  defp fetch(%{"url" => url, "repo" => repo, "number" => number}) do
+    with {:ok, pr} <- GitHub.get("/repos/#{repo}/pulls/#{number}"),
+         {:ok, commits} <- GitHub.get_all("/repos/#{repo}/pulls/#{number}/commits", [], 250) do
+      {:ok, attrs(url, repo, pr, commits)}
+    else
+      {:error, reason} -> {:error, url, reason}
+    end
+  end
+
+  defp attrs(url, repo, pr, commits) do
+    %{
+      url: url,
+      repo: repo,
+      number: pr["number"],
+      title: pr["title"],
+      state: if(pr["merged_at"], do: "merged", else: pr["state"]),
+      draft: pr["draft"] == true,
+      author: get_in(pr, ["user", "login"]),
+      opened_at: time(pr["created_at"]),
+      merged_at: time(pr["merged_at"]),
+      closed_at: time(pr["closed_at"]),
+      additions: pr["additions"],
+      deletions: pr["deletions"],
+      changed_files: pr["changed_files"],
+      merge_commit_sha: pr["merge_commit_sha"],
+      commit_shas: Enum.map(commits, & &1["sha"]),
+      synced_at: DateTime.utc_now(:second)
+    }
+  end
+
+  defp upsert(rows) do
+    fields = rows |> List.first(%{}) |> Map.keys() |> Kernel.--([:url])
+
+    Repo.insert_all(PullRequest, rows,
+      on_conflict: {:replace, fields},
+      conflict_target: :url
+    )
+  end
+
+  # Pull requests updated in the last `days`, and the sessions in the
+  # trailers of their commits.
+  defp scan_repo(repo, days) do
+    since = DateTime.add(DateTime.utc_now(), -days * 86_400)
+
+    with {:ok, prs} <-
+           GitHub.get_all(
+             "/repos/#{repo}/pulls",
+             [state: "all", sort: "updated", direction: "desc"],
+             500
+           ) do
+      prs
+      |> Enum.filter(&(DateTime.compare(time(&1["updated_at"]), since) != :lt))
+      |> Enum.flat_map(&trailer_links(repo, &1))
+      |> with_agents()
+    else
+      _ -> []
+    end
+  end
+
+  defp trailer_links(repo, pr) do
+    case GitHub.get_all("/repos/#{repo}/pulls/#{pr["number"]}/commits", [], 250) do
+      {:ok, commits} ->
+        commits
+        |> Enum.flat_map(&trailer_sessions(get_in(&1, ["commit", "message"])))
+        |> Enum.uniq()
+        |> Enum.map(&link(&1, repo, pr))
+
+      _ ->
+        []
+    end
+  end
+
+  defp link(session_id, repo, pr) do
+    url = pr["html_url"]
+
+    %{
+      source: "github",
+      source_key: "pr:#{url}:#{session_id}",
+      name: "github.trailer",
+      kind: "pull_request",
+      session_id: session_id,
+      time: time(pr["created_at"]) |> DateTime.add(0, :microsecond),
+      data: %{"url" => url, "repo" => repo, "number" => pr["number"]},
+      attributes: %{}
+    }
+  end
+
+  # A trailer names a session but not the agent, so the agent comes from
+  # the activity of that session.
+  defp with_agents(links) do
+    ids = links |> Enum.map(& &1.session_id) |> Enum.uniq()
+
+    agents =
+      from(e in Event,
+        where: e.session_id in ^ids and not is_nil(e.agent),
+        group_by: e.session_id,
+        select: {e.session_id, max(e.agent)}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    Enum.map(links, &Map.put(&1, :agent, agents[&1.session_id]))
+  end
+
+  defp time(nil), do: nil
+
+  defp time(iso) do
+    {:ok, dt, _} = DateTime.from_iso8601(iso)
+    DateTime.truncate(dt, :second)
+  end
+end

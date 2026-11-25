@@ -33,3 +33,9 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# Tests stub the GitHub API, so no request leaves the machine.
+config :geared, :github,
+  token: "test-token",
+  repos: [],
+  req_options: [plug: {Req.Test, Geared.Outcomes.GitHub}, retry: false]

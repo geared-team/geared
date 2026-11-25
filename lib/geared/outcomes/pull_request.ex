@@ -1,0 +1,24 @@
+defmodule Geared.Outcomes.PullRequest do
+  use Ecto.Schema
+
+  schema "pull_requests" do
+    field :url, :string
+    field :repo, :string
+    field :number, :integer
+    field :title, :string
+    field :state, :string
+    field :draft, :boolean, default: false
+    field :author, :string
+    field :opened_at, :utc_datetime
+    field :merged_at, :utc_datetime
+    field :closed_at, :utc_datetime
+    field :additions, :integer
+    field :deletions, :integer
+    field :changed_files, :integer
+    field :merge_commit_sha, :string
+    field :commit_shas, {:array, :string}, default: []
+    field :surviving_lines, :integer
+    field :survival_checked_at, :utc_datetime
+    field :synced_at, :utc_datetime
+  end
+end

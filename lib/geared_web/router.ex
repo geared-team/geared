@@ -17,6 +17,7 @@ defmodule GearedWeb.Router do
     live "/setup", SetupLive
     live "/sessions/:id", SessionLive
     live "/permissions", PermissionsLive
+    live "/outcomes", OutcomesLive
   end
 
   scope "/v1", GearedWeb do

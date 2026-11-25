@@ -2,13 +2,14 @@ defmodule Geared.Analytics do
   @moduledoc """
   Reads activity for the pages. This module has the dashboard aggregates.
   `Geared.Analytics.Sessions` has the session timeline and
-  `Geared.Analytics.Permissions` has the permission report.
+  `Geared.Analytics.Permissions` has the permission report and
+  `Geared.Analytics.Outcomes` has the pull request outcomes.
   `Geared.Analytics.Query` has the shared SQL and the rules for summing.
   """
 
   import Ecto.Query
   import Geared.Analytics.Query
-  alias Geared.Analytics.{Permissions, Sessions}
+  alias Geared.Analytics.{Outcomes, Permissions, Sessions}
   alias Geared.Repo
   alias Geared.Activity.{Event, MetricPoint}
 
@@ -94,6 +95,7 @@ defmodule Geared.Analytics do
   defdelegate session(session_id, limit \\ 500, offset \\ 0), to: Sessions
   defdelegate session_cost_before(session_id, offset), to: Sessions
   defdelegate permissions(filters), to: Permissions
+  defdelegate outcomes(filters), to: Outcomes
 
   @doc "Distinct team names, from events and metric points."
   def teams do

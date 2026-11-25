@@ -124,18 +124,30 @@ defmodule Geared.Import.Codex do
        when type in ["function_call", "custom_tool_call"] do
     args = p["arguments"] || p["input"]
     command = Command.from_json(args)
-    put_in(acc.tools[p["call_id"]], %{name: p["name"], command: command})
+    pr? = Geared.Import.pr_create?(args)
+    put_in(acc.tools[p["call_id"]], %{name: p["name"], command: command, pr?: pr?})
   end
 
   defp record(%{"type" => "response_item", "payload" => %{"type" => type} = p} = d, acc)
        when type in ["function_call_output", "custom_tool_call_output"] do
-    tool = acc.tools[p["call_id"]] || %{name: nil, command: nil}
+    tool = acc.tools[p["call_id"]] || %{name: nil, command: nil, pr?: false}
+    success = success?(p["output"])
+
+    links =
+      if success and tool.pr? and is_binary(p["output"]),
+        do: Geared.Import.pr_links(p["output"]),
+        else: []
+
+    acc =
+      Enum.reduce(links, acc, fn link, acc ->
+        add(acc, row(d, "pull_request", "codex:pr:#{p["call_id"]}:#{link["url"]}", link))
+      end)
 
     add(
       acc,
       row(d, "tool_result", "codex:tool:#{p["call_id"]}", %{
         "tool" => tool.name,
-        "success" => success?(p["output"]),
+        "success" => success,
         "call_id" => p["call_id"],
         "command" => tool.command
       })

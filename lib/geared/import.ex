@@ -19,6 +19,14 @@ defmodule Geared.Import do
   alias Geared.Activity.{Event, MetricPoint}
   alias Geared.Import.{Claude, Codex}
 
+  # Increase this number when the parsers extract something new, so the next
+  # import reads files again that did not change.
+  @parser_version 3
+
+  # Rows that OpenTelemetry never sends. The import keeps them also for a
+  # session that has OpenTelemetry data.
+  @import_only_kinds ["pull_request"]
+
   def run(opts \\ []) do
     dirs =
       Application.get_env(:geared, :import_dirs,
@@ -40,7 +48,7 @@ defmodule Geared.Import do
       |> Enum.flat_map(fn {parser, dir} -> list(parser, Path.expand(dir), since) end)
 
     known = known_files(Enum.map(files, & &1.path))
-    changed = Enum.reject(files, &(known[&1.path] == {&1.size, &1.mtime}))
+    changed = Enum.reject(files, &(known[&1.path] == {&1.size, &1.mtime, @parser_version}))
 
     parsed =
       changed
@@ -55,7 +63,13 @@ defmodule Geared.Import do
       |> Enum.reject(&(is_nil(&1.session_id) or DateTime.to_unix(&1.time) < since))
 
     otel = otel_sessions(rows |> Enum.map(& &1.session_id) |> Enum.uniq())
-    {skipped, rows} = Enum.split_with(rows, &MapSet.member?(otel, &1.session_id))
+
+    {skipped, rows} =
+      Enum.split_with(
+        rows,
+        &(MapSet.member?(otel, &1.session_id) and &1[:kind] not in @import_only_kinds)
+      )
+
     rows = Enum.map(rows, &put_team(&1, opts[:team]))
 
     {events, points} = Enum.split_with(rows, & &1.event)
@@ -98,7 +112,10 @@ defmodule Geared.Import do
   end
 
   defp known_files(paths) do
-    from(f in "imported_files", where: f.path in ^paths, select: {f.path, {f.size, f.mtime}})
+    from(f in "imported_files",
+      where: f.path in ^paths,
+      select: {f.path, {f.size, f.mtime, f.parser_version}}
+    )
     |> Repo.all()
     |> Map.new()
   end
@@ -109,14 +126,21 @@ defmodule Geared.Import do
     entries =
       Enum.map(
         files,
-        &%{path: &1.path, size: &1.size, mtime: &1.mtime, inserted_at: now, updated_at: now}
+        &%{
+          path: &1.path,
+          size: &1.size,
+          mtime: &1.mtime,
+          parser_version: @parser_version,
+          inserted_at: now,
+          updated_at: now
+        }
       )
 
     entries
     |> Enum.chunk_every(1000)
     |> Enum.each(
       &Repo.insert_all("imported_files", &1,
-        on_conflict: {:replace, [:size, :mtime, :updated_at]},
+        on_conflict: {:replace, [:size, :mtime, :parser_version, :updated_at]},
         conflict_target: :path
       )
     )
@@ -155,6 +179,24 @@ defmodule Geared.Import do
     r
     |> Map.take([:source_key, :agent, :name, :measure, :session_id, :time, :value, :attributes])
     |> Map.merge(%{source: "import", temporality: 1, instrument: "sum"})
+  end
+
+  @doc "Whether a shell command creates a pull request."
+  def pr_create?(cmd), do: is_binary(cmd) and cmd =~ ~r/\bgh\s+pr\s+create\b/
+
+  @pr_url ~r{https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)}
+
+  @doc """
+  The pull request links in the output of a `gh pr create` call. Geared
+  keeps only the URL, the repository and the number from that output.
+  """
+  def pr_links(text) do
+    @pr_url
+    |> Regex.scan(text)
+    |> Enum.map(fn [url, owner, name, number] ->
+      %{"url" => url, "repo" => "#{owner}/#{name}", "number" => String.to_integer(number)}
+    end)
+    |> Enum.uniq()
   end
 
   @doc false

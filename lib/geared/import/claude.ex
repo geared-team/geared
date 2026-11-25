@@ -117,10 +117,26 @@ defmodule Geared.Import.Claude do
       })
 
     measures = if success, do: measures(tool, id, d), else: []
-    %{acc | rows: [event | measures] ++ acc.rows}
+
+    links =
+      if success and tool.summary[:pr?],
+        do: pr_links(d, id, Geared.Import.pr_links(content_text(block["content"]))),
+        else: []
+
+    %{acc | rows: [event | measures] ++ links ++ acc.rows}
   end
 
   defp tool_result(_block, acc, _d), do: acc
+
+  # A resumed session copies earlier records with a new session ID. The key
+  # uses the tool call ID, so the copy does not add a second link.
+  defp pr_links(d, id, links) do
+    for link <- links, do: row(d, "pull_request", "claude_code:pr:#{id}:#{link["url"]}", link)
+  end
+
+  defp content_text(text) when is_binary(text), do: text
+  defp content_text(blocks) when is_list(blocks), do: text(blocks)
+  defp content_text(_), do: ""
 
   # A prompt is a message that a person typed in the main thread. Newer
   # transcripts mark this with `origin.kind == "human"`. Older ones have no
@@ -164,7 +180,7 @@ defmodule Geared.Import.Claude do
     %{
       command: Command.prefix(cmd),
       commit?: cmd =~ ~r/\bgit\s+(-C\s+\S+\s+)?commit\b/,
-      pr?: cmd =~ ~r/\bgh\s+pr\s+create\b/
+      pr?: Geared.Import.pr_create?(cmd)
     }
   end
 

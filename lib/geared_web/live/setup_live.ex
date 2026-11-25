@@ -5,6 +5,11 @@ defmodule GearedWeb.SetupLive do
 
   alias Geared.Activity
 
+  # The git hook that adds the Geared-Session trailer.
+  @hook_path Path.expand("../../../priv/hooks/prepare-commit-msg", __DIR__)
+  @external_resource @hook_path
+  @hook File.read!(@hook_path)
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
@@ -12,7 +17,7 @@ defmodule GearedWeb.SetupLive do
     {:ok,
      socket
      |> assign(url: GearedWeb.Endpoint.url(), form: to_form(%{"team" => ""}), team: "")
-     |> assign(import: nil, import_result: nil)
+     |> assign(import: nil, import_result: nil, hook: @hook)
      |> load_seen()}
   end
 
@@ -151,6 +156,35 @@ defmodule GearedWeb.SetupLive do
         <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
       </.snippet>
 
+      <.snippet
+        id="trailer-hook"
+        title="Pull requests: link commits to sessions (optional)"
+        code={@hook}
+      >
+        <:help>
+          Geared links a pull request to a session when a transcript shows the
+          <code>gh pr create</code>
+          call. For pull requests that an agent did not open itself, this git hook adds a
+          <code>Geared-Session</code>
+          trailer to each commit that Claude Code or Codex makes. Commits that a person makes in a terminal get no trailer.
+        </:help>
+        <:help>
+          Save it as <code>.git/hooks/prepare-commit-msg</code>
+          in a repository and run <code>chmod +x</code>
+          on it. The trailer is visible in the git history.
+        </:help>
+      </.snippet>
+
+      <.snippet id="github" title="Pull requests: GitHub access" code={github_env()}>
+        <:help>
+          Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Without a token, Geared uses the login of the GitHub CLI (<code>gh auth token</code>) on the machine that runs Geared.
+        </:help>
+        <:help>
+          Set <code>GEARED_GITHUB_REPOS</code>
+          to the repositories in which Geared looks for commits with a trailer.
+        </:help>
+      </.snippet>
+
       <p class="text-xs text-muted-foreground">
         Geared removes prompt text, model responses, tool arguments and tool output before it stores anything. Claude Code exports metrics every 60 seconds and events every 5 seconds.
       </p>
@@ -169,6 +203,13 @@ defmodule GearedWeb.SetupLive do
       <p :for={help <- @help} class="text-sm text-muted-foreground">{render_slot(help)}</p>
       <pre class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"><code>{@code}</code></pre>
     </.card>
+    """
+  end
+
+  defp github_env do
+    """
+    GEARED_GITHUB_TOKEN=<a token that can read pull requests>
+    GEARED_GITHUB_REPOS=acme/api,acme/web\
     """
   end
 

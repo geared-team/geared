@@ -81,18 +81,40 @@ OpenTelemetry shows data only from the day you turn it on. Both agents also writ
 
 Rules of the import:
 
-- Geared keeps lengths, counts and command prefixes. It never keeps prompt text, file contents or tool output.
+- Geared keeps lengths, counts and command prefixes. It never keeps prompt text, file contents or tool output. The one exception is the pull request URL in the output of `gh pr create`.
 - Only records from the last 30 days (or `--days`) are kept, also from long sessions that started earlier.
 - A session that has OpenTelemetry data is not imported. If you turn on telemetry in a long session that already runs, the import skips that whole session, so its earlier history is missing. Requests that arrive by both sources are stored once, because both carry the same request ID.
 - A second import inserts nothing new. Files that did not change are not read again.
 - Transcripts have no cost. Geared estimates the Claude Code cost from list prices and marks it as estimated. Change prices with `config :geared, :prices`.
+
+## Pull request outcomes
+
+The outcomes page shows what happened to the pull requests that agents opened: merged, closed or open, the time to merge, the cost and the code survival.
+
+Geared links a session to a pull request in two ways:
+
+- The import finds the URL in the output of a `gh pr create` call in a transcript. Other pull request URLs in a transcript, for example of a review, do not count.
+- An optional git hook adds a `Geared-Session: <id>` trailer to each commit that Claude Code or Codex makes. Claude Code sets `CLAUDE_CODE_SESSION_ID` and Codex sets `CODEX_THREAD_ID` in the commands that they run, and the hook reads these variables. The setup page shows the hook. Geared looks for trailers in the repositories of `GEARED_GITHUB_REPOS`.
+
+To read the pull requests from GitHub:
+
+1. Set `GEARED_GITHUB_TOKEN` to a token that can read pull requests and contents. Without it, Geared uses `gh auth token` on the machine that runs Geared.
+2. Click "Sync with GitHub" on the outcomes page, or run `mix geared.outcomes`.
+3. In a release, run `bin/geared rpc "Geared.Outcomes.sync()"` while the server runs.
+
+Rules of the metrics:
+
+- Merge rate is merged pull requests divided by merged and closed pull requests. Open pull requests are not in the rate.
+- The cost of a session is split evenly across the pull requests that it is linked to. Cost per merged pull request is an estimate.
+- A merged or closed pull request is not read again.
 
 ## What Geared stores
 
 Geared removes these attributes before it stores anything: `prompt`, `prompt_text`, `response`, `output`, `arguments`, `tool_parameters` and `tool_input`. Change the list with `config :geared, :attribute_denylist`.
 
 - `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
-- `events`: one row for each log event, with a common `kind` for both agents: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error` and `session_start`.
+- `events`: one row for each log event, with a common `kind` for both agents: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error`, `session_start` and `pull_request` (a link between a session and a pull request).
+- `pull_requests`: one row for each linked pull request, with the title, state, times, line counts and commit SHAs from GitHub.
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
 
 The OTLP endpoints have no authentication. Do not expose them to the internet. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared.
@@ -101,6 +123,7 @@ The OTLP endpoints have no authentication. Do not expose them to the internet. G
 
 - **Dashboard (`/`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
+- **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the agent configuration and the import.
 
