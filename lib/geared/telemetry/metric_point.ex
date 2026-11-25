@@ -4,6 +4,7 @@ defmodule Geared.Telemetry.MetricPoint do
   schema "metric_points" do
     field :payload_id, :id
     field :source, :string, default: "otel"
+    field :source_key, :string
     field :agent, :string
     field :name, :string
     field :measure, :string

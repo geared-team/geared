@@ -101,7 +101,8 @@ defmodule Geared.Normalize do
        "decision" => decision(a["decision"]),
        "decided_by" => decided_by(a["source"]),
        "source" => a["source"],
-       "call_id" => a["tool_use_id"] || a["call_id"]
+       "call_id" => a["tool_use_id"] || a["call_id"],
+       "command" => command_prefix(a)
      })}
   end
 
@@ -173,13 +174,15 @@ defmodule Geared.Normalize do
 
   @doc """
   The first word of a shell command, and the second word when it is a
-  subcommand, for example `git status`. Paths, flags and arguments are not
+  subcommand, for example `git status`. Codex sends the command in
+  `arguments`. Claude Code sends it in `tool_parameters.full_command` when
+  `OTEL_LOG_TOOL_DETAILS=1` is set. Paths, flags and arguments are not
   kept, so the prefix holds no file names or secrets.
   """
   def command_prefix(attrs) do
     with json when is_binary(json) <- attrs["arguments"] || attrs["tool_parameters"],
          {:ok, %{} = params} <- Jason.decode(json),
-         cmd when is_binary(cmd) <- params["cmd"] || params["command"] || params["bash_command"] do
+         cmd when is_binary(cmd) <- params["cmd"] || params["command"] || params["full_command"] do
       prefix(cmd)
     else
       _ -> nil

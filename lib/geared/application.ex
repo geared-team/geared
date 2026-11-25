@@ -12,9 +12,7 @@ defmodule Geared.Application do
       Geared.Repo,
       {DNSCluster, query: Application.get_env(:geared, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Geared.PubSub},
-      # Start a worker by calling: Geared.Worker.start_link(arg)
-      # {Geared.Worker, arg},
-      # Start to serve requests, typically the last entry
+      {Task.Supervisor, name: Geared.TaskSupervisor},
       GearedWeb.Endpoint
     ]
 

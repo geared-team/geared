@@ -108,5 +108,12 @@ defmodule Geared.NormalizeTest do
     assert prefix.("cat secrets/.env") == "cat"
     assert prefix.("ls -la /home/dev") == "ls"
     assert Normalize.command_prefix(%{"arguments" => "const r = await tools.exec()"}) == nil
+
+    claude = %{
+      "tool_parameters" =>
+        Jason.encode!(%{"bash_command" => "mix", "full_command" => "mix test --failed"})
+    }
+
+    assert Normalize.command_prefix(claude) == "mix test"
   end
 end

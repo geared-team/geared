@@ -12,6 +12,7 @@ defmodule GearedWeb.SetupLive do
     {:ok,
      socket
      |> assign(url: GearedWeb.Endpoint.url(), form: to_form(%{"team" => ""}), team: "")
+     |> assign(import: nil, import_result: nil)
      |> load_seen()}
   end
 
@@ -21,8 +22,30 @@ defmodule GearedWeb.SetupLive do
     {:noreply, assign(socket, team: team, form: to_form(%{"team" => team}))}
   end
 
+  def handle_event("import", _params, socket) do
+    task =
+      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn ->
+        Geared.Import.run(team: blank(socket.assigns.team))
+      end)
+
+    {:noreply, assign(socket, import: task.ref, import_result: nil)}
+  end
+
   @impl true
+  def handle_info({ref, result}, %{assigns: %{import: ref}} = socket) do
+    Process.demonitor(ref, [:flush])
+    {:noreply, socket |> assign(import: nil, import_result: result) |> load_seen()}
+  end
+
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{assigns: %{import: ref}} = socket) do
+    {:noreply,
+     socket |> assign(import: nil) |> put_flash(:error, "The import failed. See the server log.")}
+  end
+
   def handle_info({:ingested, _}, socket), do: {:noreply, load_seen(socket)}
+
+  defp blank(""), do: nil
+  defp blank(team), do: team
 
   defp load_seen(socket), do: assign(socket, seen: Telemetry.last_seen_by_agent())
 
@@ -56,6 +79,27 @@ defmodule GearedWeb.SetupLive do
             </span>
           </li>
         </ul>
+      </section>
+
+      <section id="import" class="rounded-xl border border-base-300 p-4">
+        <h2 class="text-sm font-medium">Import local history</h2>
+        <p class="text-sm opacity-70 mt-1">
+          Reads the Claude Code and Codex transcripts of the last 30 days on the machine that runs Geared. Geared keeps sizes, counts and command prefixes, not prompt text or tool output. Sessions that already sent telemetry are not imported again.
+        </p>
+        <button
+          id="import-button"
+          phx-click="import"
+          disabled={@import != nil}
+          class="btn btn-sm mt-3"
+        >
+          {if @import, do: "Importing…", else: "Import the last 30 days"}
+        </button>
+        <p :if={@import_result} id="import-result" class="text-sm mt-2">
+          Imported {@import_result.rows_inserted} rows from {@import_result.sessions} sessions in {Float.round(
+            @import_result.milliseconds / 1000,
+            1
+          )} s.
+        </p>
       </section>
 
       <.form for={@form} id="team-form" phx-change="change" class="max-w-sm">

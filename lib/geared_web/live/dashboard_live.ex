@@ -135,7 +135,7 @@ defmodule GearedWeb.DashboardLive do
           label="Cost"
           value={usd(@s.headline.cost)}
           delta={delta(@s.headline, @previous, :cost)}
-          hint={"#{compact(@s.headline.tokens)} tokens"}
+          hint={cost_hint(@s.headline)}
         />
         <.stat
           id="stat-ratio"
@@ -260,6 +260,33 @@ defmodule GearedWeb.DashboardLive do
             Claude Code reports both. Codex reports agent turn time only.
           </p>
         </.card>
+
+        <.card id="top-sessions" title="Sessions with the highest cost">
+          <dl class="text-sm divide-y divide-base-300">
+            <div :for={t <- @s.top_sessions} class="flex items-center gap-2 py-1.5">
+              <dt class="flex-1 truncate">
+                <.link navigate={~p"/sessions/#{t.session_id}"} class="link link-hover">
+                  {t.project || String.slice(t.session_id, 0, 8)}
+                </.link>
+                <span class="opacity-60">· {agent_label(t.agent)}</span>
+              </dt>
+              <dd class="w-20 text-right opacity-60 tabular-nums">{t.requests} req</dd>
+              <dd class="w-24 text-right tabular-nums">
+                {if t.cost, do: usd(t.cost), else: "not priced"}
+              </dd>
+            </div>
+          </dl>
+          <.empty :if={@s.top_sessions == []} />
+        </.card>
+
+        <.card id="permissions-link" title="Permission prompts">
+          <p class="text-sm opacity-70">
+            See which tools people approve by hand, and which allow rules would remove those prompts.
+          </p>
+          <.link navigate={~p"/permissions?#{params(@range, @agent, @team)}"} class="btn btn-sm mt-3">
+            Open report
+          </.link>
+        </.card>
       </div>
 
       <.card id="sessions" title="Recent sessions">
@@ -280,7 +307,13 @@ defmodule GearedWeb.DashboardLive do
             </thead>
             <tbody>
               <tr :for={row <- @s.recent_sessions} class="border-t border-base-300">
-                <td class="py-2 pr-4 font-mono text-xs">{String.slice(row.session_id, 0, 8)}</td>
+                <td class="py-2 pr-4 font-mono text-xs">
+                  <.link navigate={~p"/sessions/#{row.session_id}"} class="link link-hover">{String.slice(
+                    row.session_id,
+                    0,
+                    8
+                  )}</.link>
+                </td>
                 <td class="py-2 pr-4">{agent_label(row.agent)}</td>
                 <td class="py-2 pr-4">{row.team || "–"}</td>
                 <td class="py-2 pr-4">{ago(row.last_seen)}</td>
@@ -406,6 +439,11 @@ defmodule GearedWeb.DashboardLive do
       true -> "#{if now >= before, do: "+", else: ""}#{round((now - before) / before * 100)}%"
     end
   end
+
+  defp cost_hint(%{estimated_cost: e, cost: c, tokens: t}) when e > 0,
+    do: "#{compact(t)} tokens, #{share(e, c)}% estimated from transcripts"
+
+  defp cost_hint(headline), do: "#{compact(headline.tokens)} tokens"
 
   defp bucket_label(%NaiveDateTime{} = t, "hour"), do: "#{t.hour}h"
   defp bucket_label(%NaiveDateTime{} = t, _), do: Calendar.strftime(t, "%b %-d")
