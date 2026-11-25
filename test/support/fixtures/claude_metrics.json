@@ -1,0 +1,393 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "claude-code"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "2.1.332"
+            }
+          },
+          {
+            "key": "host.arch",
+            "value": {
+              "stringValue": "test-arch"
+            }
+          },
+          {
+            "key": "team.name",
+            "value": {
+              "stringValue": "probe"
+            }
+          }
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": {
+            "name": "synthetic-fixture"
+          },
+          "metrics": [
+            {
+              "name": "claude_code.lines_of_code.count",
+              "sum": {
+                "aggregationTemporality": 1,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795611900000000000",
+                    "timeUnixNano": "1795611915000000000",
+                    "asDouble": 2.0,
+                    "attributes": [
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      {
+                        "key": "user.email",
+                        "value": {
+                          "stringValue": "redacted-user.email"
+                        }
+                      },
+                      {
+                        "key": "team.name",
+                        "value": {
+                          "stringValue": "probe"
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "added"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "1795611900000000000",
+                    "timeUnixNano": "1795611915000000000",
+                    "asDouble": 0.0,
+                    "attributes": [
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      {
+                        "key": "user.email",
+                        "value": {
+                          "stringValue": "redacted-user.email"
+                        }
+                      },
+                      {
+                        "key": "team.name",
+                        "value": {
+                          "stringValue": "probe"
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "removed"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "claude_code.cost.usage",
+              "sum": {
+                "aggregationTemporality": 1,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795611900000000000",
+                    "timeUnixNano": "1795611915000000000",
+                    "asDouble": 0.0069684199999999995,
+                    "attributes": [
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      {
+                        "key": "user.email",
+                        "value": {
+                          "stringValue": "redacted-user.email"
+                        }
+                      },
+                      {
+                        "key": "team.name",
+                        "value": {
+                          "stringValue": "probe"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "claude-haiku-5-5"
+                        }
+                      },
+                      {
+                        "key": "query_source",
+                        "value": {
+                          "stringValue": "sdk"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "claude_code.token.usage",
+              "sum": {
+                "aggregationTemporality": 1,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795611900000000000",
+                    "timeUnixNano": "1795611915000000000",
+                    "asDouble": 2.0,
+                    "attributes": [
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      {
+                        "key": "user.email",
+                        "value": {
+                          "stringValue": "redacted-user.email"
+                        }
+                      },
+                      {
+                        "key": "team.name",
+                        "value": {
+                          "stringValue": "probe"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "claude-haiku-5-5"
+                        }
+                      },
+                      {
+                        "key": "query_source",
+                        "value": {
+                          "stringValue": "sdk"
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "input"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "1795611900000000000",
+                    "timeUnixNano": "1795611915000000000",
+                    "asDouble": 494.0,
+                    "attributes": [
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      {
+                        "key": "user.email",
+                        "value": {
+                          "stringValue": "redacted-user.email"
+                        }
+                      },
+                      {
+                        "key": "team.name",
+                        "value": {
+                          "stringValue": "probe"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "claude-haiku-5-5"
+                        }
+                      },
+                      {
+                        "key": "query_source",
+                        "value": {
+                          "stringValue": "sdk"
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "output"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "1795611900000000000",
+                    "timeUnixNano": "1795611915000000000",
+                    "asDouble": 12062.0,
+                    "attributes": [
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      {
+                        "key": "user.email",
+                        "value": {
+                          "stringValue": "redacted-user.email"
+                        }
+                      },
+                      {
+                        "key": "team.name",
+                        "value": {
+                          "stringValue": "probe"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "claude-haiku-5-5"
+                        }
+                      },
+                      {
+                        "key": "query_source",
+                        "value": {
+                          "stringValue": "sdk"
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "cacheRead"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "1795611900000000000",
+                    "timeUnixNano": "1795611915000000000",
+                    "asDouble": 33003.0,
+                    "attributes": [
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      {
+                        "key": "user.email",
+                        "value": {
+                          "stringValue": "redacted-user.email"
+                        }
+                      },
+                      {
+                        "key": "team.name",
+                        "value": {
+                          "stringValue": "probe"
+                        }
+                      },
+                      {
+                        "key": "model",
+                        "value": {
+                          "stringValue": "claude-haiku-5-5"
+                        }
+                      },
+                      {
+                        "key": "query_source",
+                        "value": {
+                          "stringValue": "sdk"
+                        }
+                      },
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "cacheCreation"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "claude_code.code_edit_tool.decision",
+              "sum": {
+                "aggregationTemporality": 1,
+                "isMonotonic": true,
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795611900000000000",
+                    "timeUnixNano": "1795611915000000000",
+                    "asDouble": 1.0,
+                    "attributes": [
+                      {
+                        "key": "session.id",
+                        "value": {
+                          "stringValue": "00000000-0000-4000-8000-000000000001"
+                        }
+                      },
+                      {
+                        "key": "user.email",
+                        "value": {
+                          "stringValue": "redacted-user.email"
+                        }
+                      },
+                      {
+                        "key": "team.name",
+                        "value": {
+                          "stringValue": "probe"
+                        }
+                      },
+                      {
+                        "key": "decision",
+                        "value": {
+                          "stringValue": "accept"
+                        }
+                      },
+                      {
+                        "key": "source",
+                        "value": {
+                          "stringValue": "config"
+                        }
+                      },
+                      {
+                        "key": "tool_name",
+                        "value": {
+                          "stringValue": "Write"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
