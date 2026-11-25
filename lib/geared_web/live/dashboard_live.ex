@@ -203,7 +203,7 @@ defmodule GearedWeb.DashboardLive do
           </div>
           <.rows rows={
             for {type, label, color} <- @token_types do
-              {label, compact(@s.tokens[type]), "#{share(@s.tokens[type], @token_total)}%", color}
+              {label, compact(@s.tokens[type]), share_label(@s.tokens[type], @token_total), color}
             end
           } />
         </.card>
@@ -243,15 +243,15 @@ defmodule GearedWeb.DashboardLive do
 
         <.card id="tool-errors" title="Tool errors">
           <p class="text-sm opacity-70 mb-3">
-            {int(@tool_failures)} failed of {int(@tool_calls)} tool calls ({share(
+            {int(@tool_failures)} failed of {int(@tool_calls)} tool calls ({share_label(
               @tool_failures,
               @tool_calls
-            )}%). {int(@s.api_errors)} API errors.
+            )}). {int(@s.api_errors)} API errors.
           </p>
           <.rows rows={
             for t <- Enum.take(Enum.filter(@s.tool_results, &(&1.failures > 0)), 8) do
               {t.tool || "unknown tool", "#{t.failures} / #{t.calls}",
-               "#{share(t.failures, t.calls)}%", nil}
+               share_label(t.failures, t.calls), nil}
             end
           } />
         </.card>
@@ -445,7 +445,7 @@ defmodule GearedWeb.DashboardLive do
   end
 
   defp cost_hint(%{estimated_cost: e, cost: c, tokens: t}) when e > 0,
-    do: "#{compact(t)} tokens, #{share(e, c)}% estimated from transcripts"
+    do: "#{compact(t)} tokens, #{share_label(e, c)} estimated from transcripts"
 
   defp cost_hint(headline), do: "#{compact(headline.tokens)} tokens"
 

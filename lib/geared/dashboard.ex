@@ -115,6 +115,7 @@ defmodule Geared.Dashboard do
   thousands.
   """
   def session(session_id, limit \\ 500, offset \\ 0) do
+    tz = timezone()
     base = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
 
     summary =
@@ -125,6 +126,11 @@ defmodule Geared.Dashboard do
           project: max(fragment("?->>'project'", e.attributes)),
           branch: max(fragment("?->>'git.branch'", e.attributes)),
           started: min(e.time),
+          started_local:
+            type(
+              fragment("((min(?) AT TIME ZONE 'UTC') AT TIME ZONE ?)", e.time, ^tz),
+              :naive_datetime_usec
+            ),
           ended: max(e.time),
           events: count(e.id),
           requests: filter(count(e.id), e.kind == "request"),

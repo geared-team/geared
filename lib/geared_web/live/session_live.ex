@@ -75,7 +75,10 @@ defmodule GearedWeb.SessionLive do
       </div>
 
       <section id="session-summary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-        <.fact label="Started" value={Calendar.strftime(@session.started, "%Y-%m-%d %H:%M UTC")} />
+        <.fact
+          label="Started"
+          value={"#{Calendar.strftime(@session.started_local, "%Y-%m-%d %H:%M")} #{Geared.Dashboard.timezone()}"}
+        />
         <.fact label="Duration" value={duration(DateTime.diff(@session.ended, @session.started))} />
         <.fact
           label="Cost"

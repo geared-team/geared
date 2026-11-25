@@ -33,6 +33,8 @@ defmodule GearedWeb.Format do
   def share(_part, total) when total == nil or total == 0, do: 0
   def share(part, total), do: Float.round(100 * (part || 0) / total, 1)
 
+  @doc "A share with no total is undefined, so it shows a dash."
+  def share_label(_part, total) when total == nil or total == 0, do: "–"
   def share_label(part, total), do: "#{share(part, total)}%"
 
   def ratio(_num, den) when den == nil or den == 0, do: "–"

@@ -74,7 +74,7 @@ defmodule GearedWeb.SetupLive do
             <span class="w-28">{agent_label(agent)}</span>
             <span class="opacity-70">
               {if @seen[agent],
-                do: "last event #{Calendar.strftime(@seen[agent], "%Y-%m-%d %H:%M:%S")} UTC",
+                do: "last event #{ago(@seen[agent])}",
                 else: "nothing yet"}
             </span>
           </li>

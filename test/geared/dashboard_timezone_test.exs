@@ -26,4 +26,10 @@ defmodule Geared.DashboardTimezoneTest do
     assert NaiveDateTime.truncate(row.bucket, :second) == ~N[2026-11-25 10:00:00]
     assert row.bucket in buckets
   end
+
+  test "gives the session start in the local time zone" do
+    summary = Dashboard.session("00000000-0000-4000-8000-000000000001")
+
+    assert NaiveDateTime.truncate(summary.started_local, :second).hour == 10
+  end
 end
