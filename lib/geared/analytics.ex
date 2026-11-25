@@ -9,7 +9,7 @@ defmodule Geared.Analytics do
 
   import Ecto.Query
   import Geared.Analytics.Query
-  alias Geared.Analytics.{Outcomes, Permissions, Sessions}
+  alias Geared.Analytics.{Delivery, Outcomes, Permissions, Sessions}
   alias Geared.Repo
   alias Geared.Activity.{Event, MetricPoint}
 
@@ -91,6 +91,7 @@ defmodule Geared.Analytics do
   defdelegate session_cost_before(session_id, offset), to: Sessions
   defdelegate permissions(filters), to: Permissions
   defdelegate outcomes(filters), to: Outcomes
+  defdelegate delivery(filters), to: Delivery
 
   @doc "Distinct team names, from events and metric points."
   def teams do

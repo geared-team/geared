@@ -50,6 +50,7 @@ defmodule GearedWeb.Layouts do
             :for={
               {label, path} <- [
                 {"Dashboard", "/"},
+                {"Delivery", "/delivery"},
                 {"Outcomes", "/outcomes"},
                 {"Permissions", "/permissions"},
                 {"Setup", "/setup"}

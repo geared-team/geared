@@ -47,4 +47,37 @@ defmodule Geared.Analytics.Query do
   def to_number(%Decimal{} = d), do: Decimal.to_integer(d)
   def to_number(nil), do: 0
   def to_number(n), do: n
+
+  @doc """
+  The cost of each session, from its request events, as a map. A session
+  without priced requests (Codex) is not in the map.
+  """
+  def session_costs(ids) do
+    from(e in Event,
+      where: e.kind == "request" and e.session_id in ^Enum.uniq(ids),
+      group_by: e.session_id,
+      having: not is_nil(sum(cost_sql(e.data))),
+      select: {e.session_id, sum(cost_sql(e.data))}
+    )
+    |> Geared.Repo.all()
+    |> Map.new()
+  end
+
+  @doc """
+  Splits the cost of each session evenly across the keys that it is paired
+  with, for example pull requests or repositories. `pairs` is a list of
+  `{session_id, key}`. The sum over all keys is the cost of the paired
+  sessions, and never more. A key without a priced session gets nil.
+  """
+  def split_cost(pairs, session_costs) do
+    pairs = Enum.uniq(pairs)
+    per_session = Enum.frequencies_by(pairs, &elem(&1, 0))
+
+    pairs
+    |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
+    |> Map.new(fn {key, sessions} ->
+      shares = for s <- sessions, c = session_costs[s], do: c / per_session[s]
+      {key, if(shares == [], do: nil, else: Enum.sum(shares))}
+    end)
+  end
 end

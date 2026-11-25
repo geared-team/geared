@@ -56,15 +56,15 @@ defmodule Geared.Ingest.Hook do
     end
   end
 
-  # The output has the short SHA. HEAD after the command has the full SHA,
-  # when it starts with the short one.
+  # The output has the short SHA, and HEAD after the command has the full
+  # SHA. When HEAD does not start with the short SHA, the command made the
+  # commit in another repository than the one in the repo header, so Geared
+  # does not store the pair.
   defp commit_rows(base, command, output, headers) do
     with true <- Command.commit?(command),
          short when is_binary(short) <- Command.commit_sha(output),
-         repo when is_binary(repo) <- github_repo(headers["x-geared-repo"]) do
-      head = headers["x-geared-head"] || ""
-      sha = if String.starts_with?(head, short), do: head, else: short
-
+         repo when is_binary(repo) <- github_repo(headers["x-geared-repo"]),
+         {:ok, sha} <- full_sha(short, headers["x-geared-head"]) do
       [
         row(base, "commit", "commit:#{repo}:#{sha}:#{base.session_id}", %{
           "sha" => sha,
@@ -75,6 +75,16 @@ defmodule Geared.Ingest.Hook do
       _ -> []
     end
   end
+
+  defp full_sha(short, head) when is_binary(head) do
+    cond do
+      not (head =~ ~r/\A[0-9a-f]{40}\z/) -> {:ok, short}
+      String.starts_with?(head, short) -> {:ok, head}
+      true -> :other_repo
+    end
+  end
+
+  defp full_sha(short, _head), do: {:ok, short}
 
   defp row(base, kind, key, data) do
     Map.merge(base, %{

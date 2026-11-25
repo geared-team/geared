@@ -10,8 +10,7 @@ defmodule Geared.Analytics.Outcomes do
   - Merge rate is merged pull requests divided by pull requests that are
     merged or closed. Open pull requests are not in the rate.
   - The cost of a session is split evenly across the pull requests that it
-    is linked to. The sum of the cost of all pull requests is then the sum
-    of the cost of the linked sessions, and never more.
+    is linked to (`Geared.Analytics.Query.split_cost/2`).
   - Code survival is the share of added lines that are still in the
     default branch, for merged pull requests that Geared checked.
   """
@@ -30,7 +29,12 @@ defmodule Geared.Analytics.Outcomes do
       |> MapSet.new()
 
     links = links()
-    cost = allocate(links, session_costs(links))
+
+    cost =
+      split_cost(
+        Enum.map(links, &{&1.session_id, &1.url}),
+        session_costs(Enum.map(links, & &1.session_id))
+      )
 
     prs =
       from(p in PullRequest, where: p.url in ^MapSet.to_list(in_window))
@@ -56,20 +60,6 @@ defmodule Geared.Analytics.Outcomes do
       |> Enum.sort_by(& &1.linked_at, {:desc, DateTime})
 
     summary(rows)
-  end
-
-  @doc false
-  # Splits the cost of each session evenly across its pull requests.
-  def allocate(links, session_costs) do
-    per_session =
-      links |> Enum.group_by(& &1.session_id) |> Map.new(fn {s, l} -> {s, length(l)} end)
-
-    links
-    |> Enum.group_by(& &1.url)
-    |> Map.new(fn {url, ls} ->
-      shares = for l <- ls, c = session_costs[l.session_id], do: c / per_session[l.session_id]
-      {url, if(shares == [], do: nil, else: Enum.sum(shares))}
-    end)
   end
 
   defp summary(rows) do
@@ -133,17 +123,5 @@ defmodule Geared.Analytics.Outcomes do
       }
     )
     |> Repo.all()
-  end
-
-  defp session_costs(links) do
-    ids = links |> Enum.map(& &1.session_id) |> Enum.uniq()
-
-    from(e in Event,
-      where: e.kind == "request" and e.session_id in ^ids,
-      group_by: e.session_id,
-      select: {e.session_id, sum(cost_sql(e.data))}
-    )
-    |> Repo.all()
-    |> Map.new()
   end
 end
