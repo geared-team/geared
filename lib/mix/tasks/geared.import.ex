@@ -10,7 +10,7 @@ defmodule Mix.Tasks.Geared.Import do
   tool output. A session that already has OpenTelemetry data is not imported,
   and a second run inserts nothing new.
 
-  In a release, run `bin/geared eval "Geared.Import.run()"`.
+  In a release, run `bin/geared rpc "Geared.Import.run()"` while the server runs.
   """
 
   use Mix.Task

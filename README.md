@@ -1,10 +1,22 @@
 # Geared
 
-Geared is self-hosted analytics for teams that use coding agents. It receives the OpenTelemetry data that Claude Code exports and shows sessions, cost, tokens, output, edit decisions, active time and tool errors per team.
+Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures teams, not people. The dashboard groups data by team and by session. It does not show a per-person view. The stored rows keep the attributes that Claude Code sends, including `user.email` and account IDs.
+Geared measures teams, not people. The dashboard groups data by team, agent and session. It does not rank people. The stored rows keep the attributes that the agents send, including `user.email` and account IDs.
 
 ## Run Geared
+
+### With Docker Compose
+
+1. Set a secret: `export SECRET_KEY_BASE=$(openssl rand -base64 48)`.
+2. Run `docker compose up`.
+3. Open http://localhost:4000.
+
+To import local transcripts in the container, remove the comment marks from the `volumes` lines in `docker-compose.yml`. The folders are mounted read-only.
+
+The Dockerfile and the Compose file were not built in a container yet. The release that they run was built and tested on macOS.
+
+### With Elixir
 
 You need Elixir 1.18 or later and PostgreSQL.
 
@@ -12,9 +24,15 @@ You need Elixir 1.18 or later and PostgreSQL.
 2. Run `mix phx.server`.
 3. Open http://localhost:4000.
 
-## Point Claude Code at Geared
+Set `GEARED_TIMEZONE`, for example `America/Sao_Paulo`, to put the day and week buckets of the charts in your time zone. The default is UTC.
 
-Geared receives OTLP over HTTP with JSON. Claude Code sends protobuf by default, so you must set the protocol.
+## Connect an agent
+
+Open http://localhost:4000/setup. The page shows the configuration for each agent, with the URL of your server and an optional team name. It also shows when Geared received the last event from each agent.
+
+Geared accepts OTLP over HTTP with protobuf or JSON, on `POST /v1/metrics` and `POST /v1/logs`. It also accepts bodies compressed with gzip.
+
+### Claude Code
 
 To test with one session, set the variables only for that process:
 
@@ -22,52 +40,76 @@ To test with one session, set the variables only for that process:
 CLAUDE_CODE_ENABLE_TELEMETRY=1 \
 OTEL_METRICS_EXPORTER=otlp \
 OTEL_LOGS_EXPORTER=otlp \
-OTEL_EXPORTER_OTLP_PROTOCOL=http/json \
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000 \
 OTEL_RESOURCE_ATTRIBUTES=team.name=platform \
 claude
 ```
 
-To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`:
+To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`. For every machine in a company, put the block in `managed-settings.json`.
 
-```json
-{
-  "env": {
-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-    "OTEL_METRICS_EXPORTER": "otlp",
-    "OTEL_LOGS_EXPORTER": "otlp",
-    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
-    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4000",
-    "OTEL_RESOURCE_ATTRIBUTES": "team.name=platform"
-  }
-}
+Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
+
+Set `OTEL_LOG_TOOL_DETAILS=1` to let the permission report show Bash commands. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command.
+
+### Codex
+
+To test with one run:
+
+```sh
+OTEL_RESOURCE_ATTRIBUTES=team.name=platform codex \
+  -c 'otel.exporter={otlp-http={endpoint="http://localhost:4000/v1/logs",protocol="binary"}}' \
+  -c 'otel.metrics_exporter={otlp-http={endpoint="http://localhost:4000/v1/metrics",protocol="binary"}}'
 ```
 
-Claude Code exports metrics every 60 seconds and events every 5 seconds. Data shows on the dashboard after the first metric export. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
+To send data from every run, add an `[otel]` block to `~/.codex/config.toml`. The setup page shows the block.
+
+Codex sends no cost data. Geared shows Codex tokens and leaves the cost empty.
 
 ### Variables that Geared uses
 
-- `team.name` in `OTEL_RESOURCE_ATTRIBUTES` sets the team. The dashboard filters and groups cost by this value.
-- Geared sums delta metrics only. Delta is the Claude Code default. Do not set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative`. Geared stores cumulative payloads but does not show them.
+- `team.name` in `OTEL_RESOURCE_ATTRIBUTES` sets the team.
+- Geared sums delta metrics only. Delta is the default of both agents. Do not set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative`.
 - Geared does not need prompt text. Keep `OTEL_LOG_USER_PROMPTS` unset.
+
+## Import local history
+
+OpenTelemetry shows data only from the day you turn it on. Both agents also write transcripts on disk: `~/.claude/projects` and `~/.codex/sessions`. The import reads the last 30 days of these files.
+
+- On the setup page, click "Import the last 30 days".
+- Or run `mix geared.import [--days 30] [--team NAME]`.
+- In a release, run `bin/geared rpc "Geared.Import.run()"` while the server runs.
+
+Rules of the import:
+
+- Geared keeps lengths, counts and command prefixes. It never keeps prompt text, file contents or tool output.
+- A session that has OpenTelemetry data is not imported.
+- A second import inserts nothing new. Files that did not change are not read again.
+- Transcripts have no cost. Geared estimates the Claude Code cost from list prices and marks it as estimated. Change prices with `config :geared, :prices`.
 
 ## What Geared stores
 
-- `otlp_payloads`: every request body as received. Geared stores the body before it parses it. A parse error does not lose data, and new metrics can come from old payloads.
-- `metric_points`: one row for each metric data point, with resource and point attributes merged.
-- `events`: one row for each log event, such as `claude_code.api_request` or `claude_code.tool_result`.
+Geared removes these attributes before it stores anything: `prompt`, `prompt_text`, `response`, `output`, `arguments`, `tool_parameters` and `tool_input`. Change the list with `config :geared, :attribute_denylist`.
 
-The OTLP endpoints are `POST /v1/metrics` and `POST /v1/logs`. They have no authentication. Do not expose them to the internet.
+- `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
+- `events`: one row for each log event, with a common `kind` for both agents: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error` and `session_start`.
+- `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
 
-## Dashboard
+The OTLP endpoints have no authentication. Do not expose them to the internet. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared.
 
-- Active sessions, cost, agent time per human hour, commits and pull requests.
-- Tokens by type: input, output, cache read and cache creation.
-- Cost by model and cost by team.
-- Edit decisions: accepted, rejected and accept rate.
-- Tool errors by tool, and API errors.
-- Active time: human (`user`) and agent (`cli`).
-- Recent sessions with cost, tokens, lines, commits and active time.
+## Pages
+
+- **Dashboard (`/`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
+- **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
+- **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
+- **Setup (`/setup`):** the agent configuration and the import.
+
+## Metric labels
+
+- Cost on a subscription plan is the API-equivalent price, not money spent.
+- Imported Claude Code cost is estimated from list prices.
+- Lines of code are volume, not value.
+- Edit accept rate is a signal of tool quality, not of productivity.
+- Claude Code reports human and agent time. Codex reports agent turn time only.
 
 ## Prototype scripts
 

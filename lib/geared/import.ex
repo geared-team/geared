@@ -17,15 +17,19 @@ defmodule Geared.Import do
   alias Geared.Import.{Claude, Codex}
   alias Geared.Telemetry.{Event, MetricPoint}
 
-  @defaults [
-    days: 30,
-    team: nil,
-    claude_dir: "~/.claude/projects",
-    codex_dir: "~/.codex/sessions"
-  ]
-
   def run(opts \\ []) do
-    opts = Keyword.merge(@defaults, opts)
+    dirs =
+      Application.get_env(:geared, :import_dirs,
+        claude: "~/.claude/projects",
+        codex: "~/.codex/sessions"
+      )
+
+    opts =
+      Keyword.merge(
+        [days: 30, team: nil, claude_dir: dirs[:claude], codex_dir: dirs[:codex]],
+        opts
+      )
+
     started = System.monotonic_time(:millisecond)
     since = System.os_time(:second) - opts[:days] * 86_400
 

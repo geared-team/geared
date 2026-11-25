@@ -1,5 +1,11 @@
 import Config
 
+# Folders that the transcript import reads. In a container, mount the host
+# folders read-only and point these variables at them.
+config :geared, :import_dirs,
+  claude: System.get_env("GEARED_CLAUDE_DIR", "~/.claude/projects"),
+  codex: System.get_env("GEARED_CODEX_DIR", "~/.codex/sessions")
+
 # The time zone for day and week buckets on the dashboard, for example
 # "America/Sao_Paulo". Postgres converts the times, so any name that
 # Postgres knows works.
@@ -78,7 +84,12 @@ if config_env() == :prod do
   config :geared, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :geared, GearedWeb.Endpoint,
-    url: [host: host, port: 443, scheme: "https"],
+    # The public URL. The setup page shows it in the agent configuration.
+    url: [
+      host: host,
+      port: String.to_integer(System.get_env("PHX_URL_PORT", "443")),
+      scheme: System.get_env("PHX_URL_SCHEME", "https")
+    ],
     http: [
       # Enable IPv6 and bind on all interfaces.
       # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.

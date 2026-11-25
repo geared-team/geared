@@ -1,0 +1,42 @@
+# Runs Geared and PostgreSQL. Set SECRET_KEY_BASE first, for example:
+#   export SECRET_KEY_BASE=$(openssl rand -base64 48)
+#   docker compose up
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: geared
+      POSTGRES_PASSWORD: geared
+      POSTGRES_DB: geared
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "geared"]
+      interval: 2s
+      retries: 30
+
+  geared:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: ecto://geared:geared@db/geared
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?Set SECRET_KEY_BASE, for example with openssl rand -base64 48}
+      PHX_HOST: ${PHX_HOST:-localhost}
+      PHX_URL_PORT: ${PHX_URL_PORT:-4000}
+      PHX_URL_SCHEME: ${PHX_URL_SCHEME:-http}
+      GEARED_TIMEZONE: ${GEARED_TIMEZONE:-Etc/UTC}
+      GEARED_CLAUDE_DIR: /transcripts/claude
+      GEARED_CODEX_DIR: /transcripts/codex
+    command: ["sh", "-c", "/app/bin/migrate && /app/bin/server"]
+    # To import local transcripts, remove the comment marks below. The
+    # folders are read-only, and Geared keeps no prompt text or tool output.
+    # volumes:
+    #   - ~/.claude/projects:/transcripts/claude:ro
+    #   - ~/.codex/sessions:/transcripts/codex:ro
+
+volumes:
+  db:
