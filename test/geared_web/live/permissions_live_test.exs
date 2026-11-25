@@ -40,6 +40,19 @@ defmodule GearedWeb.PermissionsLiveTest do
            }) == nil
   end
 
+  test "counts a decision once when Codex sends two results for one call" do
+    Geared.Telemetry.ingest("logs", Geared.Fixtures.otlp("codex_logs"))
+
+    filters = %{
+      since: ~U[1970-01-01 00:00:00Z],
+      until: ~U[2100-01-01 00:00:00Z],
+      team: nil,
+      agent: nil
+    }
+
+    assert Geared.Dashboard.permissions(filters) |> Enum.sum_by(& &1.automatic) == 1
+  end
+
   test "shows the command of a tool call that a person approved", %{conn: conn} do
     records = [
       codex_event("codex.tool_decision", [

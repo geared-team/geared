@@ -124,6 +124,10 @@ defmodule Geared.NormalizeTest do
     assert prefix.("(PORT=8181 TOKEN=abc mix phx.server)") == "mix phx.server"
     assert prefix.("{ echo hi; }") == "echo"
     assert prefix.("'quoted command'") == nil
+    assert prefix.(~s(PASSWORD="correct horse battery" make deploy)) == "make deploy"
+    assert prefix.("API_KEY=abc\\ def curl x") == "curl"
+    assert prefix.("GH_TOKEN=$(cat ~/.secrets/acme-token) gh pr list") == "gh pr"
+    assert prefix.("bun acme-payroll-export.ts") == "bun"
     assert Normalize.command_prefix(%{"arguments" => "const r = await tools.exec()"}) == nil
 
     claude = %{

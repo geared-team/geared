@@ -12,17 +12,19 @@ defmodule GearedWeb.SessionLive do
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
-    page =
-      params |> Map.get("page", "1") |> Integer.parse() |> then(&max(elem(&1 || {1, ""}, 0), 1))
+    requested = page_number(params["page"])
 
-    offset = (page - 1) * @limit
-
-    case Dashboard.session(id, @limit, offset) do
+    case Dashboard.session(id, @limit, (requested - 1) * @limit) do
       nil ->
         {:noreply,
          socket |> put_flash(:error, "No data for this session.") |> push_navigate(to: ~p"/")}
 
       session ->
+        pages = max(ceil(session.events / @limit), 1)
+        page = min(requested, pages)
+        offset = (page - 1) * @limit
+        session = if page == requested, do: session, else: Dashboard.session(id, @limit, offset)
+
         # The running cost of a later page starts from the cost of the earlier pages.
         before = if offset > 0, do: Dashboard.session_cost_before(id, offset), else: 0.0
 
@@ -31,9 +33,18 @@ defmodule GearedWeb.SessionLive do
            id: id,
            session: session,
            page: page,
-           pages: max(ceil(session.events / @limit), 1),
+           pages: pages,
            rows: with_running_cost(session.list, before)
          )}
+    end
+  end
+
+  # A page number from the URL. Anything else gives page 1. The cap keeps the
+  # offset within what the database accepts.
+  defp page_number(param) do
+    case Integer.parse(param || "1") do
+      {n, ""} -> n |> max(1) |> min(1_000_000)
+      _ -> 1
     end
   end
 

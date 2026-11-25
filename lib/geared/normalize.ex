@@ -195,11 +195,15 @@ defmodule Geared.Normalize do
                        uv pip pipx poetry bundle rails make brew terraform aws gcloud dotnet deno)
 
   defp prefix(cmd) do
-    # Leading `NAME=value` words set environment variables and can hold
-    # secrets. Subshell and group brackets are not part of the command.
+    # Command substitutions run another command and can name secret files,
+    # so they are removed first. OptionParser.split follows shell quotes and
+    # backslashes, so a quoted value stays one word. Leading `NAME=value` words
+    # set environment variables and can hold secrets. Subshell and group
+    # brackets are not part of the command.
     words =
       cmd
-      |> String.split()
+      |> String.replace(~r/\$\([^)]*\)|`[^`]*`/, "")
+      |> OptionParser.split()
       |> Enum.map(&String.replace(&1, ~r/^[({]+|[)};]+$/, ""))
       |> Enum.drop_while(&(&1 == "" or &1 =~ ~r/^[A-Za-z_][A-Za-z0-9_]*=/))
 
@@ -209,13 +213,19 @@ defmodule Geared.Normalize do
     end
   end
 
+  # A subcommand is a lowercase word. Only Mix task names have dots, as in
+  # `mix phx.server`. For other tools a dotted word is usually a file name.
+  defp subcommand?(_tool, nil), do: false
+  defp subcommand?("mix", word), do: word =~ ~r/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_.]*)*$/
+  defp subcommand?(_tool, word), do: word =~ ~r/^[a-z][a-z0-9-]*$/
+
   # Geared stores a word only when it has the shape of a command name.
   defp command_name(tool, second) do
     cond do
       not (tool =~ ~r/^[A-Za-z0-9_.+-]+$/) ->
         nil
 
-      tool in @subcommand_tools and is_binary(second) and second =~ ~r/^[a-z][a-z0-9.-]*$/ ->
+      tool in @subcommand_tools and subcommand?(tool, second) ->
         "#{tool} #{second}"
 
       true ->

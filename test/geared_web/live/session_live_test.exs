@@ -38,6 +38,11 @@ defmodule GearedWeb.SessionLiveTest do
     {:ok, view, _html} = live(conn, ~p"/sessions/long")
     assert has_element?(view, "#pages", "Page 1 of 2")
 
+    {:ok, last, _html} = live(conn, ~p"/sessions/long?page=99999999999999999999")
+    assert has_element?(last, "#pages", "Page 2 of 2")
+    {:ok, first, _html} = live(conn, ~p"/sessions/long?page=abc")
+    assert has_element?(first, "#pages", "Page 1 of 2")
+
     view |> element("#next-page") |> render_click()
     assert has_element?(view, "#pages", "Page 2 of 2")
 

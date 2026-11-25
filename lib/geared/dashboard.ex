@@ -179,21 +179,29 @@ defmodule Geared.Dashboard do
   sent one.
   """
   def permissions(filters) do
+    # Codex can send two tool results for one call, and an exporter can send a
+    # batch twice. One command for each call keeps every decision counted once.
+    commands =
+      from(r in Event,
+        where: r.kind == "tool_result" and not is_nil(fragment("?->>'call_id'", r.data)),
+        group_by: [r.session_id, fragment("?->>'call_id'", r.data)],
+        select: %{
+          session_id: r.session_id,
+          call_id: fragment("?->>'call_id'", r.data),
+          command: max(fragment("?->>'command'", r.data))
+        }
+      )
+
     from(d in Event,
-      left_join: r in Event,
-      on:
-        r.kind == "tool_result" and r.session_id == d.session_id and
-          fragment("?->>'call_id' = ?->>'call_id'", r.data, d.data),
+      left_join: r in subquery(commands),
+      on: r.session_id == d.session_id and r.call_id == fragment("?->>'call_id'", d.data),
       where: d.kind == "tool_decision",
-      group_by: [d.agent, selected_as(:tool), selected_as(:command)],
+      group_by: [d.agent, selected_as(:tool), selected_as(:command_prefix)],
       select: %{
         agent: d.agent,
         tool: selected_as(fragment("?->>'tool'", d.data), :tool),
         command:
-          selected_as(
-            fragment("coalesce(?->>'command', ?->>'command')", d.data, r.data),
-            :command
-          ),
+          selected_as(fragment("coalesce(?->>'command', ?)", d.data, r.command), :command_prefix),
         by_user:
           selected_as(
             filter(
