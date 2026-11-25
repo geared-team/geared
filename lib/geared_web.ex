@@ -81,6 +81,7 @@ defmodule GearedWeb do
       import Phoenix.HTML
       # Core UI components
       import GearedWeb.CoreComponents
+      import GearedWeb.Format
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

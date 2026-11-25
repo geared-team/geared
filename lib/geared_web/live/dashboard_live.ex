@@ -16,7 +16,6 @@ defmodule GearedWeb.DashboardLive do
     {"cache_read_tokens", "Cache read", "var(--series-3)"},
     {"cache_creation_tokens", "Cache creation", "var(--series-4)"}
   ]
-  @agents %{"claude_code" => "Claude Code", "codex" => "Codex"}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -423,7 +422,6 @@ defmodule GearedWeb.DashboardLive do
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v
 
-  def agent_label(agent), do: Map.get(@agents, agent, agent || "unknown")
   def agent_color("claude_code"), do: "var(--series-1)"
   def agent_color("codex"), do: "var(--series-2)"
   def agent_color(_), do: "var(--series-3)"
@@ -447,47 +445,4 @@ defmodule GearedWeb.DashboardLive do
 
   defp bucket_label(%NaiveDateTime{} = t, "hour"), do: "#{t.hour}h"
   defp bucket_label(%NaiveDateTime{} = t, _), do: Calendar.strftime(t, "%b %-d")
-
-  defp share(_part, total) when total == nil or total == 0, do: 0
-  defp share(part, total), do: Float.round(100 * (part || 0) / total, 1)
-
-  defp share_label(part, total), do: "#{share(part, total)}%"
-
-  defp ratio(_num, den) when den == nil or den == 0, do: "–"
-  defp ratio(num, den), do: "#{Float.round((num || 0) / den, 1)}x"
-
-  defp int(nil), do: "0"
-  defp int(n), do: n |> round() |> Integer.to_string()
-
-  defp usd(nil), do: "$0.00"
-  defp usd(n), do: "$" <> :erlang.float_to_binary(n * 1.0, decimals: 2)
-
-  defp usd_short(n) when n >= 100, do: "$#{round(n)}"
-
-  defp usd_short(n) when n > 0 and n < 0.1,
-    do: "$" <> :erlang.float_to_binary(n * 1.0, decimals: 3)
-
-  defp usd_short(n), do: usd(n)
-
-  defp duration(nil), do: "0 s"
-  defp duration(seconds) when seconds < 60, do: "#{Float.round(seconds * 1.0, 1)} s"
-  defp duration(seconds) when seconds < 3600, do: "#{round(seconds / 60)} min"
-  defp duration(seconds), do: "#{Float.round(seconds / 3600, 1)} h"
-
-  defp compact(nil), do: "0"
-  defp compact(n) when n >= 1_000_000_000, do: "#{Float.round(n / 1_000_000_000, 1)}B"
-  defp compact(n) when n >= 1_000_000, do: "#{Float.round(n / 1_000_000, 1)}M"
-  defp compact(n) when n >= 1_000, do: "#{Float.round(n / 1_000, 1)}k"
-  defp compact(n), do: int(n)
-
-  defp ago(time) do
-    seconds = DateTime.diff(DateTime.utc_now(), time)
-
-    cond do
-      seconds < 60 -> "just now"
-      seconds < 3600 -> "#{div(seconds, 60)} min ago"
-      seconds < 86_400 -> "#{div(seconds, 3600)} h ago"
-      true -> "#{div(seconds, 86_400)} d ago"
-    end
-  end
 end

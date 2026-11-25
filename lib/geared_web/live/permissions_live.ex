@@ -7,7 +7,6 @@ defmodule GearedWeb.PermissionsLive do
   use GearedWeb, :live_view
 
   alias Geared.Dashboard
-  alias GearedWeb.DashboardLive
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
 
@@ -122,7 +121,7 @@ defmodule GearedWeb.PermissionsLive do
             </thead>
             <tbody>
               <tr :for={row <- @rows} class="border-t border-base-300">
-                <td class="py-2 pr-4">{DashboardLive.agent_label(row.agent)}</td>
+                <td class="py-2 pr-4">{agent_label(row.agent)}</td>
                 <td class="py-2 pr-4">{row.tool}</td>
                 <td class="py-2 pr-4 font-mono text-xs">{row.command || "–"}</td>
                 <td class="py-2 pr-4 text-right tabular-nums">{row.by_user}</td>

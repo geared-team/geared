@@ -114,7 +114,7 @@ defmodule Geared.Dashboard do
   measures. `limit` caps the events, because an imported session can have
   thousands.
   """
-  def session(session_id, limit \\ 500) do
+  def session(session_id, limit \\ 500, offset \\ 0) do
     base = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
 
     summary =
@@ -139,6 +139,7 @@ defmodule Geared.Dashboard do
       from(e in base,
         order_by: [e.time, e.id],
         limit: ^limit,
+        offset: ^offset,
         select: %{time: e.time, kind: e.kind, data: e.data, source: e.source}
       )
       |> Repo.all()
@@ -157,6 +158,19 @@ defmodule Geared.Dashboard do
       else:
         %{summary | tokens: to_number(summary.tokens)}
         |> Map.merge(%{list: events, measures: measures})
+  end
+
+  @doc "The cost of the first `offset` events of a session, in time order."
+  def session_cost_before(session_id, offset) do
+    first =
+      from(e in Event,
+        where: e.session_id == ^session_id and not is_nil(e.kind),
+        order_by: [e.time, e.id],
+        limit: ^offset,
+        select: %{cost: cost_sql(e.data)}
+      )
+
+    from(f in subquery(first), select: coalesce(sum(f.cost), 0.0)) |> Repo.one()
   end
 
   @doc """

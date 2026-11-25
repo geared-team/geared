@@ -1,0 +1,51 @@
+defmodule GearedWeb.Format do
+  @moduledoc "Formats numbers, money, durations and agent names for the pages."
+
+  @agents %{"claude_code" => "Claude Code", "codex" => "Codex"}
+
+  def agent_label(agent), do: Map.get(@agents, agent, agent || "unknown")
+
+  def int(nil), do: "0"
+  def int(n), do: n |> round() |> Integer.to_string()
+
+  def usd(nil), do: "$0.00"
+  def usd(n), do: "$" <> :erlang.float_to_binary(n * 1.0, decimals: 2)
+
+  @doc "Axis labels: whole dollars above $100, three decimals below $0.10."
+  def usd_short(n) when n >= 100, do: "$#{round(n)}"
+
+  def usd_short(n) when n > 0 and n < 0.1,
+    do: "$" <> :erlang.float_to_binary(n * 1.0, decimals: 3)
+
+  def usd_short(n), do: usd(n)
+
+  def compact(nil), do: "0"
+  def compact(n) when n >= 1_000_000_000, do: "#{Float.round(n / 1_000_000_000, 1)}B"
+  def compact(n) when n >= 1_000_000, do: "#{Float.round(n / 1_000_000, 1)}M"
+  def compact(n) when n >= 1_000, do: "#{Float.round(n / 1_000, 1)}k"
+  def compact(n), do: int(n)
+
+  def duration(nil), do: "0 s"
+  def duration(seconds) when seconds < 60, do: "#{Float.round(seconds * 1.0, 1)} s"
+  def duration(seconds) when seconds < 3600, do: "#{round(seconds / 60)} min"
+  def duration(seconds), do: "#{Float.round(seconds / 3600, 1)} h"
+
+  def share(_part, total) when total == nil or total == 0, do: 0
+  def share(part, total), do: Float.round(100 * (part || 0) / total, 1)
+
+  def share_label(part, total), do: "#{share(part, total)}%"
+
+  def ratio(_num, den) when den == nil or den == 0, do: "–"
+  def ratio(num, den), do: "#{Float.round((num || 0) / den, 1)}x"
+
+  def ago(time) do
+    seconds = DateTime.diff(DateTime.utc_now(), time)
+
+    cond do
+      seconds < 60 -> "just now"
+      seconds < 3600 -> "#{div(seconds, 60)} min ago"
+      seconds < 86_400 -> "#{div(seconds, 3600)} h ago"
+      true -> "#{div(seconds, 86_400)} d ago"
+    end
+  end
+end

@@ -14,6 +14,42 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#session-summary", "$0.01")
   end
 
+  test "pages through a long session and keeps the running cost" do
+    conn = build_conn()
+    attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
+
+    records =
+      for i <- 1..501 do
+        %{
+          "timeUnixNano" => "#{1_795_611_950_000_000_000 + i * 1_000_000_000}",
+          "body" => %{"stringValue" => "claude_code.api_request"},
+          "attributes" => [
+            attr.("session.id", "long"),
+            attr.("cost_usd", "0.01"),
+            attr.("request_id", "r#{i}")
+          ]
+        }
+      end
+
+    Geared.Telemetry.ingest("logs", %{
+      "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/long")
+    assert has_element?(view, "#pages", "Page 1 of 2")
+
+    view |> element("#next-page") |> render_click()
+    assert has_element?(view, "#pages", "Page 2 of 2")
+
+    assert view
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#timeline tbody tr")
+           |> Enum.count() == 1
+
+    assert has_element?(view, "#timeline td", "$5.010")
+  end
+
   test "goes back to the dashboard for an unknown session", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/sessions/unknown")
   end

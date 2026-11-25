@@ -4,31 +4,42 @@ defmodule GearedWeb.SessionLive do
   use GearedWeb, :live_view
 
   alias Geared.Dashboard
-  alias GearedWeb.DashboardLive
 
   @limit 500
 
   @impl true
-  def mount(%{"id" => id}, _session, socket) do
-    case Dashboard.session(id, @limit) do
+  def mount(_params, _session, socket), do: {:ok, assign(socket, limit: @limit)}
+
+  @impl true
+  def handle_params(%{"id" => id} = params, _uri, socket) do
+    page =
+      params |> Map.get("page", "1") |> Integer.parse() |> then(&max(elem(&1 || {1, ""}, 0), 1))
+
+    offset = (page - 1) * @limit
+
+    case Dashboard.session(id, @limit, offset) do
       nil ->
-        {:ok,
+        {:noreply,
          socket |> put_flash(:error, "No data for this session.") |> push_navigate(to: ~p"/")}
 
       session ->
-        {:ok,
+        # The running cost of a later page starts from the cost of the earlier pages.
+        before = if offset > 0, do: Dashboard.session_cost_before(id, offset), else: 0.0
+
+        {:noreply,
          assign(socket,
            id: id,
            session: session,
-           rows: with_running_cost(session.list),
-           limit: @limit
+           page: page,
+           pages: max(ceil(session.events / @limit), 1),
+           rows: with_running_cost(session.list, before)
          )}
     end
   end
 
-  defp with_running_cost(events) do
+  defp with_running_cost(events, start) do
     {rows, _} =
-      Enum.map_reduce(events, 0.0, fn e, total ->
+      Enum.map_reduce(events, start, fn e, total ->
         total = total + (e.data["cost_usd"] || 0)
         {Map.put(e, :total, total), total}
       end)
@@ -45,7 +56,7 @@ defmodule GearedWeb.SessionLive do
           <div class="text-xs uppercase tracking-wide opacity-60">Session</div>
           <h1 class="text-xl font-semibold truncate">
             {@session.project || String.slice(@id, 0, 8)}
-            <span class="font-normal opacity-60">· {DashboardLive.agent_label(@session.agent)}</span>
+            <span class="font-normal opacity-60">· {agent_label(@session.agent)}</span>
           </h1>
           <p class="text-xs opacity-60 font-mono mt-1">{@id}</p>
         </div>
@@ -80,9 +91,16 @@ defmodule GearedWeb.SessionLive do
 
       <section id="timeline" class="rounded-xl border border-base-300 p-4">
         <h2 class="text-sm font-medium mb-1">Timeline</h2>
-        <p :if={@session.events > @limit} class="text-xs opacity-60 mb-2">
-          Shows the first {@limit} of {@session.events} events.
-        </p>
+        <div :if={@pages > 1} id="pages" class="flex items-center gap-3 text-xs mb-2">
+          <span class="opacity-60">Page {@page} of {@pages} ({@session.events} events)</span>
+          <.link :if={@page > 1} patch={~p"/sessions/#{@id}?#{%{page: @page - 1}}"} class="link">Previous</.link>
+          <.link
+            :if={@page < @pages}
+            id="next-page"
+            patch={~p"/sessions/#{@id}?#{%{page: @page + 1}}"}
+            class="link"
+          >Next</.link>
+        </div>
         <p class="text-xs opacity-60 mb-3">
           Geared does not store prompt text or tool output. It shows sizes, tools and outcomes.
         </p>
@@ -190,16 +208,4 @@ defmodule GearedWeb.SessionLive do
   end
 
   defp pad(n), do: String.pad_leading("#{n}", 2, "0")
-
-  defp duration(s) when s < 60, do: "#{s} s"
-  defp duration(s) when s < 3600, do: "#{div(s, 60)} min"
-  defp duration(s), do: "#{Float.round(s / 3600, 1)} h"
-
-  defp int(nil), do: "0"
-  defp int(n), do: n |> round() |> Integer.to_string()
-
-  defp compact(nil), do: "0"
-  defp compact(n) when n >= 1_000_000, do: "#{Float.round(n / 1_000_000, 1)}M"
-  defp compact(n) when n >= 1_000, do: "#{Float.round(n / 1_000, 1)}k"
-  defp compact(n), do: "#{n}"
 end
