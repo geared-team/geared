@@ -14,8 +14,12 @@ defmodule Geared.Ingest.Hook do
   - `x-geared-agent`: `claude_code` or `codex`.
   - `x-geared-repo`: the `origin` remote of the repository.
   - `x-geared-head`: the SHA of `HEAD` after the command.
-  - `x-geared-resource`: the value of `OTEL_RESOURCE_ATTRIBUTES`, so the
-    rows get the same team as the OpenTelemetry data.
+  - `x-geared-team`: the team, the same as `team.name` in the OpenTelemetry
+    resource attributes.
+
+  Codex sends the root session ID in `session_id`. In a subagent,
+  `agent_id` is the thread ID, which is the session ID of the OpenTelemetry
+  rows of that thread.
   """
 
   alias Geared.Activity.Command
@@ -23,17 +27,18 @@ defmodule Geared.Ingest.Hook do
   @agents ~w(claude_code codex)
 
   @doc "The activity rows for one hook call. `headers` is a map with lowercase names."
-  def rows(%{"session_id" => session} = body, headers) when is_binary(session) do
+  def rows(%{"session_id" => root} = body, headers) when is_binary(root) do
     command = command(body["tool_input"])
     output = output(body["tool_response"])
     agent = if headers["x-geared-agent"] in @agents, do: headers["x-geared-agent"]
-    call = body["tool_use_id"] || body["call_id"] || session
+    session = session(agent, root, body["agent_id"])
+    call = body["tool_use_id"] || session
 
     base = %{
       agent: agent,
       session_id: session,
       time: DateTime.utc_now(),
-      attributes: resource(headers["x-geared-resource"])
+      attributes: team(headers["x-geared-team"])
     }
 
     pr_rows(base, call, command, output) ++ commit_rows(base, command, output, headers)
@@ -108,19 +113,9 @@ defmodule Geared.Ingest.Hook do
 
   def github_repo(_url), do: nil
 
-  # OTEL_RESOURCE_ATTRIBUTES is a list of key=value pairs with percent
-  # encoding, separated by commas.
-  defp resource(value) when is_binary(value) do
-    value
-    |> String.split(",", trim: true)
-    |> Enum.flat_map(fn pair ->
-      case String.split(pair, "=", parts: 2) do
-        [k, v] when k != "" -> [{URI.decode(String.trim(k)), URI.decode(String.trim(v))}]
-        _ -> []
-      end
-    end)
-    |> Map.new()
-  end
+  defp session("codex", _root, thread) when is_binary(thread) and thread != "", do: thread
+  defp session(_agent, root, _thread), do: root
 
-  defp resource(_value), do: %{}
+  defp team(team) when is_binary(team) and team != "", do: %{"team.name" => team}
+  defp team(_team), do: %{}
 end

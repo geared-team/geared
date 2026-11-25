@@ -21,7 +21,7 @@ defmodule Geared.Ingest.HookTest do
     "x-geared-agent" => "claude_code",
     "x-geared-repo" => "git@github.com:acme/shop.git",
     "x-geared-head" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96",
-    "x-geared-resource" => "team.name=platform,service.version=1"
+    "x-geared-team" => "platform"
   }
 
   test "keeps the commit SHA and repository of git commit, and no output" do
@@ -87,11 +87,24 @@ defmodule Geared.Ingest.HookTest do
       ]
     })
 
-    headers = Map.delete(@headers, "x-geared-resource")
+    headers = Map.delete(@headers, "x-geared-team")
     assert Ingest.hook(claude_call("git commit -m x", "[main a07bb86] x"), headers) == 1
 
     assert [%{attributes: %{"team.name" => "data"}}] =
              Repo.all(from e in Event, where: e.kind == "commit")
+  end
+
+  test "a Codex subagent call uses the thread ID, which OpenTelemetry uses as the session" do
+    body = %{
+      "session_id" => "root",
+      "agent_id" => "thread-2",
+      "tool_use_id" => "call_1",
+      "tool_input" => %{"command" => "git commit -m x"},
+      "tool_response" => "Exit code: 0\n[main a07bb86] x"
+    }
+
+    assert [%{session_id: "thread-2", data: %{"repo" => "acme/shop"}}] =
+             Hook.rows(body, %{@headers | "x-geared-agent" => "codex"})
   end
 
   test "github_repo reads SSH and HTTPS remotes" do

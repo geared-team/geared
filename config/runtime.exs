@@ -1,19 +1,12 @@
 import Config
 
-# Folders that the transcript import reads. In a container, mount the host
-# folders read-only and point these variables at them.
-config :geared, :import_dirs,
-  claude: System.get_env("GEARED_CLAUDE_DIR", "~/.claude/projects"),
-  codex: System.get_env("GEARED_CODEX_DIR", "~/.codex/sessions")
-
 # The time zone for day and week buckets on the dashboard, for example
 # "America/Sao_Paulo". Postgres converts the times, so any name that
 # Postgres knows works.
 config :geared, timezone: System.get_env("GEARED_TIMEZONE", "Etc/UTC")
 
 # GitHub access for pull request outcomes. The token needs read access to
-# pull requests and contents. Without a token, Geared uses the login of the
-# GitHub CLI (`gh auth token`) when it is installed.
+# pull requests and contents.
 if config_env() != :test do
   config :geared, :github, token: System.get_env("GEARED_GITHUB_TOKEN")
 end

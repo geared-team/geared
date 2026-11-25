@@ -409,9 +409,6 @@ defmodule GearedWeb.DashboardLive do
     end
   end
 
-  defp cost_hint(%{estimated_cost: e, cost: c, tokens: t}) when e > 0,
-    do: "#{compact(t)} tokens, #{share_label(e, c)} estimated from transcripts"
-
   defp cost_hint(headline), do: "#{compact(headline.tokens)} tokens"
 
   defp bucket_label(%NaiveDateTime{} = t, "hour"), do: "#{t.hour}h"

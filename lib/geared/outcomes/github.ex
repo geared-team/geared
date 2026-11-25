@@ -2,8 +2,7 @@ defmodule Geared.Outcomes.GitHub do
   @moduledoc """
   A read-only client for the GitHub REST and GraphQL APIs.
 
-  The token comes from `GEARED_GITHUB_TOKEN`. Without it, Geared asks the
-  GitHub CLI for its token (`gh auth token`). Geared never stores or logs
+  The token comes from `GEARED_GITHUB_TOKEN`. Geared never stores or logs
   the token.
   """
 
@@ -78,21 +77,7 @@ defmodule Geared.Outcomes.GitHub do
     end
   end
 
-  defp token do
-    config()[:token] || gh_token()
-  end
-
-  defp gh_token do
-    with path when is_binary(path) <- System.find_executable("gh"),
-         {out, 0} <- System.cmd(path, ["auth", "token"], stderr_to_stdout: false) do
-      case String.trim(out) do
-        "" -> nil
-        token -> token
-      end
-    else
-      _ -> nil
-    end
-  end
+  defp token, do: config()[:token]
 
   defp config, do: Application.get_env(:geared, :github, [])
 end

@@ -12,8 +12,6 @@ Geared measures teams, not people. The dashboard groups data by team, agent and 
 2. Run `docker compose up`.
 3. Open http://localhost:4000.
 
-To import local transcripts in the container, remove the comment marks from the `volumes` lines in `docker-compose.yml`. The folders are mounted read-only.
-
 The Dockerfile and the Compose file were not built in a container yet. The release that they run was built and tested on macOS.
 
 ### With Elixir
@@ -61,7 +59,7 @@ OTEL_RESOURCE_ATTRIBUTES=team.name=platform codex \
   -c 'otel.metrics_exporter={otlp-http={endpoint="http://localhost:4000/v1/metrics",protocol="binary"}}'
 ```
 
-To send data from every run, add an `[otel]` block to `~/.codex/config.toml`. The setup page shows the block.
+To send data from every run, add an `[otel]` block to `~/.codex/config.toml`. Also add the hook from the setup page to `~/.codex/hooks.json`. Codex runs a new hook only after you trust it in `/hooks`.
 
 Codex sends no cost data. Geared shows Codex tokens and leaves the cost empty.
 
@@ -71,22 +69,6 @@ Codex sends no cost data. Geared shows Codex tokens and leaves the cost empty.
 - Geared sums delta metrics only. Delta is the default of both agents. Do not set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative`.
 - Geared does not need prompt text. Keep `OTEL_LOG_USER_PROMPTS` unset.
 
-## Import local history
-
-OpenTelemetry shows data only from the day you turn it on. Both agents also write transcripts on disk: `~/.claude/projects` and `~/.codex/sessions`. The import reads the last 30 days of these files.
-
-- On the setup page, click "Import the last 30 days".
-- Or run `mix geared.import [--days 30] [--team NAME]`.
-- In a release, run `bin/geared rpc "Geared.Import.run()"` while the server runs.
-
-Rules of the import:
-
-- Geared keeps lengths, counts and command prefixes. It never keeps prompt text, file contents or tool output. The exceptions are the pull request URL in the output of `gh pr create` and the commit SHA in the output of `git commit`.
-- Only records from the last 30 days (or `--days`) are kept, also from long sessions that started earlier.
-- A session that has OpenTelemetry data is not imported. If you turn on telemetry in a long session that already runs, the import skips that whole session, so its earlier history is missing. Requests that arrive by both sources are stored once, because both carry the same request ID.
-- A second import inserts nothing new. Files that did not change are not read again.
-- Transcripts have no cost. Geared estimates the Claude Code cost from list prices and marks it as estimated. Change prices with `config :geared, :prices`.
-
 ## Pull request outcomes
 
 The outcomes page shows what happened to the pull requests that agents opened: merged, closed or open, the time to merge, the cost and the code survival.
@@ -95,7 +77,6 @@ Geared links a session to a pull request in these ways:
 
 - An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex sends the hook JSON to `POST /v1/hooks`, with the repository, `HEAD` and `OTEL_RESOURCE_ATTRIBUTES` in headers. Geared keeps the pull request URL from the output of `gh pr create`, and the commit SHA and repository after `git commit`. It drops the rest of the JSON, the command output included. The setup page shows the hook next to the OpenTelemetry settings.
 - The sync asks GitHub which pull requests contain each agent commit. This finds pull requests that a person opened from agent commits, also after a squash merge.
-- On one machine, the transcript import also finds the URL in the output of `gh pr create`.
 
 Geared writes nothing into commits or repositories. A commit that a person rewrites before the push, for example with a rebase, loses its link.
 
@@ -103,7 +84,7 @@ Claude Code does not pass `OTEL_RESOURCE_ATTRIBUTES` to hooks. The team of a hoo
 
 To read the pull requests from GitHub:
 
-1. Set `GEARED_GITHUB_TOKEN` to a token that can read pull requests and contents. Without it, Geared uses `gh auth token` on the machine that runs Geared.
+1. Set `GEARED_GITHUB_TOKEN` to a token that can read pull requests and contents.
 2. Click "Sync with GitHub" on the outcomes page, or run `mix geared.outcomes`.
 3. In a release, run `bin/geared rpc "Geared.Outcomes.sync()"` while the server runs.
 
@@ -131,13 +112,11 @@ The OTLP and hook endpoints have no authentication. Do not expose them to the in
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
-- **Setup (`/setup`):** the agent configuration and the import.
+- **Setup (`/setup`):** the agent configuration, the hook and the data that Geared received from each agent.
 
 ## Metric labels
 
 - Cost on a subscription plan is the API-equivalent price, not money spent.
-- Imported Claude Code cost is estimated from list prices.
-- Imported transcripts have no human or agent time for Claude Code and no edit decisions.
 - The dashboard shows a change from the previous period only when the data covers the whole previous period.
 - Lines of code are volume, not value.
 - Edit accept rate is a signal of tool quality, not of productivity.

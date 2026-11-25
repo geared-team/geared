@@ -3,8 +3,9 @@ defmodule Geared.Activity do
   The normalized record of what coding agents did: events and metric points
   with a common `agent`, `kind` and `measure` for every agent.
 
-  Two sources write here: OpenTelemetry (`Geared.Ingest`) and local
-  transcripts (`Geared.Import`). `Geared.Analytics` reads from here.
+  OpenTelemetry and agent hooks write here through `Geared.Ingest`, and the
+  GitHub sync adds pull request links through `Geared.Outcomes`.
+  `Geared.Analytics` reads from here.
   """
 
   import Ecto.Query
@@ -48,12 +49,12 @@ defmodule Geared.Activity do
     |> Repo.one()
   end
 
-  @doc "The time of the last event from each agent, as a map."
-  def last_seen_by_agent do
+  @doc "The time of the last row from each agent and source, as a map of `{agent, source}`."
+  def last_seen do
     from(e in Event,
       where: not is_nil(e.agent),
-      group_by: e.agent,
-      select: {e.agent, max(e.time)}
+      group_by: [e.agent, e.source],
+      select: {{e.agent, e.source}, max(e.time)}
     )
     |> Repo.all()
     |> Map.new()

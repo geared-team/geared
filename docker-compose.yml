@@ -29,14 +29,7 @@ services:
       PHX_URL_PORT: ${PHX_URL_PORT:-4000}
       PHX_URL_SCHEME: ${PHX_URL_SCHEME:-http}
       GEARED_TIMEZONE: ${GEARED_TIMEZONE:-Etc/UTC}
-      GEARED_CLAUDE_DIR: /transcripts/claude
-      GEARED_CODEX_DIR: /transcripts/codex
     command: ["sh", "-c", "/app/bin/migrate && /app/bin/server"]
-    # To import local transcripts, remove the comment marks below. The
-    # folders are read-only, and Geared keeps no prompt text or tool output.
-    # volumes:
-    #   - ~/.claude/projects:/transcripts/claude:ro
-    #   - ~/.codex/sessions:/transcripts/codex:ro
 
 volumes:
   db:

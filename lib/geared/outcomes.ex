@@ -6,9 +6,6 @@ defmodule Geared.Outcomes do
   A link is an activity event with kind `pull_request`, one for each
   session and pull request. Links come from two sources:
 
-  - The output of a `gh pr create` call in a transcript (`Geared.Import`).
-    Other pull request URLs in a transcript, for example of a review, do
-    not count.
   - The output of `gh pr create` that an agent hook sends (`Geared.Ingest.Hook`).
   - A commit that an agent hook reports. The sync asks GitHub which pull
     requests contain the commit.

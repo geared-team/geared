@@ -12,7 +12,6 @@ defmodule GearedWeb.SetupLive do
     {:ok,
      socket
      |> assign(url: GearedWeb.Endpoint.url(), form: to_form(%{"team" => ""}), team: "")
-     |> assign(import: nil, import_result: nil)
      |> load_seen()}
   end
 
@@ -22,32 +21,10 @@ defmodule GearedWeb.SetupLive do
     {:noreply, assign(socket, team: team, form: to_form(%{"team" => team}))}
   end
 
-  def handle_event("import", _params, socket) do
-    task =
-      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn ->
-        Geared.Import.run(team: blank(socket.assigns.team))
-      end)
-
-    {:noreply, assign(socket, import: task.ref, import_result: nil)}
-  end
-
   @impl true
-  def handle_info({ref, result}, %{assigns: %{import: ref}} = socket) do
-    Process.demonitor(ref, [:flush])
-    {:noreply, socket |> assign(import: nil, import_result: result) |> load_seen()}
-  end
-
-  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{assigns: %{import: ref}} = socket) do
-    {:noreply,
-     socket |> assign(import: nil) |> put_flash(:error, "The import failed. See the server log.")}
-  end
-
   def handle_info({:ingested, _}, socket), do: {:noreply, load_seen(socket)}
 
-  defp blank(""), do: nil
-  defp blank(team), do: team
-
-  defp load_seen(socket), do: assign(socket, seen: Activity.last_seen_by_agent())
+  defp load_seen(socket), do: assign(socket, seen: Activity.last_seen())
 
   @impl true
   def render(assigns) do
@@ -62,41 +39,35 @@ defmodule GearedWeb.SetupLive do
 
       <div class="grid gap-3 md:grid-cols-2">
         <.card id="seen" title="Data received">
-          <ul class="space-y-2 text-sm">
-            <li :for={agent <- ["claude_code", "codex"]} class="flex items-center gap-3">
-              <span class={[
-                "inline-block size-2.5 rounded-full",
-                if(@seen[agent], do: "bg-success glow", else: "bg-border")
-              ]} />
-              <span class="w-28 font-medium">{agent_label(agent)}</span>
-              <span class="font-mono text-xs text-muted-foreground">
-                {if @seen[agent],
-                  do: "last event #{ago(@seen[agent])}",
-                  else: "nothing yet"}
-              </span>
-            </li>
-          </ul>
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Agent</.th>
+                <.th>OpenTelemetry</.th>
+                <.th>Hook</.th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={agent <- ["claude_code", "codex"]} class="border-t border-border">
+                <td class="py-2 pr-4 font-medium">{agent_label(agent)}</td>
+                <td class="py-2 pr-4"><.seen at={@seen[{agent, "otel"}]} /></td>
+                <td class="py-2"><.seen at={@seen[{agent, "hook"}]} /></td>
+              </tr>
+            </tbody>
+          </table>
         </.card>
 
-        <.card id="import" title="Import local history">
-          <p class="text-sm text-muted-foreground">
-            Reads the Claude Code and Codex transcripts of the last 30 days on the machine that runs Geared. Geared keeps sizes, counts and command prefixes, not prompt text or tool output. Sessions that already sent telemetry are not imported again.
-          </p>
-          <.button
-            id="import-button"
-            phx-click="import"
-            disabled={@import != nil}
-            variant="primary"
-            class="mt-4"
-          >
-            {if @import, do: "Importing…", else: "Import the last 30 days"}
-          </.button>
-          <p :if={@import_result} id="import-result" class="mt-3 font-mono text-xs">
-            Imported {@import_result.rows_inserted} rows from {@import_result.sessions} sessions in {Float.round(
-              @import_result.milliseconds / 1000,
-              1
-            )} s.
-          </p>
+        <.card id="how" title="What Geared receives">
+          <ul class="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
+            <li>
+              OpenTelemetry: sessions, tokens, cost, tool results, permission decisions and active time.
+            </li>
+            <li>
+              The hook: the pull request URL of <code>gh pr create</code>
+              and the commit SHA and repository of <code>git commit</code>.
+            </li>
+            <li>GitHub: the state, size and code survival of the linked pull requests.</li>
+          </ul>
         </.card>
       </div>
 
@@ -161,6 +132,17 @@ defmodule GearedWeb.SetupLive do
         <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
       </.snippet>
 
+      <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@url, @team)}>
+        <:help>
+          Add this block to <code>~/.codex/hooks.json</code>, or to <code>/etc/codex/hooks.json</code>
+          for every user of a machine. Merge it with the hooks that the file already has.
+        </:help>
+        <:help>
+          Codex runs a new hook only after you trust it. Open <code>/hooks</code>
+          in Codex once and trust the Geared hook.
+        </:help>
+      </.snippet>
+
       <.snippet id="github" title="Pull requests: GitHub access" code={github_env()}>
         <:help>
           Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Without a token, Geared uses the login of the GitHub CLI (<code>gh auth token</code>) on the machine that runs Geared.
@@ -171,6 +153,20 @@ defmodule GearedWeb.SetupLive do
         Geared removes prompt text, model responses, tool arguments and tool output before it stores anything. Claude Code exports metrics every 60 seconds and events every 5 seconds.
       </p>
     </Layouts.app>
+    """
+  end
+
+  attr :at, :any, required: true
+
+  defp seen(assigns) do
+    ~H"""
+    <span class="inline-flex items-center gap-2 font-mono text-xs text-muted-foreground">
+      <span class={[
+        "inline-block size-2 rounded-full",
+        if(@at, do: "bg-success glow", else: "bg-border")
+      ]} />
+      {if @at, do: ago(@at), else: "nothing yet"}
+    </span>
     """
   end
 
@@ -203,30 +199,43 @@ defmodule GearedWeb.SetupLive do
     Jason.encode!(
       Jason.OrderedObject.new([
         {"env", Jason.OrderedObject.new(claude_vars(url, team))},
-        {"hooks",
-         %{
-           "PostToolUse" => [
-             %{
-               "matcher" => "Bash",
-               "hooks" => [%{"type" => "command", "command" => hook_command("claude_code", url)}]
-             }
-           ]
-         }}
+        {"hooks", hooks("claude_code", url, team)}
       ]),
       pretty: true
     )
   end
 
+  defp codex_hooks(url, team),
+    do: Jason.encode!(%{"hooks" => hooks("codex", url, team)}, pretty: true)
+
+  # Both agents use the same hooks shape: a PostToolUse command hook on the
+  # Bash tool.
+  defp hooks(agent, url, team) do
+    %{
+      "PostToolUse" => [
+        %{
+          "matcher" => "Bash",
+          "hooks" => [
+            %{"type" => "command", "command" => hook_command(agent, url, team), "timeout" => 5}
+          ]
+        }
+      ]
+    }
+  end
+
   # The hook command for both agents. It sends the hook JSON from stdin with
-  # the repository, HEAD and the OpenTelemetry resource attributes. It never
-  # fails the tool call, and it waits at most 3 seconds.
+  # the repository, HEAD and the team. The team is part of the command,
+  # because Claude Code does not pass OTEL_* variables to hooks. The command
+  # never fails the tool call, and it waits at most 3 seconds.
   @doc false
-  def hook_command(agent, url) do
+  def hook_command(agent, url, team) do
+    team_header = if team == "", do: "", else: ~s(-H 'x-geared-team: #{team}' )
+
     ~s(curl -sS --connect-timeout 1 -m 3 -o /dev/null -H 'content-type: application/json' ) <>
       ~s(-H 'x-geared-agent: #{agent}' ) <>
+      team_header <>
       ~s(-H "x-geared-repo: $\(git remote get-url origin 2>/dev/null\)" ) <>
       ~s(-H "x-geared-head: $\(git rev-parse HEAD 2>/dev/null\)" ) <>
-      ~s(-H "x-geared-resource: $OTEL_RESOURCE_ATTRIBUTES" ) <>
       ~s(--data-binary @- #{url}/v1/hooks || true)
   end
 
