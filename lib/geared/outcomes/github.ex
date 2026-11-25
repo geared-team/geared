@@ -23,17 +23,17 @@ defmodule Geared.Outcomes.GitHub do
     end
   end
 
-  @doc "Runs a GraphQL query."
+  @doc "Runs a GraphQL query. A response with errors is an error, also when it has data."
   def graphql(query, variables) do
-    with {:ok, req} <- client(),
-         {:ok, %{"data" => data}} <-
-           req
+    with {:ok, req} <- client() do
+      case req
            |> Req.post(url: "/graphql", json: %{query: query, variables: variables})
            |> result() do
-      {:ok, data}
-    else
-      {:ok, %{"errors" => errors}} -> {:error, {:graphql, errors}}
-      error -> error
+        {:ok, %{"errors" => errors}} -> {:error, {:graphql, errors}}
+        {:ok, %{"data" => data}} -> {:ok, data}
+        {:ok, _other} -> {:error, :no_data}
+        error -> error
+      end
     end
   end
 

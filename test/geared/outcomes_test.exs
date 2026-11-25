@@ -122,6 +122,12 @@ defmodule Geared.OutcomesTest do
       )
     )
 
+    # The original file is older than the copy.
+    File.touch!(
+      Path.join([dir, "claude", "p", "#{@session}.jsonl"]),
+      System.os_time(:second) - 3600
+    )
+
     opts = [claude_dir: "#{dir}/claude", codex_dir: "#{dir}/codex", days: 100_000]
     Import.run(opts)
 
@@ -129,6 +135,12 @@ defmodule Geared.OutcomesTest do
              "https://github.com/acme/api/pull/3",
              "https://github.com/acme/shop/pull/7"
            ]
+
+    assert Repo.one!(
+             from e in Event,
+               where: e.kind == "pull_request" and e.agent == "claude_code",
+               select: e.session_id
+           ) == @session
 
     # A file that an older parser read is read again.
     Repo.delete_all(from e in Event, where: e.kind == "pull_request")
@@ -213,6 +225,24 @@ defmodule Geared.OutcomesTest do
 
     assert [%{session_id: "claude-1", agent: "claude_code", source: "github"}] =
              Repo.all(from e in Event, where: e.kind == "pull_request")
+  end
+
+  test "a GraphQL error leaves the survival of a pull request unchecked" do
+    insert_pr(1, "merged")
+    Repo.update_all(PullRequest, set: [merge_commit_sha: "m1"])
+
+    Req.Test.stub(Outcomes.GitHub, fn conn ->
+      case conn.request_path do
+        "/repos/acme/shop/pulls/1/files" ->
+          Req.Test.json(conn, [%{"filename" => "a.ex", "additions" => 10, "status" => "added"}])
+
+        "/graphql" ->
+          Req.Test.json(conn, %{"data" => nil, "errors" => [%{"type" => "RATE_LIMITED"}]})
+      end
+    end)
+
+    assert [{_url, {:graphql, _}}] = Outcomes.measure_survival()
+    assert %{surviving_lines: nil, survival_checked_at: nil} = Repo.one!(PullRequest)
   end
 
   test "outcomes: merge rate leaves open pull requests out, and split cost never exceeds session cost" do

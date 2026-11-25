@@ -12,8 +12,8 @@ defmodule Geared.Outcomes do
   - A `Geared-Session: <id>` trailer in a commit of a pull request, in the
     repositories of `GEARED_GITHUB_REPOS`.
 
-  `sync/1` reads only the linked pull requests. A merged or closed pull
-  request is not read again.
+  `sync/1` reads only the linked pull requests. A merged pull request is
+  not read again. A closed one is, because it can be reopened.
   """
 
   import Ecto.Query
@@ -33,8 +33,9 @@ defmodule Geared.Outcomes do
     days = Keyword.get(opts, :days, 30)
 
     repos = Keyword.get_lazy(opts, :repos, &repos/0)
-    trailer_links = Enum.flat_map(repos, &scan_repo(&1, days))
-    links_inserted = Activity.insert(Event, trailer_links)
+    scans = Enum.map(repos, &scan_repo(&1, days))
+    links_inserted = Activity.insert(Event, Enum.flat_map(scans, &elem(&1, 0)))
+    scan_errors = Enum.flat_map(scans, &elem(&1, 1))
 
     done = done_urls()
     targets = Enum.reject(linked(), &MapSet.member?(done, &1["url"]))
@@ -53,7 +54,8 @@ defmodule Geared.Outcomes do
       linked: length(linked()),
       trailer_links: links_inserted,
       fetched: length(fetched),
-      errors: for({:error, url, reason} <- results, do: {url, reason}) ++ survival_errors,
+      errors:
+        scan_errors ++ for({:error, url, reason} <- results, do: {url, reason}) ++ survival_errors,
       milliseconds: System.monotonic_time(:millisecond) - started
     }
   end
@@ -113,9 +115,8 @@ defmodule Geared.Outcomes do
       |> Enum.filter(&(&1["additions"] > 0 and &1["status"] != "removed"))
       |> Enum.reduce_while({:ok, pr, 0}, fn file, {:ok, pr, total} ->
         case GitHub.graphql(@blame, %{owner: owner, name: name, path: file["filename"]}) do
+          # A file that is no longer in the default branch has no ranges.
           {:ok, data} -> {:cont, {:ok, pr, total + blamed_lines(data, shas)}}
-          # The file is no longer in the default branch, so none of its lines survive.
-          {:error, {:graphql, _}} -> {:cont, {:ok, pr, total}}
           {:error, reason} -> {:halt, {:error, pr, reason}}
         end
       end)
@@ -153,7 +154,7 @@ defmodule Geared.Outcomes do
   end
 
   defp done_urls do
-    from(p in PullRequest, where: p.state in ["merged", "closed"], select: p.url)
+    from(p in PullRequest, where: p.state == "merged", select: p.url)
     |> Repo.all()
     |> MapSet.new()
   end
@@ -201,34 +202,41 @@ defmodule Geared.Outcomes do
 
   # Pull requests updated in the last `days`, and the sessions in the
   # trailers of their commits.
+  # Returns `{links, errors}`.
   defp scan_repo(repo, days) do
     since = DateTime.add(DateTime.utc_now(), -days * 86_400)
 
-    with {:ok, prs} <-
-           GitHub.get_all(
-             "/repos/#{repo}/pulls",
-             [state: "all", sort: "updated", direction: "desc"],
-             500
-           ) do
-      prs
-      |> Enum.filter(&(DateTime.compare(time(&1["updated_at"]), since) != :lt))
-      |> Enum.flat_map(&trailer_links(repo, &1))
-      |> with_agents()
-    else
-      _ -> []
+    case GitHub.get_all(
+           "/repos/#{repo}/pulls",
+           [state: "all", sort: "updated", direction: "desc"],
+           500
+         ) do
+      {:ok, prs} ->
+        results =
+          prs
+          |> Enum.filter(&(DateTime.compare(time(&1["updated_at"]), since) != :lt))
+          |> Task.async_stream(&trailer_links(repo, &1), max_concurrency: 4, timeout: 120_000)
+          |> Enum.map(fn {:ok, result} -> result end)
+
+        links = for({:ok, links} <- results, do: links) |> List.flatten() |> with_agents()
+        {links, for({:error, url, reason} <- results, do: {url, reason})}
+
+      {:error, reason} ->
+        {[], [{repo, reason}]}
     end
   end
 
   defp trailer_links(repo, pr) do
     case GitHub.get_all("/repos/#{repo}/pulls/#{pr["number"]}/commits", [], 250) do
       {:ok, commits} ->
-        commits
-        |> Enum.flat_map(&trailer_sessions(get_in(&1, ["commit", "message"])))
-        |> Enum.uniq()
-        |> Enum.map(&link(&1, repo, pr))
+        {:ok,
+         commits
+         |> Enum.flat_map(&trailer_sessions(get_in(&1, ["commit", "message"])))
+         |> Enum.uniq()
+         |> Enum.map(&link(&1, repo, pr))}
 
-      _ ->
-        []
+      {:error, reason} ->
+        {:error, pr["html_url"], reason}
     end
   end
 

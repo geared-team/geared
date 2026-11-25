@@ -118,7 +118,7 @@ defmodule GearedWeb.OutcomesLive do
           id="stat-survival"
           label="Code survival"
           value={percent(@o.survival)}
-          hint={"added lines still in the default branch, #{@o.survival_checked} PRs checked"}
+          hint={survival_hint(@o)}
         />
       </section>
 
@@ -233,6 +233,12 @@ defmodule GearedWeb.OutcomesLive do
     do: "#{round(lines / added * 100)}%"
 
   defp survival(_pr), do: "–"
+
+  defp survival_hint(%{survival_checked: 0}), do: "added lines still in the default branch"
+
+  defp survival_hint(o),
+    do:
+      "added lines still in the default branch, #{o.survival_checked} PRs, median #{round(o.survival_median_age_days)} days after merge"
 
   defp sync_errors([]), do: ""
   defp sync_errors([{_url, :no_token} | _]), do: "No GitHub token. Set GEARED_GITHUB_TOKEN."

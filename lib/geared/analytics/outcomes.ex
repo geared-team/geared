@@ -98,7 +98,11 @@ defmodule Geared.Analytics.Outcomes do
             Enum.sum_by(checked, & &1.pr.surviving_lines) /
               Enum.sum_by(checked, & &1.pr.additions)
         ),
-      survival_checked: length(checked)
+      survival_checked: length(checked),
+      survival_median_age_days:
+        checked
+        |> Enum.map(&(DateTime.diff(&1.pr.survival_checked_at, &1.pr.merged_at) / 86_400))
+        |> median()
     }
   end
 

@@ -46,13 +46,16 @@ defmodule Geared.Import do
     files =
       [{Claude, opts[:claude_dir]}, {Codex, opts[:codex_dir]}]
       |> Enum.flat_map(fn {parser, dir} -> list(parser, Path.expand(dir), since) end)
+      # Oldest first, and in this order below: when a resumed session copies
+      # records into a newer file, the original session keeps them.
+      |> Enum.sort_by(& &1.mtime)
 
     known = known_files(Enum.map(files, & &1.path))
     changed = Enum.reject(files, &(known[&1.path] == {&1.size, &1.mtime, @parser_version}))
 
     parsed =
       changed
-      |> Task.async_stream(&{&1, parse(&1)}, timeout: :infinity, ordered: false)
+      |> Task.async_stream(&{&1, parse(&1)}, timeout: :infinity)
       |> Enum.map(fn {:ok, result} -> result end)
 
     rows =
