@@ -1,5 +1,10 @@
 import Config
 
+# The time zone for day and week buckets on the dashboard, for example
+# "America/Sao_Paulo". Postgres converts the times, so any name that
+# Postgres knows works.
+config :geared, timezone: System.get_env("GEARED_TIMEZONE", "Etc/UTC")
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

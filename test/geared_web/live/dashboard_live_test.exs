@@ -6,11 +6,24 @@ defmodule GearedWeb.DashboardLiveTest do
 
   test "shows new telemetry without a reload", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/?range=all")
-    refute has_element?(view, "#cost-by-model", "claude-haiku-5-5")
+    assert has_element?(view, "#empty")
 
-    Geared.Telemetry.ingest("metrics", otlp("claude_metrics"))
+    Geared.Telemetry.ingest("logs", otlp("claude_logs"))
 
-    assert has_element?(view, "#cost-by-model", "claude-haiku-5-5")
+    refute has_element?(view, "#empty")
+    assert has_element?(view, "#models", "claude-haiku-5-5")
     assert has_element?(view, "#stat-cost", "$0.01")
+    assert has_element?(view, "#chart-tokens svg")
+  end
+
+  test "filters by agent", %{conn: conn} do
+    Geared.Telemetry.ingest("logs", otlp("claude_logs"))
+    Geared.Telemetry.ingest("logs", otlp("codex_logs"))
+
+    {:ok, view, _html} = live(conn, ~p"/?range=all")
+    assert has_element?(view, "#models", "Codex")
+
+    view |> element("#agent-claude_code") |> render_click()
+    refute has_element?(view, "#models", "Codex")
   end
 end

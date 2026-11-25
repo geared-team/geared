@@ -1,0 +1,309 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "codex_exec"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "0.171.0"
+            }
+          },
+          {
+            "key": "host.id",
+            "value": {
+              "stringValue": "fixture-node.invalid"
+            }
+          }
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": {
+            "name": "synthetic.codex"
+          },
+          "metrics": [
+            {
+              "name": "codex.tool.call",
+              "sum": {
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015000000000",
+                    "asInt": "1",
+                    "attributes": [
+                      {
+                        "key": "tool_name",
+                        "value": {
+                          "stringValue": "exec_command"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015100000000",
+                    "asInt": "1",
+                    "attributes": [
+                      {
+                        "key": "tool_name",
+                        "value": {
+                          "stringValue": "exec"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "aggregationTemporality": 1,
+                "isMonotonic": true
+              }
+            },
+            {
+              "name": "codex.tool.call.duration_ms",
+              "histogram": {
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015200000000",
+                    "count": "1",
+                    "sum": 87.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "attributes": [
+                      {
+                        "key": "tool_name",
+                        "value": {
+                          "stringValue": "exec_command"
+                        }
+                      }
+                    ],
+                    "min": 87.0,
+                    "max": 87.0
+                  },
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015300000000",
+                    "count": "1",
+                    "sum": 125.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "attributes": [
+                      {
+                        "key": "tool_name",
+                        "value": {
+                          "stringValue": "exec"
+                        }
+                      }
+                    ],
+                    "min": 125.0,
+                    "max": 125.0
+                  }
+                ],
+                "aggregationTemporality": 1
+              }
+            },
+            {
+              "name": "codex.turn.e2e_duration_ms",
+              "histogram": {
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015400000000",
+                    "count": "1",
+                    "sum": 9275.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "min": 9275.0,
+                    "max": 9275.0
+                  }
+                ],
+                "aggregationTemporality": 1
+              }
+            },
+            {
+              "name": "codex.turn.token_usage",
+              "histogram": {
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015500000000",
+                    "count": "1",
+                    "sum": 22000.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "attributes": [
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "input"
+                        }
+                      }
+                    ],
+                    "min": 22000.0,
+                    "max": 22000.0
+                  },
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015600000000",
+                    "count": "1",
+                    "sum": 10000.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "attributes": [
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "cached"
+                        }
+                      }
+                    ],
+                    "min": 10000.0,
+                    "max": 10000.0
+                  },
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015700000000",
+                    "count": "1",
+                    "sum": 100.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "attributes": [
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "output"
+                        }
+                      }
+                    ],
+                    "min": 100.0,
+                    "max": 100.0
+                  },
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015800000000",
+                    "count": "1",
+                    "sum": 19947.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "attributes": [
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "input"
+                        }
+                      }
+                    ],
+                    "min": 19947.0,
+                    "max": 19947.0
+                  },
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608015900000000",
+                    "count": "1",
+                    "sum": 10224.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "attributes": [
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "cached"
+                        }
+                      }
+                    ],
+                    "min": 10224.0,
+                    "max": 10224.0
+                  },
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608016000000000",
+                    "count": "1",
+                    "sum": 116.0,
+                    "bucketCounts": [
+                      "1",
+                      "0"
+                    ],
+                    "explicitBounds": [
+                      100000.0
+                    ],
+                    "attributes": [
+                      {
+                        "key": "type",
+                        "value": {
+                          "stringValue": "output"
+                        }
+                      }
+                    ],
+                    "min": 116.0,
+                    "max": 116.0
+                  }
+                ],
+                "aggregationTemporality": 1
+              }
+            },
+            {
+              "name": "codex.conversation.turn.count",
+              "sum": {
+                "dataPoints": [
+                  {
+                    "startTimeUnixNano": "1795608000000000000",
+                    "timeUnixNano": "1795608016100000000",
+                    "asInt": "1"
+                  }
+                ],
+                "aggregationTemporality": 1,
+                "isMonotonic": true
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

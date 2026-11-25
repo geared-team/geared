@@ -43,6 +43,7 @@ defmodule GearedWeb.Endpoint do
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library(),
+    body_reader: {GearedWeb.BodyReader, :read_body, []},
     length: 64_000_000
 
   plug Plug.MethodOverride

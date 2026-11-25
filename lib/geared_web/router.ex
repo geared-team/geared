@@ -14,6 +14,7 @@ defmodule GearedWeb.Router do
     pipe_through :browser
 
     live "/", DashboardLive
+    live "/setup", SetupLive
   end
 
   scope "/v1", GearedWeb do

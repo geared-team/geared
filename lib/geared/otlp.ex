@@ -6,21 +6,27 @@ defmodule Geared.Otlp do
   attributes, so every row carries its full context (team, session, model).
   """
 
-  @doc "Rows for every sum and gauge data point in an ExportMetricsServiceRequest."
+  @doc """
+  Rows for every sum, gauge and histogram data point in an
+  ExportMetricsServiceRequest. A histogram point stores its sum as `value`
+  and its count as `count`.
+  """
   def metric_points(%{"resourceMetrics" => resource_metrics}) do
     for rm <- resource_metrics,
         resource = attributes(get_in(rm, ["resource", "attributes"])),
         sm <- Map.get(rm, "scopeMetrics", []),
         metric <- Map.get(sm, "metrics", []),
-        {data, temporality} <- [number_data(metric)],
+        {instrument, data} <- [instrument(metric)],
         dp <- Map.get(data, "dataPoints", []) do
       attrs = Map.merge(resource, attributes(dp["attributes"]))
 
       %{
         name: metric["name"],
-        session_id: attrs["session.id"],
-        value: number(dp["asDouble"] || dp["asInt"]) * 1.0,
-        temporality: temporality,
+        instrument: instrument,
+        session_id: session_id(attrs),
+        value: number(dp["asDouble"] || dp["asInt"] || dp["sum"]) * 1.0,
+        count: if(instrument == "histogram", do: number(dp["count"]) * 1.0),
+        temporality: data["aggregationTemporality"],
         start_time: time(dp["startTimeUnixNano"]),
         time: time(dp["timeUnixNano"]),
         attributes: attrs
@@ -40,7 +46,7 @@ defmodule Geared.Otlp do
 
       %{
         name: event_name(any_value(record["body"]), attrs),
-        session_id: attrs["session.id"],
+        session_id: session_id(attrs),
         time: time(record["timeUnixNano"]) || time(record["observedTimeUnixNano"]),
         attributes: attrs
       }
@@ -62,23 +68,29 @@ defmodule Geared.Otlp do
   defp attributes(nil), do: %{}
   defp attributes(list), do: Map.new(list, &{&1["key"], any_value(&1["value"])})
 
-  defp number_data(%{"sum" => sum}), do: {sum, sum["aggregationTemporality"]}
-  defp number_data(%{"gauge" => gauge}), do: {gauge, nil}
-  defp number_data(_), do: {%{}, nil}
+  defp instrument(%{"sum" => data}), do: {"sum", data}
+  defp instrument(%{"gauge" => data}), do: {"gauge", data}
+  defp instrument(%{"histogram" => data}), do: {"histogram", data}
+  defp instrument(%{"exponentialHistogram" => data}), do: {"histogram", data}
+  defp instrument(_), do: {"unsupported", %{}}
+
+  # Claude Code sends `session.id`. Codex sends `conversation.id`.
+  defp session_id(attrs), do: attrs["session.id"] || attrs["conversation.id"]
 
   defp event_name(body, _attrs) when is_binary(body), do: body
   defp event_name(_body, attrs), do: attrs["event.name"] || "unknown"
 
-  defp number(v) when is_number(v), do: v
+  @doc "Reads a number that OTLP/JSON may send as a number or as a string."
+  def number(v) when is_number(v), do: v
 
-  defp number(v) when is_binary(v) do
+  def number(v) when is_binary(v) do
     case Integer.parse(v) do
       {int, ""} -> int
       _ -> elem(Float.parse(v), 0)
     end
   end
 
-  defp number(nil), do: 0
+  def number(nil), do: 0
 
   defp time(nil), do: nil
 

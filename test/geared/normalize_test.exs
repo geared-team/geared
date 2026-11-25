@@ -1,0 +1,112 @@
+defmodule Geared.NormalizeTest do
+  use ExUnit.Case, async: true
+
+  import Geared.Fixtures
+  alias Geared.{Normalize, Otlp}
+
+  defp events(name), do: name |> otlp() |> Otlp.events() |> Enum.map(&Normalize.event/1)
+  defp metrics(name), do: name |> otlp() |> Otlp.metric_points() |> Enum.map(&Normalize.metric/1)
+  defp kind(rows, kind), do: Enum.filter(rows, &(&1.kind == kind))
+  defp sum(rows, key), do: rows |> Enum.map(& &1.data[key]) |> Enum.sum()
+
+  test "Codex input tokens exclude cached tokens, like Claude Code" do
+    requests = "codex_logs" |> events() |> kind("request")
+
+    assert length(requests) == 3
+    assert Enum.all?(requests, &(&1.agent == "codex"))
+    assert Enum.all?(requests, &(&1.session_id == "00000000-0000-4000-8000-000000000002"))
+    assert sum(requests, "cache_read_tokens") == 20_224
+    assert sum(requests, "output_tokens") == 216
+
+    # `codex exec` printed "tokens used 21,939" for this run. The 2 extra
+    # tokens come from a warm-up request outside the turn.
+    assert sum(requests, "input_tokens") + sum(requests, "output_tokens") == 21_939 + 2
+  end
+
+  test "Claude Code requests keep the cost that Claude Code reports" do
+    [request] = "claude_logs" |> events() |> kind("request")
+
+    assert request.agent == "claude_code"
+    assert request.data["cost_usd"] == 0.0069684199999999995
+
+    assert Map.take(
+             request.data,
+             ~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens)
+           ) ==
+             %{
+               "input_tokens" => 2,
+               "output_tokens" => 494,
+               "cache_read_tokens" => 12_062,
+               "cache_creation_tokens" => 33_003
+             }
+  end
+
+  test "maps tool results and decisions of both agents to the same kinds" do
+    claude = events("claude_logs")
+    codex = events("codex_logs")
+
+    assert [
+             %{data: %{"tool" => "Bash", "success" => false, "error_type" => "ShellError"}},
+             %{data: %{"tool" => "Write", "success" => true}}
+           ] =
+             claude |> kind("tool_result") |> Enum.sort_by(& &1.data["tool"])
+
+    assert [
+             %{
+               data: %{"decision" => "accept", "decided_by" => "config", "tool" => "exec_command"}
+             }
+           ] =
+             kind(codex, "tool_decision")
+
+    assert codex |> kind("tool_result") |> Enum.all?(& &1.data["success"])
+    assert [%{data: %{"prompt_length" => 49}}] = kind(codex, "prompt")
+  end
+
+  test "log lines that are not events keep no kind" do
+    line = "codex_logs" |> events() |> Enum.find(&(&1.name == "flushing OTEL metrics"))
+
+    assert line.agent == "codex"
+    assert line.kind == nil
+  end
+
+  test "converts agent time to seconds for both agents" do
+    [codex_turn] = "codex_metrics" |> metrics() |> Enum.filter(&(&1.measure == "agent_seconds"))
+    assert_in_delta codex_turn.value, 9.275, 0.0001
+    assert codex_turn.instrument == "histogram"
+
+    claude = metrics("claude_metrics")
+    assert Enum.all?(claude, &(&1.agent == "claude_code"))
+
+    assert claude |> Enum.filter(& &1.measure) |> Map.new(&{&1.measure, &1.value}) ==
+             %{"lines_added" => 2.0, "lines_removed" => 0.0, "edits_accepted" => 1.0}
+  end
+
+  test "Claude Code request events give the same cost and tokens as its metrics" do
+    [request] = "claude_logs" |> events() |> kind("request")
+    metrics = metrics("claude_metrics")
+
+    metric = fn name, type ->
+      Enum.find(metrics, &(&1.name == name and &1.attributes["type"] == type)).value
+    end
+
+    assert request.data["cost_usd"] == metric.("claude_code.cost.usage", nil)
+    assert request.data["input_tokens"] == metric.("claude_code.token.usage", "input")
+    assert request.data["output_tokens"] == metric.("claude_code.token.usage", "output")
+    assert request.data["cache_read_tokens"] == metric.("claude_code.token.usage", "cacheRead")
+
+    assert request.data["cache_creation_tokens"] ==
+             metric.("claude_code.token.usage", "cacheCreation")
+  end
+
+  test "keeps only a command and its subcommand from tool arguments" do
+    prefix = fn cmd ->
+      Normalize.command_prefix(%{"arguments" => Jason.encode!(%{"cmd" => cmd})})
+    end
+
+    assert prefix.("git status --short") == "git status"
+    assert prefix.("/usr/bin/git log -5") == "git log"
+    assert prefix.("cat secrets/.env") == "cat"
+    assert prefix.("ls -la /home/dev") == "ls"
+    assert Normalize.command_prefix(%{"arguments" => "const r = await tools.exec()"}) == nil
+  end
+end

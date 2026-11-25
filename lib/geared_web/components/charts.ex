@@ -1,0 +1,169 @@
+defmodule GearedWeb.Charts do
+  @moduledoc """
+  Server-rendered SVG charts. They need no JavaScript, so they update with
+  every LiveView render.
+  """
+
+  use Phoenix.Component
+
+  @width 360
+  @height 170
+  @left 40
+  @right 8
+  @top 8
+  @bottom 24
+  @gap 2
+
+  @doc """
+  A stacked column chart with one column for each bucket.
+
+  `series` is a list of `{key, label, css_color}`. `values` maps
+  `{bucket, key}` to a number. `format` formats axis and tooltip values.
+  """
+  attr :id, :string, required: true
+  attr :buckets, :list, required: true
+  attr :series, :list, required: true
+  attr :values, :map, required: true
+  attr :format, :any, required: true
+  attr :bucket_label, :any, required: true
+  attr :integer, :boolean, default: false, doc: "counts: axis steps of at least 1"
+
+  def stacked_columns(assigns) do
+    totals = Enum.map(assigns.buckets, fn b -> total(assigns.values, b, assigns.series) end)
+    {max, ticks} = scale(Enum.max([0 | totals]), assigns.integer)
+    plot_w = @width - @left - @right
+    plot_h = @height - @top - @bottom
+    n = max(length(assigns.buckets), 1)
+    slot = plot_w / n
+    bar = min(24, slot * 0.7)
+    label_every = max(1, ceil(n / 8))
+
+    columns =
+      assigns.buckets
+      |> Enum.with_index()
+      |> Enum.map(fn {bucket, i} ->
+        x = @left + i * slot + (slot - bar) / 2
+        segments = segments(bucket, assigns.series, assigns.values, max, plot_h)
+        %{bucket: bucket, i: i, x: x, slot_x: @left + i * slot, segments: segments}
+      end)
+
+    assigns =
+      assign(assigns,
+        width: @width,
+        height: @height,
+        columns: columns,
+        bar: bar,
+        slot: slot,
+        label_every: label_every,
+        ticks: Enum.map(ticks, &{&1, y(&1, max, plot_h)}),
+        plot_left: @left,
+        plot_right: @width - @right,
+        baseline: @top + plot_h
+      )
+
+    ~H"""
+    <div id={@id}>
+      <div :if={length(@series) > 1} class="flex flex-wrap gap-x-4 gap-y-1 text-xs opacity-80 mb-2">
+        <span :for={{_key, label, color} <- @series} class="inline-flex items-center gap-1.5">
+          <span class="inline-block size-2 rounded-full" style={"background: #{color}"} />{label}
+        </span>
+      </div>
+      <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
+        <g :for={{value, ty} <- @ticks}>
+          <line
+            x1={@plot_left}
+            x2={@plot_right}
+            y1={ty}
+            y2={ty}
+            class="stroke-base-300"
+            stroke-width="1"
+          />
+          <text
+            x={@plot_left - 6}
+            y={ty + 3}
+            text-anchor="end"
+            class="fill-current opacity-60"
+            font-size="10"
+          >
+            {@format.(value)}
+          </text>
+        </g>
+        <g :for={col <- @columns}>
+          <%= for seg <- col.segments do %>
+            <path d={bar_path(col.x, seg.y, @bar, seg.h, seg.top?)} style={"fill: #{seg.color}"} />
+          <% end %>
+          <rect x={col.slot_x} y="0" width={@slot} height={@baseline} fill="transparent">
+            <title>{tooltip(col.bucket, @series, @values, @format, @bucket_label)}</title>
+          </rect>
+          <text
+            :if={rem(col.i, @label_every) == 0}
+            x={col.x + @bar / 2}
+            y={@baseline + 15}
+            text-anchor="middle"
+            class="fill-current opacity-60"
+            font-size="10"
+          >
+            {@bucket_label.(col.bucket)}
+          </text>
+        </g>
+      </svg>
+    </div>
+    """
+  end
+
+  defp total(values, bucket, series),
+    do: Enum.reduce(series, 0, fn {key, _, _}, acc -> acc + (values[{bucket, key}] || 0) end)
+
+  # Segments from the baseline up. A 2px gap separates touching segments.
+  defp segments(bucket, series, values, max, plot_h) do
+    parts =
+      for {key, _label, color} <- series,
+          v = values[{bucket, key}] || 0,
+          v > 0,
+          do: {v, color}
+
+    last = length(parts) - 1
+
+    {segments, _} =
+      parts
+      |> Enum.with_index()
+      |> Enum.map_reduce(0, fn {{v, color}, i}, acc ->
+        bottom = y(acc, max, plot_h)
+        top = y(acc + v, max, plot_h)
+        gap = if i > 0, do: @gap, else: 0
+        h = max(bottom - top - gap, 1)
+        {%{y: bottom - gap - h, h: h, color: color, top?: i == last}, acc + v}
+      end)
+
+    segments
+  end
+
+  defp y(value, max, plot_h), do: @top + plot_h - value / max * plot_h
+
+  # The top segment gets a 4px rounded data end. The baseline end stays square.
+  defp bar_path(x, y, w, h, true) do
+    r = min(4, min(w / 2, h))
+
+    "M#{x},#{y + h} L#{x},#{y + r} Q#{x},#{y} #{x + r},#{y} L#{x + w - r},#{y} Q#{x + w},#{y} #{x + w},#{y + r} L#{x + w},#{y + h} Z"
+  end
+
+  defp bar_path(x, y, w, h, false), do: "M#{x},#{y} h#{w} v#{h} h#{-w} Z"
+
+  defp tooltip(bucket, series, values, format, bucket_label) do
+    lines = for {key, label, _} <- series, do: "#{label}: #{format.(values[{bucket, key}] || 0)}"
+    Enum.join([bucket_label.(bucket) | lines], "\n")
+  end
+
+  @doc false
+  # A "nice" axis maximum and 4 ticks: steps of 1, 2 or 5 times a power of 10.
+  def scale(max, integer \\ false)
+  def scale(max, _integer) when max <= 0, do: {1, [0]}
+
+  def scale(max, integer) do
+    raw = if integer, do: Kernel.max(max / 4, 1), else: max / 4
+    magnitude = :math.pow(10, :math.floor(:math.log10(raw)))
+    step = Enum.find([1, 2, 5, 10], &(&1 * magnitude >= raw)) * magnitude
+    top = step * 4
+    {top, Enum.map(0..4, &(&1 * step))}
+  end
+end

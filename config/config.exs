@@ -8,6 +8,8 @@
 import Config
 
 config :geared,
+  # Attributes that Geared removes before it stores a payload or a row.
+  attribute_denylist: ~w(prompt prompt_text response output arguments tool_parameters tool_input),
   ecto_repos: [Geared.Repo],
   generators: [timestamp_type: :utc_datetime]
 

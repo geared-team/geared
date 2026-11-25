@@ -2,94 +2,233 @@ defmodule Geared.Dashboard do
   @moduledoc """
   Aggregates for the dashboard.
 
-  Only delta-temporality points are summed (the Claude Code default). Summing
-  cumulative points would count the same usage many times.
+  Queries read only the normalized columns: `kind` and `data` on events,
+  `measure` on metric points. They have no branches for each agent.
+
+  Only delta-temporality points are summed (the Claude Code and Codex
+  default). Summing cumulative points would count the same usage many times.
   """
 
   import Ecto.Query
-
   alias Geared.Repo
   alias Geared.Telemetry.{Event, MetricPoint}
 
   @delta 1
 
+  defmacrop tokens_sql(data) do
+    quote do
+      fragment(
+        "coalesce((?->>'input_tokens')::bigint, 0) + coalesce((?->>'output_tokens')::bigint, 0) + coalesce((?->>'cache_read_tokens')::bigint, 0) + coalesce((?->>'cache_creation_tokens')::bigint, 0)",
+        unquote(data),
+        unquote(data),
+        unquote(data),
+        unquote(data)
+      )
+    end
+  end
+
+  defmacrop cost_sql(data), do: quote(do: fragment("(?->>'cost_usd')::float", unquote(data)))
+  defmacrop team_sql(attrs), do: quote(do: fragment("?->>'team.name'", unquote(attrs)))
+
+  @doc """
+  Filters: `since` and `until` (DateTime), `team` and `agent` (nil for all).
+  """
   def summary(filters) do
+    requests = requests(filters)
+
     %{
-      sessions: active_sessions(filters),
-      cost: total(filters, "claude_code.cost.usage"),
-      cost_by_model: sum_by(filters, "claude_code.cost.usage", "model"),
-      cost_by_team: sum_by(filters, "claude_code.cost.usage", "team.name"),
-      tokens: Map.new(sum_by(filters, "claude_code.token.usage", "type")),
-      lines: Map.new(sum_by(filters, "claude_code.lines_of_code.count", "type")),
-      commits: total(filters, "claude_code.commit.count"),
-      pull_requests: total(filters, "claude_code.pull_request.count"),
-      decisions: Map.new(sum_by(filters, "claude_code.code_edit_tool.decision", "decision")),
-      active_time: Map.new(sum_by(filters, "claude_code.active_time.total", "type")),
+      headline: headline(filters),
+      cost_by_team: cost_by_team(requests),
+      models: models(filters),
+      tokens: tokens(filters),
+      measures: measures(filters),
       tool_results: tool_results(filters),
-      api_errors: count_events(filters, "claude_code.api_error"),
+      api_errors: count_kind(filters, "api_error"),
       recent_sessions: recent_sessions(filters)
     }
   end
 
+  @doc "Headline numbers for one window. The dashboard compares two windows."
+  def headline(filters) do
+    measures = measures(filters)
+
+    %{
+      sessions: sessions(filters),
+      cost: requests(filters) |> select([e], coalesce(sum(cost_sql(e.data)), 0.0)) |> Repo.one(),
+      tokens: tokens(filters) |> Map.values() |> Enum.sum(),
+      agent_seconds: measures["agent_seconds"] || 0.0,
+      human_seconds: measures["human_seconds"] || 0.0,
+      commits: measures["commits"] || 0.0,
+      pull_requests: measures["pull_requests"] || 0.0
+    }
+  end
+
+  @doc """
+  Sessions, tokens and cost for each time bucket and agent. Times are stored
+  as UTC timestamps without a zone, so the query marks them as UTC before it
+  converts them to the dashboard time zone. Buckets with no
+  data are included, so every series has the same length.
+  """
+  def series(filters, bucket) when bucket in ["hour", "day", "week"] do
+    tz = timezone()
+
+    rows =
+      from(e in Event,
+        where: not is_nil(e.kind),
+        group_by: [selected_as(:bucket), e.agent],
+        select: %{
+          bucket:
+            selected_as(
+              type(
+                fragment(
+                  "date_trunc(?, (? AT TIME ZONE 'UTC') AT TIME ZONE ?)",
+                  ^bucket,
+                  e.time,
+                  ^tz
+                ),
+                :naive_datetime_usec
+              ),
+              :bucket
+            ),
+          agent: e.agent,
+          sessions: count(e.session_id, :distinct),
+          tokens: filter(sum(tokens_sql(e.data)), e.kind == "request"),
+          cost: filter(sum(cost_sql(e.data)), e.kind == "request")
+        }
+      )
+      |> scope(filters)
+      |> Repo.all()
+      |> Enum.map(&%{&1 | tokens: to_number(&1.tokens)})
+
+    %{buckets: buckets(filters, bucket), rows: rows}
+  end
+
+  @doc "Distinct team names, from events and metric points."
   def teams do
-    from(p in MetricPoint,
-      where: not is_nil(fragment("?->>'team.name'", p.attributes)),
+    events =
+      from(e in Event,
+        where: not is_nil(team_sql(e.attributes)),
+        distinct: true,
+        select: %{v: team_sql(e.attributes)}
+      )
+
+    points =
+      from(p in MetricPoint,
+        where: not is_nil(team_sql(p.attributes)),
+        distinct: true,
+        select: %{v: team_sql(p.attributes)}
+      )
+
+    from(s in subquery(union(events, ^points)), distinct: true, select: s.v, order_by: s.v)
+    |> Repo.all()
+  end
+
+  @doc "Distinct agents that sent data."
+  def agents do
+    from(e in Event,
+      where: not is_nil(e.agent),
       distinct: true,
-      select: fragment("?->>'team.name'", p.attributes),
-      order_by: fragment("?->>'team.name'", p.attributes)
+      select: e.agent,
+      order_by: e.agent
     )
     |> Repo.all()
   end
 
-  defp points(filters, name) do
-    MetricPoint
-    |> where([p], p.name == ^name and p.temporality == @delta)
-    |> scope(filters)
+  @doc "The time of the oldest event, or nil when there is no data."
+  def first_time, do: Repo.one(from e in Event, where: not is_nil(e.kind), select: min(e.time))
+
+  def timezone, do: Application.get_env(:geared, :timezone, "Etc/UTC")
+
+  defp requests(filters), do: from(e in Event, where: e.kind == "request") |> scope(filters)
+
+  defp scope(query, filters) do
+    query
+    |> where([r], r.time >= ^filters.since and r.time < ^filters.until)
+    |> then(fn q ->
+      if filters[:team], do: where(q, [r], team_sql(r.attributes) == ^filters.team), else: q
+    end)
+    |> then(fn q -> if filters[:agent], do: where(q, [r], r.agent == ^filters.agent), else: q end)
   end
 
-  defp scope(query, %{since: since, team: team}) do
-    query = where(query, [r], r.time >= ^since)
+  defp sessions(filters) do
+    events =
+      from(e in Event,
+        where: not is_nil(e.kind) and not is_nil(e.session_id),
+        select: %{id: e.session_id}
+      )
+      |> scope(filters)
 
-    if team,
-      do: where(query, [r], fragment("?->>'team.name'", r.attributes) == ^team),
-      else: query
+    points =
+      from(p in MetricPoint,
+        where: not is_nil(p.measure) and not is_nil(p.session_id),
+        select: %{id: p.session_id}
+      )
+      |> scope(filters)
+
+    from(s in subquery(union(events, ^points)), select: count(s.id, :distinct)) |> Repo.one()
   end
 
-  defp total(filters, name) do
-    Repo.one(from p in points(filters, name), select: coalesce(sum(p.value), 0.0))
+  defp tokens(filters) do
+    requests(filters)
+    |> select([e], %{
+      "input_tokens" => sum(fragment("(?->>'input_tokens')::bigint", e.data)),
+      "output_tokens" => sum(fragment("(?->>'output_tokens')::bigint", e.data)),
+      "cache_read_tokens" => sum(fragment("(?->>'cache_read_tokens')::bigint", e.data)),
+      "cache_creation_tokens" => sum(fragment("(?->>'cache_creation_tokens')::bigint", e.data))
+    })
+    |> Repo.one()
+    |> Map.new(fn {k, v} -> {k, to_number(v)} end)
   end
 
-  defp sum_by(filters, name, key) do
-    from(p in points(filters, name),
-      group_by: selected_as(:key),
-      select: {selected_as(fragment("?->>?", p.attributes, ^key), :key), sum(p.value)},
-      order_by: [desc: sum(p.value)]
+  defp models(filters) do
+    from(e in requests(filters),
+      group_by: [selected_as(:model), e.agent],
+      select: %{
+        model: selected_as(fragment("?->>'model'", e.data), :model),
+        agent: e.agent,
+        tokens: sum(tokens_sql(e.data)),
+        cost: sum(cost_sql(e.data))
+      },
+      order_by: [desc_nulls_last: sum(cost_sql(e.data)), desc: sum(tokens_sql(e.data))]
+    )
+    |> Repo.all()
+    |> Enum.map(&%{&1 | tokens: to_number(&1.tokens)})
+  end
+
+  defp cost_by_team(requests) do
+    from(e in requests,
+      group_by: selected_as(:team),
+      select: {selected_as(team_sql(e.attributes), :team), sum(cost_sql(e.data))},
+      order_by: [desc_nulls_last: sum(cost_sql(e.data))]
     )
     |> Repo.all()
   end
 
-  defp active_sessions(filters) do
-    from(p in MetricPoint, where: p.temporality == @delta, select: count(p.session_id, :distinct))
+  defp measures(filters) do
+    from(p in MetricPoint,
+      where: not is_nil(p.measure) and p.temporality == @delta,
+      group_by: p.measure,
+      select: {p.measure, sum(p.value)}
+    )
     |> scope(filters)
-    |> Repo.one()
+    |> Repo.all()
+    |> Map.new()
   end
 
-  defp count_events(filters, name) do
-    from(e in Event, where: e.name == ^name, select: count(e.id))
-    |> scope(filters)
-    |> Repo.one()
+  defp count_kind(filters, kind) do
+    from(e in Event, where: e.kind == ^kind, select: count(e.id)) |> scope(filters) |> Repo.one()
   end
 
   defp tool_results(filters) do
     from(e in Event,
-      where: e.name == "claude_code.tool_result",
+      where: e.kind == "tool_result",
       group_by: selected_as(:tool),
       select: %{
-        tool: selected_as(fragment("?->>'tool_name'", e.attributes), :tool),
+        tool: selected_as(fragment("?->>'tool'", e.data), :tool),
         calls: count(e.id),
         failures:
           selected_as(
-            filter(count(e.id), fragment("?->>'success' = 'false'", e.attributes)),
+            filter(count(e.id), fragment("(?->>'success')::boolean = false", e.data)),
             :failures
           )
       },
@@ -100,40 +239,55 @@ defmodule Geared.Dashboard do
   end
 
   defp recent_sessions(filters) do
-    from(p in MetricPoint,
-      where: p.temporality == @delta and not is_nil(p.session_id),
-      group_by: p.session_id,
-      select: %{
-        session_id: p.session_id,
-        team: max(fragment("?->>'team.name'", p.attributes)),
-        started: min(p.time),
-        last_seen: max(p.time),
-        cost: filter(sum(p.value), p.name == "claude_code.cost.usage"),
-        tokens: filter(sum(p.value), p.name == "claude_code.token.usage"),
-        lines_added:
-          filter(
-            sum(p.value),
-            p.name == "claude_code.lines_of_code.count" and
-              fragment("?->>'type'", p.attributes) == "added"
-          ),
-        commits: filter(sum(p.value), p.name == "claude_code.commit.count"),
-        user_seconds:
-          filter(
-            sum(p.value),
-            p.name == "claude_code.active_time.total" and
-              fragment("?->>'type'", p.attributes) == "user"
-          ),
-        cli_seconds:
-          filter(
-            sum(p.value),
-            p.name == "claude_code.active_time.total" and
-              fragment("?->>'type'", p.attributes) == "cli"
-          )
-      },
-      order_by: [desc: max(p.time)],
-      limit: 20
-    )
-    |> scope(filters)
-    |> Repo.all()
+    sessions =
+      from(e in Event,
+        where: not is_nil(e.kind) and not is_nil(e.session_id),
+        group_by: e.session_id,
+        select: %{
+          session_id: e.session_id,
+          agent: max(e.agent),
+          team: max(team_sql(e.attributes)),
+          started: min(e.time),
+          last_seen: max(e.time),
+          cost: filter(sum(cost_sql(e.data)), e.kind == "request"),
+          tokens: filter(sum(tokens_sql(e.data)), e.kind == "request")
+        },
+        order_by: [desc: max(e.time)],
+        limit: 20
+      )
+      |> scope(filters)
+      |> Repo.all()
+
+    ids = Enum.map(sessions, & &1.session_id)
+
+    measures =
+      from(p in MetricPoint,
+        where: p.session_id in ^ids and not is_nil(p.measure) and p.temporality == @delta,
+        group_by: [p.session_id, p.measure],
+        select: {p.session_id, p.measure, sum(p.value)}
+      )
+      |> Repo.all()
+      |> Enum.group_by(&elem(&1, 0), fn {_, m, v} -> {m, v} end)
+      |> Map.new(fn {id, pairs} -> {id, Map.new(pairs)} end)
+
+    Enum.map(sessions, fn s ->
+      Map.merge(%{s | tokens: to_number(s.tokens)}, %{
+        measures: Map.get(measures, s.session_id, %{})
+      })
+    end)
   end
+
+  # Postgres makes the bucket list in the configured time zone, so Geared
+  # needs no time zone database.
+  defp buckets(%{since: since, until: until}, bucket) do
+    Repo.query!(
+      "SELECT generate_series(date_trunc($1, $2::timestamptz AT TIME ZONE $4), date_trunc($1, $3::timestamptz AT TIME ZONE $4), ('1 ' || $1)::interval)",
+      [bucket, since, until, timezone()]
+    ).rows
+    |> Enum.map(&hd/1)
+  end
+
+  defp to_number(%Decimal{} = d), do: Decimal.to_integer(d)
+  defp to_number(nil), do: 0
+  defp to_number(n), do: n
 end
