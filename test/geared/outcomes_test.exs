@@ -142,7 +142,7 @@ defmodule Geared.OutcomesTest do
     assert Outcomes.trailer_sessions(message) == ["abc-1"]
   end
 
-  test "sync reads linked pull requests and links trailer commits, and reads a merged one once" do
+  test "sync reads a linked pull request and its code survival, and reads a merged one once" do
     link(@session, "https://github.com/acme/shop/pull/7", 7)
     test_pid = self()
 
@@ -155,15 +155,36 @@ defmodule Geared.OutcomesTest do
 
         "/repos/acme/shop/pulls/7/commits" ->
           Req.Test.json(conn, [%{"sha" => "a1", "commit" => %{"message" => "x"}}])
+
+        "/repos/acme/shop/pulls/7/files" ->
+          Req.Test.json(conn, [
+            %{"filename" => "lib/a.ex", "additions" => 10, "status" => "modified"},
+            %{"filename" => "old.ex", "additions" => 3, "status" => "removed"}
+          ])
+
+        # Blame of lib/a.ex: lines 1-6 come from the squash commit m1, line
+        # 7 from a1, and lines 8-20 from other commits.
+        "/graphql" ->
+          ranges = [
+            %{"startingLine" => 1, "endingLine" => 6, "commit" => %{"oid" => "m1"}},
+            %{"startingLine" => 7, "endingLine" => 7, "commit" => %{"oid" => "a1"}},
+            %{"startingLine" => 8, "endingLine" => 20, "commit" => %{"oid" => "zz"}}
+          ]
+
+          Req.Test.json(conn, %{
+            "data" => %{"repository" => %{"object" => %{"blame" => %{"ranges" => ranges}}}}
+          })
       end
     end)
 
     assert %{fetched: 1, errors: []} = Outcomes.sync()
-    assert %{state: "merged", commit_shas: ["a1"]} = Repo.one!(PullRequest)
+    assert %{state: "merged", commit_shas: ["a1"], surviving_lines: 7} = Repo.one!(PullRequest)
+    assert_received {:github, "/graphql"}
     assert_received {:github, "/repos/acme/shop/pulls/7"}
 
     assert %{fetched: 0} = Outcomes.sync()
     refute_received {:github, "/repos/acme/shop/pulls/7"}
+    refute_received {:github, "/graphql"}
   end
 
   test "sync links a session from a Geared-Session trailer, with the agent of that session" do

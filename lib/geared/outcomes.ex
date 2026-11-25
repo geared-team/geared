@@ -46,15 +46,89 @@ defmodule Geared.Outcomes do
 
     fetched = for {:ok, attrs} <- results, do: attrs
     upsert(fetched)
+    survival_errors = measure_survival()
     Activity.broadcast("github")
 
     %{
       linked: length(linked()),
       trailer_links: links_inserted,
       fetched: length(fetched),
-      errors: for({:error, url, reason} <- results, do: {url, reason}),
+      errors: for({:error, url, reason} <- results, do: {url, reason}) ++ survival_errors,
       milliseconds: System.monotonic_time(:millisecond) - started
     }
+  end
+
+  @doc """
+  Counts the added lines of each merged pull request that are still in the
+  default branch. Git blame gives each line of a file to the commit that
+  last changed it. A line survives when that commit is a commit of the pull
+  request or its merge commit, which is the squash commit for a squash
+  merge. A moved or reformatted line counts as removed. Each pull request
+  is checked at most once a day. Returns the errors.
+  """
+  def measure_survival do
+    yesterday = DateTime.add(DateTime.utc_now(), -86_400)
+
+    from(p in PullRequest,
+      where:
+        p.state == "merged" and p.additions > 0 and
+          (is_nil(p.survival_checked_at) or p.survival_checked_at < ^yesterday)
+    )
+    |> Repo.all()
+    |> Task.async_stream(&survival/1, max_concurrency: 4, timeout: 300_000, ordered: false)
+    |> Enum.flat_map(fn
+      {:ok, {:ok, pr, lines}} ->
+        pr
+        |> Ecto.Changeset.change(
+          surviving_lines: min(lines, pr.additions),
+          survival_checked_at: DateTime.utc_now(:second)
+        )
+        |> Repo.update!()
+
+        []
+
+      {:ok, {:error, pr, reason}} ->
+        [{pr.url, reason}]
+    end)
+  end
+
+  @blame """
+  query($owner: String!, $name: String!, $path: String!) {
+    repository(owner: $owner, name: $name) {
+      object(expression: "HEAD") {
+        ... on Commit {
+          blame(path: $path) { ranges { startingLine endingLine commit { oid } } }
+        }
+      }
+    }
+  }
+  """
+
+  defp survival(pr) do
+    [owner, name] = String.split(pr.repo, "/", parts: 2)
+    shas = MapSet.new([pr.merge_commit_sha | pr.commit_shas])
+
+    with {:ok, files} <- GitHub.get_all("/repos/#{pr.repo}/pulls/#{pr.number}/files", [], 3000) do
+      files
+      |> Enum.filter(&(&1["additions"] > 0 and &1["status"] != "removed"))
+      |> Enum.reduce_while({:ok, pr, 0}, fn file, {:ok, pr, total} ->
+        case GitHub.graphql(@blame, %{owner: owner, name: name, path: file["filename"]}) do
+          {:ok, data} -> {:cont, {:ok, pr, total + blamed_lines(data, shas)}}
+          # The file is no longer in the default branch, so none of its lines survive.
+          {:error, {:graphql, _}} -> {:cont, {:ok, pr, total}}
+          {:error, reason} -> {:halt, {:error, pr, reason}}
+        end
+      end)
+    else
+      {:error, reason} -> {:error, pr, reason}
+    end
+  end
+
+  @doc false
+  def blamed_lines(data, shas) do
+    (get_in(data, ["repository", "object", "blame", "ranges"]) || [])
+    |> Enum.filter(&MapSet.member?(shas, get_in(&1, ["commit", "oid"])))
+    |> Enum.sum_by(&(&1["endingLine"] - &1["startingLine"] + 1))
   end
 
   @doc "The session IDs in the `Geared-Session` trailers of a commit message."
