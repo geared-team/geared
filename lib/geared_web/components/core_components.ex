@@ -1,50 +1,23 @@
 defmodule GearedWeb.CoreComponents do
   @moduledoc """
-  Provides core UI components.
+  The UI components of Geared.
 
-  At first glance, this module may seem daunting, but its goal is to provide
-  core building blocks for your application, such as tables, forms, and
-  inputs. The components consist mostly of markup and are well-documented
-  with doc strings and declarative assigns. You may customize and style
-  them in any way you want, based on your application growth and needs.
+  The components use the design tokens in `assets/css/app.css`. The token
+  names follow shadcn/ui: `background`, `card`, `muted`, `border`,
+  `primary`, `chart-1` and so on. Neon colors are for data and accents, so
+  text uses `foreground` or `muted-foreground`.
 
-  The foundation for styling is Tailwind CSS, a utility-first CSS framework,
-  augmented with daisyUI, a Tailwind CSS plugin that provides UI components
-  and themes. Here are useful references:
+  Type roles:
 
-    * [daisyUI](https://daisyui.com/docs/intro/) - a good place to get
-      started and see the available components.
-
-    * [Tailwind CSS](https://tailwindcss.com) - the foundational framework
-      we build on. You will use it for layout, sizing, flexbox, grid, and
-      spacing.
-
-    * [Heroicons](https://heroicons.com) - see `icon/1` for usage.
-
-    * [Phoenix.Component](https://phoenix-live-view.hexdocs.pm/Phoenix.Component.html) -
-      the component system used by Phoenix. Some components, such as `<.link>`
-      and `<.form>`, are defined there.
-
+  - `font-display`: page titles and headline numbers, condensed and heavy.
+  - `font-mono`: labels, numbers in tables and identifiers.
+  - `font-sans`: body text.
   """
   use Phoenix.Component
 
   alias Phoenix.LiveView.JS
 
-  @doc """
-  Renders flash notices.
-
-  ## Examples
-
-      <.flash kind={:info} flash={@flash} />
-      <.flash
-        id="welcome-back"
-        kind={:info}
-        phx-mounted={show("#welcome-back") |> JS.remove_attribute("hidden")}
-        hidden
-      >
-        Welcome Back!
-      </.flash>
-  """
+  @doc "Renders flash notices."
   attr :id, :string, doc: "the optional id of flash container"
   attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
   attr :title, :string, default: nil
@@ -62,130 +35,72 @@ defmodule GearedWeb.CoreComponents do
       id={@id}
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
-      class="toast toast-top toast-end z-50"
+      class="fixed top-4 right-4 z-50"
       {@rest}
     >
       <div class={[
-        "alert w-80 sm:w-96 max-w-80 sm:max-w-96 text-wrap",
-        @kind == :info && "alert-info",
-        @kind == :error && "alert-error"
+        "flex w-80 sm:w-96 items-start gap-3 rounded-xl border bg-card p-4 text-sm shadow-lg",
+        @kind == :info && "border-border",
+        @kind == :error && "border-destructive"
       ]}>
         <.icon :if={@kind == :info} name="hero-information-circle" class="size-5 shrink-0" />
-        <.icon :if={@kind == :error} name="hero-exclamation-circle" class="size-5 shrink-0" />
-        <div>
+        <.icon
+          :if={@kind == :error}
+          name="hero-exclamation-circle"
+          class="size-5 shrink-0 text-destructive"
+        />
+        <div class="flex-1">
           <p :if={@title} class="font-semibold">{@title}</p>
-          <p>{msg}</p>
+          <p class="text-muted-foreground">{msg}</p>
         </div>
-        <div class="flex-1" />
-        <button type="button" class="group self-start cursor-pointer" aria-label="close">
-          <.icon name="hero-x-mark" class="size-5 opacity-40 group-hover:opacity-70" />
+        <button type="button" class="group cursor-pointer" aria-label="close">
+          <.icon name="hero-x-mark" class="size-5 text-muted-foreground group-hover:text-foreground" />
         </button>
       </div>
     </div>
     """
   end
 
-  @doc """
-  Renders a button with navigation support.
-
-  ## Examples
-
-      <.button>Send!</.button>
-      <.button phx-click="go" variant="primary">Send!</.button>
-      <.button navigate={~p"/"}>Home</.button>
-  """
-  attr :rest, :global, include: ~w(href navigate patch method download name value disabled)
-  attr :class, :any
-  attr :variant, :string, values: ~w(primary)
+  @doc "Renders a button, or a link that looks like a button."
+  attr :variant, :string, default: "outline", values: ~w(primary outline ghost)
+  attr :class, :any, default: nil
+  attr :rest, :global, include: ~w(href navigate patch method disabled type)
   slot :inner_block, required: true
 
-  def button(%{rest: rest} = assigns) do
-    variants = %{"primary" => "btn-primary", nil => "btn-primary btn-soft"}
-
+  def button(assigns) do
     assigns =
-      assign_new(assigns, :class, fn ->
-        ["btn", Map.fetch!(variants, assigns[:variant])]
-      end)
+      assign(assigns,
+        classes: [
+          "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition cursor-pointer disabled:opacity-50 disabled:cursor-wait",
+          case assigns.variant do
+            "primary" -> "bg-primary text-primary-foreground hover:glow"
+            "outline" -> "border border-border hover:border-ring hover:text-accent-ink"
+            "ghost" -> "text-muted-foreground hover:text-foreground"
+          end,
+          assigns.class
+        ]
+      )
 
-    if rest[:href] || rest[:navigate] || rest[:patch] do
+    if assigns.rest[:href] || assigns.rest[:navigate] || assigns.rest[:patch] do
       ~H"""
-      <.link class={@class} {@rest}>
-        {render_slot(@inner_block)}
-      </.link>
+      <.link class={@classes} {@rest}>{render_slot(@inner_block)}</.link>
       """
     else
       ~H"""
-      <button class={@class} {@rest}>
-        {render_slot(@inner_block)}
-      </button>
+      <button class={@classes} {@rest}>{render_slot(@inner_block)}</button>
       """
     end
   end
 
-  @doc """
-  Renders an input with label and error messages.
-
-  A `Phoenix.HTML.FormField` may be passed as argument,
-  which is used to retrieve the input name, id, and values.
-  Otherwise all attributes may be passed explicitly.
-
-  ## Types
-
-  This function accepts all HTML input types, considering that:
-
-    * You may also set `type="select"` to render a `<select>` tag
-
-    * `type="checkbox"` is used exclusively to render boolean values
-
-    * For live file uploads, see `Phoenix.Component.live_file_input/1`
-
-  See https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input
-  for more information. Unsupported types, such as radio, are best
-  written directly in your templates.
-
-  ## Examples
-
-  ```heex
-  <.input field={@form[:email]} type="email" />
-  <.input name="my-input" errors={["oh no!"]} />
-  ```
-
-  ## Select type
-
-  When using `type="select"`, you must pass the `options` and optionally
-  a `value` to mark which option should be preselected.
-
-  ```heex
-  <.input field={@form[:user_type]} type="select" options={["Admin": "admin", "User": "user"]} />
-  ```
-
-  For more information on what kind of data can be passed to `options` see
-  [`options_for_select`](https://phoenix-html.hexdocs.pm/Phoenix.HTML.Form.html#options_for_select/2).
-  """
+  @doc "Renders a text input with a label and error messages."
   attr :id, :any, default: nil
   attr :name, :any
   attr :label, :string, default: nil
   attr :value, :any
-
-  attr :type, :string,
-    default: "text",
-    values: ~w(checkbox color date datetime-local email file month number password
-               search select tel text textarea time url week hidden)
-
-  attr :field, Phoenix.HTML.FormField,
-    doc: "a form field struct retrieved from the form, for example: @form[:email]"
-
+  attr :type, :string, default: "text"
+  attr :field, Phoenix.HTML.FormField, doc: "a form field struct, for example: @form[:email]"
   attr :errors, :list, default: []
-  attr :checked, :boolean, doc: "the checked flag for checkbox inputs"
-  attr :prompt, :string, default: nil, doc: "the prompt for select inputs"
-  attr :options, :list, doc: "the options to pass to Phoenix.HTML.Form.options_for_select/2"
-  attr :multiple, :boolean, default: false, doc: "the multiple flag for select inputs"
-  attr :class, :any, default: nil, doc: "the input class to use over defaults"
-  attr :error_class, :any, default: nil, doc: "the input error class to use over defaults"
-
-  attr :rest, :global,
-    include: ~w(accept autocomplete capture cols disabled form list max maxlength min minlength
-                multiple pattern placeholder readonly required rows size step)
+  attr :rest, :global, include: ~w(autocomplete disabled maxlength placeholder readonly required)
 
   def input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     errors = if Phoenix.Component.used_input?(field), do: field.errors, else: []
@@ -193,254 +108,209 @@ defmodule GearedWeb.CoreComponents do
     assigns
     |> assign(field: nil, id: assigns.id || field.id)
     |> assign(:errors, Enum.map(errors, &translate_error(&1)))
-    |> assign_new(:name, fn -> if assigns.multiple, do: field.name <> "[]", else: field.name end)
+    |> assign_new(:name, fn -> field.name end)
     |> assign_new(:value, fn -> field.value end)
     |> input()
   end
 
-  def input(%{type: "hidden"} = assigns) do
-    ~H"""
-    <input type="hidden" id={@id} name={@name} value={@value} {@rest} />
-    """
-  end
-
-  def input(%{type: "checkbox"} = assigns) do
-    assigns =
-      assign_new(assigns, :checked, fn ->
-        Phoenix.HTML.Form.normalize_value("checkbox", assigns[:value])
-      end)
-
-    ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
-        <input
-          type="hidden"
-          name={@name}
-          value="false"
-          disabled={@rest[:disabled]}
-          form={@rest[:form]}
-        />
-        <span class="label">
-          <input
-            type="checkbox"
-            id={@id}
-            name={@name}
-            value="true"
-            checked={@checked}
-            class={@class || "checkbox checkbox-sm"}
-            {@rest}
-          />{@label}
-        </span>
-      </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
-    </div>
-    """
-  end
-
-  def input(%{type: "select"} = assigns) do
-    ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
-        <select
-          id={@id}
-          name={@name}
-          class={[@class || "w-full select", @errors != [] && (@error_class || "select-error")]}
-          multiple={@multiple}
-          {@rest}
-        >
-          <option :if={@prompt} value="">{@prompt}</option>
-          {Phoenix.HTML.Form.options_for_select(@options, @value)}
-        </select>
-      </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
-    </div>
-    """
-  end
-
-  def input(%{type: "textarea"} = assigns) do
-    ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
-        <textarea
-          id={@id}
-          name={@name}
-          class={[
-            @class || "w-full textarea",
-            @errors != [] && (@error_class || "textarea-error")
-          ]}
-          {@rest}
-        >{Phoenix.HTML.Form.normalize_value("textarea", @value)}</textarea>
-      </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
-    </div>
-    """
-  end
-
-  # All other inputs text, datetime-local, url, password, etc. are handled here...
   def input(assigns) do
     ~H"""
-    <div class="fieldset mb-2">
-      <label for={@id}>
-        <span :if={@label} class="label mb-1">{@label}</span>
+    <div class="mb-2">
+      <label for={@id} class="block">
+        <span
+          :if={@label}
+          class="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+        >
+          {@label}
+        </span>
         <input
           type={@type}
           name={@name}
           id={@id}
           value={Phoenix.HTML.Form.normalize_value(@type, @value)}
           class={[
-            @class || "w-full input",
-            @errors != [] && (@error_class || "input-error")
+            "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none transition focus:border-ring focus:glow",
+            if(@errors == [], do: "border-input", else: "border-destructive")
           ]}
           {@rest}
         />
       </label>
-      <.error :for={msg <- @errors}>{msg}</.error>
+      <p :for={msg <- @errors} class="mt-1.5 flex items-center gap-2 text-sm text-destructive">
+        <.icon name="hero-exclamation-circle" class="size-5" />{msg}
+      </p>
     </div>
     """
   end
 
-  # Helper used by inputs to generate form errors
-  defp error(assigns) do
-    ~H"""
-    <p class="mt-1.5 flex gap-2 items-center text-sm text-error">
-      <.icon name="hero-exclamation-circle" class="size-5" />
-      {render_slot(@inner_block)}
-    </p>
-    """
-  end
-
-  @doc """
-  Renders a header with title.
-  """
+  @doc "Renders the title block of a page."
+  attr :eyebrow, :string, default: nil
   slot :inner_block, required: true
   slot :subtitle
   slot :actions
 
-  def header(assigns) do
+  def page_header(assigns) do
     ~H"""
-    <header class={[@actions != [] && "flex items-center justify-between gap-6", "pb-4"]}>
-      <div>
-        <h1 class="text-lg font-semibold leading-8">
+    <header class="flex flex-wrap items-end justify-between gap-4">
+      <div class="min-w-0">
+        <p
+          :if={@eyebrow}
+          class="font-mono text-[11px] uppercase tracking-[0.18em] text-accent-ink"
+        >
+          {@eyebrow}
+        </p>
+        <h1 class="font-display text-4xl font-extrabold leading-none tracking-tight [font-stretch:75%] sm:text-5xl">
           {render_slot(@inner_block)}
         </h1>
-        <p :if={@subtitle != []} class="text-sm text-base-content/70">
+        <p :if={@subtitle != []} class="mt-2 max-w-2xl text-sm text-muted-foreground">
           {render_slot(@subtitle)}
         </p>
       </div>
-      <div class="flex-none">{render_slot(@actions)}</div>
+      <div :if={@actions != []} class="flex items-center gap-2">{render_slot(@actions)}</div>
     </header>
     """
   end
 
-  @doc """
-  Renders a table with generic styling.
-
-  ## Examples
-
-      <.table id="users" rows={@users}>
-        <:col :let={user} label="id">{user.id}</:col>
-        <:col :let={user} label="username">{user.username}</:col>
-      </.table>
-  """
+  @doc "Renders a card with a title."
   attr :id, :string, required: true
-  attr :rows, :list, required: true
-  attr :row_id, :any, default: nil, doc: "the function for generating the row id"
-  attr :row_click, :any, default: nil, doc: "the function for handling phx-click on each row"
+  attr :title, :string, required: true
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
 
-  attr :row_item, :any,
-    default: &Function.identity/1,
-    doc: "the function for mapping each row before calling the :col and :action slots"
-
-  slot :col, required: true do
-    attr :label, :string
-  end
-
-  slot :action, doc: "the slot for showing user actions in the last table column"
-
-  def table(assigns) do
-    assigns =
-      with %{rows: %Phoenix.LiveView.LiveStream{}} <- assigns do
-        assign(assigns, row_id: assigns.row_id || fn {id, _item} -> id end)
-      end
-
+  def card(assigns) do
     ~H"""
-    <table class="table table-zebra">
-      <thead>
-        <tr>
-          <th :for={col <- @col}>{col[:label]}</th>
-          <th :if={@action != []}>
-            <span class="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody id={@id} phx-update={is_struct(@rows, Phoenix.LiveView.LiveStream) && "stream"}>
-        <tr :for={row <- @rows} id={@row_id && @row_id.(row)}>
-          <td
-            :for={col <- @col}
-            phx-click={@row_click && @row_click.(row)}
-            class={@row_click && "hover:cursor-pointer"}
-          >
-            {render_slot(col, @row_item.(row))}
-          </td>
-          <td :if={@action != []} class="w-0 font-semibold">
-            <div class="flex gap-4">
-              <%= for action <- @action do %>
-                {render_slot(action, @row_item.(row))}
-              <% end %>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <section id={@id} class={["min-w-0 rounded-2xl border border-border bg-card p-5", @class]}>
+      <h2 class="mb-4 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
+        {@title}
+      </h2>
+      {render_slot(@inner_block)}
+    </section>
     """
   end
 
   @doc """
-  Renders a data list.
-
-  ## Examples
-
-      <.list>
-        <:item title="Title">{@post.title}</:item>
-        <:item title="Views">{@post.views}</:item>
-      </.list>
+  Renders a headline number. `delta` is `{text, tone}`, where tone is
+  `:good`, `:bad` or `:neutral`.
   """
-  slot :item, required: true do
-    attr :title, :string, required: true
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+  attr :value, :string, required: true
+  attr :hint, :string, default: nil
+  attr :delta, :any, default: nil
+
+  def stat(assigns) do
+    ~H"""
+    <div id={@id} class="min-w-0 rounded-2xl border border-border bg-card p-5">
+      <div class="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
+        {@label}
+      </div>
+      <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span class="font-display text-4xl font-extrabold leading-none tabular-nums [font-stretch:75%] sm:text-5xl">
+          {@value}
+        </span>
+        <span
+          :if={@delta}
+          title="Change from the previous period"
+          class={[
+            "rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums",
+            delta_class(elem(@delta, 1))
+          ]}
+        >
+          {elem(@delta, 0)}
+        </span>
+      </div>
+      <div :if={@hint} class="mt-2 text-xs text-muted-foreground">{@hint}</div>
+    </div>
+    """
   end
 
-  def list(assigns) do
+  defp delta_class(:good), do: "bg-success/15 text-success"
+  defp delta_class(:bad), do: "bg-warning/15 text-warning"
+  defp delta_class(:neutral), do: "bg-muted text-muted-foreground"
+
+  @doc "Renders label and value rows. Each row is `{label, value, extra, color}`."
+  attr :rows, :list, required: true
+
+  def rows(assigns) do
     ~H"""
-    <ul class="list">
-      <li :for={item <- @item} class="list-row">
-        <div class="list-col-grow">
-          <div class="font-bold">{item.title}</div>
-          <div>{render_slot(item)}</div>
-        </div>
-      </li>
-    </ul>
+    <dl class="divide-y divide-border text-sm">
+      <div :for={{label, value, extra, color} <- @rows} class="flex items-center gap-2 py-2">
+        <span :if={color} class="inline-block size-2.5 rounded-sm" style={"background: #{color}"} />
+        <dt class="flex-1 truncate">{label}</dt>
+        <dd :if={extra} class="w-16 text-right font-mono text-xs tabular-nums text-muted-foreground">
+          {extra}
+        </dd>
+        <dd class="w-24 text-right font-mono text-xs tabular-nums">{value}</dd>
+      </div>
+    </dl>
+    """
+  end
+
+  @doc "Renders the message for a card without data."
+  slot :inner_block
+
+  def empty(assigns) do
+    ~H"""
+    <p class="py-2 text-sm text-muted-foreground">
+      {render_slot(@inner_block) || "No data in this range yet."}
+    </p>
+    """
+  end
+
+  @doc "Renders a filter choice that patches the URL."
+  attr :id, :string, default: nil
+  attr :active, :boolean, required: true
+  attr :patch, :string, required: true
+  slot :inner_block, required: true
+
+  def pill(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      patch={@patch}
+      aria-current={@active && "true"}
+      class={[
+        "rounded-lg px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition",
+        if(@active,
+          do: "bg-primary text-primary-foreground glow",
+          else: "text-muted-foreground hover:bg-muted hover:text-foreground"
+        )
+      ]}
+    >
+      {render_slot(@inner_block)}
+    </.link>
+    """
+  end
+
+  @doc "Renders a group of pills in one rounded bar."
+  slot :inner_block, required: true
+
+  def pill_group(assigns) do
+    ~H"""
+    <div class="inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1">
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
+  @doc "Renders a table header cell. Numbers are right-aligned."
+  attr :numeric, :boolean, default: false
+  slot :inner_block, required: true
+
+  def th(assigns) do
+    ~H"""
+    <th class={[
+      "py-2 pr-4 font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-muted-foreground last:pr-0",
+      if(@numeric, do: "text-right", else: "text-left")
+    ]}>
+      {render_slot(@inner_block)}
+    </th>
     """
   end
 
   @doc """
   Renders a [Heroicon](https://heroicons.com).
 
-  Heroicons come in three styles – outline, solid, and mini.
-  By default, the outline style is used, but solid and mini may
-  be applied by using the `-solid` and `-mini` suffix.
-
-  You can customize the size and colors of the icons by setting
-  width, height, and background color classes.
-
-  Icons are extracted from the `deps/heroicons` directory and bundled within
-  your compiled app.css by the plugin in `assets/vendor/heroicons.js`.
-
-  ## Examples
-
       <.icon name="hero-x-mark" />
-      <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
   """
   attr :name, :string, required: true
   attr :class, :any, default: "size-4"
@@ -474,28 +344,10 @@ defmodule GearedWeb.CoreComponents do
     )
   end
 
-  @doc """
-  Translates an error message using gettext.
-  """
+  @doc "Translates an error message."
   def translate_error({msg, opts}) do
-    # You can make use of gettext to translate error messages by
-    # uncommenting and adjusting the following code:
-
-    # if count = opts[:count] do
-    #   Gettext.dngettext(GearedWeb.Gettext, "errors", msg, msg, count, opts)
-    # else
-    #   Gettext.dgettext(GearedWeb.Gettext, "errors", msg, opts)
-    # end
-
     Enum.reduce(opts, msg, fn {key, value}, acc ->
       String.replace(acc, "%{#{key}}", fn _ -> to_string(value) end)
     end)
-  end
-
-  @doc """
-  Translates the errors for a field from a keyword list of errors.
-  """
-  def translate_errors(errors, field) when is_list(errors) do
-    for {^field, {msg, opts}} <- errors, do: translate_error({msg, opts})
   end
 end

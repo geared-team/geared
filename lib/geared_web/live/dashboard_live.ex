@@ -11,10 +11,10 @@ defmodule GearedWeb.DashboardLive do
     {"all", "All time", nil, "week"}
   ]
   @token_types [
-    {"input_tokens", "Input", "var(--series-1)"},
-    {"output_tokens", "Output", "var(--series-2)"},
-    {"cache_read_tokens", "Cache read", "var(--series-3)"},
-    {"cache_creation_tokens", "Cache creation", "var(--series-4)"}
+    {"input_tokens", "Input", "var(--tok-1)"},
+    {"output_tokens", "Output", "var(--tok-2)"},
+    {"cache_read_tokens", "Cache read", "var(--tok-3)"},
+    {"cache_creation_tokens", "Cache creation", "var(--tok-4)"}
   ]
 
   @impl true
@@ -85,49 +85,58 @@ defmodule GearedWeb.DashboardLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
+      <.page_header eyebrow="Coding agent analytics">
+        Agent activity
+        <:subtitle>
+          Sessions, tokens, cost and output from Claude Code and Codex, grouped by team and agent.
+        </:subtitle>
+      </.page_header>
+
       <div
         :if={@empty?}
         id="empty"
-        class="rounded-xl border border-dashed border-base-300 p-8 text-center"
+        class="rounded-2xl border border-dashed border-border bg-card p-10 text-center"
       >
-        <h2 class="text-lg font-semibold">No agent data yet</h2>
-        <p class="mt-2 text-sm opacity-70">
-          Point Claude Code or Codex at this server. Data shows here after the first export.
+        <h2 class="font-display text-2xl font-extrabold [font-stretch:75%]">No agent data yet</h2>
+        <p class="mt-2 text-sm text-muted-foreground">
+          Point Claude Code or Codex at this server, or import local history. Data shows here after the first export.
         </p>
-        <.link navigate={~p"/setup"} class="btn btn-sm mt-4">Connect an agent</.link>
+        <.button navigate={~p"/setup"} variant="primary" class="mt-5">Connect an agent</.button>
       </div>
 
-      <div id="filters" class="flex flex-wrap items-center gap-2 text-sm">
-        <.pill
-          :for={{key, label, _, _} <- @ranges}
-          id={"range-#{key}"}
-          active={key == @range}
-          patch={~p"/?#{params(key, @agent, @team)}"}
-        >
-          {label}
-        </.pill>
-        <span :if={length(@agents) > 1} class="mx-2 opacity-30">|</span>
-        <.pill
-          :for={agent <- [nil | @agents]}
-          :if={length(@agents) > 1}
-          id={"agent-#{agent || "all"}"}
-          active={agent == @agent}
-          patch={~p"/?#{params(@range, agent, @team)}"}
-        >
-          {if agent, do: agent_label(agent), else: "All agents"}
-        </.pill>
-        <span :if={@teams != []} class="mx-2 opacity-30">|</span>
-        <.pill
-          :for={team <- [nil | @teams]}
-          :if={@teams != []}
-          active={team == @team}
-          patch={~p"/?#{params(@range, @agent, team)}"}
-        >
-          {team || "All teams"}
-        </.pill>
+      <div id="filters" class="flex flex-wrap items-center gap-2">
+        <.pill_group>
+          <.pill
+            :for={{key, label, _, _} <- @ranges}
+            id={"range-#{key}"}
+            active={key == @range}
+            patch={~p"/?#{params(key, @agent, @team)}"}
+          >
+            {label}
+          </.pill>
+        </.pill_group>
+        <.pill_group :if={length(@agents) > 1}>
+          <.pill
+            :for={agent <- [nil | @agents]}
+            id={"agent-#{agent || "all"}"}
+            active={agent == @agent}
+            patch={~p"/?#{params(@range, agent, @team)}"}
+          >
+            {if agent, do: agent_label(agent), else: "All agents"}
+          </.pill>
+        </.pill_group>
+        <.pill_group :if={@teams != []}>
+          <.pill
+            :for={team <- [nil | @teams]}
+            active={team == @team}
+            patch={~p"/?#{params(@range, @agent, team)}"}
+          >
+            {team || "All teams"}
+          </.pill>
+        </.pill_group>
       </div>
 
-      <section id="headline" class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <section id="headline" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat
           id="stat-sessions"
           label="Active sessions"
@@ -156,7 +165,7 @@ defmodule GearedWeb.DashboardLive do
         />
       </section>
 
-      <section id="trends" class="grid lg:grid-cols-3 gap-3">
+      <section id="trends" class="grid gap-3 lg:grid-cols-3">
         <.card id="trend-sessions" title="Sessions">
           <Charts.stacked_columns
             id="chart-sessions"
@@ -178,7 +187,7 @@ defmodule GearedWeb.DashboardLive do
             bucket_label={&bucket_label(&1, @bucket)}
           />
         </.card>
-        <.card id="trend-cost" title="Cost">
+        <.card id="trend-cost" title="Cost, USD">
           <Charts.stacked_columns
             id="chart-cost"
             buckets={@buckets}
@@ -187,15 +196,15 @@ defmodule GearedWeb.DashboardLive do
             format={&usd_short/1}
             bucket_label={&bucket_label(&1, @bucket)}
           />
-          <p :if={@unpriced} class="mt-2 text-xs opacity-60">
+          <p :if={@unpriced} class="mt-3 text-xs text-muted-foreground">
             Codex sends no cost data. Geared shows its tokens only.
           </p>
         </.card>
       </section>
 
-      <div class="grid md:grid-cols-2 gap-3">
+      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <.card id="tokens" title="Tokens by type">
-          <div class="flex h-2 rounded-full overflow-hidden bg-base-200 mb-4 gap-0.5">
+          <div class="mb-4 flex h-3 gap-0.5 overflow-hidden rounded-sm">
             <div
               :for={{type, _, color} <- @token_types}
               style={"width: #{share(@s.tokens[type], @token_total)}%; background: #{color}"}
@@ -226,23 +235,8 @@ defmodule GearedWeb.DashboardLive do
           <.empty :if={@s.cost_by_team == []} />
         </.card>
 
-        <.card id="decisions" title="Edit decisions">
-          <.rows rows={[
-            {"Accepted", int(@s.measures["edits_accepted"]), nil, nil},
-            {"Rejected", int(@s.measures["edits_rejected"]), nil, nil},
-            {"Accept rate",
-             share_label(
-               @s.measures["edits_accepted"],
-               (@s.measures["edits_accepted"] || 0) + (@s.measures["edits_rejected"] || 0)
-             ), nil, nil}
-          ]} />
-          <p class="mt-2 text-xs opacity-60">
-            A signal of tool quality, not of productivity. Claude Code telemetry only, not imported transcripts.
-          </p>
-        </.card>
-
         <.card id="tool-errors" title="Tool errors">
-          <p class="text-sm opacity-70 mb-3">
+          <p class="mb-3 text-sm text-muted-foreground">
             {int(@tool_failures)} failed of {int(@tool_calls)} tool calls ({share_label(
               @tool_failures,
               @tool_calls
@@ -256,27 +250,49 @@ defmodule GearedWeb.DashboardLive do
           } />
         </.card>
 
+        <.card id="decisions" title="Edit decisions">
+          <.rows rows={[
+            {"Accepted", int(@s.measures["edits_accepted"]), nil, nil},
+            {"Rejected", int(@s.measures["edits_rejected"]), nil, nil},
+            {"Accept rate",
+             share_label(
+               @s.measures["edits_accepted"],
+               (@s.measures["edits_accepted"] || 0) + (@s.measures["edits_rejected"] || 0)
+             ), nil, nil}
+          ]} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            A signal of tool quality, not of productivity. Claude Code telemetry only, not imported transcripts.
+          </p>
+        </.card>
+
         <.card id="active-time" title="Active time">
           <.rows rows={[
             {"Human", duration(@s.measures["human_seconds"]), nil, nil},
             {"Agent", duration(@s.measures["agent_seconds"]), nil, nil}
           ]} />
-          <p class="mt-2 text-xs opacity-60">
+          <p class="mt-3 text-xs text-muted-foreground">
             Claude Code reports both. Codex reports agent turn time only. Imported transcripts have neither.
           </p>
         </.card>
+      </div>
 
-        <.card id="top-sessions" title="Sessions with the highest cost">
-          <dl class="text-sm divide-y divide-base-300">
-            <div :for={t <- @s.top_sessions} class="flex items-center gap-2 py-1.5">
+      <div class="grid gap-3 lg:grid-cols-3">
+        <.card id="top-sessions" title="Sessions with the highest cost" class="lg:col-span-2">
+          <dl class="divide-y divide-border text-sm">
+            <div :for={t <- @s.top_sessions} class="flex items-center gap-2 py-2">
               <dt class="flex-1 truncate">
-                <.link navigate={~p"/sessions/#{t.session_id}"} class="link link-hover">
+                <.link
+                  navigate={~p"/sessions/#{t.session_id}"}
+                  class="font-medium hover:text-accent-ink"
+                >
                   {t.project || String.slice(t.session_id, 0, 8)}
                 </.link>
-                <span class="opacity-60">· {agent_label(t.agent)}</span>
+                <span class="text-muted-foreground">· {agent_label(t.agent)}</span>
               </dt>
-              <dd class="w-20 text-right opacity-60 tabular-nums">{t.requests} req</dd>
-              <dd class="w-24 text-right tabular-nums">
+              <dd class="w-24 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                {t.requests} req
+              </dd>
+              <dd class="w-24 text-right font-mono text-xs tabular-nums">
                 {if t.cost, do: usd(t.cost), else: "not priced"}
               </dd>
             </div>
@@ -285,50 +301,58 @@ defmodule GearedWeb.DashboardLive do
         </.card>
 
         <.card id="permissions-link" title="Permission prompts">
-          <p class="text-sm opacity-70">
+          <p class="text-sm text-muted-foreground">
             See which tools people approve by hand, and which allow rules would remove those prompts.
           </p>
-          <.link navigate={~p"/permissions?#{params(@range, @agent, @team)}"} class="btn btn-sm mt-3">
-            Open report
-          </.link>
+          <.button navigate={~p"/permissions?#{params(@range, @agent, @team)}"} class="mt-4">
+            Open report <.icon name="hero-arrow-right-micro" class="size-4" />
+          </.button>
         </.card>
       </div>
 
       <.card id="sessions" title="Recent sessions">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
-            <thead class="text-left opacity-60">
+            <thead>
               <tr>
-                <th class="py-2 pr-4 font-normal">Session</th>
-                <th class="py-2 pr-4 font-normal">Agent</th>
-                <th class="py-2 pr-4 font-normal">Team</th>
-                <th class="py-2 pr-4 font-normal">Last seen</th>
-                <th class="py-2 pr-4 font-normal text-right">Cost</th>
-                <th class="py-2 pr-4 font-normal text-right">Tokens</th>
-                <th class="py-2 pr-4 font-normal text-right">Lines added</th>
-                <th class="py-2 pr-4 font-normal text-right">Commits</th>
-                <th class="py-2 font-normal text-right">Agent / human</th>
+                <.th>Session</.th>
+                <.th>Agent</.th>
+                <.th>Team</.th>
+                <.th>Last seen</.th>
+                <.th numeric>Cost, USD</.th>
+                <.th numeric>Tokens</.th>
+                <.th numeric>Lines added</.th>
+                <.th numeric>Commits</.th>
+                <.th numeric>Agent / human</.th>
               </tr>
             </thead>
-            <tbody>
-              <tr :for={row <- @s.recent_sessions} class="border-t border-base-300">
-                <td class="py-2 pr-4 font-mono text-xs">
-                  <.link navigate={~p"/sessions/#{row.session_id}"} class="link link-hover">{String.slice(
-                    row.session_id,
-                    0,
-                    8
-                  )}</.link>
+            <tbody class="font-mono text-xs">
+              <tr
+                :for={row <- @s.recent_sessions}
+                class="border-t border-border transition-colors hover:bg-muted"
+              >
+                <td class="py-2.5 pr-4">
+                  <.link navigate={~p"/sessions/#{row.session_id}"} class="hover:text-accent-ink">
+                    {String.slice(row.session_id, 0, 8)}
+                  </.link>
                 </td>
-                <td class="py-2 pr-4">{agent_label(row.agent)}</td>
-                <td class="py-2 pr-4">{row.team || "–"}</td>
-                <td class="py-2 pr-4">{ago(row.last_seen)}</td>
-                <td class="py-2 pr-4 text-right tabular-nums">
+                <td class="py-2.5 pr-4 font-sans text-sm">
+                  <span
+                    class="mr-1.5 inline-block size-2 rounded-sm align-middle"
+                    style={"background: #{agent_color(row.agent)}"}
+                  />{agent_label(row.agent)}
+                </td>
+                <td class="py-2.5 pr-4 font-sans text-sm">{row.team || "–"}</td>
+                <td class="py-2.5 pr-4 text-muted-foreground">{ago(row.last_seen)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">
                   {if row.cost, do: usd(row.cost), else: "–"}
                 </td>
-                <td class="py-2 pr-4 text-right tabular-nums">{compact(row.tokens)}</td>
-                <td class="py-2 pr-4 text-right tabular-nums">{int(row.measures["lines_added"])}</td>
-                <td class="py-2 pr-4 text-right tabular-nums">{int(row.measures["commits"])}</td>
-                <td class="py-2 text-right tabular-nums">
+                <td class="py-2.5 pr-4 text-right tabular-nums">{compact(row.tokens)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">
+                  {int(row.measures["lines_added"])}
+                </td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{int(row.measures["commits"])}</td>
+                <td class="py-2.5 text-right tabular-nums text-muted-foreground">
                   {duration(row.measures["agent_seconds"])} / {duration(row.measures["human_seconds"])}
                 </td>
               </tr>
@@ -341,86 +365,6 @@ defmodule GearedWeb.DashboardLive do
     """
   end
 
-  attr :id, :string, default: nil
-  attr :active, :boolean, required: true
-  attr :patch, :string, required: true
-  slot :inner_block, required: true
-
-  defp pill(assigns) do
-    ~H"""
-    <.link
-      id={@id}
-      patch={@patch}
-      class={[
-        "rounded-full px-3 py-1 border transition-colors",
-        if(@active,
-          do: "bg-base-content text-base-100 border-base-content",
-          else: "border-base-300 hover:border-base-content"
-        )
-      ]}
-    >
-      {render_slot(@inner_block)}
-    </.link>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :label, :string, required: true
-  attr :value, :string, required: true
-  attr :hint, :string, default: nil
-  attr :delta, :any, default: nil
-
-  defp stat(assigns) do
-    ~H"""
-    <div id={@id} class="rounded-xl border border-base-300 p-4">
-      <div class="text-xs uppercase tracking-wide opacity-60">{@label}</div>
-      <div class="mt-1 flex items-baseline gap-2">
-        <span class="text-2xl font-semibold tabular-nums">{@value}</span>
-        <span
-          :if={@delta}
-          class="text-xs tabular-nums opacity-70"
-          title="Change from the previous period"
-        >{@delta}</span>
-      </div>
-      <div :if={@hint} class="mt-1 text-xs opacity-60">{@hint}</div>
-    </div>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :title, :string, required: true
-  slot :inner_block, required: true
-
-  defp card(assigns) do
-    ~H"""
-    <section id={@id} class="rounded-xl border border-base-300 p-4 min-w-0">
-      <h2 class="text-sm font-medium mb-3">{@title}</h2>
-      {render_slot(@inner_block)}
-    </section>
-    """
-  end
-
-  attr :rows, :list, required: true
-
-  defp rows(assigns) do
-    ~H"""
-    <dl class="text-sm divide-y divide-base-300">
-      <div :for={{label, value, extra, color} <- @rows} class="flex items-center gap-2 py-1.5">
-        <span :if={color} class="inline-block size-2 rounded-full" style={"background: #{color}"} />
-        <dt class="flex-1 truncate">{label}</dt>
-        <dd :if={extra} class="w-16 text-right opacity-60 tabular-nums">{extra}</dd>
-        <dd class="w-24 text-right tabular-nums">{value}</dd>
-      </div>
-    </dl>
-    """
-  end
-
-  defp empty(assigns) do
-    ~H"""
-    <p class="text-sm opacity-60 py-2">No data in this range yet.</p>
-    """
-  end
-
   defp params(range, agent, team) do
     %{range: range, agent: agent, team: team} |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
@@ -428,9 +372,12 @@ defmodule GearedWeb.DashboardLive do
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v
 
-  def agent_color("claude_code"), do: "var(--series-1)"
-  def agent_color("codex"), do: "var(--series-2)"
-  def agent_color(_), do: "var(--series-3)"
+  def agent_color("claude_code"), do: "var(--chart-1)"
+  def agent_color("codex"), do: "var(--chart-2)"
+  def agent_color(_), do: "var(--chart-3)"
+
+  # Whether a rise is good news for each headline number.
+  @rise %{sessions: :neutral, cost: :bad, commits: :good}
 
   defp delta(_current, nil, _key), do: nil
 
@@ -438,9 +385,27 @@ defmodule GearedWeb.DashboardLive do
     {now, before} = {Map.fetch!(current, key) || 0, Map.fetch!(previous, key) || 0}
 
     cond do
-      before == 0 and now == 0 -> nil
-      before == 0 -> "new"
-      true -> "#{if now >= before, do: "+", else: ""}#{round((now - before) / before * 100)}%"
+      before == 0 and now == 0 ->
+        nil
+
+      before == 0 ->
+        {"new", :neutral}
+
+      true ->
+        {arrow(now, before) <> "#{abs(round((now - before) / before * 100))}%",
+         tone(key, now, before)}
+    end
+  end
+
+  defp arrow(now, before) when now >= before, do: "↑ "
+  defp arrow(_now, _before), do: "↓ "
+
+  defp tone(key, now, before) do
+    case {@rise[key], now >= before} do
+      {:neutral, _} -> :neutral
+      {rise, true} -> rise
+      {:good, false} -> :bad
+      {:bad, false} -> :good
     end
   end
 

@@ -53,54 +53,52 @@ defmodule GearedWeb.SetupLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <div class="flex items-center justify-between gap-4">
-        <div>
-          <h1 class="text-xl font-semibold">Connect an agent</h1>
-          <p class="text-sm opacity-70 mt-1">
-            Geared receives OpenTelemetry over HTTP, with protobuf or JSON. The agents send nothing until you turn telemetry on.
+      <.page_header eyebrow="Setup">
+        Connect an agent
+        <:subtitle>
+          Geared receives OpenTelemetry over HTTP, with protobuf or JSON. The agents send nothing until you turn telemetry on.
+        </:subtitle>
+      </.page_header>
+
+      <div class="grid gap-3 md:grid-cols-2">
+        <.card id="seen" title="Data received">
+          <ul class="space-y-2 text-sm">
+            <li :for={agent <- ["claude_code", "codex"]} class="flex items-center gap-3">
+              <span class={[
+                "inline-block size-2.5 rounded-full",
+                if(@seen[agent], do: "bg-success glow", else: "bg-border")
+              ]} />
+              <span class="w-28 font-medium">{agent_label(agent)}</span>
+              <span class="font-mono text-xs text-muted-foreground">
+                {if @seen[agent],
+                  do: "last event #{ago(@seen[agent])}",
+                  else: "nothing yet"}
+              </span>
+            </li>
+          </ul>
+        </.card>
+
+        <.card id="import" title="Import local history">
+          <p class="text-sm text-muted-foreground">
+            Reads the Claude Code and Codex transcripts of the last 30 days on the machine that runs Geared. Geared keeps sizes, counts and command prefixes, not prompt text or tool output. Sessions that already sent telemetry are not imported again.
           </p>
-        </div>
-        <.link navigate={~p"/"} class="btn btn-sm btn-ghost">Dashboard</.link>
+          <.button
+            id="import-button"
+            phx-click="import"
+            disabled={@import != nil}
+            variant="primary"
+            class="mt-4"
+          >
+            {if @import, do: "Importing…", else: "Import the last 30 days"}
+          </.button>
+          <p :if={@import_result} id="import-result" class="mt-3 font-mono text-xs">
+            Imported {@import_result.rows_inserted} rows from {@import_result.sessions} sessions in {Float.round(
+              @import_result.milliseconds / 1000,
+              1
+            )} s.
+          </p>
+        </.card>
       </div>
-
-      <section id="seen" class="rounded-xl border border-base-300 p-4">
-        <h2 class="text-sm font-medium mb-2">Data received</h2>
-        <ul class="text-sm space-y-1">
-          <li :for={agent <- ["claude_code", "codex"]} class="flex items-center gap-2">
-            <span class={[
-              "inline-block size-2 rounded-full",
-              if(@seen[agent], do: "bg-success", else: "bg-base-300")
-            ]} />
-            <span class="w-28">{agent_label(agent)}</span>
-            <span class="opacity-70">
-              {if @seen[agent],
-                do: "last event #{ago(@seen[agent])}",
-                else: "nothing yet"}
-            </span>
-          </li>
-        </ul>
-      </section>
-
-      <section id="import" class="rounded-xl border border-base-300 p-4">
-        <h2 class="text-sm font-medium">Import local history</h2>
-        <p class="text-sm opacity-70 mt-1">
-          Reads the Claude Code and Codex transcripts of the last 30 days on the machine that runs Geared. Geared keeps sizes, counts and command prefixes, not prompt text or tool output. Sessions that already sent telemetry are not imported again.
-        </p>
-        <button
-          id="import-button"
-          phx-click="import"
-          disabled={@import != nil}
-          class="btn btn-sm mt-3"
-        >
-          {if @import, do: "Importing…", else: "Import the last 30 days"}
-        </button>
-        <p :if={@import_result} id="import-result" class="text-sm mt-2">
-          Imported {@import_result.rows_inserted} rows from {@import_result.sessions} sessions in {Float.round(
-            @import_result.milliseconds / 1000,
-            1
-          )} s.
-        </p>
-      </section>
 
       <.form for={@form} id="team-form" phx-change="change" class="max-w-sm">
         <.input
@@ -111,20 +109,26 @@ defmodule GearedWeb.SetupLive do
         />
       </.form>
 
-      <.snippet id="claude-session" title="Claude Code: one session">
+      <.snippet id="claude-session" title="Claude Code: one session" code={claude_env(@url, @team)}>
         <:help>Run this in a terminal. Only this session sends data.</:help>
-        {claude_env(@url, @team)}
       </.snippet>
 
-      <.snippet id="claude-settings" title="Claude Code: every session on this machine">
+      <.snippet
+        id="claude-settings"
+        title="Claude Code: every session on this machine"
+        code={claude_settings(@url, @team)}
+      >
         <:help>
           Add the <code>env</code>
           block to <code>~/.claude/settings.json</code>. This change applies to every new session.
         </:help>
-        {claude_settings(@url, @team)}
       </.snippet>
 
-      <.snippet id="claude-managed" title="Claude Code: every machine in a company">
+      <.snippet
+        id="claude-managed"
+        title="Claude Code: every machine in a company"
+        code={claude_settings(@url, @team)}
+      >
         <:help>
           IT deploys the same <code>env</code>
           block in <code>managed-settings.json</code>:
@@ -133,20 +137,21 @@ defmodule GearedWeb.SetupLive do
           on Linux, <code>C:\Program Files\ClaudeCode\</code>
           on Windows. A user cannot override managed settings from their own settings files.
         </:help>
-        {claude_settings(@url, @team)}
       </.snippet>
 
-      <.snippet id="codex-session" title="Codex: one run">
+      <.snippet id="codex-session" title="Codex: one run" code={codex_flags(@url, @team)}>
         <:help>Codex reads the configuration from flags, so only this run sends data.</:help>
-        {codex_flags(@url, @team)}
       </.snippet>
 
-      <.snippet id="codex-config" title="Codex: every run on this machine">
+      <.snippet
+        id="codex-config"
+        title="Codex: every run on this machine"
+        code={codex_toml(@url, @team)}
+      >
         <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
-        {codex_toml(@url, @team)}
       </.snippet>
 
-      <p class="text-xs opacity-60">
+      <p class="text-xs text-muted-foreground">
         Geared removes prompt text, model responses, tool arguments and tool output before it stores anything. Claude Code exports metrics every 60 seconds and events every 5 seconds.
       </p>
     </Layouts.app>
@@ -155,16 +160,15 @@ defmodule GearedWeb.SetupLive do
 
   attr :id, :string, required: true
   attr :title, :string, required: true
+  attr :code, :string, required: true
   slot :help
-  slot :inner_block, required: true
 
   defp snippet(assigns) do
     ~H"""
-    <section id={@id} class="rounded-xl border border-base-300 p-4 min-w-0">
-      <h2 class="text-sm font-medium">{@title}</h2>
-      <p :for={help <- @help} class="text-sm opacity-70 mt-1">{render_slot(help)}</p>
-      <pre class="mt-3 overflow-x-auto rounded-lg bg-base-200 p-3 text-xs leading-relaxed select-all"><code>{render_slot(@inner_block)}</code></pre>
-    </section>
+    <.card id={@id} title={@title}>
+      <p :for={help <- @help} class="text-sm text-muted-foreground">{render_slot(help)}</p>
+      <pre class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"><code>{@code}</code></pre>
+    </.card>
     """
   end
 

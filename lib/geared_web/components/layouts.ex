@@ -35,18 +35,37 @@ defmodule GearedWeb.Layouts do
 
   def app(assigns) do
     ~H"""
-    <header class="border-b border-base-300 px-4 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-6xl flex items-center justify-between py-4">
-        <a href="/" class="flex items-baseline gap-2">
-          <span class="text-lg font-semibold tracking-tight">Geared</span>
-          <span class="text-xs opacity-60">coding agent analytics</span>
+    <header class="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        <a href="/" class="group flex items-center gap-3">
+          <span class="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground group-hover:glow">
+            <.icon name="hero-cog-8-tooth-solid" class="size-4" />
+          </span>
+          <span class="font-display text-2xl font-extrabold uppercase leading-none tracking-tight [font-stretch:75%]">
+            Geared
+          </span>
         </a>
+        <nav class="hidden items-center gap-1 sm:flex">
+          <.link
+            :for={
+              {label, path} <- [
+                {"Dashboard", "/"},
+                {"Permissions", "/permissions"},
+                {"Setup", "/setup"}
+              ]
+            }
+            navigate={path}
+            class="rounded-lg px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          >
+            {label}
+          </.link>
+        </nav>
         <.theme_toggle />
       </div>
     </header>
 
     <main class="px-4 py-8 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-6xl space-y-6">
+      <div class="mx-auto max-w-7xl space-y-6">
         {render_slot(@inner_block)}
       </div>
     </main>
@@ -111,31 +130,22 @@ defmodule GearedWeb.Layouts do
   """
   def theme_toggle(assigns) do
     ~H"""
-    <div class="card relative flex flex-row items-center border-2 border-base-300 bg-base-300 rounded-full">
-      <div class="absolute w-1/3 h-full rounded-full border-1 border-base-200 bg-base-100 brightness-200 left-0 [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3 [[data-theme-source=system]_&]:!left-0 transition-[left]" />
-
+    <div class="relative flex flex-row items-center rounded-lg border border-border bg-card p-0.5">
+      <div class="absolute left-0.5 h-[calc(100%-4px)] w-[calc(33.33%-1px)] rounded-md bg-muted transition-[left] [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3 [[data-theme-source=system]_&]:!left-0.5" />
       <button
-        class="flex p-2 cursor-pointer w-1/3"
+        :for={
+          {theme, icon} <- [
+            {"system", "hero-computer-desktop-micro"},
+            {"light", "hero-sun-micro"},
+            {"dark", "hero-moon-micro"}
+          ]
+        }
+        class="relative flex w-1/3 cursor-pointer p-1.5 text-muted-foreground hover:text-foreground"
         phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="system"
+        data-phx-theme={theme}
+        aria-label={"#{theme} theme"}
       >
-        <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
-      </button>
-
-      <button
-        class="flex p-2 cursor-pointer w-1/3"
-        phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="light"
-      >
-        <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
-      </button>
-
-      <button
-        class="flex p-2 cursor-pointer w-1/3"
-        phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="dark"
-      >
-        <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />
+        <.icon name={icon} class="size-4" />
       </button>
     </div>
     """

@@ -36,7 +36,7 @@ defmodule GearedWeb.Charts do
     n = max(length(assigns.buckets), 1)
     slot = plot_w / n
     bar = min(24, slot * 0.7)
-    label_every = max(1, ceil(n / 8))
+    label_every = max(1, ceil(n / 5))
 
     columns =
       assigns.buckets
@@ -63,9 +63,12 @@ defmodule GearedWeb.Charts do
 
     ~H"""
     <div id={@id}>
-      <div :if={length(@series) > 1} class="flex flex-wrap gap-x-4 gap-y-1 text-xs opacity-80 mb-2">
+      <div
+        :if={length(@series) > 1}
+        class="mb-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+      >
         <span :for={{_key, label, color} <- @series} class="inline-flex items-center gap-1.5">
-          <span class="inline-block size-2 rounded-full" style={"background: #{color}"} />{label}
+          <span class="inline-block size-2.5 rounded-sm" style={"background: #{color}"} />{label}
         </span>
       </div>
       <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
@@ -75,15 +78,15 @@ defmodule GearedWeb.Charts do
             x2={@plot_right}
             y1={ty}
             y2={ty}
-            class="stroke-base-300"
+            class="stroke-border"
             stroke-width="1"
           />
           <text
             x={@plot_left - 6}
             y={ty + 3}
             text-anchor="end"
-            class="fill-current opacity-60"
-            font-size="10"
+            class="fill-muted-foreground font-mono"
+            font-size="9"
           >
             {@format.(value)}
           </text>
@@ -100,8 +103,8 @@ defmodule GearedWeb.Charts do
             x={col.x + @bar / 2}
             y={@baseline + 15}
             text-anchor="middle"
-            class="fill-current opacity-60"
-            font-size="10"
+            class="fill-muted-foreground font-mono"
+            font-size="9"
           >
             {@bucket_label.(col.bucket)}
           </text>

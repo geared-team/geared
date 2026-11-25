@@ -62,22 +62,21 @@ defmodule GearedWeb.SessionLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <div class="flex items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-xs uppercase tracking-wide opacity-60">Session</div>
-          <h1 class="text-xl font-semibold truncate">
-            {@session.project || String.slice(@id, 0, 8)}
-            <span class="font-normal opacity-60">· {agent_label(@session.agent)}</span>
-          </h1>
-          <p class="text-xs opacity-60 font-mono mt-1">{@id}</p>
-        </div>
-        <.link navigate={~p"/"} class="btn btn-sm btn-ghost">Dashboard</.link>
-      </div>
+      <.page_header eyebrow={"Session · #{agent_label(@session.agent)}"}>
+        {@session.project || String.slice(@id, 0, 8)}
+        <:subtitle><span class="font-mono text-xs">{@id}</span></:subtitle>
+        <:actions>
+          <.button navigate={~p"/"} variant="ghost">
+            <.icon name="hero-arrow-left-micro" class="size-4" /> Dashboard
+          </.button>
+        </:actions>
+      </.page_header>
 
-      <section id="session-summary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+      <section id="session-summary" class="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
         <.fact
           label="Started"
-          value={"#{Calendar.strftime(@session.started_local, "%Y-%m-%d %H:%M")} #{Analytics.timezone()}"}
+          value={Calendar.strftime(@session.started_local, "%Y-%m-%d %H:%M")}
+          hint={Analytics.timezone()}
         />
         <.fact label="Duration" value={duration(DateTime.diff(@session.ended, @session.started))} />
         <.fact
@@ -103,49 +102,68 @@ defmodule GearedWeb.SessionLive do
         />
       </section>
 
-      <section id="timeline" class="rounded-xl border border-base-300 p-4">
-        <h2 class="text-sm font-medium mb-1">Timeline</h2>
-        <div :if={@pages > 1} id="pages" class="flex items-center gap-3 text-xs mb-2">
-          <span class="opacity-60">Page {@page} of {@pages} ({@session.events} events)</span>
-          <.link :if={@page > 1} patch={~p"/sessions/#{@id}?#{%{page: @page - 1}}"} class="link">Previous</.link>
+      <.card id="timeline" title="Timeline">
+        <div :if={@pages > 1} id="pages" class="mb-3 flex items-center gap-3 font-mono text-xs">
+          <span class="text-muted-foreground">
+            Page {@page} of {@pages} ({@session.events} events)
+          </span>
+          <.link
+            :if={@page > 1}
+            patch={~p"/sessions/#{@id}?#{%{page: @page - 1}}"}
+            class="text-accent-ink hover:underline"
+          >
+            Previous
+          </.link>
           <.link
             :if={@page < @pages}
             id="next-page"
             patch={~p"/sessions/#{@id}?#{%{page: @page + 1}}"}
-            class="link"
-          >Next</.link>
+            class="text-accent-ink hover:underline"
+          >
+            Next
+          </.link>
         </div>
-        <p class="text-xs opacity-60 mb-3">
+        <p class="mb-3 text-xs text-muted-foreground">
           Geared does not store prompt text or tool output. It shows sizes, tools and outcomes.
         </p>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
-            <thead class="text-left opacity-60">
+            <thead>
               <tr>
-                <th class="py-1.5 pr-3 font-normal">Time</th>
-                <th class="py-1.5 pr-3 font-normal">Event</th>
-                <th class="py-1.5 pr-3 font-normal">Details</th>
-                <th class="py-1.5 font-normal text-right">Running cost</th>
+                <.th>Time</.th>
+                <.th>Event</.th>
+                <.th>Details</.th>
+                <.th numeric>Running cost, USD</.th>
               </tr>
             </thead>
             <tbody>
               <tr
                 :for={row <- @rows}
-                class={["border-t border-base-300", failed?(row) && "text-error"]}
+                class={[
+                  "border-t border-border transition-colors hover:bg-muted",
+                  failed?(row) && "text-destructive"
+                ]}
               >
-                <td class="py-1.5 pr-3 tabular-nums whitespace-nowrap opacity-70">
+                <td class="whitespace-nowrap py-2 pr-4 font-mono text-xs tabular-nums text-muted-foreground">
                   +{offset(row.time, @session.started)}
                 </td>
-                <td class="py-1.5 pr-3 whitespace-nowrap">{label(row)}</td>
-                <td class="py-1.5 pr-3">{details(row)}</td>
-                <td class="py-1.5 text-right tabular-nums opacity-70">
-                  {if row.total > 0, do: "$" <> :erlang.float_to_binary(row.total, decimals: 3)}
+                <td class="whitespace-nowrap py-2 pr-4">
+                  <span class={[
+                    "rounded-md px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider",
+                    if(failed?(row), do: "bg-destructive/15", else: "bg-muted")
+                  ]}>
+                    {label(row)}
+                  </span>
+                </td>
+                <td class="py-2 pr-4">{details(row)}</td>
+                <td class="py-2 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                  {if row.total > 0, do: :erlang.float_to_binary(row.total, decimals: 3)}
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-      </section>
+      </.card>
     </Layouts.app>
     """
   end
@@ -156,10 +174,12 @@ defmodule GearedWeb.SessionLive do
 
   defp fact(assigns) do
     ~H"""
-    <div class="rounded-xl border border-base-300 p-3 min-w-0">
-      <div class="text-xs uppercase tracking-wide opacity-60">{@label}</div>
-      <div class="mt-0.5 font-medium truncate">{@value}</div>
-      <div :if={@hint} class="text-xs opacity-60">{@hint}</div>
+    <div class="min-w-0 rounded-2xl border border-border bg-card p-4">
+      <div class="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+        {@label}
+      </div>
+      <div class="mt-1.5 truncate font-display text-xl font-bold [font-stretch:85%]">{@value}</div>
+      <div :if={@hint} class="text-xs text-muted-foreground">{@hint}</div>
     </div>
     """
   end

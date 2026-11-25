@@ -63,81 +63,68 @@ defmodule GearedWeb.PermissionsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <div class="flex items-center justify-between gap-4">
-        <div>
-          <h1 class="text-xl font-semibold">Permission prompts</h1>
-          <p class="text-sm opacity-70 mt-1">
-            Each prompt that a person approves by hand stops the agent until someone answers it.
-          </p>
-        </div>
-        <.link navigate={~p"/"} class="btn btn-sm btn-ghost">Dashboard</.link>
+      <.page_header eyebrow="Report">
+        Permission prompts
+        <:subtitle>
+          Each prompt that a person approves by hand stops the agent until someone answers it.
+        </:subtitle>
+      </.page_header>
+
+      <div>
+        <.pill_group>
+          <.pill
+            :for={{key, label, _} <- @ranges}
+            id={"range-#{key}"}
+            active={key == @range}
+            patch={~p"/permissions?#{%{range: key}}"}
+          >
+            {label}
+          </.pill>
+        </.pill_group>
       </div>
 
-      <div class="flex gap-2 text-sm">
-        <.link
-          :for={{key, label, _} <- @ranges}
-          id={"range-#{key}"}
-          patch={~p"/permissions?#{%{range: key}}"}
-          class={[
-            "rounded-full px-3 py-1 border",
-            if(key == @range,
-              do: "bg-base-content text-base-100 border-base-content",
-              else: "border-base-300 hover:border-base-content"
-            )
-          ]}
-        >
-          {label}
-        </.link>
-      </div>
-
-      <section id="permission-totals" class="grid grid-cols-3 gap-3">
-        <div class="rounded-xl border border-base-300 p-4">
-          <div class="text-xs uppercase tracking-wide opacity-60">Approved by hand</div>
-          <div class="mt-1 text-2xl font-semibold tabular-nums">{@totals.by_user}</div>
-        </div>
-        <div class="rounded-xl border border-base-300 p-4">
-          <div class="text-xs uppercase tracking-wide opacity-60">Rejected</div>
-          <div class="mt-1 text-2xl font-semibold tabular-nums">{@totals.rejected}</div>
-        </div>
-        <div class="rounded-xl border border-base-300 p-4">
-          <div class="text-xs uppercase tracking-wide opacity-60">Allowed by configuration</div>
-          <div class="mt-1 text-2xl font-semibold tabular-nums">{@totals.automatic}</div>
-        </div>
+      <section id="permission-totals" class="grid gap-3 sm:grid-cols-3">
+        <.stat id="total-by-hand" label="Approved by hand" value={"#{@totals.by_user}"} />
+        <.stat id="total-rejected" label="Rejected" value={"#{@totals.rejected}"} />
+        <.stat id="total-automatic" label="Allowed by configuration" value={"#{@totals.automatic}"} />
       </section>
 
-      <section id="permission-table" class="rounded-xl border border-base-300 p-4">
+      <.card id="permission-table" title="Decisions by command">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
-            <thead class="text-left opacity-60">
+            <thead>
               <tr>
-                <th class="py-2 pr-4 font-normal">Agent</th>
-                <th class="py-2 pr-4 font-normal">Tool</th>
-                <th class="py-2 pr-4 font-normal">Command</th>
-                <th class="py-2 pr-4 font-normal text-right">By hand</th>
-                <th class="py-2 pr-4 font-normal text-right">Rejected</th>
-                <th class="py-2 pr-4 font-normal text-right">Automatic</th>
-                <th class="py-2 font-normal">Suggested allow rule</th>
+                <.th>Agent</.th>
+                <.th>Tool</.th>
+                <.th>Command</.th>
+                <.th numeric>By hand</.th>
+                <.th numeric>Rejected</.th>
+                <.th numeric>Automatic</.th>
+                <.th>Suggested allow rule</.th>
               </tr>
             </thead>
             <tbody>
-              <tr :for={row <- @rows} class="border-t border-base-300">
-                <td class="py-2 pr-4">{agent_label(row.agent)}</td>
-                <td class="py-2 pr-4">{row.tool || "unknown tool"}</td>
-                <td class="py-2 pr-4 font-mono text-xs">{row.command || "–"}</td>
-                <td class="py-2 pr-4 text-right tabular-nums">{row.by_user}</td>
-                <td class="py-2 pr-4 text-right tabular-nums">{row.rejected}</td>
-                <td class="py-2 pr-4 text-right tabular-nums">{row.automatic}</td>
-                <td class="py-2 font-mono text-xs">{row.suggestion || "–"}</td>
+              <tr :for={row <- @rows} class="border-t border-border transition-colors hover:bg-muted">
+                <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
+                <td class="py-2.5 pr-4">{row.tool || "unknown tool"}</td>
+                <td class="py-2.5 pr-4 font-mono text-xs">{row.command || "–"}</td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">{row.by_user}</td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">{row.rejected}</td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">{row.automatic}</td>
+                <td class="py-2.5 font-mono text-xs">
+                  <code :if={row.suggestion} class="rounded-md bg-muted px-1.5 py-0.5 text-accent-ink">
+                    {row.suggestion}
+                  </code>
+                  <span :if={!row.suggestion} class="text-muted-foreground">–</span>
+                </td>
               </tr>
             </tbody>
           </table>
-          <p :if={@rows == []} class="text-sm opacity-60 py-2">
-            No permission decisions in this range.
-          </p>
+          <.empty :if={@rows == []}>No permission decisions in this range.</.empty>
         </div>
-      </section>
+      </.card>
 
-      <section id="permission-notes" class="text-sm opacity-70 space-y-2">
+      <section id="permission-notes" class="max-w-3xl space-y-2 text-sm text-muted-foreground">
         <p>
           Add a suggested rule to <code>permissions.allow</code>
           in <code>.claude/settings.json</code>
