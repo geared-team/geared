@@ -245,7 +245,8 @@ defmodule GearedWeb.DashboardLive do
           </p>
           <.rows rows={
             for t <- Enum.take(Enum.filter(@s.tool_results, &(&1.failures > 0)), 8) do
-              {t.tool, "#{t.failures} / #{t.calls}", "#{share(t.failures, t.calls)}%", nil}
+              {t.tool || "unknown tool", "#{t.failures} / #{t.calls}",
+               "#{share(t.failures, t.calls)}%", nil}
             end
           } />
         </.card>

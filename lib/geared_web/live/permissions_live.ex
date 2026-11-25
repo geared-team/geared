@@ -122,7 +122,7 @@ defmodule GearedWeb.PermissionsLive do
             <tbody>
               <tr :for={row <- @rows} class="border-t border-base-300">
                 <td class="py-2 pr-4">{agent_label(row.agent)}</td>
-                <td class="py-2 pr-4">{row.tool}</td>
+                <td class="py-2 pr-4">{row.tool || "unknown tool"}</td>
                 <td class="py-2 pr-4 font-mono text-xs">{row.command || "–"}</td>
                 <td class="py-2 pr-4 text-right tabular-nums">{row.by_user}</td>
                 <td class="py-2 pr-4 text-right tabular-nums">{row.rejected}</td>
