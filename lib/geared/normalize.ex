@@ -160,9 +160,14 @@ defmodule Geared.Normalize do
 
   defp source_key(_agent, _kind, _data), do: nil
 
-  defp decision(d) when d in ["accept", "approved", "approved_for_session"], do: "accept"
-  defp decision(d) when d in ["reject", "denied", "abort"], do: "reject"
-  defp decision(d), do: d
+  # Claude Code sends accept or reject. Codex sends approved, approved_for_session
+  # and other approved_* values, or denied, denied_*, abort and timed_out.
+  # Every value that is not an approval stopped the tool call.
+  defp decision(d) when is_binary(d) do
+    if d == "accept" or String.starts_with?(d, "approved"), do: "accept", else: "reject"
+  end
+
+  defp decision(_d), do: nil
 
   # Claude Code: config, hook, user_temporary, user_permanent, user_reject,
   # user_abort. Codex: Config, User.

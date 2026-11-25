@@ -16,6 +16,13 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#chart-tokens svg")
   end
 
+  test "shows a change only when data covers the previous period", %{conn: conn} do
+    Geared.Telemetry.ingest("logs", otlp("claude_logs"))
+
+    {:ok, view, _html} = live(conn, ~p"/?range=30d")
+    refute has_element?(view, "#stat-cost", "new")
+  end
+
   test "filters by agent", %{conn: conn} do
     Geared.Telemetry.ingest("logs", otlp("claude_logs"))
     Geared.Telemetry.ingest("logs", otlp("codex_logs"))

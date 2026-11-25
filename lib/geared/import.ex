@@ -10,6 +10,8 @@ defmodule Geared.Import do
   - A session that has OpenTelemetry data is not imported. OpenTelemetry has
     the reported cost and the agent's own active time, so it wins.
   - Files that did not change since the last import are not read again.
+  - Only records from the last `days` days are kept. A file can be recent and
+    still hold older records, for example from a long session.
   """
 
   import Ecto.Query
@@ -50,7 +52,7 @@ defmodule Geared.Import do
       |> Enum.flat_map(fn {_file, result} ->
         if match?({:ok, _}, result), do: elem(result, 1), else: []
       end)
-      |> Enum.reject(&is_nil(&1.session_id))
+      |> Enum.reject(&(is_nil(&1.session_id) or DateTime.to_unix(&1.time) < since))
 
     otel = otel_sessions(rows |> Enum.map(& &1.session_id) |> Enum.uniq())
     {skipped, rows} = Enum.split_with(rows, &MapSet.member?(otel, &1.session_id))

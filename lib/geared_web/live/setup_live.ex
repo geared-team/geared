@@ -130,7 +130,8 @@ defmodule GearedWeb.SetupLive do
           block in <code>managed-settings.json</code>:
           <code>/Library/Application Support/ClaudeCode/</code>
           on macOS, <code>/etc/claude-code/</code>
-          on Linux. A user cannot override managed settings.
+          on Linux, <code>C:\Program Files\ClaudeCode\</code>
+          on Windows. A user cannot override managed settings from their own settings files.
         </:help>
         {claude_settings(@url, @team)}
       </.snippet>

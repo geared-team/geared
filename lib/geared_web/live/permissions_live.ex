@@ -54,7 +54,7 @@ defmodule GearedWeb.PermissionsLive do
   def suggestion(%{agent: "claude_code", tool: "Bash", command: nil}), do: nil
 
   def suggestion(%{agent: "claude_code", tool: "Bash", command: command}),
-    do: "Bash(#{command}:*)"
+    do: "Bash(#{command} *)"
 
   def suggestion(%{agent: "claude_code", tool: tool}) when is_binary(tool), do: tool
   def suggestion(_row), do: nil

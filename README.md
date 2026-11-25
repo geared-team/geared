@@ -49,7 +49,7 @@ To send data from every session, add the same variables to the `env` block in `~
 
 Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
 
-Set `OTEL_LOG_TOOL_DETAILS=1` to let the permission report show Bash commands. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command.
+Set `OTEL_LOG_TOOL_DETAILS=1` to let the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command.
 
 ### Codex
 
@@ -82,7 +82,8 @@ OpenTelemetry shows data only from the day you turn it on. Both agents also writ
 Rules of the import:
 
 - Geared keeps lengths, counts and command prefixes. It never keeps prompt text, file contents or tool output.
-- A session that has OpenTelemetry data is not imported.
+- Only records from the last 30 days (or `--days`) are kept, also from long sessions that started earlier.
+- A session that has OpenTelemetry data is not imported. If you turn on telemetry in a long session that already runs, the import skips that whole session, so its earlier history is missing. Requests that arrive by both sources are stored once, because both carry the same request ID.
 - A second import inserts nothing new. Files that did not change are not read again.
 - Transcripts have no cost. Geared estimates the Claude Code cost from list prices and marks it as estimated. Change prices with `config :geared, :prices`.
 
@@ -107,6 +108,8 @@ The OTLP endpoints have no authentication. Do not expose them to the internet. G
 
 - Cost on a subscription plan is the API-equivalent price, not money spent.
 - Imported Claude Code cost is estimated from list prices.
+- Imported transcripts have no human or agent time for Claude Code and no edit decisions.
+- The dashboard shows a change from the previous period only when the data covers the whole previous period.
 - Lines of code are volume, not value.
 - Edit accept rate is a signal of tool quality, not of productivity.
 - Claude Code reports human and agent time. Codex reports agent turn time only.

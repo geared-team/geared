@@ -193,6 +193,29 @@ defmodule Geared.ImportTest do
     assert rows |> Enum.map(& &1.source_key) |> Enum.uniq() |> length() == 2
   end
 
+  test "keeps only records inside the import window" do
+    dir = tmp_dir("window")
+
+    base = %{
+      "type" => "assistant",
+      "sessionId" => "s-window",
+      "message" => %{"model" => "claude-haiku-5-5", "usage" => %{"output_tokens" => 1}}
+    }
+
+    old = DateTime.utc_now() |> DateTime.add(-40 * 86_400) |> DateTime.to_iso8601()
+    new = DateTime.utc_now() |> DateTime.add(-1 * 86_400) |> DateTime.to_iso8601()
+
+    write_jsonl(dir, "s-window.jsonl", [
+      Map.merge(base, %{"timestamp" => old, "requestId" => "old"}),
+      Map.merge(base, %{"timestamp" => new, "requestId" => "new"})
+    ])
+
+    Import.run(claude_dir: dir, codex_dir: tmp_dir("none"), days: 30)
+
+    assert [%{data: %{"request_id" => "new"}}] =
+             Repo.all(from e in Event, where: e.kind == "request")
+  end
+
   test "sets the team on imported rows" do
     Import.run(Keyword.put(@opts, :team, "platform"))
 

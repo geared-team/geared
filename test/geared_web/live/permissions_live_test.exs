@@ -20,7 +20,7 @@ defmodule GearedWeb.PermissionsLiveTest do
     row = %{agent: "claude_code", by_user: 3}
 
     assert PermissionsLive.suggestion(Map.merge(row, %{tool: "Bash", command: "git status"})) ==
-             "Bash(git status:*)"
+             "Bash(git status *)"
 
     assert PermissionsLive.suggestion(Map.merge(row, %{tool: "Bash", command: nil})) == nil
 

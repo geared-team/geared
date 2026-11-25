@@ -47,9 +47,14 @@ defmodule GearedWeb.DashboardLive do
 
     filters = %{since: since, until: now, team: socket.assigns.team, agent: socket.assigns.agent}
 
+    # A comparison needs data for the whole previous window. Without it, the
+    # change would compare against a partial window and look too large.
+    previous_since = seconds && DateTime.add(since, -seconds)
+    first = Dashboard.first_time()
+
     previous =
-      if seconds,
-        do: Dashboard.headline(%{filters | since: DateTime.add(since, -seconds), until: since})
+      if previous_since && first && DateTime.compare(first, previous_since) != :gt,
+        do: Dashboard.headline(%{filters | since: previous_since, until: since})
 
     s = Dashboard.summary(filters)
     series = Dashboard.series(filters, bucket)
@@ -232,7 +237,7 @@ defmodule GearedWeb.DashboardLive do
              ), nil, nil}
           ]} />
           <p class="mt-2 text-xs opacity-60">
-            A signal of tool quality, not of productivity. Claude Code only.
+            A signal of tool quality, not of productivity. Claude Code telemetry only, not imported transcripts.
           </p>
         </.card>
 
@@ -257,7 +262,7 @@ defmodule GearedWeb.DashboardLive do
             {"Agent", duration(@s.measures["agent_seconds"]), nil, nil}
           ]} />
           <p class="mt-2 text-xs opacity-60">
-            Claude Code reports both. Codex reports agent turn time only.
+            Claude Code reports both. Codex reports agent turn time only. Imported transcripts have neither.
           </p>
         </.card>
 

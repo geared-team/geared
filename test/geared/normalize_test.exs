@@ -72,6 +72,21 @@ defmodule Geared.NormalizeTest do
     assert [%{data: %{"prompt_length" => 49}}] = kind(codex, "prompt")
   end
 
+  test "maps every Codex approval value to accept and every other value to reject" do
+    decision = fn d ->
+      Normalize.event(%{name: "codex.tool_decision", attributes: %{"decision" => d}}).data[
+        "decision"
+      ]
+    end
+
+    for d <-
+          ~w(approved approved_for_session approved_with_amendment approved_execpolicy_amendment approved_mcp_policy_amendment approved_with_network_policy_allow accept),
+        do: assert(decision.(d) == "accept", d)
+
+    for d <- ~w(denied denied_with_network_policy_deny abort timed_out reject),
+        do: assert(decision.(d) == "reject", d)
+  end
+
   test "log lines that are not events keep no kind" do
     line = "codex_logs" |> events() |> Enum.find(&(&1.name == "log"))
 
