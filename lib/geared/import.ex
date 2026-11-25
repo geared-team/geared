@@ -184,24 +184,6 @@ defmodule Geared.Import do
     |> Map.merge(%{source: "import", temporality: 1, instrument: "sum"})
   end
 
-  @doc "Whether a shell command creates a pull request."
-  def pr_create?(cmd), do: is_binary(cmd) and cmd =~ ~r/\bgh\s+pr\s+create\b/
-
-  @pr_url ~r{https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)}
-
-  @doc """
-  The pull request links in the output of a `gh pr create` call. Geared
-  keeps only the URL, the repository and the number from that output.
-  """
-  def pr_links(text) do
-    @pr_url
-    |> Regex.scan(text)
-    |> Enum.map(fn [url, owner, name, number] ->
-      %{"url" => url, "repo" => "#{owner}/#{name}", "number" => String.to_integer(number)}
-    end)
-    |> Enum.uniq()
-  end
-
   @doc false
   def time(iso) do
     {:ok, dt, _} = DateTime.from_iso8601(iso)

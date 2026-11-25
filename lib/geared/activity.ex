@@ -37,6 +37,17 @@ defmodule Geared.Activity do
     end)
   end
 
+  @doc "The team of a session, from any of its rows, or nil."
+  def session_team(session_id) do
+    from(e in Event,
+      where:
+        e.session_id == ^session_id and not is_nil(fragment("?->>'team.name'", e.attributes)),
+      select: fragment("?->>'team.name'", e.attributes),
+      limit: 1
+    )
+    |> Repo.one()
+  end
+
   @doc "The time of the last event from each agent, as a map."
   def last_seen_by_agent do
     from(e in Event,

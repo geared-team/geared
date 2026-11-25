@@ -1,9 +1,13 @@
 defmodule Geared.Activity.Command do
   @moduledoc """
-  Reduces a shell command to its first word, and the second word when it is
-  a subcommand, for example `git status`. Paths, flags and arguments are not
-  kept, so the prefix holds no file names or secrets. OpenTelemetry and
-  transcripts both use this rule.
+  Rules for shell commands that every source uses: transcripts, agent hooks
+  and OpenTelemetry.
+
+  - A command prefix is the first word of a command, and the second word
+    when it is a subcommand, for example `git status`. Paths, flags and
+    arguments are not kept, so the prefix holds no file names or secrets.
+  - From the output of a command, Geared keeps only the pull request URL of
+    `gh pr create` and the commit SHA of `git commit`.
   """
 
   @doc "The prefix of the command in a JSON object of tool parameters, or nil."
@@ -61,4 +65,40 @@ defmodule Geared.Activity.Command do
         tool
     end
   end
+
+  @doc "Whether a shell command creates a pull request."
+  def pr_create?(cmd), do: is_binary(cmd) and cmd =~ ~r/\bgh\s+pr\s+create\b/
+
+  @pr_url ~r{https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)}
+
+  @doc """
+  The pull request links in the output of a `gh pr create` call. Geared
+  keeps only the URL, the repository and the number from that output.
+  """
+  def pr_links(text) do
+    @pr_url
+    |> Regex.scan(text)
+    |> Enum.map(fn [url, owner, name, number] ->
+      %{"url" => url, "repo" => "#{owner}/#{name}", "number" => String.to_integer(number)}
+    end)
+    |> Enum.uniq()
+  end
+
+  @doc "Whether a shell command makes a git commit."
+  def commit?(cmd), do: is_binary(cmd) and cmd =~ ~r/\bgit\s+(-C\s+\S+\s+)?commit\b/
+
+  @commit_line ~r/^\[[^\]\n]*?\b([0-9a-f]{7,40})\]/m
+
+  @doc """
+  The short SHA in the output of `git commit`, for example `abc1234` in
+  `[main abc1234] Fix the parser`, or nil.
+  """
+  def commit_sha(output) when is_binary(output) do
+    case Regex.run(@commit_line, output) do
+      [_, sha] -> sha
+      nil -> nil
+    end
+  end
+
+  def commit_sha(_output), do: nil
 end

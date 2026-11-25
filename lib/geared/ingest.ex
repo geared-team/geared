@@ -16,7 +16,7 @@ defmodule Geared.Ingest do
   require Logger
   alias Geared.{Activity, Repo}
   alias Geared.Activity.{Event, MetricPoint}
-  alias Geared.Ingest.{Normalize, Otlp, Payload, Protobuf}
+  alias Geared.Ingest.{Hook, Normalize, Otlp, Payload, Protobuf}
 
   @doc "Stores an OTLP body in the OTLP/JSON shape and derives its rows."
   def ingest(signal, body) when signal in ["metrics", "logs"] do
@@ -35,6 +35,28 @@ defmodule Geared.Ingest do
   @doc "Decodes an OTLP protobuf body, then ingests it."
   def ingest_protobuf(signal, binary) do
     with {:ok, body} <- Protobuf.decode(signal, binary), do: {:ok, ingest(signal, body)}
+  end
+
+  @doc """
+  Stores the facts from an agent hook call. The hook JSON itself is not
+  stored, because it has the command output. Returns the number of rows.
+  """
+  def hook(body, headers) do
+    rows = body |> Hook.rows(headers) |> Enum.map(&put_session_team/1)
+    count = Activity.insert(Event, rows)
+    if count > 0, do: Activity.broadcast("hook")
+    count
+  end
+
+  # Hook processes do not always get OTEL_RESOURCE_ATTRIBUTES. The team then
+  # comes from the OpenTelemetry rows of the same session.
+  defp put_session_team(%{attributes: %{"team.name" => _}} = row), do: row
+
+  defp put_session_team(row) do
+    case Activity.session_team(row.session_id) do
+      nil -> row
+      team -> put_in(row.attributes["team.name"], team)
+    end
   end
 
   def derive(%Payload{} = payload), do: insert_rows(payload.signal, payload.body, payload.id)

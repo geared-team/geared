@@ -9,8 +9,9 @@ defmodule Geared.Outcomes do
   - The output of a `gh pr create` call in a transcript (`Geared.Import`).
     Other pull request URLs in a transcript, for example of a review, do
     not count.
-  - A `Geared-Session: <id>` trailer in a commit of a pull request, in the
-    repositories of `GEARED_GITHUB_REPOS`.
+  - The output of `gh pr create` that an agent hook sends (`Geared.Ingest.Hook`).
+  - A commit that an agent hook reports. The sync asks GitHub which pull
+    requests contain the commit.
 
   `sync/1` reads only the linked pull requests. A merged pull request is
   not read again. A closed one is, because it can be reopened.
@@ -21,21 +22,16 @@ defmodule Geared.Outcomes do
   alias Geared.Activity.Event
   alias Geared.Outcomes.{GitHub, PullRequest}
 
-  @trailer ~r/^Geared-Session:[ \t]*(\S+)[ \t]*$/m
-
   @doc """
-  Reads trailers from the configured repositories, then the linked pull
-  requests. Options: `days` (30), how far back to scan the repositories,
-  and `repos`, which defaults to `GEARED_GITHUB_REPOS`.
+  Finds the pull requests of agent commits, then reads the linked pull
+  requests. Options: `days` (30), how old an agent commit can be.
   """
   def sync(opts \\ []) do
     started = System.monotonic_time(:millisecond)
     days = Keyword.get(opts, :days, 30)
 
-    repos = Keyword.get_lazy(opts, :repos, &repos/0)
-    scans = Enum.map(repos, &scan_repo(&1, days))
-    links_inserted = Activity.insert(Event, Enum.flat_map(scans, &elem(&1, 0)))
-    scan_errors = Enum.flat_map(scans, &elem(&1, 1))
+    {commit_links, commit_errors} = commit_links(days)
+    links_inserted = Activity.insert(Event, commit_links)
 
     done = done_urls()
     targets = Enum.reject(linked(), &MapSet.member?(done, &1["url"]))
@@ -52,10 +48,11 @@ defmodule Geared.Outcomes do
 
     %{
       linked: length(linked()),
-      trailer_links: links_inserted,
+      commit_links: links_inserted,
       fetched: length(fetched),
       errors:
-        scan_errors ++ for({:error, url, reason} <- results, do: {url, reason}) ++ survival_errors,
+        commit_errors ++
+          for({:error, url, reason} <- results, do: {url, reason}) ++ survival_errors,
       milliseconds: System.monotonic_time(:millisecond) - started
     }
   end
@@ -132,13 +129,6 @@ defmodule Geared.Outcomes do
     |> Enum.sum_by(&(&1["endingLine"] - &1["startingLine"] + 1))
   end
 
-  @doc "The session IDs in the `Geared-Session` trailers of a commit message."
-  def trailer_sessions(message) when is_binary(message) do
-    @trailer |> Regex.scan(message) |> Enum.map(fn [_, id] -> id end) |> Enum.uniq()
-  end
-
-  def trailer_sessions(_message), do: []
-
   @doc "The linked pull requests: url, repo and number."
   def linked do
     from(e in Event,
@@ -158,8 +148,6 @@ defmodule Geared.Outcomes do
     |> Repo.all()
     |> MapSet.new()
   end
-
-  defp repos, do: Application.get_env(:geared, :github, [])[:repos] || []
 
   defp fetch(%{"url" => url, "repo" => repo, "number" => number}) do
     with {:ok, pr} <- GitHub.get("/repos/#{repo}/pulls/#{number}"),
@@ -200,76 +188,63 @@ defmodule Geared.Outcomes do
     )
   end
 
-  # Pull requests updated in the last `days`, and the sessions in the
-  # trailers of their commits.
-  # Returns `{links, errors}`.
-  defp scan_repo(repo, days) do
+  # Agent commits from the last `days` without a pull request yet, and the
+  # pull requests that GitHub knows for each one. Returns `{links, errors}`.
+  defp commit_links(days) do
     since = DateTime.add(DateTime.utc_now(), -days * 86_400)
 
-    case GitHub.get_all(
-           "/repos/#{repo}/pulls",
-           [state: "all", sort: "updated", direction: "desc"],
-           500
-         ) do
-      {:ok, prs} ->
-        results =
-          prs
-          |> Enum.filter(&(DateTime.compare(time(&1["updated_at"]), since) != :lt))
-          |> Task.async_stream(&trailer_links(repo, &1), max_concurrency: 4, timeout: 120_000)
-          |> Enum.map(fn {:ok, result} -> result end)
+    linked =
+      from(e in Event,
+        where: e.kind == "pull_request" and not is_nil(fragment("?->>'sha'", e.data)),
+        select: fragment("?->>'sha'", e.data)
+      )
+      |> Repo.all()
+      |> MapSet.new()
 
-        links = for({:ok, links} <- results, do: links) |> List.flatten() |> with_agents()
-        {links, for({:error, url, reason} <- results, do: {url, reason})}
+    results =
+      from(e in Event,
+        where: e.kind == "commit" and e.time >= ^since,
+        select: %{
+          session_id: e.session_id,
+          agent: e.agent,
+          time: e.time,
+          attributes: e.attributes,
+          sha: fragment("?->>'sha'", e.data),
+          repo: fragment("?->>'repo'", e.data)
+        }
+      )
+      |> Repo.all()
+      |> Enum.reject(&MapSet.member?(linked, &1.sha))
+      |> Task.async_stream(&commit_prs/1, max_concurrency: 4, timeout: 60_000, ordered: false)
+      |> Enum.map(fn {:ok, result} -> result end)
 
-      {:error, reason} ->
-        {[], [{repo, reason}]}
+    {for({:ok, links} <- results, link <- links, do: link),
+     for({:error, sha, reason} <- results, do: {sha, reason})}
+  end
+
+  # GitHub answers 404 or 422 for a commit that is not pushed yet.
+  defp commit_prs(commit) do
+    case GitHub.get("/repos/#{commit.repo}/commits/#{commit.sha}/pulls") do
+      {:ok, prs} -> {:ok, Enum.map(prs, &commit_link(commit, &1))}
+      {:error, {:http, status}} when status in [404, 422] -> {:ok, []}
+      {:error, reason} -> {:error, commit.sha, reason}
     end
   end
 
-  defp trailer_links(repo, pr) do
-    case GitHub.get_all("/repos/#{repo}/pulls/#{pr["number"]}/commits", [], 250) do
-      {:ok, commits} ->
-        {:ok,
-         commits
-         |> Enum.flat_map(&trailer_sessions(get_in(&1, ["commit", "message"])))
-         |> Enum.uniq()
-         |> Enum.map(&link(&1, repo, pr))}
-
-      {:error, reason} ->
-        {:error, pr["html_url"], reason}
-    end
-  end
-
-  defp link(session_id, repo, pr) do
+  defp commit_link(commit, pr) do
     url = pr["html_url"]
 
     %{
       source: "github",
-      source_key: "pr:#{url}:#{session_id}",
-      name: "github.trailer",
+      source_key: "commit:#{commit.sha}:#{url}:#{commit.session_id}",
+      agent: commit.agent,
+      name: "github.commit",
       kind: "pull_request",
-      session_id: session_id,
-      time: time(pr["created_at"]) |> DateTime.add(0, :microsecond),
-      data: %{"url" => url, "repo" => repo, "number" => pr["number"]},
-      attributes: %{}
+      session_id: commit.session_id,
+      time: commit.time,
+      data: %{"url" => url, "repo" => commit.repo, "number" => pr["number"], "sha" => commit.sha},
+      attributes: commit.attributes
     }
-  end
-
-  # A trailer names a session but not the agent, so the agent comes from
-  # the activity of that session.
-  defp with_agents(links) do
-    ids = links |> Enum.map(& &1.session_id) |> Enum.uniq()
-
-    agents =
-      from(e in Event,
-        where: e.session_id in ^ids and not is_nil(e.agent),
-        group_by: e.session_id,
-        select: {e.session_id, max(e.agent)}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    Enum.map(links, &Map.put(&1, :agent, agents[&1.session_id]))
   end
 
   defp time(nil), do: nil

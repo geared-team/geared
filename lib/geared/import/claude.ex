@@ -120,7 +120,7 @@ defmodule Geared.Import.Claude do
 
     links =
       if success and tool.summary[:pr?],
-        do: pr_links(d, id, Geared.Import.pr_links(content_text(block["content"]))),
+        do: pr_links(d, id, Command.pr_links(content_text(block["content"]))),
         else: []
 
     %{acc | rows: [event | measures] ++ links ++ acc.rows}
@@ -179,8 +179,8 @@ defmodule Geared.Import.Claude do
   defp summarize("Bash", %{"command" => cmd}) when is_binary(cmd) do
     %{
       command: Command.prefix(cmd),
-      commit?: cmd =~ ~r/\bgit\s+(-C\s+\S+\s+)?commit\b/,
-      pr?: Geared.Import.pr_create?(cmd)
+      commit?: Command.commit?(cmd),
+      pr?: Command.pr_create?(cmd)
     }
   end
 

@@ -149,11 +149,6 @@ defmodule Geared.OutcomesTest do
     assert length(links()) == 2
   end
 
-  test "trailer_sessions reads only whole Geared-Session trailer lines" do
-    message = "Fix the parser\n\nGeared-Session: abc-1\nSigned-off-by: A\nnot Geared-Session: x"
-    assert Outcomes.trailer_sessions(message) == ["abc-1"]
-  end
-
   test "sync reads a linked pull request and its code survival, and reads a merged one once" do
     link(@session, "https://github.com/acme/shop/pull/7", 7)
     test_pid = self()
@@ -199,32 +194,48 @@ defmodule Geared.OutcomesTest do
     refute_received {:github, "/graphql"}
   end
 
-  test "sync links a session from a Geared-Session trailer, with the agent of that session" do
-    request("claude-1", 1.0)
+  test "sync links an agent commit to the pull requests that contain it" do
+    for {sha, repo} <- [{"c1", "acme/shop"}, {"unpushed", "acme/shop"}] do
+      Activity.insert(Event, [
+        %{
+          source: "hook",
+          source_key: "commit:#{sha}",
+          agent: "claude_code",
+          name: "test",
+          kind: "commit",
+          session_id: "s1",
+          time: DateTime.utc_now(),
+          data: %{"sha" => sha, "repo" => repo},
+          attributes: %{"team.name" => "platform"}
+        }
+      ])
+    end
+
     url = "https://github.com/acme/shop/pull/8"
-    updated = DateTime.utc_now() |> DateTime.to_iso8601()
 
     Req.Test.stub(Outcomes.GitHub, fn conn ->
       case conn.request_path do
-        "/repos/acme/shop/pulls" ->
-          Req.Test.json(conn, [
-            pr(8, []) |> Map.merge(%{"html_url" => url, "updated_at" => updated})
-          ])
+        "/repos/acme/shop/commits/c1/pulls" ->
+          Req.Test.json(conn, [%{"html_url" => url, "number" => 8}])
 
-        "/repos/acme/shop/pulls/8/commits" ->
-          Req.Test.json(conn, [
-            %{"sha" => "c1", "commit" => %{"message" => "Fix\n\nGeared-Session: claude-1\n"}}
-          ])
+        "/repos/acme/shop/commits/unpushed/pulls" ->
+          conn |> Plug.Conn.put_status(422) |> Req.Test.json(%{"message" => "No commit found"})
 
         "/repos/acme/shop/pulls/8" ->
           Req.Test.json(conn, pr(8, []))
+
+        "/repos/acme/shop/pulls/8/commits" ->
+          Req.Test.json(conn, [%{"sha" => "c1"}])
       end
     end)
 
-    assert %{trailer_links: 1, fetched: 1} = Outcomes.sync(repos: ["acme/shop"])
+    assert %{commit_links: 1, fetched: 1, errors: []} = Outcomes.sync()
 
-    assert [%{session_id: "claude-1", agent: "claude_code", source: "github"}] =
+    assert [%{session_id: "s1", attributes: %{"team.name" => "platform"}, data: %{"sha" => "c1"}}] =
              Repo.all(from e in Event, where: e.kind == "pull_request")
+
+    # A linked commit is not asked for again.
+    assert %{commit_links: 0} = Outcomes.sync()
   end
 
   test "a GraphQL error leaves the survival of a pull request unchecked" do

@@ -13,16 +13,9 @@ config :geared, timezone: System.get_env("GEARED_TIMEZONE", "Etc/UTC")
 
 # GitHub access for pull request outcomes. The token needs read access to
 # pull requests and contents. Without a token, Geared uses the login of the
-# GitHub CLI (`gh auth token`) when it is installed. GEARED_GITHUB_REPOS is
-# an optional list of repositories, for example "acme/api,acme/web", that
-# Geared scans for commits with a Geared-Session trailer.
+# GitHub CLI (`gh auth token`) when it is installed.
 if config_env() != :test do
-  config :geared, :github,
-    token: System.get_env("GEARED_GITHUB_TOKEN"),
-    repos:
-      System.get_env("GEARED_GITHUB_REPOS", "")
-      |> String.split(",", trim: true)
-      |> Enum.map(&String.trim/1)
+  config :geared, :github, token: System.get_env("GEARED_GITHUB_TOKEN")
 end
 
 # config/runtime.exs is executed for all environments, including

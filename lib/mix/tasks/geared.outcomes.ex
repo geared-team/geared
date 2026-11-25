@@ -2,8 +2,8 @@ defmodule Mix.Tasks.Geared.Outcomes do
   @shortdoc "Reads the outcomes of agent pull requests from GitHub"
 
   @moduledoc """
-  Reads the linked pull requests from GitHub, and the `Geared-Session`
-  trailers in the repositories of `GEARED_GITHUB_REPOS`.
+  Finds the pull requests of agent commits, then reads the linked pull
+  requests from GitHub.
 
       mix geared.outcomes [--days 30]
 
@@ -23,7 +23,7 @@ defmodule Mix.Tasks.Geared.Outcomes do
     result = Geared.Outcomes.sync(opts)
 
     Mix.shell().info("""
-    #{result.linked} linked pull requests, #{result.trailer_links} new links from trailers.
+    #{result.linked} linked pull requests, #{result.commit_links} new links from agent commits.
     Read #{result.fetched} pull requests from GitHub in #{result.milliseconds} ms.\
     """)
 

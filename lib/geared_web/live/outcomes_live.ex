@@ -187,10 +187,10 @@ defmodule GearedWeb.OutcomesLive do
             </tbody>
           </table>
           <.empty :if={@o.rows == []}>
-            No agent pull requests in this range. Geared links a pull request when a transcript shows a
+            No agent pull requests in this range. The agent hook on the setup page reports each
             <code>gh pr create</code>
-            call, or when a commit has a <code>Geared-Session</code>
-            trailer. See the setup page.
+            and <code>git commit</code>
+            of an agent. Click "Sync with GitHub" to find the pull requests of agent commits.
           </.empty>
         </div>
       </.card>

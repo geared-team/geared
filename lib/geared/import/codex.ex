@@ -124,7 +124,7 @@ defmodule Geared.Import.Codex do
        when type in ["function_call", "custom_tool_call"] do
     args = p["arguments"] || p["input"]
     command = Command.from_json(args)
-    pr? = Geared.Import.pr_create?(args)
+    pr? = Command.pr_create?(args)
     put_in(acc.tools[p["call_id"]], %{name: p["name"], command: command, pr?: pr?})
   end
 
@@ -135,7 +135,7 @@ defmodule Geared.Import.Codex do
 
     links =
       if success and tool.pr? and is_binary(p["output"]),
-        do: Geared.Import.pr_links(p["output"]),
+        do: Command.pr_links(p["output"]),
         else: []
 
     acc =

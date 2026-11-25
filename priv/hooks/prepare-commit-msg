@@ -1,9 +1,0 @@
-#!/bin/sh
-# Geared: adds the coding agent session to commits that an agent makes.
-# Claude Code sets CLAUDE_CODE_SESSION_ID and Codex sets CODEX_THREAD_ID in
-# the shell commands that they run. Commits that a person makes in a
-# normal terminal get no trailer.
-id="${CLAUDE_CODE_SESSION_ID:-$CODEX_THREAD_ID}"
-[ -n "$id" ] || exit 0
-git interpret-trailers --in-place --if-exists addIfDifferent \
-  --trailer "Geared-Session: $id" "$1"

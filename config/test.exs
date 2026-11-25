@@ -37,5 +37,4 @@ config :phoenix,
 # Tests stub the GitHub API, so no request leaves the machine.
 config :geared, :github,
   token: "test-token",
-  repos: [],
   req_options: [plug: {Req.Test, Geared.Outcomes.GitHub}, retry: false]

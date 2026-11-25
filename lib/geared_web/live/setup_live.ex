@@ -5,11 +5,6 @@ defmodule GearedWeb.SetupLive do
 
   alias Geared.Activity
 
-  # The git hook that adds the Geared-Session trailer.
-  @hook_path Path.expand("../../../priv/hooks/prepare-commit-msg", __DIR__)
-  @external_resource @hook_path
-  @hook File.read!(@hook_path)
-
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
@@ -17,7 +12,7 @@ defmodule GearedWeb.SetupLive do
     {:ok,
      socket
      |> assign(url: GearedWeb.Endpoint.url(), form: to_form(%{"team" => ""}), team: "")
-     |> assign(import: nil, import_result: nil, hook: @hook)
+     |> assign(import: nil, import_result: nil)
      |> load_seen()}
   end
 
@@ -115,7 +110,9 @@ defmodule GearedWeb.SetupLive do
       </.form>
 
       <.snippet id="claude-session" title="Claude Code: one session" code={claude_env(@url, @team)}>
-        <:help>Run this in a terminal. Only this session sends data.</:help>
+        <:help>
+          Run this in a terminal. Only this session sends data. This test sends OpenTelemetry only. The hook that links pull requests is in the settings below.
+        </:help>
       </.snippet>
 
       <.snippet
@@ -125,7 +122,14 @@ defmodule GearedWeb.SetupLive do
       >
         <:help>
           Add the <code>env</code>
-          block to <code>~/.claude/settings.json</code>. This change applies to every new session.
+          and <code>hooks</code>
+          blocks to <code>~/.claude/settings.json</code>. This change applies to every new session.
+        </:help>
+        <:help>
+          The <code>env</code>
+          block turns on OpenTelemetry. The hook runs after each Bash command and sends the result to Geared, with the repository and the commit. Geared keeps only the pull request URL of
+          <code>gh pr create</code>
+          and the SHA of <code>git commit</code>. It drops the command output.
         </:help>
       </.snippet>
 
@@ -136,7 +140,8 @@ defmodule GearedWeb.SetupLive do
       >
         <:help>
           IT deploys the same <code>env</code>
-          block in <code>managed-settings.json</code>:
+          and <code>hooks</code>
+          blocks in <code>managed-settings.json</code>:
           <code>/Library/Application Support/ClaudeCode/</code>
           on macOS, <code>/etc/claude-code/</code>
           on Linux, <code>C:\Program Files\ClaudeCode\</code>
@@ -156,32 +161,9 @@ defmodule GearedWeb.SetupLive do
         <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
       </.snippet>
 
-      <.snippet
-        id="trailer-hook"
-        title="Pull requests: link commits to sessions (optional)"
-        code={@hook}
-      >
-        <:help>
-          Geared links a pull request to a session when a transcript shows the
-          <code>gh pr create</code>
-          call. For pull requests that an agent did not open itself, this git hook adds a
-          <code>Geared-Session</code>
-          trailer to each commit that Claude Code or Codex makes. Commits that a person makes in a terminal get no trailer.
-        </:help>
-        <:help>
-          Save it as <code>.git/hooks/prepare-commit-msg</code>
-          in a repository and run <code>chmod +x</code>
-          on it. The trailer is visible in the git history.
-        </:help>
-      </.snippet>
-
       <.snippet id="github" title="Pull requests: GitHub access" code={github_env()}>
         <:help>
           Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Without a token, Geared uses the login of the GitHub CLI (<code>gh auth token</code>) on the machine that runs Geared.
-        </:help>
-        <:help>
-          Set <code>GEARED_GITHUB_REPOS</code>
-          to the repositories in which Geared looks for commits with a trailer.
         </:help>
       </.snippet>
 
@@ -208,8 +190,7 @@ defmodule GearedWeb.SetupLive do
 
   defp github_env do
     """
-    GEARED_GITHUB_TOKEN=<a token that can read pull requests>
-    GEARED_GITHUB_REPOS=acme/api,acme/web\
+    GEARED_GITHUB_TOKEN=<a token that can read pull requests>\
     """
   end
 
@@ -219,7 +200,34 @@ defmodule GearedWeb.SetupLive do
   end
 
   defp claude_settings(url, team) do
-    Jason.encode!(%{"env" => Jason.OrderedObject.new(claude_vars(url, team))}, pretty: true)
+    Jason.encode!(
+      Jason.OrderedObject.new([
+        {"env", Jason.OrderedObject.new(claude_vars(url, team))},
+        {"hooks",
+         %{
+           "PostToolUse" => [
+             %{
+               "matcher" => "Bash",
+               "hooks" => [%{"type" => "command", "command" => hook_command("claude_code", url)}]
+             }
+           ]
+         }}
+      ]),
+      pretty: true
+    )
+  end
+
+  # The hook command for both agents. It sends the hook JSON from stdin with
+  # the repository, HEAD and the OpenTelemetry resource attributes. It never
+  # fails the tool call, and it waits at most 3 seconds.
+  @doc false
+  def hook_command(agent, url) do
+    ~s(curl -sS --connect-timeout 1 -m 3 -o /dev/null -H 'content-type: application/json' ) <>
+      ~s(-H 'x-geared-agent: #{agent}' ) <>
+      ~s(-H "x-geared-repo: $\(git remote get-url origin 2>/dev/null\)" ) <>
+      ~s(-H "x-geared-head: $\(git rev-parse HEAD 2>/dev/null\)" ) <>
+      ~s(-H "x-geared-resource: $OTEL_RESOURCE_ATTRIBUTES" ) <>
+      ~s(--data-binary @- #{url}/v1/hooks || true)
   end
 
   defp claude_vars(url, team) do

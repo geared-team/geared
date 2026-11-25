@@ -5,8 +5,8 @@ defmodule Geared.Analytics.Outcomes do
   Rules:
 
   - A pull request counts in a window when its first link (the time that
-    the agent created it, or the time of the pull request for a trailer
-    link) is in the window. The agent and team filters apply to the links.
+    the agent created it, or the time of the agent commit) is in the
+    window. The agent and team filters apply to the links.
   - Merge rate is merged pull requests divided by pull requests that are
     merged or closed. Open pull requests are not in the rate.
   - The cost of a session is split evenly across the pull requests that it

@@ -1,0 +1,102 @@
+defmodule Geared.Ingest.HookTest do
+  use Geared.DataCase, async: true
+
+  alias Geared.{Ingest}
+  alias Geared.Activity.Event
+  alias Geared.Ingest.Hook
+
+  # The shape that Claude Code 2.1 sends for a PostToolUse hook on Bash.
+  defp claude_call(command, stdout) do
+    %{
+      "session_id" => "s1",
+      "hook_event_name" => "PostToolUse",
+      "tool_name" => "Bash",
+      "tool_use_id" => "toolu_1",
+      "tool_input" => %{"command" => command, "description" => "x"},
+      "tool_response" => %{"stdout" => stdout, "stderr" => "", "interrupted" => false}
+    }
+  end
+
+  @headers %{
+    "x-geared-agent" => "claude_code",
+    "x-geared-repo" => "git@github.com:acme/shop.git",
+    "x-geared-head" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96",
+    "x-geared-resource" => "team.name=platform,service.version=1"
+  }
+
+  test "keeps the commit SHA and repository of git commit, and no output" do
+    body =
+      claude_call(
+        ~s(git add a && git commit -m "Add a"),
+        "[main (root-commit) a07bb86] Add a secret-word\n"
+      )
+
+    assert [row] = Hook.rows(body, @headers)
+    assert row.kind == "commit"
+
+    assert row.data == %{
+             "sha" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96",
+             "repo" => "acme/shop"
+           }
+
+    assert row.attributes["team.name"] == "platform"
+    refute inspect(row) =~ "secret-word"
+  end
+
+  test "keeps the URL of gh pr create with the same key as the transcript import" do
+    body = claude_call("gh pr create --fill", "https://github.com/acme/shop/pull/7\n")
+
+    assert [
+             %{
+               kind: "pull_request",
+               source_key: "claude_code:pr:toolu_1:https://github.com/acme/shop/pull/7"
+             }
+           ] =
+             Hook.rows(body, @headers)
+  end
+
+  test "keeps nothing from other commands, and nothing without a GitHub remote" do
+    assert Hook.rows(claude_call("gh pr view 7", "https://github.com/acme/shop/pull/7"), @headers) ==
+             []
+
+    commit = claude_call("git commit -m x", "[main a07bb86] x")
+
+    assert Hook.rows(commit, %{@headers | "x-geared-repo" => "git@gitlab.com:acme/shop.git"}) ==
+             []
+  end
+
+  test "takes the team from the OpenTelemetry rows of the session when the hook has none" do
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{
+            "attributes" => [%{"key" => "team.name", "value" => %{"stringValue" => "data"}}]
+          },
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "1795600000000000000",
+                  "body" => %{"stringValue" => "claude_code.user_prompt"},
+                  "attributes" => [%{"key" => "session.id", "value" => %{"stringValue" => "s1"}}]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    headers = Map.delete(@headers, "x-geared-resource")
+    assert Ingest.hook(claude_call("git commit -m x", "[main a07bb86] x"), headers) == 1
+
+    assert [%{attributes: %{"team.name" => "data"}}] =
+             Repo.all(from e in Event, where: e.kind == "commit")
+  end
+
+  test "github_repo reads SSH and HTTPS remotes" do
+    assert Hook.github_repo("https://github.com/acme/shop.git") == "acme/shop"
+    assert Hook.github_repo("ssh://git@github.com/acme/shop") == "acme/shop"
+    assert Hook.github_repo("https://gitlab.com/acme/shop.git") == nil
+  end
+end

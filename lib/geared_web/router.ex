@@ -23,5 +23,6 @@ defmodule GearedWeb.Router do
   scope "/v1", GearedWeb do
     post "/metrics", OtlpController, :metrics
     post "/logs", OtlpController, :logs
+    post "/hooks", HookController, :create
   end
 end
