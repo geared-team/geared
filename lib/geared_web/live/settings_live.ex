@@ -140,7 +140,8 @@ defmodule GearedWeb.SettingsLive do
         %{
           setting: s,
           spend: s.budget_usd && Notify.month_spend(s.team, now),
-          webhook: Notify.mask(s.slack_webhook)
+          webhook: Notify.mask(s.slack_webhook),
+          webhook_error: Geared.Notify.Setting.webhook_error(s)
         }
       end
 
@@ -212,11 +213,11 @@ defmodule GearedWeb.SettingsLive do
                 <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                   {row.webhook || "–"}
                   <p
-                    :if={row.webhook && row.setting.slack_error}
+                    :if={row.webhook && row.webhook_error}
                     id={"webhook-error-#{row.setting.id}"}
                     class="mt-1 text-destructive"
                   >
-                    Slack refused this webhook ({row.setting.slack_error}). Geared sends nothing to it. Save a new webhook.
+                    {row.webhook_error} Geared sends nothing to it. Save a new webhook.
                   </p>
                 </td>
                 <td class="py-2.5">

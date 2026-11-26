@@ -66,8 +66,29 @@ defmodule Geared.Notify do
 
   def delete_setting(%Setting{} = setting), do: Repo.delete(setting)
 
+  @doc """
+  Encrypts the webhooks that are still plain URLs from before encryption
+  (`Geared.Notify.EncryptedWebhook`). Returns the number of webhooks.
+  """
+  def encrypt_webhooks do
+    ids =
+      Repo.all(
+        from s in "notify_settings", where: like(s.slack_webhook, "https://%"), select: s.id
+      )
+
+    for setting <- Repo.all(from s in Setting, where: s.id in ^ids) do
+      setting
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.force_change(:slack_webhook, setting.slack_webhook)
+      |> Repo.update!(log: false)
+    end
+
+    length(ids)
+  end
+
   @doc "Shows only the end of a webhook URL."
   def mask(nil), do: nil
+  def mask(:unreadable), do: "hooks.slack.com/… (cannot decrypt)"
   def mask(webhook), do: "hooks.slack.com/…" <> String.slice(webhook, -4, 4)
 
   @doc "The digest of a team (nil for all teams) for the 7 days before `now`."

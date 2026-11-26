@@ -315,7 +315,22 @@ Open http://localhost:4000/settings to set a monthly budget in USD and a Slack i
 - **Test digest:** the "Send a test digest" button builds the digest and shows it on the page. It sends the digest to Slack only when the setting has a webhook, also after a Slack error. A test digest does not replace the weekly digest.
 - **Plain text:** `mix geared.digest [--team NAME]` prints the digest. It sends nothing.
 
-Geared accepts only webhook URLs that start with `https://hooks.slack.com/`. The page shows only the last 4 characters of a stored webhook. Geared stores the webhooks in Postgres without encryption and keeps them out of the logs. The settings page has no login yet, so everyone who can open Geared can change the budgets and the webhooks. Email delivery is not available yet. It comes with login.
+Geared accepts only webhook URLs that start with `https://hooks.slack.com/`. The page shows only the last 4 characters of a stored webhook. Geared keeps the webhooks out of the logs.
+
+Geared encrypts each webhook before it writes it to Postgres:
+
+- The cipher is AES-256-GCM from Erlang `:crypto`, with a new 12-byte nonce for each write.
+- The key comes from `SECRET_KEY_BASE` through `Plug.Crypto.KeyGenerator`, with the salt `geared webhook v1`.
+- The column holds base64 of a version byte, the nonce, the 16-byte tag and the ciphertext.
+
+If `SECRET_KEY_BASE` changes or is lost, Geared cannot decrypt the stored webhooks. The settings page then shows an error for each webhook, and Geared sends nothing to it. Save each webhook again.
+
+Older versions stored the webhooks as plain URLs. Geared still reads a plain URL, and it encrypts the URL on the next save of the setting. To encrypt all of them at once:
+
+1. Run `mix geared.encrypt_webhooks`.
+2. In a release, run `bin/geared rpc "Geared.Notify.encrypt_webhooks()"` while the server runs.
+
+The task prints the number of webhooks that it encrypted. A second run encrypts nothing. The settings page has no login yet, so everyone who can open Geared can change the budgets and the webhooks. Email delivery is not available yet. It comes with login.
 
 ## Interactive and autonomous sessions
 
