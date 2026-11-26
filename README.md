@@ -376,8 +376,36 @@ Geared removes these attributes before it stores anything: `prompt`, `prompt_tex
 - `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.
 - `delivery_production`: the first successful deployment that contains each delivery, and the escape of the delivery.
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
+- `session_facts`: the agent, the team, the person and the first time of each session, from its raw rows. Each insert of raw rows adds the facts of its sessions. The pages read the team and the person of a session from here, also after retention deleted its raw rows.
 
 The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared.
+
+## Retention
+
+By default, Geared keeps every raw row. An admin can set a limit in days on the settings page. The minimum is 32 days, because a budget alert needs the spend of the whole calendar month.
+
+When a limit is set, Geared deletes old raw rows once an hour:
+
+- `events` and `metric_points` with a `time` before the limit, in batches of 10,000 rows.
+- `otlp_payloads` that Geared received before the limit and that have no rows left.
+
+Geared keeps these rows at every age:
+
+- The `pull_request` and `commit` events. They link sessions to pull requests, and the GitHub sync reads them to know which pull requests an agent made.
+- `pull_requests`, `pull_request_survival`, `direct_deliveries`, `deployments` and `delivery_production`.
+- `session_facts`, so an old pull request keeps the team and the person of its session.
+
+The pages read the raw rows. A range that starts before the limit shows only the rows after the limit, with the label of the full range. What each page can still show for a period before the limit:
+
+- **Overview, person page and digest:** the merged changes, survival, rework, rejected pull requests and escapes, by team. Human hours, spend, attention and work types are not there, so Ratio and Friction are not correct for that period. A change from the previous period shows only when the data covers the whole previous period, so a limit under 60 days hides the change of the 30-day range.
+- **Outcomes:** the pull requests, the merge rate, the review numbers and the survival. The cost of a pull request and the spend by issue key are not there.
+- **Delivery:** the pull requests, the direct pushes and production. The sessions, the cost and the hook coverage are not there.
+- **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
+- **Configurations:** reads the last 90 days. A limit under 90 days shows fewer sessions.
+- **People:** the seats read the last 30 days, and the supervision trend of a person reads the last 8 weeks.
+- **Usage, context and cost, permission prompts and session pages:** nothing.
+
+Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
 
 ## Pages
 

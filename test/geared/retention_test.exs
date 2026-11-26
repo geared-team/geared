@@ -143,6 +143,16 @@ defmodule Geared.RetentionTest do
     assert times(Geared.Activity.MetricPoint) == []
   end
 
+  test "the data starts at the limit, so a change never compares with a deleted period" do
+    old = DateTime.add(DateTime.utc_now(), -100 * 86_400)
+    request(old)
+    assert Geared.Analytics.first_time() == DateTime.add(old, 0, :microsecond)
+
+    {:ok, _} = Retention.save_setting(%{"raw_days" => "40"})
+    limit = DateTime.add(DateTime.utc_now(), -40 * 86_400)
+    assert_in_delta DateTime.diff(Geared.Analytics.first_time(), limit), 0, 2
+  end
+
   test "refuses a limit shorter than 32 days" do
     assert {:error, changeset} = Retention.save_setting(%{"raw_days" => "31"})
     assert errors_on(changeset).raw_days != []

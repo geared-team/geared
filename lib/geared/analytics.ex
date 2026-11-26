@@ -191,8 +191,22 @@ defmodule Geared.Analytics do
     |> Repo.all()
   end
 
-  @doc "The time of the oldest event, or nil when there is no data."
-  def first_time, do: Repo.one(from e in Event, where: not is_nil(e.kind), select: min(e.time))
+  @doc """
+  The time from which the raw rows are complete: the oldest event, or the
+  retention limit when it is later, because retention keeps the pull
+  request links older than the limit. Nil when there is no data.
+  """
+  def first_time do
+    first = Repo.one(from e in Event, where: not is_nil(e.kind), select: min(e.time))
+
+    case Geared.Retention.raw_days() do
+      days when is_integer(days) and not is_nil(first) ->
+        Enum.max([first, DateTime.add(DateTime.utc_now(), -days * 86_400)], DateTime)
+
+      _ ->
+        first
+    end
+  end
 
   def timezone, do: Application.get_env(:geared, :timezone, "Etc/UTC")
 
