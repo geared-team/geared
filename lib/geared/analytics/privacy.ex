@@ -19,6 +19,10 @@ defmodule Geared.Analytics.Privacy do
     digest of a team, is a total over these teams (`withheld?/1`). So one
     small team hides the team filter of its own team, and also the total of
     all teams, unless the "Other teams" group is large enough.
+  - A view for one agent (`agent` filter) is a total over this agent. The
+    other agents of its teams are a total too, because the view of all
+    agents minus this view gives them. So the view shows only when both
+    totals may show (`withheld?/1`).
   - A view for one person (`person` filter) always shows. The role rules
     decide who may see it.
 
@@ -61,15 +65,14 @@ defmodule Geared.Analytics.Privacy do
   (`Geared.Analytics.Overview.delivery_teams/1`). So every view counts a
   team the same way as the overview.
   """
-  def team_people(filters) do
-    named = if is_list(filters.teams), do: Map.new(filters.teams, &{&1, []}), else: %{}
-    agent = filters[:agent]
+  def team_people(filters), do: team_people(filters, cells(filters))
 
-    filters
-    |> cells()
-    |> people_where(&(is_nil(agent) or &1 == agent))
-    |> then(&Map.merge(named, &1))
+  defp team_people(filters, cells) do
+    named = if is_list(filters.teams), do: Map.new(filters.teams, &{&1, []}), else: %{}
+    Map.merge(named, people_where(cells, &in_view?(filters, &1)))
   end
+
+  defp in_view?(filters, agent), do: is_nil(filters[:agent]) or agent == filters[:agent]
 
   # The distinct people of each team and agent in the filters, for all
   # agents, as a map from `{team, agent}` to people. A delivery without a
@@ -111,9 +114,19 @@ defmodule Geared.Analytics.Privacy do
   Whether a view with these filters shows no numbers, because its total
   would point at a small group (see the module doc). A view for one person
   always shows.
+
+  The view and the other agents of its teams must both pass
+  `total_shown?/1`. The other agents are the view without its agent filter
+  minus the view, so the view of all agents minus this view cannot give a
+  small group. Without an agent filter, there are no other agents.
   """
   def withheld?(%{person: person}) when is_binary(person), do: false
-  def withheld?(filters), do: not total_shown?(team_people(filters))
+
+  def withheld?(filters) do
+    cells = cells(filters)
+    others = people_where(cells, &(not in_view?(filters, &1)))
+    not (total_shown?(team_people(filters, cells)) and total_shown?(others))
+  end
 
   @doc """
   Applies the minimum group to the rows of a breakdown by team. Each row is

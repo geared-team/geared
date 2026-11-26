@@ -550,18 +550,23 @@ The rules, in `Geared.Analytics.Privacy`:
 1. A breakdown by team shows "Fewer than 5 people" for each team with fewer people. When these small teams have 5 or more distinct people together, one more row, "Other teams", shows their combined numbers. A person in two small teams counts once.
 2. No differencing. A total over teams shows only when no team is small, or when the small teams together have 5 or more people. Else the total minus the teams that show would give the numbers of the small teams, so Geared hides the total.
 3. The team filter, the digest of a team and the comparison of a change for a team show a total over their teams. Rule 2 applies to them. So a small team shows no numbers on its own, and the view of all teams shows no total while one small team is alone.
-4. A view for one person shows as before: the person page for leads and admins, and the own data of a member. The role rules decide who sees it.
+4. The agent filter shows a total over one agent. The view of all agents minus this view gives the other agents of the same teams, so they are a total too. Rule 2 applies to both totals. So an agent view shows a notice when the other agents of its teams are a small group, for example one person on Codex in a team that uses Claude Code. A team that uses only one agent has no other agents.
+5. A view for one person shows as before: the person page for leads and admins, and the own data of a member. The role rules decide who sees it.
 
 Where the rules apply:
 
 - **Overview:** the rows by team, with "Other teams". When the total is hidden, the page shows a notice and the leverage map instead of the three answers, the modes, the attention, the work types, the spend flow and the findings. The change from the previous period shows only when the previous total is not hidden.
 - **Leverage map:** each week on its own. A team with fewer than 5 people in a week has no dot, and the small teams together get an "Other teams" dot when they are large enough.
-- **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 hides its total. The notice links to the same page for each team that the viewer may choose. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
+- **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 or rule 4 hides its total. The notice links to the same page for each team that the viewer may choose. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
 - **People page:** the rows by team and the team rows of the supervision load follow rule 1. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them.
 - **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.
 - **Changes:** the comparison shows a notice when the before or the after window is hidden.
 
-Rule 2 compares the teams inside one view, after the agent filter of the view. It does not compare two views. For example, the view of all agents minus the view of one agent can give the numbers of a small group that uses the other agent. Two views of different periods have the same limit. The budget alerts and the spend on the settings page do not use the minimum group. An alert sends the spend of a team to the Slack webhook that an admin set for that team, or for all teams.
+Known limits:
+
+- **Two periods:** the rules compare the groups inside one period. Two views of different periods can give the numbers of a small group by subtraction, for example the last 30 days minus the last 7 days, when a person joined or left between the two. Geared does not hide a period because of another period.
+- **Team rows of an agent view:** rule 4 hides the total of an agent view. The rows by team on the overview of an agent view follow rule 1 for the people of that agent only. A team row of all agents minus the same team row of one agent can give the other agents of that team.
+- **One person with two identities:** Geared counts the email and the account ID as two people. One agent can send `user.email` and another agent only `user.account_id`. Then one person counts twice, and a team can show with fewer real people than the minimum.
 
 A single developer, or a team of fewer than 5 people, sees the notice on most pages. To see the numbers on such an install, set `GEARED_MIN_GROUP_SIZE` to a lower number, for example `GEARED_MIN_GROUP_SIZE=1`. Then the promise of 5 people does not hold.
 

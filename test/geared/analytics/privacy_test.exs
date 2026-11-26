@@ -12,7 +12,14 @@ defmodule Geared.Analytics.PrivacyTest do
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
   # One Claude Code session of `person` in `team` with one priced request.
-  defp session(team, person, cost, at \\ DateTime.add(DateTime.utc_now(), -3600)) do
+  # `event` "codex.sse_event" makes it a Codex session.
+  defp session(
+         team,
+         person,
+         cost,
+         at \\ DateTime.add(DateTime.utc_now(), -3600),
+         event \\ "claude_code.api_request"
+       ) do
     id = "#{team}-#{person}-#{System.unique_integer([:positive])}"
 
     Ingest.ingest("logs", %{
@@ -24,12 +31,13 @@ defmodule Geared.Analytics.PrivacyTest do
               "logRecords" => [
                 %{
                   "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
-                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "body" => %{"stringValue" => event},
                   "attributes" => [
                     attr("session.id", id),
                     attr("user.email", "#{person}@acme.com"),
                     attr("request_id", "r-#{id}"),
-                    attr("cost_usd", "#{cost}")
+                    attr("cost_usd", "#{cost}"),
+                    attr("event.kind", "response.completed")
                   ]
                 }
               ]
@@ -68,10 +76,20 @@ defmodule Geared.Analytics.PrivacyTest do
     })
   end
 
-  defp filters(teams \\ :all, person \\ nil) do
+  defp filters(teams \\ :all, person \\ nil, agent \\ nil) do
     now = DateTime.utc_now()
-    %{since: DateTime.add(now, -7 * 86_400), until: now, teams: teams, person: person, agent: nil}
+
+    %{
+      since: DateTime.add(now, -7 * 86_400),
+      until: now,
+      teams: teams,
+      person: person,
+      agent: agent
+    }
   end
+
+  defp codex(team, person),
+    do: session(team, person, 1.0, DateTime.add(DateTime.utc_now(), -3600), "codex.sse_event")
 
   defp by_team(overview), do: Map.new(overview.teams, &{&1.team, &1})
 
@@ -182,6 +200,35 @@ defmodule Geared.Analytics.PrivacyTest do
     assert has_element?(view, "#withheld")
 
     {:ok, view, _} = live(conn, ~p"/usage?team=big")
+    refute has_element?(view, "#withheld")
+  end
+
+  test "an agent view shows only when the other agents of its teams are not a small group", %{
+    conn: conn
+  } do
+    for p <- ~w(ana ben cai), do: session("big", p, 1.0)
+    codex("big", "dan")
+
+    # All agents minus Claude Code would give the one Codex person.
+    refute Privacy.withheld?(filters())
+    assert Privacy.withheld?(filters(:all, nil, "codex"))
+    assert Privacy.withheld?(filters(:all, nil, "claude_code"))
+    assert Privacy.withheld?(filters(["big"], nil, "claude_code"))
+    assert Analytics.overview(filters(:all, nil, "claude_code")).withheld
+
+    {:ok, view, _} = live(conn, ~p"/usage?agent=claude_code")
+    assert has_element?(view, "#withheld")
+
+    # A team that uses only one agent has no other agents.
+    for p <- ~w(eve fay gus), do: session("solo", p, 1.0)
+    refute Privacy.withheld?(filters(["solo"], nil, "claude_code"))
+
+    # With enough Codex people, both agent views show.
+    for p <- ~w(hal ivy), do: codex("big", p)
+    refute Privacy.withheld?(filters(["big"], nil, "claude_code"))
+    refute Privacy.withheld?(filters(["big"], nil, "codex"))
+
+    {:ok, view, _} = live(conn, ~p"/usage?agent=claude_code&team=big")
     refute has_element?(view, "#withheld")
   end
 
