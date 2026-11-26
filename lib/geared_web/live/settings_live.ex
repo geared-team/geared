@@ -344,7 +344,14 @@ defmodule GearedWeb.SettingsLive do
             label="Keep raw rows for this many days"
             placeholder="Keep every row"
           />
-          <.button type="submit" variant="primary" class="mt-2" phx-disable-with="Saving…">
+          <.button
+            id="retention-save"
+            type="submit"
+            variant="primary"
+            class="mt-2"
+            phx-disable-with="Saving…"
+            data-confirm="Geared deletes raw rows older than the limit, once an hour. Deleted rows cannot come back."
+          >
             Save
           </.button>
         </.form>
