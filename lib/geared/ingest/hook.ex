@@ -36,7 +36,7 @@ defmodule Geared.Ingest.Hook do
   are rows too, and a turn end with an `agent_id` is a `subagent_stop`, not
   a `turn_end` of the session. In Codex, `agent_id` is the thread ID, which
   OpenTelemetry sends as the session ID of the thread
-  (`Geared.Analytics.Query.threads/1`).
+  (`Geared.Activity.SessionFacts`).
   """
 
   alias Geared.Activity.Command
@@ -286,7 +286,7 @@ defmodule Geared.Ingest.Hook do
   def github_repo(_url), do: nil
 
   # Codex sends the OpenTelemetry rows of a subagent thread with the thread
-  # ID as the session ID (`Geared.Analytics.Query.threads/1`).
+  # ID as the session ID (`Geared.Activity.SessionFacts`).
   defp own_session("codex"), do: %{"own_session" => true}
   defp own_session(_agent), do: %{}
 

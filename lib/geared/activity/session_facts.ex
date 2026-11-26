@@ -22,8 +22,15 @@ defmodule Geared.Activity.SessionFacts do
   - `committed`: the hook sent a commit. `delivered`: a commit or a pull
     request link.
   - `root` and `thread_type`: for a Codex subagent thread with its own
-    session ID, the main session and the role, from the link rows of the
-    main session (`Geared.Analytics.Query.threads/1`).
+    session ID, the main session and the role. A subagent belongs to the
+    session of its main thread. Claude Code sends the rows of a subagent
+    with the session ID of the main thread, so it has no thread here. Codex
+    sends the OpenTelemetry rows of a subagent thread with the thread ID as
+    the session ID, and no link to the main thread. Its `SubagentStart` and
+    `SubagentStop` hooks send the session of the main thread, the thread ID
+    as `agent_id` and the role as `agent_type`. The hook marks these rows
+    with `own_session`, so they give the link. A thread is a session of its
+    own until its first such row.
 
   The table only grows: a refresh adds a row when the facts of a session
   change, and `merged/0` combines the rows of each session by max, min and

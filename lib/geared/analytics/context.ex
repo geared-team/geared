@@ -49,7 +49,7 @@ defmodule Geared.Analytics.Context do
   overhead requests (`Geared.Ingest.Normalize.thread/1`), as
   `%{thread, type, requests, cost}`: main first, then subagents by cost,
   then overhead. A request of a subagent thread with its own session ID
-  (`Query.threads/1`) is a subagent request, with the type of the thread.
+  (`Geared.Activity.SessionFacts`) is a subagent request, with the type of the thread.
   """
   def cost_by_thread(filters) do
     Rollups.all(

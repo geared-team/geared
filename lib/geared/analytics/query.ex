@@ -45,9 +45,6 @@ defmodule Geared.Analytics.Query do
     end
   end
 
-  @doc "Model request events inside the filters."
-  def requests(filters), do: from(e in Event, where: e.kind == "request") |> scope(filters)
-
   @doc """
   Restricts a query to the filters: `since` and `until`, `teams` (`:all` or
   a list of team names), and `agent` and `person` (nil for all).
@@ -98,47 +95,6 @@ defmodule Geared.Analytics.Query do
     end
   end
 
-  @doc """
-  The subagent threads that have their own session ID, as
-  `%{thread, root, type}`.
-
-  A subagent belongs to the session of its main thread. Claude Code sends
-  the rows of a subagent with the session ID of the main thread, so it has
-  no thread here. Codex sends the OpenTelemetry rows of a subagent thread
-  with the thread ID as the session ID, and no link to the main thread. Its
-  `SubagentStart` and `SubagentStop` hooks send the session of the main
-  thread, the thread ID as `agent_id` and the role as `agent_type`. The
-  hook marks these rows with `own_session`, so they give the link. A thread
-  is a session of its own until its first such row.
-
-  Only the rows from one day before `since` to one day after `until` count,
-  so the query does not read the rows of all time. A thread that runs for
-  more than a day around the window can count as a session of its own.
-  """
-  def threads(filters) do
-    from(e in Event,
-      where:
-        e.kind in ["subagent_start", "subagent_stop"] and
-          e.time >= ^DateTime.add(filters.since, -86_400) and
-          e.time < ^DateTime.add(filters.until, 86_400) and
-          not is_nil(fragment("?->>'own_session'", e.data)),
-      distinct: fragment("?->>'agent_id'", e.data),
-      select: %{
-        thread: fragment("?->>'agent_id'", e.data),
-        root: e.session_id,
-        type: fragment("?->>'agent_type'", e.data)
-      }
-    )
-  end
-
-  @doc """
-  The session that a row belongs to: its main session when it is a subagent
-  thread. `thread` is a left join of `threads/1` on the session ID.
-  """
-  defmacro root_sql(session_id, thread) do
-    quote do: coalesce(unquote(thread).root, unquote(session_id))
-  end
-
   @doc "Whether the `teams` filter lets in a row of `team` (nil when the row has no team)."
   def team_allowed?(%{teams: :all}, _team), do: true
   def team_allowed?(%{teams: teams}, team), do: team in teams
@@ -149,19 +105,11 @@ defmodule Geared.Analytics.Query do
   def to_number(n), do: n
 
   @doc """
-  The cost of each session, from its request events, as a map. A session
-  without priced requests (Codex) is not in the map.
+  The cost of each session, with its subagent threads, from the rollups,
+  as a map. A session without priced requests (Codex without a price) is
+  not in the map.
   """
-  def session_costs(ids) do
-    from(e in Event,
-      where: e.kind == "request" and e.session_id in ^Enum.uniq(ids),
-      group_by: e.session_id,
-      having: not is_nil(sum(cost_sql(e.data))),
-      select: {e.session_id, sum(cost_sql(e.data))}
-    )
-    |> Geared.Repo.all()
-    |> Map.new()
-  end
+  def session_costs(ids), do: Geared.Rollups.session_costs(Enum.uniq(ids))
 
   @doc """
   Splits the cost of each session evenly across the keys that it is paired

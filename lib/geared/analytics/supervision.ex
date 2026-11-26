@@ -16,7 +16,7 @@ defmodule Geared.Analytics.Supervision do
     is the median and the highest of these daily peaks. The minute keeps
     out short internal threads, such as the one that the Codex terminal UI
     starts next to each session. A subagent is part of its main session, so
-    it is never a parallel session (`Query.threads/1`).
+    it is never a parallel session (`Geared.Activity.SessionFacts`).
   - Agent hours: the time that at least one session of the person was in a
     turn.
   - Human hours: the human time of the person, the union of the human

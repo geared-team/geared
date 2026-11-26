@@ -27,8 +27,8 @@ defmodule Geared.Analytics.Delivery do
 
   import Ecto.Query
   import Geared.Analytics.Query
-  alias Geared.Repo
-  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.{Repo, Rollups}
+  alias Geared.Activity.Event
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   def delivery(filters) do
@@ -265,27 +265,31 @@ defmodule Geared.Analytics.Delivery do
   is for Claude Code only.
   """
   def hook_coverage(filters) do
-    # Hook rows carry no person, so the session ties a commit to its person.
-    committed =
-      from(e in Event, where: e.kind == "commit", distinct: true, select: e.session_id)
-      |> scope(Map.delete(filters, :person))
-      |> person_sessions(filters)
-      |> Repo.all()
-      |> MapSet.new()
+    [c] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT count(*) AS otel_sessions, count(*) FILTER (WHERE commits > 0) AS with_hook FROM (
+          SELECT session_id, sum(commits) AS commits FROM rows
+          GROUP BY session_id HAVING sum(m_commits) > 0
+        ) s
+        """
+      )
 
-    coverage(filters, committed)
+    c
   end
 
+  # The sessions with an OpenTelemetry commit count in the window, and how
+  # many of them sent a hook commit at any time.
   defp coverage(filters, committed) do
     with_otel_commits =
-      from(p in MetricPoint,
-        where: p.measure == "commits" and p.temporality == delta() and not is_nil(p.session_id),
-        group_by: p.session_id,
-        having: sum(p.value) > 0,
-        select: p.session_id
+      Rollups.all(
+        "session_hours",
+        filters,
+        "SELECT session_id FROM rows GROUP BY session_id HAVING sum(m_commits) > 0"
       )
-      |> scope(filters)
-      |> Repo.all()
+      |> Enum.map(& &1.session_id)
 
     %{
       otel_sessions: length(with_otel_commits),
@@ -293,15 +297,17 @@ defmodule Geared.Analytics.Delivery do
     }
   end
 
+  # The sessions with a row in the window. A subagent thread is part of its
+  # main session.
   defp sessions(filters) do
-    from(e in Event,
-      where: not is_nil(e.kind) and not is_nil(e.session_id),
-      group_by: e.session_id,
-      select: {e.session_id, %{agent: max(e.agent), started: min(e.time)}}
+    Rollups.all(
+      "session_hours",
+      filters,
+      "SELECT root, max(agent) AS agent, min(first) AS started FROM rows WHERE events > 0 GROUP BY root"
     )
-    |> scope(filters)
-    |> Repo.all()
-    |> Map.new()
+    |> Map.new(
+      &{&1.root, %{agent: &1.agent, started: DateTime.from_naive!(&1.started, "Etc/UTC")}}
+    )
   end
 
   defp commits(ids) do

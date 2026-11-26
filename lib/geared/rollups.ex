@@ -609,6 +609,39 @@ defmodule Geared.Rollups do
   end
 
   @doc """
+  The cost of each main session in `ids` at any time, with its subagent
+  threads, as a map. A session without priced requests is not in the map.
+  The sessions that the job did not build come from their raw rows.
+  """
+  def session_costs([]), do: %{}
+
+  def session_costs(ids) do
+    raw =
+      if backfilled?(),
+        do: "SELECT session_id FROM rollup_queue",
+        else: "SELECT unnest($1::text[])"
+
+    Repo.query!(
+      """
+      WITH t AS (
+        SELECT unnest($1::text[]) AS session_id
+        UNION SELECT session_id FROM session_facts WHERE root = ANY($1)
+      ), u AS (#{raw})
+      SELECT root, sum(cost) FROM (
+        SELECT root, cost FROM session_hours
+        WHERE session_id IN (SELECT session_id FROM t) AND session_id NOT IN (SELECT session_id FROM u)
+        UNION ALL
+        SELECT root, cost FROM (#{build("session_hours", "session_id IN (SELECT session_id FROM t) AND session_id IN (SELECT session_id FROM u)")}) b(#{Enum.join(columns("session_hours"), ", ")})
+      ) c
+      WHERE root = ANY($1)
+      GROUP BY root HAVING sum(cost) IS NOT NULL
+      """,
+      [ids]
+    ).rows
+    |> Map.new(fn [id, cost] -> {id, cost} end)
+  end
+
+  @doc """
   SQL for the sessions whose rows the job did not build: the queued
   sessions, and during the backfill, the sessions with a raw row between
   `$1` and `$8`.
