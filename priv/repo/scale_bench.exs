@@ -1,0 +1,107 @@
+# Times the data loading of each page and of the weekly digest, with the
+# same Analytics calls as the `load` function of each LiveView, for windows
+# of 7, 30, 90 and 180 days. Run it on the data of `scale_seeds.exs`:
+#
+#     GEARED_DEV_DB=geared_scale mix run priv/repo/scale_bench.exs
+#
+# GEARED_BENCH_DAYS sets the windows (default "7,30,90,180"),
+# GEARED_BENCH_RUNS the runs for each cell (default 3, the table shows the
+# median), and GEARED_BENCH_ONLY a comma-separated list of pages.
+
+alias Geared.Analytics
+alias GearedWeb.Leverage
+
+Logger.configure(level: :warning)
+
+env = fn name, default -> System.get_env(name, default) end
+windows = env.("GEARED_BENCH_DAYS", "7,30,90,180") |> String.split(",") |> Enum.map(&String.to_integer/1)
+runs = env.("GEARED_BENCH_RUNS", "3") |> String.to_integer()
+only = env.("GEARED_BENCH_ONLY", "") |> String.split(",", trim: true)
+
+access = %{teams: :all, person: nil, agent: nil}
+
+person =
+  Geared.Repo.query!(
+    "SELECT attributes->>'user.email' FROM events WHERE kind = 'request' AND attributes->>'user.email' IS NOT NULL LIMIT 1"
+  ).rows
+  |> List.first()
+  |> List.first()
+
+# The session with the most events in the last 7 days.
+session_id =
+  Geared.Repo.query!(
+    "SELECT session_id FROM events WHERE kind = 'request' AND time > now() - interval '7 days' GROUP BY 1 ORDER BY count(*) DESC LIMIT 1"
+  ).rows
+  |> List.first()
+  |> List.first()
+
+pages = [
+  {"/", fn f ->
+     Analytics.first_time()
+     period = Analytics.period(f)
+     Leverage.report_data(f, period)
+     Analytics.teams(:all)
+   end},
+  {"/people", fn f ->
+     Analytics.people(f)
+     Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
+     Analytics.teams(:all)
+   end},
+  {"/people/:person", fn f ->
+     f = %{f | person: person}
+     period = Analytics.period(f)
+     Analytics.summary(f)
+     Analytics.loom(f)
+     Leverage.report_data(f, period)
+     Analytics.person_pull_requests(f)
+   end},
+  {"/delivery", fn f -> Analytics.delivery(f) end},
+  {"/outcomes", fn f ->
+     Analytics.survival_curve(access)
+     Analytics.outcomes(f)
+   end},
+  {"/context", fn f ->
+     Analytics.cost_by_type(f)
+     Analytics.cost_by_age(f)
+     Analytics.context_by_tool(f)
+     Analytics.skills(f)
+     Analytics.teams(:all)
+   end},
+  {"/usage", fn f ->
+     days = DateTime.diff(f.until, f.since, :day)
+     Analytics.first_time()
+     Analytics.headline(%{f | since: DateTime.add(f.since, -days * 86_400), until: f.since})
+     Analytics.summary(f)
+     Analytics.series(f, if(days <= 30, do: "day", else: "week"))
+     Analytics.agents()
+     Analytics.teams(:all)
+   end},
+  {"/permissions", fn f -> Analytics.permissions(f) end},
+  {"/configs", fn f -> Analytics.configs(f) end},
+  {"/sessions/:id", fn _f -> Analytics.session(session_id, access, 500, 0) end},
+  {"digest", fn f -> Geared.Notify.Digest.build(nil, f.until) end}
+]
+
+pages = if only == [], do: pages, else: Enum.filter(pages, &(elem(&1, 0) in only))
+
+time = fn fun ->
+  {us, _} = :timer.tc(fun)
+  div(us, 1000)
+end
+
+median = fn values -> values |> Enum.sort() |> Enum.at(div(length(values), 2)) end
+
+IO.puts("| Page | " <> Enum.map_join(windows, " | ", &"#{&1} d") <> " |")
+IO.puts("|---|" <> String.duplicate("---|", length(windows)))
+
+for {page, fun} <- pages do
+  cells =
+    for days <- windows do
+      now = DateTime.utc_now()
+      filters = Map.merge(access, %{since: DateTime.add(now, -days * 86_400), until: now})
+      fun.(filters)
+      median.(for _ <- 1..runs, do: time.(fn -> fun.(filters) end))
+    end
+
+  IO.puts("| #{page} | " <> Enum.map_join(cells, " | ", &"#{&1} ms") <> " |")
+end
