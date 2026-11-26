@@ -256,9 +256,11 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
 
         shas = Enum.map(made, &elem(&1, 0))
 
-        # Some sessions push the last commit to the default branch without a
-        # pull request.
-        if :rand.uniform() >= 0.55 and :rand.uniform() < 0.3 do
+        # One roll: a pull request, a direct push of the last commit to the
+        # default branch, or neither. A commit is never in both.
+        delivery = :rand.uniform()
+
+        if delivery >= 0.55 and delivery < 0.7 do
           {sha, at} = List.last(made)
 
           Repo.insert!(%DirectDelivery{
@@ -272,7 +274,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           })
         end
 
-        if :rand.uniform() < 0.55 do
+        if delivery < 0.55 do
           :counters.add(pr_number, 1, 1)
           number = 100 + :counters.get(pr_number, 1)
           url = "https://github.com/#{repo}/pull/#{number}"
