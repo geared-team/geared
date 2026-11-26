@@ -1,6 +1,7 @@
 # Synthetic demo data: 4 teams, 22 people and 28 days of Claude Code and
 # Codex sessions, sent through the same ingest paths as real data
-# (OpenTelemetry and agent hooks), plus GitHub pull request rows.
+# (OpenTelemetry and agent hooks), plus GitHub pull request rows, direct
+# pushes and production deployments for acme/api and acme/web.
 #
 # Every number here is made up. Use a separate database:
 #
@@ -9,7 +10,8 @@
 #     GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 
 alias Geared.{Ingest, Repo}
-alias Geared.Outcomes.PullRequest
+import Ecto.Query
+alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery, PullRequest}
 
 :rand.seed(:exsss, {7, 11, 2026})
 
@@ -225,7 +227,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
         repo = Enum.random(repos)
         commits = Enum.random(1..4)
 
-        shas =
+        made =
           for c <- 1..commits do
             sha = hex.(40)
             at = DateTime.add(start, trunc(c / (commits + 1) * hours * 3600))
@@ -249,8 +251,26 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               }
             )
 
-            sha
+            {sha, DateTime.truncate(at, :second)}
           end
+
+        shas = Enum.map(made, &elem(&1, 0))
+
+        # Some sessions push the last commit to the default branch without a
+        # pull request.
+        if :rand.uniform() >= 0.55 and :rand.uniform() < 0.3 do
+          {sha, at} = List.last(made)
+
+          Repo.insert!(%DirectDelivery{
+            repo: repo,
+            sha: sha,
+            session_id: id,
+            agent: agent,
+            committed_at: at,
+            checks: if(:rand.uniform() < 0.9, do: "success", else: "failure"),
+            synced_at: DateTime.truncate(now, :second)
+          })
+        end
 
         if :rand.uniform() < 0.55 do
           :counters.add(pr_number, 1, 1)
@@ -291,6 +311,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               additions: additions,
               deletions: trunc(additions * uniform.(0.05, 0.5)),
               changed_files: Enum.random(1..9),
+              merge_commit_sha: if(state == "merged", do: hex.(40)),
               commit_shas: shas,
               commits_after_open: Enum.random([0, 0, 0, 1, 1, 2, 3]),
               surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.6, 1.0))),
@@ -302,6 +323,99 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
       end
     end
   end
+end
+
+# Production deployments for two repositories. The default branch is one
+# line of the deliveries in time order. Each day, a deployment ships the
+# newest delivery. acme/api has one failed deployment and one revert of a
+# direct push. acme/web has one rollback to the SHA of the deployment before.
+iso = &DateTime.to_iso8601/1
+
+for {repo, failed, rollback} <- [{"acme/api", 6, nil}, {"acme/web", nil, 5}] do
+  deliveries =
+    Repo.all(
+      from p in PullRequest,
+        where: p.repo == ^repo and p.state == "merged",
+        select: {p.merge_commit_sha, p.merged_at}
+    ) ++
+      Repo.all(from d in DirectDelivery, where: d.repo == ^repo, select: {d.sha, d.committed_at})
+
+  deliveries = Enum.sort_by(deliveries, &elem(&1, 1), DateTime)
+
+  {branch, _} =
+    Enum.map_reduce(deliveries, [], fn {sha, at}, parents ->
+      {%{
+         "sha" => sha,
+         "parents" => Enum.map(parents, &%{"sha" => &1}),
+         "commit" => %{"message" => "change", "committer" => %{"date" => iso.(at)}}
+       }, [sha]}
+    end)
+
+  # A revert of the oldest direct push of acme/api, 2 days after it.
+  branch =
+    case {repo, Repo.one(from d in DirectDelivery, where: d.repo == ^repo, order_by: d.committed_at, limit: 1)} do
+      {"acme/api", %DirectDelivery{} = d} ->
+        [
+          %{
+            "sha" => hex.(40),
+            "parents" => [],
+            "commit" => %{
+              "message" => "Revert \"change\"\n\nThis reverts commit #{d.sha}.",
+              "committer" => %{"date" => iso.(DateTime.add(d.committed_at, 2 * 86_400))}
+            }
+          }
+          | branch
+        ]
+
+      _ ->
+        branch
+    end
+
+  Deployments.put_reverts(repo, branch)
+
+  deploys =
+    for day <- 27..0//-1,
+        at = now |> DateTime.add(-day * 86_400) |> DateTime.truncate(:second),
+        {sha, _} = deliveries |> Enum.filter(&(DateTime.compare(elem(&1, 1), at) == :lt)) |> List.last() || {nil, nil},
+        sha do
+      {at, sha}
+    end
+    |> Enum.dedup_by(&elem(&1, 1))
+    |> Enum.with_index()
+
+  # The deployment at index `failed` fails. A rollback to the SHA before
+  # follows the deployment at index `rollback`.
+  {_, rows} =
+    Enum.reduce(deploys, {nil, []}, fn {{at, sha}, i}, {previous, rows} ->
+      failed = i == failed
+      row = %{sha: sha, created_at: at, state: if(failed, do: "failure", else: "success"), succeeded_at: if(not failed, do: DateTime.add(at, 300))}
+
+      rows =
+        if i == rollback and previous,
+          do: [%{row | sha: previous, created_at: DateTime.add(at, 3600), succeeded_at: DateTime.add(at, 3900)}, row | rows],
+          else: [row | rows]
+
+      {if(failed, do: previous, else: sha), rows}
+    end)
+
+  rows
+  |> Enum.reverse()
+  |> Enum.with_index(1)
+  |> Enum.each(fn {row, i} ->
+    Repo.insert!(
+      struct(
+        Deployment,
+        Map.merge(row, %{
+          repo: repo,
+          github_id: i,
+          environment: "production",
+          synced_at: DateTime.truncate(now, :second)
+        })
+      )
+    )
+  end)
+
+  Deployments.put_links(repo, branch)
 end
 
 IO.puts("Seeded synthetic demo data.")
