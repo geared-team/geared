@@ -142,7 +142,8 @@ defmodule Geared.Ingest.Normalize do
 
   defp event_kind(name, a)
        when name in ["claude_code.user_prompt", "codex.user_prompt", "gemini_cli.user_prompt"] do
-    {"prompt", compact(%{"prompt_length" => int(a["prompt_length"])})}
+    {"prompt",
+     compact(%{"prompt_length" => int(a["prompt_length"]), "prompt_id" => a["prompt.id"]})}
   end
 
   defp event_kind("claude_code.api_error", a) do
