@@ -92,12 +92,31 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
     };
     let hook = event["hook_event_name"].as_str().unwrap_or("").to_string();
     let start = matches!(hook.as_str(), "SessionStart" | "sessionStart");
-    let keep = match hook.as_str() {
-        "Stop" | "stop" | "AfterAgent" | "session.idle" | "Usage" => true,
-        _ => start || relevant(&command_of(&event)),
-    };
-    if !keep {
+    let prompt = matches!(
+        hook.as_str(),
+        "UserPromptSubmit" | "BeforeAgent" | "beforeSubmitPrompt"
+    );
+    let tool = matches!(
+        hook.as_str(),
+        "PostToolUse" | "AfterTool" | "postToolUse" | "afterShellExecution"
+    );
+    let lifecycle = matches!(
+        hook.as_str(),
+        "Stop" | "stop" | "AfterAgent" | "session.idle" | "Usage"
+    );
+    if !(start || prompt || tool || lifecycle) {
         return Ok(None);
+    }
+
+    // A prompt event keeps only the length of the prompt.
+    if prompt {
+        event = strip_prompt(event);
+    }
+
+    // A tool call keeps only its name and sizes, unless it is a commit or a
+    // pull request, where the server reads the SHA or the URL.
+    if tool && !relevant(&command_of(&event)) {
+        event = sizes_only(event);
     }
 
     // Cursor sends the workspace folders instead of `cwd`.
@@ -144,6 +163,63 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
     file.sync_all()?;
     fs::rename(&tmp, &path)?;
     Ok(Some(path))
+}
+
+fn text_len(value: &Value) -> usize {
+    match value {
+        Value::Null => 0,
+        Value::String(s) => s.len(),
+        other => other.to_string().len(),
+    }
+}
+
+fn strip_prompt(event: Value) -> Value {
+    let length = ["prompt", "user_prompt", "message"]
+        .iter()
+        .map(|k| text_len(&event[*k]))
+        .max()
+        .unwrap_or(0);
+    let mut kept = keep_keys(&event);
+    kept["prompt_length"] = json!(length);
+    kept
+}
+
+/// The session, the tool and the sizes in bytes of the input and output.
+fn sizes_only(event: Value) -> Value {
+    let input = if event["tool_input"].is_null() {
+        &event["command"]
+    } else {
+        &event["tool_input"]
+    };
+    let output = if event["tool_response"].is_null() {
+        &event["output"]
+    } else {
+        &event["tool_response"]
+    };
+    let mut kept = keep_keys(&event);
+    kept["tool_name"] = event["tool_name"].clone();
+    kept["tool_input_bytes"] = json!(text_len(input));
+    kept["tool_result_bytes"] = json!(text_len(output));
+    kept
+}
+
+fn keep_keys(event: &Value) -> Value {
+    let mut kept = serde_json::Map::new();
+    for key in [
+        "session_id",
+        "conversation_id",
+        "agent_id",
+        "hook_event_name",
+        "tool_use_id",
+        "cwd",
+        "user_email",
+        "model",
+    ] {
+        if !event[key].is_null() {
+            kept.insert(key.into(), event[key].clone());
+        }
+    }
+    Value::Object(kept)
 }
 
 /// Hashes of the files that shape how an agent works, so Geared can compare

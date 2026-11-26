@@ -119,6 +119,9 @@ defmodule Geared.Ingest.Normalize do
        "success" => a["success"] in [true, "true"],
        "duration_ms" => int(a["duration_ms"]),
        "error_type" => blank_to_nil(a["error_type"]),
+       "input_bytes" => nil_or_int(a["tool_input_size_bytes"]),
+       "result_bytes" => nil_or_int(a["tool_result_size_bytes"]),
+       "skill" => skill(a),
        "mcp_server" => blank_to_nil(a["mcp_server"]),
        "call_id" => a["tool_use_id"] || a["call_id"],
        "command" => command_prefix(a)
@@ -215,6 +218,24 @@ defmodule Geared.Ingest.Normalize do
   `OTEL_LOG_TOOL_DETAILS=1` is set.
   """
   def command_prefix(attrs), do: Command.from_json(attrs["arguments"] || attrs["tool_parameters"])
+
+  defp nil_or_int(nil), do: nil
+  defp nil_or_int(v), do: int(v)
+
+  # The name of a skill that the Skill tool loaded, from the tool parameters
+  # that Claude Code sends with OTEL_LOG_TOOL_DETAILS=1. Geared has not seen
+  # a real capture of a skill load, so it reads the likely keys.
+  defp skill(%{"tool_name" => "Skill"} = a) do
+    with json when is_binary(json) <- a["tool_parameters"],
+         {:ok, %{} = params} <- Jason.decode(json),
+         name when is_binary(name) <- params["skill"] || params["skill_name"] || params["name"] do
+      name
+    else
+      _ -> nil
+    end
+  end
+
+  defp skill(_a), do: nil
 
   defp int(nil), do: 0
   defp int(v), do: v |> number() |> trunc()

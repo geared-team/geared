@@ -35,6 +35,7 @@ defmodule Geared.Ingest.Hook do
   @agents ~w(claude_code codex gemini_cli cursor opencode)
   @turn_ends ["Stop", "stop", "AfterAgent", "session.idle"]
   @session_starts ["SessionStart", "sessionStart"]
+  @turn_starts ["UserPromptSubmit", "BeforeAgent", "beforeSubmitPrompt"]
 
   @doc "The activity rows for one hook call. `headers` is a map with lowercase names."
   # Cursor names the session `conversation_id`, and sends the command and
@@ -47,12 +48,17 @@ defmodule Geared.Ingest.Hook do
     output = output(body["tool_response"] || body["output"])
     agent = if headers["x-geared-agent"] in @agents, do: headers["x-geared-agent"]
     session = session(agent, root, body["agent_id"])
-    call = body["tool_use_id"] || session
+    time = event_time(headers["x-geared-time"])
+
+    # Cursor sends no tool call ID, but a generation ID for each response.
+    call =
+      body["tool_use_id"] || body["generation_id"] ||
+        "#{session}:#{DateTime.to_unix(time, :millisecond)}"
 
     base = %{
       agent: agent,
       session_id: session,
-      time: event_time(headers["x-geared-time"]),
+      time: time,
       attributes: Map.merge(team(headers["x-geared-team"]), person(body["user_email"]))
     }
 
@@ -71,6 +77,29 @@ defmodule Geared.Ingest.Hook do
 
       event in @session_starts ->
         config_rows(base, body["geared_config"])
+
+      # The client keeps only the length of the prompt.
+      event in @turn_starts ->
+        [
+          row(
+            base,
+            "turn_start",
+            "#{agent}:turn_start:#{session}:#{DateTime.to_unix(base.time, :millisecond)}",
+            %{
+              "prompt_length" => body["prompt_length"]
+            }
+          )
+        ]
+
+      # A tool call that the client reduced to its sizes.
+      is_integer(body["tool_result_bytes"]) ->
+        [
+          row(base, "tool_size", "#{agent}:tool_size:#{call}", %{
+            "tool" => body["tool_name"],
+            "input_bytes" => body["tool_input_bytes"],
+            "result_bytes" => body["tool_result_bytes"]
+          })
+        ]
 
       event == "Usage" ->
         usage_rows(base, body)

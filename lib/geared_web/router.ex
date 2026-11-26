@@ -21,6 +21,7 @@ defmodule GearedWeb.Router do
     live "/sessions/:id", SessionLive
     live "/permissions", PermissionsLive
     live "/configs", ConfigsLive
+    live "/context", ContextLive
     live "/outcomes", OutcomesLive
     live "/delivery", DeliveryLive
   end

@@ -35,7 +35,7 @@ defmodule Geared.Analytics.Overview do
   def overview(filters) do
     teams = session_teams()
     deliveries = deliveries(filters, teams)
-    human = by_team(human_seconds(filters))
+    human = by_team(human_seconds(filters, teams))
     spend = by_team(spend(filters))
     idle = by_team(spend_without_commit(filters))
     resolved = resolved(filters, teams)
@@ -183,14 +183,31 @@ defmodule Geared.Analytics.Overview do
     |> Repo.all()
   end
 
-  defp human_seconds(filters) do
-    from(p in MetricPoint,
-      where: p.measure == "human_seconds" and p.temporality == delta(),
-      group_by: selected_as(:team),
-      select: {selected_as(team_sql(p.attributes), :team), sum(p.value)}
-    )
-    |> scope(filters)
-    |> Repo.all()
+  # Human time is measured where the agent reports it (Claude Code), and
+  # estimated from turn ends and prompts for the other sessions.
+  defp human_seconds(filters, owners) do
+    measured =
+      from(p in MetricPoint,
+        where: p.measure == "human_seconds" and p.temporality == delta(),
+        group_by: p.session_id,
+        select: {p.session_id, max(team_sql(p.attributes)), sum(p.value)}
+      )
+      |> scope(filters)
+      |> Repo.all()
+
+    known = MapSet.new(measured, &elem(&1, 0))
+
+    estimated =
+      for {id, seconds} <- Geared.Analytics.Attention.estimated_human_seconds(filters),
+          not MapSet.member?(known, id),
+          owner = owners[id] || %{},
+          is_nil(filters[:person]) or owner[:person] == filters[:person],
+          is_nil(filters[:team]) or owner[:team] == filters[:team],
+          do: {owner[:team], seconds}
+
+    (Enum.map(measured, fn {_id, team, s} -> {team, s} end) ++ estimated)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.map(fn {team, values} -> {team, Enum.sum(values)} end)
   end
 
   defp spend(filters) do

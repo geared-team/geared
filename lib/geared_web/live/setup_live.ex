@@ -247,7 +247,8 @@ defmodule GearedWeb.SetupLive do
           "otlpProtocol" => "http"
         },
         "hooks" => %{
-          "AfterTool" => [%{"matcher" => "run_shell_command", "hooks" => handler}],
+          "AfterTool" => [%{"hooks" => handler}],
+          "BeforeAgent" => [%{"hooks" => handler}],
           "AfterAgent" => [%{"hooks" => handler}],
           "SessionStart" => [%{"hooks" => handler}]
         }
@@ -264,6 +265,8 @@ defmodule GearedWeb.SetupLive do
         "version" => 1,
         "hooks" => %{
           "afterShellExecution" => handler,
+          "postToolUse" => handler,
+          "beforeSubmitPrompt" => handler,
           "stop" => handler,
           "sessionStart" => handler
         }
@@ -298,15 +301,17 @@ defmodule GearedWeb.SetupLive do
 
   # Both agents use the same hooks shape: a PostToolUse command hook on the
   # Bash tool.
-  # PostToolUse on Bash gives commits and pull requests, Stop gives the end
-  # of each turn, and SessionStart gives the configuration fingerprint.
+  # PostToolUse gives commits, pull requests and the size of every tool
+  # result. UserPromptSubmit and Stop give the start and end of each turn,
+  # for human time. SessionStart gives the configuration fingerprint.
   defp hooks(agent, url, team) do
     handler = [
       %{"type" => "command", "command" => hook_command(agent, url, team), "timeout" => 5}
     ]
 
     %{
-      "PostToolUse" => [%{"matcher" => "Bash", "hooks" => handler}],
+      "PostToolUse" => [%{"hooks" => handler}],
+      "UserPromptSubmit" => [%{"hooks" => handler}],
       "Stop" => [%{"hooks" => handler}],
       "SessionStart" => [%{"hooks" => handler}]
     }

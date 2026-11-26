@@ -74,7 +74,17 @@ config :geared, :model_prices, %{
   "gpt-5.6-terra" => {2.0, 0.2, 12.0},
   "gpt-5.6-luna" => {0.2, 0.02, 1.2},
   "gpt-5.5" => {5.0, 0.5, 30.0},
-  "gpt-5.3-codex" => {1.75, 0.175, 14.0}
+  "gpt-5.3-codex" => {1.75, 0.175, 14.0},
+  # Anthropic list prices. Cache writes cost 1.25 times the input price
+  # (5-minute TTL). Claude Code reports its own cost, so these prices only
+  # split that cost by token type on the context page.
+  "claude-fable-5-2" => {8.0, 0.2, 40.0, 10.0},
+  "claude-fable-5-1" => {10.0, 0.25, 50.0, 12.5},
+  "claude-opus-5-5" => {4.0, 0.2, 20.0, 5.0},
+  "claude-opus-5" => {5.0, 0.5, 25.0, 6.25},
+  "claude-sonnet-5-5" => {2.0, 0.1, 10.0, 2.5},
+  "claude-sonnet-5" => {2.0, 0.2, 10.0, 2.5},
+  "claude-haiku-5-5" => {0.1, 0.01, 0.5, 0.125}
 }
 
 # Hook calls carry the command and its output. Keep them out of the logs.

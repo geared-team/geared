@@ -53,6 +53,7 @@ defmodule GearedWeb.Layouts do
                 {"People", "/people"},
                 {"Delivery", "/delivery"},
                 {"Outcomes", "/outcomes"},
+                {"Context", "/context"},
                 {"Usage", "/usage"},
                 {"Permissions", "/permissions"},
                 {"Configs", "/configs"},

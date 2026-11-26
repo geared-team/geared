@@ -1,0 +1,159 @@
+defmodule Geared.Analytics.ContextTest do
+  use Geared.DataCase, async: true
+
+  alias Geared.{Analytics, Ingest}
+
+  defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
+  defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
+
+  defp log(name, session, at, attrs) do
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(at),
+                  "body" => %{"stringValue" => name},
+                  "attributes" => [
+                    attr("session.id", session) | Enum.map(attrs, fn {k, v} -> attr(k, v) end)
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  defp hook(agent, session, body, at) do
+    Ingest.hook(Map.merge(%{"session_id" => session}, body), %{
+      "x-geared-agent" => agent,
+      "x-geared-time" => "#{DateTime.to_unix(at)}"
+    })
+  end
+
+  setup do
+    t0 = DateTime.add(DateTime.utc_now(), -5 * 3600) |> DateTime.truncate(:second)
+
+    %{
+      t0: t0,
+      filters: %{since: DateTime.add(t0, -60), until: DateTime.utc_now(), team: nil, agent: nil}
+    }
+  end
+
+  test "splits the reported cost by token type in proportion to list prices", %{
+    t0: t0,
+    filters: f
+  } do
+    # claude-sonnet-5-5: $2 input, $0.10 cache read, $10 output, $2.50 cache
+    # write per million tokens. At list prices this request costs $0.0035.
+    log("claude_code.api_request", "s1", t0,
+      request_id: "r1",
+      model: "claude-sonnet-5-5",
+      input_tokens: 0,
+      output_tokens: 100,
+      cache_read_tokens: 25_000,
+      cache_creation_tokens: 0,
+      cost_usd: 0.007
+    )
+
+    split = Analytics.cost_by_type(f)
+
+    # The reported cost is twice the list price, so each part doubles.
+    assert_in_delta split["output"], 0.002, 1.0e-9
+    assert_in_delta split["cache_read"], 0.005, 1.0e-9
+    assert_in_delta split |> Map.values() |> Enum.sum(), 0.007, 1.0e-9
+  end
+
+  test "groups request cost by session age", %{t0: t0, filters: f} do
+    log("claude_code.api_request", "s1", t0,
+      request_id: "a",
+      cost_usd: 0.01,
+      cache_read_tokens: 1000
+    )
+
+    log("claude_code.api_request", "s1", DateTime.add(t0, 5 * 3600 - 120),
+      request_id: "b",
+      cost_usd: 0.05,
+      cache_read_tokens: 90_000
+    )
+
+    ages = Analytics.cost_by_age(f) |> Map.new(&{&1.label, &1})
+
+    assert ages["under 1 h"].cost_per_request == 0.01
+    assert ages["4 to 8 h"].cost_per_request == 0.05
+    assert ages["4 to 8 h"].context_per_request == 90_000
+  end
+
+  test "counts context by tool from the hook, and from OpenTelemetry only without hook sizes", %{
+    t0: t0,
+    filters: f
+  } do
+    # Session s1 has hook sizes, so its OpenTelemetry sizes do not count.
+    hook(
+      "claude_code",
+      "s1",
+      %{
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "t1",
+        "tool_name" => "Read",
+        "tool_result_bytes" => 4000
+      },
+      t0
+    )
+
+    log("claude_code.tool_result", "s1", t0,
+      tool_name: "Read",
+      tool_use_id: "t1",
+      success: true,
+      tool_result_size_bytes: 3990
+    )
+
+    # Session s2 has only OpenTelemetry sizes.
+    log("claude_code.tool_result", "s2", t0,
+      tool_name: "Bash",
+      tool_use_id: "t2",
+      success: true,
+      tool_result_size_bytes: 800
+    )
+
+    # Codex has only hook sizes.
+    hook(
+      "codex",
+      "c1",
+      %{
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "t3",
+        "tool_name" => "Bash",
+        "tool_result_bytes" => 1200
+      },
+      t0
+    )
+
+    tools = Analytics.context_by_tool(f) |> Map.new(&{&1.tool, &1})
+
+    assert tools["Read"].bytes == 4000
+    assert tools["Bash"].bytes == 2000
+    assert tools["Bash"].calls == 2
+  end
+
+  test "estimates human time from turn ends and prompts when the agent reports none", %{
+    t0: t0,
+    filters: f
+  } do
+    log("codex.user_prompt", "c1", t0, prompt_length: 40)
+    hook("codex", "c1", %{"hook_event_name" => "Stop"}, DateTime.add(t0, 60))
+
+    hook(
+      "codex",
+      "c1",
+      %{"hook_event_name" => "UserPromptSubmit", "prompt_length" => 12},
+      DateTime.add(t0, 360)
+    )
+
+    assert Analytics.overview(f).total.human_hours == 300 / 3600
+  end
+end

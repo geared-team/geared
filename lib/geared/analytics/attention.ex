@@ -51,7 +51,7 @@ defmodule Geared.Analytics.Attention do
       |> scope(filters)
       |> Repo.one()
 
-    waits = waits(filters)
+    waits = filters |> waits() |> Enum.map(&elem(&1, 1))
 
     %{
       prompts: prompts.total,
@@ -66,8 +66,21 @@ defmodule Geared.Analytics.Attention do
     }
   end
 
+  @doc """
+  The estimated human time of each session: for each turn end, the time to
+  the next prompt, capped at 15 minutes. For agents that report no human
+  time, as a map of session to seconds.
+  """
+  def estimated_human_seconds(filters) do
+    filters
+    |> waits()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {id, waits} -> {id, Enum.sum(waits)} end)
+  end
+
   # For each turn end (a hook `turn_end` row), the time to the next prompt
-  # of the same session, capped.
+  # of the same session, capped. A prompt comes from OpenTelemetry or from a
+  # hook `turn_start` row. Returns `{session_id, seconds}` pairs.
   defp waits(filters) do
     ends =
       from(e in Event, where: e.kind == "turn_end", select: {e.session_id, e.time})
@@ -78,7 +91,7 @@ defmodule Geared.Analytics.Attention do
 
     prompts =
       from(e in Event,
-        where: e.kind == "prompt" and e.session_id in ^ids,
+        where: e.kind in ["prompt", "turn_start"] and e.session_id in ^ids,
         select: {e.session_id, e.time}
       )
       |> Repo.all()
@@ -87,7 +100,7 @@ defmodule Geared.Analytics.Attention do
 
     for {id, ended} <- ends,
         next = Enum.find(Map.get(prompts, id, []), &(DateTime.compare(&1, ended) == :gt)) do
-      min(DateTime.diff(next, ended), @wait_cap)
+      {id, min(DateTime.diff(next, ended), @wait_cap)}
     end
   end
 

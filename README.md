@@ -94,7 +94,8 @@ Claude Code does not pass `OTEL_*` variables to hooks, so the hook command has t
 
 The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
 
-1. `geared hook` reads the hook event on stdin. It keeps the events of `git commit` and `gh pr create`, the end of each turn (`Stop`) and the start of each session (`SessionStart`), and writes each one to a file in `~/.geared/queue`. It always exits 0.
+1. `geared hook` reads the hook event on stdin. It keeps tool calls (`git commit` and `gh pr create` in full, the others as sizes), prompts (as lengths), the end of each turn (`Stop`) and the start of each session (`SessionStart`), and writes each one to a file in `~/.geared/queue`. It always exits 0.
+   - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. For a prompt, it sends only the length. The content never leaves the machine.
    - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders, and of the list of skill names. Only the hashes leave the machine. Geared groups sessions by these hashes on the configurations page.
 2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
@@ -143,6 +144,7 @@ The OTLP and hook endpoints have no authentication. Do not expose them to the in
 ## Pages
 
 - **Overview (`/`):** three answers for the period. Ratio: merged agent changes per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and merged changes for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
+- **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), and the skills that the agents loaded with their size.
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
 - **People (`/people`):** active people per week, the session loom of the last 7 days, adoption by team and one row for each person.
 - **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their session loom, their recent sessions and their agent pull requests.

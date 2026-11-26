@@ -1,4 +1,4 @@
-use geared::{queue_event, queued, status, sync, HookOptions, SyncOptions};
+use geared::{queue_event, status, sync, HookOptions, SyncOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -62,6 +62,7 @@ fn fast() -> SyncOptions {
 fn event(command: &str) -> String {
     serde_json::json!({
         "session_id": "s1",
+        "hook_event_name": "PostToolUse",
         "tool_use_id": "toolu_1",
         "cwd": std::env::temp_dir(),
         "tool_input": { "command": command },
@@ -78,31 +79,59 @@ fn opts(server: &str) -> HookOptions {
     }
 }
 
+fn read(path: PathBuf) -> serde_json::Value {
+    let entry: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    entry["body"].clone()
+}
+
 #[test]
-fn queues_only_commits_and_pull_requests() {
+fn sends_other_tool_calls_and_prompts_as_sizes_only() {
     let home = temp_home("filter");
-    assert!(queue_event(&home, &event("ls -la"), &opts("http://x"))
-        .unwrap()
-        .is_none());
-    assert!(
-        queue_event(&home, &event("gh pr view 7"), &opts("http://x"))
-            .unwrap()
-            .is_none()
-    );
     assert!(queue_event(&home, "not json", &opts("http://x"))
         .unwrap()
         .is_none());
-    assert!(
+
+    // A commit keeps its output, so the server can read the SHA.
+    let commit = read(
         queue_event(&home, &event("git commit -m x"), &opts("http://x"))
             .unwrap()
-            .is_some()
+            .unwrap(),
     );
-    assert!(
-        queue_event(&home, &event("gh pr create --fill"), &opts("http://x"))
+    assert!(commit.to_string().contains("a07bb86"));
+
+    // Any other command keeps only the tool name and sizes.
+    let mut cat: serde_json::Value = serde_json::from_str(&event("cat secrets.txt")).unwrap();
+    cat["tool_name"] = "Bash".into();
+    let other = read(
+        queue_event(&home, &cat.to_string(), &opts("http://x"))
             .unwrap()
-            .is_some()
+            .unwrap(),
     );
-    assert_eq!(queued(&home).len(), 2);
+    assert_eq!(other["tool_name"], "Bash");
+    assert_eq!(
+        other["tool_result_bytes"],
+        cat["tool_response"].to_string().len()
+    );
+    assert!(!other.to_string().contains("secrets"));
+    assert!(!other.to_string().contains("a07bb86"));
+
+    // A prompt keeps only its length.
+    let prompt = serde_json::json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "fix the bug" }).to_string();
+    let kept = read(
+        queue_event(&home, &prompt, &opts("http://x"))
+            .unwrap()
+            .unwrap(),
+    );
+    assert_eq!(kept["prompt_length"], 11);
+    assert!(!kept.to_string().contains("fix the bug"));
+
+    // Events of no interest are not queued.
+    let note =
+        serde_json::json!({ "session_id": "s1", "hook_event_name": "Notification" }).to_string();
+    assert!(queue_event(&home, &note, &opts("http://x"))
+        .unwrap()
+        .is_none());
 }
 
 #[test]
@@ -153,10 +182,14 @@ fn queues_cursor_shell_commands_and_opencode_usage() {
         .unwrap()
         .is_some());
 
-    let other = serde_json::json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "ls" }).to_string();
-    assert!(queue_event(&home, &other, &opts("http://x"))
-        .unwrap()
-        .is_none());
+    let other = serde_json::json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "ls", "output": "secret" }).to_string();
+    let kept = read(
+        queue_event(&home, &other, &opts("http://x"))
+            .unwrap()
+            .unwrap(),
+    );
+    assert_eq!(kept["tool_result_bytes"], 6);
+    assert!(!kept.to_string().contains("secret"));
 }
 
 #[test]
