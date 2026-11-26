@@ -111,6 +111,7 @@ defmodule Geared.Analytics do
   defdelegate permissions(filters), to: Permissions
   defdelegate outcomes(filters), to: Outcomes
   defdelegate survival_curve(filters), to: Outcomes
+  defdelegate baseline(filters), to: Outcomes
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters), to: Overview
   defdelegate people(filters), to: People
@@ -146,7 +147,11 @@ defmodule Geared.Analytics do
     %{
       overview: overview,
       previous: previous,
-      context: %{github: Geared.Outcomes.status(), coverage: overview.coverage}
+      context: %{
+        github: Geared.Outcomes.status(),
+        coverage: overview.coverage,
+        baseline: baseline(filters)
+      }
     }
   end
 

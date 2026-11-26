@@ -1,0 +1,16 @@
+{
+  "check_runs": [
+    {
+      "conclusion": "success",
+      "completed_at": "2026-11-19T10:44:59Z"
+    },
+    {
+      "conclusion": "failure",
+      "completed_at": "2026-11-19T10:46:37Z"
+    },
+    {
+      "conclusion": "failure",
+      "completed_at": "2026-11-19T10:46:47Z"
+    }
+  ]
+}

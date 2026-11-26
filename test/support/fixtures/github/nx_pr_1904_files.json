@@ -1,0 +1,14 @@
+[
+  {
+    "filename": "exla/c_src/exla/exla.cc"
+  },
+  {
+    "filename": "exla/lib/exla/client.ex"
+  },
+  {
+    "filename": "exla/lib/exla/nif.ex"
+  },
+  {
+    "filename": "exla/test/exla/memory_tracking_test.exs"
+  }
+]

@@ -1,0 +1,24 @@
+[
+  {
+    "number": 24398,
+    "html_url": "https://github.com/apache/kafka/pull/24398",
+    "state": "open",
+    "created_at": "2026-11-25T22:00:22Z",
+    "title": "KAFKA-21658: Add a test",
+    "body": "See #24379.",
+    "head": {
+      "ref": "test/KAFKA-21658"
+    }
+  },
+  {
+    "number": 24397,
+    "title": "Update the guide",
+    "head": {
+      "ref": "update_guide"
+    }
+  },
+  {
+    "number": 24390,
+    "title": "KAFKA-21659: Check the input"
+  }
+]

@@ -10,29 +10,23 @@ defmodule Geared.Outcomes.GitHub do
 
   @doc "Gets one JSON resource. Returns `{:ok, body}` or `{:error, reason}`."
   def get(path, params \\ []) do
-    with {:ok, req} <- client() do
-      req |> Req.get(url: path, params: params) |> result()
-    end
+    client() |> Req.get(url: path, params: params) |> result()
   end
 
   @doc "Gets every page of a list resource, at most `max` items."
   def get_all(path, params \\ [], max \\ 1000) do
-    with {:ok, req} <- client() do
-      page(req, path, Keyword.merge([per_page: 100, page: 1], params), max, [])
-    end
+    page(client(), path, Keyword.merge([per_page: 100, page: 1], params), max, [])
   end
 
   @doc "Runs a GraphQL query. A response with errors is an error, also when it has data."
   def graphql(query, variables) do
-    with {:ok, req} <- client() do
-      case req
-           |> Req.post(url: "/graphql", json: %{query: query, variables: variables})
-           |> result() do
-        {:ok, %{"errors" => errors}} -> {:error, {:graphql, errors}}
-        {:ok, %{"data" => data}} -> {:ok, data}
-        {:ok, _other} -> {:error, :no_data}
-        error -> error
-      end
+    case client()
+         |> Req.post(url: "/graphql", json: %{query: query, variables: variables})
+         |> result() do
+      {:ok, %{"errors" => errors}} -> {:error, {:graphql, errors}}
+      {:ok, %{"data" => data}} -> {:ok, data}
+      {:ok, _other} -> {:error, :no_data}
+      error -> error
     end
   end
 
@@ -57,27 +51,21 @@ defmodule Geared.Outcomes.GitHub do
   defp result({:ok, %Req.Response{status: status}}), do: {:error, {:http, status}}
   defp result({:error, exception}), do: {:error, Exception.message(exception)}
 
+  # Without a token, the requests are anonymous. GitHub then allows 60
+  # requests an hour and only public repositories. `Geared.Outcomes.sync/1`
+  # does not run without a token.
   defp client do
-    case token() do
-      nil ->
-        {:error, :no_token}
+    auth = if token = token(), do: [auth: {:bearer, token}], else: []
 
-      token ->
-        options = Keyword.get(config(), :req_options, [])
-
-        {:ok,
-         Req.new(
-           [
-             base_url: @api,
-             auth: {:bearer, token},
-             headers: [{"accept", "application/vnd.github+json"}],
-             receive_timeout: 30_000
-           ] ++ options
-         )}
-    end
+    Req.new(
+      [
+        base_url: @api,
+        headers: [{"accept", "application/vnd.github+json"}],
+        receive_timeout: 30_000
+      ] ++ auth
+    )
   end
 
-  defp token, do: config()[:token]
-
-  defp config, do: Application.get_env(:geared, :github, [])
+  @doc "The GitHub token from `GEARED_GITHUB_TOKEN`, or nil."
+  def token, do: Application.get_env(:geared, :github, [])[:token]
 end

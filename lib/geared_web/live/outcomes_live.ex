@@ -70,9 +70,10 @@ defmodule GearedWeb.OutcomesLive do
       </.page_header>
 
       <p :if={@sync_result} id="sync-result" class="font-mono text-xs">
-        Read {@sync_result.fetched} pull requests in {Float.round(@sync_result.milliseconds / 1000, 1)} s. {sync_errors(
-          @sync_result.errors
-        )}
+        Read {@sync_result.fetched} pull requests, {@sync_result.humans} of them human, in {Float.round(
+          @sync_result.milliseconds / 1000,
+          1
+        )} s. {capped(@sync_result.capped)} {sync_errors(@sync_result.errors)}
       </p>
 
       <div>
@@ -123,8 +124,7 @@ defmodule GearedWeb.OutcomesLive do
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="review-load" title="Review load">
           <.rows rows={[
-            {"Reviews per pull request",
-             if(@o.reviews.per_pr, do: "#{Float.round(@o.reviews.per_pr, 1)}", else: "–"), nil, nil},
+            {"Reviews per pull request", number(@o.reviews.per_pr), nil, nil},
             {"Median time to first review", hours(@o.reviews.median_hours_to_first), nil, nil},
             {"Pull requests with changes requested", percent(@o.reviews.changes_requested), nil, nil},
             {"Reviewed by the busiest reviewer", percent(@o.reviews.top_share),
@@ -152,6 +152,75 @@ defmodule GearedWeb.OutcomesLive do
             The share of added lines still in the default branch, by days after the merge.
           </p>
         </.card>
+      </div>
+
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="baseline" title="Agent and human pull requests">
+          <.compare
+            :if={@o.human.prs > 0}
+            agent={@o.agent}
+            human={@o.human}
+            rows={baseline_rows(@o.agent, @o.human)}
+          />
+          <.empty :if={@o.human.prs == 0}>
+            No human pull requests in the repositories of these agent pull requests and this range. Click "Sync with GitHub" to read them.
+          </.empty>
+        </.card>
+        <div class="space-y-3">
+          <.card id="verification" title="Verification signals">
+            <.compare
+              agent={@o.agent}
+              human={@o.human}
+              rows={[
+                {"Change test files", @o.agent.test_files, @o.human.test_files, :share},
+                {"CI failed before the merge", @o.agent.ci_failed, @o.human.ci_failed, :share},
+                {"Approval may be a rubber stamp", @o.agent.rubber_stamp, @o.human.rubber_stamp,
+                 :share}
+              ]}
+            />
+            <p class="mt-3 text-xs text-muted-foreground">
+              Test files: paths with test/, tests/, spec/, __tests__, _test., .test. or _spec. CI: a failed or timed-out check run on one of the last 5 commits, before the merge, of the pull requests with check runs. Rubber stamp: of the approved pull requests, an approval with no review comments, or an approval at most 5 minutes after the last commit.
+            </p>
+          </.card>
+          <.card id="issues" title="Spend by issue">
+            <div :if={@o.issues != []} class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr>
+                    <.th>Issue</.th>
+                    <.th numeric>PRs</.th>
+                    <.th numeric>Merged</.th>
+                    <.th numeric>Spend, USD</.th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    :for={issue <- Enum.take(@o.issues, 12)}
+                    class="border-t border-border transition-colors hover:bg-muted"
+                  >
+                    <td class={[
+                      "py-2 pr-4 font-mono text-xs",
+                      is_nil(issue.key) && "text-muted-foreground"
+                    ]}>
+                      {issue.key || "No issue key"}
+                    </td>
+                    <td class="py-2 pr-4 text-right font-mono text-xs tabular-nums">{issue.prs}</td>
+                    <td class="py-2 pr-4 text-right font-mono text-xs tabular-nums">
+                      {issue.merged}
+                    </td>
+                    <td class="py-2 text-right font-mono text-xs tabular-nums">
+                      {if issue.cost, do: usd(issue.cost), else: "–"}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <.empty :if={@o.issues == []}>No agent pull requests in this range.</.empty>
+            <p class="mt-3 text-xs text-muted-foreground">
+              Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests.
+            </p>
+          </.card>
+        </div>
       </div>
 
       <.card id="pull-requests" title="Pull requests">
@@ -231,10 +300,86 @@ defmodule GearedWeb.OutcomesLive do
         <p>
           Merge rate counts only pull requests that are merged or closed. Cost per merged pull request splits the cost of each session evenly across the pull requests that it opened. Code survival counts the added lines that git blame still gives to the pull request in the default branch, so moved or reformatted lines count as removed.
         </p>
+        <p>
+          A human pull request is a pull request in the same repositories, opened in the same range, that no agent session is linked to. Pull requests from bots are not in the baseline. A pull request from a machine without the agent hook counts as human. Each sync reads human pull requests from the last 30 days, at most 30 for each repository. The numbers show what happened, not why.
+        </p>
       </section>
     </Layouts.app>
     """
   end
+
+  attr :agent, :map, required: true
+  attr :human, :map, required: true
+  attr :rows, :list, required: true, doc: "`{label, agent value, human value, format}`"
+
+  defp compare(assigns) do
+    ~H"""
+    <table class="w-full text-sm">
+      <thead>
+        <tr>
+          <.th>Metric</.th>
+          <.th numeric>
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span class="inline-block size-2.5 rounded-sm bg-author-agent" /> Agent, {@agent.prs}
+            </span>
+          </.th>
+          <.th numeric>
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span class="inline-block size-2.5 rounded-sm bg-author-human" /> Human, {@human.prs}
+            </span>
+          </.th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr :for={{label, agent, human, format} <- @rows} class="border-t border-border">
+          <td class="py-2 pr-4">{label}</td>
+          <td
+            :for={{value, color} <- [{agent, "bg-author-agent"}, {human, "bg-author-human"}]}
+            class="w-28 py-2 pl-2 text-right"
+          >
+            <span class="font-mono text-xs tabular-nums">{format(value, format)}</span>
+            <span
+              :if={format == :share and is_number(value)}
+              class="mt-1 ml-auto block h-1 w-20 overflow-hidden rounded-full bg-muted"
+            >
+              <span
+                class={["block h-full rounded-full", color]}
+                style={"width: #{round(value * 100)}%"}
+              />
+            </span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    """
+  end
+
+  defp baseline_rows(agent, human) do
+    ages = (Map.keys(agent.survival_by_age) ++ Map.keys(human.survival_by_age)) |> Enum.uniq()
+
+    [
+      {"Merge rate", agent.merge_rate, human.merge_rate, :share},
+      {"Median time to merge", agent.median_hours_to_merge, human.median_hours_to_merge, :hours},
+      {"Commits after open, mean", agent.commits_after_open, human.commits_after_open, :number},
+      {"Reviews per pull request", agent.reviews_per_pr, human.reviews_per_pr, :number},
+      {"Median time to first review", agent.median_hours_to_first_review,
+       human.median_hours_to_first_review, :hours},
+      {"Changes requested", agent.changes_requested, human.changes_requested, :share},
+      {"Reverted", agent.reverted, human.reverted, :share},
+      {"Merge checks failed", agent.merge_checks_failed, human.merge_checks_failed, :share},
+      {"Code survival", agent.survival, human.survival, :share}
+    ] ++
+      for age <- Enum.sort(ages) do
+        {"Survival at day #{age}", agent.survival_by_age[age], human.survival_by_age[age], :share}
+      end
+  end
+
+  defp format(value, :share), do: percent(value)
+  defp format(value, :hours), do: hours(value)
+  defp format(value, :number), do: number(value)
+
+  defp number(nil), do: "–"
+  defp number(n), do: "#{Float.round(n * 1.0, 1)}"
 
   attr :pr, :any, required: true
 
@@ -271,6 +416,11 @@ defmodule GearedWeb.OutcomesLive do
   defp survival_hint(o),
     do:
       "added lines still in the default branch, #{o.survival_checked} PRs, median #{round(o.survival_median_age_days)} days after merge"
+
+  defp capped([]), do: ""
+
+  defp capped(repos),
+    do: "The cap of human pull requests for each sync left some out in #{Enum.join(repos, ", ")}."
 
   defp sync_errors([]), do: ""
   defp sync_errors([{_url, :no_token} | _]), do: "No GitHub token. Set GEARED_GITHUB_TOKEN."

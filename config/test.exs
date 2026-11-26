@@ -34,10 +34,9 @@ config :phoenix_live_view,
 config :phoenix,
   sort_verified_routes_query_params: true
 
-# Tests stub the GitHub API, so no request leaves the machine.
-config :geared, :github,
-  token: "test-token",
-  req_options: [plug: {Req.Test, Geared.Outcomes.GitHub}, retry: false]
+# The token only makes Geared act as if GitHub is set up. No test calls
+# GitHub, except the tests tagged :external, which remove the token.
+config :geared, :github, token: "test-token"
 
 # The scheduler does not run in tests, so no message goes to Slack. Only the
 # tests tagged :external send to Slack.

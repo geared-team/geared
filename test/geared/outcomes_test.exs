@@ -1,15 +1,19 @@
 defmodule Geared.OutcomesTest do
+  @moduledoc """
+  The responses come from the public GitHub API (test/support/fixtures/github).
+  Sessions, costs and links come in through the real ingest paths. No test
+  here calls GitHub: see `Geared.Outcomes.ExternalTest` for that.
+  """
+
   use Geared.DataCase, async: true
 
-  alias Geared.{Activity, Analytics, Outcomes}
+  alias Geared.{Analytics, Ingest, Outcomes}
+  alias Geared.Activity
   alias Geared.Activity.Event
-  alias Geared.Outcomes.PullRequest
+  alias Geared.Outcomes.{PullRequest, Signals}
 
-  @session "22222222-2222-4222-8222-222222222222"
-  @merge "eaaff4cd30a839e7445bd8d4b9b913d31e2533af"
   @fixtures "test/support/fixtures/github"
-
-  defp fixture(name), do: "#{@fixtures}/#{name}" |> File.read!() |> Jason.decode!()
+  @nx "https://github.com/elixir-nx/nx/pull"
 
   @all %{
     since: ~U[1970-01-01 00:00:00Z],
@@ -18,238 +22,407 @@ defmodule Geared.OutcomesTest do
     agent: nil
   }
 
-  test "sync reads a linked pull request and its code survival, and reads a merged one once" do
-    link(@session, "https://github.com/acme/shop/pull/7", 7)
-    test_pid = self()
+  defp fixture(name), do: "#{@fixtures}/#{name}" |> File.read!() |> Jason.decode!()
 
-    Req.Test.stub(Outcomes.GitHub, fn conn ->
-      send(test_pid, {:github, conn.request_path})
+  defp listed(number), do: Enum.find(fixture("nx_pulls.json"), &(&1["number"] == number))
 
-      case conn.request_path do
-        "/repos/acme/shop/pulls/7" ->
-          merged = DateTime.utc_now() |> DateTime.add(-86_400) |> DateTime.to_iso8601()
-          Req.Test.json(conn, pr(7, merged_at: merged))
-
-        # Recorded from GitHub: one approval.
-        "/repos/acme/shop/pulls/7/reviews" ->
-          Req.Test.json(conn, fixture("nx_pr_1904_reviews.json"))
-
-        # Recorded from GitHub: all checks on the merge commit passed.
-        "/repos/acme/shop/commits/" <> _ ->
-          Req.Test.json(conn, fixture("nx_merge_check_runs.json"))
-
-        # The default branch has a revert of the merge commit, in the words
-        # of a real revert commit.
-        "/repos/acme/shop/commits" ->
-          revert = fixture("lv_revert_commit.json")
-          Req.Test.json(conn, [revert])
-
-        # One commit before the pull request was opened, one after.
-        "/repos/acme/shop/pulls/7/commits" ->
-          Req.Test.json(conn, [
-            %{"sha" => "a1", "commit" => %{"committer" => %{"date" => "2026-11-20T09:00:00Z"}}},
-            %{"sha" => "a2", "commit" => %{"committer" => %{"date" => "2026-11-20T15:00:00Z"}}}
-          ])
-
-        "/repos/acme/shop/pulls/7/files" ->
-          Req.Test.json(conn, [
-            %{"filename" => "lib/a.ex", "additions" => 10, "status" => "modified"},
-            %{"filename" => "old.ex", "additions" => 3, "status" => "removed"}
-          ])
-
-        # Blame of lib/a.ex: lines 1-6 come from the squash commit m1, line
-        # 7 from a1, and lines 8-20 from other commits.
-        "/graphql" ->
-          ranges = [
-            %{"startingLine" => 1, "endingLine" => 6, "commit" => %{"oid" => @merge}},
-            %{"startingLine" => 7, "endingLine" => 7, "commit" => %{"oid" => "a1"}},
-            %{"startingLine" => 8, "endingLine" => 20, "commit" => %{"oid" => "zz"}}
-          ]
-
-          Req.Test.json(conn, %{
-            "data" => %{"repository" => %{"object" => %{"blame" => %{"ranges" => ranges}}}}
-          })
-      end
-    end)
-
-    assert %{fetched: 1, errors: []} = Outcomes.sync()
-
-    assert %{
-             state: "merged",
-             commit_shas: ["a1", "a2"],
-             commits_after_open: 1,
-             surviving_lines: 7,
-             reviews: 1,
-             reviewers: ["josevalim"],
-             merge_checks: "success",
-             revert_sha: "6e5f11198f" <> _
-           } = pr = Repo.one!(PullRequest)
-
-    assert pr.reverted_at
-
-    assert [{0, 7}] =
-             Repo.all(from s in "pull_request_survival", select: {s.age_days, s.surviving_lines})
-
-    assert_received {:github, "/graphql"}
-    assert_received {:github, "/repos/acme/shop/pulls/7"}
-    assert_received {:github, "/repos/acme/shop/commits"}
-
-    # A merged pull request is not read again, its survival at this age is
-    # known, its checks passed and it is already reverted.
-    assert %{fetched: 0, errors: []} = Outcomes.sync()
-    refute_received {:github, "/repos/acme/shop/pulls/7"}
-    refute_received {:github, "/graphql"}
-    refute_received {:github, "/repos/acme/shop/commits"}
+  # The responses that `Outcomes.fetch/1` reads for nx#1904.
+  defp nx_1904 do
+    %{
+      pr: fixture("nx_pr_1904.json"),
+      commits: fixture("nx_pr_1904_commits.json"),
+      reviews: fixture("nx_pr_1904_reviews.json"),
+      files: fixture("nx_pr_1904_files.json"),
+      check_runs: fixture("nx_head_check_runs.json")["check_runs"]
+    }
   end
 
-  test "sync links an agent commit to the pull requests that contain it" do
-    for {sha, repo} <- [{"c1", "acme/shop"}, {"unpushed", "acme/shop"}] do
-      Activity.insert(Event, [
-        %{
-          source: "hook",
-          source_key: "commit:#{sha}",
-          agent: "claude_code",
-          name: "test",
-          kind: "commit",
-          session_id: "s1",
-          time: DateTime.utc_now(),
-          data: %{"sha" => sha, "repo" => repo},
-          attributes: %{"team.name" => "platform"}
-        }
-      ])
+  # Stores a pull request from the list response, as the sync stores it.
+  defp store(number, kind) do
+    responses = %{pr: listed(number), commits: [], reviews: [], files: [], check_runs: []}
+
+    Outcomes.upsert([
+      Outcomes.pull_request_attrs("#{@nx}/#{number}", "elixir-nx/nx", kind, responses)
+    ])
+  end
+
+  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
+
+  # A Claude Code session with one priced model request, through OTLP.
+  defp session(id, cost, team \\ nil) do
+    at = "#{DateTime.to_unix(~U[2026-11-20 10:00:00Z], :nanosecond)}"
+
+    Ingest.ingest(
+      "logs",
+      %{
+        "resourceLogs" => [
+          %{
+            "scopeLogs" => [
+              %{
+                "logRecords" => [
+                  %{
+                    "timeUnixNano" => at,
+                    "body" => %{"stringValue" => "claude_code.api_request"},
+                    "attributes" => [
+                      attr("session.id", id),
+                      attr("request_id", "r-#{id}"),
+                      attr("cost_usd", "#{cost}")
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      team
+    )
+  end
+
+  # The agent hook reports `gh pr create` in a session.
+  defp link(session, url, team \\ nil) do
+    Ingest.hook(
+      %{
+        "session_id" => session,
+        "hook_event_name" => "PostToolUse",
+        "tool_name" => "Bash",
+        "tool_use_id" => "t-#{session}-#{url}",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url <> "\n"}
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "1795600000"},
+      team
+    )
+  end
+
+  describe "pull request rows from GitHub responses" do
+    test "a recorded pull request gets its reviews, test files, CI result and rubber stamp" do
+      attrs = Outcomes.pull_request_attrs("#{@nx}/1904", "elixir-nx/nx", "human", nx_1904())
+
+      assert %{
+               state: "merged",
+               author_kind: "human",
+               commit_shas: ["68a7bb416c8073a52f92682cddf9cc32cd27a610"],
+               commits_after_open: 0,
+               reviews: 1,
+               reviewers: ["josevalim"],
+               changes_requested: 0,
+               # exla/test/exla/memory_tracking_test.exs
+               test_files: true,
+               # Two EXLA jobs failed on the head commit a day before the merge.
+               ci_failed: true,
+               # One approval with no text and no inline comments.
+               rubber_stamp: true,
+               issue_keys: []
+             } = attrs
+
+      Outcomes.upsert([attrs])
+      assert %PullRequest{author_kind: "human", ci_failed: true} = Repo.one!(PullRequest)
     end
 
-    url = "https://github.com/acme/shop/pull/8"
+    test "a pull request without reviews or readable check runs has no rubber stamp and no CI result" do
+      pr = fixture("lv_pr_3335.json")
+      # check_runs is nil when the token cannot read check runs.
+      responses = %{pr: pr, commits: [], reviews: [], files: [], check_runs: nil}
 
-    Req.Test.stub(Outcomes.GitHub, fn conn ->
-      case conn.request_path do
-        "/repos/acme/shop/commits/c1/pulls" ->
-          Req.Test.json(conn, [%{"html_url" => url, "number" => 8}])
+      attrs =
+        Outcomes.pull_request_attrs(
+          pr["html_url"],
+          "phoenixframework/phoenix_live_view",
+          "agent",
+          responses
+        )
 
-        "/repos/acme/shop/commits/unpushed/pulls" ->
-          conn |> Plug.Conn.put_status(422) |> Req.Test.json(%{"message" => "No commit found"})
+      assert %{rubber_stamp: nil, ci_failed: nil, test_files: false, reviews: 0} = attrs
+    end
 
-        "/repos/acme/shop/pulls/8" ->
-          Req.Test.json(conn, pr(8, []))
+    test "a revert on the default branch names the merge commit of a pull request" do
+      pr = %PullRequest{
+        merge_commit_sha: "eaaff4cd30a839e7445bd8d4b9b913d31e2533af",
+        commit_shas: []
+      }
 
-        "/repos/acme/shop/pulls/8/reviews" ->
-          Req.Test.json(conn, [])
+      other = %PullRequest{merge_commit_sha: "0000", commit_shas: ["1111"]}
 
-        "/repos/acme/shop/pulls/8/commits" ->
-          Req.Test.json(conn, [%{"sha" => "c1"}])
+      assert [{^pr, %{revert_sha: "6e5f11198f" <> _, reverted_at: %DateTime{}}}] =
+               Outcomes.reverts([fixture("lv_revert_commit.json")], [pr, other])
+    end
+
+    test "merge checks: failure wins over pending, and no runs is none" do
+      runs = fixture("nx_merge_check_runs.json")["check_runs"]
+      head = fixture("nx_head_check_runs.json")["check_runs"]
+
+      assert Outcomes.checks(runs) == "success"
+      assert Outcomes.checks(head) == "failure"
+
+      assert Outcomes.checks([%{"status" => "in_progress", "conclusion" => nil} | runs]) ==
+               "pending"
+
+      assert Outcomes.checks([]) == "none"
+    end
+  end
+
+  describe "signals" do
+    test "test files are found by directory or by name" do
+      assert Signals.test_file?("exla/test/exla/memory_tracking_test.exs")
+      assert Signals.test_file?("tests/test_api.py")
+      assert Signals.test_file?("spec/models/user_spec.rb")
+      assert Signals.test_file?("src/__tests__/a.js")
+      assert Signals.test_file?("src/button.test.tsx")
+      assert Signals.test_file?("pkg/handler_test.go")
+      refute Signals.test_file?("exla/lib/exla/client.ex")
+      refute Signals.test_file?("lib/inspec/latest.ex")
+      refute Signals.test_file?("docs/testing.md")
+    end
+
+    test "a CI failure counts only before the merge, and a pull request without runs is unknown" do
+      runs = fixture("nx_head_check_runs.json")["check_runs"]
+
+      assert Signals.ci_failed?(runs, ~U[2026-11-20 13:13:47Z])
+      assert Signals.ci_failed?(runs, nil)
+      refute Signals.ci_failed?(runs, ~U[2026-11-19 10:45:00Z])
+      refute Signals.ci_failed?(fixture("nx_merge_check_runs.json")["check_runs"], nil)
+      assert Signals.ci_failed?([], nil) == nil
+    end
+
+    test "an approval is a rubber stamp without review comments, or within 5 minutes of the last commit" do
+      %{pr: pr, reviews: [approval], commits: [commit]} = nx_1904()
+      assert Signals.rubber_stamp?(pr, [approval], [commit])
+
+      # The same approval on a pull request with an inline comment, a day
+      # after the commit.
+      discussed = %{pr | "review_comments" => 1}
+      refute Signals.rubber_stamp?(discussed, [approval], [commit])
+
+      # The same approval 4 minutes after the commit.
+      quick = put_in(commit, ["commit", "committer", "date"], "2026-11-19T15:12:41Z")
+      assert Signals.rubber_stamp?(discussed, [approval], [quick])
+
+      # A commit after the approval does not count.
+      late = put_in(commit, ["commit", "committer", "date"], "2026-11-19T15:17:00Z")
+      refute Signals.rubber_stamp?(discussed, [approval], [commit, late])
+
+      assert Signals.rubber_stamp?(pr, [], [commit]) == nil
+    end
+
+    test "issue keys come from Jira keys in titles and branches, and GitHub references in bodies" do
+      keys = fn pr, repo ->
+        Signals.issue_keys(repo, pr["title"], pr["body"], pr["head"]["ref"])
       end
-    end)
 
-    assert %{commit_links: 1, fetched: 1, errors: []} = Outcomes.sync()
+      kafka = Map.new(fixture("kafka_pulls.json"), &{&1["number"], keys.(&1, "apache/kafka")})
 
-    assert [%{session_id: "s1", attributes: %{"team.name" => "platform"}, data: %{"sha" => "c1"}}] =
+      # "KAFKA-21658: ..." with branch "lucliu/KAFKA-21658", and a reference
+      # to another pull request in the body.
+      assert kafka[24398] == ["KAFKA-21658", "apache/kafka#24379"]
+      assert kafka[24390] == ["KAFKA-21659"]
+      # "MINOR: ..." with branch "sticky_rack".
+      assert kafka[24397] == []
+
+      # A bare #1865 gets the repository, owner/repo#1865 stays.
+      assert keys.(listed(1880), "elixir-nx/nx") == ["elixir-nx/nx#1865", "elixir-nx/nx#1881"]
+      # Branches such as "zero-size-3" and "pv-feat/upgrade-to-xla-0.11" have no key.
+      assert keys.(listed(1887), "elixir-nx/nx") == ["elixir-nx/nx#1647", "elixir-nx/nx#1886"]
+      assert keys.(listed(1878), "elixir-nx/nx") == []
+
+      # Linear branches use small letters. Standards and HTML entities are not keys.
+      assert Signals.issue_keys(
+               "a/b",
+               "Use UTF-8 and SHA-256",
+               "&#123; fixes #9",
+               "george/eng-42-fix"
+             ) ==
+               ["ENG-42", "a/b#9"]
+
+      assert Signals.issue_keys("a/b", "Bump", nil, "dependabot/npm_and_yarn/lodash-4.17.21") ==
+               []
+    end
+  end
+
+  describe "the human baseline" do
+    test "picks human pull requests of the window, without bots, linked or merged ones, under a cap" do
+      listed = fixture("nx_pulls.json") ++ [fixture("phoenix_pr_6893.json")]
+      linked = MapSet.new(["#{@nx}/1904"])
+
+      stored = fn number, state, tests ->
+        {"#{@nx}/#{number}",
+         %{
+           state: state,
+           test_files: tests,
+           repo: "elixir-nx/nx",
+           number: number,
+           author_kind: "human"
+         }}
+      end
+
+      known =
+        Map.new([
+          # Merged and read with the signals: done.
+          stored.(1905, "merged", true),
+          # Merged, but read before Geared kept the signals.
+          stored.(1906, "merged", nil),
+          stored.(1908, "open", false),
+          # Opened before the window, open at the last read, or closed.
+          stored.(1898, "open", false),
+          stored.(1893, "closed", false)
+        ])
+
+      since = ~U[2026-11-10 00:00:00Z]
+
+      {targets, cut?} =
+        Outcomes.baseline_targets("elixir-nx/nx", listed, linked, known, since, 30)
+
+      # 8 pull requests opened since November 10, without nx#1904 (linked)
+      # and nx#1905 (done), and with nx#1898 (open at the last read). The
+      # Dependabot pull request is a bot. Pull requests that Geared never
+      # read come first.
+      assert Enum.map(targets, & &1["number"]) == [1909, 1903, 1902, 1901, 1908, 1906, 1898]
+      refute cut?
+      assert Enum.all?(targets, &(&1["kind"] == "human"))
+
+      assert {[%{"number" => 1909}, _, _], true} =
+               Outcomes.baseline_targets("elixir-nx/nx", listed, linked, known, since, 3)
+    end
+
+    test "a merged pull request is read again only when it has no signals yet" do
+      assert Outcomes.done?(%{state: "merged", test_files: false})
+      refute Outcomes.done?(%{state: "merged", test_files: nil})
+      refute Outcomes.done?(%{state: "closed", test_files: true})
+      refute Outcomes.done?(nil)
+    end
+
+    test "a stored human pull request becomes an agent one when a session links it later" do
+      store(1903, "human")
+      link("s1", "#{@nx}/1903")
+      Outcomes.mark_authors()
+
+      assert %PullRequest{author_kind: "agent"} = Repo.one!(PullRequest)
+    end
+  end
+
+  test "an agent commit gets a link to the pull request that GitHub gives for it" do
+    sha = "68a7bb416c8073a52f92682cddf9cc32cd27a610"
+
+    Ingest.hook(
+      %{
+        "session_id" => "s1",
+        "hook_event_name" => "PostToolUse",
+        "tool_name" => "Bash",
+        "tool_use_id" => "t1",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[exla-allocator-limit 68a7bb4] x\n"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "git@github.com:elixir-nx/nx.git",
+        "x-geared-head" => sha
+      },
+      "platform"
+    )
+
+    since = DateTime.add(DateTime.utc_now(), -86_400)
+    assert [commit] = Outcomes.pending_commits(since)
+    assert %{sha: ^sha, repo: "elixir-nx/nx"} = commit
+
+    links = Enum.map(fixture("nx_commit_pulls.json"), &Outcomes.commit_link(commit, &1))
+    Activity.insert(Event, links)
+
+    assert [%{session_id: "s1", attributes: %{"team.name" => "platform"}, data: data}] =
              Repo.all(from e in Event, where: e.kind == "pull_request")
 
+    assert data == %{
+             "url" => "#{@nx}/1904",
+             "repo" => "elixir-nx/nx",
+             "number" => 1904,
+             "sha" => sha
+           }
+
     # A linked commit is not asked for again.
-    assert %{commit_links: 0} = Outcomes.sync()
+    assert Outcomes.pending_commits(since) == []
   end
 
-  test "a GraphQL error leaves the survival of a pull request unchecked" do
-    insert_pr(1, "merged")
-    Repo.update_all(PullRequest, set: [merge_commit_sha: "m1"])
+  describe "outcomes" do
+    setup do
+      # Session a costs $3 and links nx#1904 (merged) and nx#1906 (merged,
+      # refers to #1807 and #1889). Session b costs $1 and links nx#1906
+      # and nx#1902 (closed).
+      session("a", 3.0)
+      session("b", 1.0)
+      link("a", "#{@nx}/1904")
+      link("a", "#{@nx}/1906")
+      link("b", "#{@nx}/1906")
+      link("b", "#{@nx}/1902")
 
-    Req.Test.stub(Outcomes.GitHub, fn conn ->
-      case conn.request_path do
-        "/repos/acme/shop/pulls/1/files" ->
-          Req.Test.json(conn, [%{"filename" => "a.ex", "additions" => 10, "status" => "added"}])
+      for n <- [1904, 1906, 1902], do: store(n, "agent")
+      # Human pull requests in the same repository: two merged, one open.
+      for n <- [1903, 1905, 1901], do: store(n, "human")
+      :ok
+    end
 
-        "/graphql" ->
-          Req.Test.json(conn, %{"data" => nil, "errors" => [%{"type" => "RATE_LIMITED"}]})
-      end
-    end)
+    test "merge rate leaves open pull requests out, and split cost never exceeds session cost" do
+      o = Analytics.outcomes(@all)
+      cost = Map.new(o.rows, &{&1.number, &1.cost})
 
-    assert [{_url, {:graphql, _}}] = Outcomes.measure_survival()
-    assert %{surviving_lines: nil, survival_checked_at: nil} = Repo.one!(PullRequest)
-  end
+      assert o.opened == 3
+      assert_in_delta o.merge_rate, 2 / 3, 0.001
+      assert cost == %{1904 => 1.5, 1906 => 2.0, 1902 => 0.5}
+      assert o.cost_per_merged == 1.75
+    end
 
-  test "outcomes: merge rate leaves open pull requests out, and split cost never exceeds session cost" do
-    # Session A costs $3 and opened two pull requests. Session B costs $1.
-    request(@session, 3.0)
-    request("b", 1.0)
-    link(@session, "https://github.com/acme/shop/pull/1", 1)
-    link(@session, "https://github.com/acme/shop/pull/2", 2)
-    link("b", "https://github.com/acme/shop/pull/2", 2)
-    link("b", "https://github.com/acme/shop/pull/3", 3)
+    test "agent and human pull requests get the same numbers" do
+      o = Analytics.outcomes(@all)
 
-    insert_pr(1, "merged")
-    insert_pr(2, "closed")
-    insert_pr(3, "open")
+      assert %{prs: 3, merged: 2} = o.agent
+      assert %{prs: 3, merged: 2, merge_rate: 1.0} = o.human
+      assert o.human.median_hours_to_merge > 0
+    end
 
-    o = Analytics.outcomes(@all)
-    cost = Map.new(o.rows, &{&1.number, &1.cost})
+    test "the Slip baseline counts pull requests merged in the window, as Slip does" do
+      assert %{agent: %{merged: 2}, human: %{merged: 2, reverted: +0.0}} =
+               Analytics.baseline(@all)
 
-    assert o.opened == 3
-    assert o.merge_rate == 0.5
-    assert cost == %{1 => 1.5, 2 => 2.0, 3 => 0.5}
-    assert Enum.sum(Map.values(cost)) == 4.0
-    assert o.cost_per_merged == 1.5
-  end
+      # nx#1906 merged on November 22. nx#1904, nx#1903 and nx#1905 merged
+      # on November 20.
+      late = %{@all | since: ~U[2026-11-21 00:00:00Z]}
+      assert %{agent: %{merged: 1}, human: %{merged: 0, reverted: nil}} = Analytics.baseline(late)
+    end
 
-  defp link(session, url, number) do
-    Activity.insert(Event, [
-      %{
-        source: "import",
-        source_key: "pr:#{url}:#{session}",
-        agent: "claude_code",
-        name: "test",
-        kind: "pull_request",
-        session_id: session,
-        time: ~U[2026-11-20 10:00:00.000000Z],
-        data: %{"url" => url, "repo" => "acme/shop", "number" => number},
-        attributes: %{}
-      }
-    ])
-  end
+    test "spend by issue splits each session across the keys of its pull requests" do
+      issues = Analytics.outcomes(@all).issues
+      by_key = Map.new(issues, &{&1.key, &1})
 
-  defp request(session, cost) do
-    Activity.insert(Event, [
-      %{
-        source: "import",
-        source_key: "req:#{session}",
-        agent: "claude_code",
-        name: "test",
-        kind: "request",
-        session_id: session,
-        time: ~U[2026-11-20 10:00:00.000000Z],
-        data: %{"cost_usd" => cost},
-        attributes: %{}
-      }
-    ])
-  end
+      # Session a: nx#1904 (no key) and nx#1906 (two keys), so $1 for each
+      # key. Session b: nx#1906 and nx#1902 (no key), so $0.33 for each.
+      assert_in_delta by_key["elixir-nx/nx#1807"].cost, 4 / 3, 0.001
+      assert_in_delta by_key[nil].cost, 4 / 3, 0.001
+      assert %{prs: 1, merged: 1} = by_key["elixir-nx/nx#1889"]
+      assert %{prs: 2, merged: 1} = by_key[nil]
+      assert_in_delta Enum.sum_by(issues, & &1.cost), 4.0, 0.001
+      assert List.last(issues).key == nil
+    end
 
-  defp insert_pr(number, state) do
-    Repo.insert!(%PullRequest{
-      url: "https://github.com/acme/shop/pull/#{number}",
-      repo: "acme/shop",
-      number: number,
-      state: state,
-      opened_at: ~U[2026-11-20 10:00:00Z],
-      merged_at: if(state == "merged", do: ~U[2026-11-20 12:00:00Z]),
-      additions: 10,
-      deletions: 1,
-      synced_at: ~U[2026-11-21 00:00:00Z]
-    })
-  end
+    test "a team sees the baseline of its own repositories, and agent pull requests of other teams are not human" do
+      session("w", 2.0, "web")
+      session("k", 2.0, "api")
+      link("w", "#{@nx}/1909", "web")
+      link("k", "https://github.com/apache/kafka/pull/24399", "api")
+      store(1909, "agent")
 
-  defp pr(number, opts) do
-    %{
-      "number" => number,
-      "title" => "A change",
-      "state" => "closed",
-      "draft" => false,
-      "user" => %{"login" => "dev"},
-      "created_at" => "2026-11-20T10:00:00Z",
-      "merged_at" => opts[:merged_at],
-      "closed_at" => opts[:merged_at],
-      "additions" => 10,
-      "deletions" => 2,
-      "changed_files" => 1,
-      "merge_commit_sha" => @merge
-    }
+      kafka = Enum.find(fixture("kafka_pulls.json"), &(&1["number"] == 24398))
+      responses = %{pr: kafka, commits: [], reviews: [], files: [], check_runs: []}
+
+      Outcomes.upsert([
+        Outcomes.pull_request_attrs(kafka["html_url"], "apache/kafka", "human", responses)
+      ])
+
+      # The api team links nx#1903 after Geared read it as human.
+      link("k", "#{@nx}/1903", "api")
+      Outcomes.mark_authors()
+
+      web = Analytics.outcomes(%{@all | teams: ["web"]})
+      assert Enum.map(web.rows, & &1.number) == [1909]
+      assert web.human.prs == 2
+      assert Analytics.outcomes(%{@all | teams: ["api"]}).human.prs == 3
+    end
   end
 end
