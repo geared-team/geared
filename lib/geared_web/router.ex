@@ -51,6 +51,9 @@ defmodule GearedWeb.Router do
 
     post "/users/log-in", UserSessionController, :create
     delete "/users/log-out", UserSessionController, :delete
+
+    get "/first-admin/:code", FirstAdminController, :new
+    post "/first-admin/:code", FirstAdminController, :create
   end
 
   # Agents send data with an ingest token, not a browser session.

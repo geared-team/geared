@@ -19,7 +19,10 @@ defmodule Geared.Accounts do
   user, the scope is open while nobody exists, and nil after that.
   """
   def scope_for(%User{} = user), do: user |> Repo.preload(:teams) |> Scope.for_user()
-  def scope_for(nil), do: if(Repo.exists?(User), do: nil, else: Scope.open())
+  def scope_for(nil), do: if(users?(), do: nil, else: Scope.open())
+
+  @doc "Whether a person exists. Before that, Geared runs open."
+  def users?, do: Repo.exists?(User)
 
   ## Authorization
 
@@ -94,6 +97,21 @@ defmodule Geared.Accounts do
       on_conflict: [set: [role: "admin"]],
       conflict_target: :email
     )
+  end
+
+  @doc """
+  Adds the first person as an admin. Returns `{:error, :exists}` when a
+  person exists. The table lock makes a second request wait for the first,
+  so only one of two requests at the same time adds a person.
+  """
+  def create_first_admin(email) do
+    Repo.transact(fn ->
+      Repo.query!("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE")
+
+      if users?(),
+        do: {:error, :exists},
+        else: %User{} |> User.invite_changeset(%{email: email, role: "admin"}) |> Repo.insert()
+    end)
   end
 
   def update_user_role(%User{} = user, role),

@@ -27,6 +27,8 @@ defmodule Geared.Application do
       if email = Application.get_env(:geared, :admin_email),
         do: Geared.Accounts.ensure_admin(email)
 
+      GearedWeb.FirstAdminController.log_link()
+
       {:ok, pid}
     end
   end
