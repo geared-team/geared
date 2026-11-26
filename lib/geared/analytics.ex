@@ -26,7 +26,7 @@ defmodule Geared.Analytics do
   }
 
   alias Geared.Repo
-  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.Activity.{Event, MetricPoint, SessionFacts}
 
   @doc """
   Filters: `since` and `until` (DateTime), `teams` (`:all` or a list) and
@@ -169,33 +169,24 @@ defmodule Geared.Analytics do
   def teams(:all), do: teams()
   def teams(names) when is_list(names), do: Enum.sort(names)
 
-  @doc "Distinct team names, from events and metric points."
+  @doc "Distinct team names of the sessions, from events and metric points."
   def teams do
-    events =
-      from(e in Event,
-        where: not is_nil(team_sql(e.attributes)),
-        distinct: true,
-        select: %{v: team_sql(e.attributes)}
-      )
-
-    points =
-      from(p in MetricPoint,
-        where: not is_nil(team_sql(p.attributes)),
-        distinct: true,
-        select: %{v: team_sql(p.attributes)}
-      )
-
-    from(s in subquery(union(events, ^points)), distinct: true, select: s.v, order_by: s.v)
+    from(f in SessionFacts,
+      where: not is_nil(f.team),
+      distinct: true,
+      select: f.team,
+      order_by: f.team
+    )
     |> Repo.all()
   end
 
-  @doc "Distinct agents that sent data."
+  @doc "Distinct agents of the sessions."
   def agents do
-    from(e in Event,
-      where: not is_nil(e.agent),
+    from(f in SessionFacts,
+      where: not is_nil(f.agent),
       distinct: true,
-      select: e.agent,
-      order_by: e.agent
+      select: f.agent,
+      order_by: f.agent
     )
     |> Repo.all()
   end

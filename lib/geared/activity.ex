@@ -10,7 +10,7 @@ defmodule Geared.Activity do
 
   import Ecto.Query
   alias Geared.Repo
-  alias Geared.Activity.Event
+  alias Geared.Activity.{Event, SessionFacts}
 
   @topic "telemetry"
 
@@ -22,20 +22,29 @@ defmodule Geared.Activity do
   @doc """
   Inserts rows into `schema` and returns the number of inserted rows.
   Denylisted attributes are removed. A row with a known `source_key` is
-  skipped, so a second insert of the same rows inserts nothing.
+  skipped, so a second insert of the same rows inserts nothing. The facts
+  of the sessions of the rows (`Geared.Activity.SessionFacts`) follow.
   """
   def insert(schema, rows, payload_id \\ nil) do
     denylist = Application.fetch_env!(:geared, :attribute_denylist)
 
-    rows
-    |> Enum.map(fn row ->
-      row |> Map.update!(:attributes, &Map.drop(&1, denylist)) |> Map.put(:payload_id, payload_id)
-    end)
-    |> Enum.chunk_every(1000)
-    |> Enum.reduce(0, fn chunk, total ->
-      {count, _} = Repo.insert_all(schema, chunk, on_conflict: :nothing)
-      total + count
-    end)
+    count =
+      rows
+      |> Enum.map(fn row ->
+        row
+        |> Map.update!(:attributes, &Map.drop(&1, denylist))
+        |> Map.put(:payload_id, payload_id)
+      end)
+      |> Enum.chunk_every(1000)
+      |> Enum.reduce(0, fn chunk, total ->
+        {count, _} = Repo.insert_all(schema, chunk, on_conflict: :nothing)
+        total + count
+      end)
+
+    if count > 0,
+      do: rows |> Enum.map(& &1[:session_id]) |> Enum.reject(&is_nil/1) |> SessionFacts.refresh()
+
+    count
   end
 
   @doc "The team of a session, from any of its rows, or nil."

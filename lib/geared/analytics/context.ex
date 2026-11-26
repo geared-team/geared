@@ -22,7 +22,7 @@ defmodule Geared.Analytics.Context do
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.Repo
-  alias Geared.Activity.{Event, Prices}
+  alias Geared.Activity.{Event, Prices, SessionFacts}
 
   @bytes_per_token 4
 
@@ -69,19 +69,12 @@ defmodule Geared.Analytics.Context do
   ]
 
   def cost_by_age(filters) do
-    starts =
-      from(e in Event,
-        where: not is_nil(e.session_id) and not is_nil(e.kind),
-        group_by: e.session_id,
-        select: %{session_id: e.session_id, started: min(e.time)}
-      )
-
     rows =
       from(e in requests(filters),
-        join: s in subquery(starts),
+        join: s in subquery(SessionFacts.merged()),
         on: s.session_id == e.session_id,
         select: %{
-          hours: fragment("extract(epoch from ? - ?) / 3600", e.time, s.started),
+          hours: fragment("extract(epoch from ? - ?) / 3600", e.time, s.first_at),
           cost: cost_sql(e.data),
           read: fragment("coalesce((?->>'cache_read_tokens')::bigint, 0)", e.data)
         }
