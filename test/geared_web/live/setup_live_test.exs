@@ -31,6 +31,29 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#cursor", "--token gt_abc")
   end
 
+  test "each agent gets the hooks that its documentation lists, with a timeout of 3 s",
+       %{conn: conn} do
+    {:ok, lv, _html} = live(conn, ~p"/setup")
+    shared = ~w(PermissionRequest PostToolUse SessionEnd SessionStart Stop SubagentStart
+                SubagentStop UserPromptSubmit)
+
+    claude = snippet_json(lv, "#claude-hooks")["hooks"]
+    assert Enum.sort(Map.keys(claude)) == Enum.sort(shared ++ ~w(Notification PostToolUseFailure))
+
+    codex = snippet_json(lv, "#codex-hooks")["hooks"]
+    assert Enum.sort(Map.keys(codex)) == Enum.sort(shared ++ ~w(Interrupt))
+    assert [%{"hooks" => [%{"timeout" => 3}]}] = codex["Interrupt"]
+
+    assert snippet_json(lv, "#claude-managed")["hooks"] == claude
+
+    assert Enum.sort(Map.keys(snippet_json(lv, "#gemini")["hooks"])) ==
+             ~w(AfterAgent AfterTool BeforeAgent Notification SessionEnd SessionStart)
+
+    assert Enum.sort(Map.keys(snippet_json(lv, "#cursor")["hooks"])) ==
+             ~w(afterAgentResponse afterShellExecution beforeSubmitPrompt postToolUse
+                postToolUseFailure sessionEnd sessionStart stop)
+  end
+
   test "the first token from the setup page is in the command, and data without it is refused",
        %{conn: conn} do
     {:ok, lv, _html} = live(conn, ~p"/setup")
@@ -62,6 +85,15 @@ defmodule GearedWeb.SetupLiveTest do
 
     render_submit(lv, "make_token", %{"new_token" => %{"team" => "platform"}})
     refute Geared.Accounts.ingest_tokens?()
+  end
+
+  defp snippet_json(lv, id) do
+    lv
+    |> element("#{id} pre code")
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> Jason.decode!()
   end
 
   defp post_logs(token) do

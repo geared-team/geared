@@ -152,8 +152,8 @@ Codex sends tokens but no cost. Geared estimates the cost from the tokens and th
 
 The setup page shows the configuration for each one.
 
-- **Gemini CLI:** OpenTelemetry over HTTP (`telemetry.otlpProtocol: "http"` in `~/.gemini/settings.json`) and hooks on `AfterTool`, `AfterAgent` and `SessionStart`. Geared maps the documented event names, but it has no capture of real Gemini CLI data yet. Gemini CLI sends no cost, and Geared has no Gemini prices.
-- **Cursor:** hooks in `~/.cursor/hooks.json` on `afterShellExecution`, `stop` and `sessionStart`. They give commits, pull requests, turn ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, and its Admin API gives daily totals for each person without sessions, so Geared does not use them yet. Cursor sessions show without tokens or cost.
+- **Gemini CLI:** OpenTelemetry over HTTP (`telemetry.otlpProtocol: "http"` in `~/.gemini/settings.json`) and hooks on `AfterTool`, `BeforeAgent`, `AfterAgent`, `Notification`, `SessionStart` and `SessionEnd`. Geared maps the documented event names, but it has no capture of real Gemini CLI data yet. Gemini CLI sends no cost, and Geared has no Gemini prices.
+- **Cursor:** hooks in `~/.cursor/hooks.json` on `afterShellExecution`, `postToolUse`, `postToolUseFailure`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop`, `sessionStart` and `sessionEnd`. They give commits, pull requests, turns, interrupts, session ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, and its Admin API gives daily totals for each person without sessions, so Geared does not use them yet. Cursor sessions show without tokens or cost.
 - **OpenCode:** a plugin, `client/opencode/geared.ts`, that sends shell commands, turn ends and the tokens and cost of each step to the Geared client. OpenCode has no OpenTelemetry metrics. The plugin follows the OpenCode documentation and is not tested yet.
 
 ### Variables that Geared uses
@@ -201,15 +201,46 @@ Geared reads issue keys from the title, the body and the head branch of each pul
 
 The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
 
-1. `geared hook` reads the hook event on stdin. It keeps tool calls (`git commit` and `gh pr create` with their command and output, the others as sizes), prompts (as lengths), and the IDs of other events such as `Stop`, `SessionStart`, `SubagentStart` and `SubagentStop`. It writes each one to a file in `~/.geared/queue`. It always exits 0.
+1. `geared hook` reads the hook event on stdin. It keeps tool calls (`git commit` and `gh pr create` with their command and output, the others as sizes), prompts (as lengths and features), and the IDs and fixed values of other events. It writes each one to a file in `~/.geared/queue`. It always exits 0.
    - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. The content never leaves the machine.
-   - For a prompt, it sends only the length and the origin: `agent` for a hand-back from a subagent or a teammate (`<agent-message`), `cross_session` for a message from another session (`<cross-session-message`), `task` for a task notification (`<task-notification`), and `human` for all other prompts. Claude Code sends these messages as prompts, and only the client sees the text.
-   - For any other event, it sends only the session, conversation, prompt and agent IDs, the agent type, the model, the source, the user email and the number of background tasks. The `Usage` event of the OpenCode plugin also keeps its message ID, tokens and cost. The last assistant message, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
+   - For a prompt, it sends only the length, the origin and the features in the table below. Only the client sees the text.
+   - For any other event, it sends only the fields in the table below. The last assistant message, the notification text, the tool input of a permission request, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
    - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders, and of the list of skill names. Only the hashes leave the machine. Geared groups sessions by these hashes on the configurations page.
 2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
 4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
 5. Only one sync runs at a time. Geared ignores an event that it already has, so a second send is safe.
+
+The fields that the client sends. A field with a fixed list of values sends `other` for a value that is not in the list, so it never carries free text.
+
+| Event | Field | Values |
+|---|---|---|
+| Every event | `session_id`, `conversation_id`, `prompt_id`, `turn_id` (Codex), `agent_id`, `agent_type`, `model`, `source`, `user_email` | IDs and names from the agent |
+| Every event | `permission_mode` | `default`, `plan`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, `other` |
+| Prompt (`UserPromptSubmit`, `BeforeAgent`, `beforeSubmitPrompt`) | `prompt_length` | Characters of the prompt, not bytes |
+| Prompt | `prompt_origin` | `agent` (`<agent-message`), `cross_session` (`<cross-session-message`), `task` (`<task-notification`), `human` |
+| Prompt | `own_length` | Characters outside paste blocks: `0`, `1-19`, `20-99`, `100-499`, `500-1999`, `2000+` |
+| Prompt | `paste_ratio` | `none`, `low` (under 50% of the characters in `<pasted_content>` blocks), `high` (50% or more) |
+| Prompt | `paste_estimated` | `true` when the prompt has no `<pasted_content>` marker. The ratio is then `high` for 10 lines or more, else `none`. Only Claude Code marks pastes. |
+| Prompt | `structure` | A list of `code_block`, `stack_trace`, `diff`, `url`, `file_path`, from fixed rules on the whole prompt. An empty list when none applies. |
+| Prompt | `ack` | `continue`, `approve`, `retry` or `none`. The own text, in lowercase and without punctuation and words such as "please", must match a fixed phrase list exactly. The list has English, German, French, Spanish and Portuguese phrases. |
+| Prompt, Cursor `stop` and `afterAgentResponse` | `generation_id` | The Cursor ID of the message |
+| Turn end (`Stop`, `AfterAgent`) and Cursor `afterAgentResponse` | `ended_with_question` | `true` when the last response ends with a question mark, after trailing Markdown. Only when the event has the response text. Codex `Stop` does not. |
+| Any other event with the lists | `background_tasks`, `session_crons` | The number of items in each list |
+| Cursor `stop` | `status` | `completed`, `aborted`, `error`, `other` |
+| `Notification` | `notification_type` | `permission_prompt`, `idle_prompt`, `elicitation_dialog`, `agent_needs_input`, `agent_completed`, `ToolPermission` (Gemini CLI), `other` |
+| `PermissionRequest` | `tool_name` | The tool name |
+| `PostToolUseFailure`, `postToolUseFailure` | `tool_use_id`, `tool_name`, `is_interrupt` | IDs, the tool name and a boolean |
+| `SessionEnd`, `sessionEnd`, Codex `Interrupt` | | Only the fields of every event |
+| OpenCode `Usage` | `message_id`, `tokens`, `cost` | Numbers from the plugin |
+
+The setup page installs these hooks:
+
+- **Claude Code:** `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PermissionRequest`, `Notification`.
+- **Codex:** `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PermissionRequest`, `Interrupt`.
+- **Gemini CLI and Cursor:** see "Gemini CLI, Cursor and OpenCode".
+
+Each hook has a timeout of 3 s, the maximum for the Codex `Interrupt` hook.
 
 Build it with `cargo install --path client`. Run `geared status` to see the queued and failed events and the last error.
 

@@ -267,9 +267,12 @@ defmodule GearedWeb.SetupLive do
         <:help>
           Add the <code>hooks</code>
           block to <code>~/.claude/settings.json</code>
-          after you install the client. Merge it with the hooks that the file already has. The hook runs after each tool call and sends the result to Geared, with the repository and the commit. Geared keeps only the pull request URL of
+          after you install the client. Merge it with the hooks that the file already has. The hooks send tool calls, turns, permission prompts, interrupts, notifications and session ends. Geared keeps only the pull request URL of
           <code>gh pr create</code>
           and the SHA of <code>git commit</code>. It drops the command output.
+        </:help>
+        <:help>
+          The client reads each prompt on the machine and sends only fixed values: the length, the share of pasted text, flags such as "has a stack trace", and acknowledgements such as "continue". The prompt text never leaves the machine.
         </:help>
       </.snippet>
 
@@ -290,13 +293,13 @@ defmodule GearedWeb.SetupLive do
 
       <.snippet id="gemini" title="Gemini CLI" code={gemini_settings(@cfg)}>
         <:help>
-          Add these blocks to <code>~/.gemini/settings.json</code>. Gemini CLI sends OpenTelemetry over HTTP as JSON, and the hooks send commits, pull requests, turn ends and the configuration. Gemini CLI sends no cost, and Geared has no Gemini prices yet.
+          Add these blocks to <code>~/.gemini/settings.json</code>. Gemini CLI sends OpenTelemetry over HTTP as JSON, and the hooks send commits, pull requests, turns, permission notifications, session ends and the configuration. Gemini CLI sends no cost, and Geared has no Gemini prices yet.
         </:help>
       </.snippet>
 
       <.snippet id="cursor" title="Cursor" code={cursor_hooks(@cfg)}>
         <:help>
-          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turn ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, so Geared shows Cursor sessions without tokens or cost.
+          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, so Geared shows Cursor sessions without tokens or cost.
         </:help>
       </.snippet>
 
@@ -364,12 +367,11 @@ defmodule GearedWeb.SetupLive do
             "otlpProtocol" => "http"
           }
           |> Map.merge(if c.token == "", do: %{}, else: %{"otlpHeaders" => auth_header(c)}),
-        "hooks" => %{
-          "AfterTool" => [%{"hooks" => handler}],
-          "BeforeAgent" => [%{"hooks" => handler}],
-          "AfterAgent" => [%{"hooks" => handler}],
-          "SessionStart" => [%{"hooks" => handler}]
-        }
+        "hooks" =>
+          Map.new(
+            ~w(AfterTool BeforeAgent AfterAgent SessionStart SessionEnd Notification),
+            &{&1, [%{"hooks" => handler}]}
+          )
       },
       pretty: true
     )
@@ -381,13 +383,12 @@ defmodule GearedWeb.SetupLive do
     Jason.encode!(
       %{
         "version" => 1,
-        "hooks" => %{
-          "afterShellExecution" => handler,
-          "postToolUse" => handler,
-          "beforeSubmitPrompt" => handler,
-          "stop" => handler,
-          "sessionStart" => handler
-        }
+        "hooks" =>
+          Map.new(
+            ~w(afterShellExecution postToolUse postToolUseFailure beforeSubmitPrompt
+               afterAgentResponse stop sessionStart sessionEnd),
+            &{&1, handler}
+          )
       },
       pretty: true
     )
@@ -422,25 +423,30 @@ defmodule GearedWeb.SetupLive do
   defp codex_hooks(c),
     do: Jason.encode!(%{"hooks" => hooks("codex", c)}, pretty: true)
 
-  # Both agents use the same hooks shape: a PostToolUse command hook on the
-  # Bash tool.
-  # PostToolUse gives commits, pull requests and the size of every tool
-  # result. UserPromptSubmit and Stop give the start and end of each turn,
-  # for human time. SessionStart gives the configuration fingerprint.
-  # SubagentStart and SubagentStop give the start and end of each subagent.
+  # Claude Code and Codex use the same hooks shape. Each agent gets the
+  # events that its documentation lists:
+  # - PostToolUse: commits, pull requests and the size of every tool result.
+  # - UserPromptSubmit and Stop: the start and end of each turn, for human
+  #   time, with the prompt features and `ended_with_question`.
+  # - SessionStart and SessionEnd: the configuration fingerprint and the end.
+  # - SubagentStart and SubagentStop: the start and end of each subagent.
+  # - PermissionRequest: the time when a permission prompt opens.
+  # - Claude Code Notification: `idle_prompt` and `permission_prompt`.
+  # - Claude Code PostToolUseFailure: `is_interrupt`.
+  # - Codex Interrupt: an interrupted turn. Its timeout is at most 3 s.
+  @shared_hooks ~w(PostToolUse UserPromptSubmit Stop SessionStart SessionEnd SubagentStart
+                   SubagentStop PermissionRequest)
+  @agent_hooks %{
+    "claude_code" => ~w(Notification PostToolUseFailure),
+    "codex" => ~w(Interrupt)
+  }
+
   defp hooks(agent, c) do
     handler = [
-      %{"type" => "command", "command" => hook_command(agent, c), "timeout" => 5}
+      %{"type" => "command", "command" => hook_command(agent, c), "timeout" => 3}
     ]
 
-    %{
-      "PostToolUse" => [%{"hooks" => handler}],
-      "UserPromptSubmit" => [%{"hooks" => handler}],
-      "Stop" => [%{"hooks" => handler}],
-      "SessionStart" => [%{"hooks" => handler}],
-      "SubagentStart" => [%{"hooks" => handler}],
-      "SubagentStop" => [%{"hooks" => handler}]
-    }
+    Map.new(@shared_hooks ++ @agent_hooks[agent], &{&1, [%{"hooks" => handler}]})
   end
 
   # The hook command for both agents. The Geared client queues the event on
