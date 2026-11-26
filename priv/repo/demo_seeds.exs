@@ -1,6 +1,7 @@
 # Synthetic demo data: 4 teams, 22 people and 28 days of Claude Code and
 # Codex sessions, sent through the same ingest paths as real data
-# (OpenTelemetry and agent hooks), plus GitHub pull request rows.
+# (OpenTelemetry and agent hooks), plus GitHub pull request rows and three
+# changes for the changes page.
 #
 # Every number here is made up. Use a separate database:
 #
@@ -68,6 +69,23 @@ end
 
 now = DateTime.utc_now()
 pr_number = :counters.new(1, [])
+
+# Changes for the changes page, with an effect in the data after each one.
+# Platform moves to Sonnet only and pays half per request. Growth starts to
+# use a review skill and opens more pull requests. The CI change has no
+# effect, so it shows the overlap warning on the review skill change.
+change_at = fn days_ago -> DateTime.new!(Date.add(DateTime.to_date(now), -days_ago), ~T[09:00:00]) end
+model_switch = change_at.(12)
+review_skill = change_at.(6)
+
+changes = [
+  {model_switch, "Default model is Sonnet 5.5", "platform", nil,
+   "Opus stays available with /model. The change lowers the price of each request."},
+  {review_skill, "Growth uses the review skill", "growth", nil, nil},
+  {change_at.(9), "New CI runners", "growth", "acme/web", "Same checks, faster machines."}
+]
+
+since_change? = fn team, change_team, start, at -> team == change_team and DateTime.compare(start, at) != :lt end
 
 # Review, verification and issue facts of a synthetic pull request. Agent
 # and human pull requests get different odds, so the baseline shows a gap.
@@ -139,6 +157,10 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
       session_key = if agent == "codex", do: "conversation.id", else: "session.id"
       ids = [attr.(session_key, id), attr.("user.email", email)]
 
+      switched? = since_change?.(team, "platform", start, model_switch)
+      price = if switched?, do: 0.5, else: 1.0
+      models = if switched?, do: ["claude-sonnet-5-5"], else: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"]
+
       requests =
         for i <- 1..max(2, trunc(hours * 6)) do
           at = DateTime.add(start, trunc(i / max(2, hours * 6) * hours * 3600))
@@ -151,8 +173,8 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                 ids ++
                   [
                     attr.("request_id", "#{id}-#{i}"),
-                    attr.("model", Enum.random(["claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"])),
-                    attr.("cost_usd", Float.round(uniform.(0.05, 0.9) * (1 + hours / 3), 4)),
+                    attr.("model", Enum.random(models)),
+                    attr.("cost_usd", Float.round(uniform.(0.05, 0.9) * (1 + hours / 3) * price, 4)),
                     attr.("input_tokens", trunc(uniform.(10, 400))),
                     attr.("output_tokens", trunc(uniform.(200, 3000))),
                     attr.("cache_read_tokens", trunc(uniform.(20_000, 180_000) * (1 + hours / 2))),
@@ -306,7 +328,9 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
             sha
           end
 
-        if :rand.uniform() < 0.55 do
+        pr_odds = if since_change?.(team, "growth", start, review_skill), do: 0.9, else: 0.55
+
+        if :rand.uniform() < pr_odds do
           :counters.add(pr_number, 1, 1)
           number = 100 + :counters.get(pr_number, 1)
           url = "https://github.com/#{repo}/pull/#{number}"
@@ -408,6 +432,10 @@ for {team, {people, repos}} <- teams, repo <- repos, day <- 28..1//-1 do
       |> survive.()
     end
   end
+end
+
+for {at, title, team, repo, note} <- changes do
+  Repo.insert!(%Geared.Annotations.Annotation{at: DateTime.truncate(at, :second), title: title, team: team, repo: repo, note: note})
 end
 
 IO.puts("Seeded synthetic demo data.")
