@@ -108,6 +108,7 @@ defmodule Geared.Analytics.Context do
     hooked =
       from(e in Event, where: e.kind == "tool_size", distinct: true, select: e.session_id)
       |> scope(Map.delete(filters, :person))
+      |> person_sessions(filters)
 
     sizes =
       from(e in Event,
@@ -123,6 +124,7 @@ defmodule Geared.Analytics.Context do
         }
       )
       |> scope(Map.delete(filters, :person))
+      |> person_sessions(filters)
       |> Repo.all()
       |> Enum.map(&%{&1 | bytes: to_number(&1.bytes)})
 

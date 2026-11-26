@@ -51,5 +51,11 @@ defmodule GearedWeb.OverviewLiveTest do
     {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev")
     assert has_element?(person, "#person-loom")
     assert has_element?(person, "#friction", "$2.50")
+    assert has_element?(person, "#trim")
+    assert has_element?(person, "#attention")
+    assert has_element?(person, "#leverage-map")
+
+    {:ok, context, _html} = live(conn, ~p"/context?person=ana@acme.dev")
+    assert has_element?(context, "#by-type")
   end
 end

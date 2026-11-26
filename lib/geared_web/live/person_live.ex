@@ -6,8 +6,8 @@ defmodule GearedWeb.PersonLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Activity, Analytics, Outcomes}
-  alias GearedWeb.{Answers, Viz}
+  alias Geared.{Activity, Analytics}
+  alias GearedWeb.{Leverage, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"14d", "14 days", 14}, {"30d", "30 days", 30}]
 
@@ -32,18 +32,14 @@ defmodule GearedWeb.PersonLive do
     since = DateTime.add(now, -days * 86_400)
     person = socket.assigns.person
     filters = %{since: since, until: now, team: nil, agent: nil, person: person}
-    overview = Analytics.overview(filters)
-
-    previous =
-      Analytics.overview(%{filters | since: DateTime.add(since, -days * 86_400), until: since}).total
-
-    context = %{github: Outcomes.status(), coverage: overview.coverage}
+    period = Analytics.period(filters)
     summary = Analytics.summary(filters)
     sessions = Analytics.loom(filters) |> Map.get(person, [])
 
     assign(socket,
-      answers: Answers.answers(overview.total, previous, context),
-      team: overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first(),
+      report: Leverage.report_data(filters, period),
+      team:
+        period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first(),
       since: since,
       until: now,
       loom: [{person, sessions}],
@@ -79,11 +75,14 @@ defmodule GearedWeb.PersonLive do
         </.pill_group>
       </div>
 
-      <section id="answers" class="grid gap-3 lg:grid-cols-3">
-        <.answer id="ratio" label="Ratio" answer={@answers.ratio} />
-        <.answer id="friction" label="Friction" answer={@answers.friction} />
-        <.answer id="slip" label="Slip" answer={@answers.slip} />
-      </section>
+      <Leverage.report report={@report} />
+
+      <p>
+        <.button navigate={~p"/context?#{%{person: @person}}"} variant="outline">
+          Context and cost for {@person |> String.split("@") |> hd()}
+          <.icon name="hero-arrow-right-micro" class="size-4" />
+        </.button>
+      </p>
 
       <.card id="loom" title="Sessions">
         <Viz.loom id="person-loom" rows={@loom} since={@since} until={@until} labels={false} />
@@ -161,27 +160,6 @@ defmodule GearedWeb.PersonLive do
         </.card>
       </div>
     </Layouts.app>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :label, :string, required: true
-  attr :answer, :map, required: true
-
-  defp answer(assigns) do
-    ~H"""
-    <div id={@id} class="min-w-0 rounded-2xl border border-border bg-card p-5">
-      <div class="font-mono text-[11px] uppercase tracking-[0.16em] text-accent-ink">{@label}</div>
-      <div class="mt-3 flex flex-wrap items-baseline gap-x-3">
-        <span class="font-display text-4xl font-extrabold leading-none tabular-nums [font-stretch:75%]">
-          {@answer.value}
-        </span>
-        <span :if={@answer.delta} class="font-mono text-[11px] text-muted-foreground">
-          {elem(@answer.delta, 0)}
-        </span>
-      </div>
-      <p class="mt-3 text-sm">{@answer.sentence}</p>
-    </div>
     """
   end
 end

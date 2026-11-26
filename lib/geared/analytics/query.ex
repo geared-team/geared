@@ -61,6 +61,28 @@ defmodule Geared.Analytics.Query do
     end)
   end
 
+  @doc """
+  Restricts rows that carry no person, such as hook rows, to the sessions of
+  the person in the filters. The person of a session comes from its
+  OpenTelemetry rows. Without a person filter, the query does not change.
+  """
+  def person_sessions(query, filters) do
+    case filters[:person] do
+      nil ->
+        query
+
+      person ->
+        sessions =
+          from(e in Event,
+            where: e.source == "otel" and person_sql(e.attributes) == ^person,
+            distinct: true,
+            select: e.session_id
+          )
+
+        where(query, [r], r.session_id in subquery(sessions))
+    end
+  end
+
   @doc "Postgres returns sums of integers as decimals."
   def to_number(%Decimal{} = d), do: Decimal.to_integer(d)
   def to_number(nil), do: 0

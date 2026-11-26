@@ -31,6 +31,7 @@ defmodule Geared.Analytics.Configs do
         }
       )
       |> scope(Map.delete(filters, :person))
+      |> person_sessions(filters)
       |> Repo.all()
 
     ids = rows |> Enum.map(& &1.session_id) |> Enum.uniq()

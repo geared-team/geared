@@ -24,7 +24,8 @@ defmodule GearedWeb.ContextLive do
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    {:noreply, socket |> assign(range: range, team: team) |> load()}
+    person = if params["person"] in [nil, ""], do: nil, else: params["person"]
+    {:noreply, socket |> assign(range: range, team: team, person: person) |> load()}
   end
 
   @impl true
@@ -38,7 +39,8 @@ defmodule GearedWeb.ContextLive do
       since: DateTime.add(now, -days * 86_400),
       until: now,
       team: socket.assigns.team,
-      agent: nil
+      agent: nil,
+      person: socket.assigns.person
     }
 
     by_type = Analytics.cost_by_type(filters)
@@ -57,7 +59,9 @@ defmodule GearedWeb.ContextLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <.page_header eyebrow="Context and cost">
+      <.page_header eyebrow={
+        if @person, do: "Context and cost · #{@person}", else: "Context and cost"
+      }>
         Where the money goes
         <:subtitle>
           Most of the cost of a coding session is context that the model reads again on every turn. This page shows what the money pays for, how cost grows as a session gets older, and what fills the context.
@@ -70,7 +74,7 @@ defmodule GearedWeb.ContextLive do
             :for={{key, label, _} <- @ranges}
             id={"range-#{key}"}
             active={key == @range}
-            patch={~p"/context?#{params(key, @team)}"}
+            patch={~p"/context?#{params(key, @team, @person)}"}
           >
             {label}
           </.pill>
@@ -79,7 +83,7 @@ defmodule GearedWeb.ContextLive do
           <.pill
             :for={team <- [nil | @teams]}
             active={team == @team}
-            patch={~p"/context?#{params(@range, team)}"}
+            patch={~p"/context?#{params(@range, team, nil)}"}
           >
             {team || "All teams"}
           </.pill>
@@ -215,6 +219,6 @@ defmodule GearedWeb.ContextLive do
     """
   end
 
-  defp params(range, team),
-    do: %{range: range, team: team} |> Map.reject(fn {_, v} -> is_nil(v) end)
+  defp params(range, team, person),
+    do: %{range: range, team: team, person: person} |> Map.reject(fn {_, v} -> is_nil(v) end)
 end

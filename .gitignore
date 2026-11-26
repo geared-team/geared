@@ -38,3 +38,6 @@ npm-debug.log
 
 # The Rust build of the Geared client.
 /client/target/
+
+# Git worktrees of agents.
+/.claude/worktrees/

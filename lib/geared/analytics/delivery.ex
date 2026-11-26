@@ -169,6 +169,7 @@ defmodule Geared.Analytics.Delivery do
     committed =
       from(e in Event, where: e.kind == "commit", distinct: true, select: e.session_id)
       |> scope(Map.delete(filters, :person))
+      |> person_sessions(filters)
       |> Repo.all()
       |> MapSet.new()
 

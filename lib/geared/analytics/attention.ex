@@ -85,6 +85,7 @@ defmodule Geared.Analytics.Attention do
     ends =
       from(e in Event, where: e.kind == "turn_end", select: {e.session_id, e.time})
       |> scope(Map.delete(filters, :person))
+      |> person_sessions(filters)
       |> Repo.all()
 
     ids = ends |> Enum.map(&elem(&1, 0)) |> Enum.uniq()

@@ -156,4 +156,26 @@ defmodule Geared.Analytics.ContextTest do
 
     assert Analytics.overview(f).total.human_hours == 300 / 3600
   end
+
+  test "a person filter keeps only the hook rows of that person's sessions", %{t0: t0, filters: f} do
+    log("claude_code.user_prompt", "ana-1", t0, prompt_length: 30, "user.email": "ana@acme.dev")
+    log("claude_code.user_prompt", "bo-1", t0, prompt_length: 30, "user.email": "bo@acme.dev")
+
+    for {session, bytes} <- [{"ana-1", 1000}, {"bo-1", 9000}] do
+      hook(
+        "claude_code",
+        session,
+        %{
+          "hook_event_name" => "PostToolUse",
+          "tool_use_id" => "#{session}-t",
+          "tool_name" => "Read",
+          "tool_result_bytes" => bytes
+        },
+        t0
+      )
+    end
+
+    assert [%{bytes: 1000}] = Analytics.context_by_tool(Map.put(f, :person, "ana@acme.dev"))
+    assert [%{bytes: 10_000}] = Analytics.context_by_tool(f)
+  end
 end
