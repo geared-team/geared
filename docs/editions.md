@@ -55,7 +55,13 @@ Self-hosted installs must let people log in, so basic login is open source. The 
 
 ## Open decisions
 
-- The mechanism that keeps Enterprise and Cloud code out of the Community build. The candidate is a compile-time edition, as in Plausible (`MIX_ENV=ce`, a separate `extra/lib` directory and `on_ee` macros). The research report on code separation will give the recommendation.
+- The mechanism that keeps Enterprise and Cloud code out of the Community build. The recommendation in `reports/Open source SaaS code separation.md`:
+  - One build variable, `GEARED_EDITION`, adds a separate directory (for example `saas/lib`) to `elixirc_paths`. Code reads it with `Application.compile_env`.
+  - One macro for edition-only code, used only in `router.ex` and `application.ex`.
+  - Behaviours for every other seam, for example `Geared.Entitlements`. The Community implementation allows everything.
+  - CI builds and tests both editions with all checks.
+  - No license key at first. The behaviours keep a license key or a private Hex package possible later.
+- The name of the SaaS billing unit. `Geared.Seats` already means the paid seats of each coding agent.
 - The license of the core and of the Enterprise and Cloud code. Enterprise and Cloud code uses a commercial license, and customers pay for it. There are two ways to ship it. A lawyer must decide the license text.
   - Source available: the code is in the public repository, in its own directory, under a license that grants no rights without a paid key. Plausible (`extra/`), PostHog (`ee/`) and GitLab (`ee/`) do this. Customers can read and audit the code. One repository and one CI.
   - Private: the code is in a private repository or a private Hex package, and only customers get it. Oban Pro, the Grafana Enterprise build and the Mattermost Enterprise build do this. Nobody outside can read it. Two repositories to keep in sync.
