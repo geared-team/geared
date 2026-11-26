@@ -40,6 +40,8 @@ defmodule Geared.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
+      {:swoosh, "~> 1.19"},
+      {:gen_smtp, "~> 1.3"},
       {:phoenix, "~> 1.8.17"},
       {:phoenix_ecto, "~> 4.5"},
       {:ecto_sql, "~> 3.13"},

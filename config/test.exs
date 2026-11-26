@@ -38,3 +38,5 @@ config :phoenix,
 config :geared, :github,
   token: "test-token",
   req_options: [plug: {Req.Test, Geared.Outcomes.GitHub}, retry: false]
+
+config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Test

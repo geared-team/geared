@@ -1,0 +1,70 @@
+defmodule GearedWeb.UserLive.Confirmation do
+  @moduledoc """
+  The page of a magic link. The person clicks a button to log in, so a mail
+  scanner that opens the link does not use it.
+  """
+
+  use GearedWeb, :live_view
+
+  alias Geared.Accounts
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
+      <div class="mx-auto max-w-sm space-y-6 pt-8">
+        <.page_header eyebrow="Geared">
+          Welcome
+          <:subtitle>{@user.email}</:subtitle>
+        </.page_header>
+
+        <.card id="confirm" title="Log in">
+          <.form
+            for={@form}
+            id="login_form"
+            phx-submit="submit"
+            phx-mounted={JS.focus_first()}
+            action={~p"/users/log-in"}
+            phx-trigger-action={@trigger_submit}
+            class="space-y-2"
+          >
+            <input type="hidden" name={@form[:token].name} value={@form[:token].value} />
+            <.button
+              variant="primary"
+              name={@form[:remember_me].name}
+              value="true"
+              phx-disable-with="Logging in..."
+              class="w-full justify-center"
+            >
+              Keep me logged in on this device
+            </.button>
+            <.button phx-disable-with="Logging in..." class="w-full justify-center">
+              Log me in only this time
+            </.button>
+          </.form>
+        </.card>
+      </div>
+    </Layouts.app>
+    """
+  end
+
+  @impl true
+  def mount(%{"token" => token}, _session, socket) do
+    if user = Accounts.get_user_by_magic_link_token(token) do
+      form = to_form(%{"token" => token}, as: "user")
+
+      {:ok, assign(socket, user: user, form: form, trigger_submit: false),
+       temporary_assigns: [form: nil]}
+    else
+      {:ok,
+       socket
+       |> put_flash(:error, "The link is invalid or it has expired.")
+       |> push_navigate(to: ~p"/users/log-in")}
+    end
+  end
+
+  @impl true
+  def handle_event("submit", %{"user" => params}, socket) do
+    {:noreply, assign(socket, form: to_form(params, as: "user"), trigger_submit: true)}
+  end
+end

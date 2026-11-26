@@ -64,7 +64,7 @@ defmodule GearedWeb.CoreComponents do
   @doc "Renders a button, or a link that looks like a button."
   attr :variant, :string, default: "outline", values: ~w(primary outline ghost)
   attr :class, :any, default: nil
-  attr :rest, :global, include: ~w(href navigate patch method disabled type)
+  attr :rest, :global, include: ~w(href navigate patch method disabled type name value)
   slot :inner_block, required: true
 
   def button(assigns) do
@@ -92,12 +92,13 @@ defmodule GearedWeb.CoreComponents do
     end
   end
 
-  @doc "Renders a text input with a label and error messages."
+  @doc "Renders a text input or a select with a label and error messages."
   attr :id, :any, default: nil
   attr :name, :any
   attr :label, :string, default: nil
   attr :value, :any
   attr :type, :string, default: "text"
+  attr :options, :list, default: [], doc: "the options of a select, as for options_for_select/2"
   attr :field, Phoenix.HTML.FormField, doc: "a form field struct, for example: @form[:email]"
   attr :errors, :list, default: []
   attr :rest, :global, include: ~w(autocomplete disabled maxlength placeholder readonly required)
@@ -111,6 +112,32 @@ defmodule GearedWeb.CoreComponents do
     |> assign_new(:name, fn -> field.name end)
     |> assign_new(:value, fn -> field.value end)
     |> input()
+  end
+
+  def input(%{type: "select"} = assigns) do
+    ~H"""
+    <div class="mb-2">
+      <label for={@id} class="block">
+        <span
+          :if={@label}
+          class="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+        >
+          {@label}
+        </span>
+        <select
+          name={@name}
+          id={@id}
+          class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition focus:border-ring focus:glow"
+          {@rest}
+        >
+          {Phoenix.HTML.Form.options_for_select(@options, @value)}
+        </select>
+      </label>
+      <p :for={msg <- @errors} class="mt-1.5 flex items-center gap-2 text-sm text-destructive">
+        <.icon name="hero-exclamation-circle" class="size-5" />{msg}
+      </p>
+    </div>
+    """
   end
 
   def input(assigns) do

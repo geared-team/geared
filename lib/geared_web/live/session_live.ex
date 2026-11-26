@@ -61,7 +61,7 @@ defmodule GearedWeb.SessionLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow={"Session · #{agent_label(@session.agent)}"}>
         {@session.project || String.slice(@id, 0, 8)}
         <:subtitle><span class="font-mono text-xs">{@id}</span></:subtitle>

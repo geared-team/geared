@@ -5,6 +5,12 @@ import Config
 # Postgres knows works.
 config :geared, timezone: System.get_env("GEARED_TIMEZONE", "Etc/UTC")
 
+# The first admin. Geared adds this person at startup, or makes them an
+# admin when they exist. Geared needs a login once the first person exists.
+if config_env() != :test do
+  config :geared, :admin_email, System.get_env("GEARED_ADMIN_EMAIL")
+end
+
 # GitHub access for pull request outcomes. The token needs read access to
 # pull requests and contents.
 if config_env() != :test do

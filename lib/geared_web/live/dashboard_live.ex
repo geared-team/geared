@@ -84,7 +84,7 @@ defmodule GearedWeb.DashboardLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow="Usage">
         Agent activity
         <:subtitle>

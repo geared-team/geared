@@ -64,7 +64,7 @@ defmodule GearedWeb.OutcomesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow="Outcomes">
         Agent pull requests
         <:subtitle>

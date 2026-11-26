@@ -10,6 +10,9 @@ config :geared, GearedWeb.Endpoint, cache_static_manifest: "priv/static/cache_ma
 # Geared does not redirect to HTTPS. Agents send telemetry over plain HTTP
 # inside a network. Put TLS on a proxy in front of Geared.
 
+# Production sends no mail to memory. config/runtime.exs sets the adapter.
+config :swoosh, local: false
+
 # Do not print debug messages in production
 config :logger, level: :info
 

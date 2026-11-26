@@ -24,6 +24,12 @@ config :geared, GearedWeb.Endpoint,
   pubsub_server: Geared.PubSub,
   live_view: [signing_salt: "6uDVYlGW"]
 
+# The login emails. Dev keeps them in memory and shows them on
+# /dev/mailbox. config/runtime.exs sets SMTP for production.
+config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Local
+config :geared, :mail_from, {"Geared", "geared@localhost"}
+config :swoosh, :api_client, false
+
 # Configure LiveView
 config :phoenix_live_view,
   # the attribute set on all root tags. Used for Phoenix.LiveView.ColocatedCSS.

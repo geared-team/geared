@@ -55,7 +55,7 @@ defmodule GearedWeb.PersonLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow={"Person#{if @team, do: " · #{@team}"}"}>
         {@person |> String.split("@") |> hd()}
         <:subtitle><span class="font-mono text-xs">{@person}</span></:subtitle>
