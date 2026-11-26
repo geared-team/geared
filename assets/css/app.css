@@ -72,6 +72,9 @@
   --tok-2: #cd5cac;
   --tok-3: #aa2b8a;
   --tok-4: #7a1162;
+  /* Agent and human pull requests in the baseline. Not the agent colors. */
+  --author-agent: #3156c9;
+  --author-human: #8c7650;
   --grid-line: rgb(15 19 26 / 0.05);
 }
 
@@ -99,6 +102,8 @@
   --tok-2: #ef7bcc;
   --tok-3: #cf48ab;
   --tok-4: #a61b86;
+  --author-agent: #7f9dff;
+  --author-human: #c9b58c;
   --grid-line: rgb(232 236 243 / 0.035);
 }
 
@@ -125,6 +130,8 @@
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
+  --color-author-agent: var(--author-agent);
+  --color-author-human: var(--author-human);
   --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Martian Mono", ui-monospace, monospace;

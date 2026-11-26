@@ -10,9 +10,10 @@ defmodule GearedWeb.Answers do
   import GearedWeb.Format
 
   @doc """
-  `context` has `github` (`:no_token`, `:no_links` or `:ok`) and `coverage`
-  (`%{otel_sessions: n, with_hook: n}`). `previous` is nil when the data does
-  not cover the whole previous period.
+  `context` has `github` (`:no_token`, `:no_links` or `:ok`), `coverage`
+  (`%{otel_sessions: n, with_hook: n}`) and, when known, `baseline`: the
+  agent and human numbers of `Geared.Analytics.Outcomes.baseline/1`.
+  `previous` is nil when the data does not cover the whole previous period.
   """
   def answers(now, previous, context) do
     caveat = coverage_caveat(context.coverage)
@@ -20,9 +21,21 @@ defmodule GearedWeb.Answers do
     %{
       ratio: ratio(now, previous, context) |> Map.put_new(:caveat, caveat),
       friction: friction(now, previous) |> Map.put_new(:caveat, caveat),
-      slip: slip(now, previous)
+      slip: now |> slip(previous) |> with_baseline(Map.get(context, :baseline))
     }
   end
+
+  # Compares the revert shares of agent and human pull requests, when both
+  # are known. It says what happened and never why.
+  defp with_baseline(answer, %{agent: %{reverted: agent}, human: %{reverted: human}})
+       when is_number(agent) and is_number(human) do
+    comparison =
+      "Agent changes were reverted #{percent(agent)} of the time, human changes #{percent(human)}."
+
+    %{answer | sentence: answer.sentence <> " " <> comparison}
+  end
+
+  defp with_baseline(answer, _baseline), do: answer
 
   defp ratio(_now, _previous, %{github: :no_token}) do
     answer("–", "Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged.")
@@ -42,10 +55,19 @@ defmodule GearedWeb.Answers do
     )
   end
 
-  defp ratio(%{ratio: nil} = now, _previous, _context) do
+  defp ratio(%{deliveries: n, autonomous_deliveries: n} = now, _previous, _context) do
     answer(
-      "#{now.deliveries} delivered",
-      "#{changes(now.deliveries)} delivered, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it.#{direct(now)}#{production(now)}"
+      "#{n} delivered",
+      "#{changes(n)} delivered, all from autonomous sessions, so there is no ratio. An autonomous session has no person in it.#{direct(now)}#{production(now)}"
+    )
+  end
+
+  defp ratio(%{ratio: nil} = now, _previous, _context) do
+    interactive = now.deliveries - now.autonomous_deliveries
+
+    answer(
+      "#{interactive} delivered",
+      "#{changes(interactive)} delivered, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it.#{autonomous(now)}#{direct(now)}#{production(now)}"
     )
   end
 
@@ -53,13 +75,21 @@ defmodule GearedWeb.Answers do
     %{
       value: "#{number(now.ratio)} / h",
       sentence:
-        "#{changes(now.deliveries)} delivered for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.#{direct(now)}#{production(now)}",
+        "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.#{autonomous(now)}#{direct(now)}#{production(now)}",
       delta: delta(now.ratio, previous && previous.ratio, :up)
     }
   end
 
+  defp autonomous(%{autonomous_deliveries: 0}), do: ""
+
+  defp autonomous(%{autonomous_deliveries: n}),
+    do: " Autonomous sessions delivered #{changes(n)} more. The ratio does not count them."
+
+  defp direct(%{direct: 1}),
+    do: " 1 delivery reached the default branch without a pull request."
+
   defp direct(%{direct: n}) when n > 0,
-    do: " #{n} of them reached the default branch without a pull request."
+    do: " #{n} deliveries reached the default branch without a pull request."
 
   defp direct(_now), do: ""
 

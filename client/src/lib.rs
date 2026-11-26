@@ -85,42 +85,47 @@ pub struct HookOptions {
     pub token: Option<String>,
 }
 
-/// Queues one hook event. Returns the path of the queued file, or None when
-/// the event has nothing that Geared keeps.
-pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<Option<PathBuf>> {
-    let mut event: Value = match serde_json::from_str(input) {
-        Ok(v) => v,
-        Err(_) => return Ok(None),
-    };
-    let hook = event["hook_event_name"].as_str().unwrap_or("").to_string();
-    let start = matches!(hook.as_str(), "SessionStart" | "sessionStart");
+/// The part of a hook event that the client sends, or None when the event
+/// has nothing that Geared keeps. A prompt keeps only its length. A tool
+/// call keeps only its name and sizes, unless it is a commit or a pull
+/// request, where the server reads the SHA or the URL.
+pub fn keep(input: &str) -> Option<Value> {
+    let event: Value = serde_json::from_str(input).ok()?;
+    let hook = event["hook_event_name"].as_str().unwrap_or("");
+    let start = matches!(hook, "SessionStart" | "sessionStart");
     let prompt = matches!(
-        hook.as_str(),
+        hook,
         "UserPromptSubmit" | "BeforeAgent" | "beforeSubmitPrompt"
     );
     let tool = matches!(
-        hook.as_str(),
+        hook,
         "PostToolUse" | "AfterTool" | "postToolUse" | "afterShellExecution"
     );
     let lifecycle = matches!(
-        hook.as_str(),
+        hook,
         "Stop" | "stop" | "AfterAgent" | "session.idle" | "Usage"
     );
-    if !(start || prompt || tool || lifecycle) {
-        return Ok(None);
-    }
-
-    // A prompt event keeps only the length of the prompt.
     if prompt {
-        event = strip_prompt(event);
+        Some(strip_prompt(event))
+    } else if tool && !relevant(&command_of(&event)) {
+        Some(sizes_only(event))
+    } else if start || tool || lifecycle {
+        Some(event)
+    } else {
+        None
     }
+}
 
-    // A tool call keeps only its name and sizes, unless it is a commit or a
-    // pull request, where the server reads the SHA or the URL.
-    if tool && !relevant(&command_of(&event)) {
-        event = sizes_only(event);
-    }
-
+/// Queues one hook event. Returns the path of the queued file, or None when
+/// the event has nothing that Geared keeps.
+pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<Option<PathBuf>> {
+    let Some(mut event) = keep(input) else {
+        return Ok(None);
+    };
+    let start = matches!(
+        event["hook_event_name"].as_str(),
+        Some("SessionStart" | "sessionStart")
+    );
     // Cursor sends the workspace folders instead of `cwd`.
     let cwd = event["cwd"]
         .as_str()
@@ -292,13 +297,43 @@ pub fn queued(home: &Path) -> Vec<PathBuf> {
     files
 }
 
+#[derive(Debug, PartialEq)]
 pub enum Sent {
     /// The server accepted the event.
     Accepted,
     /// The server will never accept the event, for example a 400.
     Rejected(String),
-    /// Try again later: a network error or a 5xx.
+    /// Try again later: a network error, a 429 or a 5xx.
     Retry(String),
+}
+
+/// What to do with the answer of the server: the HTTP status, or the
+/// transport error when no answer came.
+pub fn outcome(answer: Result<u16, String>) -> Sent {
+    match answer {
+        Ok(code) if code < 400 => Sent::Accepted,
+        Ok(code) if code >= 500 || code == 429 => Sent::Retry(format!("HTTP {code}")),
+        Ok(code) => Sent::Rejected(format!("HTTP {code}")),
+        Err(error) => Sent::Retry(error),
+    }
+}
+
+/// The URL, the headers and the body of the request for a queued entry.
+pub fn request(entry: &Value) -> (String, Vec<(String, String)>, String) {
+    let server = entry["server"].as_str().unwrap_or("").trim_end_matches('/');
+    let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
+    if let Some(map) = entry["headers"].as_object() {
+        for (k, v) in map {
+            if let Some(v) = v.as_str() {
+                headers.push((k.clone(), v.to_string()));
+            }
+        }
+    }
+    (
+        format!("{server}/v1/hooks"),
+        headers,
+        entry["body"].to_string(),
+    )
 }
 
 pub fn send(path: &Path, timeout: Duration) -> Sent {
@@ -309,26 +344,22 @@ pub fn send(path: &Path, timeout: Duration) -> Sent {
         Some(v) => v,
         None => return Sent::Rejected("the queued file is not JSON".into()),
     };
-    let server = entry["server"].as_str().unwrap_or("").trim_end_matches('/');
+    let (url, headers, body) = request(&entry);
     let agent = ureq::AgentBuilder::new().timeout(timeout).build();
-    let mut req = agent
-        .post(&format!("{server}/v1/hooks"))
-        .set("content-type", "application/json");
-    if let Some(headers) = entry["headers"].as_object() {
-        for (k, v) in headers {
-            if let Some(v) = v.as_str() {
-                req = req.set(k, v);
-            }
-        }
+    let mut req = agent.post(&url);
+    for (k, v) in &headers {
+        req = req.set(k, v);
     }
-    match req.send_string(&entry["body"].to_string()) {
-        Ok(_) => Sent::Accepted,
-        Err(ureq::Error::Status(code, _)) if code >= 500 || code == 429 => {
-            Sent::Retry(format!("HTTP {code}"))
-        }
-        Err(ureq::Error::Status(code, _)) => Sent::Rejected(format!("HTTP {code}")),
-        Err(e) => Sent::Retry(e.to_string()),
-    }
+    outcome(match req.send_string(&body) {
+        Ok(response) => Ok(response.status()),
+        Err(ureq::Error::Status(code, _)) => Ok(code),
+        Err(e) => Err(e.to_string()),
+    })
+}
+
+/// The wait after one more failure: double the last wait, up to `max`.
+pub fn next_wait(wait: Duration, max: Duration) -> Duration {
+    (wait * 2).min(max)
 }
 
 pub struct SyncOptions {
@@ -402,7 +433,7 @@ pub fn sync(home: &Path, opts: &SyncOptions) -> io::Result<SyncResult> {
                             break 'outer;
                         }
                         sleep(wait);
-                        wait = (wait * 2).min(opts.max_wait);
+                        wait = next_wait(wait, opts.max_wait);
                     }
                 }
             }

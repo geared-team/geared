@@ -96,6 +96,19 @@ config :geared, :model_prices, %{
   "claude-haiku-5-5" => {0.1, 0.01, 0.5, 0.125}
 }
 
+# The cheaper model of the same vendor that could do small work, for the
+# model choice savings on the context page. A model without an entry has
+# no cheaper alternative.
+config :geared, :cheaper_models, %{
+  "claude-fable-5-2" => "claude-opus-5-5",
+  "claude-fable-5-1" => "claude-opus-5",
+  "claude-opus-5-5" => "claude-sonnet-5-5",
+  "claude-opus-5" => "claude-sonnet-5",
+  "gpt-6.2-astra" => "gpt-6.2-sol",
+  "gpt-6-astra" => "gpt-6-sol",
+  "gpt-5.6-sol" => "gpt-5.6-terra"
+}
+
 # Hook calls carry the command and its output. Keep them out of the logs.
 config :phoenix, :filter_parameters, [
   "password",

@@ -9,6 +9,7 @@ defmodule GearedWeb.AnswersTest do
     Map.merge(
       %{
         deliveries: 8,
+        autonomous_deliveries: 0,
         human_hours: 4.0,
         spend: 400.0,
         ratio: 2.0,
@@ -33,6 +34,16 @@ defmodule GearedWeb.AnswersTest do
     assert a.friction.value == "$50.00"
     assert a.friction.delta == {"↓ 50%", :good}
     assert a.slip.sentence =~ "80% of the merged agent code is still in the default branch"
+  end
+
+  test "the ratio names the deliveries of autonomous sessions apart" do
+    some = Answers.answers(numbers(autonomous_deliveries: 2, ratio: 1.5), nil, context())
+    assert some.ratio.sentence =~ "6 changes delivered for 4.0 h"
+    assert some.ratio.sentence =~ "Autonomous sessions delivered 2 changes more"
+
+    all = Answers.answers(numbers(autonomous_deliveries: 8, ratio: nil), nil, context())
+    assert all.ratio.value == "8 delivered"
+    assert all.ratio.sentence =~ "all from autonomous sessions"
   end
 
   test "an unknown number says why, and never shows zero" do
@@ -69,7 +80,7 @@ defmodule GearedWeb.AnswersTest do
       )
 
     a = Answers.answers(deployed, nil, context())
-    assert a.ratio.sentence =~ "3 of them reached the default branch without a pull request"
+    assert a.ratio.sentence =~ "3 deliveries reached the default branch without a pull request"
     assert a.ratio.sentence =~ "4 of 5 changes in acme/web reached production"
     assert a.ratio.sentence =~ "1 other repository has no deployment data"
     assert a.friction.sentence =~ "4 of 5 changes in acme/web reached production"
@@ -84,6 +95,18 @@ defmodule GearedWeb.AnswersTest do
 
     assert Answers.answers(merge_only, nil, context()).slip.sentence =~
              "escaped: reverted, or failed the checks on the merge commit"
+  end
+
+  test "Slip compares the revert shares of agent and human changes only when both are known" do
+    baseline = %{agent: %{reverted: 0.04}, human: %{reverted: 0.02}}
+    a = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, baseline))
+
+    assert a.slip.sentence =~
+             "Agent changes were reverted 4% of the time, human changes 2%."
+
+    no_humans = %{agent: %{reverted: 0.04}, human: %{reverted: nil}}
+    b = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, no_humans))
+    refute b.slip.sentence =~ "human"
   end
 
   test "a hook missing on some machines adds a caveat, and no previous period gives no change" do

@@ -1,20 +1,42 @@
 defmodule GearedWeb.SettingsLive do
   @moduledoc """
-  Monthly budgets and Slack webhooks for each team and for all teams, and a
-  button that builds and sends a test digest. The page never shows a stored
-  webhook URL, only its end.
+  Monthly budgets and Slack webhooks for each team and for all teams, a
+  button that builds and sends a test digest, and the paid seats of each
+  agent. The page never shows a stored webhook URL, only its end.
   """
 
   use GearedWeb, :live_view
 
-  alias Geared.{Analytics, Notify}
+  alias Geared.{Analytics, Notify, Seats}
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(digest: nil) |> reset_form() |> load()}
+    {:ok,
+     socket
+     |> assign(digest: nil, seats_form: to_form(Seats.change(), as: :seats))
+     |> reset_form()
+     |> load()}
   end
 
   @impl true
+  def handle_event("validate_seats", %{"seats" => params}, socket) do
+    form = params |> Seats.change() |> Map.put(:action, :validate) |> to_form(as: :seats)
+    {:noreply, assign(socket, seats_form: form)}
+  end
+
+  def handle_event("save_seats", %{"seats" => params}, socket) do
+    case Seats.save(params) do
+      {:ok, _counts} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Saved the seats.")
+         |> assign(seats_form: to_form(Seats.change(), as: :seats))}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, seats_form: to_form(changeset, as: :seats))}
+    end
+  end
+
   def handle_event("validate", %{"setting" => params}, socket) do
     changeset = Notify.change_setting(%Notify.Setting{}, params)
     {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
@@ -65,7 +87,7 @@ defmodule GearedWeb.SettingsLive do
 
     socket =
       case result do
-        :ok ->
+        :sent ->
           put_flash(socket, :info, "Sent the test digest to Slack.")
 
         :no_webhook ->
@@ -75,11 +97,18 @@ defmodule GearedWeb.SettingsLive do
             "Built the test digest. No webhook is set, so Geared sent nothing."
           )
 
-        {:error, reason} ->
-          put_flash(socket, :error, "Slack did not accept the digest: #{inspect(reason)}.")
+        {:permanent, reason} ->
+          put_flash(socket, :error, "Slack refused the webhook: #{reason}. Save a new webhook.")
+
+        {:retry, reason, _seconds} ->
+          put_flash(
+            socket,
+            :error,
+            "Slack did not accept the digest: #{reason}. Try again later."
+          )
       end
 
-    {:noreply, assign(socket, digest: digest)}
+    {:noreply, socket |> assign(digest: digest) |> load()}
   end
 
   defp load(socket) do
@@ -153,6 +182,13 @@ defmodule GearedWeb.SettingsLive do
                 </td>
                 <td class="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
                   {row.webhook || "–"}
+                  <p
+                    :if={row.webhook && row.setting.slack_error}
+                    id={"webhook-error-#{row.setting.id}"}
+                    class="mt-1 font-sans text-destructive"
+                  >
+                    Slack refused this webhook ({row.setting.slack_error}). Geared sends nothing to it. Save a new webhook.
+                  </p>
                 </td>
                 <td class="py-2.5">
                   <div class="flex flex-wrap justify-end gap-1">
@@ -262,6 +298,33 @@ defmodule GearedWeb.SettingsLive do
           </.empty>
         </.card>
       </div>
+
+      <.card id="seats" title="Paid seats">
+        <.form
+          for={@seats_form}
+          id="seats-form"
+          phx-change="validate_seats"
+          phx-submit="save_seats"
+        >
+          <div class="grid gap-x-3 sm:grid-cols-3 lg:grid-cols-5">
+            <.input
+              :for={agent <- Seats.agents()}
+              field={@seats_form[String.to_existing_atom(agent)]}
+              type="number"
+              min="0"
+              step="1"
+              label={agent_label(agent)}
+              placeholder="No seats"
+            />
+          </div>
+          <.button type="submit" variant="primary" class="mt-2" phx-disable-with="Saving…">
+            Save seats
+          </.button>
+        </.form>
+        <p class="mt-3 text-xs text-muted-foreground">
+          The number of paid seats of each agent, for the whole organization. The people page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
+        </p>
+      </.card>
     </Layouts.app>
     """
   end

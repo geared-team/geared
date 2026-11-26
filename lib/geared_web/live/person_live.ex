@@ -1,13 +1,14 @@
 defmodule GearedWeb.PersonLive do
   @moduledoc """
-  One person: their Ratio, Friction and Slip, their session loom, their
-  sessions and their agent pull requests.
+  One person: their Ratio, Friction and Slip, their supervision load with
+  its trend, their session loom, their sessions and their agent pull
+  requests.
   """
 
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.{Leverage, Viz}
+  alias GearedWeb.{Leverage, Supervision, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"14d", "14 days", 14}, {"30d", "30 days", 30}]
 
@@ -43,6 +44,7 @@ defmodule GearedWeb.PersonLive do
       since: since,
       until: now,
       loom: [{person, sessions}],
+      load_rows: load_rows(filters, days),
       sessions: summary.recent_sessions,
       prs: Analytics.person_pull_requests(filters) |> Enum.take(15)
     )
@@ -83,6 +85,11 @@ defmodule GearedWeb.PersonLive do
           <.icon name="hero-arrow-right-micro" class="size-4" />
         </.button>
       </p>
+
+      <.card id="supervision" title="Supervision load">
+        <Supervision.table id="supervision-table" first="Period" rows={@load_rows} />
+        <Supervision.note />
+      </.card>
 
       <.card id="loom" title="Sessions">
         <Viz.loom id="person-loom" rows={@loom} since={@since} until={@until} labels={false} />
@@ -161,5 +168,18 @@ defmodule GearedWeb.PersonLive do
       </div>
     </Layouts.app>
     """
+  end
+
+  # The period of the page in bold, then each of the last 8 weeks, newest
+  # first.
+  defp load_rows(filters, days) do
+    trend =
+      for {until, row} <- Analytics.supervision_trend(filters) do
+        label = "Week to #{Calendar.strftime(until, "%b %-d")}"
+        {label, nil, false, row}
+      end
+
+    [{"Last #{days} days", nil, true, filters |> Analytics.supervision() |> List.first()}] ++
+      Enum.reverse(trend)
   end
 end

@@ -225,7 +225,7 @@ defmodule Geared.Outcomes.DeploymentsTest do
     commit("s-pr", @squash, head: true)
     commit("s-pr", "abcdef1234567890abcdef1234567890abcdef12", head: true)
 
-    commits = Deployments.agent_commits(~U[2026-01-01 00:00:00Z])
+    commits = Geared.Outcomes.pending_commits(~U[2026-01-01 00:00:00Z])
     assert length(commits) == 4
 
     # The commit that is not on the default branch is not a candidate.
@@ -246,6 +246,13 @@ defmodule Geared.Outcomes.DeploymentsTest do
              %{sha: @direct_old, session_id: "s-push", committed_at: ~U[2026-11-10 17:08:28Z]},
              %{sha: @direct_new, committed_at: ~U[2026-11-18 13:35:37Z]}
            ] = Repo.all(from d in DirectDelivery, order_by: d.committed_at)
+
+    # The next sync does not ask GitHub again for the pull requests of a
+    # direct push, also when the hook row has the short SHA.
+    assert ~U[2026-01-01 00:00:00Z]
+           |> Geared.Outcomes.pending_commits()
+           |> Enum.map(& &1.sha)
+           |> Enum.sort() == Enum.sort([@squash, "abcdef1234567890abcdef1234567890abcdef12"])
 
     # The pull request of the squash commit, as the outcomes sync stores it.
     [pr] = pulls[@squash]

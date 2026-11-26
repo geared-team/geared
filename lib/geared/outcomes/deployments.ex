@@ -67,12 +67,24 @@ defmodule Geared.Outcomes.Deployments do
   Finds direct pushes, reads production deployments and links them to the
   deliveries. Run it after `Geared.Outcomes.sync/1`, which links agent
   commits to pull requests and reads the merge commits. Options: `days`
-  (90), how old a delivery can be.
+  (90), how old a delivery can be. Needs a GitHub token.
   """
   def sync(opts \\ []) do
+    if GitHub.token(),
+      do: read(opts),
+      else: %{
+        repos: 0,
+        direct: 0,
+        deployments: 0,
+        errors: [{:github, :no_token}],
+        milliseconds: 0
+      }
+  end
+
+  defp read(opts) do
     started = System.monotonic_time(:millisecond)
     since = DateTime.add(DateTime.utc_now(:second), -Keyword.get(opts, :days, 90) * 86_400)
-    commits = since |> agent_commits() |> Enum.group_by(& &1.repo)
+    commits = since |> Outcomes.pending_commits() |> Enum.group_by(& &1.repo)
     prs = since |> merged_prs() |> Enum.group_by(& &1.repo)
     repos = Enum.uniq(Map.keys(commits) ++ Map.keys(prs))
 
@@ -376,33 +388,6 @@ defmodule Geared.Outcomes.Deployments do
 
   ## Storage
 
-  @doc """
-  Agent commits from the hook since a time that no pull request link has:
-  repo, sha, session_id, agent and time.
-  """
-  def agent_commits(since) do
-    linked =
-      from(e in Event,
-        where: e.kind == "pull_request" and not is_nil(fragment("?->>'sha'", e.data)),
-        select: fragment("?->>'sha'", e.data)
-      )
-      |> Repo.all()
-      |> MapSet.new()
-
-    from(e in Event,
-      where: e.kind == "commit" and e.time >= ^since,
-      select: %{
-        session_id: e.session_id,
-        agent: e.agent,
-        time: e.time,
-        sha: fragment("?->>'sha'", e.data),
-        repo: fragment("?->>'repo'", e.data)
-      }
-    )
-    |> Repo.all()
-    |> Enum.reject(&MapSet.member?(linked, &1.sha))
-  end
-
   # Merged agent pull requests: the pull request rows with a session link.
   defp merged_prs(since) do
     from(p in PullRequest,
@@ -503,7 +488,8 @@ defmodule Geared.Outcomes.Deployments do
   def put_links(repo, branch) do
     deliveries =
       from(p in PullRequest,
-        where: p.repo == ^repo and p.state == "merged" and not is_nil(p.merge_commit_sha),
+        where: p.repo == ^repo and p.author_kind == "agent" and p.state == "merged",
+        where: not is_nil(p.merge_commit_sha),
         select: %{sha: p.merge_commit_sha, reverted_at: p.reverted_at}
       )
       |> Repo.all()

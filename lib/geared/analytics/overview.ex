@@ -16,6 +16,10 @@ defmodule Geared.Analytics.Overview do
     branch in the window without a pull request
     (`Geared.Outcomes.Deployments`). The team of a delivery is the team of
     its first linked session, or of the session of the commit.
+  - Ratio counts only the deliveries of interactive sessions. A delivery
+    from an autonomous session (`Geared.Analytics.Modes`), a direct push
+    included, had no person in its session, so it is in
+    `autonomous_deliveries` and not in the ratio.
   - Escape has one rule for each repository. A repository with a
     successful production deployment uses the production rule: reverted
     after it reached production, or in a failed or rolled back deployment.
@@ -83,6 +87,7 @@ defmodule Geared.Analytics.Overview do
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
     count = length(deliveries)
+    autonomous = Enum.count(deliveries, &(&1.mode == :autonomous))
     deployed = Enum.filter(deliveries, &MapSet.member?(deploy_repos, &1.repo))
 
     {with_data, without_data} =
@@ -101,9 +106,10 @@ defmodule Geared.Analytics.Overview do
       team: team,
       deliveries: count,
       direct: Enum.count(deliveries, &(&1.kind == :direct)),
+      autonomous_deliveries: autonomous,
       human_hours: hours,
       spend: spend,
-      ratio: if(count > 0 and hours > 0, do: count / hours),
+      ratio: if(count > autonomous and hours > 0, do: (count - autonomous) / hours),
       spend_per_delivery: if(count > 0 and spend > 0, do: spend / count),
       idle_share: if(spend > 0, do: idle / spend),
       survival:
@@ -142,10 +148,13 @@ defmodule Geared.Analytics.Overview do
   end
 
   # Merged pull requests with `merged_at` in the window and direct pushes
-  # with the commit in the window, with the team of their session.
+  # with the commit in the window, with the team and the mode of their
+  # session.
   defp deliveries(filters, teams) do
     prs = filters |> linked_prs(:merged_at) |> Enum.map(&Map.put(&1, :kind, :pull_request))
-    with_team(prs ++ direct_deliveries(filters), filters, teams)
+    deliveries = with_team(prs ++ direct_deliveries(filters), filters, teams)
+    modes = Geared.Analytics.Modes.of(Enum.map(deliveries, & &1.session_id))
+    Enum.map(deliveries, &Map.put(&1, :mode, modes[&1.session_id]))
   end
 
   defp direct_deliveries(filters) do
@@ -307,7 +316,12 @@ defmodule Geared.Analytics.Overview do
     end
     |> Enum.flat_map(fn {until, teams} ->
       for t <- teams,
-          do: %{team: t.team, until: until, hours: t.human_hours, deliveries: t.deliveries}
+          do: %{
+            team: t.team,
+            until: until,
+            hours: t.human_hours,
+            deliveries: t.deliveries - t.autonomous_deliveries
+          }
     end)
     |> Enum.group_by(& &1.team)
   end

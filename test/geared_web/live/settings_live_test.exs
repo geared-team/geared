@@ -31,23 +31,43 @@ defmodule GearedWeb.SettingsLiveTest do
     refute render(view) =~ "B000/secret"
   end
 
-  test "the test digest shows the digest and sends it to the webhook", %{conn: conn} do
-    {:ok, _} = Geared.Notify.save_setting(%{"team" => "", "slack_webhook" => @webhook})
-    test = self()
-
-    Req.Test.stub(Geared.Notify.Slack, fn conn ->
-      send(test, {:slack, conn.request_path})
-      Req.Test.text(conn, "ok")
-    end)
-
+  # The send itself is in Geared.NotifyExternalTest, against a real webhook.
+  test "the test digest shows the digest and sends nothing without a webhook", %{conn: conn} do
+    {:ok, _} = Geared.Notify.save_setting(%{"team" => "", "budget_usd" => "10"})
     {:ok, view, _html} = live(conn, ~p"/settings")
-    Req.Test.allow(Geared.Notify.Slack, self(), view.pid)
 
     view |> element("#test-digest") |> render_click()
 
     assert has_element?(view, "#digest-preview", "Geared weekly digest: all teams")
-    assert_received {:slack, "/services/T000/B000/secret"}
-    # A test digest does not count as the weekly digest.
+    assert render(view) =~ "No webhook is set"
     assert Geared.Repo.aggregate("notify_sent", :count) == 0
+  end
+
+  test "a webhook that Slack refused shows on the page", %{conn: conn} do
+    {:ok, setting} = Geared.Notify.save_setting(%{"team" => "", "slack_webhook" => @webhook})
+    now = DateTime.utc_now()
+    [digest] = Geared.Notify.due(now)
+    Geared.Notify.record(digest, {:permanent, "HTTP 404 no_service"}, now)
+
+    {:ok, view, _html} = live(conn, ~p"/settings")
+
+    assert has_element?(view, "#webhook-error-#{setting.id}", "no_service")
+  end
+
+  test "saves the paid seats of each agent, and a zero removes an agent", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings")
+
+    view
+    |> form("#seats-form", seats: %{claude_code: "12", codex: "4", cursor: ""})
+    |> render_submit()
+
+    assert Geared.Seats.counts() == %{"claude_code" => 12, "codex" => 4}
+
+    view |> form("#seats-form", seats: %{claude_code: "12", codex: "0"}) |> render_submit()
+    assert Geared.Seats.counts() == %{"claude_code" => 12}
+
+    view |> form("#seats-form", seats: %{claude_code: "-1"}) |> render_submit()
+    assert has_element?(view, "#seats-form", "must be greater than or equal to 0")
+    assert Geared.Seats.counts() == %{"claude_code" => 12}
   end
 end

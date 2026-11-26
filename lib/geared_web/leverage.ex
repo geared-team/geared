@@ -21,6 +21,7 @@ defmodule GearedWeb.Leverage do
       trails: trails(filters),
       attention: Analytics.attention(filters),
       work_types: Analytics.work_types(filters),
+      modes: Analytics.mode_split(filters, period.overview.total),
       flow: Analytics.spend_flow(filters)
     }
   end
@@ -58,11 +59,37 @@ defmodule GearedWeb.Leverage do
       />
     </section>
 
+    <.card id="modes" title="Interactive and autonomous sessions">
+      <div class="space-y-3">
+        <.mode_bar
+          :for={
+            {label, key, format} <- [
+              {"Sessions", :sessions, &Integer.to_string/1},
+              {"Spend", :spend, &usd/1},
+              {"Deliveries", :deliveries, &Integer.to_string/1}
+            ]
+          }
+          id={"modes-#{key}"}
+          label={label}
+          interactive={@report.modes.interactive[key]}
+          autonomous={@report.modes.autonomous[key]}
+          format={format}
+        />
+      </div>
+      <p class="mt-3 text-xs text-muted-foreground">
+        <span class="mr-1 inline-block size-2.5 rounded-sm bg-accent-ink" />Interactive: a person works in the session.
+        <span class="ml-3 mr-1 inline-block size-2.5 rounded-sm bg-muted-foreground/50" />Autonomous: the agent runs alone, for example <code>claude -p</code>,
+        <code>codex exec</code>
+        or a CI job.
+        Ratio counts only the deliveries of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
+      </p>
+    </.card>
+
     <div class="grid gap-3 xl:grid-cols-2">
       <.card id="leverage" title="Leverage map: last 4 weeks">
         <Viz.leverage_map id="leverage-map" trails={@report.trails} />
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is a team in one week: human hours across, delivered changes up. The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
+          Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
         </p>
       </.card>
       <.card id="flow" title="Where the money went">
@@ -118,6 +145,14 @@ defmodule GearedWeb.Leverage do
           <div class="min-w-0 flex-1">
             <p class="font-medium">{f.title}</p>
             <p class="text-sm text-muted-foreground">{f.detail}</p>
+            <.link
+              :if={f[:savings]}
+              id={"finding-#{f.id}-savings"}
+              navigate={f.savings.link}
+              class="mt-1 inline-block text-sm font-medium tabular-nums text-accent-ink hover:underline"
+            >
+              About {usd(f.savings.usd)} in this period
+            </.link>
           </div>
           <.link
             navigate={f.link}
@@ -129,6 +164,34 @@ defmodule GearedWeb.Leverage do
       </ul>
       <.empty :if={@report.findings == []}>Nothing to trim in this period.</.empty>
     </.card>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+  attr :interactive, :any, required: true
+  attr :autonomous, :any, required: true
+  attr :format, :any, required: true
+
+  defp mode_bar(assigns) do
+    total = assigns.interactive + assigns.autonomous
+    assigns = assign(assigns, share: if(total > 0, do: assigns.interactive / total * 100))
+
+    ~H"""
+    <div id={@id}>
+      <div class="flex items-baseline justify-between gap-2 text-sm">
+        <span>{@label}</span>
+        <span class="font-mono text-xs tabular-nums">
+          <span class="text-accent-ink">{@format.(@interactive)}</span>
+          <span class="text-muted-foreground">·</span>
+          <span class="text-muted-foreground">{@format.(@autonomous)}</span>
+        </span>
+      </div>
+      <div class="mt-1 flex h-2 overflow-hidden rounded-full bg-muted">
+        <div :if={@share} class="bg-accent-ink" style={"width: #{@share}%"} />
+        <div :if={@share} class="flex-1 bg-muted-foreground/50" />
+      </div>
+    </div>
     """
   end
 

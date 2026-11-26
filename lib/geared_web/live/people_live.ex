@@ -3,8 +3,8 @@ defmodule GearedWeb.PeopleLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Activity, Analytics}
-  alias GearedWeb.{Charts, Viz}
+  alias Geared.{Activity, Analytics, Seats}
+  alias GearedWeb.{Charts, Supervision, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
 
@@ -32,11 +32,14 @@ defmodule GearedWeb.PeopleLive do
       Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
 
     p = Analytics.people(filters)
+    load = Analytics.supervision(filters)
     week = %{filters | since: DateTime.add(now, -7 * 86_400)}
     loom = Analytics.loom(week)
 
     assign(socket,
       p: p,
+      seats: Analytics.seats(filters, Seats.counts(), now),
+      load_rows: load_rows(load),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
@@ -56,7 +59,7 @@ defmodule GearedWeb.PeopleLive do
       <.page_header eyebrow="People">
         Who uses the agents
         <:subtitle>
-          Adoption by person and team: sessions, active days and agents. Ratio, Friction and Slip stay at team level on the overview.
+          Adoption by person and team: sessions, active days, agents, seats and supervision load. Each person page has their Ratio, Friction and Slip.
         </:subtitle>
       </.page_header>
 
@@ -103,6 +106,66 @@ defmodule GearedWeb.PeopleLive do
         </.card>
       </div>
 
+      <.card id="seats" title="Seats">
+        <div :if={@seats != []} class="grid gap-6 lg:grid-cols-2">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Agent</.th>
+                <.th numeric>Paid seats</.th>
+                <.th numeric>Active, 30 days</.th>
+                <.th numeric>In use</.th>
+              </tr>
+            </thead>
+            <tbody class="font-mono text-xs">
+              <tr :for={s <- @seats} id={"seats-#{s.agent}"} class="border-t border-border">
+                <td class="py-2.5 pr-4 font-sans text-sm">{agent_label(s.agent)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{s.seats}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{s.active}</td>
+                <td class={[
+                  "py-2.5 text-right tabular-nums",
+                  s.active < s.seats && "text-warning"
+                ]}>
+                  {round(s.active / s.seats * 100)}%
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div id="idle-seats">
+            <p class="mb-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+              No session in 14 days
+            </p>
+            <ul class="divide-y divide-border text-sm">
+              <li
+                :for={{agent, i} <- for(s <- @seats, i <- s.idle, do: {s.agent, i})}
+                id={"idle-#{agent}-#{i.person}"}
+                class="flex items-center gap-2 py-2"
+              >
+                <.link
+                  navigate={~p"/people/#{i.person}"}
+                  class="flex-1 truncate hover:text-accent-ink"
+                >
+                  {i.person}
+                </.link>
+                <span class="text-muted-foreground">{agent_label(agent)}</span>
+                <span class="w-24 text-right font-mono text-xs text-muted-foreground">
+                  {ago(i.last)}
+                </span>
+              </li>
+            </ul>
+            <.empty :if={Enum.all?(@seats, &(&1.idle == []))}>
+              Everyone who used an agent in the last 90 days also used it in the last 14 days.
+            </.empty>
+          </div>
+        </div>
+        <.empty :if={@seats == []}>
+          No paid seats yet. An admin enters them on the settings page.
+        </.empty>
+        <p class="mt-3 text-xs text-muted-foreground">
+          Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who used an agent in the last 90 days but not in the last 14 days. OpenCode sends no person, so it shows no active people.
+        </p>
+      </.card>
+
       <.card id="loom" title="Session loom: last 7 days">
         <Viz.loom id="session-loom" rows={@loom_rows} since={@loom_since} until={@loom_until} />
         <p class="mt-2 text-xs text-muted-foreground">
@@ -134,6 +197,12 @@ defmodule GearedWeb.PeopleLive do
           </table>
           <.empty :if={@p.teams == []} />
         </div>
+      </.card>
+
+      <.card id="supervision" title="Supervision load">
+        <Supervision.table id="supervision-table" first="Team and person" rows={@load_rows} />
+        <.empty :if={@load_rows == []} />
+        <Supervision.note />
       </.card>
 
       <.card id="people" title="People">
@@ -183,6 +252,19 @@ defmodule GearedWeb.PeopleLive do
       </.card>
     </Layouts.app>
     """
+  end
+
+  # A total row for each team, then a row for each of its people.
+  defp load_rows(load) do
+    teams = Analytics.supervision_teams(load)
+
+    Enum.flat_map(teams, fn t ->
+      people = Enum.filter(load, &(&1.team == t.team))
+
+      [{t.team || "no team.name", nil, true, t}] ++
+        for r <- people,
+            do: {r.person || "unknown", r.person && ~p"/people/#{r.person}", false, r}
+    end)
   end
 
   defp short(nil), do: "unknown"

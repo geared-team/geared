@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures leverage by team, and also for each person. The people page shows adoption for each person in name order, and each person has a page with their own Ratio, Friction and Slip, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
+Geared measures leverage by team, and also for each person. The people page shows adoption, paid seats and the supervision load for each person in name order, and each person has a page with their own Ratio, Friction and Slip, their supervision load, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
 
 ## Run Geared
 
@@ -149,6 +149,28 @@ Geared writes nothing into commits or repositories. A commit that a person rewri
 
 Claude Code does not pass `OTEL_*` variables to hooks, so the hook command has the token as `--token`. On a server without tokens, it has the team as `--team`. Without both, the team of a hook row comes from the OpenTelemetry rows of the same session.
 
+### Human baseline
+
+The outcomes page shows agent pull requests next to human pull requests in the same repositories and the same range. A human pull request is a pull request that no agent session is linked to. Geared does not keep pull requests that bots open, for example Dependabot. A pull request from a machine without the agent hook counts as human.
+
+The sync reads the pull request list of each repository that has agent pull requests. Each sync reads at most 3 list pages (300 pull requests) for each repository, and at most 30 human pull requests that were opened in the last 30 days. When a sync links a pull request to an agent session later, the pull request becomes an agent pull request.
+
+For each pull request, the sync reads the pull request, its commits, reviews and files, and the check runs of its last 5 commits. That is about 10 requests for each pull request, so a sync makes at most about 330 baseline requests for each repository. Human pull requests that were open at the last read are read again, under the same cap of 30. A merged pull request is not read again after Geared has its signals.
+
+Code survival adds requests for merged pull requests of both groups: 1 file list and 1 blame request for each changed file, at each age (0, 7, 30 and 90 days). Geared does not measure survival for a pull request that changes more than 100 files, so one measure costs at most 101 requests. The checks on the merge commit add 1 request for each merged pull request, and the revert search reads at most 10 pages of commits for each repository. A GitHub token allows 5,000 requests an hour.
+
+The baseline has the same numbers for both groups: merge rate, time to merge, commits after open, reviews, time to first review, changes requested, reverts, merge check failures and code survival at each measured age. The Slip answer adds the revert shares of both groups when both are known. The numbers show what happened, not why.
+
+### Verification signals
+
+- Test files: the share of pull requests that change a path with `test/`, `tests/`, `spec/`, `__tests__`, `_test.`, `.test.` or `_spec.`.
+- CI failures: the share of pull requests with check runs where a run failed or timed out before the merge, on one of the last 5 commits. A cancelled run does not count, because a new push cancels the runs of the earlier commit.
+- Rubber stamps: the share of approved pull requests with an approval and no review comments (no inline comments and no review text), or an approval at most 5 minutes after the last commit before it.
+
+### Issue keys
+
+Geared reads issue keys from the title, the body and the head branch of each pull request: Linear and Jira keys such as `ENG-123`, and GitHub references such as `#123`, `fixes #123` and `owner/repo#123`. A key in a branch can use small letters (`eng-123-fix`). A bare `#123` gets the repository of the pull request. The "Spend by issue" card shows the pull requests, the merged pull requests and the spend for each key. The cost of a session is split evenly across the keys of its pull requests.
+
 ### The Geared client
 
 The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
@@ -224,14 +246,117 @@ Open http://localhost:4000/settings to set a monthly budget in USD and a Slack i
 - **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Ratio, Friction and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview.
 - **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert.
 - **No double sends:** a process checks every 5 minutes for a digest or alert that is due. Geared keeps each sent message in the `notify_sent` table, so a restart does not send a message again. If Geared was stopped on Monday at 09:00, it sends the digest of that week when it starts again. A failed Slack post is tried again 5 minutes later.
-- **Test digest:** the "Send a test digest" button builds the digest and shows it on the page. It sends the digest to Slack only when the setting has a webhook. A test digest does not replace the weekly digest.
+- **Slack errors:** Slack can refuse a webhook for good, for example with 404 `no_service` or 410 `channel_is_archived`. Geared then sends nothing more to that webhook, also no alerts of teams that use it. The settings page shows the error. Save a new webhook to send again. After a 429, Geared waits for the time in the `Retry-After` header. Other errors, such as a 5xx, are tried again 5 minutes later.
+- **Test digest:** the "Send a test digest" button builds the digest and shows it on the page. It sends the digest to Slack only when the setting has a webhook, also after a Slack error. A test digest does not replace the weekly digest.
 - **Plain text:** `mix geared.digest [--team NAME]` prints the digest. It sends nothing.
 
 Geared accepts only webhook URLs that start with `https://hooks.slack.com/`. The page shows only the last 4 characters of a stored webhook. Geared stores the webhooks in Postgres without encryption and keeps them out of the logs. The settings page has no login yet, so everyone who can open Geared can change the budgets and the webhooks. Email delivery is not available yet. It comes with login.
 
+## Interactive and autonomous sessions
+
+Geared marks each session as interactive (a person works in it) or autonomous (an agent runs alone, for example `claude -p`, `codex exec`, an Agent SDK app or a CI job). One function, `Geared.Analytics.Modes.classify/1`, applies the rule in this order:
+
+1. A person acted in the session: the session is interactive. Claude Code measured human active time (`active_time` of type `user`), or a person answered a permission prompt by hand.
+2. The agent says that it runs without its terminal UI: the session is autonomous.
+   - Claude Code sends `query_source` `sdk` on each model request from `claude -p` and the Agent SDK. The terminal UI sends `repl_main_thread`.
+   - Codex sends `originator` and `service.name` `codex_exec` from `codex exec`. The terminal UI sends `codex-tui` and `codex_cli_rs`.
+3. Without a signal, the session is interactive.
+
+Geared reads the mode from the stored attributes, so the rule also works for rows that arrived earlier. The signals come from real captures of Claude Code 2.1.332 and Codex 0.171.0 in `test/support/fixtures`.
+
+Limits:
+
+- `terminal.type` does not show the mode. `claude -p` sends the type of the terminal that started it.
+- Hook rows have no mode signal. A Cursor, OpenCode or Gemini CLI session is interactive, unless an OpenTelemetry marker says otherwise.
+- A person who types into an Agent SDK app, with no human active time and no approvals by hand, shows as autonomous.
+- Geared does not use the number of prompts. A Codex terminal session can start an internal thread with its own prompt, and a script can send many prompts.
+
+Ratio counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make the ratio too high. The Ratio sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the spend and the merged changes of each mode.
+
+## Seats and supervision load
+
+### Seats
+
+An admin enters the number of paid seats of each agent (Claude Code, Codex, Cursor, Gemini CLI and OpenCode) on `/settings`. The seats are for the whole organization. The people page shows for each agent with seats:
+
+- The paid seats.
+- The people who used the agent in the last 30 days. This number follows the team filter.
+- The people who used the agent in the last 90 days but not in the last 14 days, by name.
+
+Geared does not know who holds a seat. A person who used an agent counts as a holder. OpenCode sends no person, so OpenCode shows no active people.
+
+### Supervision load
+
+The supervision load shows how much agent work each person watches over. These are signals to talk about with the person, not a score. Only interactive sessions count, so a nightly CI run does not flag a person. Days and hours are in the dashboard time zone.
+
+- **Parallel sessions:** for each day, the highest number of sessions with activity at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
+- **Agent hours:** the time that at least one session of the person was active. Geared splits a session where two events are more than 15 minutes apart, and cuts it at midnight.
+- **Human hours:** the human active time that Claude Code measures. For other sessions, the estimate from the wait after each turn.
+- **Agents waiting:** the time from the end of a turn (the Stop hook) to the next prompt, up to 15 minutes each.
+- **Short prompts and approvals by hand:** for each agent hour.
+- **After hours:** sessions that started before 8:00 or from 19:00, or on a Saturday or Sunday.
+- **Long days:** days with more than 10 agent hours.
+
+The people page has one row for each person, under a total row for each team. The person page shows the period and each of the last 8 weeks. A week ends at local midnight.
+
+The Codex terminal UI starts an internal thread with its own conversation ID and no marker. That thread counts as one more interactive session in the session and after-hours counts.
+
+## Changes: before and after
+
+The changes page answers the question "did the change help?". Examples: "we switched the default model to Opus 5.5 on the 3rd", "we rolled out CLAUDE.md v2", "team Platform started using the review skill".
+
+A change has a date and time, a title, an optional note and a scope. The scope is all teams or one team. A change can also name one repository, but the repository is only a label: the numbers cover the whole team. Enter the time in the dashboard time zone (`GEARED_TIMEZONE`).
+
+Who can do what:
+
+- **admin:** adds and removes changes for all teams or for any team.
+- **lead:** adds and removes changes only for one of their own teams. A lead cannot add a change for all teams.
+- **member:** reads the changes.
+
+Everybody sees the changes for all teams and the changes of their own teams. The comparison of a change for all teams covers only the teams of the person.
+
+### The comparison
+
+Geared compares two windows of the same length: the days before the change and the days after it. Choose 7, 14 or 28 days. The default is 14 days. The numbers come from the same functions as the other pages:
+
+- Ratio, Friction and Slip (escape rate), from the overview totals.
+- Cost per session and active people.
+- Code survival of the agent pull requests that merged in each window.
+- Time to merge and commits after open, for agent and for human pull requests, as in the Slip answer.
+
+Each row shows the value before, the value after, the change and the sample size of each window. A share (escape rate, survival) changes in percentage points. The other numbers change in percent.
+
+Rules:
+
+- **Cut at now:** the after window never goes past now. When the after window is not complete, the before window gets the same length, and the page says how many days the windows cover.
+- **Full data:** when the data does not cover the whole before window, the page shows no comparison. The home page uses the same rule.
+- **Minimum sample:** a change shows only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Ratio, Friction, Slip) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows "Sample too small".
+- **Same age for survival:** older merges had more time to lose lines. So Geared compares survival at one age after the merge: the oldest age where both windows reach the minimum sample.
+- **Escape rate:** recent merges had less time for a revert, so the escape rate of the after window can be low at first. The page says so.
+- **Overlap:** when another change falls inside the windows, the page shows a warning. Two changes overlap when one of them is for all teams, or when both are for the same team.
+
+The comparison shows what changed in the same period. It does not show that the change caused it.
+
+## Savings estimates
+
+The context page estimates in dollars what four changes would have saved in the period. Each estimate shows its rule, its assumptions and the sessions behind it. A trim finding shows "about $X in this period" when an estimate applies, with a link to the rule on the context page.
+
+Geared prices tokens at the list prices in `config :geared, :model_prices`, scaled by the cost that the agent reported for each request. A request on a model without a list price gets no estimate.
+
+- **Small work on expensive models:** a session is small when it has at most 20,000 output tokens and 15 tool calls, and lasts at most 20 minutes. Geared prices the same tokens on the cheaper model in `config :geared, :cheaper_models`, for example `claude-opus-5-5` to `claude-sonnet-5-5`. A model without an entry has no cheaper alternative. The cheaper model can need more turns, so the estimate is an upper bound.
+- **A new session after a long context:** when the context of a request passes 200,000 tokens, Geared assumes that the person starts a new session after that request. The new session has 50,000 tokens: 45,000 for the system prompt, tools and project files, and a 5,000-token summary. Each later request reads less context again, at the cache read price. The cost to write the new context and the summary comes off. Geared counts one new session only, so the estimate is low for very long sessions. The limit of 200,000 tokens is 4 times the context of a new session. In the cost by age table of the demo data, the context per request passes 200,000 tokens after 1 to 2 hours, and the cost per request grows with it. Models with a context window of 1,000,000 tokens often pass the limit early: in local Claude Code transcripts, the median request reads 327,000 tokens. On those models, the estimate is large.
+- **Skills that stay in the context:** Geared cannot tell if a session used a skill. So this estimate is the cost to carry each loaded skill through the later requests of its session. Claude Code reports the size of the Skill tool result, not the size of the skill text. In local transcripts, the median Skill tool result has 118 characters and the median skill text has 5,030 characters. So on real Claude Code data this estimate is almost zero, and only the demo data shows a real amount.
+- **Large tool outputs:** an output of 40 KB (10,000 tokens) or more is large. Geared assumes that a subagent reads the output and returns a 2,000-token answer. The estimate is the cost to carry the rest through the later requests of the session.
+
+A skill or a tool output stays in the context for each later request that has at least the context of the first request after it. A request with a smaller context is a subagent or a session after compaction. No request carries more tokens than its cache reads. Claude Code sends the requests of a subagent with the session ID of the parent. When a subagent reads a large output, the main requests after it also count as carrying it, so the estimate can be high.
+
+The rules overlap: a request in a long session can also carry a skill. Do not add the estimates of the rules. The total on the context page counts each request once, at its largest estimate.
+
+The thresholds come from local Claude Code transcripts: the median session has 2,500 output tokens and 7 tool calls, and the median first request has 48,000 tokens of context.
+
 ## Demo data
 
-`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Use a separate database:
+`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago, so their seats show as idle. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -246,7 +371,7 @@ Geared removes these attributes before it stores anything: `prompt`, `prompt_tex
 
 - `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
 - `events`: one row for each log event, with a common `kind` for both agents: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error`, `session_start`, `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
-- `pull_requests`: one row for each linked pull request, with the title, state, times, line counts and commit SHAs from GitHub.
+- `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
 - `direct_deliveries`: one row for each agent commit that reached the default branch without a pull request.
 - `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.
 - `delivery_production`: the first successful deployment that contains each delivery, and the escape of the delivery.
@@ -256,18 +381,19 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Ratio: agent deliveries (merged pull requests and direct pushes) per hour of human attention, and how many reached production in the repositories with deployment data. Friction: agent spend per delivery, and the share of spend in sessions without a commit. Slip: code survival, rework, pull requests closed without a merge and the escape rate. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
-- **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), and the skills that the agents loaded with their size.
+- **Overview (`/`):** three answers for the period. Ratio: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Friction: agent spend per delivery, and the share of spend in sessions without a commit. Slip: code survival, rework, pull requests closed without a merge and the escape rate, with the escape rule that applies. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
+- **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** active people per week, the session loom of the last 7 days, adoption by team and one row for each person. A member sees only their own row.
-- **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their session loom, their recent sessions and their agent pull requests.
+- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
+- **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
+- **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
-- **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival.
+- **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the agent configuration with the ingest token, the hook and the data that Geared received from each agent.
-- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month and a button that sends a test digest. Only an admin can open it.
+- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.
 
 ## Metric labels
@@ -280,7 +406,16 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 
 ## Tests
 
-Run `mix test`. The tests use responses that were recorded from the public GitHub API, and they send no request. The tests tagged `external` call the public GitHub API without a token, and `mix test` leaves them out. Run them with `mix test --only external`. GitHub allows 60 requests per hour without a token.
+The tests use no stubs, fakes or mocks. The decisions are in functions that the tests call with real data: rows in Postgres, real files, responses that were recorded from the public GitHub API (in `test/support/fixtures/github`) and real Slack response shapes. Only a thin network layer talks to GitHub, Slack or the Geared server, and the external tests below cover it.
+
+- **Server:** run `mix test`. No test sends a message to Slack or a request to GitHub.
+- **Client:** run `cargo test` in `client/`. The tests use a temporary queue folder and a closed port for a server that is down.
+
+The external tests send real requests. They do not run by default.
+
+- **GitHub:** run `mix test --only external`. The tests call the public GitHub API without a token. GitHub allows 60 anonymous requests an hour, and one run makes 12.
+- **Slack:** make an incoming webhook for a test channel. Then run `GEARED_SLACK_TEST_WEBHOOK=<webhook URL> mix test --include external`. The channel gets two digests. Without the variable, the test is skipped.
+- **Client and server:** start a Geared server. Then run `GEARED_TEST_SERVER=http://localhost:4000 cargo test -- --ignored` in `client/`. If the server has ingest tokens, also set `GEARED_TEST_TOKEN`. The test sends one turn end in the session `geared-client-test`.
 
 ## Prototype scripts
 

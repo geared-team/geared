@@ -11,7 +11,7 @@ defmodule Geared.Outcomes.DeploymentsExternalTest do
 
   setup do
     saved = Application.get_env(:geared, :github)
-    Application.put_env(:geared, :github, anonymous: true)
+    Application.put_env(:geared, :github, token: nil)
     on_exit(fn -> Application.put_env(:geared, :github, saved) end)
   end
 
@@ -22,15 +22,22 @@ defmodule Geared.Outcomes.DeploymentsExternalTest do
              Enum.find(branch, &(&1["sha"] == @direct))
 
     # GitHub matches the environment name without regard to case.
-    assert {:ok, deployments} = Deployments.deployments(@repo, "GitHub-Pages", 100)
+    assert {:ok, [newest | _] = deployments} =
+             Deployments.deployments(@repo, "GitHub-Pages", 100)
 
-    assert Enum.any?(
-             deployments,
-             &(&1["id"] == 7_968_206_623 and &1["environment"] == "github-pages")
-           )
+    assert Enum.all?(deployments, &Deployments.production?(&1["environment"], ["github-pages"]))
+    assert %{"id" => id, "sha" => <<_::binary-size(40)>>, "created_at" => _} = newest
 
-    assert {:ok, statuses} = Deployments.statuses(@repo, 7_968_206_623)
-    assert Deployments.deployment_state(statuses).succeeded_at == ~U[2026-11-21 19:24:59Z]
+    # The state is the newest status, and the production time is the time
+    # of the success status, whatever came after it.
+    assert {:ok, [latest | _] = statuses} = Deployments.statuses(@repo, id)
+    state = Deployments.deployment_state(statuses)
+    assert state.state == latest["state"]
+
+    case Enum.find(statuses, &(&1["state"] == "success")) do
+      nil -> assert state.succeeded_at == nil
+      success -> assert DateTime.to_iso8601(state.succeeded_at) == success["created_at"]
+    end
 
     assert {:ok, []} = Deployments.pulls(@repo, @direct)
   end
