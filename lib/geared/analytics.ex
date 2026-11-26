@@ -106,6 +106,7 @@ defmodule Geared.Analytics do
   defdelegate loom(filters), to: People
   defdelegate seats(filters, seats, now), to: People
   defdelegate adoption(filters, now), to: People
+  defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
   defdelegate supervision(filters), to: Supervision, as: :load
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate supervision_trend(filters), to: Supervision, as: :trend

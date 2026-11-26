@@ -4,7 +4,7 @@ defmodule Geared.RollupsTest do
   use Geared.DataCase, async: false
 
   alias Geared.{Analytics, Ingest, Repo, Rollups}
-  alias Geared.Analytics.{Savings, Supervision}
+  alias Geared.Analytics.{Savings, Supervision, TurnClasses}
 
   @sha "b07bb86e93222e276ea5f7b40607a5ed925b2f97"
 
@@ -92,7 +92,29 @@ defmodule Geared.RollupsTest do
 
     for {s, i} <- Enum.with_index([0, 1500, 2400]) do
       log("claude_code.user_prompt", id, at.(s), team, who ++ [prompt_length: 10 + i * 30])
-      hook("claude_code", %{"session_id" => id, "hook_event_name" => "Stop"}, at.(s + 600))
+
+      # The hook prompt with its features, in the second of the
+      # OpenTelemetry prompt. The first turn ends with a question.
+      hook(
+        "claude_code",
+        %{
+          "session_id" => id,
+          "hook_event_name" => "UserPromptSubmit",
+          "prompt_length" => 10 + i * 30,
+          "permission_mode" => "default",
+          "own_length" => Enum.at(~w(1-19 20-99 20-99), i),
+          "paste_ratio" => "none",
+          "structure" => [],
+          "ack" => Enum.at(~w(approve none none), i)
+        },
+        at.(s)
+      )
+
+      hook(
+        "claude_code",
+        %{"session_id" => id, "hook_event_name" => "Stop", "ended_with_question" => i == 0},
+        at.(s + 600)
+      )
 
       log(
         "claude_code.api_request",
@@ -263,6 +285,9 @@ defmodule Geared.RollupsTest do
       outcomes: Analytics.outcomes(f),
       configs: Analytics.configs(f),
       costs: Geared.Analytics.Query.session_costs(["c1", "c2", "c3", "x1", "x1-thread"]),
+      turns:
+        Rollups.all("session_turns", f, "SELECT * FROM rows ORDER BY session_id, started_at"),
+      turn_mix: TurnClasses.mix(f),
       agent_seconds:
         Rollups.all(
           "session_hours",
@@ -375,6 +400,7 @@ defmodule Geared.RollupsTest do
     assert [_ | _] = first.permissions
     assert first.overview.overview.total.deliveries == 1
     assert Enum.any?(first.agent_seconds, &(&1.seconds > 0))
+    assert Enum.any?(first.turns, &(TurnClasses.classify(&1) == "answer"))
 
     # Late rows: an older prompt and a turn end of c2, and the link of the
     # Codex thread to its main session.

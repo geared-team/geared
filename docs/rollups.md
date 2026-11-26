@@ -69,7 +69,7 @@ Indexes and query fixes cannot remove these scans. The pages need values that Ge
 - `session_hour_models`: the same key with the model, the thread class (main, subagent, overhead), the subagent type and the session age bucket. Requests, priced requests, cost, the four token types, and the cost of each token type at list price.
 - `session_hour_tools`: the same key with the tool and the skill. Calls, failures, OpenTelemetry sizes, hook sizes, and whether the session has hook sizes.
 - `session_hour_decisions`: the same key with the tool and the command prefix. Decisions, approved by a person, approved by a rule, rejected by a person and rejected by a rule. A rule is the configuration or a hook.
-- `session_turns`: one row for each turn of a main session: the prompt, the end of the turn, the next prompt, the end of the human interval, and whether the prompt is short. Waits, human intervals and prompt counts come from these rows.
+- `session_turns`: one row for each turn of a main session: the prompt, the end of the turn, the next prompt, the end of the human interval, and whether the prompt is short. Waits, human intervals and prompt counts come from these rows. Each turn also has the features of the turn classes (section 13).
 - `session_spans`: the merged human intervals (engaged spans) of each interactive main session. The human time of people and teams merges these rows, about 5 times fewer than the turns.
 - `session_savings`: one row for each session, hour, savings rule and label, with the estimate and the number of entries. The rule `combined` has the estimate without overlap.
 
@@ -80,7 +80,7 @@ Changes to the planned design:
 - Other tables for time. `session_intervals`, `session_waits` and the human prompts became `session_turns` (one row for each turn) and `session_spans` (the merged human intervals of each session). Measures stay on the raw metric points: they are few, and Codex sends them without a session.
 - The team, the person and the agent of a rollup row are those of its session (the OpenTelemetry team and person when the session has them), not of each raw row. So a hook row without a person counts for the person of its session, on every page. The filters work the same way on all tables.
 - A Codex subagent thread is part of its main session on every page: in the session counts, the spend flow, the spend without a commit, the session costs of delivery, outcomes and configurations, the work types and the mode split. The link of a thread is a session fact for all time, not only for one day around the window. This fixes the known gap of the thread work.
-- People, the loom and the seats count the rows with a kind from all sources, not only OpenTelemetry rows. Rows without a kind and signal rows (`Geared.Activity.Event.signals/0`, for example a notification or the end of a session) are in no rollup.
+- People, the loom and the seats count the rows with a kind from all sources, not only OpenTelemetry rows. Rows without a kind are in no rollup. Signal rows (`Geared.Activity.Event.signals/0`, for example a notification or the end of a session) are only in the features of the turns (section 13).
 - The hook sizes rule of the context page (`hooked`) is a fact of the session for all time, not for the window.
 - The savings estimate of a request comes from its whole session, also the requests after the end of the window. Before, a session ended at the end of the window.
 - Pages load their data once on the first visit, when the socket connects. The first HTML shows that the data loads.
@@ -275,3 +275,21 @@ The scale data has no session over a UTC midnight. A DataCase test in `test/gear
 - `/context` at 90 days (2.3 s): the queries over `session_hour_models`, `session_hour_tools` and `session_savings`, 300 to 500 ms each. These tables have no day rows.
 - `/delivery` at 90 and 180 days: the commit times by SHA, the pull request rows and `delivery_production` by SHA (each 1 to 1.7 s at 180 days), and the costs of all sessions of the window.
 - `/usage` at 90 days: `series/2` by week and the tool and model queries read hour rows (300 to 440 ms each).
+
+## 13. Turn features
+
+`session_turns` has the features that `Geared.Analytics.TurnClasses` reads. The turn builder writes them, so the job, the backfill and the read path of queued and unbuilt sessions give the same values. A feature is NULL when the rows do not say. The builder never puts a default in its place.
+
+- The prompt: the origin, the permission mode, the own length, the paste ratio, the estimate flag, the structure flags and the acknowledgement of the hook prompt, and the slash command of the OpenTelemetry prompt with the same prompt ID. Codex hook prompts have no prompt ID, so their turns start at the OpenTelemetry prompt. A hook prompt less than 2 s before the next human prompt belongs to that prompt, because hook times have whole seconds.
+- Inside the turn: approvals and rejections by hand, plan approvals and plan rejections (`ExitPlanMode`), interrupts, permission waits (`PermissionRequest`, and the Gemini CLI `ToolPermission` notification) and prompts that an agent started.
+- The end: `interrupted`, `completed` or NULL, the question flag and the crons of the last turn end.
+- The turn before: its end, its question flag, whether it had a rejection, whether it left plan mode, whether it had a cron, and the gap in seconds to this prompt.
+
+The turn builder now reads the signal rows. A signal row is in the turn of its time, but it does not move the end of a turn, so the turn times stay as before. An interrupt row sorts before a prompt of the same second, as a turn end does.
+
+The migration adds the columns and sets `backfill_before` to the next hour (section 9). Until the backfill is done, the pages read the older turns from raw rows.
+
+Measured on the scale data (old builder and new builder, same database):
+
+- One backfill day (2026-11-20, 4,297 turns): 4.2 to 5.1 s with the old builder, 3.5 s with the new builder. The two builders give the same timing columns for all 4,297 turns (`EXCEPT ALL` in both directions is empty).
+- The class mix of the people page over the stored turns (330,022 turns in 100 days): 140 ms at 30 days and 390 ms at 90 days. The scale data has no prompt features, so it has few feature groups. Real data has more groups, but the cost of the query comes mostly from the number of turns.

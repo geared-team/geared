@@ -3,11 +3,14 @@ defmodule Geared.Ingest.Hook do
   Reads the JSON that a Claude Code or Codex PostToolUse hook sends after a
   shell command.
 
-  Geared keeps two facts and drops the rest of the JSON, the command output
-  included:
+  Geared keeps two facts and drops the rest of the JSON:
 
-  - The pull request URL in the output of `gh pr create`.
+  - The pull request URL of `gh pr create`.
   - The commit SHA and the repository after `git commit`.
+
+  The client sends them as `pr_urls` and `commit_sha`, and the command and
+  its output stay on the machine. Older clients sent the command and its
+  output, and Geared reads the facts from them (`shell_facts/3`).
 
   The hook command adds headers that the JSON does not have:
 
@@ -31,8 +34,9 @@ defmodule Geared.Ingest.Hook do
 
   Other lifecycle events are signal rows (`Geared.Activity.Event.signals/0`):
   `notification`, `permission_request`, `tool_failure`, `session_end`,
-  `interrupt` and `agent_response`. They are in no rollup, so they do not
-  change turns, prompts or session times.
+  `interrupt` and `agent_response`. They do not change the times of turns,
+  prompts or sessions. The turn rows read them only for the features of a
+  turn (`Geared.Rollups`).
 
   The client sends only fixed values: lengths, counts, flags, IDs and
   values from a short list. Geared keeps each field only when its value is
@@ -210,7 +214,8 @@ defmodule Geared.Ingest.Hook do
         usage_rows(base, body)
 
       true ->
-        pr_rows(base, call, command, output) ++ commit_rows(base, command, output, headers)
+        {sha, links} = shell_facts(body, command, output)
+        pr_rows(base, call, links) ++ commit_rows(base, sha, headers)
     end
   end
 
@@ -265,23 +270,35 @@ defmodule Geared.Ingest.Hook do
 
   defp config_rows(_base, _parts), do: []
 
-  defp pr_rows(base, call, command, output) do
-    if Command.pr_create?(command) do
-      for link <- Command.pr_links(output) do
-        row(base, "pull_request", "#{base.agent}:pr:#{call}:#{link["url"]}", link)
-      end
-    else
-      []
+  # The short SHA of a commit and the links of a new pull request, from the
+  # fields of the client, or from the command and its output of an older
+  # client. The same rules check both shapes.
+  defp shell_facts(body, _command, _output)
+       when is_map_key(body, "commit_sha") or is_map_key(body, "pr_urls") do
+    sha = body["commit_sha"]
+    urls = if is_list(body["pr_urls"]), do: Enum.filter(body["pr_urls"], &is_binary/1), else: []
+
+    {if(is_binary(sha) and sha =~ ~r/\A[0-9a-f]{7,40}\z/, do: sha),
+     Command.pr_links(Enum.join(urls, "\n"))}
+  end
+
+  defp shell_facts(_body, command, output) do
+    {if(Command.commit?(command), do: Command.commit_sha(output)),
+     if(Command.pr_create?(command), do: Command.pr_links(output), else: [])}
+  end
+
+  defp pr_rows(base, call, links) do
+    for link <- links do
+      row(base, "pull_request", "#{base.agent}:pr:#{call}:#{link["url"]}", link)
     end
   end
 
-  # The output has the short SHA, and HEAD after the command has the full
-  # SHA. When HEAD does not start with the short SHA, the command made the
-  # commit in another repository than the one in the repo header, so Geared
-  # does not store the pair.
-  defp commit_rows(base, command, output, headers) do
-    with true <- Command.commit?(command),
-         short when is_binary(short) <- Command.commit_sha(output),
+  # HEAD after the command has the full SHA of the short SHA. When HEAD does
+  # not start with the short SHA, the command made the commit in another
+  # repository than the one in the repo header, so Geared does not store the
+  # pair.
+  defp commit_rows(base, short, headers) do
+    with short when is_binary(short) <- short,
          repo when is_binary(repo) <- github_repo(headers["x-geared-repo"]),
          {:ok, sha} <- full_sha(short, headers["x-geared-head"]) do
       [

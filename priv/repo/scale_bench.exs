@@ -79,6 +79,7 @@ pages = [
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
      Analytics.seats(f, Geared.Seats.counts(), f.until)
      Analytics.adoption(f, f.until)
+     Analytics.turn_mix(f)
      Analytics.teams(:all)
    end},
   {"/people/:person", fn f ->

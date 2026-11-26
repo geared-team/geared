@@ -11,9 +11,10 @@ defmodule Geared.Activity.Event do
   @doc """
   The kinds of signal rows. A signal row says something about a session (a
   change of permission mode, a notification, the end of the session), but
-  it is not agent work. Signal rows are in no rollup, so they do not move
-  the end of a turn, the first and last time of a session or the session
-  counts.
+  it is not agent work. Signal rows do not move the end of a turn, the
+  first and last time of a session or the session counts. Only the turn
+  rows read them, for the features of a turn
+  (`Geared.Analytics.TurnClasses`).
   """
   def signals, do: @signals
 

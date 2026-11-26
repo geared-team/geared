@@ -169,7 +169,7 @@ The outcomes page shows what happened to the pull requests that agents opened: m
 
 Geared links a session to a pull request in these ways:
 
-- An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex calls the Geared client (`geared hook`). The client sends the event to `POST /v1/hooks` with the repository, `HEAD` and the team in headers. Geared keeps the pull request URL from the output of `gh pr create`, and the commit SHA and repository after `git commit`. It drops the rest of the JSON, the command output included. The setup page shows the hook next to the OpenTelemetry settings.
+- An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex calls the Geared client (`geared hook`). The client sends the event to `POST /v1/hooks` with the repository, `HEAD` and the team in headers. The client sends only the pull request URL of `gh pr create` and the commit SHA of `git commit`. The command and its output stay on the machine. Geared keeps the URL, and the commit SHA with the repository. It drops the rest of the JSON. The setup page shows the hook next to the OpenTelemetry settings.
 - The sync asks GitHub which pull requests contain each agent commit. This finds pull requests that a person opened from agent commits, also after a squash merge.
 
 Geared writes nothing into commits or repositories. A commit that a person rewrites before the push, for example with a rebase, loses its link.
@@ -202,7 +202,8 @@ Geared reads issue keys from the title, the body and the head branch of each pul
 
 The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
 
-1. `geared hook` reads the hook event on stdin. It keeps tool calls (`git commit` and `gh pr create` with their command and output, the others as sizes), prompts (as lengths and features), and the IDs and fixed values of other events. It writes each one to a file in `~/.geared/queue`. It always exits 0.
+1. `geared hook` reads the hook event on stdin. It keeps tool calls (the SHA of `git commit` and the URLs of `gh pr create`, the others as sizes), prompts (as lengths and features), and the IDs and fixed values of other events. It writes each one to a file in `~/.geared/queue`. It always exits 0.
+   - For `git commit`, it sends only the short SHA from the output, as `commit_sha`. For `gh pr create`, it sends only the pull request URLs from the output, as `pr_urls`. The client finds these commands and values with the same rules as the server. The command, the commit message and the rest of the output never leave the machine.
    - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. The content never leaves the machine.
    - For a prompt, it sends only the length, the origin and the features in the table below. Only the client sees the text.
    - For any other event, it sends only the fields in the table below. The last assistant message, the notification text, the tool input of a permission request, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
@@ -211,6 +212,8 @@ The `client` folder has the Geared client, a small Rust program. It works like t
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
 4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
 5. Only one sync runs at a time. Geared ignores an event that it already has, so a second send is safe.
+
+Older clients sent the command and the output of `git commit` and `gh pr create`. Geared still accepts that shape, reads the SHA and the URL from it with the same rules, and stores nothing else.
 
 The fields that the client sends. A field with a fixed list of values sends `other` for a value that is not in the list, so it never carries free text.
 
@@ -225,6 +228,8 @@ The fields that the client sends. A field with a fixed list of values sends `oth
 | Prompt | `paste_estimated` | `true` when the prompt has no `<pasted_content>` marker. The ratio is then `high` for 10 lines or more, else `none`. Only Claude Code marks pastes. |
 | Prompt | `structure` | A list of `code_block`, `stack_trace`, `diff`, `url`, `file_path`, from fixed rules on the whole prompt. An empty list when none applies. |
 | Prompt | `ack` | `continue`, `approve`, `retry` or `none`. The own text, in lowercase and without punctuation and words such as "please", must match a fixed phrase list exactly. The list has English, German, French, Spanish and Portuguese phrases. |
+| Commit (`git commit`) | `tool_use_id`, `tool_name`, `commit_sha` | The call ID, the tool name and the short SHA: 7 to 40 hex digits |
+| Pull request (`gh pr create`) | `tool_use_id`, `tool_name`, `pr_urls` | The call ID, the tool name and a list of `https://github.com/<owner>/<name>/pull/<number>` URLs |
 | Prompt, Cursor `stop` and `afterAgentResponse` | `generation_id` | The Cursor ID of the message |
 | Turn end (`Stop`, `AfterAgent`) and Cursor `afterAgentResponse` | `ended_with_question` | `true` when the last response ends with a question mark, after trailing Markdown. Only when the event has the response text. Codex `Stop` does not. |
 | Any other event with the lists | `background_tasks`, `session_crons` | The number of items in each list |
@@ -380,6 +385,52 @@ The people page has one row for each person, under a total row for each team. Th
 
 The Codex terminal UI starts an internal thread with its own conversation ID and no marker. That thread counts as one more interactive session in the session and after-hours counts.
 
+## Turn classes
+
+The people page shows how each team works with its agents: the share of human turns in each class. This is a description, not a score. No study validates these rules yet, so the page always shows the unclassified share.
+
+The client computes fixed features of each prompt on the machine and sends no text (see "The Geared client"). Geared adds what it knows about the turn:
+
+- The end of the turn before.
+- Decisions by hand, also plan decisions.
+- Interrupts, the permission mode and permission waits.
+
+Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The page shows the version of the rules. This is version 1. The first rule that matches gives the class:
+
+1. **Agent-started** (excluded): an agent started the prompt (origin `agent`, `cross_session` or `task`), or the turn before ended with a session cron.
+2. **Housekeeping** (neutral): a built-in slash command such as `compact`, `clear`, `context`, `model` or `exit`.
+3. **Plan** (steering): the prompt is in plan mode, or the turn before left plan mode through `exit_plan_mode` or a plan approval by hand.
+4. **Correction** (steering): the turn before was interrupted or had a rejection by hand. The prompt has own text that is not an acknowledgement and not mostly a paste.
+5. **Answer** (steering): the turn before ended with a question. The prompt has 1 to 99 characters of own text and is not mostly a paste.
+6. **Failure report** (relay): a stack trace in a marked paste that is most of the prompt, with less than 100 characters of own text.
+7. **Continue** (relay): an acknowledgement such as "continue" or "yes" with no paste, after a completed turn that did not end with a question. The permission mode must be known, because a short "yes" in plan mode is plan review.
+8. **Retry** (relay): an acknowledgement such as "try again" with no paste.
+9. **Instruct** (steering): 20 or more characters of own text.
+10. **Unclassified** (neutral): no rule matched.
+
+The rules of a turn end:
+
+- A turn is interrupted after a Codex `Interrupt`, a Cursor `stop` with the status `aborted`, or a tool failure by interrupt.
+- Claude Code runs no Stop hook after an interrupt. So a Claude Code turn with no turn end, no API error and a next prompt is interrupted. This rule applies only in a session with at least one turn end, because then the Stop hook runs.
+- A turn is completed after a turn end with no running task.
+- Else Geared does not know the end.
+
+Limits:
+
+- A turn without a feature that a rule needs is unclassified, never a wrong class. Turns from older clients and from OpenTelemetry alone are unclassified.
+- A prompt of 10 lines or more without paste markers has an estimated paste. Its own length is then the whole prompt, and its paste ratio is a guess. So it is never a Failure report or an Instruct, and it is often unclassified. This applies to all agents, also to a long typed prompt in Claude Code.
+- Codex sends no last message on `Stop`, so a Codex "yes" is never a Continue.
+- Cursor and Gemini CLI send no permission mode. Their acknowledgements are never a Continue, and their plan turns count as Instruct.
+- Echo (a paste of the agent output) needs a similarity to the agent output, which the client does not compute yet. Version 1 has no Echo class, so a paste of a stack trace that the agent showed counts as a failure report.
+- Geared has no capture of a plan approval decision (`ExitPlanMode`), of a cron that starts a prompt, or of `permission_mode_changed`. These rules follow the agent documentation.
+- A hand-back of a subagent or a task notification is not a turn. The page counts these prompts apart, as agent-started prompts inside turns.
+
+Privacy rules:
+
+- A team cell needs at least 5 people and 50 human turns (see "Minimum group"). Else it shows "Fewer than 5 people" or "Fewer than 50 turns".
+- The page shows no total over the teams, so a hidden team cannot come from a subtraction.
+- The page shows no class mix of a person and no order by a class. A member sees only their own turns, so their team cells show no numbers.
+
 ## Changes: before and after
 
 The changes page answers the question "did the change help?". Examples: "we switched the default model to Opus 5.5 on the 3rd", "we rolled out CLAUDE.md v2", "team Platform started using the review skill".
@@ -475,9 +526,9 @@ Geared sets `work_mem` to 64 MB in the startup packet when it connects. PgBounce
 A team view must not point at one person. Two settings in `config/config.exs` set the minimums:
 
 - `config :geared, :min_group_size`: the minimum number of distinct people in a team cell. The default is 5. A cell with fewer people shows "Fewer than 5 people" instead of numbers.
-- `config :geared, :min_group_turns`: the minimum number of human turns for a share of interaction classes. The default is 50. No page shows these shares yet.
+- `config :geared, :min_group_turns`: the minimum number of human turns for a share of turn classes. The default is 50. A cell with fewer turns shows "Fewer than 50 turns".
 
-`Geared.Analytics.Privacy.large_enough?/1` applies the people minimum. The habit by team on the people page uses it. The pages that existed before it do not, and leads keep the person pages of their teams.
+`Geared.Analytics.Privacy.large_enough?/1` applies the people minimum, and `Geared.Analytics.Privacy.withheld/2` applies both minimums. The habit by team and the turn classes by team on the people page use them. The pages that existed before it do not, and leads keep the person pages of their teams.
 
 ## What Geared stores
 
@@ -487,7 +538,7 @@ Geared removes these attributes before it stores anything: `prompt`, `prompt_tex
 - `events`: one row for each log event or hook call, with a common `kind` for all agents.
   - From OpenTelemetry: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error` and `session_start`.
   - From the hooks: `turn_start` (a prompt), `turn_end` (a Stop), `subagent_start`, `subagent_stop`, `session_config`, `tool_size`, `request` (OpenCode), `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
-  - Signal rows: `permission_mode` (a change of the Claude Code permission mode), `notification`, `permission_request`, `tool_failure`, `session_end`, `interrupt` and `agent_response` (Cursor). A signal row is not agent work. It is in no rollup, so it does not change turns, prompts, human time, session times or session counts.
+  - Signal rows: `permission_mode` (a change of the Claude Code permission mode), `notification`, `permission_request`, `tool_failure`, `session_end`, `interrupt` and `agent_response` (Cursor). A signal row is not agent work. It does not change the times of turns, prompts, human time, session times or session counts. The turn rows read signal rows only for the features of the turn classes (see "Turn classes").
   - `data` keeps the common keys. Claude Code rows also keep `prompt_id` (from `prompt.id`), so a request, a tool call or a decision joins to its prompt. A decision keeps `permission_mode`. A prompt keeps `command_name` and `command_source` when it runs a slash command. A Stop keeps its `prompt_id`. Rows that arrived before these keys existed have the values only in `attributes`.
   - A hook row keeps only fixed values: lengths, counts, flags, IDs and values from a short list, for example the permission mode, the turn ID, the paste ratio of a prompt and the type of a notification. Geared drops a value that is not in the list of its field.
 - `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
@@ -531,7 +582,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the supervision load of each team and person, and one row for each person. A member sees only their own row.
+- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.

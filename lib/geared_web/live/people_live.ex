@@ -4,14 +4,22 @@ defmodule GearedWeb.PeopleLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics, Seats}
+  alias Geared.Analytics.TurnClasses
   alias GearedWeb.{Charts, Supervision, Viz}
+
+  @class_groups [
+    {"steering", "var(--chart-2)"},
+    {"relay", "var(--chart-1)"},
+    {"neutral", "var(--muted-foreground)"},
+    {"excluded", "var(--chart-3)"}
+  ]
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges)}
+    {:ok, assign(socket, ranges: @ranges, class_groups: @class_groups)}
   end
 
   @impl true
@@ -40,6 +48,7 @@ defmodule GearedWeb.PeopleLive do
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
       adoption: Analytics.adoption(filters, now),
+      turn_mix: Analytics.turn_mix(filters),
       load_rows: load_rows(load),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
@@ -253,6 +262,65 @@ defmodule GearedWeb.PeopleLive do
         </p>
       </.card>
 
+      <.card id="turn-classes" title="Turn classes by team">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Team</.th>
+                <.th numeric>Turns</.th>
+                <.th numeric>Agent prompts</.th>
+                <.th>Mix</.th>
+                <.th :for={{_, label, _} <- TurnClasses.classes()} numeric>{label}</.th>
+              </tr>
+            </thead>
+            <tbody class="font-mono text-xs">
+              <tr
+                :for={t <- @turn_mix}
+                id={"turn-classes-#{t.team || "none"}"}
+                class="border-t border-border"
+              >
+                <td class="py-2.5 pr-4 font-sans text-sm">{t.team || "no team.name"}</td>
+                <%= if t.classes do %>
+                  <td class="py-2.5 pr-4 text-right tabular-nums">{t.turns}</td>
+                  <td class="py-2.5 pr-4 text-right tabular-nums">{t.agent_prompts}</td>
+                  <td class="py-2.5 pr-4">
+                    <div class="flex h-2 w-32 overflow-hidden rounded-full bg-muted">
+                      <div
+                        :for={{group, color} <- @class_groups}
+                        title={String.capitalize(group)}
+                        class="h-full transition-[width] duration-300"
+                        style={"width: #{group_share(t, group)}%; background: #{color}"}
+                      />
+                    </div>
+                  </td>
+                  <td
+                    :for={{class, _, _} <- TurnClasses.classes()}
+                    class={[
+                      "py-2.5 pr-4 text-right tabular-nums",
+                      class == "unclassified" && "font-semibold"
+                    ]}
+                  >
+                    {share_label(t.classes[class], t.turns)}
+                  </td>
+                <% else %>
+                  <td
+                    colspan={length(TurnClasses.classes()) + 3}
+                    class="py-2.5 pr-4 text-right font-sans text-muted-foreground"
+                  >
+                    {withheld(t.withheld)}
+                  </td>
+                <% end %>
+              </tr>
+            </tbody>
+          </table>
+          <.empty :if={@turn_mix == []} />
+        </div>
+        <p class="mt-3 text-xs text-muted-foreground">
+          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, failure report), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team needs {Geared.Analytics.Privacy.min_group_size()} people and {Geared.Analytics.Privacy.min_group_turns()} turns. The page shows no total and no person.
+        </p>
+      </.card>
+
       <.card id="supervision" title="Supervision load">
         <Supervision.table id="supervision-table" first="Team and person" rows={@load_rows} />
         <.empty :if={@load_rows == []} />
@@ -322,6 +390,15 @@ defmodule GearedWeb.PeopleLive do
   end
 
   defp too_few, do: "Fewer than #{Geared.Analytics.Privacy.min_group_size()} people"
+
+  defp withheld(:people), do: too_few()
+  defp withheld(:turns), do: "Fewer than #{Geared.Analytics.Privacy.min_group_turns()} turns"
+
+  defp group_share(t, group) do
+    for({class, _, ^group} <- TurnClasses.classes(), do: t.classes[class])
+    |> Enum.sum()
+    |> share(t.turns)
+  end
 
   defp short(nil), do: "unknown"
   defp short(person), do: person |> String.split("@") |> hd()

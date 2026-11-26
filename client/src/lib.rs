@@ -37,14 +37,100 @@ fn failed_dir(home: &Path) -> PathBuf {
     home.join("failed")
 }
 
-/// The server keeps facts only from these commands, so the client queues
-/// nothing else. The server checks the command again.
-pub fn relevant(command: &str) -> bool {
+/// Whether a shell command makes a git commit, by the rule of the server:
+/// `git`, an optional `-C <folder>`, then `commit`.
+pub fn commit_command(command: &str) -> bool {
     let words: Vec<&str> = command.split_whitespace().collect();
-    let has = |a: &str, b: &str| words.windows(2).any(|w| w[0].ends_with(a) && w[1] == b);
-    let commit = words.contains(&"commit") && words.iter().any(|w| w.ends_with("git"));
-    let pr = has("gh", "pr") && words.contains(&"create");
-    commit || pr
+    words.iter().enumerate().any(|(i, w)| {
+        let next = match words.get(i + 1) {
+            Some(&"-C") => i + 3,
+            _ => i + 1,
+        };
+        ends_with_word(w, "git")
+            && words
+                .get(next)
+                .is_some_and(|c| starts_with_word(c, "commit"))
+    })
+}
+
+/// Whether a shell command creates a pull request: `gh pr create`.
+pub fn pr_command(command: &str) -> bool {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    words
+        .windows(3)
+        .any(|w| ends_with_word(w[0], "gh") && w[1] == "pr" && starts_with_word(w[2], "create"))
+}
+
+fn word_char(c: Option<char>) -> bool {
+    c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `word` ends with `name`, and no letter, digit or `_` comes before it.
+fn ends_with_word(word: &str, name: &str) -> bool {
+    word.strip_suffix(name)
+        .is_some_and(|before| !word_char(before.chars().last()))
+}
+
+/// `word` starts with `name`, and no letter, digit or `_` comes after it.
+fn starts_with_word(word: &str, name: &str) -> bool {
+    word.strip_prefix(name)
+        .is_some_and(|after| !word_char(after.chars().next()))
+}
+
+/// The short SHA in the output of `git commit`: the last word before the
+/// first `]` of a line that starts with `[`, as `a07bb86` in
+/// `[main a07bb86] Fix the parser`. 7 to 40 hex digits.
+pub fn commit_sha(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let rest = line.strip_prefix('[')?;
+        let inner = &rest[..rest.find(']')?];
+        let start = inner
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| word_char(Some(*c)))
+            .last()
+            .map_or(inner.len(), |(i, _)| i);
+        let sha = &inner[start..];
+        ((7..=40).contains(&sha.len()) && sha.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')))
+            .then(|| sha.to_string())
+    })
+}
+
+/// The pull request URLs in the output of `gh pr create`, each one once:
+/// `https://github.com/<owner>/<name>/pull/<number>`.
+pub fn pr_urls(output: &str) -> Vec<String> {
+    let name = |s: &str| {
+        s.find(|c: char| !(c.is_ascii_alphanumeric() || "_.-".contains(c)))
+            .unwrap_or(s.len())
+    };
+    let mut urls: Vec<String> = vec![];
+    for (at, _) in output.match_indices("https://github.com/") {
+        let rest = &output[at + "https://github.com/".len()..];
+        let owner = name(rest);
+        let Some(rest2) = rest[owner..].strip_prefix('/') else {
+            continue;
+        };
+        let repo = name(rest2);
+        let Some(number) = rest2[repo..].strip_prefix("/pull/") else {
+            continue;
+        };
+        let digits = number
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(number.len());
+        if owner == 0 || repo == 0 || digits == 0 {
+            continue;
+        }
+        let url = format!(
+            "https://github.com/{}/{}/pull/{}",
+            &rest[..owner],
+            &rest2[..repo],
+            &number[..digits]
+        );
+        if !urls.contains(&url) {
+            urls.push(url);
+        }
+    }
+    urls
 }
 
 // Claude Code, Codex and Gemini CLI send `tool_input.command`. Cursor
@@ -136,9 +222,9 @@ const ENUMS: [(&str, &[&str]); 3] = [
 /// The part of a hook event that the client sends, or None when the input
 /// is not JSON. A prompt keeps only its length, its origin and the features
 /// of `prompt_features`. A tool call keeps only its name and sizes, unless
-/// it is a commit or a pull request, where the server reads the SHA or the
-/// URL. Any other event keeps the fields in `KEPT`, the extra fields of its
-/// kind, and counts instead of lists.
+/// it is a commit or a pull request, where it keeps only the SHA or the
+/// URLs (`shell_facts`). Any other event keeps the fields in `KEPT`, the
+/// extra fields of its kind, and counts instead of lists.
 pub fn keep(input: &str) -> Option<Value> {
     let event: Value = serde_json::from_str(input).ok()?;
     let hook = event["hook_event_name"].as_str().unwrap_or("");
@@ -146,23 +232,51 @@ pub fn keep(input: &str) -> Option<Value> {
         hook,
         "PostToolUse" | "AfterTool" | "postToolUse" | "afterShellExecution"
     );
+    let command = command_of(&event);
     Some(match hook {
         "UserPromptSubmit" | "BeforeAgent" | "beforeSubmitPrompt" => strip_prompt(&event),
-        _ if tool && relevant(&command_of(&event)) => keep_keys(
-            &event,
-            &[
-                "tool_use_id",
-                "tool_name",
-                "tool_input",
-                "tool_response",
-                "command",
-                "output",
-                "generation_id",
-            ],
-        ),
+        _ if tool && (commit_command(&command) || pr_command(&command)) => {
+            shell_facts(&event, &command)
+        }
         _ if tool => sizes_only(&event),
         _ => keep_other(&event, hook),
     })
+}
+
+/// The facts that the server keeps from a commit or a pull request: the
+/// short SHA of `git commit` as `commit_sha`, and the URLs of `gh pr
+/// create` as `pr_urls`. The command and its output stay on the machine.
+fn shell_facts(event: &Value, command: &str) -> Value {
+    let output = if event["tool_response"].is_null() {
+        &event["output"]
+    } else {
+        &event["tool_response"]
+    };
+    let output = text_of(output);
+    let mut kept = keep_keys(event, &["tool_use_id", "tool_name", "generation_id"]);
+    if let Some(sha) = commit_sha(&output).filter(|_| commit_command(command)) {
+        kept["commit_sha"] = json!(sha);
+    }
+    let urls = if pr_command(command) {
+        pr_urls(&output)
+    } else {
+        vec![]
+    };
+    if !urls.is_empty() {
+        kept["pr_urls"] = json!(urls);
+    }
+    kept
+}
+
+/// Every text value in a tool response, one per line. The shape of the
+/// response is different for each agent and tool.
+fn text_of(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items.iter().map(text_of).collect::<Vec<_>>().join("\n"),
+        Value::Object(map) => map.values().map(text_of).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
 }
 
 fn keep_other(event: &Value, hook: &str) -> Value {
