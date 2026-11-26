@@ -423,6 +423,15 @@ Geared sets `work_mem` to 64 MB for its database connections, so Postgres keeps 
 
 Geared sets `work_mem` to 64 MB in the startup packet when it connects. PgBouncer refuses a startup parameter that it does not know, so set `ignore_startup_parameters = work_mem` in `pgbouncer.ini`. PgBouncer then ignores the value, so also set it on the database role: `ALTER ROLE geared SET work_mem = '64MB'`.
 
+## Minimum group
+
+A team view must not point at one person. Two settings in `config/config.exs` set the minimums:
+
+- `config :geared, :min_group_size`: the minimum number of distinct people in a team cell. The default is 5. A cell with fewer people shows "Fewer than 5 people" instead of numbers.
+- `config :geared, :min_group_turns`: the minimum number of human turns for a share of interaction classes. The default is 50. No page shows these shares yet.
+
+`Geared.Analytics.Privacy.large_enough?/1` applies the people minimum. New team views use it. The pages that existed before it do not, and leads keep the person pages of their teams.
+
 ## What Geared stores
 
 Geared removes these attributes before it stores anything: `prompt`, `prompt_text`, `response`, `output`, `arguments`, `tool_parameters` and `tool_input`. Change the list with `config :geared, :attribute_denylist`.
