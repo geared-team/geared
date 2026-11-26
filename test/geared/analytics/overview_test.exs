@@ -131,6 +131,52 @@ defmodule Geared.Analytics.OverviewTest do
     assert %{deliveries: 0} = Analytics.overview(%{filters | team: "data"}).total
   end
 
+  test "escape counts merged pull requests that were reverted or failed the merge checks", %{
+    filters: filters
+  } do
+    Repo.update_all(from(p in PullRequest, where: p.number == 1), set: [merge_checks: "failure"])
+    Repo.update_all(from(p in PullRequest, where: p.number == 2), set: [merge_checks: "success"])
+    assert Analytics.overview(filters).total.escape == 0.5
+
+    Repo.update_all(from(p in PullRequest, where: p.number == 2),
+      set: [reverted_at: DateTime.utc_now(:second)]
+    )
+
+    assert Analytics.overview(filters).total.escape == 1.0
+  end
+
+  test "review load counts reviews, the wait for the first one and the busiest reviewer", %{
+    filters: filters
+  } do
+    opened = DateTime.add(DateTime.utc_now(:second), -86_400)
+
+    Repo.update_all(from(p in PullRequest, where: p.number == 1),
+      set: [
+        reviews: 2,
+        reviewers: ["jo"],
+        changes_requested: 1,
+        first_review_at: DateTime.add(opened, 4 * 3600)
+      ]
+    )
+
+    Repo.update_all(from(p in PullRequest, where: p.number in [2, 3]),
+      set: [
+        reviews: 1,
+        reviewers: ["jo", "al"],
+        changes_requested: 0,
+        first_review_at: DateTime.add(opened, 2 * 3600)
+      ]
+    )
+
+    r = Analytics.outcomes(filters).reviews
+
+    assert r.prs == 3
+    assert_in_delta r.per_pr, 4 / 3, 0.001
+    assert {r.top_reviewer, r.top_share} == {"jo", 1.0}
+    assert_in_delta r.changes_requested, 1 / 3, 0.001
+    assert r.median_hours_to_first == 2.0
+  end
+
   test "people lists each person with sessions, in name order", %{filters: filters} do
     p = Analytics.people(filters)
 

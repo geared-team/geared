@@ -4,6 +4,7 @@ defmodule GearedWeb.OutcomesLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics}
+  alias GearedWeb.Charts
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
 
@@ -44,7 +45,12 @@ defmodule GearedWeb.OutcomesLive do
     since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
     params = socket.assigns.params
 
+    curve = Analytics.survival_curve()
+
     assign(socket,
+      curve: curve,
+      curve_ages: Enum.map(curve, & &1.age),
+      curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
       o:
         Analytics.outcomes(%{
           since: since,
@@ -121,6 +127,40 @@ defmodule GearedWeb.OutcomesLive do
           hint={survival_hint(@o)}
         />
       </section>
+
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="review-load" title="Review load">
+          <.rows rows={[
+            {"Reviews per pull request",
+             if(@o.reviews.per_pr, do: "#{Float.round(@o.reviews.per_pr, 1)}", else: "–"), nil, nil},
+            {"Median time to first review", hours(@o.reviews.median_hours_to_first), nil, nil},
+            {"Pull requests with changes requested", percent(@o.reviews.changes_requested), nil, nil},
+            {"Reviewed by the busiest reviewer", percent(@o.reviews.top_share),
+             @o.reviews.top_reviewer, nil}
+          ]} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            Agents shift human work to the people who review. One reviewer with most of the reviews is a bottleneck.
+          </p>
+        </.card>
+        <.card id="survival-curve" title="Code survival by age">
+          <Charts.stacked_columns
+            :if={@curve != []}
+            id="chart-survival"
+            buckets={@curve_ages}
+            series={[{"survival", "Survival", "var(--chart-2)"}]}
+            values={@curve_values}
+            format={&"#{&1}%"}
+            bucket_label={&"day #{&1}"}
+            width={520}
+          />
+          <.empty :if={@curve == []}>
+            Geared measures survival on the merge day and again after 7, 30 and 90 days.
+          </.empty>
+          <p class="mt-3 text-xs text-muted-foreground">
+            The share of added lines still in the default branch, by days after the merge.
+          </p>
+        </.card>
+      </div>
 
       <.card id="pull-requests" title="Pull requests">
         <p :if={@o.not_synced > 0} class="mb-3 text-sm text-muted-foreground">

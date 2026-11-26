@@ -1,0 +1,15 @@
+{
+  "number": 1904,
+  "state": "closed",
+  "created_at": "2026-11-19T10:44:29Z",
+  "closed_at": "2026-11-20T13:13:47Z",
+  "merged_at": "2026-11-20T13:13:47Z",
+  "review_comments": 0,
+  "additions": 43,
+  "deletions": 2,
+  "changed_files": 4,
+  "title": "Test memory use",
+  "user": {
+    "login": "example-author"
+  }
+}

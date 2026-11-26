@@ -78,7 +78,8 @@ defmodule GearedWeb.Answers do
     }
   end
 
-  defp slip(%{survival: nil, rework: nil, rejected: nil}, _previous) do
+  defp slip(%{survival: nil, rework: nil, rejected: nil} = now, _previous)
+       when not is_map_key(now, :escape) or now.escape == nil do
     %{
       value: "–",
       sentence: "No agent pull request merged or closed in this period.",
@@ -94,7 +95,9 @@ defmodule GearedWeb.Answers do
           "#{percent(now.survival)} of the merged agent code is still in the default branch",
         now.rework &&
           "#{percent(now.rework)} of the pull requests needed more commits after they opened",
-        now.rejected && "#{percent(now.rejected)} were closed without a merge"
+        now.rejected && "#{percent(now.rejected)} were closed without a merge",
+        Map.get(now, :escape) &&
+          "#{percent(now.escape)} escaped: reverted, or failed the checks on the merge commit"
       ]
       |> Enum.reject(&(&1 in [nil, false]))
 

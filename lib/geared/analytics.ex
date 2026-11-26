@@ -103,6 +103,7 @@ defmodule Geared.Analytics do
   defdelegate session_cost_before(session_id, offset), to: Sessions
   defdelegate permissions(filters), to: Permissions
   defdelegate outcomes(filters), to: Outcomes
+  defdelegate survival_curve, to: Outcomes
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters), to: Overview
   defdelegate people(filters), to: People

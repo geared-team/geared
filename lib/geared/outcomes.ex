@@ -40,7 +40,7 @@ defmodule Geared.Outcomes do
 
     fetched = for {:ok, attrs} <- results, do: attrs
     upsert(fetched)
-    survival_errors = measure_survival()
+    survival_errors = measure_survival() ++ follow_up()
     Activity.broadcast("github")
 
     %{
@@ -54,38 +54,145 @@ defmodule Geared.Outcomes do
     }
   end
 
+  @survival_ages [0, 7, 30, 90]
+
   @doc """
   Counts the added lines of each merged pull request that are still in the
-  default branch. Git blame gives each line of a file to the commit that
-  last changed it. A line survives when that commit is a commit of the pull
-  request or its merge commit, which is the squash commit for a squash
-  merge. A moved or reformatted line counts as removed. Each pull request
-  is checked at most once a day. Returns the errors.
+  default branch, at fixed ages after the merge: #{inspect(@survival_ages)}
+  days. Each age is measured once and kept in `pull_request_survival`, so
+  the survival curve shows how code decays.
+
+  Git blame gives each line of a file to the commit that last changed it. A
+  line survives when that commit is a commit of the pull request or its
+  merge commit, which is the squash commit for a squash merge. A moved or
+  reformatted line counts as removed. Returns the errors.
   """
   def measure_survival do
-    yesterday = DateTime.add(DateTime.utc_now(), -86_400)
+    now = DateTime.utc_now(:second)
+
+    done =
+      from(s in "pull_request_survival", select: {s.pull_request_id, s.age_days})
+      |> Repo.all()
+      |> MapSet.new()
 
     from(p in PullRequest,
-      where:
-        p.state == "merged" and p.additions > 0 and
-          (is_nil(p.survival_checked_at) or p.survival_checked_at < ^yesterday)
+      where: p.state == "merged" and p.additions > 0 and not is_nil(p.merged_at),
+      where: p.merged_at > ^DateTime.add(now, -120 * 86_400)
     )
     |> Repo.all()
-    |> Task.async_stream(&survival/1, max_concurrency: 4, timeout: 300_000, ordered: false)
+    |> Enum.flat_map(fn pr ->
+      age = div(DateTime.diff(now, pr.merged_at), 86_400)
+      due = @survival_ages |> Enum.filter(&(&1 <= age)) |> List.last()
+      if due && not MapSet.member?(done, {pr.id, due}), do: [{pr, due}], else: []
+    end)
+    |> Task.async_stream(fn {pr, age} -> {age, survival(pr)} end,
+      max_concurrency: 4,
+      timeout: 300_000,
+      ordered: false
+    )
     |> Enum.flat_map(fn
-      {:ok, {:ok, pr, lines}} ->
-        pr
-        |> Ecto.Changeset.change(
-          surviving_lines: min(lines, pr.additions),
-          survival_checked_at: DateTime.utc_now(:second)
+      {:ok, {age, {:ok, pr, lines}}} ->
+        lines = min(lines, pr.additions)
+
+        Repo.insert_all(
+          "pull_request_survival",
+          [%{pull_request_id: pr.id, age_days: age, surviving_lines: lines, checked_at: now}],
+          on_conflict: :nothing
         )
+
+        pr
+        |> Ecto.Changeset.change(surviving_lines: lines, survival_checked_at: now)
         |> Repo.update!()
 
         []
 
-      {:ok, {:error, pr, reason}} ->
+      {:ok, {_age, {:error, pr, reason}}} ->
         [{pr.url, reason}]
     end)
+  end
+
+  @doc """
+  Checks what happened after the merge, for pull requests merged in the last
+  90 days: the result of the checks on the merge commit, and a revert on the
+  default branch. A revert commit says "This reverts commit <sha>", and in a
+  squash merge that SHA is the merge commit. Returns the errors.
+  """
+  def follow_up do
+    since = DateTime.add(DateTime.utc_now(), -90 * 86_400)
+
+    merged =
+      from(p in PullRequest, where: p.state == "merged" and p.merged_at > ^since)
+      |> Repo.all()
+
+    check_errors =
+      merged
+      |> Enum.filter(&(&1.merge_commit_sha && &1.merge_checks in [nil, "pending"]))
+      |> Enum.flat_map(fn pr ->
+        case GitHub.get("/repos/#{pr.repo}/commits/#{pr.merge_commit_sha}/check-runs",
+               per_page: 100
+             ) do
+          {:ok, %{"check_runs" => runs}} ->
+            pr |> Ecto.Changeset.change(merge_checks: checks(runs)) |> Repo.update!()
+            []
+
+          {:error, reason} ->
+            [{pr.url, reason}]
+        end
+      end)
+
+    revert_errors =
+      merged
+      |> Enum.reject(& &1.reverted_at)
+      |> Enum.group_by(& &1.repo)
+      |> Enum.flat_map(fn {repo, prs} -> find_reverts(repo, prs) end)
+
+    check_errors ++ revert_errors
+  end
+
+  @doc false
+  def checks([]), do: "none"
+
+  def checks(runs) do
+    conclusions = Enum.map(runs, &{&1["status"], &1["conclusion"]})
+
+    cond do
+      Enum.any?(conclusions, fn {_, c} -> c in ["failure", "timed_out", "cancelled"] end) ->
+        "failure"
+
+      Enum.any?(conclusions, fn {s, _} -> s != "completed" end) ->
+        "pending"
+
+      true ->
+        "success"
+    end
+  end
+
+  @revert ~r/This reverts commit ([0-9a-f]{40})/
+
+  defp find_reverts(repo, prs) do
+    since = prs |> Enum.map(& &1.merged_at) |> Enum.min(DateTime) |> DateTime.to_iso8601()
+
+    by_sha =
+      for pr <- prs, sha <- [pr.merge_commit_sha | pr.commit_shas], sha, into: %{}, do: {sha, pr}
+
+    case GitHub.get_all("/repos/#{repo}/commits", [since: since], 1000) do
+      {:ok, commits} ->
+        for c <- commits,
+            [_, sha] <- Regex.scan(@revert, get_in(c, ["commit", "message"]) || ""),
+            pr = by_sha[sha] do
+          pr
+          |> Ecto.Changeset.change(
+            reverted_at: time(get_in(c, ["commit", "committer", "date"])),
+            revert_sha: c["sha"]
+          )
+          |> Repo.update!()
+        end
+
+        []
+
+      {:error, reason} ->
+        [{repo, reason}]
+    end
   end
 
   @blame """
@@ -160,8 +267,9 @@ defmodule Geared.Outcomes do
 
   defp fetch(%{"url" => url, "repo" => repo, "number" => number}) do
     with {:ok, pr} <- GitHub.get("/repos/#{repo}/pulls/#{number}"),
-         {:ok, commits} <- GitHub.get_all("/repos/#{repo}/pulls/#{number}/commits", [], 250) do
-      {:ok, attrs(url, repo, pr, commits)}
+         {:ok, commits} <- GitHub.get_all("/repos/#{repo}/pulls/#{number}/commits", [], 250),
+         {:ok, reviews} <- GitHub.get_all("/repos/#{repo}/pulls/#{number}/reviews", [], 300) do
+      {:ok, url |> attrs(repo, pr, commits) |> Map.merge(review_attrs(reviews))}
     else
       {:error, reason} -> {:error, url, reason}
     end
@@ -186,6 +294,23 @@ defmodule Geared.Outcomes do
       commit_shas: Enum.map(commits, & &1["sha"]),
       commits_after_open: commits_after_open(commits, time(pr["created_at"])),
       synced_at: DateTime.utc_now(:second)
+    }
+  end
+
+  # Review submissions: approvals, change requests and comments.
+  defp review_attrs(reviews) do
+    submitted = Enum.filter(reviews, & &1["submitted_at"])
+
+    %{
+      reviews: length(submitted),
+      reviewers:
+        submitted
+        |> Enum.map(&get_in(&1, ["user", "login"]))
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq(),
+      first_review_at:
+        submitted |> Enum.map(&time(&1["submitted_at"])) |> Enum.min(DateTime, fn -> nil end),
+      changes_requested: Enum.count(submitted, &(&1["state"] == "CHANGES_REQUESTED"))
     }
   end
 

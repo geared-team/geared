@@ -6,6 +6,10 @@ defmodule Geared.OutcomesTest do
   alias Geared.Outcomes.PullRequest
 
   @session "22222222-2222-4222-8222-222222222222"
+  @merge "eaaff4cd30a839e7445bd8d4b9b913d31e2533af"
+  @fixtures "test/support/fixtures/github"
+
+  defp fixture(name), do: "#{@fixtures}/#{name}" |> File.read!() |> Jason.decode!()
   @all %{since: ~U[1970-01-01 00:00:00Z], until: ~U[2100-01-01 00:00:00Z], team: nil, agent: nil}
 
   test "sync reads a linked pull request and its code survival, and reads a merged one once" do
@@ -17,7 +21,22 @@ defmodule Geared.OutcomesTest do
 
       case conn.request_path do
         "/repos/acme/shop/pulls/7" ->
-          Req.Test.json(conn, pr(7, merged_at: "2026-11-21T10:00:00Z"))
+          merged = DateTime.utc_now() |> DateTime.add(-86_400) |> DateTime.to_iso8601()
+          Req.Test.json(conn, pr(7, merged_at: merged))
+
+        # Recorded from GitHub: one approval.
+        "/repos/acme/shop/pulls/7/reviews" ->
+          Req.Test.json(conn, fixture("nx_pr_1904_reviews.json"))
+
+        # Recorded from GitHub: all checks on the merge commit passed.
+        "/repos/acme/shop/commits/" <> _ ->
+          Req.Test.json(conn, fixture("nx_merge_check_runs.json"))
+
+        # The default branch has a revert of the merge commit, in the words
+        # of a real revert commit.
+        "/repos/acme/shop/commits" ->
+          revert = fixture("lv_revert_commit.json")
+          Req.Test.json(conn, [revert])
 
         # One commit before the pull request was opened, one after.
         "/repos/acme/shop/pulls/7/commits" ->
@@ -36,7 +55,7 @@ defmodule Geared.OutcomesTest do
         # 7 from a1, and lines 8-20 from other commits.
         "/graphql" ->
           ranges = [
-            %{"startingLine" => 1, "endingLine" => 6, "commit" => %{"oid" => "m1"}},
+            %{"startingLine" => 1, "endingLine" => 6, "commit" => %{"oid" => @merge}},
             %{"startingLine" => 7, "endingLine" => 7, "commit" => %{"oid" => "a1"}},
             %{"startingLine" => 8, "endingLine" => 20, "commit" => %{"oid" => "zz"}}
           ]
@@ -53,16 +72,28 @@ defmodule Geared.OutcomesTest do
              state: "merged",
              commit_shas: ["a1", "a2"],
              commits_after_open: 1,
-             surviving_lines: 7
-           } =
-             Repo.one!(PullRequest)
+             surviving_lines: 7,
+             reviews: 1,
+             reviewers: ["josevalim"],
+             merge_checks: "success",
+             revert_sha: "6e5f11198f" <> _
+           } = pr = Repo.one!(PullRequest)
+
+    assert pr.reverted_at
+
+    assert [{0, 7}] =
+             Repo.all(from s in "pull_request_survival", select: {s.age_days, s.surviving_lines})
 
     assert_received {:github, "/graphql"}
     assert_received {:github, "/repos/acme/shop/pulls/7"}
+    assert_received {:github, "/repos/acme/shop/commits"}
 
-    assert %{fetched: 0} = Outcomes.sync()
+    # A merged pull request is not read again, its survival at this age is
+    # known, its checks passed and it is already reverted.
+    assert %{fetched: 0, errors: []} = Outcomes.sync()
     refute_received {:github, "/repos/acme/shop/pulls/7"}
     refute_received {:github, "/graphql"}
+    refute_received {:github, "/repos/acme/shop/commits"}
   end
 
   test "sync links an agent commit to the pull requests that contain it" do
@@ -94,6 +125,9 @@ defmodule Geared.OutcomesTest do
 
         "/repos/acme/shop/pulls/8" ->
           Req.Test.json(conn, pr(8, []))
+
+        "/repos/acme/shop/pulls/8/reviews" ->
+          Req.Test.json(conn, [])
 
         "/repos/acme/shop/pulls/8/commits" ->
           Req.Test.json(conn, [%{"sha" => "c1"}])
@@ -209,7 +243,7 @@ defmodule Geared.OutcomesTest do
       "additions" => 10,
       "deletions" => 2,
       "changed_files" => 1,
-      "merge_commit_sha" => "m1"
+      "merge_commit_sha" => @merge
     }
   end
 end

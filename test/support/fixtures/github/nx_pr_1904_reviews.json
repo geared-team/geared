@@ -1,0 +1,10 @@
+[
+  {
+    "state": "APPROVED",
+    "submitted_at": "2026-11-19T15:16:41Z",
+    "body": "",
+    "user": {
+      "login": "example-reviewer"
+    }
+  }
+]

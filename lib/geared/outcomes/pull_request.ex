@@ -21,5 +21,12 @@ defmodule Geared.Outcomes.PullRequest do
     field :surviving_lines, :integer
     field :survival_checked_at, :utc_datetime
     field :synced_at, :utc_datetime
+    field :reviews, :integer
+    field :reviewers, {:array, :string}, default: []
+    field :first_review_at, :utc_datetime
+    field :changes_requested, :integer
+    field :merge_checks, :string
+    field :reverted_at, :utc_datetime
+    field :revert_sha, :string
   end
 end

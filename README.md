@@ -106,7 +106,9 @@ Rules of the metrics:
 - Merge rate is merged pull requests divided by merged and closed pull requests. Open pull requests are not in the rate.
 - The cost of a session is split evenly across the pull requests that it is linked to. Cost per merged pull request is an estimate.
 - A merged pull request is not read again. A closed pull request is read again, because it can be reopened.
-- Code survival is the share of added lines of merged pull requests that git blame still gives to the pull request in the default branch. The commits of the pull request and its merge commit count, so squash merges work. Rebase merges with more than one commit, moved lines and reformatted lines count as removed. Each sync checks a merged pull request at most once a day.
+- Escape rate is the share of merged pull requests that were reverted on the default branch, or whose merge commit failed its checks. A revert commit says "This reverts commit <sha>", and in a squash merge that SHA is the merge commit. Geared checks merged pull requests of the last 90 days on each sync.
+- Review load: reviews per pull request, the time to the first review, pull requests with changes requested, and the share that the busiest reviewer reviewed.
+- Code survival is the share of added lines of merged pull requests that git blame still gives to the pull request in the default branch. The commits of the pull request and its merge commit count, so squash merges work. Rebase merges with more than one commit, moved lines and reformatted lines count as removed. Geared measures it on the merge day and again 7, 30 and 90 days after the merge, and the outcomes page shows the curve.
 
 ## Demo data
 

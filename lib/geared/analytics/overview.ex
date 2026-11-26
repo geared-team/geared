@@ -6,7 +6,9 @@ defmodule Geared.Analytics.Overview do
   - Friction: agent spend per delivery, and the share of spend in sessions
     without a commit.
   - Slip: how much of the delivered code survives, how many pull requests
-    needed rework, and how many were closed without a merge.
+    needed rework, how many were closed without a merge, and the escape
+    rate: merged pull requests that were reverted or failed the checks on
+    their merge commit.
 
   Definitions:
 
@@ -92,7 +94,13 @@ defmodule Geared.Analytics.Overview do
         if(rework_known != [],
           do: Enum.count(rework_known, &(&1.commits_after_open > 0)) / length(rework_known)
         ),
-      rejected: if(resolved != [], do: (length(resolved) - length(merged)) / length(resolved))
+      rejected: if(resolved != [], do: (length(resolved) - length(merged)) / length(resolved)),
+      escape:
+        if(merged != [],
+          do:
+            Enum.count(merged, &(&1.reverted_at != nil or &1.merge_checks == "failure")) /
+              length(merged)
+        )
     }
   end
 
@@ -146,6 +154,8 @@ defmodule Geared.Analytics.Overview do
           additions: p.additions,
           surviving_lines: p.surviving_lines,
           commits_after_open: p.commits_after_open,
+          reverted_at: p.reverted_at,
+          merge_checks: p.merge_checks,
           session_id: l.session_id,
           agent: l.agent
         }
