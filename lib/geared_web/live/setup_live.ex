@@ -256,9 +256,10 @@ defmodule GearedWeb.SetupLive do
           The agent hooks call the <code>geared</code>
           client. It queues each event on the machine and sends it to Geared in the background. When Geared is down, the events wait in
           <code>~/.geared/queue</code>
-          and go out with the next sync, so nothing is lost. It sends the output of a tool call only for
+          and go out with the next sync, so nothing is lost. It sends no command text and no tool output. For
           <code>git commit</code>
-          and <code>gh pr create</code>, and only sizes for other tool calls.
+          and <code>gh pr create</code>
+          it sends only the commit SHA and the pull request URL, and for other tool calls only sizes.
         </:help>
         <:help>
           Build it from the <code>client</code>
