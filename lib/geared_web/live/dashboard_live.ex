@@ -157,9 +157,9 @@ defmodule GearedWeb.DashboardLive do
         />
         <.stat
           id="stat-ratio"
-          label="Agent time per human hour"
+          label="Agent time per keyboard hour"
           value={ratio(@s.headline.agent_seconds, @s.headline.human_seconds)}
-          hint={"#{duration(@s.headline.agent_seconds)} agent, #{duration(@s.headline.human_seconds)} human"}
+          hint={"#{duration(@s.headline.agent_seconds)} agent, #{duration(@s.headline.human_seconds)} keyboard"}
         />
         <.stat
           id="stat-output"
@@ -281,11 +281,11 @@ defmodule GearedWeb.DashboardLive do
 
         <.card id="active-time" title="Active time">
           <.rows rows={[
-            {"Human", duration(@s.measures["human_seconds"]), nil, nil},
+            {"Keyboard", duration(@s.measures["human_seconds"]), nil, nil},
             {"Agent", duration(@s.measures["agent_seconds"]), nil, nil}
           ]} />
           <p class="mt-3 text-xs text-muted-foreground">
-            Claude Code reports both. Codex reports agent turn time only. Imported transcripts have neither.
+            Claude Code reports both. Keyboard time is the time a person types, not the human hours of the Ratio. Codex reports agent turn time only. Imported transcripts have neither.
           </p>
         </.card>
       </div>

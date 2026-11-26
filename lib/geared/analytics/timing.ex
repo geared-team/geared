@@ -97,14 +97,15 @@ defmodule Geared.Analytics.Timing do
     Repo.query!(
       """
       SELECT session_id, cycle, min(local) FILTER (WHERE human), min(local) FILTER (WHERE stop),
-        min(local), max(local), bool_or(human AND (data->>'prompt_length')::int < $4)
+        min(local), max(local), bool_or(human AND short)
       FROM (
-        SELECT session_id, local, data, human, stop,
+        SELECT session_id, local, short, human, stop,
           count(*) FILTER (WHERE human)
             OVER (PARTITION BY session_id ORDER BY time, stop DESC, human DESC ROWS UNBOUNDED PRECEDING)
             AS cycle
         FROM (
-          SELECT session_id, time, data, (time AT TIME ZONE 'UTC') AT TIME ZONE $5 AS local,
+          SELECT session_id, time, (time AT TIME ZONE 'UTC') AT TIME ZONE $5 AS local,
+            (data->>'prompt_length')::int < $4 AS short,
             kind = 'turn_end' AND coalesce((data->>'background_tasks')::int, 0) = 0 AS stop,
             CASE
               WHEN bool_or(kind = 'turn_start' AND data ? 'prompt_id') OVER w

@@ -25,6 +25,7 @@ defmodule GearedWeb.Supervision do
             <.th numeric>Parallel, median / peak</.th>
             <.th numeric>Agent hours</.th>
             <.th numeric>Human hours</.th>
+            <.th numeric>Keyboard</.th>
             <.th numeric>Agents waiting</.th>
             <.th numeric>Short prompts / h</.th>
             <.th numeric>Approvals / h</.th>
@@ -46,11 +47,9 @@ defmodule GearedWeb.Supervision do
                 {r.median_peak || "–"} / {r.max_peak || "–"}
               </td>
               <td class="py-2.5 pr-4 text-right tabular-nums">{hours(r.agent_hours)}</td>
-              <td
-                class="py-2.5 pr-4 text-right tabular-nums"
-                title={"#{hours(r.keyboard_hours)} keyboard time measured by Claude Code"}
-              >
-                {hours(r.human_hours)}
+              <td class="py-2.5 pr-4 text-right tabular-nums">{hours(r.human_hours)}</td>
+              <td class="py-2.5 pr-4 text-right tabular-nums text-muted-foreground">
+                {hours(r.keyboard_hours)}
               </td>
               <td class="py-2.5 pr-4 text-right tabular-nums">{hours(r.wait_hours)}</td>
               <td class="py-2.5 pr-4 text-right tabular-nums">{per_hour(r.short_per_hour)}</td>
@@ -62,7 +61,7 @@ defmodule GearedWeb.Supervision do
                 {r.long_days} of {r.days}
               </td>
             <% else %>
-              <td colspan="8" class="py-2.5 text-right text-muted-foreground">no sessions</td>
+              <td colspan="9" class="py-2.5 text-right text-muted-foreground">no sessions</td>
             <% end %>
           </tr>
         </tbody>
@@ -75,7 +74,7 @@ defmodule GearedWeb.Supervision do
   def note(assigns) do
     ~H"""
     <p class="mt-3 text-xs text-muted-foreground">
-      These are signals to talk about with the person, not a score. Only interactive sessions count. Parallel: the highest number of sessions at the same time for at least one minute on each day. Agent hours: time with at least one session in a turn, from a human prompt to the end of the turn. Human hours: each turn and the wait after it, merged over parallel sessions. A wait of more than 15 minutes is time away and does not count. Agents waiting: the time from the end of a turn to the next human prompt. Short prompts and approvals by hand are per agent hour. After hours: sessions that started before 8:00 or from 19:00 ({Geared.Analytics.timezone()}), or on a weekend. Long days: days with more than 10 agent hours.
+      These are signals to talk about with the person, not a score. Only interactive sessions count. Parallel: the highest number of sessions at the same time for at least one minute on each day. Agent hours: time with at least one session in a turn, from a human prompt to the end of the turn. Human hours: each turn and the wait after it, merged over parallel sessions. A wait of more than 15 minutes is time away and does not count. Keyboard: the time a person types, as Claude Code measures it. Agents waiting: the time from the end of a turn to the next human prompt. Short prompts and approvals by hand are per agent hour. After hours: sessions that started before 8:00 or from 19:00 ({Geared.Analytics.timezone()}), or on a weekend. Long days: days with more than 10 agent hours.
     </p>
     """
   end
