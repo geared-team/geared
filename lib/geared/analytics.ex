@@ -116,6 +116,7 @@ defmodule Geared.Analytics do
   defdelegate overview(filters), to: Overview
   defdelegate people(filters), to: People
   defdelegate loom(filters), to: People
+  defdelegate seats(filters, seats, now), to: People
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate leverage_trail(filters), to: Overview
   defdelegate spend_flow(filters), to: Overview

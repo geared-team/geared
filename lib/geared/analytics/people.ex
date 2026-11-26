@@ -143,4 +143,48 @@ defmodule Geared.Analytics.People do
     |> Repo.all()
     |> Enum.sort_by(& &1.opened_at, {:desc, DateTime})
   end
+
+  @doc """
+  Seat use, for each agent in `seats` (a map of agent to paid seats):
+
+  - `active`: the people who used the agent in the 30 days before `now`.
+  - `idle`: the people who used the agent in the 90 days before `now`, but
+    not in the last 14 days, with the time of their last row, oldest first.
+
+  Geared knows the number of seats, not who holds them, so a person who
+  used an agent counts as a holder. The person of a row is `user.email`,
+  also on hook rows (Cursor sends it). OpenCode rows carry no person.
+  """
+  def seats(filters, seats, now) do
+    last =
+      from(e in Event,
+        where:
+          e.agent in ^Map.keys(seats) and not is_nil(e.session_id) and
+            not is_nil(person_sql(e.attributes)) and
+            e.time >= ^DateTime.add(now, -90 * 86_400) and e.time < ^now,
+        group_by: [e.agent, selected_as(:person)],
+        select: %{
+          agent: e.agent,
+          person: selected_as(person_sql(e.attributes), :person),
+          last: max(e.time)
+        }
+      )
+      |> access(filters)
+      |> Repo.all()
+      |> Enum.group_by(& &1.agent)
+
+    for {agent, count} <- Enum.sort(seats) do
+      people = Map.get(last, agent, [])
+
+      %{
+        agent: agent,
+        seats: count,
+        active: Enum.count(people, &(DateTime.diff(now, &1.last) < 30 * 86_400)),
+        idle:
+          people
+          |> Enum.filter(&(DateTime.diff(now, &1.last) >= 14 * 86_400))
+          |> Enum.sort_by(& &1.last, DateTime)
+      }
+    end
+  end
 end

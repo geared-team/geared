@@ -50,4 +50,21 @@ defmodule GearedWeb.SettingsLiveTest do
     # A test digest does not count as the weekly digest.
     assert Geared.Repo.aggregate("notify_sent", :count) == 0
   end
+
+  test "saves the paid seats of each agent, and a zero removes an agent", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings")
+
+    view
+    |> form("#seats-form", seats: %{claude_code: "12", codex: "4", cursor: ""})
+    |> render_submit()
+
+    assert Geared.Seats.counts() == %{"claude_code" => 12, "codex" => 4}
+
+    view |> form("#seats-form", seats: %{claude_code: "12", codex: "0"}) |> render_submit()
+    assert Geared.Seats.counts() == %{"claude_code" => 12}
+
+    view |> form("#seats-form", seats: %{claude_code: "-1"}) |> render_submit()
+    assert has_element?(view, "#seats-form", "must be greater than or equal to 0")
+    assert Geared.Seats.counts() == %{"claude_code" => 12}
+  end
 end

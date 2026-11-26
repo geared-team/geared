@@ -8,6 +8,7 @@ defmodule GearedWeb.TeamIsolationTest do
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
+  import Ecto.Query, only: [from: 2]
   alias Geared.{Accounts, Repo}
   alias Geared.Outcomes.PullRequest
 
@@ -116,6 +117,52 @@ defmodule GearedWeb.TeamIsolationTest do
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people/wally@acme.com")
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/sessions/walsess1")
     assert {:ok, _, _} = live(conn, ~p"/sessions/websess1")
+  end
+
+  test "the idle seat list shows only the people that the viewer may read", ctx do
+    {:ok, _} = Geared.Seats.save(%{"claude_code" => "5"})
+    old = "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -20 * 86_400), :nanosecond)}"
+
+    for {team, session, email} <- [
+          {"web", "wold", "wally@acme.com"},
+          {"api", "aold", "arno@acme.com"}
+        ] do
+      Geared.Ingest.ingest(
+        "logs",
+        %{
+          "resourceLogs" => [
+            %{
+              "scopeLogs" => [
+                %{
+                  "logRecords" => [
+                    %{
+                      "timeUnixNano" => old,
+                      "body" => %{"stringValue" => "claude_code.user_prompt"},
+                      "attributes" => [attr("session.id", session), attr("user.email", email)]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        team
+      )
+    end
+
+    # wally and arno last used Claude Code 20 days ago, in the old sessions only.
+    Repo.delete_all(
+      from e in Geared.Activity.Event, where: e.session_id in ["walsess1", "apisess1"]
+    )
+
+    {:ok, lead, _} = live(log_in_user(build_conn(), ctx.web_lead), ~p"/people")
+    assert has_element?(lead, "#idle-seats", "wally@acme.com")
+    refute has_element?(lead, "#idle-seats", "arno")
+
+    {:ok, member, _} = live(log_in_user(build_conn(), ctx.member), ~p"/people")
+    assert has_element?(member, "#seats-claude_code")
+    refute has_element?(member, "#idle-seats", "wally")
+    refute has_element?(member, "#idle-seats", "arno")
   end
 
   test "one row with a foreign session ID does not open that session", ctx do
