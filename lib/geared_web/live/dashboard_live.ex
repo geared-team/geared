@@ -104,7 +104,7 @@ defmodule GearedWeb.DashboardLive do
         id="empty"
         class="rounded-2xl border border-dashed border-border bg-card p-10 text-center"
       >
-        <h2 class="font-display text-2xl font-normal tracking-[-0.02em]">
+        <h2 class="font-display text-2xl font-semibold tracking-[-0.03em]">
           No agent data yet
         </h2>
         <p class="mt-2 text-sm text-muted-foreground">

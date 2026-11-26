@@ -9,7 +9,7 @@ defmodule GearedWeb.CoreComponents do
 
   Type roles:
 
-  - `font-display` (Bitter Regular): page titles and large
+  - `font-display` (Familjen Grotesk 600): page titles and large
     section headings, uppercase and heavy.
   - `font-sans` (Golos Text, the default): all other text, labels, tables
     and numbers. The body sets tabular figures.
@@ -189,7 +189,7 @@ defmodule GearedWeb.CoreComponents do
         >
           {@eyebrow}
         </p>
-        <h1 class="text-balance font-display text-3xl font-normal leading-[1.12] tracking-[-0.02em] sm:text-4xl">
+        <h1 class="text-balance font-display text-3xl font-semibold leading-[1.1] tracking-[-0.03em] sm:text-4xl">
           {render_slot(@inner_block)}
         </h1>
         <p :if={@subtitle != []} class="mt-2 max-w-2xl text-sm text-muted-foreground">
