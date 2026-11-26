@@ -9,36 +9,28 @@ defmodule Geared.Analytics.People do
   """
 
   import Ecto.Query
-  import Geared.Analytics.Query
-  alias Geared.Repo
-  alias Geared.Activity.Event
+  alias Geared.{Repo, Rollups}
+  alias Geared.Activity.{Event, SessionFacts}
 
   def people(filters) do
     tz = Geared.Analytics.timezone()
 
     rows =
-      from(e in Event,
-        where: e.source == "otel" and not is_nil(e.session_id),
-        left_join: t in subquery(threads(filters)),
-        on: t.thread == e.session_id,
-        group_by: selected_as(:person),
-        select: %{
-          person: selected_as(person_sql(e.attributes), :person),
-          team: max(team_sql(e.attributes)),
-          agents: fragment("array_agg(DISTINCT ?)", e.agent),
-          sessions: count(root_sql(e.session_id, t), :distinct),
-          active_days:
-            fragment(
-              "count(DISTINCT ((? AT TIME ZONE 'UTC') AT TIME ZONE ?)::date)",
-              e.time,
-              ^tz
-            ),
-          last_active: max(e.time)
-        }
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT person, max(team) AS team, array_agg(DISTINCT agent) AS agents,
+          count(DISTINCT root) AS sessions,
+          count(DISTINCT ((hour AT TIME ZONE 'UTC') AT TIME ZONE $9)::date) AS active_days,
+          max(last) AS last_active
+        FROM rows WHERE events > 0 GROUP BY person
+        """,
+        [tz]
       )
-      |> scope(filters)
-      |> Repo.all()
-      |> Enum.map(fn row -> %{row | agents: Enum.reject(row.agents, &is_nil/1)} end)
+      |> Enum.map(fn row ->
+        %{row | agents: Enum.reject(row.agents, &is_nil/1), last_active: utc(row.last_active)}
+      end)
       |> Enum.sort_by(&{is_nil(&1.person), &1.person})
 
     known = Enum.reject(rows, &is_nil(&1.person))
@@ -57,26 +49,23 @@ defmodule Geared.Analytics.People do
     }
   end
 
+  defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
+  defp utc(t), do: t
+
   # Distinct people for each week of the window, in the dashboard time zone.
   defp weekly(filters, tz) do
     counts =
-      from(e in Event,
-        where: e.source == "otel" and not is_nil(person_sql(e.attributes)),
-        group_by: selected_as(:week),
-        select: {
-          selected_as(
-            type(
-              fragment("date_trunc('week', (? AT TIME ZONE 'UTC') AT TIME ZONE ?)", e.time, ^tz),
-              :naive_datetime_usec
-            ),
-            :week
-          ),
-          fragment("count(DISTINCT ?)", person_sql(e.attributes))
-        }
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT date_trunc('week', (hour AT TIME ZONE 'UTC') AT TIME ZONE $9) AS week,
+          count(DISTINCT person) AS people
+        FROM rows WHERE events > 0 AND person IS NOT NULL GROUP BY 1
+        """,
+        [tz]
       )
-      |> scope(filters)
-      |> Repo.all()
-      |> Map.new(fn {week, n} -> {NaiveDateTime.truncate(week, :second), n} end)
+      |> Map.new(&{NaiveDateTime.truncate(&1.week, :second), &1.people})
 
     Repo.query!(
       "SELECT generate_series(date_trunc('week', $1::timestamptz AT TIME ZONE $3), date_trunc('week', $2::timestamptz AT TIME ZONE $3), '1 week'::interval)",
@@ -91,25 +80,19 @@ defmodule Geared.Analytics.People do
   @doc """
   The sessions of each person in the window, with start, end and agent, and
   the times of their commits and of the links to pull requests that merged.
-  For the session loom.
+  For the session loom. A subagent thread is part of its main session.
   """
   def loom(filters) do
     sessions =
-      from(e in Event,
-        where: e.source == "otel" and not is_nil(e.session_id),
-        left_join: t in subquery(threads(filters)),
-        on: t.thread == e.session_id,
-        group_by: [root_sql(e.session_id, t), selected_as(:person)],
-        select: %{
-          id: root_sql(e.session_id, t),
-          person: selected_as(person_sql(e.attributes), :person),
-          agent: max(e.agent),
-          start: min(e.time),
-          finish: max(e.time)
-        }
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT root AS id, person, max(agent) AS agent, min(first) AS start, max(last) AS finish
+        FROM rows WHERE events > 0 GROUP BY root, person
+        """
       )
-      |> scope(filters)
-      |> Repo.all()
+      |> Enum.map(&%{&1 | start: utc(&1.start), finish: utc(&1.finish)})
 
     ids = Enum.map(sessions, & &1.id)
 
@@ -132,14 +115,25 @@ defmodule Geared.Analytics.People do
 
   @doc "The agent pull requests from the sessions of one person, newest first."
   def pull_requests(%{person: person} = filters) when is_binary(person) do
-    sessions =
-      from(e in Event, where: e.source == "otel", distinct: true, select: e.session_id)
-      |> access(filters)
+    teams = if filters.teams == :all, do: nil, else: filters.teams
+
+    %{rows: rows} =
+      Repo.query!(
+        """
+        SELECT session_id FROM (#{SessionFacts.merged_sql("SELECT session_id FROM session_facts WHERE otel_person = $1 OR person = $1")}) f
+        WHERE coalesce(otel_person, person) = $1
+          AND ($2::text[] IS NULL OR coalesce(otel_team, team) = ANY($2))
+          AND ($3::text IS NULL OR agent = $3)
+        """,
+        [person, teams, filters[:agent]]
+      )
+
+    sessions = Enum.map(rows, &hd/1)
 
     from(p in Geared.Outcomes.PullRequest,
       join: e in Event,
       on: e.kind == "pull_request" and fragment("?->>'url'", e.data) == p.url,
-      where: e.session_id in subquery(sessions),
+      where: e.session_id in ^sessions,
       distinct: p.id,
       order_by: [p.id, desc: p.opened_at],
       select: p
@@ -161,20 +155,17 @@ defmodule Geared.Analytics.People do
   """
   def seats(filters, seats, now) do
     last =
-      from(e in Event,
-        where:
-          e.agent in ^Map.keys(seats) and not is_nil(e.session_id) and
-            not is_nil(person_sql(e.attributes)) and
-            e.time >= ^DateTime.add(now, -90 * 86_400) and e.time < ^now,
-        group_by: [e.agent, selected_as(:person)],
-        select: %{
-          agent: e.agent,
-          person: selected_as(person_sql(e.attributes), :person),
-          last: max(e.time)
-        }
+      Rollups.all(
+        "session_hours",
+        Map.merge(filters, %{since: DateTime.add(now, -90 * 86_400), until: now}),
+        """
+        SELECT agent, person, max(last) AS last FROM rows
+        WHERE events > 0 AND person IS NOT NULL AND agent = ANY($9)
+        GROUP BY agent, person
+        """,
+        [Map.keys(seats)]
       )
-      |> access(filters)
-      |> Repo.all()
+      |> Enum.map(&%{&1 | last: utc(&1.last)})
       |> Enum.group_by(& &1.agent)
 
     for {agent, count} <- Enum.sort(seats) do

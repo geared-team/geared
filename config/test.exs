@@ -45,8 +45,10 @@ config :geared, :github, token: "test-token"
 # tests tagged :external send to Slack.
 config :geared, Geared.Notify.Scheduler, enabled: false
 
-# Open pages hear about each ingest at once.
-config :geared, :broadcast_interval_ms, 0
+# Open pages hear about new data at most once in 10 s, as in production.
+# Async tests share one PubSub topic, so with no interval every ingest of
+# one test reloads the open pages of all other tests.
+config :geared, :broadcast_interval_ms, 10_000
 
 # Retention deletes rows only when a test calls it.
 config :geared, Geared.Retention, enabled: false

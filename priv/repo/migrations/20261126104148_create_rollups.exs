@@ -67,10 +67,8 @@ defmodule Geared.Repo.Migrations.CreateRollups do
       add :approvals, :integer, null: false
       add :commits, :integer, null: false
 
-      for m <-
-            ~w(commits pull_requests lines_added lines_removed edits_accepted edits_rejected human_seconds agent_seconds) do
-        add :"m_#{m}", :float, null: false
-      end
+      add :m_commits, :float, null: false
+      add :m_human_seconds, :float, null: false
     end
 
     hour_indexes(:session_hours)
