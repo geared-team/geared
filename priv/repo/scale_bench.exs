@@ -7,6 +7,7 @@
 # GEARED_BENCH_DAYS sets the windows (default "7,30,90,180"),
 # GEARED_BENCH_RUNS the runs for each cell (default 3, the table shows the
 # median), and GEARED_BENCH_ONLY a comma-separated list of pages.
+# GEARED_BENCH_QUERIES=1 prints the slowest queries of each cell.
 
 alias Geared.Analytics
 alias GearedWeb.Leverage
@@ -89,6 +90,19 @@ time = fn fun ->
   div(us, 1000)
 end
 
+queries? = env.("GEARED_BENCH_QUERIES", "") != ""
+table = :ets.new(:bench_queries, [:public, :bag])
+
+:telemetry.attach(
+  "bench-queries",
+  [:geared, :repo, :query],
+  fn _event, m, meta, _ ->
+    ms = System.convert_time_unit((m[:query_time] || 0) + (m[:decode_time] || 0), :native, :millisecond)
+    :ets.insert(table, {ms, String.slice(meta.query, 0, 160)})
+  end,
+  nil
+)
+
 median = fn values -> values |> Enum.sort() |> Enum.at(div(length(values), 2)) end
 
 IO.puts("| Page | " <> Enum.map_join(windows, " | ", &"#{&1} d") <> " |")
@@ -100,7 +114,16 @@ for {page, fun} <- pages do
       now = DateTime.utc_now()
       filters = Map.merge(access, %{since: DateTime.add(now, -days * 86_400), until: now})
       fun.(filters)
-      median.(for _ <- 1..runs, do: time.(fn -> fun.(filters) end))
+      :ets.delete_all_objects(table)
+      result = median.(for _ <- 1..runs, do: time.(fn -> fun.(filters) end))
+
+      if queries? do
+        top = table |> :ets.tab2list() |> Enum.sort(:desc) |> Enum.take(8)
+        IO.puts("    #{page} #{days} d:")
+        for {ms, sql} <- top, do: IO.puts("      #{ms} ms  #{sql}")
+      end
+
+      result
     end
 
   IO.puts("| #{page} | " <> Enum.map_join(cells, " | ", &"#{&1} ms") <> " |")
