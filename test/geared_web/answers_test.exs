@@ -72,6 +72,7 @@ defmodule GearedWeb.AnswersTest do
     assert a.ratio.sentence =~ "3 of them reached the default branch without a pull request"
     assert a.ratio.sentence =~ "4 of 5 changes in acme/web reached production"
     assert a.ratio.sentence =~ "1 other repository has no deployment data"
+    assert a.friction.sentence =~ "4 of 5 changes in acme/web reached production"
     assert a.slip.sentence =~ "25% of the deliveries escaped: for the 5 in repositories"
 
     none =

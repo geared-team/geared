@@ -107,7 +107,7 @@ defmodule GearedWeb.Answers do
     %{
       value: usd(now.spend_per_delivery),
       sentence:
-        "Agents spent #{usd(now.spend)} for #{changes(now.deliveries)}: #{usd(now.spend_per_delivery)} per change.#{idle}",
+        "Agents spent #{usd(now.spend)} for #{changes(now.deliveries)}: #{usd(now.spend_per_delivery)} per change.#{idle}#{production(now)}",
       delta: delta(now.spend_per_delivery, previous && previous.spend_per_delivery, :down)
     }
   end
