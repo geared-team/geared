@@ -1,6 +1,6 @@
 # Rollups: design
 
-This document describes how Geared can keep each page under 500 ms at 30 days and under 1.5 s at 90 days, with the data of a real company. Nobody built the rollup tables yet. Step 0 exists.
+This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups.
 
 ## 1. Measured timings
 
@@ -51,60 +51,73 @@ Indexes and query fixes cannot remove these scans. The pages need values that Ge
 
 | Page or card | Values |
 |---|---|
-| Overview: spend, idle spend, spend flow, Friction | `session_hours`: cost by session |
-| Overview: Ratio, attention, digest | `session_intervals` (human), `session_waits`, human prompts |
-| Overview: work types, long sessions, mode split | `session_hours`: tool calls by category, first and last time; `session_facts`: headless |
-| Usage | `session_hours`, `session_hour_models`, `session_hour_tools` |
-| Context and cost | `session_hour_models` (cost by token type, by session age), `session_hour_tools` (bytes by tool, skills), `session_savings` |
-| People, person | `session_hours` (sessions, active days, agents), `session_intervals` (engaged spans, peaks), human prompts |
-| Delivery, outcomes, configurations | `session_hours`: cost by session. The pull request tables stay as they are. |
+| Overview: spend, idle spend, spend flow, Friction | `session_hours`: cost, root session, commits of the main session |
+| Overview: Ratio, attention, digest | `session_spans`: human time; `session_turns`: waits, human prompts |
+| Overview: work types, long sessions, mode split | `session_hours`: tool calls by category, first and last time, mode |
+| Usage | `session_hours`, `session_hour_models`, `session_hour_tools`. The measures stay on the raw metric points. |
+| Context and cost | `session_hour_models` (cost by token type, by thread, by session age), `session_hour_tools` (bytes by tool, skills), `session_savings` |
+| People, person | `session_hours` (sessions, active days, agents, seats), `session_turns` (agent hours, peaks, waits), `session_spans` (human hours) |
+| Delivery, outcomes, configurations | `session_hours`: the sessions of the window and the cost of each session. The pull request tables stay as they are. |
 | Permission prompts | `session_hour_decisions`: tool, command, decisions by person and by configuration |
 | Session page | none: it reads the rows of one session through the `session_id` index |
 
 ## 5. Tables
 
-All tables have `session_id`, `agent`, `team` and `person` in the key, so the team, person and agent filters work as on raw rows.
+`Geared.Rollups` owns the tables. Each row belongs to one session and has `session_id`, `root` (the main session of a Codex subagent thread, else the session), `agent`, `team` and `person`.
 
-- `session_hours`: one row for each session, hour and subagent (`agent_id`). Counts of events, requests and priced requests, cost, estimated cost, the four token types, tool calls and tool failures, human prompts and short human prompts, approvals by hand, and the first and last time.
-- `session_hour_models`: the same key with the model. Requests, cost and the four token types, and the cost of each token type at list price.
-- `session_hour_tools`: the same key with the source (OpenTelemetry or hook) and the tool. Calls, failures, bytes and skill loads.
-- `session_hour_decisions`: the same key with the tool and the command prefix. Decisions by a person, by the configuration and rejected.
-- `session_intervals`: for each session, its intervals of each type: wall clock, engaged span, agent working time (turn start to turn end) and human response time. One row for each interval, with start and end.
-- `session_waits`: one row for each human wait, with its start and its length, for the median wait.
-- `session_savings`: one row for each request with an estimate, with the rule, the label and the amount.
+- `session_hours`: one row for each session and hour. Events and metric points, the first and last time, requests, priced requests, cost, estimated cost, the four token types, API errors, tool calls and failures, calls of edit, shell and web tools, approvals by hand, hook commits, the project, the commit count and the keyboard seconds from OpenTelemetry, and the mode and the commits of the main session.
+- `session_hour_models`: the same key with the model, the thread class (main, subagent, overhead), the subagent type and the session age bucket. Requests, priced requests, cost, the four token types, and the cost of each token type at list price.
+- `session_hour_tools`: the same key with the tool and the skill. Calls, failures, OpenTelemetry sizes, hook sizes, and whether the session has hook sizes.
+- `session_hour_decisions`: the same key with the tool and the command prefix. Decisions, by a person, rejected and by the configuration.
+- `session_turns`: one row for each turn of a main session: the prompt, the end of the turn, the next prompt, the end of the human interval, and whether the prompt is short. Waits, human intervals and prompt counts come from these rows.
+- `session_spans`: the merged human intervals (engaged spans) of each interactive main session. The human time of people and teams merges these rows, about 5 times fewer than the turns.
+- `session_savings`: one row for each session, hour, savings rule and label, with the estimate and the number of entries. The rule `combined` has the estimate without overlap.
+
+`session_facts` got the facts that a session can only gain: `person` (also from hook rows), `root` and `thread_type` of a Codex thread, `acted` (a person answered a prompt by hand, or keyboard time), `hooked`, `committed` and `delivered`. The mode comes from these facts, so `Geared.Analytics.Modes.of/1` reads one table.
+
+Changes to the planned design:
+
+- Other tables for time. `session_intervals`, `session_waits` and the human prompts became `session_turns` (one row for each turn) and `session_spans` (the merged human intervals of each session). Measures stay on the raw metric points: they are few, and Codex sends them without a session.
+- The team, the person and the agent of a rollup row are those of its session (the OpenTelemetry team and person when the session has them), not of each raw row. So a hook row without a person counts for the person of its session, on every page. The filters work the same way on all tables.
+- A Codex subagent thread is part of its main session on every page: in the session counts, the spend flow, the spend without a commit, the session costs of delivery, outcomes and configurations, the work types and the mode split. The link of a thread is a session fact for all time, not only for one day around the window. This fixes the known gap of the thread work.
+- People, the loom and the seats count the rows with a kind from all sources, not only OpenTelemetry rows. Rows without a kind are in no rollup.
+- The hook sizes rule of the context page (`hooked`) is a fact of the session for all time, not for the window.
 
 ## 6. Equal to raw
 
-- One SQL function builds the rows of a table from the raw rows that match a filter. A refresh, a backfill and the edge hours all use this function.
-- Do not lock rollup rows inside the insert. The first version of `session_facts` updated one row for each session inside the insert transaction. Two inserts of one session waited for each other, and the tests failed with "deadlock detected". The sum tables must work without locks in the insert:
-  - The insert returns the IDs of the rows that it inserted (`RETURNING id`). Duplicate rows are skipped, so they have no ID and count once.
-  - The same SQL function sums only the rows with those IDs and adds the sums as new rows. Readers add the rows of a key.
-  - A job outside ingest merges the rows of each key into one row, for example each hour. Only this job deletes rollup rows.
-- Intervals, waits and savings depend on the whole session. A job outside ingest builds them again for the sessions that got rows, a short time after the last row. It takes one session at a time, so no two jobs build one session.
-- Never build again a key or a session that is older than the retention limit, because its raw rows are gone. The backfill must finish before the first retention delete.
-- A test inserts rows through `Geared.Ingest.ingest/2` and `Geared.Ingest.hook/2`, with duplicates, late rows and rows on both sides of an hour edge. For each page function, it compares the result from the rollup with the result from the raw rows, for windows that start inside an hour.
+- One SQL builder for each table (`Geared.Rollups.build/2`) makes the rows from the raw rows that match a filter. The refresh, the backfill and the edges of a window use it. Savings use one Elixir builder (`Geared.Analytics.Savings.rows/2`), because the rules are Elixir.
+- Ingest locks no rollup row. Each insert adds its sessions to `rollup_queue`, in the insert transaction, and adds rows only. The hook insert now runs in a transaction too.
+- One job (`Geared.Rollups.Worker`, every 2 s) builds the rows of the queued sessions again: in one transaction it deletes their rows and inserts new rows, then deletes the queue rows that it saw. An advisory lock keeps one job at a time, also with more than one node. So no two refreshes of one session meet, and the planned merge job and the `RETURNING id` sums are not necessary. A session gets rows again after each new row, so late rows, duplicates, a late prompt origin and a late link of a thread need no special rule.
+- The threads of a session get new rows with it, because their rows carry the mode and the commits of the main session.
+- A page reads the stored rows of whole hours only for sessions that are not in the queue. It builds the queued sessions from raw rows. So a page gives the same result before and after the job, and the job can be late without wrong numbers.
+- A refresh does not build rows older than the retention limit again, because their raw rows are gone.
+- `test/geared/rollups_test.exs` inserts rows through `Geared.Ingest.ingest/2` and `Geared.Ingest.hook/2`: duplicates, late rows, rows on both sides of an hour edge, a session over the window start, a thread with a late link and a late commit of its main session. For each page function, it compares the results before the job (raw rows), after the job and after a backfill, for windows that start and end inside an hour, with team, person and agent filters. Both sides share the builder, so the other tests check that the builder follows the rules of each page.
 
 ## 7. Edge hours
 
-A window `[since, until)` reads the stored rows of the whole hours inside it. It reads the raw rows of the two parts that are not whole hours, `[since, next hour)` and `[last hour, until)`, through the same SQL function. These parts have at most 2 hours of rows, about 6,000 events at this scale, so they take about 10 ms with the `time` index.
+A window `[since, until)` reads the stored rows of the whole hours inside it. It builds the rows of `[since, next hour)` and `[last hour, until)` from raw rows through the same builder, with the `time` index.
 
-The hours are UTC. A day in the dashboard time zone is a set of whole hours when the offset of the zone is whole hours. For a zone with a 30 or 45 minute offset, the tables must use 15-minute buckets.
+The hours are UTC. A day in the dashboard time zone is a set of whole hours when the offset of the zone is whole hours. A zone with a 30 or 45 minute offset is not supported: its days and hours of the series would be wrong.
 
-Intervals and waits have exact times, so a window clips them at `since` and `until`, without an edge rule.
+Turns have exact times, so a window cuts them at `since` and `until`, without an edge rule. A prompt counts in the window of its time, and a wait in the window of the prompt that ends it.
 
-## 8. The two planned changes
+Savings estimates come from the whole session of each request. The whole hours come from `session_savings`. The requests of the edges and of the queued sessions get their estimates at read time, from their whole sessions.
 
-`Geared.Analytics.Timing` has the human time and the prompt origin rules below. It computes them from the raw rows at query time. The cycle query in it is the SQL that a builder of `session_intervals` and `session_waits` can use, and `Timing.merge/1` is the merge that a query can do in SQL.
+## 8. Human time and prompt origin
 
-- **Human time as merged intervals.** Human time for each person becomes the union of the human intervals of all sessions of the person, not a sum for each session. A union cannot come from added rows, so `session_intervals` keeps the intervals of each session. A query merges the intervals of a person inside the window with one window-function pass (sort by start, start a new group when an interval starts after the end of the group). A 30-day range has about 60,000 intervals, so the merge takes about 50 ms. A wait over 15 min is time away, with the same limit as the session spans.
-- **Prompt origin.** The builder joins each prompt to the origin that the client sends, by `prompt_id`. Only human prompts count in human prompts, waits, human time and modes. A turn end while background tasks run starts no wait. When the origin arrives after the prompt, the refresh of the session builds its rows again.
-- **Subagent cost.** `agent_id` is in the key of `session_hours` and `session_hour_models`, so cost splits by subagent without a new query.
+These rules from `Geared.Analytics.Timing` are in the turn builder. Changes:
+
+- The turns of a session come from all its rows, not only from the rows in the window. A window cuts them. Before, a session over the window start began with its first prompt inside the window, and the prompt source of a session could change with the window.
+- The person and team of the human time are those of the session (section 5).
+- The merge of intervals runs in SQL (`Timing.union_seconds/2`), for each person, each team and each person and day. Durations are in UTC, so an interval over a change of daylight saving time has its real length.
+- The supervision load (agent hours by local day, peaks, human hours, waits, after hours) runs in SQL. The Elixir helpers `peak/1`, `split_at_midnight/2`, `after_hours?/1` and `Timing.load/1` are gone, and a test of `Supervision.load/1` checks their rules.
 
 ## 9. Migration and backfill
 
-- Measured: the `session_facts` backfill over 13.3 M events took 12 s. The six indexes took 89 s together, with `CREATE INDEX CONCURRENTLY`, and ingest goes on while they build.
-- Estimated: one pass over the events takes 7 to 10 s on this laptop. The hour tables need one grouped pass each. The intervals and the waits need one sort of all events by session and time. The full backfill takes about 5 to 10 min and adds about 1 GB of tables.
-- The backfill runs in time batches while ingest goes on, because each insert refreshes its own keys. It must finish before the first retention delete, because Geared cannot build rollup rows after retention deleted their raw rows.
+- The migration adds the tables and the facts columns, and builds the new facts of all sessions. It does not build rollup rows. It sets `rollup_state.backfill_before` to the next hour when raw rows exist.
+- The job builds the history in day batches, from now back to the oldest row, between the refreshes of the queue. A batch builds again all sessions with a row in its day, so ingest goes on during the backfill.
+- Until the backfill is done, a page reads the hours before `backfill_before` from raw rows, so it is correct but slow for old windows.
+- `Geared.Retention.run/1` deletes nothing while the backfill runs, because a rollup row cannot come back after its raw rows are gone.
 
 ## 10. Slower cells: causes and fixes
 
@@ -134,7 +147,4 @@ Not fixed yet:
 - At 90 days, the commit times of `/delivery` take 4.3 s in the bench and 0.3 s alone. The query reads the pages of all 180,000 commits (70,700 buffers). The probable cause, not verified: the old commit query read all these pages just before, and the new one reads only half of them, so the commit times read the other half from disk. The database is 10 GB and the laptop has 16 GB of memory, so all timings vary from run to run.
 - `overview.ex`, `attention.ex`, `modes.ex`, `savings.ex` and `people.ex` also read rows for a session list without a time bound. They can use `of_sessions/2`. This change did not edit them, but they get the fix for generic plans.
 
-Other:
-
-- Each page loads its data twice on the first visit: once for the HTML and once when the socket connects. The timings above count one load.
-- The savings estimates and the waits load rows into Elixir. Section 5 replaces them with `session_savings` and `session_waits`.
+The rollups (sections 4 to 9) replace the session costs and the sessions of the delivery page with `session_hours`, and the permission decisions with `session_hour_decisions`. Section 11 has the new timings.

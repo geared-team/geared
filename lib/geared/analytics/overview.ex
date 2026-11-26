@@ -193,21 +193,11 @@ defmodule Geared.Analytics.Overview do
   end
 
   # The pull requests of the window, each with the session of its first
-  # link, through the index on the URL of the links.
+  # link. The links come from the index on their URL, for the pull
+  # requests of the window only.
   defp linked_prs(filters, time_field) do
-    first_link =
-      from(e in Event,
-        where: e.kind == "pull_request" and fragment("?->>'url'", e.data) == parent_as(:pr).url,
-        order_by: e.time,
-        limit: 1,
-        select: %{session_id: e.session_id, agent: e.agent}
-      )
-
     query =
       from(p in PullRequest,
-        as: :pr,
-        inner_lateral_join: l in subquery(first_link),
-        on: true,
         left_join: dp in "delivery_production",
         on: dp.repo == p.repo and dp.sha == p.merge_commit_sha,
         select: %{
@@ -220,13 +210,11 @@ defmodule Geared.Analytics.Overview do
           reverted_at: p.reverted_at,
           checks: p.merge_checks,
           reached_at: type(dp.reached_at, :utc_datetime),
-          escape: dp.escape,
-          session_id: l.session_id,
-          agent: l.agent
+          escape: dp.escape
         }
       )
 
-    query =
+    prs =
       case time_field do
         :merged_at ->
           where(query, [p], p.merged_at >= ^filters.since and p.merged_at < ^filters.until)
@@ -240,12 +228,24 @@ defmodule Geared.Analytics.Overview do
               coalesce(p.merged_at, p.closed_at) < ^filters.until
           )
       end
+      |> Repo.all()
 
-    query
-    |> then(fn q ->
-      if filters[:agent], do: where(q, [_p, l], l.agent == ^filters.agent), else: q
-    end)
-    |> Repo.all()
+    links =
+      from(e in Event,
+        where:
+          e.kind == "pull_request" and
+            fragment("?->>'url'", e.data) in ^Enum.map(prs, & &1.url),
+        distinct: fragment("?->>'url'", e.data),
+        order_by: [fragment("?->>'url'", e.data), e.time],
+        select: {fragment("?->>'url'", e.data), %{session_id: e.session_id, agent: e.agent}}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    for pr <- prs,
+        link = links[pr.url],
+        is_nil(filters[:agent]) or link.agent == filters[:agent],
+        do: Map.merge(pr, link)
   end
 
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
