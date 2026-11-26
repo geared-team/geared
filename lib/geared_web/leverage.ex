@@ -66,7 +66,7 @@ defmodule GearedWeb.Leverage do
             {label, key, format} <- [
               {"Sessions", :sessions, &Integer.to_string/1},
               {"Spend", :spend, &usd/1},
-              {"Merged changes", :deliveries, &Integer.to_string/1}
+              {"Deliveries", :deliveries, &Integer.to_string/1}
             ]
           }
           id={"modes-#{key}"}
@@ -81,7 +81,7 @@ defmodule GearedWeb.Leverage do
         <span class="ml-3 mr-1 inline-block size-2.5 rounded-sm bg-muted-foreground/50" />Autonomous: the agent runs alone, for example <code>claude -p</code>,
         <code>codex exec</code>
         or a CI job.
-        Ratio counts only the merged changes of interactive sessions. Geared calls a session autonomous only when the agent says so and no person acted in it.
+        Ratio counts only the deliveries of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
       </p>
     </.card>
 
@@ -89,7 +89,7 @@ defmodule GearedWeb.Leverage do
       <.card id="leverage" title="Leverage map: last 4 weeks">
         <Viz.leverage_map id="leverage-map" trails={@report.trails} />
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is a team in one week: human hours across, merged changes of interactive sessions up. The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
+          Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
         </p>
       </.card>
       <.card id="flow" title="Where the money went">

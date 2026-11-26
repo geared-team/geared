@@ -7,17 +7,25 @@ defmodule Geared.Analytics.Overview do
     without a commit.
   - Slip: how much of the delivered code survives, how many pull requests
     needed rework, how many were closed without a merge, and the escape
-    rate: merged pull requests that were reverted or failed the checks on
-    their merge commit.
+    rate of the deliveries.
 
   Definitions:
 
   - A delivery is an agent pull request (linked through the hook) that was
-    merged in the window. The team of a delivery is the team of its first
-    linked session.
+    merged in the window, or an agent commit that reached the default
+    branch in the window without a pull request
+    (`Geared.Outcomes.Deployments`). The team of a delivery is the team of
+    its first linked session, or of the session of the commit.
   - Ratio counts only the deliveries of interactive sessions. A delivery
-    from an autonomous session (`Geared.Analytics.Modes`) had no person in
-    its session, so it is in `autonomous_deliveries` and not in the ratio.
+    from an autonomous session (`Geared.Analytics.Modes`), a direct push
+    included, had no person in its session, so it is in
+    `autonomous_deliveries` and not in the ratio.
+  - Escape has one rule for each repository. A repository with a
+    successful production deployment uses the production rule: reverted
+    after it reached production, or in a failed or rolled back deployment.
+    The other repositories use the merge rule: reverted on the default
+    branch, or the checks on the merge commit (or the pushed commit)
+    failed.
   - Human attention is the Claude Code active time of type `user`, from
     OpenTelemetry, in the window. Codex reports no human time.
   - Spend is the cost of all model requests in the window, from
@@ -32,11 +40,12 @@ defmodule Geared.Analytics.Overview do
   alias Geared.Repo
   alias Geared.Activity.{Event, MetricPoint}
   alias Geared.Analytics.Delivery
-  alias Geared.Outcomes.PullRequest
+  alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   @doc "The numbers for one window: `total` and a list of `teams`."
   def overview(filters) do
     teams = session_teams()
+    deploy_repos = Deployments.deploy_repos()
     deliveries = deliveries(filters, teams)
     human = by_team(human_seconds(filters, teams))
     spend = by_team(spend(filters))
@@ -57,7 +66,8 @@ defmodule Geared.Analytics.Overview do
           Map.get(human, team, 0.0),
           Map.get(spend, team, 0.0),
           Map.get(idle, team, 0.0),
-          Enum.filter(resolved, &(&1.team == team))
+          Enum.filter(resolved, &(&1.team == team)),
+          deploy_repos
         )
       end
 
@@ -68,15 +78,25 @@ defmodule Geared.Analytics.Overview do
         human |> Map.values() |> Enum.sum(),
         spend |> Map.values() |> Enum.sum(),
         idle |> Map.values() |> Enum.sum(),
-        resolved
+        resolved,
+        deploy_repos
       )
 
     %{total: total, teams: team_rows, coverage: Delivery.hook_coverage(filters)}
   end
 
-  defp numbers(team, deliveries, human_seconds, spend, idle, resolved) do
+  defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
     count = length(deliveries)
     autonomous = Enum.count(deliveries, &(&1.mode == :autonomous))
+    deployed = Enum.filter(deliveries, &MapSet.member?(deploy_repos, &1.repo))
+
+    {with_data, without_data} =
+      deliveries
+      |> Enum.map(& &1.repo)
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.split_with(&MapSet.member?(deploy_repos, &1))
+
     hours = human_seconds / 3600
     merged = Enum.filter(resolved, &(&1.state == "merged"))
     checked = Enum.filter(merged, &(&1.surviving_lines && &1.additions && &1.additions > 0))
@@ -85,6 +105,7 @@ defmodule Geared.Analytics.Overview do
     %{
       team: team,
       deliveries: count,
+      direct: Enum.count(deliveries, &(&1.kind == :direct)),
       autonomous_deliveries: autonomous,
       human_hours: hours,
       spend: spend,
@@ -101,11 +122,14 @@ defmodule Geared.Analytics.Overview do
         ),
       rejected: if(resolved != [], do: (length(resolved) - length(merged)) / length(resolved)),
       escape:
-        if(merged != [],
-          do:
-            Enum.count(merged, &(&1.reverted_at != nil or &1.merge_checks == "failure")) /
-              length(merged)
-        )
+        if(count > 0, do: Enum.count(deliveries, &Deployments.escaped?(&1, deploy_repos)) / count),
+      escape_rules: %{production: length(deployed), merge: count - length(deployed)},
+      production: %{
+        deliveries: length(deployed),
+        reached: Enum.count(deployed, & &1.reached_at),
+        repos: with_data,
+        repos_without: without_data
+      }
     }
   end
 
@@ -123,12 +147,36 @@ defmodule Geared.Analytics.Overview do
     |> Map.new()
   end
 
-  # Merged pull requests with `merged_at` in the window, with the team of
-  # the first linked session.
+  # Merged pull requests with `merged_at` in the window and direct pushes
+  # with the commit in the window, with the team and the mode of their
+  # session.
   defp deliveries(filters, teams) do
-    prs = with_team(linked_prs(filters, :merged_at), filters, teams)
-    modes = Geared.Analytics.Modes.of(Enum.map(prs, & &1.session_id))
-    Enum.map(prs, &Map.put(&1, :mode, modes[&1.session_id]))
+    prs = filters |> linked_prs(:merged_at) |> Enum.map(&Map.put(&1, :kind, :pull_request))
+    deliveries = with_team(prs ++ direct_deliveries(filters), filters, teams)
+    modes = Geared.Analytics.Modes.of(Enum.map(deliveries, & &1.session_id))
+    Enum.map(deliveries, &Map.put(&1, :mode, modes[&1.session_id]))
+  end
+
+  defp direct_deliveries(filters) do
+    from(d in DirectDelivery,
+      left_join: dp in "delivery_production",
+      on: dp.repo == d.repo and dp.sha == d.sha,
+      where: d.committed_at >= ^filters.since and d.committed_at < ^filters.until,
+      select: %{
+        repo: d.repo,
+        session_id: d.session_id,
+        agent: d.agent,
+        reverted_at: d.reverted_at,
+        checks: d.checks,
+        reached_at: type(dp.reached_at, :utc_datetime),
+        escape: dp.escape
+      }
+    )
+    |> then(fn q ->
+      if filters[:agent], do: where(q, [d], d.agent == ^filters.agent), else: q
+    end)
+    |> Repo.all()
+    |> Enum.map(&Map.put(&1, :kind, :direct))
   end
 
   # Merged or closed pull requests that were resolved in the window.
@@ -157,14 +205,19 @@ defmodule Geared.Analytics.Overview do
       from(p in PullRequest,
         join: l in subquery(first_links),
         on: l.url == p.url,
+        left_join: dp in "delivery_production",
+        on: dp.repo == p.repo and dp.sha == p.merge_commit_sha,
         select: %{
           url: p.url,
+          repo: p.repo,
           state: p.state,
           additions: p.additions,
           surviving_lines: p.surviving_lines,
           commits_after_open: p.commits_after_open,
           reverted_at: p.reverted_at,
-          merge_checks: p.merge_checks,
+          checks: p.merge_checks,
+          reached_at: type(dp.reached_at, :utc_datetime),
+          escape: dp.escape,
           session_id: l.session_id,
           agent: l.agent
         }

@@ -1,5 +1,8 @@
 defmodule GearedWeb.DeliveryLive do
-  @moduledoc "Shows how agent sessions turn into commits, pull requests and merges."
+  @moduledoc """
+  Shows how agent sessions turn into commits, pull requests, merges, direct
+  pushes and production deployments.
+  """
 
   use GearedWeb, :live_view
 
@@ -37,7 +40,7 @@ defmodule GearedWeb.DeliveryLive do
       <.page_header eyebrow="Delivery">
         From session to merge
         <:subtitle>
-          How agent sessions turn into commits, pull requests and merges. Sessions and cost come from OpenTelemetry, commits and repositories from the agent hook, and pull request states from GitHub.
+          How agent sessions turn into commits, pull requests, merges and production deployments. Sessions and cost come from OpenTelemetry, commits and repositories from the agent hook, and pull request states and deployments from GitHub.
         </:subtitle>
       </.page_header>
 
@@ -103,7 +106,7 @@ defmodule GearedWeb.DeliveryLive do
         </.card>
       </div>
 
-      <section id="lead-times" class="grid gap-3 sm:grid-cols-3">
+      <section id="lead-times" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat
           id="lead-first-commit"
           label="Session start to first commit"
@@ -122,7 +125,63 @@ defmodule GearedWeb.DeliveryLive do
           value={hours(@d.lead_times.pr_to_merge)}
           hint="median"
         />
+        <.stat
+          id="lead-production"
+          label="First commit to production"
+          value={hours(@d.lead_times.to_production)}
+          hint="median, for deliveries in repositories with production deployments"
+        />
       </section>
+
+      <.card id="production" title="Deliveries and production">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Repository</.th>
+                <.th numeric>Deliveries</.th>
+                <.th numeric>Without a pull request</.th>
+                <.th numeric>Reached production</.th>
+                <.th numeric>Escaped</.th>
+                <.th>Escape rule</.th>
+              </tr>
+            </thead>
+            <tbody class="font-mono text-xs">
+              <tr
+                :for={r <- @d.production}
+                id={"production-#{String.replace(r.repo, ~r/[^\w-]/, "-")}"}
+                class="border-t border-border"
+              >
+                <td class="py-2.5 pr-4">{r.repo}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{r.deliveries}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{r.direct}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">
+                  <%= if r.deployed do %>
+                    {r.reached}
+                    <span class="text-muted-foreground">
+                      ({share_label(r.reached, r.deliveries)})
+                    </span>
+                  <% else %>
+                    <span class="text-muted-foreground">no deployments</span>
+                  <% end %>
+                </td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{r.escaped}</td>
+                <td class="py-2.5 font-sans text-xs text-muted-foreground">
+                  {if r.deployed,
+                    do: "Reverted after production, or a failed or rolled back deployment",
+                    else: "Reverted, or failed checks on the merged commit"}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <.empty :if={@d.production == []}>
+            No merged pull request or direct push from these sessions.
+          </.empty>
+        </div>
+        <p class="mt-3 text-xs text-muted-foreground">
+          A delivery is a merged agent pull request, or an agent commit that reached the default branch without a pull request. Production comes from GitHub deployments to the environments in GEARED_PRODUCTION_ENVIRONMENTS (default: production). A repository without them shows no production numbers.
+        </p>
+      </.card>
 
       <.card id="by-agent" title="By agent">
         <div class="overflow-x-auto">

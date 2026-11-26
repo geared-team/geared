@@ -1,7 +1,8 @@
 # Synthetic demo data: 4 teams, 22 people and 28 days of Claude Code,
 # Codex and Cursor sessions, sent through the same ingest paths as real data
 # (OpenTelemetry and agent hooks), plus GitHub pull request rows, paid
-# seats and three changes for the changes page.
+# seats, three changes for the changes page, direct pushes and production
+# deployments for acme/api and acme/web.
 #
 # About 15% of the sessions are autonomous (claude -p, codex exec). ana runs
 # 4 to 6 sessions in parallel. marco often works in the evening and on
@@ -15,7 +16,8 @@
 #     GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 
 alias Geared.{Ingest, Repo, Seats}
-alias Geared.Outcomes.PullRequest
+import Ecto.Query
+alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery, PullRequest}
 
 :rand.seed(:exsss, {7, 11, 2026})
 
@@ -371,7 +373,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
         repo = Enum.random(repos)
         commits = Enum.random(1..4)
 
-        shas =
+        made =
           for c <- 1..commits do
             sha = hex.(40)
             at = DateTime.add(start, trunc(c / (commits + 1) * hours * 3600))
@@ -395,12 +397,31 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               }
             )
 
-            sha
+            {sha, DateTime.truncate(at, :second)}
           end
 
+        shas = Enum.map(made, &elem(&1, 0))
         pr_odds = if since_change?.(team, "growth", start, review_skill), do: 0.9, else: 0.55
 
-        if :rand.uniform() < pr_odds do
+        # One roll: a pull request, a direct push of the last commit to the
+        # default branch, or neither. A commit is never in both.
+        delivery = :rand.uniform()
+
+        if delivery >= pr_odds and delivery < pr_odds + 0.15 do
+          {sha, at} = List.last(made)
+
+          Repo.insert!(%DirectDelivery{
+            repo: repo,
+            sha: sha,
+            session_id: id,
+            agent: agent,
+            committed_at: at,
+            checks: if(:rand.uniform() < 0.9, do: "success", else: "failure"),
+            synced_at: DateTime.truncate(now, :second)
+          })
+        end
+
+        if delivery < pr_odds do
           :counters.add(pr_number, 1, 1)
           number = 100 + :counters.get(pr_number, 1)
           url = "https://github.com/#{repo}/pull/#{number}"
@@ -439,6 +460,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               additions: additions,
               deletions: trunc(additions * uniform.(0.05, 0.5)),
               changed_files: Enum.random(1..9),
+              merge_commit_sha: if(state == "merged", do: hex.(40)),
               commit_shas: shas,
               commits_after_open: Enum.random([0, 0, 0, 1, 1, 2, 3]),
               surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.6, 1.0))),
@@ -593,6 +615,100 @@ for k <- 1..8 do
     context: &(50_000 + &1 * 1_500),
     tools: for(m <- [10, 25, 40, 55], do: {"mcp__grafana__query_range", 120_000, m, %{}})
   })
+end
+
+
+# Production deployments for two repositories. The default branch is one
+# line of the deliveries in time order. Each day, a deployment ships the
+# newest delivery. acme/api has one failed deployment and one revert of a
+# direct push. acme/web has one rollback to the SHA of the deployment before.
+iso = &DateTime.to_iso8601/1
+
+for {repo, failed, rollback} <- [{"acme/api", 6, nil}, {"acme/web", nil, 5}] do
+  deliveries =
+    Repo.all(
+      from p in PullRequest,
+        where: p.repo == ^repo and p.state == "merged" and not is_nil(p.merge_commit_sha),
+        select: {p.merge_commit_sha, p.merged_at}
+    ) ++
+      Repo.all(from d in DirectDelivery, where: d.repo == ^repo, select: {d.sha, d.committed_at})
+
+  deliveries = Enum.sort_by(deliveries, &elem(&1, 1), DateTime)
+
+  {branch, _} =
+    Enum.map_reduce(deliveries, [], fn {sha, at}, parents ->
+      {%{
+         "sha" => sha,
+         "parents" => Enum.map(parents, &%{"sha" => &1}),
+         "commit" => %{"message" => "change", "committer" => %{"date" => iso.(at)}}
+       }, [sha]}
+    end)
+
+  # A revert of the oldest direct push of acme/api, 2 days after it.
+  branch =
+    case {repo, Repo.one(from d in DirectDelivery, where: d.repo == ^repo, order_by: d.committed_at, limit: 1)} do
+      {"acme/api", %DirectDelivery{} = d} ->
+        [
+          %{
+            "sha" => hex.(40),
+            "parents" => [],
+            "commit" => %{
+              "message" => "Revert \"change\"\n\nThis reverts commit #{d.sha}.",
+              "committer" => %{"date" => iso.(DateTime.add(d.committed_at, 2 * 86_400))}
+            }
+          }
+          | branch
+        ]
+
+      _ ->
+        branch
+    end
+
+  Deployments.put_reverts(repo, branch)
+
+  deploys =
+    for day <- 27..0//-1,
+        at = now |> DateTime.add(-day * 86_400) |> DateTime.truncate(:second),
+        {sha, _} = deliveries |> Enum.filter(&(DateTime.compare(elem(&1, 1), at) == :lt)) |> List.last() || {nil, nil},
+        sha do
+      {at, sha}
+    end
+    |> Enum.dedup_by(&elem(&1, 1))
+    |> Enum.with_index()
+
+  # The deployment at index `failed` fails. A rollback to the SHA before
+  # follows the deployment at index `rollback`.
+  {_, rows} =
+    Enum.reduce(deploys, {nil, []}, fn {{at, sha}, i}, {previous, rows} ->
+      failed = i == failed
+      row = %{sha: sha, created_at: at, state: if(failed, do: "failure", else: "success"), succeeded_at: if(not failed, do: DateTime.add(at, 300))}
+
+      rows =
+        if i == rollback and previous,
+          do: [%{row | sha: previous, created_at: DateTime.add(at, 3600), succeeded_at: DateTime.add(at, 3900)}, row | rows],
+          else: [row | rows]
+
+      {if(failed, do: previous, else: sha), rows}
+    end)
+
+  rows
+  |> Enum.reverse()
+  |> Enum.with_index(1)
+  |> Enum.each(fn {row, i} ->
+    Repo.insert!(
+      struct(
+        Deployment,
+        Map.merge(row, %{
+          repo: repo,
+          github_id: i,
+          environment: "production",
+          synced_at: DateTime.truncate(now, :second)
+        })
+      )
+    )
+  end)
+
+  Deployments.put_links(repo, branch)
 end
 
 IO.puts("Seeded synthetic demo data.")

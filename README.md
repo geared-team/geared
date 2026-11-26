@@ -196,9 +196,48 @@ Rules of the metrics:
 - Merge rate is merged pull requests divided by merged and closed pull requests. Open pull requests are not in the rate.
 - The cost of a session is split evenly across the pull requests that it is linked to. Cost per merged pull request is an estimate.
 - A merged pull request is not read again. A closed pull request is read again, because it can be reopened.
-- Escape rate is the share of merged pull requests that were reverted on the default branch, or whose merge commit failed its checks. A revert commit says "This reverts commit <sha>", and in a squash merge that SHA is the merge commit. Geared checks merged pull requests of the last 90 days on each sync.
+- Escape rate is the share of merged pull requests that were reverted on the default branch, or whose merge commit failed its checks. A revert commit says "This reverts commit <sha>", and in a squash merge that SHA is the merge commit. Geared checks merged pull requests of the last 90 days on each sync. This is the merge rule. A repository with production deployments uses the production rule (see "Deliveries and production").
 - Review load: reviews per pull request, the time to the first review, pull requests with changes requested, and the share that the busiest reviewer reviewed.
 - Code survival is the share of added lines of merged pull requests that git blame still gives to the pull request in the default branch. The commits of the pull request and its merge commit count, so squash merges work. Rebase merges with more than one commit, moved lines and reformatted lines count as removed. Geared measures it on the merge day and again 7, 30 and 90 days after the merge, and the outcomes page shows the curve.
+
+## Deliveries and production
+
+A delivery is an agent change that reached the default branch of its repository. Pull requests and reviews are only one way to check a change, so Geared counts two kinds of delivery:
+
+- A merged agent pull request. Its commit is the merge commit, which is the squash commit for a squash merge.
+- An agent commit from the hook that is on the default branch and that GitHub links to no pull request. This is a direct push. Each commit is one delivery.
+
+Ratio and Friction on the overview count both kinds.
+
+### Production
+
+Geared reads GitHub deployments for each repository with an agent delivery in the last 90 days.
+
+- A deployment counts as production when its environment is in `GEARED_PRODUCTION_ENVIRONMENTS`, for example `production,github-pages`. The default is `production`. Letter case does not matter. Geared does not use the `production_environment` flag of GitHub, because Vercel and other tools do not set it.
+- A deployment succeeded when one of its statuses is `success`. GitHub marks an older deployment `inactive` when a newer one succeeds, so the latest status is not enough.
+- A deployment contains a delivery when the commit of the delivery is the deployment commit or one of its ancestors on the default branch.
+- A delivery reached production at the first successful deployment that contains it. The delivery page shows the median time from the first agent commit to production.
+
+### Escape rate
+
+Each repository uses one of two rules:
+
+- **Production rule**, for a repository with a successful production deployment. A delivery escaped when a later successful deployment no longer contains it (a rollback to an older commit), when a failed deployment contains it and the deployment before did not, or when a revert reached the default branch after the delivery reached production. Before the first successful deployment that Geared read, a failed deployment marks nothing.
+- **Merge rule**, for the other repositories. A delivery escaped when a revert of it is on the default branch, or when the checks on its merge commit or pushed commit failed.
+
+The Slip answer and the delivery page say which rule applies.
+
+### GitHub requests
+
+On each sync, for each repository with an agent delivery:
+
+1. One list of the default branch commits since the oldest delivery, at most 1000 commits (10 requests). This list shows which agent commits are on the default branch, the parents of each commit and the revert commits. The compare API needs one request for each commit or pair. GraphQL needs a token, so the tests cannot read the public API with it.
+2. One request for the pull requests of each new agent commit on the default branch.
+3. One request for the check runs of each direct push, until the checks finish.
+4. The deployments of each production environment, at most 300 (3 requests).
+5. One request for the statuses of each deployment, until it has a final state.
+
+The sync button on the outcomes page and `mix geared.outcomes` read the deliveries and deployments after the pull requests.
 
 ## Weekly digest, budgets and alerts
 
@@ -317,7 +356,7 @@ The thresholds come from local Claude Code transcripts: the median session has 2
 
 ## Demo data
 
-`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago, so their seats show as idle. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. Use a separate database:
+`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago, so their seats show as idle. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -333,17 +372,21 @@ Geared removes these attributes before it stores anything: `prompt`, `prompt_tex
 - `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
 - `events`: one row for each log event, with a common `kind` for both agents: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error`, `session_start`, `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
 - `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
+- `direct_deliveries`: one row for each agent commit that reached the default branch without a pull request.
+- `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.
+- `delivery_production`: the first successful deployment that contains each delivery, and the escape of the delivery.
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
 
 The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared.
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Ratio: merged agent changes of interactive sessions per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and merged changes for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
+- **Overview (`/`):** three answers for the period. Ratio: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Friction: agent spend per delivery, and the share of spend in sessions without a commit. Slip: code survival, rework, pull requests closed without a merge and the escape rate, with the escape rule that applies. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
 - **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
+- **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
@@ -370,7 +413,7 @@ The tests use no stubs, fakes or mocks. The decisions are in functions that the 
 
 The external tests send real requests. They do not run by default.
 
-- **GitHub:** run `mix test --only external`. The tests call the public GitHub API without a token. GitHub allows 60 anonymous requests an hour, and one run makes 8.
+- **GitHub:** run `mix test --only external`. The tests call the public GitHub API without a token. GitHub allows 60 anonymous requests an hour, and one run makes 12.
 - **Slack:** make an incoming webhook for a test channel. Then run `GEARED_SLACK_TEST_WEBHOOK=<webhook URL> mix test --include external`. The channel gets two digests. Without the variable, the test is skipped.
 - **Client and server:** start a Geared server. Then run `GEARED_TEST_SERVER=http://localhost:4000 cargo test -- --ignored` in `client/`. If the server has ingest tokens, also set `GEARED_TEST_TOKEN`. The test sends one turn end in the session `geared-client-test`.
 

@@ -29,7 +29,7 @@ defmodule GearedWeb.AnswersTest do
     a = Answers.answers(numbers([]), numbers(ratio: 1.0, spend_per_delivery: 100.0), context())
 
     assert a.ratio.value == "2.0 / h"
-    assert a.ratio.sentence =~ "8 changes merged for 4.0 h of human attention"
+    assert a.ratio.sentence =~ "8 changes delivered for 4.0 h of human attention"
     assert a.ratio.delta == {"↑ 100%", :good}
     assert a.friction.value == "$50.00"
     assert a.friction.delta == {"↓ 50%", :good}
@@ -38,11 +38,11 @@ defmodule GearedWeb.AnswersTest do
 
   test "the ratio names the deliveries of autonomous sessions apart" do
     some = Answers.answers(numbers(autonomous_deliveries: 2, ratio: 1.5), nil, context())
-    assert some.ratio.sentence =~ "6 changes merged for 4.0 h"
-    assert some.ratio.sentence =~ "Autonomous sessions merged 2 changes more"
+    assert some.ratio.sentence =~ "6 changes delivered for 4.0 h"
+    assert some.ratio.sentence =~ "Autonomous sessions delivered 2 changes more"
 
     all = Answers.answers(numbers(autonomous_deliveries: 8, ratio: nil), nil, context())
-    assert all.ratio.value == "8 merged"
+    assert all.ratio.value == "8 delivered"
     assert all.ratio.sentence =~ "all from autonomous sessions"
   end
 
@@ -50,17 +50,17 @@ defmodule GearedWeb.AnswersTest do
     assert Answers.answers(numbers([]), nil, context(:no_token)).ratio.sentence =~
              "GEARED_GITHUB_TOKEN"
 
-    assert Answers.answers(numbers([]), nil, context(:no_links)).ratio.sentence =~
-             "Install the hook"
+    none = numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil)
+    assert Answers.answers(none, nil, context(:no_links)).ratio.sentence =~ "Install the hook"
 
     no_merge =
       Answers.answers(numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil), nil, context())
 
     assert no_merge.ratio.value == "–"
-    assert no_merge.friction.sentence =~ "no agent pull request merged"
+    assert no_merge.friction.sentence =~ "delivered no agent change"
 
     no_human = Answers.answers(numbers(human_hours: 0.0, ratio: nil), nil, context())
-    assert no_human.ratio.value == "8 merged"
+    assert no_human.ratio.value == "8 delivered"
     assert no_human.ratio.sentence =~ "no human active time"
 
     no_cost = Answers.answers(numbers(spend: 0.0, spend_per_delivery: nil), nil, context())
@@ -68,6 +68,33 @@ defmodule GearedWeb.AnswersTest do
 
     nothing = Answers.answers(numbers(survival: nil, rework: nil, rejected: nil), nil, context())
     assert nothing.slip.value == "–"
+  end
+
+  test "the answers name the repositories with deployment data and the escape rule" do
+    deployed =
+      numbers(
+        direct: 3,
+        production: %{deliveries: 5, reached: 4, repos: ["acme/web"], repos_without: ["acme/api"]},
+        escape: 0.25,
+        escape_rules: %{production: 5, merge: 3}
+      )
+
+    a = Answers.answers(deployed, nil, context())
+    assert a.ratio.sentence =~ "3 deliveries reached the default branch without a pull request"
+    assert a.ratio.sentence =~ "4 of 5 changes in acme/web reached production"
+    assert a.ratio.sentence =~ "1 other repository has no deployment data"
+    assert a.friction.sentence =~ "4 of 5 changes in acme/web reached production"
+    assert a.slip.sentence =~ "25% of the deliveries escaped: for the 5 in repositories"
+
+    none =
+      numbers(production: %{deliveries: 0, reached: 0, repos: [], repos_without: ["acme/api"]})
+
+    assert Answers.answers(none, nil, context()).ratio.sentence =~ "cannot see which changes"
+
+    merge_only = numbers(escape: 0.5, escape_rules: %{production: 0, merge: 2})
+
+    assert Answers.answers(merge_only, nil, context()).slip.sentence =~
+             "escaped: reverted, or failed the checks on the merge commit"
   end
 
   test "Slip compares the revert shares of agent and human changes only when both are known" do

@@ -548,7 +548,11 @@ defmodule Geared.Outcomes do
     end)
   end
 
-  @doc "Agent commits since `since` that no pull request link has yet."
+  @doc """
+  Agent commits since `since` that no pull request link has yet and that
+  are not a direct push (`Geared.Outcomes.DirectDelivery`). A direct push
+  stores the full SHA, and a hook row can have a short one.
+  """
   def pending_commits(since) do
     linked =
       from(e in Event,
@@ -557,6 +561,8 @@ defmodule Geared.Outcomes do
       )
       |> Repo.all()
       |> MapSet.new()
+
+    direct = Repo.all(from d in Geared.Outcomes.DirectDelivery, select: d.sha)
 
     from(e in Event,
       where: e.kind == "commit" and e.time >= ^since,
@@ -571,6 +577,7 @@ defmodule Geared.Outcomes do
     )
     |> Repo.all()
     |> Enum.reject(&MapSet.member?(linked, &1.sha))
+    |> Enum.reject(fn c -> Enum.any?(direct, &String.starts_with?(&1, c.sha)) end)
   end
 
   # GitHub answers 404 or 422 for a commit that is not pushed yet.
