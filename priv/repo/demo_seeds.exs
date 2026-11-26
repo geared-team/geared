@@ -69,6 +69,60 @@ end
 now = DateTime.utc_now()
 pr_number = :counters.new(1, [])
 
+# Review, verification and issue facts of a synthetic pull request. Agent
+# and human pull requests get different odds, so the baseline shows a gap.
+signals = fn kind, state, opened, merged_at, team ->
+  odds =
+    if kind == "agent",
+      do: %{tests: 0.55, ci: 0.3, stamp: 0.45, revert: 0.05, checks: 0.08, changes: 0.3},
+      else: %{tests: 0.7, ci: 0.18, stamp: 0.25, revert: 0.02, checks: 0.04, changes: 0.22}
+
+  reviews = Enum.random([0, 1, 1, 2, 3])
+  merged? = state == "merged"
+  reverted = DateTime.add(merged_at, trunc(uniform.(4, 96) * 3600))
+
+  %{
+    reviews: reviews,
+    reviewers: Enum.take(~w(ana marco hana eli), min(reviews, 2)),
+    first_review_at: if(reviews > 0, do: DateTime.add(opened, trunc(uniform.(0.2, 20) * 3600))),
+    changes_requested: if(reviews > 0 and :rand.uniform() < odds.changes, do: 1, else: 0),
+    test_files: :rand.uniform() < odds.tests,
+    ci_failed: :rand.uniform() < odds.ci,
+    rubber_stamp: if(reviews > 0, do: :rand.uniform() < odds.stamp),
+    merge_checks: if(merged?, do: if(:rand.uniform() < odds.checks, do: "failure", else: "success")),
+    reverted_at:
+      if(merged? and DateTime.compare(reverted, now) == :lt and :rand.uniform() < odds.revert,
+        do: reverted
+      ),
+    issue_keys:
+      if(:rand.uniform() < 0.7,
+        do: ["#{team |> String.slice(0, 4) |> String.upcase()}-#{Enum.random(100..130)}"],
+        else: []
+      )
+  }
+end
+
+# Survival on the merge day, and again after 7 days when the merge is old
+# enough, for the survival rows of the baseline.
+survive = fn
+  %PullRequest{state: "merged", surviving_lines: lines, merged_at: merged_at} = pr ->
+    ages = if DateTime.diff(now, merged_at) > 7 * 86_400, do: [0, 7], else: [0]
+
+    for age <- ages do
+      Repo.insert_all("pull_request_survival", [
+        %{
+          pull_request_id: pr.id,
+          age_days: age,
+          surviving_lines: if(age == 0, do: div(pr.additions + lines, 2), else: lines),
+          checked_at: DateTime.truncate(now, :second)
+        }
+      ])
+    end
+
+  _pr ->
+    :ok
+end
+
 for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
   date = DateTime.add(now, -day * 86_400)
   weekday = Date.day_of_week(DateTime.to_date(date))
@@ -278,7 +332,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           additions = trunc(uniform.(15, 420))
 
           if state == "open" or DateTime.compare(merged_at, now) == :lt do
-            Repo.insert!(%PullRequest{
+            %PullRequest{
               url: url,
               repo: repo,
               number: number,
@@ -296,10 +350,62 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.6, 1.0))),
               survival_checked_at: if(state == "merged", do: DateTime.truncate(now, :second)),
               synced_at: DateTime.truncate(now, :second)
-            })
+            }
+            |> struct!(signals.("agent", state, finish, merged_at, team))
+            |> Repo.insert!()
+            |> survive.()
           end
         end
       end
+    end
+  end
+end
+
+# Human pull requests in the same repositories, for the baseline. No agent
+# session is linked to them.
+human_number = :counters.new(1, [])
+
+for {team, {people, repos}} <- teams, repo <- repos, day <- 28..1//-1 do
+  date = DateTime.add(now, -day * 86_400)
+
+  for _ <- List.duplicate(nil, Enum.random([0, 0, 1, 1, 2])),
+      Date.day_of_week(DateTime.to_date(date)) <= 5 do
+    :counters.add(human_number, 1, 1)
+    number = 5000 + :counters.get(human_number, 1)
+    opened = date |> DateTime.add(trunc(uniform.(8, 18) * 3600)) |> DateTime.truncate(:second)
+    merged_at = DateTime.add(opened, trunc(uniform.(3, 120) * 3600))
+    additions = trunc(uniform.(10, 300))
+
+    roll = :rand.uniform()
+    state = cond do
+      roll < 0.8 -> "merged"
+      roll < 0.88 -> "closed"
+      true -> "open"
+    end
+
+    if state == "open" or DateTime.compare(merged_at, now) == :lt do
+      %PullRequest{
+        url: "https://github.com/#{repo}/pull/#{number}",
+        repo: repo,
+        number: number,
+        title: "Synthetic human change #{number}",
+        state: state,
+        author: Enum.random(people),
+        author_kind: "human",
+        opened_at: opened,
+        merged_at: if(state == "merged", do: merged_at),
+        closed_at: if(state != "open", do: merged_at),
+        additions: additions,
+        deletions: trunc(additions * uniform.(0.1, 0.6)),
+        changed_files: Enum.random(1..7),
+        commits_after_open: Enum.random([0, 0, 1, 1, 1, 2]),
+        surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.7, 1.0))),
+        survival_checked_at: if(state == "merged", do: DateTime.truncate(now, :second)),
+        synced_at: DateTime.truncate(now, :second)
+      }
+      |> struct!(signals.("human", state, opened, merged_at, team))
+      |> Repo.insert!()
+      |> survive.()
     end
   end
 end
