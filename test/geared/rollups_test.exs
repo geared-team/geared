@@ -287,7 +287,6 @@ defmodule Geared.RollupsTest do
       costs: Geared.Analytics.Query.session_costs(["c1", "c2", "c3", "x1", "x1-thread"]),
       turns:
         Rollups.all("session_turns", f, "SELECT * FROM rows ORDER BY session_id, started_at"),
-      turn_classes: TurnClasses.turns(f),
       turn_mix: TurnClasses.mix(f),
       agent_seconds:
         Rollups.all(
@@ -401,7 +400,7 @@ defmodule Geared.RollupsTest do
     assert [_ | _] = first.permissions
     assert first.overview.overview.total.deliveries == 1
     assert Enum.any?(first.agent_seconds, &(&1.seconds > 0))
-    assert Enum.any?(first.turn_classes, &(&1.class == "answer"))
+    assert Enum.any?(first.turns, &(TurnClasses.classify(&1) == "answer"))
 
     # Late rows: an older prompt and a turn end of c2, and the link of the
     # Codex thread to its main session.

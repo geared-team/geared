@@ -117,9 +117,12 @@ defmodule Geared.Analytics.TurnClassesTest do
   end
 
   defp classes(filters) do
-    filters
-    |> TurnClasses.turns()
-    |> Enum.group_by(& &1.session_id, & &1.class)
+    "session_turns"
+    |> Rollups.all(
+      filters,
+      "SELECT * FROM rows WHERE interactive ORDER BY session_id, started_at"
+    )
+    |> Enum.group_by(& &1.session_id, &TurnClasses.classify/1)
   end
 
   # The classes from raw rows, then the same classes from the stored rows.
@@ -177,6 +180,52 @@ defmodule Geared.Analytics.TurnClassesTest do
     assert_classes(f, %{"p1" => ~w(plan plan continue), "p2" => ~w(instruct unclassified)})
   end
 
+  test "a plan exit, a plan rejection and a Cursor question", %{at: at, filters: f} do
+    # Claude Code leaves plan mode through exit_plan_mode in the first turn,
+    # and the person rejects a plan by hand in the second turn.
+    turns("m1", at, [{0, %{}, nil}])
+
+    log("claude_code.permission_mode_changed", "m1", at.(10),
+      from_mode: "plan",
+      to_mode: "default",
+      trigger: "exit_plan_mode"
+    )
+
+    stop("m1", at.(30))
+    turns("m1", at, [{100, %{"own_length" => "1-19", "ack" => "approve"}, nil}])
+    decision("m1", at.(110), "ExitPlanMode", "reject", "user_reject")
+    stop("m1", at.(130))
+    turns("m1", at, [{200, %{}, nil}])
+
+    # Cursor sends the question flag on afterAgentResponse, not on stop.
+    cursor = fn event, s, extra -> hook("u2", event, at.(s), extra, "cursor") end
+    cursor.("beforeSubmitPrompt", 0, Map.delete(@typed, "permission_mode"))
+    cursor.("afterAgentResponse", 20, %{"generation_id" => "g1", "ended_with_question" => true})
+    cursor.("stop", 21, %{"generation_id" => "g1", "status" => "completed"})
+
+    cursor.(
+      "beforeSubmitPrompt",
+      100,
+      Map.merge(Map.delete(@typed, "permission_mode"), %{
+        "own_length" => "1-19",
+        "ack" => "approve"
+      })
+    )
+
+    # Gemini CLI asks for a permission with a notification.
+    hook("g1", "BeforeAgent", at.(0), Map.delete(@typed, "permission_mode"), "gemini_cli")
+    hook("g1", "Notification", at.(5), %{"notification_type" => "ToolPermission"}, "gemini_cli")
+    hook("g1", "AfterAgent", at.(20), %{"ended_with_question" => false}, "gemini_cli")
+
+    assert [%{permission_waits: 1, end_status: "completed"}] = turn_rows(f, "g1")
+
+    assert_classes(f, %{
+      "m1" => ~w(instruct plan correction),
+      "u2" => ~w(instruct answer),
+      "g1" => ~w(instruct)
+    })
+  end
+
   test "a correction follows an interrupt or a rejection by hand", %{at: at, filters: f} do
     # Claude Code runs no Stop after an interrupt, so the first turn has no
     # turn end. The second turn ends with a tool failure by interrupt.
@@ -218,13 +267,16 @@ defmodule Geared.Analytics.TurnClassesTest do
        Map.merge(trace, %{"paste_estimated" => false, "own_length" => "1-19", "ack" => "retry"}),
        %{}},
       {300, %{"own_length" => "1-19", "ack" => "retry"}, %{}},
-      # Cursor marks no paste, so all characters are own text.
-      {400, Map.merge(trace, %{"own_length" => "500-1999"}), %{}},
-      {500, %{"paste_ratio" => "high", "own_length" => "500-1999"}, nil}
+      # 12 lines without paste markers, as the client sends them: the paste
+      # is an estimate, and all characters count as own text, so the turn
+      # is unknown with or without a trace.
+      {400, %{"own_length" => "100-499", "paste_ratio" => "high", "structure" => ["stack_trace"]},
+       %{}},
+      {500, %{"own_length" => "100-499", "paste_ratio" => "high"}, nil}
     ])
 
     assert_classes(f, %{
-      "f1" => ~w(failure_report instruct failure_report retry failure_report unclassified)
+      "f1" => ~w(failure_report instruct failure_report retry unclassified unclassified)
     })
   end
 

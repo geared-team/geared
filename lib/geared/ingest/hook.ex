@@ -34,8 +34,9 @@ defmodule Geared.Ingest.Hook do
 
   Other lifecycle events are signal rows (`Geared.Activity.Event.signals/0`):
   `notification`, `permission_request`, `tool_failure`, `session_end`,
-  `interrupt` and `agent_response`. They are in no rollup, so they do not
-  change turns, prompts or session times.
+  `interrupt` and `agent_response`. They do not change the times of turns,
+  prompts or sessions. The turn rows read them only for the features of a
+  turn (`Geared.Rollups`).
 
   The client sends only fixed values: lengths, counts, flags, IDs and
   values from a short list. Geared keeps each field only when its value is

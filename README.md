@@ -388,14 +388,20 @@ The Codex terminal UI starts an internal thread with its own conversation ID and
 
 The people page shows how each team works with its agents: the share of human turns in each class. This is a description, not a score. No study validates these rules yet, so the page always shows the unclassified share.
 
-The client computes fixed features of each prompt on the machine and sends no text (see "The Geared client"). Geared joins them with what it knows about the turn: the end of the turn before, decisions by hand, plan approvals, interrupts, the permission mode and permission waits. Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The page shows the version of the rules. This is version 1. The first rule that matches gives the class:
+The client computes fixed features of each prompt on the machine and sends no text (see "The Geared client"). Geared adds what it knows about the turn:
+
+- The end of the turn before.
+- Decisions by hand, also plan decisions.
+- Interrupts, the permission mode and permission waits.
+
+Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The page shows the version of the rules. This is version 1. The first rule that matches gives the class:
 
 1. **Agent-started** (excluded): an agent started the prompt (origin `agent`, `cross_session` or `task`), or the turn before ended with a session cron.
 2. **Housekeeping** (neutral): a built-in slash command such as `compact`, `clear`, `context`, `model` or `exit`.
 3. **Plan** (steering): the prompt is in plan mode, or the turn before left plan mode through `exit_plan_mode` or a plan approval by hand.
-4. **Correction** (steering): the turn before was interrupted or had a rejection by hand, and the prompt has own text that is not an acknowledgement and not mostly a paste.
-5. **Answer** (steering): the turn before ended with a question, and the prompt has 1 to 99 characters of own text and is not mostly a paste.
-6. **Failure report** (relay): a stack trace that is mostly a paste, with less than 100 characters of own text.
+4. **Correction** (steering): the turn before was interrupted or had a rejection by hand. The prompt has own text that is not an acknowledgement and not mostly a paste.
+5. **Answer** (steering): the turn before ended with a question. The prompt has 1 to 99 characters of own text and is not mostly a paste.
+6. **Failure report** (relay): a stack trace in a marked paste that is most of the prompt, with less than 100 characters of own text.
 7. **Continue** (relay): an acknowledgement such as "continue" or "yes" with no paste, after a completed turn that did not end with a question. The permission mode must be known, because a short "yes" in plan mode is plan review.
 8. **Retry** (relay): an acknowledgement such as "try again" with no paste.
 9. **Instruct** (steering): 20 or more characters of own text.
@@ -411,6 +417,7 @@ The rules of a turn end:
 Limits:
 
 - A turn without a feature that a rule needs is unclassified, never a wrong class. Turns from older clients and from OpenTelemetry alone are unclassified.
+- A prompt of 10 lines or more without paste markers has an estimated paste. Its own length is then the whole prompt, and its paste ratio is a guess. So it is never a Failure report or an Instruct, and it is often unclassified. This applies to all agents, also to a long typed prompt in Claude Code.
 - Codex sends no last message on `Stop`, so a Codex "yes" is never a Continue.
 - Cursor and Gemini CLI send no permission mode. Their acknowledgements are never a Continue, and their plan turns count as Instruct.
 - Echo (a paste of the agent output) needs a similarity to the agent output, which the client does not compute yet. Version 1 has no Echo class, so a paste of a stack trace that the agent showed counts as a failure report.

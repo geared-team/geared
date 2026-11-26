@@ -264,6 +264,23 @@ fn prompt_features_follow_fixed_rules() {
     ));
     assert_eq!(small["paste_ratio"], "low");
 
+    // 12 lines without markers are an estimated paste, and all characters
+    // are own text. test/geared/analytics/turn_classes_test.exs uses these
+    // values.
+    let long = prompt(&format!(
+        "Traceback (most recent call last):\n{}",
+        "  line of text\n".repeat(11)
+    ));
+    assert_eq!(
+        json!([
+            long["own_length"],
+            long["paste_ratio"],
+            long["paste_estimated"],
+            long["structure"]
+        ]),
+        json!(["100-499", "high", true, ["stack_trace"]])
+    );
+
     let structure = |text: &str| prompt(text)["structure"].clone();
     assert_eq!(structure("```\nlet x = 1;\n```"), json!(["code_block"]));
     assert_eq!(

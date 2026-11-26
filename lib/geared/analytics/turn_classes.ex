@@ -20,22 +20,22 @@ defmodule Geared.Analytics.TurnClasses do
      is no acknowledgement and not mostly a paste.
   5. Answer (steering): the turn before ended with a question, and the
      prompt has 1 to 99 characters of own text and is not mostly a paste.
-  6. Failure report (relay-leaning): a stack trace that is mostly a paste,
-     with less than 100 characters of own text. A paste without markers
-     counts all its characters as own text, so its own length does not
-     count.
+  6. Failure report (relay-leaning): a stack trace in a marked paste that
+     is most of the prompt, with less than 100 characters of own text.
   7. Continue (relay): a `continue` or `approve` acknowledgement with no
      paste, after a completed turn that did not end with a question. The
      permission mode must be known, because a short "yes" in plan mode is
      plan review.
   8. Retry (relay): a `retry` acknowledgement with no paste.
-  9. Instruct (steering): 20 or more characters of own text, unless the
-     whole prompt is a paste without markers.
+  9. Instruct (steering): 20 or more characters of own text.
   10. Unclassified (neutral): no rule matched.
 
   A feature that the rows do not have is nil, and nil matches no rule. So a
   turn from an older client, or with a missing flag, is Unclassified, never
-  a wrong class. Echo (a paste of agent output) needs a similarity to the
+  a wrong class. An estimated paste (`paste_estimated`: a prompt of 10
+  lines or more without paste markers) is also unknown: the own length is
+  then the whole prompt, and the paste ratio is a guess. So such a prompt
+  is never a Failure report or an Instruct. Echo (a paste of agent output) needs a similarity to the
   agent output, which the client does not compute yet, so version 1 has no
   Echo class: an echo of a stack trace is a Failure report.
   """
@@ -99,7 +99,7 @@ defmodule Geared.Analytics.TurnClasses do
 
   defp rule?("failure_report", t) do
     "stack_trace" in (t.structure || []) and t.paste_ratio == "high" and
-      (t.paste_estimated == true or t.own_length in @little)
+      t.paste_estimated == false and t.own_length in @little
   end
 
   defp rule?("continue", t) do
@@ -113,23 +113,6 @@ defmodule Geared.Analytics.TurnClasses do
   defp rule?("instruct", t) do
     t.own_length in @long and
       not (t.paste_estimated == true and t.paste_ratio == "high")
-  end
-
-  @doc """
-  The class of each human turn of the interactive sessions in the filters,
-  by session and start. Only the owner of a session may see its classes.
-  """
-  def turns(filters) do
-    Rollups.all(
-      "session_turns",
-      filters,
-      """
-      SELECT session_id, started_at, #{Enum.join(@features, ", ")} FROM rows
-      WHERE interactive AND started_at >= $1 AND started_at < $2
-      ORDER BY session_id, started_at
-      """
-    )
-    |> Enum.map(&%{session_id: &1.session_id, started_at: &1.started_at, class: classify(&1)})
   end
 
   @doc """

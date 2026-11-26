@@ -317,7 +317,7 @@ defmodule GearedWeb.PeopleLive do
           <.empty :if={@turn_mix == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          How people work with agents, as a description and not a score. Each human turn of an interactive session gets one class from fixed rules (version {TurnClasses.version()}): steering (plan, correction, answer, instruct), relay (continue, retry, failure report), neutral (housekeeping, unclassified) or excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns, apart from the shares. The client computes the features of each prompt on the machine and sends no text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team needs {Geared.Analytics.Privacy.min_group_size()} people and {Geared.Analytics.Privacy.min_group_turns()} turns. Geared shows no total and no person.
+          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, failure report), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team needs {Geared.Analytics.Privacy.min_group_size()} people and {Geared.Analytics.Privacy.min_group_turns()} turns. The page shows no total and no person.
         </p>
       </.card>
 
