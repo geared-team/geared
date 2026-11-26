@@ -134,6 +134,48 @@ defmodule Geared.Analytics.OverviewTest do
     assert %{deliveries: 0} = Analytics.overview(%{filters | teams: ["data"]}).total
   end
 
+  test "a delivery of an autonomous session is not in the ratio", %{filters: filters} do
+    # A claude -p run: Claude Code sends query_source sdk and no human time.
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(DateTime.add(DateTime.utc_now(), -3600)),
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", "ci1"),
+                    attr("user.email", "ana@acme.com"),
+                    attr("request_id", "r-ci1"),
+                    attr("cost_usd", "5.0"),
+                    attr("query_source", "sdk")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    opened("ci1", 4)
+    pr(4, "merged", %{})
+
+    total = Analytics.overview(filters).total
+
+    assert %{deliveries: 3, autonomous_deliveries: 1} = total
+    assert_in_delta total.ratio, 2 / 3, 0.001
+    assert total.spend_per_delivery == 15.0
+
+    assert Analytics.mode_split(filters, total) == %{
+             interactive: %{sessions: 2, spend: 40.0, deliveries: 2},
+             autonomous: %{sessions: 1, spend: 5.0, deliveries: 1}
+           }
+  end
+
   test "escape counts merged pull requests that were reverted or failed the merge checks", %{
     filters: filters
   } do

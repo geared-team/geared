@@ -1,20 +1,42 @@
 defmodule GearedWeb.SettingsLive do
   @moduledoc """
-  Monthly budgets and Slack webhooks for each team and for all teams, and a
-  button that builds and sends a test digest. The page never shows a stored
-  webhook URL, only its end.
+  Monthly budgets and Slack webhooks for each team and for all teams, a
+  button that builds and sends a test digest, and the paid seats of each
+  agent. The page never shows a stored webhook URL, only its end.
   """
 
   use GearedWeb, :live_view
 
-  alias Geared.{Analytics, Notify}
+  alias Geared.{Analytics, Notify, Seats}
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(digest: nil) |> reset_form() |> load()}
+    {:ok,
+     socket
+     |> assign(digest: nil, seats_form: to_form(Seats.change(), as: :seats))
+     |> reset_form()
+     |> load()}
   end
 
   @impl true
+  def handle_event("validate_seats", %{"seats" => params}, socket) do
+    form = params |> Seats.change() |> Map.put(:action, :validate) |> to_form(as: :seats)
+    {:noreply, assign(socket, seats_form: form)}
+  end
+
+  def handle_event("save_seats", %{"seats" => params}, socket) do
+    case Seats.save(params) do
+      {:ok, _counts} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Saved the seats.")
+         |> assign(seats_form: to_form(Seats.change(), as: :seats))}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, seats_form: to_form(changeset, as: :seats))}
+    end
+  end
+
   def handle_event("validate", %{"setting" => params}, socket) do
     changeset = Notify.change_setting(%Notify.Setting{}, params)
     {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
@@ -276,6 +298,33 @@ defmodule GearedWeb.SettingsLive do
           </.empty>
         </.card>
       </div>
+
+      <.card id="seats" title="Paid seats">
+        <.form
+          for={@seats_form}
+          id="seats-form"
+          phx-change="validate_seats"
+          phx-submit="save_seats"
+        >
+          <div class="grid gap-x-3 sm:grid-cols-3 lg:grid-cols-5">
+            <.input
+              :for={agent <- Seats.agents()}
+              field={@seats_form[String.to_existing_atom(agent)]}
+              type="number"
+              min="0"
+              step="1"
+              label={agent_label(agent)}
+              placeholder="No seats"
+            />
+          </div>
+          <.button type="submit" variant="primary" class="mt-2" phx-disable-with="Saving…">
+            Save seats
+          </.button>
+        </.form>
+        <p class="mt-3 text-xs text-muted-foreground">
+          The number of paid seats of each agent, for the whole organization. The people page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
+        </p>
+      </.card>
     </Layouts.app>
     """
   end

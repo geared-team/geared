@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures leverage by team, and also for each person. The people page shows adoption for each person in name order, and each person has a page with their own Ratio, Friction and Slip, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
+Geared measures leverage by team, and also for each person. The people page shows adoption, paid seats and the supervision load for each person in name order, and each person has a page with their own Ratio, Friction and Slip, their supervision load, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
 
 ## Run Geared
 
@@ -213,9 +213,58 @@ Open http://localhost:4000/settings to set a monthly budget in USD and a Slack i
 
 Geared accepts only webhook URLs that start with `https://hooks.slack.com/`. The page shows only the last 4 characters of a stored webhook. Geared stores the webhooks in Postgres without encryption and keeps them out of the logs. The settings page has no login yet, so everyone who can open Geared can change the budgets and the webhooks. Email delivery is not available yet. It comes with login.
 
+## Interactive and autonomous sessions
+
+Geared marks each session as interactive (a person works in it) or autonomous (an agent runs alone, for example `claude -p`, `codex exec`, an Agent SDK app or a CI job). One function, `Geared.Analytics.Modes.classify/1`, applies the rule in this order:
+
+1. A person acted in the session: the session is interactive. Claude Code measured human active time (`active_time` of type `user`), or a person answered a permission prompt by hand.
+2. The agent says that it runs without its terminal UI: the session is autonomous.
+   - Claude Code sends `query_source` `sdk` on each model request from `claude -p` and the Agent SDK. The terminal UI sends `repl_main_thread`.
+   - Codex sends `originator` and `service.name` `codex_exec` from `codex exec`. The terminal UI sends `codex-tui` and `codex_cli_rs`.
+3. Without a signal, the session is interactive.
+
+Geared reads the mode from the stored attributes, so the rule also works for rows that arrived earlier. The signals come from real captures of Claude Code 2.1.332 and Codex 0.171.0 in `test/support/fixtures`.
+
+Limits:
+
+- `terminal.type` does not show the mode. `claude -p` sends the type of the terminal that started it.
+- Hook rows have no mode signal. A Cursor, OpenCode or Gemini CLI session is interactive, unless an OpenTelemetry marker says otherwise.
+- A person who types into an Agent SDK app, with no human active time and no approvals by hand, shows as autonomous.
+- Geared does not use the number of prompts. A Codex terminal session can start an internal thread with its own prompt, and a script can send many prompts.
+
+Ratio counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make the ratio too high. The Ratio sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the spend and the merged changes of each mode.
+
+## Seats and supervision load
+
+### Seats
+
+An admin enters the number of paid seats of each agent (Claude Code, Codex, Cursor, Gemini CLI and OpenCode) on `/settings`. The seats are for the whole organization. The people page shows for each agent with seats:
+
+- The paid seats.
+- The people who used the agent in the last 30 days. This number follows the team filter.
+- The people who used the agent in the last 90 days but not in the last 14 days, by name.
+
+Geared does not know who holds a seat. A person who used an agent counts as a holder. OpenCode sends no person, so OpenCode shows no active people.
+
+### Supervision load
+
+The supervision load shows how much agent work each person watches over. These are signals to talk about with the person, not a score. Only interactive sessions count, so a nightly CI run does not flag a person. Days and hours are in the dashboard time zone.
+
+- **Parallel sessions:** for each day, the highest number of sessions with activity at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
+- **Agent hours:** the time that at least one session of the person was active. Geared splits a session where two events are more than 15 minutes apart, and cuts it at midnight.
+- **Human hours:** the human active time that Claude Code measures. For other sessions, the estimate from the wait after each turn.
+- **Agents waiting:** the time from the end of a turn (the Stop hook) to the next prompt, up to 15 minutes each.
+- **Short prompts and approvals by hand:** for each agent hour.
+- **After hours:** sessions that started before 8:00 or from 19:00, or on a Saturday or Sunday.
+- **Long days:** days with more than 10 agent hours.
+
+The people page has one row for each person, under a total row for each team. The person page shows the period and each of the last 8 weeks. A week ends at local midnight.
+
+The Codex terminal UI starts an internal thread with its own conversation ID and no marker. That thread counts as one more interactive session in the session and after-hours counts.
+
 ## Demo data
 
-`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. Use a separate database:
+`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago, so their seats show as idle. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -237,17 +286,17 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Ratio: merged agent changes per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and merged changes for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
+- **Overview (`/`):** three answers for the period. Ratio: merged agent changes of interactive sessions per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and merged changes for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), and the skills that the agents loaded with their size.
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** active people per week, the session loom of the last 7 days, adoption by team and one row for each person. A member sees only their own row.
-- **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their session loom, their recent sessions and their agent pull requests.
+- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
+- **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the agent configuration with the ingest token, the hook and the data that Geared received from each agent.
-- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month and a button that sends a test digest. Only an admin can open it.
+- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.
 
 ## Metric labels
