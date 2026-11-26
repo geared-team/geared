@@ -40,7 +40,10 @@ defmodule Geared.OutcomesTest do
   # Stores a pull request from the list response, as the sync stores it.
   defp store(number, kind) do
     responses = %{pr: listed(number), commits: [], reviews: [], files: [], check_runs: []}
-    Outcomes.upsert([Outcomes.pull_request_attrs("#{@nx}/#{number}", "elixir-nx/nx", kind, responses)])
+
+    Outcomes.upsert([
+      Outcomes.pull_request_attrs("#{@nx}/#{number}", "elixir-nx/nx", kind, responses)
+    ])
   end
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
@@ -122,13 +125,22 @@ defmodule Geared.OutcomesTest do
       responses = %{pr: pr, commits: [], reviews: [], files: [], check_runs: []}
 
       attrs =
-        Outcomes.pull_request_attrs(pr["html_url"], "phoenixframework/phoenix_live_view", "agent", responses)
+        Outcomes.pull_request_attrs(
+          pr["html_url"],
+          "phoenixframework/phoenix_live_view",
+          "agent",
+          responses
+        )
 
       assert %{rubber_stamp: nil, ci_failed: nil, test_files: false, reviews: 0} = attrs
     end
 
     test "a revert on the default branch names the merge commit of a pull request" do
-      pr = %PullRequest{merge_commit_sha: "eaaff4cd30a839e7445bd8d4b9b913d31e2533af", commit_shas: []}
+      pr = %PullRequest{
+        merge_commit_sha: "eaaff4cd30a839e7445bd8d4b9b913d31e2533af",
+        commit_shas: []
+      }
+
       other = %PullRequest{merge_commit_sha: "0000", commit_shas: ["1111"]}
 
       assert [{^pr, %{revert_sha: "6e5f11198f" <> _, reverted_at: %DateTime{}}}] =
@@ -141,7 +153,10 @@ defmodule Geared.OutcomesTest do
 
       assert Outcomes.checks(runs) == "success"
       assert Outcomes.checks(head) == "failure"
-      assert Outcomes.checks([%{"status" => "in_progress", "conclusion" => nil} | runs]) == "pending"
+
+      assert Outcomes.checks([%{"status" => "in_progress", "conclusion" => nil} | runs]) ==
+               "pending"
+
       assert Outcomes.checks([]) == "none"
     end
   end
@@ -190,7 +205,10 @@ defmodule Geared.OutcomesTest do
     end
 
     test "issue keys come from Jira keys in titles and branches, and GitHub references in bodies" do
-      keys = fn pr, repo -> Signals.issue_keys(repo, pr["title"], pr["body"], pr["head"]["ref"]) end
+      keys = fn pr, repo ->
+        Signals.issue_keys(repo, pr["title"], pr["body"], pr["head"]["ref"])
+      end
+
       kafka = Map.new(fixture("kafka_pulls.json"), &{&1["number"], keys.(&1, "apache/kafka")})
 
       # "KAFKA-21658: ..." with branch "lucliu/KAFKA-21658", and a reference
@@ -207,10 +225,16 @@ defmodule Geared.OutcomesTest do
       assert keys.(listed(1878), "elixir-nx/nx") == []
 
       # Linear branches use small letters. Standards and HTML entities are not keys.
-      assert Signals.issue_keys("a/b", "Use UTF-8 and SHA-256", "&#123; fixes #9", "george/eng-42-fix") ==
+      assert Signals.issue_keys(
+               "a/b",
+               "Use UTF-8 and SHA-256",
+               "&#123; fixes #9",
+               "george/eng-42-fix"
+             ) ==
                ["ENG-42", "a/b#9"]
 
-      assert Signals.issue_keys("a/b", "Bump", nil, "dependabot/npm_and_yarn/lodash-4.17.21") == []
+      assert Signals.issue_keys("a/b", "Bump", nil, "dependabot/npm_and_yarn/lodash-4.17.21") ==
+               []
     end
   end
 
@@ -221,7 +245,9 @@ defmodule Geared.OutcomesTest do
       known = %{"#{@nx}/1905" => "merged", "#{@nx}/1908" => "open"}
       since = ~U[2026-11-01 00:00:00Z]
 
-      {targets, cut?} = Outcomes.baseline_targets("elixir-nx/nx", listed, linked, known, since, 30)
+      {targets, cut?} =
+        Outcomes.baseline_targets("elixir-nx/nx", listed, linked, known, since, 30)
+
       numbers = Enum.map(targets, & &1["number"])
 
       # 11 pull requests opened since November 1, without nx#1904 (linked)
@@ -276,7 +302,13 @@ defmodule Geared.OutcomesTest do
     assert [%{session_id: "s1", attributes: %{"team.name" => "platform"}, data: data}] =
              Repo.all(from e in Event, where: e.kind == "pull_request")
 
-    assert data == %{"url" => "#{@nx}/1904", "repo" => "elixir-nx/nx", "number" => 1904, "sha" => sha}
+    assert data == %{
+             "url" => "#{@nx}/1904",
+             "repo" => "elixir-nx/nx",
+             "number" => 1904,
+             "sha" => sha
+           }
+
     # A linked commit is not asked for again.
     assert Outcomes.pending_commits(since) == []
   end

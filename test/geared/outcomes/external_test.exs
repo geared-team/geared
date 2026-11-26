@@ -40,10 +40,13 @@ defmodule Geared.Outcomes.ExternalTest do
   end
 
   test "the pull request list stops at the maximum, and a commit gives its pull requests" do
-    assert {:ok, [_, _, _]} = GitHub.get_all("/repos/elixir-nx/nx/pulls", [state: "closed", per_page: 3], 3)
+    assert {:ok, [_, _, _]} =
+             GitHub.get_all("/repos/elixir-nx/nx/pulls", [state: "closed", per_page: 3], 3)
 
     assert {:ok, [%{"number" => 1904}]} =
-             GitHub.get("/repos/elixir-nx/nx/commits/68a7bb416c8073a52f92682cddf9cc32cd27a610/pulls")
+             GitHub.get(
+               "/repos/elixir-nx/nx/commits/68a7bb416c8073a52f92682cddf9cc32cd27a610/pulls"
+             )
   end
 
   test "a missing repository is an HTTP error, and the sync does not run without a token" do
