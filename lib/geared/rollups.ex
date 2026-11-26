@@ -116,6 +116,8 @@ defmodule Geared.Rollups do
   def columns("session_turns"),
     do: @session ++ ~w(interactive started_at ended_at next_at human_end short)
 
+  def columns("session_spans"), do: @session ++ ~w(started_at ended_at)
+
   def columns("session_savings"), do: @session ++ ~w(hour rule label usd entries)
 
   # The session columns of a row of session `s`, with the own facts `f`.
@@ -305,6 +307,26 @@ defmodule Geared.Rollups do
     """
   end
 
+  # The human intervals of each interactive main session, merged: the
+  # engaged spans (`Geared.Analytics.Timing`).
+  def build("session_spans", filter) do
+    cols = Enum.join(columns("session_turns"), ", ")
+
+    """
+    SELECT session_id, root, agent, team, person, min(started_at), max(human_end) FROM (
+      SELECT *, count(*) FILTER (WHERE prev IS NULL OR started_at > prev)
+        OVER (PARTITION BY session_id ORDER BY started_at, human_end ROWS UNBOUNDED PRECEDING) AS grp
+      FROM (
+        SELECT *, max(human_end) OVER (PARTITION BY session_id ORDER BY started_at, human_end
+          ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev
+        FROM (#{build("session_turns", filter)}) t(#{cols})
+        WHERE interactive
+      ) p
+    ) g
+    GROUP BY session_id, root, agent, team, person, grp
+    """
+  end
+
   # The list prices of the models, for the split of the cost by token type
   # (`Geared.Analytics.Context`). A price change applies to rows that the
   # job builds after it.
@@ -371,6 +393,13 @@ defmodule Geared.Rollups do
         ])
 
         insert("session_turns", filter, [ids, limit])
+
+        Repo.query!("DELETE FROM session_spans WHERE session_id = ANY($1) AND started_at >= $2", [
+          ids,
+          limit
+        ])
+
+        insert("session_spans", filter, [ids, limit])
 
         Repo.query!("DELETE FROM session_savings WHERE session_id = ANY($1) AND hour >= $2", [
           ids,
@@ -597,6 +626,19 @@ defmodule Geared.Rollups do
     UNION ALL
     SELECT #{cols} FROM (#{build("session_turns", "session_id IN (#{unbuilt()})")}) b(#{cols})
     WHERE b.human_end >= $1 AND b.started_at < $2
+    """
+  end
+
+  defp source("session_spans") do
+    cols = Enum.join(columns("session_spans"), ", ")
+
+    """
+    SELECT #{cols} FROM session_spans s
+    WHERE s.ended_at >= $1 AND s.started_at < $2
+      AND NOT EXISTS (SELECT 1 FROM (#{unbuilt()}) u WHERE u.session_id = s.session_id)
+    UNION ALL
+    SELECT #{cols} FROM (#{build("session_spans", "session_id IN (#{unbuilt()})")}) b(#{cols})
+    WHERE b.ended_at >= $1 AND b.started_at < $2
     """
   end
 

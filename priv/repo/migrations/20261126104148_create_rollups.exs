@@ -138,6 +138,15 @@ defmodule Geared.Repo.Migrations.CreateRollups do
     create index(:session_turns, [:human_end])
     create index(:session_turns, [:session_id])
 
+    create table(:session_spans, primary_key: false) do
+      session_columns()
+      add :started_at, :utc_datetime_usec, null: false
+      add :ended_at, :utc_datetime_usec, null: false
+    end
+
+    create index(:session_spans, [:ended_at])
+    create index(:session_spans, [:session_id])
+
     create table(:session_savings, primary_key: false) do
       session_columns()
       add :hour, :utc_datetime_usec, null: false
@@ -152,7 +161,7 @@ defmodule Geared.Repo.Migrations.CreateRollups do
 
   def down do
     for t <-
-          ~w(session_savings session_turns session_hour_decisions session_hour_tools session_hour_models session_hours rollup_state rollup_queue)a,
+          ~w(session_savings session_spans session_turns session_hour_decisions session_hour_tools session_hour_models session_hours rollup_state rollup_queue)a,
         do: drop(table(t))
 
     drop index(:session_facts, [:root])

@@ -351,7 +351,10 @@ defmodule Geared.RollupsTest do
 
     assert Rollups.run() == 5
     assert stored("rollup_queue") == 0
-    assert stored("session_hours") > 0 and stored("session_turns") > 0
+
+    assert stored("session_hours") > 0 and stored("session_turns") > 0 and
+             stored("session_spans") > 0
+
     assert stored("session_savings") > 0 and stored("session_hour_decisions") > 0
 
     assert_same(raw, base)
@@ -403,7 +406,7 @@ defmodule Geared.RollupsTest do
 
     # A backfill builds the same rows again, in day batches.
     for t <-
-          ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_turns session_savings),
+          ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_turns session_spans session_savings),
         do: Repo.query!("DELETE FROM #{t}")
 
     Repo.query!("UPDATE rollup_state SET backfill_before = $1 WHERE id = 1", [DateTime.utc_now()])

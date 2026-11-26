@@ -81,14 +81,15 @@ defmodule Geared.Analytics.Timing do
   end
 
   @doc """
-  SQL for the human intervals of the turns in `rows`, cut at the window:
-  `s`, `f`, the `team` and `who`, the person or the session without one.
+  SQL for the engaged spans in `rows` (`session_spans`), cut at the
+  window: `s`, `f`, the `team` and `who`, the person or the session
+  without one.
   """
   def human_sql do
     """
     SELECT team, coalesce(person, 'session:' || session_id) AS who, person,
-      greatest(started_at, $1) AS s, least(human_end, $2) AS f
-    FROM rows WHERE interactive
+      greatest(started_at, $1) AS s, least(ended_at, $2) AS f
+    FROM rows WHERE true
     """
   end
 
@@ -100,7 +101,7 @@ defmodule Geared.Analytics.Timing do
   def human_seconds(filters) do
     rows =
       Rollups.all(
-        "session_turns",
+        "session_spans",
         filters,
         """
         , h AS (#{human_sql()})

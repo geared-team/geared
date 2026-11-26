@@ -104,22 +104,32 @@ defmodule Geared.Analytics.Supervision do
   # The human seconds, the wait seconds and the short prompts of each
   # person.
   defp turns(filters) do
+    human =
+      Rollups.all(
+        "session_spans",
+        filters,
+        """
+        , h AS (#{Timing.human_sql()} AND person IS NOT NULL)
+        #{Timing.union_seconds("SELECT * FROM h", ["person"])}
+        """
+      )
+      |> Map.new(&{&1.person, Timing.float(&1.seconds)})
+
     Rollups.all(
       "session_turns",
       filters,
       """
-      , h AS (#{Timing.human_sql()} AND person IS NOT NULL)
-      SELECT a.person, a.wait, a.short, coalesce(h.seconds, 0) AS human FROM (
-        SELECT person,
-          coalesce(sum(extract(epoch FROM next_at - ended_at)) FILTER (WHERE interactive
-            AND next_at >= $1 AND next_at < $2 AND next_at - ended_at <= interval '#{Timing.away()} seconds'), 0) AS wait,
-          count(*) FILTER (WHERE short AND started_at >= $1 AND started_at < $2) AS short
-        FROM rows WHERE person IS NOT NULL GROUP BY person
-      ) a
-      LEFT JOIN (#{Timing.union_seconds("SELECT * FROM h", ["person"])}) h ON h.person = a.person
+      SELECT person,
+        coalesce(sum(extract(epoch FROM next_at - ended_at)) FILTER (WHERE interactive
+          AND next_at >= $1 AND next_at < $2 AND next_at - ended_at <= interval '#{Timing.away()} seconds'), 0) AS wait,
+        count(*) FILTER (WHERE short AND started_at >= $1 AND started_at < $2) AS short
+      FROM rows WHERE person IS NOT NULL GROUP BY person
       """
     )
-    |> Enum.map(&%{&1 | wait: Timing.float(&1.wait), human: Timing.float(&1.human)})
+    |> Enum.map(
+      &(%{&1 | wait: Timing.float(&1.wait)}
+        |> Map.put(:human, Map.get(human, &1.person, 0.0)))
+    )
   end
 
   # For each person and local day: the agent seconds (the union of the

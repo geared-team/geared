@@ -192,19 +192,22 @@ defmodule Geared.Analytics.Overview do
     |> Enum.filter(&(is_nil(filters[:person]) or &1.person == filters[:person]))
   end
 
+  # The pull requests of the window, each with the session of its first
+  # link, through the index on the URL of the links.
   defp linked_prs(filters, time_field) do
-    first_links =
+    first_link =
       from(e in Event,
-        where: e.kind == "pull_request",
-        distinct: fragment("?->>'url'", e.data),
-        order_by: [fragment("?->>'url'", e.data), e.time],
-        select: %{url: fragment("?->>'url'", e.data), session_id: e.session_id, agent: e.agent}
+        where: e.kind == "pull_request" and fragment("?->>'url'", e.data) == parent_as(:pr).url,
+        order_by: e.time,
+        limit: 1,
+        select: %{session_id: e.session_id, agent: e.agent}
       )
 
     query =
       from(p in PullRequest,
-        join: l in subquery(first_links),
-        on: l.url == p.url,
+        as: :pr,
+        inner_lateral_join: l in subquery(first_link),
+        on: true,
         left_join: dp in "delivery_production",
         on: dp.repo == p.repo and dp.sha == p.merge_commit_sha,
         select: %{
@@ -273,18 +276,30 @@ defmodule Geared.Analytics.Overview do
     for k <- (weeks - 1)..0//-1 do
       until = DateTime.add(filters.until, -k * 7 * 86_400)
       window = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
-      {until, overview(window).teams}
+      {until, trail_teams(window)}
     end
     |> Enum.flat_map(fn {until, teams} ->
-      for t <- teams,
-          do: %{
-            team: t.team,
-            until: until,
-            hours: t.human_hours,
-            deliveries: t.deliveries - t.autonomous_deliveries
-          }
+      for {team, hours, deliveries} <- teams,
+          do: %{team: team, until: until, hours: hours, deliveries: deliveries}
     end)
     |> Enum.group_by(& &1.team)
+  end
+
+  # The teams of `overview/1` for one window, with only the human hours and
+  # the deliveries of interactive sessions.
+  defp trail_teams(filters) do
+    delivered = merged_prs(filters) ++ direct_deliveries(filters)
+    owners = session_teams(Enum.map(delivered, & &1.session_id))
+    deliveries = deliveries(delivered, filters, owners)
+    human = Timing.human_seconds(filters)
+
+    [Map.keys(human.teams), Map.keys(spend(filters)), Enum.map(deliveries, & &1.team)]
+    |> Enum.concat()
+    |> Enum.uniq()
+    |> Enum.map(fn team ->
+      {team, Map.get(human.teams, team, 0.0) / 3600,
+       Enum.count(deliveries, &(&1.team == team and &1.mode != :autonomous))}
+    end)
   end
 
   @doc """
