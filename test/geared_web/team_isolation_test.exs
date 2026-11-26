@@ -91,7 +91,7 @@ defmodule GearedWeb.TeamIsolationTest do
   end
 
   @pages ~w(/ /usage /people /permissions /configs /context /outcomes /delivery /setup
-            /people/wendy@acme.com /sessions/websess1)
+            /changes /people/wendy@acme.com /sessions/websess1)
 
   test "every page renders for a lead and a member without the data of the other team", ctx do
     for user <- [ctx.web_lead, ctx.member], page <- @pages do
@@ -170,6 +170,60 @@ defmodule GearedWeb.TeamIsolationTest do
       # Session pages.
       assert {:ok, _, _} = live(conn, ~p"/sessions/#{own_session}")
       assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/sessions/#{other_session}")
+    end
+  end
+
+  describe "changes" do
+    setup do
+      admin = %Geared.Accounts.Scope{role: "admin", teams: :all}
+      at = NaiveDateTime.add(NaiveDateTime.utc_now(), -3600)
+
+      {:ok, api} =
+        Geared.Annotations.create(admin, %{
+          "local_at" => at,
+          "title" => "Api secret",
+          "team" => "api"
+        })
+
+      %{api_change: api, at: at}
+    end
+
+    test "a lead does not see a change of another team on any page", ctx do
+      conn = log_in_user(build_conn(), ctx.web_lead)
+
+      for page <- ["/changes", "/changes?id=#{ctx.api_change.id}", "/usage"] do
+        {:ok, view, _} = live(conn, page)
+        refute render(view) =~ "Api secret", "the web lead sees the api change on #{page}"
+      end
+
+      {:ok, view, _} = live(conn, ~p"/usage")
+      refute has_element?(view, "#chart-cost .marker")
+    end
+
+    test "a lead cannot add a change for another team or remove one", ctx do
+      conn = log_in_user(build_conn(), ctx.web_lead)
+      {:ok, view, _} = live(conn, ~p"/changes")
+
+      refute has_element?(view, "#annotation_team option[value=api]")
+      refute has_element?(view, "#annotation_team option[value='']")
+
+      # A forged submit with a team outside the select.
+      render_submit(view, "save", %{
+        "annotation" => %{"local_at" => ctx.at, "title" => "Forged", "team" => "api"}
+      })
+
+      render_click(view, "delete", %{"id" => "#{ctx.api_change.id}"})
+
+      titles = Repo.all(Geared.Annotations.Annotation) |> Enum.map(& &1.title)
+      assert titles == ["Api secret"]
+    end
+
+    test "a member reads changes and has no form", ctx do
+      conn = log_in_user(build_conn(), ctx.member)
+
+      {:ok, view, _} = live(conn, ~p"/changes")
+      refute has_element?(view, "#annotation-form")
+      refute render(view) =~ "Api secret"
     end
   end
 end
