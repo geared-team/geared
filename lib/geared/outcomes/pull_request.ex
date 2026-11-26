@@ -28,5 +28,10 @@ defmodule Geared.Outcomes.PullRequest do
     field :merge_checks, :string
     field :reverted_at, :utc_datetime
     field :revert_sha, :string
+    field :author_kind, :string, default: "agent"
+    field :test_files, :boolean
+    field :ci_failed, :boolean
+    field :rubber_stamp, :boolean
+    field :issue_keys, {:array, :string}, default: []
   end
 end

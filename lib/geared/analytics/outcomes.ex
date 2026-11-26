@@ -4,13 +4,19 @@ defmodule Geared.Analytics.Outcomes do
 
   Rules:
 
-  - A pull request counts in a window when its first link (the time that
-    the agent created it, or the time of the agent commit) is in the
+  - An agent pull request counts in a window when its first link (the time
+    that the agent created it, or the time of the agent commit) is in the
     window. The agent and team filters apply to the links.
+  - The human baseline is the human pull requests (no agent session is
+    linked) that were opened in the window, in the repositories of the
+    agent pull requests of the window. So a team sees only the
+    repositories of its own agent pull requests.
+  - `metrics/2` gives the same numbers for agent and human pull requests.
+    A share without pull requests to count is nil.
   - Merge rate is merged pull requests divided by pull requests that are
     merged or closed. Open pull requests are not in the rate.
-  - The cost of a session is split evenly across the pull requests that it
-    is linked to (`Geared.Analytics.Query.split_cost/2`).
+  - The cost of a session is split evenly across the pull requests, or the
+    issue keys, that it is linked to (`Geared.Analytics.Query.split_cost/2`).
   - Code survival is the share of added lines that are still in the
     default branch, for merged pull requests that Geared checked.
   """
@@ -28,13 +34,10 @@ defmodule Geared.Analytics.Outcomes do
       |> Repo.all()
       |> MapSet.new()
 
-    links = links()
-
-    cost =
-      split_cost(
-        Enum.map(links, &{&1.session_id, &1.url}),
-        session_costs(Enum.map(links, & &1.session_id))
-      )
+    links = Enum.filter(links(), &MapSet.member?(in_window, &1.url))
+    pairs = Enum.map(links, &{&1.session_id, &1.url})
+    costs = session_costs(Enum.map(links, & &1.session_id))
+    cost = split_cost(pairs, costs)
 
     prs =
       from(p in PullRequest, where: p.url in ^MapSet.to_list(in_window))
@@ -43,7 +46,6 @@ defmodule Geared.Analytics.Outcomes do
 
     rows =
       links
-      |> Enum.filter(&MapSet.member?(in_window, &1.url))
       |> Enum.group_by(& &1.url)
       |> Enum.map(fn {url, ls} ->
         %{
@@ -59,46 +61,164 @@ defmodule Geared.Analytics.Outcomes do
       end)
       |> Enum.sort_by(& &1.linked_at, {:desc, DateTime})
 
-    summary(rows)
+    agent_prs = for r <- rows, r.pr, do: r.pr
+    humans = human_prs(filters, rows |> Enum.map(& &1.repo) |> Enum.uniq())
+    survival = survival_by_pr(Enum.map(agent_prs ++ humans, & &1.id))
+    agent = metrics(agent_prs, survival)
+
+    rows
+    |> summary(agent)
+    |> Map.merge(%{
+      agent: agent,
+      human: metrics(humans, survival),
+      issues: issues(pairs, prs, costs)
+    })
   end
 
-  defp summary(rows) do
-    synced = Enum.filter(rows, & &1.pr)
-    merged = Enum.filter(synced, &(&1.pr.state == "merged"))
-    closed = Enum.filter(synced, &(&1.pr.state == "closed"))
-    open = Enum.filter(synced, &(&1.pr.state == "open"))
-    resolved = length(merged) + length(closed)
-    merged_cost = merged |> Enum.map(& &1.cost) |> Enum.reject(&is_nil/1)
-    checked = Enum.filter(merged, &(&1.pr.surviving_lines && &1.pr.additions > 0))
+  @doc "The agent and human numbers of `outcomes/1`, for the Slip answer."
+  def baseline(filters), do: filters |> outcomes() |> Map.take([:agent, :human])
+
+  defp human_prs(_filters, []), do: []
+
+  defp human_prs(filters, repos) do
+    from(p in PullRequest,
+      where: p.author_kind == "human" and p.repo in ^repos,
+      where: p.opened_at >= ^filters.since and p.opened_at < ^filters.until
+    )
+    |> Repo.all()
+  end
+
+  defp survival_by_pr(ids) do
+    from(s in "pull_request_survival",
+      where: s.pull_request_id in ^ids,
+      select: {s.pull_request_id, {s.age_days, s.surviving_lines}}
+    )
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  defp summary(rows, agent) do
+    synced = for r <- rows, r.pr, do: r.pr
+    merged_cost = for r <- rows, r.pr && r.pr.state == "merged", r.cost, do: r.cost
+    checked = Enum.filter(synced, &checked?/1)
 
     %{
       rows: rows,
       opened: length(rows),
       not_synced: length(rows) - length(synced),
-      merged: length(merged),
-      closed: length(closed),
-      open: length(open),
-      merge_rate: if(resolved > 0, do: length(merged) / resolved),
-      median_hours_to_merge:
-        merged |> Enum.map(&(DateTime.diff(&1.pr.merged_at, &1.pr.opened_at) / 3600)) |> median(),
+      merged: agent.merged,
+      closed: Enum.count(synced, &(&1.state == "closed")),
+      open: Enum.count(synced, &(&1.state == "open")),
+      merge_rate: agent.merge_rate,
+      median_hours_to_merge: agent.median_hours_to_merge,
       cost_per_merged: if(merged_cost != [], do: Enum.sum(merged_cost) / length(merged_cost)),
-      survival:
-        if(checked != [],
-          do:
-            Enum.sum_by(checked, & &1.pr.surviving_lines) /
-              Enum.sum_by(checked, & &1.pr.additions)
-        ),
+      survival: agent.survival,
       survival_checked: length(checked),
-      reviews: review_load(synced),
+      reviews: synced |> busiest_reviewer() |> Map.merge(review_numbers(agent)),
       survival_median_age_days:
         for(
-          r <- checked,
-          r.pr.survival_checked_at && r.pr.merged_at,
-          do: DateTime.diff(r.pr.survival_checked_at, r.pr.merged_at) / 86_400
+          pr <- checked,
+          pr.survival_checked_at,
+          do: DateTime.diff(pr.survival_checked_at, pr.merged_at) / 86_400
         )
         |> median()
     }
   end
+
+  defp review_numbers(m) do
+    %{
+      prs: m.reviewed,
+      per_pr: m.reviews_per_pr,
+      median_hours_to_first: m.median_hours_to_first_review,
+      changes_requested: m.changes_requested
+    }
+  end
+
+  # How much of the review load falls on one reviewer.
+  defp busiest_reviewer(prs) do
+    reviewed = Enum.filter(prs, &(&1.reviews != nil))
+    counts = reviewed |> Enum.flat_map(& &1.reviewers) |> Enum.frequencies()
+    {top, top_count} = Enum.max_by(counts, &elem(&1, 1), fn -> {nil, 0} end)
+
+    %{
+      top_reviewer: top,
+      top_share: if(reviewed != [], do: top_count / length(reviewed))
+    }
+  end
+
+  @doc """
+  The outcome numbers of a list of pull requests. Agent and human pull
+  requests get the same rules. `survival` maps a pull request ID to its
+  `{age_days, surviving_lines}` measures.
+
+  - Review rounds are commits after the pull request opened.
+  - Reverts and merge check failures are shares of merged pull requests.
+    The merge check share counts only merged pull requests with a check
+    result.
+  - Test files, CI failures and rubber stamps are shares of the pull
+    requests where Geared knows the fact. A rubber stamp is a share of
+    approved pull requests, and a CI failure a share of pull requests with
+    check runs.
+  """
+  def metrics(prs, survival \\ %{}) do
+    merged = Enum.filter(prs, &(&1.state == "merged"))
+    reviewed = Enum.filter(prs, &(&1.reviews != nil))
+    checked = Enum.filter(merged, &checked?/1)
+
+    %{
+      prs: length(prs),
+      merged: length(merged),
+      merge_rate:
+        share(Enum.filter(prs, &(&1.state in ["merged", "closed"])), &(&1.state == "merged")),
+      median_hours_to_merge: merged |> Enum.map(&hours(&1.opened_at, &1.merged_at)) |> median(),
+      commits_after_open:
+        for(pr <- prs, pr.commits_after_open, do: pr.commits_after_open) |> mean(),
+      reviewed: length(reviewed),
+      reviews_per_pr: reviewed |> Enum.map(& &1.reviews) |> mean(),
+      median_hours_to_first_review:
+        for(pr <- reviewed, pr.first_review_at, do: hours(pr.opened_at, pr.first_review_at))
+        |> median(),
+      changes_requested: share(reviewed, &((&1.changes_requested || 0) > 0)),
+      reverted: share(merged, &(&1.reverted_at != nil)),
+      merge_checks_failed:
+        merged
+        |> Enum.filter(&(&1.merge_checks in ["success", "failure"]))
+        |> share(&(&1.merge_checks == "failure")),
+      survival:
+        if(checked != [],
+          do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
+        ),
+      survival_by_age: survival_by_age(merged, survival),
+      test_files: known_share(prs, & &1.test_files),
+      ci_failed: known_share(prs, & &1.ci_failed),
+      rubber_stamp: known_share(prs, & &1.rubber_stamp)
+    }
+  end
+
+  defp checked?(pr),
+    do: pr.state == "merged" and pr.surviving_lines != nil and (pr.additions || 0) > 0
+
+  defp survival_by_age(merged, survival) do
+    for pr <- merged, (pr.additions || 0) > 0, {age, lines} <- Map.get(survival, pr.id, []) do
+      {age, lines, pr.additions}
+    end
+    |> Enum.group_by(&elem(&1, 0))
+    |> Map.new(fn {age, measures} ->
+      {age, Enum.sum_by(measures, &elem(&1, 1)) / Enum.sum_by(measures, &elem(&1, 2))}
+    end)
+  end
+
+  defp known_share(prs, fact) do
+    prs |> Enum.reject(&is_nil(fact.(&1))) |> share(fact)
+  end
+
+  defp share([], _pred), do: nil
+  defp share(items, pred), do: Enum.count(items, pred) / length(items)
+
+  defp hours(from, to), do: DateTime.diff(to, from) / 3600
+
+  defp mean([]), do: nil
+  defp mean(values), do: Enum.sum(values) / length(values)
 
   defp median([]), do: nil
 
@@ -111,6 +231,39 @@ defmodule Geared.Analytics.Outcomes do
       do: Enum.at(sorted, mid),
       else: (Enum.at(sorted, mid - 1) + Enum.at(sorted, mid)) / 2
   end
+
+  @doc """
+  Spend and pull requests for each issue key. `pairs` are the
+  `{session_id, url}` links, `prs` maps a URL to its pull request, and
+  `session_costs` maps a session to its cost. The cost of a session is
+  split evenly across the issue keys of its pull requests. A pull request
+  without a key, or without GitHub data, counts under the key nil. So the
+  sum over all keys is the cost of the linked sessions, as for the cost of
+  each pull request.
+  """
+  def issues(pairs, prs, session_costs) do
+    keyed =
+      for {session, url} <- Enum.uniq(pairs), key <- keys(prs[url]), do: {session, url, key}
+
+    cost = split_cost(Enum.map(keyed, fn {s, _url, key} -> {s, key} end), session_costs)
+
+    keyed
+    |> Enum.group_by(&elem(&1, 2), &elem(&1, 1))
+    |> Enum.map(fn {key, urls} ->
+      urls = Enum.uniq(urls)
+
+      %{
+        key: key,
+        prs: length(urls),
+        merged: Enum.count(urls, &(prs[&1] && prs[&1].state == "merged")),
+        cost: cost[key]
+      }
+    end)
+    |> Enum.sort_by(&{&1.key == nil, -(&1.cost || 0), &1.key})
+  end
+
+  defp keys(%PullRequest{issue_keys: [_ | _] = keys}), do: keys
+  defp keys(_pr), do: [nil]
 
   # Every link, one for each session and pull request.
   defp links do
@@ -127,31 +280,6 @@ defmodule Geared.Analytics.Outcomes do
       }
     )
     |> Repo.all()
-  end
-
-  # Review load on agent pull requests: reviews per pull request, the time to
-  # the first review, and how much of it falls on one reviewer.
-  defp review_load(rows) do
-    reviewed = rows |> Enum.map(& &1.pr) |> Enum.filter(&(&1.reviews != nil))
-    counts = reviewed |> Enum.flat_map(& &1.reviewers) |> Enum.frequencies()
-    {top, top_count} = Enum.max_by(counts, &elem(&1, 1), fn -> {nil, 0} end)
-
-    waits =
-      for pr <- reviewed,
-          pr.first_review_at && pr.opened_at,
-          do: DateTime.diff(pr.first_review_at, pr.opened_at) / 3600
-
-    %{
-      prs: length(reviewed),
-      per_pr: if(reviewed != [], do: Enum.sum_by(reviewed, & &1.reviews) / length(reviewed)),
-      median_hours_to_first: median(waits),
-      top_reviewer: top,
-      top_share: if(reviewed != [], do: top_count / length(reviewed)),
-      changes_requested:
-        if(reviewed != [],
-          do: Enum.count(reviewed, &(&1.changes_requested > 0)) / length(reviewed)
-        )
-    }
   end
 
   @doc """
