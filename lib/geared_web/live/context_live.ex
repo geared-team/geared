@@ -4,9 +4,16 @@ defmodule GearedWeb.ContextLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.Context
+  alias Geared.Analytics.{Context, Savings}
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}]
+  # The ranges of the home page (7d, 30d, all) and the person page (7d,
+  # 14d, 30d), so a trim finding links to the same period.
+  @ranges [
+    {"7d", "7 days", 7},
+    {"14d", "14 days", 14},
+    {"30d", "30 days", 30},
+    {"all", "All time", nil}
+  ]
   @types [
     {"cache_read", "Context read again (cache read)", "var(--tok-3)"},
     {"cache_write", "Context written (cache write)", "var(--tok-2)"},
@@ -42,12 +49,18 @@ defmodule GearedWeb.ContextLive do
     {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
 
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
+    since =
+      if days,
+        do: DateTime.add(now, -days * 86_400),
+        else: Analytics.first_time() || DateTime.add(now, -30 * 86_400)
+
+    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
 
     by_type = Analytics.cost_by_type(filters)
 
     assign(socket,
+      savings: Savings.estimates(filters),
+      thresholds: Savings.thresholds(),
       by_type: by_type,
       type_total: by_type |> Map.values() |> Enum.sum(),
       ages: Analytics.cost_by_age(filters),
@@ -149,6 +162,47 @@ defmodule GearedWeb.ContextLive do
         </.card>
       </div>
 
+      <.card id="savings" title="Savings">
+        <p class="text-sm">
+          What four changes would have saved in this period, at list prices scaled to the reported cost. Each estimate comes from the data that Geared has, so read the assumptions before you change how people work.
+        </p>
+        <div class="mt-4 grid gap-3 lg:grid-cols-2">
+          <div
+            :for={rule <- @savings.rules}
+            id={"savings-#{rule.id}"}
+            class="flex min-w-0 scroll-mt-24 flex-col rounded-xl border border-border p-4 target:border-accent-ink"
+          >
+            <div class="flex items-baseline justify-between gap-3">
+              <h3 class="font-medium">{rule_title(rule.id)}</h3>
+              <span class="font-display text-2xl font-extrabold tabular-nums [font-stretch:75%]">
+                {usd(rule.usd)}
+              </span>
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">
+              {rule.sessions} {if rule.sessions == 1, do: "session", else: "sessions"}
+            </p>
+            <p class="mt-3 text-sm text-muted-foreground">{assumptions(rule.id, @thresholds)}</p>
+            <ul :if={rule.top != []} class="mt-3 divide-y divide-border text-sm">
+              <li :for={{session, usd} <- rule.top} class="flex items-center gap-2 py-1.5">
+                <.link
+                  navigate={~p"/sessions/#{session}"}
+                  class="min-w-0 flex-1 truncate font-mono text-xs hover:text-accent-ink"
+                >
+                  {session}
+                </.link>
+                <span class="font-mono text-xs tabular-nums">{usd(usd)}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <p id="savings-combined" class="mt-4 text-sm">
+          Together: about <span class="font-medium tabular-nums">{usd(@savings.combined)}</span>.
+          <span class="text-muted-foreground">
+            The rules overlap: the same request can count in two rules, so do not add them. The total counts each request once, at its largest estimate.
+          </span>
+        </p>
+      </.card>
+
       <.card id="by-tool" title="What fills the context">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
@@ -219,6 +273,30 @@ defmodule GearedWeb.ContextLive do
       </.card>
     </Layouts.app>
     """
+  end
+
+  # A whole number with thousands separators: 200000 is "200,000".
+  defp n(int), do: int |> Integer.to_string() |> String.replace(~r/\B(?=(\d{3})+$)/, ",")
+
+  defp rule_title(:model), do: "Small work on expensive models"
+  defp rule_title(:long), do: "A new session after a long context"
+  defp rule_title(:skills), do: "Skills that stay in the context"
+  defp rule_title(:outputs), do: "Large tool outputs"
+
+  defp assumptions(:model, t) do
+    "A session is small when it has at most #{n(t.small_output_tokens)} output tokens and #{t.small_tool_calls} tool calls, and lasts at most #{t.small_minutes} minutes. Geared prices the same tokens at the list price of a cheaper model of the same vendor. The cheaper model can need more turns, so this is an upper bound."
+  end
+
+  defp assumptions(:long, t) do
+    "When the context of a request passes #{n(t.long_context)} tokens, Geared assumes that the person starts a new session. The new session has #{n(t.start_tokens + t.summary_tokens)} tokens: #{n(t.start_tokens)} for the system prompt, tools and project files, and a #{n(t.summary_tokens)}-token summary. Each later request reads less context again. The cost to write the summary and the new context comes off. Geared counts one new session only, so the estimate is low for very long sessions. On models with a context window of 1,000,000 tokens, most requests pass the limit, so the estimate is large."
+  end
+
+  defp assumptions(:skills, _t) do
+    "Geared cannot tell if a session used a skill, so this is the cost to carry each loaded skill. Each later request reads the skill again, until a request has a smaller context (a subagent or a compacted session). Claude Code reports the size of the Skill tool result, not the size of the skill text, so on Claude Code data this estimate is almost zero."
+  end
+
+  defp assumptions(:outputs, t) do
+    "A tool output is large at #{div(t.large_output_bytes, 1000)} KB (#{n(div(t.large_output_bytes, Context.bytes_per_token()))} tokens) or more. Geared assumes that a subagent reads the output and returns a #{n(t.kept_tokens)}-token answer. Each later request reads the rest again, until a request has a smaller context. Claude Code sends subagent requests with the session ID of the parent, so an output that a subagent read can count for the main session too."
   end
 
   defp params(range, team, person),

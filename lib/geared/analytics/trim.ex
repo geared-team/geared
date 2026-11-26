@@ -10,13 +10,17 @@ defmodule Geared.Analytics.Trim do
     finding.
   - A rule that needs hook data does not run when hook coverage is below
     80%, because missing commits would make it wrong.
+
+  A finding has `savings` (the rule of `Geared.Analytics.Savings` with a
+  `link`) when an estimate applies to it, else nil. The link opens the
+  rule on the context page for the same period, team and person.
   """
 
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.{Analytics, Repo}
   alias Geared.Activity.Event
-  alias Geared.Analytics.{Delivery, Permissions}
+  alias Geared.Analytics.{Delivery, Permissions, Savings}
 
   @long_session_hours 4
 
@@ -24,20 +28,85 @@ defmodule Geared.Analytics.Trim do
     coverage = Delivery.hook_coverage(filters)
     hooks_ok? = coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
     summary = Analytics.summary(filters)
+    savings = Map.new(Savings.estimates(filters).rules, &{&1.id, saving(&1, filters)})
 
     [
       hook_coverage(coverage),
       permission_prompts(filters),
       tool_failures(summary.tool_results),
-      context(summary.tokens),
+      context(summary.tokens, savings.long),
       hooks_ok? && long_sessions(filters),
-      hooks_ok? && spend_without_commit(filters)
+      hooks_ok? && spend_without_commit(filters),
+      model_choice(savings.model),
+      skills(savings.skills),
+      large_outputs(savings.outputs)
     ]
     |> List.flatten()
     |> Enum.filter(&is_map/1)
   end
 
-  defp finding(id, title, detail, link), do: %{id: id, title: title, detail: detail, link: link}
+  defp finding(id, title, detail, link, savings \\ nil),
+    do: %{id: id, title: title, detail: detail, link: link, savings: savings}
+
+  # The estimate of a rule with its link, or nil when it is zero.
+  defp saving(%{usd: usd} = rule, filters) when usd > 0 do
+    days = round(DateTime.diff(filters.until, filters.since) / 86_400)
+
+    query =
+      [
+        range: if(days in [7, 14, 30], do: "#{days}d", else: "all"),
+        team: if(match?([_], filters.teams), do: hd(filters.teams)),
+        person: filters[:person]
+      ]
+      |> Enum.reject(fn {_, v} -> is_nil(v) end)
+
+    Map.put(rule, :link, "/context?#{URI.encode_query(query)}#savings-#{rule.id}")
+  end
+
+  defp saving(_rule, _filters), do: nil
+
+  # A savings rule without an observational finding of its own needs at
+  # least 5 sessions and $1, so one odd session does not make a finding.
+  defp enough?(rule), do: rule != nil and rule.sessions >= 5 and rule.usd >= 1
+
+  defp top_label(%{labels: [{label, _} | _]}), do: label
+  defp top_label(_rule), do: "unknown"
+
+  defp model_choice(rule) do
+    if enough?(rule) do
+      finding(
+        "savings-model",
+        "Small work on expensive models",
+        "#{rule.sessions} small sessions ran on a model with a cheaper alternative. Most of the saving is from #{top_label(rule)}. The cheaper model can need more turns, so the saving is an upper bound.",
+        rule.link,
+        rule
+      )
+    end
+  end
+
+  defp skills(rule) do
+    if enough?(rule) do
+      finding(
+        "savings-skills",
+        "Loaded skills stay in the context",
+        "#{rule.sessions} sessions carried a loaded skill, mostly #{top_label(rule)}, through their later requests. Geared cannot tell if the sessions used the skill.",
+        rule.link,
+        rule
+      )
+    end
+  end
+
+  defp large_outputs(rule) do
+    if enough?(rule) do
+      finding(
+        "savings-outputs",
+        "Large tool outputs stay in the context",
+        "#{rule.sessions} sessions carried large tool outputs, mostly from #{top_label(rule)}. A subagent can read a large output and return a short answer.",
+        rule.link,
+        rule
+      )
+    end
+  end
 
   defp hook_coverage(%{otel_sessions: n, with_hook: h}) when n > 0 and h < n do
     finding(
@@ -85,7 +154,7 @@ defmodule Geared.Analytics.Trim do
   end
 
   # Cache reads are context that the model reads again on every turn.
-  defp context(tokens) do
+  defp context(tokens, savings) do
     total = tokens |> Map.values() |> Enum.sum()
     read = tokens["cache_read_tokens"] || 0
 
@@ -94,7 +163,8 @@ defmodule Geared.Analytics.Trim do
         "context",
         "Most tokens are context read again",
         "#{round(read / total * 100)}% of the tokens were cache reads: context that long sessions read again on each turn. Shorter sessions and handoffs keep it small.",
-        "/usage"
+        "/usage",
+        savings
       )
     end
   end
