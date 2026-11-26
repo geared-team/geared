@@ -59,6 +59,24 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
+# List prices in USD per million tokens, {input, cached input, output}, for
+# agents that send tokens but no cost. From
+# https://developers.openai.com/api/docs/pricing, read on 2026-11-25.
+config :geared, :model_prices, %{
+  "gpt-6.2-sol" => {2.0, 0.1, 10.0},
+  "gpt-6.2-astra" => {8.0, 0.4, 40.0},
+  "gpt-6.1-sol" => {2.0, 0.1, 10.0},
+  "gpt-6.1-terra" => {1.0, 0.05, 5.0},
+  "gpt-6-astra" => {10.0, 1.0, 50.0},
+  "gpt-6-sol" => {2.0, 0.2, 10.0},
+  "gpt-6-luna" => {0.1, 0.01, 0.5},
+  "gpt-5.6-sol" => {4.0, 0.4, 20.0},
+  "gpt-5.6-terra" => {2.0, 0.2, 12.0},
+  "gpt-5.6-luna" => {0.2, 0.02, 1.2},
+  "gpt-5.5" => {5.0, 0.5, 30.0},
+  "gpt-5.3-codex" => {1.75, 0.175, 14.0}
+}
+
 # Hook calls carry the command and its output. Keep them out of the logs.
 config :phoenix, :filter_parameters, ["password", "secret", "tool_input", "tool_response"]
 

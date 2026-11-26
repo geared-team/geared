@@ -86,6 +86,7 @@ defmodule GearedWeb.SessionLive do
               do: "$" <> :erlang.float_to_binary(@session.cost * 1.0, decimals: 2),
               else: "not priced"
           }
+          hint={if @session.estimated > 0, do: "estimated from tokens and list prices"}
         />
         <.fact
           label="Requests"

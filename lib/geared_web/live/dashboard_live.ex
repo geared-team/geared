@@ -197,7 +197,7 @@ defmodule GearedWeb.DashboardLive do
             bucket_label={&bucket_label(&1, @bucket)}
           />
           <p :if={@unpriced} class="mt-3 text-xs text-muted-foreground">
-            Codex sends no cost data. Geared shows its tokens only.
+            Codex sends no cost. Geared estimates it from tokens and list prices, and models without a price stay out.
           </p>
         </.card>
       </section>
@@ -408,6 +408,9 @@ defmodule GearedWeb.DashboardLive do
       {:bad, false} -> :good
     end
   end
+
+  defp cost_hint(%{estimated_cost: e, cost: c, tokens: t}) when e > 0,
+    do: "#{compact(t)} tokens, #{share_label(e, c)} estimated from list prices"
 
   defp cost_hint(headline), do: "#{compact(headline.tokens)} tokens"
 

@@ -51,6 +51,11 @@ defmodule Geared.Analytics do
     %{
       sessions: sessions(filters),
       cost: requests(filters) |> select([e], coalesce(sum(cost_sql(e.data)), 0.0)) |> Repo.one(),
+      estimated_cost:
+        requests(filters)
+        |> where([e], fragment("(?->>'cost_estimated')::boolean", e.data))
+        |> select([e], coalesce(sum(cost_sql(e.data)), 0.0))
+        |> Repo.one(),
       tokens: tokens(filters) |> Map.values() |> Enum.sum(),
       agent_seconds: measures["agent_seconds"] || 0.0,
       human_seconds: measures["human_seconds"] || 0.0,

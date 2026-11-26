@@ -90,7 +90,7 @@ defmodule GearedWeb.DeliveryLive do
             </div>
           </div>
           <p class="mt-4 text-xs text-muted-foreground">
-            Cost is the cost of the sessions in each step, from OpenTelemetry. Codex reports no cost.
+            Cost is the cost of the sessions in each step. Codex cost is estimated from tokens and list prices.
           </p>
         </.card>
 

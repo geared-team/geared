@@ -61,7 +61,7 @@ OTEL_RESOURCE_ATTRIBUTES=team.name=platform codex \
 
 To send data from every run, add an `[otel]` block to `~/.codex/config.toml`. Also add the hook from the setup page to `~/.codex/hooks.json`. Codex runs a new hook only after you trust it in `/hooks`.
 
-Codex sends no cost data. Geared shows Codex tokens and leaves the cost empty.
+Codex sends tokens but no cost. Geared estimates the cost from the tokens and the list prices in `config :geared, :model_prices`, and marks it as estimated. The estimate leaves out long context prices, cache write prices and fast mode, so it can be low. A model without a price has no cost.
 
 ### Variables that Geared uses
 

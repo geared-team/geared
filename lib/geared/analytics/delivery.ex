@@ -16,7 +16,8 @@ defmodule Geared.Analytics.Delivery do
     the sessions that also have a hook commit.
   - The cost of a session is split evenly across the repositories that it
     worked in (`Geared.Analytics.Query.split_cost/2`).
-  - Codex reports no cost. Its cost is nil, never zero.
+  - Codex cost is estimated from tokens and list prices. A model without a
+    price has no cost: nil, never zero.
   """
 
   import Ecto.Query

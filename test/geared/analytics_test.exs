@@ -41,16 +41,20 @@ defmodule Geared.AnalyticsTest do
     s = Analytics.summary(@all)
 
     assert s.headline.sessions == 2
-    assert_in_delta s.headline.cost, 0.00697, 0.00001
+    # Codex cost is estimated from list prices: gpt-5.6-terra at $2, $0.20
+    # and $12 per million input, cached and output tokens.
+    codex_cost = (21_725 * 2 + 20_224 * 0.2 + 216 * 12) / 1_000_000
+    assert_in_delta s.headline.cost, 0.00697 + codex_cost, 0.00001
     assert s.tokens["cache_read_tokens"] == 12_062 + 20_224
     assert s.tokens["output_tokens"] == 494 + 216
 
     assert [
-             %{model: "claude-haiku-5-5", agent: "claude_code"},
-             %{agent: "codex", cost: nil, tokens: codex_tokens}
+             %{agent: "codex", cost: estimated, tokens: codex_tokens},
+             %{model: "claude-haiku-5-5", agent: "claude_code"}
            ] = s.models
 
     assert codex_tokens == 21_725 + 216 + 20_224
+    assert_in_delta estimated, codex_cost, 1.0e-9
     assert_in_delta s.headline.agent_seconds, 9.275, 0.001
 
     assert [%{tool: "Bash", calls: 1, failures: 1} | rest] = s.tool_results
@@ -71,7 +75,7 @@ defmodule Geared.AnalyticsTest do
 
     codex = Analytics.summary(%{@all | agent: "codex"})
     assert codex.headline.sessions == 1
-    assert codex.headline.cost == 0.0
+    assert_in_delta codex.headline.cost, 0.0500868, 1.0e-7
   end
 
   test "gives every series one value for each bucket, with empty buckets included" do

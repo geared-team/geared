@@ -56,7 +56,10 @@ defmodule GearedWeb.Answers do
   end
 
   defp friction(%{spend: spend}, _previous) when spend == 0 do
-    answer("–", "No priced model requests in this period. Codex reports no cost.")
+    answer(
+      "–",
+      "No priced model requests in this period. A model without a list price has no cost."
+    )
   end
 
   defp friction(%{deliveries: 0} = now, _previous) do

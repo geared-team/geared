@@ -70,16 +70,18 @@ defmodule Geared.Ingest.Normalize do
     cached = int(a["cached_token_count"])
     written = int(a["cache_write_token_count"])
 
-    {"request",
-     compact(%{
-       "model" => a["model"],
-       "input_tokens" => int(a["input_token_count"]) - cached - written,
-       "output_tokens" => int(a["output_token_count"]),
-       "reasoning_tokens" => int(a["reasoning_token_count"]),
-       "cache_read_tokens" => cached,
-       "cache_creation_tokens" => written,
-       "ttft_ms" => int(a["ttft_ms"])
-     })}
+    # Output tokens include reasoning tokens, so reasoning is not priced again.
+    data = %{
+      "model" => a["model"],
+      "input_tokens" => int(a["input_token_count"]) - cached - written,
+      "output_tokens" => int(a["output_token_count"]),
+      "reasoning_tokens" => int(a["reasoning_token_count"]),
+      "cache_read_tokens" => cached,
+      "cache_creation_tokens" => written,
+      "ttft_ms" => int(a["ttft_ms"])
+    }
+
+    {"request", data |> with_estimated_cost() |> compact()}
   end
 
   defp event_kind(name, a) when name in ["claude_code.tool_result", "codex.tool_result"] do
@@ -192,4 +194,11 @@ defmodule Geared.Ingest.Normalize do
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(v), do: v
   defp compact(map), do: Map.reject(map, fn {_k, v} -> is_nil(v) end)
+
+  defp with_estimated_cost(data) do
+    case Geared.Activity.Prices.estimate(data["model"], data) do
+      nil -> data
+      cost -> Map.merge(data, %{"cost_usd" => cost, "cost_estimated" => true})
+    end
+  end
 end
