@@ -187,7 +187,11 @@ defmodule GearedWeb.ChangesLive do
             </div>
 
             <div :if={@comparison} class="mt-4 space-y-3">
-              <p id="windows" class="text-sm text-muted-foreground">
+              <p
+                :if={@comparison.windows.length > 0}
+                id="windows"
+                class="text-sm text-muted-foreground"
+              >
                 {windows_text(@selected, @comparison.windows)}
               </p>
 
@@ -269,7 +273,7 @@ defmodule GearedWeb.ChangesLive do
                 </table>
               </div>
 
-              <p class="text-xs text-muted-foreground">
+              <p :if={@comparison.status == :ok} class="text-xs text-muted-foreground">
                 These numbers show what changed in the same period. They do not show that this change caused it. A change shows only when both windows reach the minimum sample: {min_text()}. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
                 <span :if={@selected.repo}>
                   The repository is a label. The numbers cover the whole team.
