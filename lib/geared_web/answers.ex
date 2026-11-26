@@ -28,7 +28,7 @@ defmodule GearedWeb.Answers do
     answer("–", "Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged.")
   end
 
-  defp ratio(_now, _previous, %{github: :no_links}) do
+  defp ratio(%{deliveries: 0}, _previous, %{github: :no_links}) do
     answer(
       "–",
       "No agent pull request is linked yet. Install the hook from the setup page on each machine."
@@ -36,13 +36,16 @@ defmodule GearedWeb.Answers do
   end
 
   defp ratio(%{deliveries: 0}, _previous, _context) do
-    answer("–", "No agent pull request merged in this period.")
+    answer(
+      "–",
+      "No agent change was merged or pushed to a default branch in this period."
+    )
   end
 
   defp ratio(%{ratio: nil} = now, _previous, _context) do
     answer(
-      "#{now.deliveries} merged",
-      "#{changes(now.deliveries)} merged, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it."
+      "#{now.deliveries} delivered",
+      "#{changes(now.deliveries)} delivered, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it.#{direct(now)}#{production(now)}"
     )
   end
 
@@ -50,10 +53,38 @@ defmodule GearedWeb.Answers do
     %{
       value: "#{number(now.ratio)} / h",
       sentence:
-        "#{changes(now.deliveries)} merged for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.",
+        "#{changes(now.deliveries)} delivered for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.#{direct(now)}#{production(now)}",
       delta: delta(now.ratio, previous && previous.ratio, :up)
     }
   end
+
+  defp direct(%{direct: n}) when n > 0,
+    do: " #{n} of them reached the default branch without a pull request."
+
+  defp direct(_now), do: ""
+
+  # Only repositories that report deployments to GitHub can show what
+  # reached production, so the sentence names them.
+  defp production(%{production: %{repos: [], deliveries: 0}}),
+    do:
+      " No repository of these changes reports production deployments to GitHub, so Geared cannot see which changes reached production."
+
+  defp production(%{production: p}) do
+    others =
+      case length(p.repos_without) do
+        0 -> ""
+        1 -> " 1 other repository has no deployment data."
+        n -> " #{n} other repositories have no deployment data."
+      end
+
+    " #{p.reached} of #{p.deliveries} changes in #{repos(p.repos)} reached production.#{others}"
+  end
+
+  defp production(_now), do: ""
+
+  defp repos([repo]), do: repo
+  defp repos(list) when length(list) <= 3, do: Enum.join(list, ", ")
+  defp repos(list), do: "#{length(list)} repositories with deployment data"
 
   defp friction(%{spend: spend}, _previous) when spend == 0 do
     answer(
@@ -63,7 +94,7 @@ defmodule GearedWeb.Answers do
   end
 
   defp friction(%{deliveries: 0} = now, _previous) do
-    answer(usd(now.spend), "Agents spent #{usd(now.spend)} and no agent pull request merged.")
+    answer(usd(now.spend), "Agents spent #{usd(now.spend)} and delivered no agent change.")
   end
 
   defp friction(now, previous) do
@@ -100,7 +131,7 @@ defmodule GearedWeb.Answers do
           "#{percent(now.rework)} of the pull requests needed more commits after they opened",
         now.rejected && "#{percent(now.rejected)} were closed without a merge",
         Map.get(now, :escape) &&
-          "#{percent(now.escape)} escaped: reverted, or failed the checks on the merge commit"
+          "#{percent(now.escape)} of the deliveries escaped: #{escape_rule(now[:escape_rules])}"
       ]
       |> Enum.reject(&(&1 in [nil, false]))
 
@@ -118,6 +149,15 @@ defmodule GearedWeb.Answers do
         )
     }
   end
+
+  defp escape_rule(%{production: p, merge: 0}) when p > 0,
+    do: "reverted after they reached production, or in a failed or rolled back deployment"
+
+  defp escape_rule(%{production: p, merge: m}) when p > 0,
+    do:
+      "for the #{p} in repositories with production deployments, reverted after production or in a failed or rolled back deployment. For the other #{m}, reverted or failed the checks on the merge commit"
+
+  defp escape_rule(_rules), do: "reverted, or failed the checks on the merge commit"
 
   defp answer(value, sentence), do: %{value: value, sentence: sentence, delta: nil}
 
