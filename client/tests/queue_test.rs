@@ -90,9 +90,23 @@ fn keeps_commits_whole_and_other_tool_calls_as_sizes_only() {
     assert!(!kept.to_string().contains("secret"));
 }
 
-/// Real Claude Code 2.1 hook events, with neutral IDs, paths and text.
-fn fixture(hook: &str, nth: usize) -> String {
-    include_str!("fixtures/claude_code_hooks.jsonl")
+/// Hook events of each agent, with neutral IDs, paths and text. The Claude
+/// Code file has real Claude Code 2.1 events. The others follow the payloads
+/// in the documentation of each agent. Every free-text field holds the word
+/// "secret".
+const FIXTURES: [(&str, &str); 4] = [
+    (
+        "claude_code",
+        include_str!("fixtures/claude_code_hooks.jsonl"),
+    ),
+    ("codex", include_str!("fixtures/codex_hooks.jsonl")),
+    ("cursor", include_str!("fixtures/cursor_hooks.jsonl")),
+    ("gemini_cli", include_str!("fixtures/gemini_hooks.jsonl")),
+];
+
+fn fixture_of(agent: &str, hook: &str, nth: usize) -> String {
+    let (_, lines) = FIXTURES.iter().find(|(a, _)| *a == agent).unwrap();
+    lines
         .lines()
         .filter(|l| l.contains(&format!("\"hook_event_name\": \"{hook}\"")))
         .nth(nth)
@@ -100,38 +114,134 @@ fn fixture(hook: &str, nth: usize) -> String {
         .to_string()
 }
 
+fn fixture(hook: &str, nth: usize) -> String {
+    fixture_of("claude_code", hook, nth)
+}
+
+fn prompt(text: &str) -> Value {
+    let event =
+        json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": text });
+    keep(&event.to_string()).unwrap()
+}
+
 #[test]
-fn prompts_keep_their_length_and_origin_but_not_their_text() {
+fn prompts_keep_their_length_origin_and_features_but_not_their_text() {
     let human = keep(&fixture("UserPromptSubmit", 0)).unwrap();
     assert_eq!(
         human,
-        json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt_id": "p2", "prompt_length": 19, "prompt_origin": "human" })
+        json!({
+            "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt_id": "p2",
+            "permission_mode": "auto", "prompt_length": 19, "prompt_origin": "human",
+            "own_length": "1-19", "paste_ratio": "none", "paste_estimated": true,
+            "structure": [], "ack": "none"
+        })
     );
 
     let origin = |input: String| keep(&input).unwrap()["prompt_origin"].clone();
     assert_eq!(origin(fixture("UserPromptSubmit", 1)), "agent");
     assert_eq!(origin(fixture("UserPromptSubmit", 2)), "cross_session");
-    let task = json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "\n <task-notification>done</task-notification>" });
-    assert_eq!(origin(task.to_string()), "task");
+    assert_eq!(
+        prompt("\n <task-notification>done</task-notification>")["prompt_origin"],
+        "task"
+    );
+
+    // Own text of 21 characters and a pasted Python trace. The marker lines
+    // are neither own text nor paste.
+    let paste = keep(&fixture("UserPromptSubmit", 3)).unwrap();
+    assert_eq!(paste["own_length"], "20-99");
+    assert_eq!(paste["paste_ratio"], "high");
+    assert_eq!(paste["paste_estimated"], false);
+    assert_eq!(paste["structure"], json!(["stack_trace", "file_path"]));
+    assert_eq!(paste["ack"], "none");
+
+    let plan = keep(&fixture("UserPromptSubmit", 4)).unwrap();
+    assert_eq!(
+        (plan["ack"].as_str(), plan["permission_mode"].as_str()),
+        (Some("continue"), Some("plan"))
+    );
+
+    // Codex keeps its turn ID, Cursor its generation ID.
+    let codex = keep(&fixture_of("codex", "UserPromptSubmit", 0)).unwrap();
+    assert_eq!(
+        (codex["ack"].as_str(), codex["turn_id"].as_str()),
+        (Some("approve"), Some("t1"))
+    );
+    let gemini = keep(&fixture_of("gemini_cli", "BeforeAgent", 0)).unwrap();
+    assert_eq!(gemini["ack"], "continue");
+
+    // Cursor marks no pastes: 12 lines of a log count as a paste, as an
+    // estimate. The attachments stay on the machine.
+    let cursor = keep(&fixture_of("cursor", "beforeSubmitPrompt", 0)).unwrap();
+    assert_eq!(cursor["paste_ratio"], "high");
+    assert_eq!(cursor["paste_estimated"], true);
+    assert_eq!(cursor["generation_id"], "g1");
+    assert!(cursor.get("attachments").is_none());
 }
 
 #[test]
-fn other_events_keep_only_the_whitelist_and_the_number_of_background_tasks() {
+fn prompt_features_follow_fixed_rules() {
+    // Characters, not UTF-8 bytes.
+    assert_eq!(prompt("Grüße aus 東京")["prompt_length"], 12);
+    assert_eq!(prompt(&"é".repeat(19))["own_length"], "1-19");
+    assert_eq!(prompt(&"é".repeat(20))["own_length"], "20-99");
+    assert_eq!(prompt(&"a".repeat(2000))["own_length"], "2000+");
+
+    // A paste with no own text, and a small paste in a long own text.
+    let only = prompt("<pasted_content id=\"1\">\nsome output\n</pasted_content id=\"1\">");
+    assert_eq!(
+        (only["own_length"].as_str(), only["paste_ratio"].as_str()),
+        (Some("0"), Some("high"))
+    );
+    let small = prompt(&format!(
+        "{}\n<pasted_content id=\"2\">\nok\n</pasted_content id=\"2\">",
+        "a".repeat(40)
+    ));
+    assert_eq!(small["paste_ratio"], "low");
+
+    let structure = |text: &str| prompt(text)["structure"].clone();
+    assert_eq!(structure("```\nlet x = 1;\n```"), json!(["code_block"]));
+    assert_eq!(
+        structure("--- a/lib.rs\n+++ b/lib.rs\n@@ -1 +1 @@"),
+        json!(["diff", "file_path"])
+    );
+    assert_eq!(structure("see https://example.com/a.html"), json!(["url"]));
+    assert_eq!(structure("edit ./src/main.rs"), json!(["file_path"]));
+    assert_eq!(
+        structure("TypeError: x\n    at f (app.js:10:5)\n    at g (app.js:20:1)"),
+        json!(["stack_trace"])
+    );
+    // Prose with a time or a slash is not a trace or a path.
+    assert_eq!(structure("meet at 10:30, and/or later"), json!([]));
+
+    let ack = |text: &str| prompt(text)["ack"].clone();
+    assert_eq!(ack("OK, please."), "approve");
+    assert_eq!(ack("Try again!"), "retry");
+    assert_eq!(ack("it doesn't work"), "none");
+    assert_eq!(ack("Doesn’t work"), "retry");
+    assert_eq!(ack("continue with the parser"), "none");
+}
+
+#[test]
+fn other_events_keep_only_the_whitelist_and_counts() {
     // The Stop event has the last message, the transcript and two tasks.
     assert_eq!(
         keep(&fixture("Stop", 0)).unwrap(),
-        json!({ "session_id": "s1", "hook_event_name": "Stop", "prompt_id": "p2", "background_tasks": 2 })
+        json!({ "session_id": "s1", "hook_event_name": "Stop", "prompt_id": "p2", "permission_mode": "auto", "background_tasks": 2, "session_crons": 0, "ended_with_question": false })
     );
+    // The last message ends with a question in bold. The cron prompt stays.
+    let question = keep(&fixture("Stop", 2)).unwrap();
+    assert_eq!(question["ended_with_question"], true);
+    assert_eq!(question["session_crons"], 1);
     assert_eq!(
         keep(&fixture("SubagentStop", 1)).unwrap(),
-        json!({ "session_id": "s1", "hook_event_name": "SubagentStop", "prompt_id": "p7", "agent_id": "a8", "agent_type": "", "background_tasks": 0 })
+        json!({ "session_id": "s1", "hook_event_name": "SubagentStop", "prompt_id": "p7", "agent_id": "a8", "agent_type": "", "permission_mode": "auto", "background_tasks": 0, "session_crons": 0 })
     );
 
     // An event name and a field that the client does not know.
     let unknown = json!({ "session_id": "s1", "hook_event_name": "TeamMessage", "body": "secret", "model": "m", "tool_use_id": "t1" });
     assert_eq!(
         keep(&unknown.to_string()).unwrap(),
-        json!({ "session_id": "s1", "hook_event_name": "TeamMessage", "model": "m", "background_tasks": 0 })
+        json!({ "session_id": "s1", "hook_event_name": "TeamMessage", "model": "m" })
     );
 
     // The OpenCode usage event keeps its tokens and cost.
@@ -139,13 +249,89 @@ fn other_events_keep_only_the_whitelist_and_the_number_of_background_tasks() {
     let kept = keep(&usage.to_string()).unwrap();
     assert_eq!(kept["tokens"], usage["tokens"]);
     assert_eq!(kept["cost"], 0.1);
+}
 
-    for line in include_str!("fixtures/claude_code_hooks.jsonl").lines() {
-        let kept = keep(line).unwrap().to_string();
-        assert!(
-            !kept.contains("secret") && !kept.contains("/home/dev"),
-            "{kept}"
-        );
+#[test]
+fn waits_interrupts_and_session_ends_keep_fixed_values() {
+    let kept = |agent: &str, hook: &str| keep(&fixture_of(agent, hook, 0)).unwrap();
+    let base = json!({ "session_id": "s1", "prompt_id": "p12", "permission_mode": "default" });
+    let with = |extra: Value| {
+        let mut v = base.clone();
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        v
+    };
+
+    assert_eq!(
+        kept("claude_code", "Notification"),
+        json!({ "session_id": "s1", "hook_event_name": "Notification", "prompt_id": "p7", "notification_type": "idle_prompt" })
+    );
+    assert_eq!(
+        keep(&fixture("Notification", 1)).unwrap(),
+        with(
+            json!({ "hook_event_name": "Notification", "notification_type": "permission_prompt" })
+        )
+    );
+    assert_eq!(
+        kept("claude_code", "PermissionRequest"),
+        with(json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash" }))
+    );
+    assert_eq!(
+        kept("claude_code", "PostToolUseFailure"),
+        with(
+            json!({ "hook_event_name": "PostToolUseFailure", "tool_use_id": "toolu_13", "tool_name": "Bash", "is_interrupt": true })
+        )
+    );
+    assert_eq!(
+        kept("claude_code", "SessionEnd"),
+        json!({ "session_id": "s1", "hook_event_name": "SessionEnd" })
+    );
+
+    assert_eq!(
+        kept("codex", "Interrupt"),
+        json!({ "session_id": "c-s1", "hook_event_name": "Interrupt", "turn_id": "t1", "permission_mode": "default", "model": "gpt-5.5" })
+    );
+    // Codex documents no last message on Stop.
+    assert!(kept("codex", "Stop").get("ended_with_question").is_none());
+
+    let stop = kept("cursor", "stop");
+    assert_eq!(
+        (stop["status"].as_str(), stop["generation_id"].as_str()),
+        (Some("aborted"), Some("g1"))
+    );
+    assert_eq!(
+        kept("cursor", "afterAgentResponse")["ended_with_question"],
+        false
+    );
+    assert_eq!(kept("cursor", "postToolUseFailure")["is_interrupt"], true);
+    assert_eq!(
+        kept("gemini_cli", "AfterAgent")["ended_with_question"],
+        true
+    );
+    assert_eq!(
+        kept("gemini_cli", "Notification")["notification_type"],
+        "ToolPermission"
+    );
+
+    // A value outside the known list of a field becomes `other`.
+    let odd = json!({ "session_id": "s1", "hook_event_name": "Notification", "notification_type": "secret text", "permission_mode": "secret" });
+    assert_eq!(
+        keep(&odd.to_string()).unwrap(),
+        json!({ "session_id": "s1", "hook_event_name": "Notification", "notification_type": "other", "permission_mode": "other" })
+    );
+}
+
+#[test]
+fn no_fixture_sends_text_or_paths() {
+    for (agent, lines) in FIXTURES {
+        for line in lines.lines() {
+            let kept = keep(line).unwrap().to_string();
+            assert!(
+                !kept.contains("secret") && !kept.contains("/home/dev"),
+                "{agent}: {kept}"
+            );
+        }
     }
 }
 

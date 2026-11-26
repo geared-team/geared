@@ -7,6 +7,9 @@
 //! The server ignores an event that it already has, so sending an event two
 //! times is safe.
 
+mod features;
+
+use features::{ends_with_question, prompt_features};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Write};
@@ -88,60 +91,108 @@ pub struct HookOptions {
 /// The fields that the client sends from every event. A field that is not
 /// in this list, or in the extra list of its kind of event, never leaves
 /// the machine.
-const KEPT: [&str; 9] = [
+const KEPT: [&str; 11] = [
     "session_id",
     "conversation_id",
     "hook_event_name",
     "prompt_id",
+    "turn_id",
     "agent_id",
     "agent_type",
     "model",
     "source",
     "user_email",
+    "permission_mode",
+];
+
+/// Fields that hold a value from a fixed list of the agent. The client sends
+/// any other value as `other`, so a field can never carry free text.
+const ENUMS: [(&str, &[&str]); 3] = [
+    (
+        "permission_mode",
+        &[
+            "default",
+            "plan",
+            "acceptEdits",
+            "auto",
+            "dontAsk",
+            "bypassPermissions",
+        ],
+    ),
+    (
+        "notification_type",
+        &[
+            "permission_prompt",
+            "idle_prompt",
+            "elicitation_dialog",
+            "agent_needs_input",
+            "agent_completed",
+            "ToolPermission",
+        ],
+    ),
+    ("status", &["completed", "aborted", "error"]),
 ];
 
 /// The part of a hook event that the client sends, or None when the input
-/// is not JSON. A prompt keeps only its length and its origin. A tool call
-/// keeps only its name and sizes, unless it is a commit or a pull request,
-/// where the server reads the SHA or the URL. Any other event keeps only
-/// the fields in `KEPT` and the number of background tasks.
+/// is not JSON. A prompt keeps only its length, its origin and the features
+/// of `prompt_features`. A tool call keeps only its name and sizes, unless
+/// it is a commit or a pull request, where the server reads the SHA or the
+/// URL. Any other event keeps the fields in `KEPT`, the extra fields of its
+/// kind, and counts instead of lists.
 pub fn keep(input: &str) -> Option<Value> {
     let event: Value = serde_json::from_str(input).ok()?;
     let hook = event["hook_event_name"].as_str().unwrap_or("");
-    let prompt = matches!(
-        hook,
-        "UserPromptSubmit" | "BeforeAgent" | "beforeSubmitPrompt"
-    );
     let tool = matches!(
         hook,
         "PostToolUse" | "AfterTool" | "postToolUse" | "afterShellExecution"
     );
-    Some(if prompt {
-        strip_prompt(&event)
-    } else if tool && relevant(&command_of(&event)) {
-        let extra = [
-            "tool_use_id",
-            "tool_name",
-            "tool_input",
-            "tool_response",
-            "command",
-            "output",
-            "generation_id",
-        ];
-        keep_keys(&event, &extra)
-    } else if tool {
-        sizes_only(&event)
-    } else {
-        // The OpenCode plugin of Geared sends tokens and cost as a Usage event.
-        let extra: &[&str] = if hook == "Usage" {
-            &["message_id", "tokens", "cost"]
-        } else {
-            &[]
-        };
-        let mut kept = keep_keys(&event, extra);
-        kept["background_tasks"] = json!(event["background_tasks"].as_array().map_or(0, Vec::len));
-        kept
+    Some(match hook {
+        "UserPromptSubmit" | "BeforeAgent" | "beforeSubmitPrompt" => strip_prompt(&event),
+        _ if tool && relevant(&command_of(&event)) => keep_keys(
+            &event,
+            &[
+                "tool_use_id",
+                "tool_name",
+                "tool_input",
+                "tool_response",
+                "command",
+                "output",
+                "generation_id",
+            ],
+        ),
+        _ if tool => sizes_only(&event),
+        _ => keep_other(&event, hook),
     })
+}
+
+fn keep_other(event: &Value, hook: &str) -> Value {
+    // The field with the last response of the agent, which only gives
+    // `ended_with_question`.
+    let (extra, response): (&[&str], &str) = match hook {
+        // The OpenCode plugin of Geared sends tokens and cost as a Usage event.
+        "Usage" => (&["message_id", "tokens", "cost"], ""),
+        "Notification" => (&["notification_type"], ""),
+        "PermissionRequest" => (&["tool_name"], ""),
+        "PostToolUseFailure" | "postToolUseFailure" => (&["tool_use_id", "tool_name"], ""),
+        "Stop" => (&[], "last_assistant_message"),
+        "AfterAgent" => (&[], "prompt_response"),
+        "stop" => (&["generation_id", "status"], ""),
+        "afterAgentResponse" => (&["generation_id"], "text"),
+        _ => (&[], ""),
+    };
+    let mut kept = keep_keys(event, extra);
+    for list in ["background_tasks", "session_crons"] {
+        if let Some(items) = event[list].as_array() {
+            kept[list] = json!(items.len());
+        }
+    }
+    if let Some(interrupt) = event["is_interrupt"].as_bool() {
+        kept["is_interrupt"] = json!(interrupt);
+    }
+    if let Some(text) = event[response].as_str() {
+        kept["ended_with_question"] = json!(ends_with_question(text));
+    }
+    kept
 }
 
 /// Claude Code sends hand-backs from subagents, messages from other
@@ -230,12 +281,15 @@ fn text_len(value: &Value) -> usize {
 fn strip_prompt(event: &Value) -> Value {
     let text = ["prompt", "user_prompt", "message"]
         .iter()
-        .map(|k| &event[*k])
-        .max_by_key(|v| text_len(v))
-        .unwrap_or(&Value::Null);
-    let mut kept = keep_keys(event, &[]);
-    kept["prompt_length"] = json!(text_len(text));
-    kept["prompt_origin"] = json!(prompt_origin(text.as_str().unwrap_or("")));
+        .filter_map(|k| event[*k].as_str())
+        .max_by_key(|s| s.chars().count())
+        .unwrap_or("");
+    let mut kept = keep_keys(event, &["generation_id"]);
+    kept["prompt_length"] = json!(text.chars().count());
+    kept["prompt_origin"] = json!(prompt_origin(text));
+    if let (Value::Object(kept), Value::Object(features)) = (&mut kept, prompt_features(text)) {
+        kept.extend(features);
+    }
     kept
 }
 
@@ -262,9 +316,18 @@ fn sizes_only(event: &Value) -> Value {
 fn keep_keys(event: &Value, extra: &[&str]) -> Value {
     let mut kept = serde_json::Map::new();
     for &key in KEPT.iter().chain(extra) {
-        if !event[key].is_null() {
-            kept.insert(key.into(), event[key].clone());
+        let value = &event[key];
+        if value.is_null() {
+            continue;
         }
+        let value = match ENUMS.iter().find(|(name, _)| *name == key) {
+            Some((_, known)) => json!(value
+                .as_str()
+                .filter(|v| known.contains(v))
+                .unwrap_or("other")),
+            None => value.clone(),
+        };
+        kept.insert(key.into(), value);
     }
     Value::Object(kept)
 }
