@@ -180,6 +180,35 @@ defmodule Geared.Outcomes.DeploymentsTest do
              )
   end
 
+  test "each environment has its own order, and the earliest result of all environments wins" do
+    deliveries = [%{sha: @direct_new, reverted_at: nil}]
+
+    # A second environment gets the same SHAs one hour later, and fails on
+    # the deployment that adds the commit.
+    later =
+      for d <- deployments() do
+        late = %{
+          d
+          | id: d.id + 100,
+            environment: "production-eu",
+            created_at: DateTime.add(d.created_at, 3600),
+            succeeded_at: d.succeeded_at && DateTime.add(d.succeeded_at, 3600)
+        }
+
+        if d.sha == @direct_new, do: %{late | state: "failure", succeeded_at: nil}, else: late
+      end
+
+    links = Deployments.link(deliveries, deployments() ++ later, Deployments.graph(branch()))
+
+    assert %{
+             reached_at: ~U[2026-11-18 13:36:44Z],
+             escape: "failed_deployment",
+             escaped_at: escaped
+           } = links[@direct_new]
+
+    assert escaped == DateTime.add(deployed(@direct_new).created_at, 3600)
+  end
+
   test "reverts come from the revert commits on the default branch" do
     assert %{"eaaff4cd30a839e7445bd8d4b9b913d31e2533af" => revert} =
              Deployments.reverts([fixture("lv_revert_commit")])
