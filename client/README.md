@@ -12,3 +12,7 @@ geared status
 `--token` is an ingest token from the admin page of Geared. The client stores it with each queued event and sends it as `Authorization: Bearer <token>`. The token decides the team. `--team` sets the team only on a server without tokens.
 
 Set `GEARED_HOME` to use a folder other than `~/.geared`.
+
+## License
+
+The client is licensed under the Apache License, Version 2.0. See `LICENSE`.

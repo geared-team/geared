@@ -3,7 +3,7 @@ name = "geared"
 version = "0.1.0"
 edition = "2021"
 description = "Sends Claude Code and Codex hook events to a Geared server, with a local queue and retries."
-license = "MIT"
+license = "Apache-2.0"
 
 [dependencies]
 serde_json = "1"
