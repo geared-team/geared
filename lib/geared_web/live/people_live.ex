@@ -101,11 +101,15 @@ defmodule GearedWeb.PeopleLive do
         <.stat
           id="stat-active"
           label="Active people"
-          value={"#{@p.active}"}
+          value={if @p.withheld, do: too_few(), else: "#{@p.active}"}
           hint="people with at least one session in the period"
         />
         <.card id="weekly" title="Active people per week" class="lg:col-span-2">
+          <p :if={@p.withheld} id="weekly-withheld" class="text-sm text-muted-foreground">
+            {too_few()}: a team in this view has fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period, so Geared shows no count.
+          </p>
           <Charts.stacked_columns
+            :if={!@p.withheld}
             id="chart-weekly"
             buckets={@weeks}
             series={[{"people", "People", "var(--chart-2)"}]}

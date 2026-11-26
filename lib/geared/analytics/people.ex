@@ -19,6 +19,13 @@ defmodule Geared.Analytics.People do
   alias Geared.Activity.{Event, SessionFacts}
   alias Geared.Analytics.Privacy
 
+  @doc """
+  The people in the filters, their rows by team, and the count of active
+  people in total and for each week. The counts are a total over the teams
+  of the view, so they follow the minimum group: when
+  `Geared.Analytics.Privacy.withheld?/1` is true, `active` is nil and
+  `weekly` is empty.
+  """
   def people(filters) do
     tz = Geared.Analytics.timezone()
 
@@ -48,11 +55,13 @@ defmodule Geared.Analytics.People do
       |> Enum.sort_by(&{is_nil(&1.person), &1.person})
 
     known = Enum.reject(rows, &is_nil(&1.person))
+    withheld = Privacy.withheld?(filters)
 
     %{
       people: rows,
-      active: length(known),
-      weekly: weekly(filters, tz),
+      withheld: withheld,
+      active: if(not withheld, do: length(known)),
+      weekly: if(withheld, do: [], else: weekly(filters, tz)),
       teams:
         known
         |> Enum.group_by(& &1.team)

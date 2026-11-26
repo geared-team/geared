@@ -91,4 +91,17 @@ defmodule GearedWeb.PeopleLiveTest do
 
     assert has_element?(view, "#modes-sessions")
   end
+
+  test "the count of active people follows the minimum group", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/people")
+    assert has_element?(view, "#stat-active", "Fewer than 5 people")
+    assert has_element?(view, "#weekly-withheld")
+    refute has_element?(view, "#chart-weekly")
+
+    Geared.DataCase.min_group_size(1)
+    {:ok, view, _} = live(conn, ~p"/people")
+    assert has_element?(view, "#stat-active", "1")
+    refute has_element?(view, "#weekly-withheld")
+    assert has_element?(view, "#chart-weekly")
+  end
 end
