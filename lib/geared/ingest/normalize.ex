@@ -19,6 +19,7 @@ defmodule Geared.Ingest.Normalize do
     attrs = row.attributes
     agent = agent(row.name, attrs)
     {kind, data} = event_kind(row.name, attrs)
+    data = if kind, do: Map.merge(data, thread(attrs)), else: data
 
     Map.merge(row, %{
       agent: agent,
@@ -27,6 +28,45 @@ defmodule Geared.Ingest.Normalize do
       source_key: source_key(agent, kind, data)
     })
   end
+
+  @overhead ~w(generate_session_title prompt_suggestion)
+
+  @doc """
+  The thread of a row, as `data` keys. A row of the main thread gets no
+  keys, so rows from before this rule and unknown sources count as main.
+
+  - A subagent: the row has an `agent_id`, or a `query_source` such as
+    `agent:builtin:Explore`. Claude Code sends the subagent requests with
+    the session ID of the main thread. Hooks send `agent_id` and
+    `agent_type`. The type comes from `agent.name`, `agent_type` or the
+    last part of the query source.
+  - Overhead: a request that Claude Code makes for itself, such as the
+    session title or the next prompt suggestion.
+  """
+  def thread(attrs) do
+    source = attrs["query_source"]
+    id = blank_to_nil(attrs["agent_id"])
+
+    type =
+      blank_to_nil(attrs["agent.name"]) || blank_to_nil(attrs["agent_type"]) ||
+        source_type(source)
+
+    cond do
+      id || match?("agent:" <> _, source) ->
+        compact(%{"thread" => "subagent", "agent_id" => id, "agent_type" => type})
+
+      source in @overhead ->
+        %{"thread" => "overhead"}
+
+      true ->
+        %{}
+    end
+  end
+
+  defp source_type("agent:" <> rest),
+    do: rest |> String.split(":") |> List.last() |> blank_to_nil()
+
+  defp source_type(_source), do: nil
 
   @doc "Adds agent and measure to a flattened metric row, and converts the value to the measure unit."
   def metric(row) do

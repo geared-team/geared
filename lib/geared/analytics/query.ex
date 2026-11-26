@@ -98,6 +98,36 @@ defmodule Geared.Analytics.Query do
     end
   end
 
+  @doc """
+  The subagent threads that have their own session ID, as `%{thread, root}`.
+
+  A subagent belongs to the session of its main thread. Claude Code sends
+  the rows of a subagent with the session ID of the main thread, so it has
+  no thread here. Codex sends the OpenTelemetry rows of a subagent thread
+  with the thread ID as the session ID, and no link to the main thread. Its
+  hooks send the session of the main thread with the thread ID as
+  `agent_id`, so the `subagent_start` and `subagent_stop` rows give the
+  link. A thread is a session of its own until its first such row.
+  """
+  def threads do
+    from(e in Event,
+      where:
+        e.kind in ["subagent_start", "subagent_stop"] and
+          not is_nil(fragment("?->>'agent_id'", e.data)) and
+          fragment("?->>'agent_id'", e.data) != e.session_id,
+      distinct: fragment("?->>'agent_id'", e.data),
+      select: %{thread: fragment("?->>'agent_id'", e.data), root: e.session_id}
+    )
+  end
+
+  @doc """
+  The session that a row belongs to: its main session when it is a subagent
+  thread. `thread` is a left join of `threads/0` on the session ID.
+  """
+  defmacro root_sql(session_id, thread) do
+    quote do: coalesce(unquote(thread).root, unquote(session_id))
+  end
+
   @doc "Whether the `teams` filter lets in a row of `team` (nil when the row has no team)."
   def team_allowed?(%{teams: :all}, _team), do: true
   def team_allowed?(%{teams: teams}, team), do: team in teams

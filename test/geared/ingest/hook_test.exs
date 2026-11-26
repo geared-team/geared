@@ -94,7 +94,7 @@ defmodule Geared.Ingest.HookTest do
              Repo.all(from e in Event, where: e.kind == "commit")
   end
 
-  test "a Codex subagent call uses the thread ID, which OpenTelemetry uses as the session" do
+  test "a subagent call belongs to the root session and keeps the agent ID" do
     body = %{
       "session_id" => "root",
       "agent_id" => "thread-2",
@@ -103,8 +103,35 @@ defmodule Geared.Ingest.HookTest do
       "tool_response" => "Exit code: 0\n[main a07bb86] x"
     }
 
-    assert [%{session_id: "thread-2", data: %{"repo" => "acme/shop"}}] =
+    assert [%{session_id: "root", data: %{"repo" => "acme/shop", "agent_id" => "thread-2"}}] =
              Hook.rows(body, %{@headers | "x-geared-agent" => "codex"})
+  end
+
+  test "subagent starts and stops are rows, and a subagent turn end is not a turn end" do
+    # The keys that the client forwards for these events.
+    start = %{
+      "session_id" => "s1",
+      "hook_event_name" => "SubagentStart",
+      "agent_id" => "a1",
+      "agent_type" => "general-purpose"
+    }
+
+    assert [%{kind: "subagent_start", session_id: "s1", data: data}] = Hook.rows(start, @headers)
+
+    assert data == %{
+             "thread" => "subagent",
+             "agent_id" => "a1",
+             "agent_type" => "general-purpose"
+           }
+
+    stop = %{start | "hook_event_name" => "SubagentStop"}
+    assert [%{kind: "subagent_stop", session_id: "s1"}] = Hook.rows(stop, @headers)
+
+    # Codex sends Stop in a subagent thread, with the thread as agent_id.
+    codex_stop = %{"session_id" => "root", "hook_event_name" => "Stop", "agent_id" => "thread-2"}
+
+    assert [%{kind: "subagent_stop", session_id: "root"}] =
+             Hook.rows(codex_stop, %{@headers | "x-geared-agent" => "codex"})
   end
 
   test "keeps the time of the event that the client sends, when it is plausible" do

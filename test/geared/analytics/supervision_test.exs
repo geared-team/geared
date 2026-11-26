@@ -165,6 +165,39 @@ defmodule Geared.Analytics.SupervisionTest do
     assert [%{sessions: 2, max_peak: 1}] = Supervision.load(filters)
   end
 
+  test "a Codex subagent thread is part of its root session, not a parallel session" do
+    t0 = DateTime.add(DateTime.utc_now(), -3 * 3600) |> DateTime.truncate(:second)
+    at = fn m -> DateTime.add(t0, m * 60) end
+
+    log("codex.user_prompt", "root", "ana@acme.com", "platform", at.(0), prompt_length: 50)
+    log("codex.tool_result", "root", "ana@acme.com", "platform", at.(30), agent_name: "/root")
+
+    # The thread sends OpenTelemetry with its own ID, at the same time.
+    for m <- [5, 25] do
+      log("codex.tool_result", "thread-2", "ana@acme.com", "platform", at.(m),
+        agent_name: "/root/worker"
+      )
+    end
+
+    # Its hooks send the root session, with the thread as agent_id.
+    Ingest.hook(
+      %{"session_id" => "root", "hook_event_name" => "Stop", "agent_id" => "thread-2"},
+      %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at.(25))}"}
+    )
+
+    filters = %{
+      since: DateTime.add(t0, -60),
+      until: DateTime.utc_now(),
+      teams: :all,
+      agent: nil,
+      person: nil
+    }
+
+    assert [%{sessions: 1, max_peak: 1}] = Supervision.load(filters)
+    assert %{sessions: 1} = Geared.Analytics.headline(filters)
+    assert %{people: [%{sessions: 1}]} = Geared.Analytics.people(filters)
+  end
+
   describe "load/1" do
     setup do
       # A Wednesday 7 to 13 days ago, at midnight UTC (the test time zone).
