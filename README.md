@@ -389,7 +389,7 @@ The database is 8.8 GB, and 10.4 GB with the indexes and the session facts of th
 
 Geared sets `work_mem` to 64 MB for its database connections, so Postgres keeps the sorts of the pages in memory. Each connection can use this amount for each sort, so make sure that the database server has the memory for the pool size (10 connections by default).
 
-Geared sends `work_mem` in the startup packet of each connection. PgBouncer refuses a connection with an unknown startup parameter, so add `work_mem` to `track_extra_parameters` (PgBouncer 1.20 or later), and PgBouncer sets the value on the server connection. `ignore_startup_parameters = work_mem` also lets Geared connect, but PgBouncer then drops the value, so set it on the database role instead: `ALTER ROLE geared SET work_mem = '64MB'`.
+Geared sets `work_mem` to 64 MB in the startup packet when it connects. PgBouncer refuses a startup parameter that it does not know, so set `ignore_startup_parameters = work_mem` in `pgbouncer.ini`. PgBouncer then ignores the value, so also set it on the database role: `ALTER ROLE geared SET work_mem = '64MB'`.
 
 ## What Geared stores
 
