@@ -89,6 +89,31 @@ if config_env() == :prod do
 
   config :geared, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
+  # The login emails. With SMTP_HOST, Geared sends them over SMTP with
+  # STARTTLS. Without it, Geared writes them to the log, links included.
+  if smtp_host = System.get_env("SMTP_HOST") do
+    config :geared, Geared.Mailer,
+      adapter: Swoosh.Adapters.SMTP,
+      relay: smtp_host,
+      port: String.to_integer(System.get_env("SMTP_PORT", "587")),
+      username: System.get_env("SMTP_USERNAME"),
+      password: System.get_env("SMTP_PASSWORD"),
+      auth: :if_available,
+      tls: :always,
+      tls_options: [
+        verify: :verify_peer,
+        cacerts: :public_key.cacerts_get(),
+        server_name_indication: String.to_charlist(smtp_host),
+        depth: 99
+      ]
+  else
+    config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Logger, log_full_email: true
+  end
+
+  if from = System.get_env("GEARED_MAIL_FROM") do
+    config :geared, :mail_from, from
+  end
+
   config :geared, GearedWeb.Endpoint,
     # The public URL. The setup page shows it in the agent configuration.
     url: [
