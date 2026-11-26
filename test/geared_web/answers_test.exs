@@ -59,6 +59,18 @@ defmodule GearedWeb.AnswersTest do
     assert nothing.slip.value == "–"
   end
 
+  test "Slip compares the revert shares of agent and human changes only when both are known" do
+    baseline = %{agent: %{reverted: 0.04}, human: %{reverted: 0.02}}
+    a = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, baseline))
+
+    assert a.slip.sentence =~
+             "Agent changes were reverted 4% of the time, human changes 2%."
+
+    no_humans = %{agent: %{reverted: 0.04}, human: %{reverted: nil}}
+    b = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, no_humans))
+    refute b.slip.sentence =~ "human"
+  end
+
   test "a hook missing on some machines adds a caveat, and no previous period gives no change" do
     a = Answers.answers(numbers([]), nil, context(:ok, %{otel_sessions: 4, with_hook: 3}))
 

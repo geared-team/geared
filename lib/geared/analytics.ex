@@ -146,7 +146,11 @@ defmodule Geared.Analytics do
     %{
       overview: overview,
       previous: previous,
-      context: %{github: Geared.Outcomes.status(), coverage: overview.coverage}
+      context: %{
+        github: Geared.Outcomes.status(),
+        coverage: overview.coverage,
+        baseline: Outcomes.baseline(filters)
+      }
     }
   end
 
