@@ -131,7 +131,7 @@ defmodule GearedWeb.CoreComponents do
         <select
           name={@name}
           id={@id}
-          class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition focus:border-ring focus:glow"
+          class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:glow"
           {@rest}
         >
           {Phoenix.HTML.Form.options_for_select(@options, @value)}
@@ -160,7 +160,7 @@ defmodule GearedWeb.CoreComponents do
           id={@id}
           value={Phoenix.HTML.Form.normalize_value(@type, @value)}
           class={[
-            "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none transition focus:border-ring focus:glow",
+            "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:glow",
             if(@errors == [], do: "border-input", else: "border-destructive")
           ]}
           {@rest}

@@ -209,7 +209,7 @@ defmodule GearedWeb.SettingsLive do
                   </span>
                   <span :if={!row.spend}>–</span>
                 </td>
-                <td class="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                   {row.webhook || "–"}
                   <p
                     :if={row.webhook && row.setting.slack_error}
@@ -273,7 +273,7 @@ defmodule GearedWeb.SettingsLive do
                 <select
                   id="setting-team"
                   name={@form[:team].name}
-                  class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition focus:border-ring focus:glow"
+                  class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:glow"
                 >
                   <option value="">All teams</option>
                   <option :for={team <- @teams} value={team} selected={@form[:team].value == team}>

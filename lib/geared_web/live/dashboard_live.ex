@@ -350,7 +350,10 @@ defmodule GearedWeb.DashboardLive do
                 class="border-t border-border transition-colors hover:bg-muted"
               >
                 <td class="py-2.5 pr-4">
-                  <.link navigate={~p"/sessions/#{row.session_id}"} class="hover:text-accent-ink">
+                  <.link
+                    navigate={~p"/sessions/#{row.session_id}"}
+                    class="font-mono text-xs hover:text-accent-ink"
+                  >
                     {String.slice(row.session_id, 0, 8)}
                   </.link>
                 </td>

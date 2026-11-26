@@ -94,7 +94,9 @@
      WCAG AA on background, card and muted, in both themes.
    - Controls have a border of input (3:1). border is only for decoration.
    - Warnings use orange, so they do not look like the brand pink.
-   - success is deeper than on the site, because the app uses it as text.
+   - In the light theme, success, warning and destructive are a little
+     deeper than on the site. The app uses them as text on a 15% tint of
+     themselves, also in a hovered row, and they must pass there.
    The chart colors pass the dataviz palette validator for each theme, on
    all pairs, and do not reuse the status colors. */
 :root {
@@ -112,9 +114,9 @@
   --mark-lime: #ff2e97;
   --mark-ink: #7b2ff7;
   --glow: rgb(255 46 151 / 0.45);
-  --success: #0a7558;
-  --warning: #b93a06;
-  --destructive: #b93a06;
+  --success: #086b50;
+  --warning: #a83405;
+  --destructive: #a83405;
   /* Categorical: the agents and the teams, in this order. */
   --chart-1: #8d4df9;
   --chart-2: #2e93b1;
