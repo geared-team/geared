@@ -15,6 +15,9 @@ defmodule Geared.Analytics.Overview do
   - A delivery is an agent pull request (linked through the hook) that was
     merged in the window. The team of a delivery is the team of its first
     linked session.
+  - Ratio counts only the deliveries of interactive sessions. A delivery
+    from an autonomous session (`Geared.Analytics.Modes`) had no person in
+    its session, so it is in `autonomous_deliveries` and not in the ratio.
   - Human attention is the Claude Code active time of type `user`, from
     OpenTelemetry, in the window. Codex reports no human time.
   - Spend is the cost of all model requests in the window, from
@@ -73,6 +76,7 @@ defmodule Geared.Analytics.Overview do
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved) do
     count = length(deliveries)
+    autonomous = Enum.count(deliveries, &(&1.mode == :autonomous))
     hours = human_seconds / 3600
     merged = Enum.filter(resolved, &(&1.state == "merged"))
     checked = Enum.filter(merged, &(&1.surviving_lines && &1.additions && &1.additions > 0))
@@ -81,9 +85,10 @@ defmodule Geared.Analytics.Overview do
     %{
       team: team,
       deliveries: count,
+      autonomous_deliveries: autonomous,
       human_hours: hours,
       spend: spend,
-      ratio: if(count > 0 and hours > 0, do: count / hours),
+      ratio: if(count > autonomous and hours > 0, do: (count - autonomous) / hours),
       spend_per_delivery: if(count > 0 and spend > 0, do: spend / count),
       idle_share: if(spend > 0, do: idle / spend),
       survival:
@@ -120,7 +125,11 @@ defmodule Geared.Analytics.Overview do
 
   # Merged pull requests with `merged_at` in the window, with the team of
   # the first linked session.
-  defp deliveries(filters, teams), do: with_team(linked_prs(filters, :merged_at), filters, teams)
+  defp deliveries(filters, teams) do
+    prs = with_team(linked_prs(filters, :merged_at), filters, teams)
+    modes = Geared.Analytics.Modes.of(Enum.map(prs, & &1.session_id))
+    Enum.map(prs, &Map.put(&1, :mode, modes[&1.session_id]))
+  end
 
   # Merged or closed pull requests that were resolved in the window.
   defp resolved(filters, teams), do: with_team(linked_prs(filters, :resolved_at), filters, teams)
@@ -254,7 +263,12 @@ defmodule Geared.Analytics.Overview do
     end
     |> Enum.flat_map(fn {until, teams} ->
       for t <- teams,
-          do: %{team: t.team, until: until, hours: t.human_hours, deliveries: t.deliveries}
+          do: %{
+            team: t.team,
+            until: until,
+            hours: t.human_hours,
+            deliveries: t.deliveries - t.autonomous_deliveries
+          }
     end)
     |> Enum.group_by(& &1.team)
   end

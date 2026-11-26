@@ -9,6 +9,7 @@ defmodule GearedWeb.AnswersTest do
     Map.merge(
       %{
         deliveries: 8,
+        autonomous_deliveries: 0,
         human_hours: 4.0,
         spend: 400.0,
         ratio: 2.0,
@@ -33,6 +34,16 @@ defmodule GearedWeb.AnswersTest do
     assert a.friction.value == "$50.00"
     assert a.friction.delta == {"↓ 50%", :good}
     assert a.slip.sentence =~ "80% of the merged agent code is still in the default branch"
+  end
+
+  test "the ratio names the deliveries of autonomous sessions apart" do
+    some = Answers.answers(numbers(autonomous_deliveries: 2, ratio: 1.5), nil, context())
+    assert some.ratio.sentence =~ "6 changes merged for 4.0 h"
+    assert some.ratio.sentence =~ "Autonomous sessions merged 2 changes more"
+
+    all = Answers.answers(numbers(autonomous_deliveries: 8, ratio: nil), nil, context())
+    assert all.ratio.value == "8 merged"
+    assert all.ratio.sentence =~ "all from autonomous sessions"
   end
 
   test "an unknown number says why, and never shows zero" do

@@ -52,10 +52,19 @@ defmodule GearedWeb.Answers do
     answer("–", "No agent pull request merged in this period.")
   end
 
-  defp ratio(%{ratio: nil} = now, _previous, _context) do
+  defp ratio(%{deliveries: n, autonomous_deliveries: n}, _previous, _context) do
     answer(
-      "#{now.deliveries} merged",
-      "#{changes(now.deliveries)} merged, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it."
+      "#{n} merged",
+      "#{changes(n)} merged, all from autonomous sessions, so there is no ratio. An autonomous session has no person in it."
+    )
+  end
+
+  defp ratio(%{ratio: nil} = now, _previous, _context) do
+    interactive = now.deliveries - now.autonomous_deliveries
+
+    answer(
+      "#{interactive} merged",
+      "#{changes(interactive)} merged, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it.#{autonomous(now)}"
     )
   end
 
@@ -63,10 +72,15 @@ defmodule GearedWeb.Answers do
     %{
       value: "#{number(now.ratio)} / h",
       sentence:
-        "#{changes(now.deliveries)} merged for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.",
+        "#{changes(now.deliveries - now.autonomous_deliveries)} merged for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.#{autonomous(now)}",
       delta: delta(now.ratio, previous && previous.ratio, :up)
     }
   end
+
+  defp autonomous(%{autonomous_deliveries: 0}), do: ""
+
+  defp autonomous(%{autonomous_deliveries: n}),
+    do: " Autonomous sessions merged #{changes(n)} more. The ratio does not count them."
 
   defp friction(%{spend: spend}, _previous) when spend == 0 do
     answer(

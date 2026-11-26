@@ -39,4 +39,39 @@ defmodule Geared.Analytics.TrimTest do
     assert "tool-WebFetch" in ids
     refute "tool-Read" in ids
   end
+
+  defp small_opus_session(id) do
+    record = %{
+      "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
+      "body" => %{"stringValue" => "claude_code.api_request"},
+      "attributes" =>
+        [
+          {"session.id", id},
+          {"request_id", id},
+          {"model", "claude-opus-5-5"},
+          {"output_tokens", "15000"},
+          {"cache_read_tokens", "1000000"}
+        ]
+        |> Enum.map(fn {k, v} -> attr(k, v) end)
+    }
+
+    Ingest.ingest("logs", %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => [record]}]}]})
+  end
+
+  test "reports a savings rule only with 5 sessions and $1, with a link for the period" do
+    now = DateTime.utc_now()
+    filters = %{since: DateTime.add(now, -7 * 86_400), until: now, teams: :all, agent: nil}
+
+    # Each session on Opus: 1,000,000 x $0.20 + 15,000 x $20 = $0.50 per
+    # million. On Sonnet: 1,000,000 x $0.10 + 15,000 x $10 = $0.25. Four
+    # sessions save $1.00, but four sessions are too few.
+    for i <- 1..4, do: small_opus_session("m#{i}")
+    refute Enum.find(Analytics.findings(filters), &(&1.id == "savings-model"))
+
+    small_opus_session("m5")
+    finding = Enum.find(Analytics.findings(filters), &(&1.id == "savings-model"))
+
+    assert_in_delta finding.savings.usd, 1.25, 1.0e-9
+    assert finding.savings.link == "/context?range=7d#savings-model"
+  end
 end

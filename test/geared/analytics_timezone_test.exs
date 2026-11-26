@@ -32,4 +32,38 @@ defmodule Geared.AnalyticsTimezoneTest do
 
     assert NaiveDateTime.truncate(summary.started_local, :second).hour == 10
   end
+
+  test "after hours are in the local time zone" do
+    # 10:30 UTC on a Wednesday is 07:30 in São Paulo, before working hours.
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(~U[2026-11-25 10:30:00Z], :nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.user_prompt"},
+                  "attributes" => [
+                    %{"key" => "session.id", "value" => %{"stringValue" => "early"}},
+                    %{"key" => "user.email", "value" => %{"stringValue" => "ana@acme.com"}}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    filters = %{
+      since: ~U[2026-11-25 00:00:00Z],
+      until: ~U[2026-11-26 00:00:00Z],
+      teams: :all,
+      agent: nil,
+      person: "ana@acme.com"
+    }
+
+    assert [%{sessions: 1, after_hours: 1}] = Analytics.supervision(filters)
+  end
 end

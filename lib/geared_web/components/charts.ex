@@ -18,6 +18,8 @@ defmodule GearedWeb.Charts do
 
   `series` is a list of `{key, label, css_color}`. `values` maps
   `{bucket, key}` to a number. `format` formats axis and tooltip values.
+  `markers` is a list of `{bucket, title}`: each one draws a vertical line
+  at the start of its bucket and adds its title to the tooltip.
   """
   attr :id, :string, required: true
   attr :buckets, :list, required: true
@@ -26,6 +28,7 @@ defmodule GearedWeb.Charts do
   attr :format, :any, required: true
   attr :bucket_label, :any, required: true
   attr :integer, :boolean, default: false, doc: "counts: axis steps of at least 1"
+  attr :markers, :list, default: []
 
   attr :width, :integer,
     default: 360,
@@ -48,7 +51,8 @@ defmodule GearedWeb.Charts do
       |> Enum.map(fn {bucket, i} ->
         x = @left + i * slot + (slot - bar) / 2
         segments = segments(bucket, assigns.series, assigns.values, max, plot_h)
-        %{bucket: bucket, i: i, x: x, slot_x: @left + i * slot, segments: segments}
+        marks = for {^bucket, title} <- assigns.markers, do: title
+        %{bucket: bucket, i: i, x: x, slot_x: @left + i * slot, segments: segments, marks: marks}
       end)
 
     assigns =
@@ -61,6 +65,7 @@ defmodule GearedWeb.Charts do
         label_every: label_every,
         ticks: Enum.map(ticks, &{&1, y(&1, max, plot_h)}),
         plot_left: @left,
+        top: @top,
         plot_right: width - @right,
         baseline: @top + plot_h
       )
@@ -100,7 +105,7 @@ defmodule GearedWeb.Charts do
             <path d={bar_path(col.x, seg.y, @bar, seg.h, seg.top?)} style={"fill: #{seg.color}"} />
           <% end %>
           <rect x={col.slot_x} y="0" width={@slot} height={@baseline} fill="transparent">
-            <title>{tooltip(col.bucket, @series, @values, @format, @bucket_label)}</title>
+            <title>{tooltip(col, @series, @values, @format, @bucket_label)}</title>
           </rect>
           <text
             :if={rem(col.i, @label_every) == 0}
@@ -112,6 +117,17 @@ defmodule GearedWeb.Charts do
           >
             {@bucket_label.(col.bucket)}
           </text>
+        </g>
+        <g :for={col <- @columns} :if={col.marks != []} class="marker" pointer-events="none">
+          <line
+            x1={col.slot_x}
+            x2={col.slot_x}
+            y1={@top}
+            y2={@baseline}
+            class="stroke-muted-foreground"
+            stroke-width="1"
+          />
+          <circle cx={col.slot_x} cy={@top} r="2.5" class="fill-foreground" />
         </g>
       </svg>
     </div>
@@ -156,9 +172,12 @@ defmodule GearedWeb.Charts do
 
   defp bar_path(x, y, w, h, false), do: "M#{x},#{y} h#{w} v#{h} h#{-w} Z"
 
-  defp tooltip(bucket, series, values, format, bucket_label) do
-    lines = for {key, label, _} <- series, do: "#{label}: #{format.(values[{bucket, key}] || 0)}"
-    Enum.join([bucket_label.(bucket) | lines], "\n")
+  defp tooltip(col, series, values, format, bucket_label) do
+    lines =
+      for {key, label, _} <- series, do: "#{label}: #{format.(values[{col.bucket, key}] || 0)}"
+
+    marks = for title <- col.marks, do: "Change: #{title}"
+    Enum.join([bucket_label.(col.bucket) | lines] ++ marks, "\n")
   end
 
   @doc false

@@ -71,6 +71,7 @@ defmodule GearedWeb.DashboardLive do
       previous: previous,
       bucket: bucket,
       buckets: series.buckets,
+      markers: Geared.Annotations.markers(filters, bucket),
       agent_series: Enum.map(agents, &{&1, agent_label(&1), agent_color(&1)}),
       sessions_by: values(series.rows, :sessions),
       tokens_by: values(series.rows, :tokens),
@@ -179,6 +180,7 @@ defmodule GearedWeb.DashboardLive do
             format={&int/1}
             integer
             bucket_label={&bucket_label(&1, @bucket)}
+            markers={@markers}
           />
         </.card>
         <.card id="trend-tokens" title="Tokens">
@@ -189,6 +191,7 @@ defmodule GearedWeb.DashboardLive do
             values={@tokens_by}
             format={&compact/1}
             bucket_label={&bucket_label(&1, @bucket)}
+            markers={@markers}
           />
         </.card>
         <.card id="trend-cost" title="Cost, USD">
@@ -199,12 +202,19 @@ defmodule GearedWeb.DashboardLive do
             values={@cost_by}
             format={&usd_short/1}
             bucket_label={&bucket_label(&1, @bucket)}
+            markers={@markers}
           />
           <p :if={@unpriced} class="mt-3 text-xs text-muted-foreground">
             Codex sends no cost. Geared estimates it from tokens and list prices, and models without a price stay out.
           </p>
         </.card>
       </section>
+
+      <p :if={@markers != []} id="markers-note" class="-mt-3 text-xs text-muted-foreground">
+        Vertical lines mark changes. Open
+        <.link navigate={~p"/changes"} class="underline hover:text-foreground">Changes</.link>
+        to compare the numbers before and after each one.
+      </p>
 
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <.card id="tokens" title="Tokens by type">

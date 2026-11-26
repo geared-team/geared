@@ -1,17 +1,23 @@
 defmodule GearedWeb.SettingsLive do
   @moduledoc """
-  Monthly budgets and Slack webhooks for each team and for all teams, and a
-  button that builds and sends a test digest. The page never shows a stored
+  Monthly budgets and Slack webhooks for each team and for all teams, a
+  button that builds and sends a test digest, and the paid seats of each
+  agent, and how long Geared keeps raw rows. The page never shows a stored
   webhook URL, only its end.
   """
 
   use GearedWeb, :live_view
 
-  alias Geared.{Analytics, Notify, Retention}
+  alias Geared.{Analytics, Notify, Retention, Seats}
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(digest: nil) |> reset_form() |> retention_form() |> load()}
+    {:ok,
+     socket
+     |> assign(digest: nil, seats_form: to_form(Seats.change(), as: :seats))
+     |> reset_form()
+     |> retention_form()
+     |> load()}
   end
 
   @impl true
@@ -30,6 +36,24 @@ defmodule GearedWeb.SettingsLive do
       {:error, changeset} ->
         {:noreply,
          assign(socket, retention_form: to_form(changeset, action: :insert, as: :retention))}
+    end
+  end
+
+  def handle_event("validate_seats", %{"seats" => params}, socket) do
+    form = params |> Seats.change() |> Map.put(:action, :validate) |> to_form(as: :seats)
+    {:noreply, assign(socket, seats_form: form)}
+  end
+
+  def handle_event("save_seats", %{"seats" => params}, socket) do
+    case Seats.save(params) do
+      {:ok, _counts} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Saved the seats.")
+         |> assign(seats_form: to_form(Seats.change(), as: :seats))}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, seats_form: to_form(changeset, as: :seats))}
     end
   end
 
@@ -329,6 +353,33 @@ defmodule GearedWeb.SettingsLive do
             do:
               "Geared deletes events, metric points and payloads older than #{@retention_days} days, once an hour.",
             else: "Geared keeps every raw row."} Links between sessions and pull requests, and the pull requests, stay. Pages show nothing for days older than the limit, except the pull request numbers on the outcomes page. Leave the field blank to keep every row. The minimum is 14 days, because the digest compares two weeks.
+        </p>
+      </.card>
+
+      <.card id="seats" title="Paid seats">
+        <.form
+          for={@seats_form}
+          id="seats-form"
+          phx-change="validate_seats"
+          phx-submit="save_seats"
+        >
+          <div class="grid gap-x-3 sm:grid-cols-3 lg:grid-cols-5">
+            <.input
+              :for={agent <- Seats.agents()}
+              field={@seats_form[String.to_existing_atom(agent)]}
+              type="number"
+              min="0"
+              step="1"
+              label={agent_label(agent)}
+              placeholder="No seats"
+            />
+          </div>
+          <.button type="submit" variant="primary" class="mt-2" phx-disable-with="Saving…">
+            Save seats
+          </.button>
+        </.form>
+        <p class="mt-3 text-xs text-muted-foreground">
+          The number of paid seats of each agent, for the whole organization. The people page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
         </p>
       </.card>
     </Layouts.app>
