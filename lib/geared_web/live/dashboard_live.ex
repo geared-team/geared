@@ -372,10 +372,6 @@ defmodule GearedWeb.DashboardLive do
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v
 
-  def agent_color("claude_code"), do: "var(--chart-1)"
-  def agent_color("codex"), do: "var(--chart-2)"
-  def agent_color(_), do: "var(--chart-3)"
-
   # Whether a rise is good news for each headline number.
   @rise %{sessions: :neutral, cost: :bad, commits: :good}
 

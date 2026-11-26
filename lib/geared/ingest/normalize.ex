@@ -42,6 +42,7 @@ defmodule Geared.Ingest.Normalize do
   @doc "The agent that sent a row: `claude_code`, `codex` or nil."
   def agent("claude_code." <> _, _attrs), do: "claude_code"
   def agent("codex." <> _, _attrs), do: "codex"
+  def agent("gemini_cli." <> _, _attrs), do: "gemini_cli"
 
   def agent(_name, attrs) do
     case attrs["service.name"] do
@@ -84,6 +85,33 @@ defmodule Geared.Ingest.Normalize do
     {"request", data |> with_estimated_cost() |> compact()}
   end
 
+  # Gemini CLI, from its documented event names (docs/cli/telemetry.md).
+  # Geared has no capture of it yet. Input tokens include cached tokens, as
+  # for Codex. Gemini CLI sends no cost, and Geared has no Gemini prices.
+  defp event_kind("gemini_cli.api_response", a) do
+    cached = int(a["cached_content_token_count"])
+
+    {"request",
+     compact(%{
+       "model" => a["model"],
+       "input_tokens" => int(a["input_token_count"]) - cached,
+       "output_tokens" => int(a["output_token_count"]),
+       "reasoning_tokens" => int(a["thoughts_token_count"]),
+       "cache_read_tokens" => cached,
+       "cache_creation_tokens" => 0
+     })
+     |> with_estimated_cost()}
+  end
+
+  defp event_kind("gemini_cli.tool_call", a) do
+    {"tool_result",
+     compact(%{
+       "tool" => a["function_name"],
+       "success" => a["success"] in [true, "true"],
+       "duration_ms" => int(a["duration_ms"])
+     })}
+  end
+
   defp event_kind(name, a) when name in ["claude_code.tool_result", "codex.tool_result"] do
     {"tool_result",
      compact(%{
@@ -109,7 +137,8 @@ defmodule Geared.Ingest.Normalize do
      })}
   end
 
-  defp event_kind(name, a) when name in ["claude_code.user_prompt", "codex.user_prompt"] do
+  defp event_kind(name, a)
+       when name in ["claude_code.user_prompt", "codex.user_prompt", "gemini_cli.user_prompt"] do
     {"prompt", compact(%{"prompt_length" => int(a["prompt_length"])})}
   end
 

@@ -110,7 +110,7 @@ defmodule GearedWeb.PeopleLive do
       <.card id="loom" title="Session loom: last 7 days">
         <Viz.loom id="session-loom" rows={@loom_rows} since={@loom_since} until={@loom_until} />
         <p class="mt-2 text-xs text-muted-foreground">
-          Each thread is a session, stacked when a person runs sessions in parallel. Orange is Claude Code, cyan is Codex. Ticks are commits, diamonds are links to pull requests that merged.
+          Each thread is a session, stacked when a person runs sessions in parallel. The color is the agent: orange for Claude Code, cyan for Codex, violet for Gemini CLI, green for Cursor and gray for OpenCode. Ticks are commits, diamonds are links to pull requests that merged.
         </p>
       </.card>
 

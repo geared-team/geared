@@ -63,6 +63,14 @@ To send data from every run, add an `[otel]` block to `~/.codex/config.toml`. Al
 
 Codex sends tokens but no cost. Geared estimates the cost from the tokens and the list prices in `config :geared, :model_prices`, and marks it as estimated. The estimate leaves out long context prices, cache write prices and fast mode, so it can be low. A model without a price has no cost.
 
+### Gemini CLI, Cursor and OpenCode
+
+The setup page shows the configuration for each one.
+
+- **Gemini CLI:** OpenTelemetry over HTTP (`telemetry.otlpProtocol: "http"` in `~/.gemini/settings.json`) and hooks on `AfterTool`, `AfterAgent` and `SessionStart`. Geared maps the documented event names, but it has no capture of real Gemini CLI data yet. Gemini CLI sends no cost, and Geared has no Gemini prices.
+- **Cursor:** hooks in `~/.cursor/hooks.json` on `afterShellExecution`, `stop` and `sessionStart`. They give commits, pull requests, turn ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, and its Admin API gives daily totals for each person without sessions, so Geared does not use them yet. Cursor sessions show without tokens or cost.
+- **OpenCode:** a plugin, `client/opencode/geared.ts`, that sends shell commands, turn ends and the tokens and cost of each step to the Geared client. OpenCode has no OpenTelemetry metrics. The plugin follows the OpenCode documentation and is not tested yet.
+
 ### Variables that Geared uses
 
 - `team.name` in `OTEL_RESOURCE_ATTRIBUTES` sets the team.

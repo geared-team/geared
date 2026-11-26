@@ -138,6 +138,55 @@ defmodule Geared.Ingest.HookTest do
     assert byte_size(fp) == 12
   end
 
+  test "Cursor sends the conversation, the command and the person at the top level" do
+    cursor = %{
+      "conversation_id" => "c1",
+      "hook_event_name" => "afterShellExecution",
+      "command" => "git commit -m x",
+      "output" => "[main a07bb86] x",
+      "user_email" => "ana@acme.dev"
+    }
+
+    headers = %{@headers | "x-geared-agent" => "cursor"}
+
+    assert [
+             %{
+               kind: "commit",
+               agent: "cursor",
+               session_id: "c1",
+               attributes: %{"user.email" => "ana@acme.dev"}
+             }
+           ] =
+             Hook.rows(cursor, headers)
+
+    assert [%{kind: "turn_end"}] =
+             Hook.rows(%{"conversation_id" => "c1", "hook_event_name" => "stop"}, headers)
+  end
+
+  test "an OpenCode Usage event is a priced model request" do
+    usage = %{
+      "session_id" => "o1",
+      "hook_event_name" => "Usage",
+      "message_id" => "m1",
+      "model" => "claude-sonnet-5-5",
+      "tokens" => %{
+        "input" => 10,
+        "output" => 20,
+        "reasoning" => 5,
+        "cache" => %{"read" => 300, "write" => 40}
+      },
+      "cost" => 0.012
+    }
+
+    assert [
+             %{
+               kind: "request",
+               source_key: "opencode:request:m1",
+               data: %{"cost_usd" => 0.012, "cache_read_tokens" => 300, "output_tokens" => 20}
+             }
+           ] = Hook.rows(usage, %{@headers | "x-geared-agent" => "opencode"})
+  end
+
   test "github_repo reads SSH and HTTPS remotes" do
     assert Hook.github_repo("https://github.com/acme/shop.git") == "acme/shop"
     assert Hook.github_repo("ssh://git@github.com/acme/shop") == "acme/shop"

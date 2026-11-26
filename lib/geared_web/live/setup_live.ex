@@ -5,6 +5,10 @@ defmodule GearedWeb.SetupLive do
 
   alias Geared.Activity
 
+  @plugin_path Path.expand("../../../client/opencode/geared.ts", __DIR__)
+  @external_resource @plugin_path
+  @opencode_plugin File.read!(@plugin_path)
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
@@ -12,6 +16,7 @@ defmodule GearedWeb.SetupLive do
     {:ok,
      socket
      |> assign(url: GearedWeb.Endpoint.url(), form: to_form(%{"team" => ""}), team: "")
+     |> assign(opencode_plugin: @opencode_plugin)
      |> load_seen()}
   end
 
@@ -48,7 +53,10 @@ defmodule GearedWeb.SetupLive do
               </tr>
             </thead>
             <tbody>
-              <tr :for={agent <- ["claude_code", "codex"]} class="border-t border-border">
+              <tr
+                :for={agent <- ~w(claude_code codex gemini_cli cursor opencode)}
+                class="border-t border-border"
+              >
                 <td class="py-2 pr-4 font-medium">{agent_label(agent)}</td>
                 <td class="py-2 pr-4"><.seen at={@seen[{agent, "otel"}]} /></td>
                 <td class="py-2"><.seen at={@seen[{agent, "hook"}]} /></td>
@@ -159,6 +167,26 @@ defmodule GearedWeb.SetupLive do
         </:help>
       </.snippet>
 
+      <.snippet id="gemini" title="Gemini CLI" code={gemini_settings(@url, @team)}>
+        <:help>
+          Add these blocks to <code>~/.gemini/settings.json</code>. Gemini CLI sends OpenTelemetry over HTTP as JSON, and the hooks send commits, pull requests, turn ends and the configuration. Gemini CLI sends no cost, and Geared has no Gemini prices yet.
+        </:help>
+      </.snippet>
+
+      <.snippet id="cursor" title="Cursor" code={cursor_hooks(@url, @team)}>
+        <:help>
+          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turn ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, so Geared shows Cursor sessions without tokens or cost.
+        </:help>
+      </.snippet>
+
+      <.snippet id="opencode" title="OpenCode" code={@opencode_plugin}>
+        <:help>
+          Save this as <code>~/.config/opencode/plugins/geared.ts</code>
+          and set <code>GEARED_SERVER</code>
+          to {@url}. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. The plugin follows the OpenCode documentation and is not tested yet.
+        </:help>
+      </.snippet>
+
       <.snippet id="github" title="Pull requests: GitHub access" code={github_env()}>
         <:help>
           Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Without a token, Geared uses the login of the GitHub CLI (<code>gh auth token</code>) on the machine that runs Geared.
@@ -205,6 +233,43 @@ defmodule GearedWeb.SetupLive do
     cargo install --path client
     geared status\
     """
+  end
+
+  defp gemini_settings(url, team) do
+    handler = [%{"type" => "command", "command" => hook_command("gemini_cli", url, team)}]
+
+    Jason.encode!(
+      %{
+        "telemetry" => %{
+          "enabled" => true,
+          "target" => "local",
+          "otlpEndpoint" => url,
+          "otlpProtocol" => "http"
+        },
+        "hooks" => %{
+          "AfterTool" => [%{"matcher" => "run_shell_command", "hooks" => handler}],
+          "AfterAgent" => [%{"hooks" => handler}],
+          "SessionStart" => [%{"hooks" => handler}]
+        }
+      },
+      pretty: true
+    )
+  end
+
+  defp cursor_hooks(url, team) do
+    handler = [%{"command" => hook_command("cursor", url, team)}]
+
+    Jason.encode!(
+      %{
+        "version" => 1,
+        "hooks" => %{
+          "afterShellExecution" => handler,
+          "stop" => handler,
+          "sessionStart" => handler
+        }
+      },
+      pretty: true
+    )
   end
 
   defp github_env do

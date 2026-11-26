@@ -32,12 +32,19 @@ defmodule Geared.Ingest.Hook do
 
   alias Geared.Activity.Command
 
-  @agents ~w(claude_code codex)
+  @agents ~w(claude_code codex gemini_cli cursor opencode)
+  @turn_ends ["Stop", "stop", "AfterAgent", "session.idle"]
+  @session_starts ["SessionStart", "sessionStart"]
 
   @doc "The activity rows for one hook call. `headers` is a map with lowercase names."
+  # Cursor names the session `conversation_id`, and sends the command and
+  # its output at the top level.
+  def rows(%{"conversation_id" => id} = body, headers) when not is_map_key(body, "session_id"),
+    do: rows(Map.put(body, "session_id", id), headers)
+
   def rows(%{"session_id" => root} = body, headers) when is_binary(root) do
-    command = command(body["tool_input"])
-    output = output(body["tool_response"])
+    command = command(body["tool_input"]) || command(body)
+    output = output(body["tool_response"] || body["output"])
     agent = if headers["x-geared-agent"] in @agents, do: headers["x-geared-agent"]
     session = session(agent, root, body["agent_id"])
     call = body["tool_use_id"] || session
@@ -46,11 +53,13 @@ defmodule Geared.Ingest.Hook do
       agent: agent,
       session_id: session,
       time: event_time(headers["x-geared-time"]),
-      attributes: team(headers["x-geared-team"])
+      attributes: Map.merge(team(headers["x-geared-team"]), person(body["user_email"]))
     }
 
-    case body["hook_event_name"] do
-      "Stop" ->
+    event = body["hook_event_name"]
+
+    cond do
+      event in @turn_ends ->
         [
           row(
             base,
@@ -60,15 +69,42 @@ defmodule Geared.Ingest.Hook do
           )
         ]
 
-      "SessionStart" ->
+      event in @session_starts ->
         config_rows(base, body["geared_config"])
 
-      _ ->
+      event == "Usage" ->
+        usage_rows(base, body)
+
+      true ->
         pr_rows(base, call, command, output) ++ commit_rows(base, command, output, headers)
     end
   end
 
   def rows(_body, _headers), do: []
+
+  # OpenCode reports tokens and cost for each assistant message. The Geared
+  # plugin sends them as a `Usage` event.
+  defp usage_rows(base, %{"message_id" => id} = body) when is_binary(id) do
+    tokens = body["tokens"] || %{}
+    cache = tokens["cache"] || %{}
+    cost = body["cost"]
+
+    data =
+      %{
+        "model" => body["model"],
+        "input_tokens" => tokens["input"] || 0,
+        "output_tokens" => tokens["output"] || 0,
+        "reasoning_tokens" => tokens["reasoning"] || 0,
+        "cache_read_tokens" => cache["read"] || 0,
+        "cache_creation_tokens" => cache["write"] || 0,
+        "cost_usd" => if(is_number(cost), do: cost * 1.0)
+      }
+      |> Map.reject(fn {_, v} -> is_nil(v) end)
+
+    [row(base, "request", "#{base.agent}:request:#{id}", data)]
+  end
+
+  defp usage_rows(_base, _body), do: []
 
   # The client sends hashes of the configuration files, never their content.
   defp config_rows(base, %{} = parts) when map_size(parts) > 0 do
@@ -188,6 +224,9 @@ defmodule Geared.Ingest.Hook do
       _ -> now
     end
   end
+
+  defp person(email) when is_binary(email) and email != "", do: %{"user.email" => email}
+  defp person(_email), do: %{}
 
   defp team(team) when is_binary(team) and team != "", do: %{"team.name" => team}
   defp team(_team), do: %{}

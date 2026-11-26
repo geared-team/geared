@@ -44,8 +44,15 @@ pub fn relevant(command: &str) -> bool {
     commit || pr
 }
 
+// Claude Code, Codex and Gemini CLI send `tool_input.command`. Cursor
+// sends `command` at the top level.
 fn command_of(event: &Value) -> String {
-    match &event["tool_input"]["command"] {
+    let command = if event["tool_input"]["command"].is_null() {
+        &event["command"]
+    } else {
+        &event["tool_input"]["command"]
+    };
+    match command {
         Value::String(s) => s.clone(),
         Value::Array(parts) => parts
             .iter()
@@ -84,19 +91,25 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
         Err(_) => return Ok(None),
     };
     let hook = event["hook_event_name"].as_str().unwrap_or("").to_string();
+    let start = matches!(hook.as_str(), "SessionStart" | "sessionStart");
     let keep = match hook.as_str() {
-        "Stop" | "SessionStart" => true,
-        _ => relevant(&command_of(&event)),
+        "Stop" | "stop" | "AfterAgent" | "session.idle" | "Usage" => true,
+        _ => start || relevant(&command_of(&event)),
     };
     if !keep {
         return Ok(None);
     }
 
-    let cwd = event["cwd"].as_str().map(String::from).unwrap_or_else(|| {
-        std::env::current_dir()
-            .map(|d| d.display().to_string())
-            .unwrap_or_else(|_| ".".into())
-    });
+    // Cursor sends the workspace folders instead of `cwd`.
+    let cwd = event["cwd"]
+        .as_str()
+        .or_else(|| event["workspace_roots"][0].as_str())
+        .map(String::from)
+        .unwrap_or_else(|| {
+            std::env::current_dir()
+                .map(|d| d.display().to_string())
+                .unwrap_or_else(|_| ".".into())
+        });
 
     // The time of the event, so an event that waits in the queue keeps it.
     let secs = SystemTime::now()
@@ -114,7 +127,7 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
         headers["x-geared-head"] = json!(head);
     }
 
-    if hook == "SessionStart" {
+    if start {
         event["geared_config"] = config_fingerprint(Path::new(&cwd));
     }
 

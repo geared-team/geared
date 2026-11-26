@@ -133,6 +133,33 @@ fn queues_turn_ends_and_session_starts_with_a_config_fingerprint() {
 }
 
 #[test]
+fn queues_cursor_shell_commands_and_opencode_usage() {
+    let home = temp_home("agents");
+    let cursor = serde_json::json!({
+        "conversation_id": "c1",
+        "hook_event_name": "afterShellExecution",
+        "command": "git commit -m x",
+        "output": "[main a07bb86] x"
+    })
+    .to_string();
+    assert!(queue_event(&home, &cursor, &opts("http://x"))
+        .unwrap()
+        .is_some());
+
+    let usage =
+        serde_json::json!({ "session_id": "o1", "hook_event_name": "Usage", "message_id": "m1" })
+            .to_string();
+    assert!(queue_event(&home, &usage, &opts("http://x"))
+        .unwrap()
+        .is_some());
+
+    let other = serde_json::json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "ls" }).to_string();
+    assert!(queue_event(&home, &other, &opts("http://x"))
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 fn keeps_an_event_through_server_errors_and_sends_it_with_its_headers() {
     let home = temp_home("retry");
     let (url, rx) = server(vec![503, 503, 200]);

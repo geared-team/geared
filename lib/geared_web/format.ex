@@ -1,9 +1,25 @@
 defmodule GearedWeb.Format do
   @moduledoc "Formats numbers, money, durations and agent names for the pages."
 
-  @agents %{"claude_code" => "Claude Code", "codex" => "Codex"}
+  @agents %{
+    "claude_code" => "Claude Code",
+    "codex" => "Codex",
+    "gemini_cli" => "Gemini CLI",
+    "cursor" => "Cursor",
+    "opencode" => "OpenCode"
+  }
 
   def agent_label(agent), do: Map.get(@agents, agent, agent || "unknown")
+
+  @doc """
+  The color of each agent, the same on every chart. The four validated
+  categorical colors go to the first four agents, and the rest are gray.
+  """
+  def agent_color("claude_code"), do: "var(--chart-1)"
+  def agent_color("codex"), do: "var(--chart-2)"
+  def agent_color("gemini_cli"), do: "var(--chart-3)"
+  def agent_color("cursor"), do: "var(--chart-4)"
+  def agent_color(_agent), do: "var(--muted-foreground)"
 
   def int(nil), do: "0"
   def int(n), do: n |> round() |> Integer.to_string()

@@ -346,9 +346,9 @@ defmodule GearedWeb.Viz do
               x: x0,
               y: by,
               w: max(x1 - x0, 2),
-              color: if(s.agent == "codex", do: "var(--chart-2)", else: "var(--chart-1)"),
+              color: GearedWeb.Format.agent_color(s.agent),
               title:
-                "#{if s.agent == "codex", do: "Codex", else: "Claude Code"}, #{Calendar.strftime(s.start, "%b %-d %H:%M")} to #{Calendar.strftime(s.finish, "%H:%M")} UTC",
+                "#{GearedWeb.Format.agent_label(s.agent)}, #{Calendar.strftime(s.start, "%b %-d %H:%M")} to #{Calendar.strftime(s.finish, "%H:%M")} UTC",
               commits: for({"commit", t} <- s.marks, do: sx.(t)),
               merges: for({"pull_request", t} <- s.marks, do: sx.(t))
             }
