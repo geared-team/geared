@@ -161,9 +161,16 @@ for {page, fun} <- pages do
       result = median.(for _ <- 1..runs, do: time.(fn -> fun.(filters) end))
 
       if queries? do
-        top = table |> :ets.tab2list() |> Enum.sort(:desc) |> Enum.take(8)
-        IO.puts("    #{page} #{days} d:")
-        for {ms, sql} <- top, do: IO.puts("      #{ms} ms  #{sql}")
+        top =
+          table
+          |> :ets.tab2list()
+          |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
+          |> Enum.map(fn {sql, times} -> {Enum.sum(times), length(times), sql} end)
+          |> Enum.sort(:desc)
+          |> Enum.take(10)
+
+        IO.puts("    #{page} #{days} d: #{inspect(result)} ms")
+        for {ms, n, sql} <- top, do: IO.puts("      #{ms} ms x#{n}  #{sql}")
       end
 
       result
