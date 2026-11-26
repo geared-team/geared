@@ -5,7 +5,8 @@
 # an installed Geared client sends: a configuration fingerprint at the
 # start of each session, the sizes of each tool call, and the end and the
 # next prompt of each turn of an interactive session. The seed also saves
-# paid seats and three changes for the changes page.
+# paid seats, three changes, direct pushes and a production deployment
+# each working day.
 #
 # OpenTelemetry goes through `Geared.Ingest.ingest/2`, the same path as
 # real data. Hook rows come from `Geared.Ingest.Hook.rows/2`, but the seed
@@ -24,7 +25,8 @@
 alias Geared.{Activity, Ingest, Repo, Seats}
 alias Geared.Activity.Event
 alias Geared.Ingest.Hook
-alias Geared.Outcomes.PullRequest
+import Ecto.Query
+alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery, PullRequest}
 
 Logger.configure(level: :warning)
 
@@ -387,8 +389,24 @@ session = fn person, team, repos, date, day ->
 
       shas = Enum.map(shas_rows, &elem(&1, 0))
 
+      # One roll, as in the demo: a pull request, a direct push of the last
+      # commit to the default branch, or neither.
+      delivery = :rand.uniform()
+
+      if delivery >= 0.55 and delivery < 0.7 do
+        Repo.insert!(%DirectDelivery{
+          repo: repo,
+          sha: List.last(shas),
+          session_id: id,
+          agent: agent,
+          committed_at: finish,
+          checks: if(:rand.uniform() < 0.9, do: "success", else: "failure"),
+          synced_at: DateTime.truncate(now, :second)
+        })
+      end
+
       pr_rows =
-        if :rand.uniform() < 0.55 do
+        if delivery < 0.55 do
           :counters.add(pr_number, 1, 1)
           number = 100 + :counters.get(pr_number, 1)
           url = "https://github.com/#{repo}/pull/#{number}"
@@ -422,6 +440,7 @@ session = fn person, team, repos, date, day ->
               commit_shas: shas,
               commits_after_open: Enum.random([0, 0, 0, 1, 1, 2, 3]),
               surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.6, 1.0))),
+              merge_commit_sha: if(state == "merged", do: hex.(40)),
               survival_checked_at: if(state == "merged", do: DateTime.truncate(now, :second)),
               synced_at: DateTime.truncate(now, :second)
             }
@@ -540,6 +559,63 @@ for {team, repos} <- teams, repo <- repos, day <- days..1//-1 do
 end
 
 IO.puts("Seeded synthetic scale data in #{System.monotonic_time(:second) - started} s.")
+
+# One production deployment each working day for each repository, of the
+# newest delivery, as in the demo.
+for {_team, repos} <- teams, repo <- repos do
+  deliveries =
+    Repo.all(
+      from p in PullRequest,
+        where: p.repo == ^repo and p.state == "merged" and not is_nil(p.merge_commit_sha),
+        select: {p.merge_commit_sha, p.merged_at}
+    ) ++
+      Repo.all(from d in DirectDelivery, where: d.repo == ^repo, select: {d.sha, d.committed_at})
+
+  deliveries = Enum.sort_by(deliveries, &elem(&1, 1), DateTime)
+
+  {branch, _} =
+    Enum.map_reduce(deliveries, [], fn {sha, at}, parents ->
+      {%{
+         "sha" => sha,
+         "parents" => Enum.map(parents, &%{"sha" => &1}),
+         "commit" => %{"message" => "change", "committer" => %{"date" => DateTime.to_iso8601(at)}}
+       }, [sha]}
+    end)
+
+  {deploys, _} =
+    for day <- days..0//-1,
+        at = now |> DateTime.add(-day * 86_400) |> DateTime.truncate(:second),
+        Date.day_of_week(DateTime.to_date(at)) <= 5,
+        reduce: {[], deliveries} do
+      {rows, pending} ->
+        {shipped, later} = Enum.split_while(pending, &(DateTime.compare(elem(&1, 1), at) == :lt))
+
+        case List.last(shipped) do
+          nil -> {rows, later}
+          {sha, _} -> {[%{sha: sha, created_at: at} | rows], later}
+        end
+    end
+
+  deploys
+  |> Enum.reverse()
+  |> Enum.with_index(1)
+  |> Enum.each(fn {row, i} ->
+    Repo.insert!(%Deployment{
+      repo: repo,
+      github_id: i,
+      environment: "production",
+      sha: row.sha,
+      created_at: row.created_at,
+      state: "success",
+      succeeded_at: DateTime.add(row.created_at, 300),
+      synced_at: DateTime.truncate(now, :second)
+    })
+  end)
+
+  Deployments.put_links(repo, branch)
+end
+
+IO.puts("Seeded deployments in #{System.monotonic_time(:second) - started} s.")
 
 # Real ingest writes rows in time order. The seed writes them for each
 # person in parallel, so it puts the tables in time order, as real data is.
