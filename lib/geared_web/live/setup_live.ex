@@ -28,7 +28,8 @@ defmodule GearedWeb.SetupLive do
 
   # The agents use GEARED_INGEST_URL, else the address that this browser
   # used to open Geared, so the commands work by name, by IP address and
-  # behind a proxy.
+  # behind a proxy. `localhost` becomes 127.0.0.1: an agent can try ::1
+  # first, and Docker Compose publishes the port only on 127.0.0.1.
   @impl true
   def handle_params(_params, uri, socket) do
     url =
@@ -36,6 +37,7 @@ defmodule GearedWeb.SetupLive do
         uri
         |> URI.parse()
         |> Map.merge(%{path: nil, query: nil, fragment: nil})
+        |> then(&if(&1.host == "localhost", do: %{&1 | host: "127.0.0.1"}, else: &1))
         |> URI.to_string()
 
     cfg = Map.merge(%{team: "", token: ""}, socket.assigns[:cfg] || %{})

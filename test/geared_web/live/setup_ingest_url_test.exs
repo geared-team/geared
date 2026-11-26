@@ -16,4 +16,14 @@ defmodule GearedWeb.SetupIngestUrlTest do
              "OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.example.com"
            )
   end
+
+  test "the agent commands use 127.0.0.1 when the browser opened localhost" do
+    {:ok, lv, _html} = live(get(build_conn(), "http://localhost:4020/setup"))
+
+    assert has_element?(
+             lv,
+             "#claude-session",
+             "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4020"
+           )
+  end
 end
