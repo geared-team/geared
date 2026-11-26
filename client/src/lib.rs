@@ -88,14 +88,13 @@ pub struct HookOptions {
 /// The fields that the client sends from every event. A field that is not
 /// in this list, or in the extra list of its kind of event, never leaves
 /// the machine.
-const KEPT: [&str; 10] = [
+const KEPT: [&str; 9] = [
     "session_id",
     "conversation_id",
     "hook_event_name",
     "prompt_id",
     "agent_id",
     "agent_type",
-    "tool_use_id",
     "model",
     "source",
     "user_email",
@@ -121,6 +120,7 @@ pub fn keep(input: &str) -> Option<Value> {
         strip_prompt(&event)
     } else if tool && relevant(&command_of(&event)) {
         let extra = [
+            "tool_use_id",
             "tool_name",
             "tool_input",
             "tool_response",
@@ -251,7 +251,7 @@ fn sizes_only(event: &Value) -> Value {
     } else {
         &event["tool_response"]
     };
-    let mut kept = keep_keys(event, &[]);
+    let mut kept = keep_keys(event, &["tool_use_id"]);
     kept["tool_name"] = event["tool_name"].clone();
     kept["tool_input_bytes"] = json!(text_len(input));
     kept["tool_result_bytes"] = json!(text_len(output));

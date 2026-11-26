@@ -70,6 +70,7 @@ fn keeps_commits_whole_and_other_tool_calls_as_sizes_only() {
     cat["tool_name"] = "Bash".into();
     let other = keep(&cat.to_string()).unwrap();
     assert_eq!(other["tool_name"], "Bash");
+    assert_eq!(other["tool_use_id"], "toolu_1");
     assert_eq!(
         other["tool_result_bytes"],
         cat["tool_response"].to_string().len()
@@ -127,7 +128,7 @@ fn other_events_keep_only_the_whitelist_and_the_number_of_background_tasks() {
     );
 
     // An event name and a field that the client does not know.
-    let unknown = json!({ "session_id": "s1", "hook_event_name": "TeamMessage", "body": "secret", "model": "m" });
+    let unknown = json!({ "session_id": "s1", "hook_event_name": "TeamMessage", "body": "secret", "model": "m", "tool_use_id": "t1" });
     assert_eq!(
         keep(&unknown.to_string()).unwrap(),
         json!({ "session_id": "s1", "hook_event_name": "TeamMessage", "model": "m", "background_tasks": 0 })
