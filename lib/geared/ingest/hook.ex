@@ -145,12 +145,12 @@ defmodule Geared.Ingest.Hook do
             base,
             "turn_end",
             "#{agent}:turn_end:#{session}:#{at}",
-            Map.put(fields(body, @response), "background_tasks", count(body["background_tasks"]))
+            response(body)
           )
         ]
 
       event == "afterAgentResponse" ->
-        [row(base, "agent_response", "#{agent}:agent_response:#{call}", fields(body, @response))]
+        [row(base, "agent_response", "#{agent}:agent_response:#{call}", response(body))]
 
       event in @session_starts ->
         config_rows(base, body["geared_config"])
@@ -330,6 +330,11 @@ defmodule Geared.Ingest.Hook do
   defp valid?(:boolean, v), do: is_boolean(v)
   defp valid?(:count, v), do: is_integer(v) and v >= 0
   defp valid?(:id, v), do: is_binary(v) and byte_size(v) in 1..200
+
+  # The fields of a turn end or an agent response. Old clients sent the
+  # list of background tasks, so `count/1` reads both shapes.
+  defp response(body),
+    do: Map.put(fields(body, @response), "background_tasks", count(body["background_tasks"]))
 
   # The tool name of a hook event, as `tool` like in the other rows.
   defp tool(body), do: body |> fields(tool_name: :id) |> rename("tool_name", "tool")
