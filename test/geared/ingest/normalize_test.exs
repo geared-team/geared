@@ -87,6 +87,42 @@ defmodule Geared.Ingest.NormalizeTest do
         do: assert(decision.(d) == "reject", d)
   end
 
+  test "classifies each row as main thread, subagent or overhead" do
+    # The attributes of Claude Code 2.1.332, and the keys of its hooks.
+    main = [
+      %{"query_source" => "repl_main_thread"},
+      %{"query_source" => "sdk"},
+      %{"query_source" => "a_source_from_a_later_version"},
+      # A hook of a main thread that runs as a named agent has no agent ID.
+      %{"agent_type" => "reviewer"},
+      %{}
+    ]
+
+    for attrs <- main, do: assert(Normalize.thread(attrs) == %{}, inspect(attrs))
+
+    assert Normalize.thread(%{
+             "query_source" => "agent:builtin:general-purpose",
+             "agent_id" => "a1",
+             "agent.name" => "general-purpose"
+           }) == %{"thread" => "subagent", "agent_id" => "a1", "agent_type" => "general-purpose"}
+
+    # A tool result of a subagent has only the agent ID.
+    assert Normalize.thread(%{"agent_id" => "a1"}) == %{
+             "thread" => "subagent",
+             "agent_id" => "a1"
+           }
+
+    assert Normalize.thread(%{"query_source" => "agent:custom:reviewer"}) ==
+             %{"thread" => "subagent", "agent_type" => "reviewer"}
+
+    # A hook of a subagent; an empty type is no type.
+    assert Normalize.thread(%{"agent_id" => "a1", "agent_type" => ""}) ==
+             %{"thread" => "subagent", "agent_id" => "a1"}
+
+    for source <- ~w(generate_session_title prompt_suggestion),
+        do: assert(Normalize.thread(%{"query_source" => source}) == %{"thread" => "overhead"})
+  end
+
   test "log lines that are not events keep no kind" do
     line = "codex_logs" |> events() |> Enum.find(&(&1.name == "log"))
 

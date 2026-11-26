@@ -19,23 +19,35 @@ defmodule Geared.Ingest.Hook do
   - `x-geared-time`: the time of the event in Unix seconds. The client sets
     it when it queues the event, so a late event keeps its time.
 
-  Two lifecycle events also count:
+  Three lifecycle events also count:
 
   - `Stop`: the end of a turn, for the time that agents wait for a person.
+    `background_tasks` is the number of tasks that still run, so the agent
+    still works.
+  - `UserPromptSubmit`: the start of a turn, with `prompt_id` and
+    `prompt_origin` (`Geared.Analytics.Timing`).
   - `SessionStart`: hashes of the configuration files that the client sends
     in `geared_config`, for comparing configurations.
 
-  Codex sends the root session ID in `session_id`. In a subagent,
-  `agent_id` is the thread ID, which is the session ID of the OpenTelemetry
-  rows of that thread.
+  A subagent belongs to the session of its main thread: Claude Code and
+  Codex send that session ID in `session_id`, and the subagent in
+  `agent_id`. The rows of a subagent keep `agent_id` in `data`
+  (`Geared.Ingest.Normalize.thread/1`). `SubagentStart` and `SubagentStop`
+  are rows too, and a turn end with an `agent_id` is a `subagent_stop`, not
+  a `turn_end` of the session. In Codex, `agent_id` is the thread ID, which
+  OpenTelemetry sends as the session ID of the thread
+  (`Geared.Analytics.Query.threads/1`).
   """
 
   alias Geared.Activity.Command
+  alias Geared.Ingest.Normalize
 
   @agents ~w(claude_code codex gemini_cli cursor opencode)
   @turn_ends ["Stop", "stop", "AfterAgent", "session.idle"]
   @session_starts ["SessionStart", "sessionStart"]
   @turn_starts ["UserPromptSubmit", "BeforeAgent", "beforeSubmitPrompt"]
+  @subagent_starts ["SubagentStart"]
+  @subagent_stops ["SubagentStop"]
 
   @doc "The activity rows for one hook call. `headers` is a map with lowercase names."
   # Cursor names the session `conversation_id`, and sends the command and
@@ -43,11 +55,11 @@ defmodule Geared.Ingest.Hook do
   def rows(%{"conversation_id" => id} = body, headers) when not is_map_key(body, "session_id"),
     do: rows(Map.put(body, "session_id", id), headers)
 
-  def rows(%{"session_id" => root} = body, headers) when is_binary(root) do
+  def rows(%{"session_id" => session} = body, headers) when is_binary(session) do
     command = command(body["tool_input"]) || command(body)
     output = output(body["tool_response"] || body["output"])
     agent = if headers["x-geared-agent"] in @agents, do: headers["x-geared-agent"]
-    session = session(agent, root, body["agent_id"])
+    thread = Normalize.thread(body)
     time = event_time(headers["x-geared-time"])
 
     # Cursor sends no tool call ID, but a generation ID for each response.
@@ -59,35 +71,65 @@ defmodule Geared.Ingest.Hook do
       agent: agent,
       session_id: session,
       time: time,
-      attributes: Map.merge(team(headers["x-geared-team"]), person(body["user_email"]))
+      attributes: Map.merge(team(headers["x-geared-team"]), person(body["user_email"])),
+      data: thread
     }
 
     event = body["hook_event_name"]
 
     cond do
+      event in @subagent_starts ->
+        [
+          row(
+            base,
+            "subagent_start",
+            "#{agent}:subagent_start:#{thread["agent_id"]}",
+            own_session(agent)
+          )
+        ]
+
+      event in @subagent_stops or (event in @turn_ends and is_map_key(thread, "agent_id")) ->
+        [
+          row(
+            base,
+            "subagent_stop",
+            "#{agent}:subagent_stop:#{thread["agent_id"]}:#{DateTime.to_unix(time, :millisecond)}",
+            own_session(agent)
+          )
+        ]
+
       event in @turn_ends ->
         [
           row(
             base,
             "turn_end",
             "#{agent}:turn_end:#{session}:#{DateTime.to_unix(base.time, :millisecond)}",
-            %{}
+            %{"background_tasks" => count(body["background_tasks"])}
           )
         ]
 
       event in @session_starts ->
         config_rows(base, body["geared_config"])
 
-      # The client keeps only the length of the prompt.
+      # The client keeps only the length of the prompt, its ID and its
+      # origin: human, agent, cross_session or task.
       event in @turn_starts ->
+        prompt = body["prompt_id"] || DateTime.to_unix(base.time, :millisecond)
+
         [
           row(
             base,
             "turn_start",
-            "#{agent}:turn_start:#{session}:#{DateTime.to_unix(base.time, :millisecond)}",
-            %{
-              "prompt_length" => body["prompt_length"]
-            }
+            "#{agent}:turn_start:#{session}:#{prompt}",
+            Map.reject(
+              %{
+                "prompt_length" =>
+                  if(is_integer(body["prompt_length"]), do: body["prompt_length"]),
+                "prompt_id" => body["prompt_id"],
+                "prompt_origin" => body["prompt_origin"]
+              },
+              fn {_, v} -> is_nil(v) end
+            )
           )
         ]
 
@@ -206,9 +248,15 @@ defmodule Geared.Ingest.Hook do
       source_key: key,
       name: "hook.#{kind}",
       kind: kind,
-      data: data
+      data: Map.merge(base.data, data)
     })
   end
+
+  # The number of background tasks that still run at a turn end. Old
+  # clients sent the list of tasks.
+  defp count(n) when is_integer(n), do: n
+  defp count(tasks) when is_list(tasks), do: length(tasks)
+  defp count(_value), do: 0
 
   defp command(%{"command" => cmd}) when is_binary(cmd), do: cmd
   defp command(%{"command" => cmd}) when is_list(cmd), do: Enum.join(cmd, " ")
@@ -237,8 +285,10 @@ defmodule Geared.Ingest.Hook do
 
   def github_repo(_url), do: nil
 
-  defp session("codex", _root, thread) when is_binary(thread) and thread != "", do: thread
-  defp session(_agent, root, _thread), do: root
+  # Codex sends the OpenTelemetry rows of a subagent thread with the thread
+  # ID as the session ID (`Geared.Analytics.Query.threads/1`).
+  defp own_session("codex"), do: %{"own_session" => true}
+  defp own_session(_agent), do: %{}
 
   # A time more than 30 days old or in the future is not trusted.
   defp event_time(value) do

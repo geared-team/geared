@@ -94,7 +94,7 @@ defmodule Geared.Ingest.HookTest do
              Repo.all(from e in Event, where: e.kind == "commit")
   end
 
-  test "a Codex subagent call uses the thread ID, which OpenTelemetry uses as the session" do
+  test "a subagent call belongs to the root session and keeps the agent ID" do
     body = %{
       "session_id" => "root",
       "agent_id" => "thread-2",
@@ -103,8 +103,39 @@ defmodule Geared.Ingest.HookTest do
       "tool_response" => "Exit code: 0\n[main a07bb86] x"
     }
 
-    assert [%{session_id: "thread-2", data: %{"repo" => "acme/shop"}}] =
+    assert [%{session_id: "root", data: %{"repo" => "acme/shop", "agent_id" => "thread-2"}}] =
              Hook.rows(body, %{@headers | "x-geared-agent" => "codex"})
+  end
+
+  test "subagent starts and stops are rows, and a subagent turn end is not a turn end" do
+    # The keys that the client forwards for these events.
+    start = %{
+      "session_id" => "s1",
+      "hook_event_name" => "SubagentStart",
+      "agent_id" => "a1",
+      "agent_type" => "general-purpose"
+    }
+
+    assert [%{kind: "subagent_start", session_id: "s1", data: data}] = Hook.rows(start, @headers)
+
+    assert data == %{
+             "thread" => "subagent",
+             "agent_id" => "a1",
+             "agent_type" => "general-purpose"
+           }
+
+    stop = %{start | "hook_event_name" => "SubagentStop"}
+    assert [%{kind: "subagent_stop", session_id: "s1"}] = Hook.rows(stop, @headers)
+
+    # A Stop with an agent ID ends the turn of a subagent, not of the session.
+    subagent_turn = %{
+      "session_id" => "root",
+      "hook_event_name" => "Stop",
+      "agent_id" => "thread-2"
+    }
+
+    assert [%{kind: "subagent_stop", session_id: "root"}] =
+             Hook.rows(subagent_turn, %{@headers | "x-geared-agent" => "codex"})
   end
 
   test "keeps the time of the event that the client sends, when it is plausible" do
@@ -136,6 +167,35 @@ defmodule Geared.Ingest.HookTest do
 
     assert parts == %{"CLAUDE.md" => "0123456789abcdef"}
     assert byte_size(fp) == 12
+  end
+
+  test "a turn end keeps the number of background tasks, also from the list of old clients" do
+    stop = %{"session_id" => "s1", "hook_event_name" => "Stop"}
+    tasks = [%{"id" => "a1", "status" => "running"}, %{"id" => "a2", "status" => "running"}]
+
+    for {value, count} <- [{3, 3}, {tasks, 2}, {nil, 0}] do
+      assert [%{data: %{"background_tasks" => ^count}}] =
+               Hook.rows(Map.put(stop, "background_tasks", value), @headers)
+    end
+  end
+
+  test "a prompt keeps its ID and origin, and two prompts in one second keep two rows" do
+    prompt = fn id, origin ->
+      %{
+        "session_id" => "s1",
+        "hook_event_name" => "UserPromptSubmit",
+        "prompt_id" => id,
+        "prompt_origin" => origin,
+        "prompt_length" => 40
+      }
+    end
+
+    assert [%{kind: "turn_start", source_key: key_a, data: data}] =
+             Hook.rows(prompt.("p-a", "human"), @headers)
+
+    assert data == %{"prompt_length" => 40, "prompt_id" => "p-a", "prompt_origin" => "human"}
+    assert [%{source_key: key_b}] = Hook.rows(prompt.("p-b", "agent"), @headers)
+    assert key_a != key_b
   end
 
   test "Cursor sends the conversation, the command and the person at the top level" do

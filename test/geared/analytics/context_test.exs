@@ -77,6 +77,78 @@ defmodule Geared.Analytics.ContextTest do
     assert_in_delta split |> Map.values() |> Enum.sum(), 0.037, 1.0e-9
   end
 
+  test "splits cost into main thread, each subagent type and overhead", %{t0: t0, filters: f} do
+    request = fn session, email, id, cost, attrs ->
+      log(
+        "claude_code.api_request",
+        session,
+        t0,
+        [request_id: id, model: "claude-opus-5-5", cost_usd: cost, "user.email": email] ++ attrs
+      )
+    end
+
+    # The query sources and subagent attributes of Claude Code 2.1.332.
+    request.("s1", "ana@acme.dev", "r1", 0.30, query_source: "repl_main_thread")
+    request.("s1", "ana@acme.dev", "r2", 0.02, query_source: "prompt_suggestion")
+    request.("s1", "ana@acme.dev", "r3", 0.01, query_source: "generate_session_title")
+
+    for {id, agent} <- [{"r4", "a1"}, {"r5", "a2"}] do
+      request.("s1", "ana@acme.dev", id, 0.24,
+        query_source: "agent:builtin:general-purpose",
+        agent_id: agent,
+        "agent.name": "general-purpose"
+      )
+    end
+
+    request.("s1", "ana@acme.dev", "r6", 0.05,
+      query_source: "agent:builtin:Explore",
+      agent_id: "a3",
+      "agent.name": "Explore"
+    )
+
+    # Another person, out of the person filter.
+    request.("s2", "bo@acme.dev", "r7", 1.00, query_source: "repl_main_thread")
+
+    # A Codex subagent thread has its own session ID, and its hooks link it
+    # to the root session. Its requests are subagent requests.
+    log("codex.sse_event", "thread-2", t0,
+      "event.kind": "response.completed",
+      model: "gpt-5.6-terra",
+      input_token_count: 1000,
+      output_token_count: 100,
+      "user.email": "ana@acme.dev"
+    )
+
+    hook(
+      "codex",
+      "root",
+      %{
+        "hook_event_name" => "SubagentStart",
+        "agent_id" => "thread-2",
+        "agent_type" => "default"
+      },
+      t0
+    )
+
+    ana = Map.put(f, :person, "ana@acme.dev")
+    split = Analytics.cost_by_thread(ana)
+
+    assert [
+             %{thread: "main", type: nil, requests: 1, cost: main},
+             %{thread: "subagent", type: "general-purpose", requests: 2, cost: general},
+             %{thread: "subagent", type: "Explore", requests: 1},
+             %{thread: "subagent", type: "default", requests: 1},
+             %{thread: "overhead", type: nil, requests: 2, cost: overhead}
+           ] = split
+
+    assert_in_delta main, 0.30, 1.0e-9
+    assert_in_delta general, 0.48, 1.0e-9
+    assert_in_delta overhead, 0.03, 1.0e-9
+
+    total = ana |> Analytics.cost_by_type() |> Map.values() |> Enum.sum()
+    assert_in_delta Enum.sum_by(split, & &1.cost), total, 1.0e-9
+  end
+
   test "groups request cost by session age", %{t0: t0, filters: f} do
     log("claude_code.api_request", "s1", t0,
       request_id: "a",
@@ -147,23 +219,6 @@ defmodule Geared.Analytics.ContextTest do
     assert tools["Read"].bytes == 4000
     assert tools["Bash"].bytes == 2000
     assert tools["Bash"].calls == 2
-  end
-
-  test "estimates human time from turn ends and prompts when the agent reports none", %{
-    t0: t0,
-    filters: f
-  } do
-    log("codex.user_prompt", "c1", t0, prompt_length: 40)
-    hook("codex", "c1", %{"hook_event_name" => "Stop"}, DateTime.add(t0, 60))
-
-    hook(
-      "codex",
-      "c1",
-      %{"hook_event_name" => "UserPromptSubmit", "prompt_length" => 12},
-      DateTime.add(t0, 360)
-    )
-
-    assert Analytics.overview(f).total.human_hours == 300 / 3600
   end
 
   test "a person filter keeps only the hook rows of that person's sessions", %{t0: t0, filters: f} do

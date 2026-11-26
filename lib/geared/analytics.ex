@@ -80,6 +80,8 @@ defmodule Geared.Analytics do
     rows =
       from(e in Event,
         where: not is_nil(e.kind),
+        left_join: t in subquery(threads(filters)),
+        on: t.thread == e.session_id,
         group_by: [selected_as(:bucket), e.agent],
         select: %{
           bucket:
@@ -96,7 +98,7 @@ defmodule Geared.Analytics do
               :bucket
             ),
           agent: e.agent,
-          sessions: count(e.session_id, :distinct),
+          sessions: count(root_sql(e.session_id, t), :distinct),
           tokens: filter(sum(tokens_sql(e.data)), e.kind == "request"),
           cost: filter(sum(cost_sql(e.data)), e.kind == "request")
         }
@@ -132,6 +134,7 @@ defmodule Geared.Analytics do
   defdelegate mode_split(filters, total), to: Modes, as: :split
   defdelegate configs(filters), to: Configs
   defdelegate cost_by_type(filters), to: Context
+  defdelegate cost_by_thread(filters), to: Context
   defdelegate cost_by_age(filters), to: Context
   defdelegate context_by_tool(filters), to: Context
   defdelegate skills(filters), to: Context
@@ -225,7 +228,12 @@ defmodule Geared.Analytics do
       )
       |> scope(filters)
 
-    from(s in subquery(union(events, ^points)), select: count(s.id, :distinct)) |> Repo.one()
+    from(s in subquery(union(events, ^points)),
+      left_join: t in subquery(threads(filters)),
+      on: t.thread == s.id,
+      select: count(root_sql(s.id, t), :distinct)
+    )
+    |> Repo.one()
   end
 
   @doc "Tokens of each type of the requests in the filters."

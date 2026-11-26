@@ -69,6 +69,7 @@ defmodule Geared.Analytics.Sessions do
           ended: max(e.time),
           events: count(e.id),
           requests: filter(count(e.id), e.kind == "request"),
+          subagents: filter(count(e.id), e.kind == "subagent_start"),
           cost: filter(sum(cost_sql(e.data)), e.kind == "request"),
           tokens: filter(sum(tokens_sql(e.data)), e.kind == "request"),
           estimated: filter(count(e.id), fragment("(?->>'cost_estimated')::boolean", e.data))

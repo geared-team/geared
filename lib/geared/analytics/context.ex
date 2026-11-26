@@ -117,6 +117,39 @@ defmodule Geared.Analytics.Context do
     |> Repo.one()
   end
 
+  @doc """
+  Cost and requests of the main threads, of each subagent type and of the
+  overhead requests (`Geared.Ingest.Normalize.thread/1`), as
+  `%{thread, type, requests, cost}`: main first, then subagents by cost,
+  then overhead. A request of a subagent thread with its own session ID
+  (`Query.threads/1`) is a subagent request, with the type of the thread.
+  """
+  def cost_by_thread(filters) do
+    from(e in requests(filters),
+      left_join: t in subquery(threads(filters)),
+      on: t.thread == e.session_id,
+      group_by: [selected_as(:class), selected_as(:subagent_type)],
+      select: %{
+        thread:
+          selected_as(
+            fragment(
+              "CASE WHEN ? IS NOT NULL THEN 'subagent' ELSE coalesce(?->>'thread', 'main') END",
+              t.root,
+              e.data
+            ),
+            :class
+          ),
+        type: selected_as(coalesce(fragment("?->>'agent_type'", e.data), t.type), :subagent_type),
+        requests: count(),
+        cost: coalesce(sum(cost_sql(e.data)), 0.0)
+      }
+    )
+    |> Repo.all()
+    |> Enum.sort_by(
+      &{Map.fetch!(%{"main" => 0, "subagent" => 1, "overhead" => 2}, &1.thread), -&1.cost}
+    )
+  end
+
   @ages [
     {"under 1 h", 0, 1},
     {"1 to 2 h", 1, 2},

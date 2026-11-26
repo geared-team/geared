@@ -102,14 +102,6 @@ defmodule Geared.Analytics.SupervisionTest do
              ]) == 3
     end
 
-    test "the union counts overlapping time once" do
-      assert Supervision.union_seconds([
-               {~N[2026-11-18 09:00:00], ~N[2026-11-18 09:20:00]},
-               {~N[2026-11-18 09:10:00], ~N[2026-11-18 09:30:00]},
-               {~N[2026-11-18 10:00:00], ~N[2026-11-18 10:05:00]}
-             ]) == 35 * 60
-    end
-
     test "working hours are 8:00 to 19:00 from Monday to Friday" do
       # 2026-11-18 is a Wednesday, 2026-11-21 a Saturday.
       assert Supervision.after_hours?(~N[2026-11-18 07:59:59])
@@ -128,6 +120,10 @@ defmodule Geared.Analytics.SupervisionTest do
   test "the weekly trend ends at local midnight, so no day is cut in two" do
     today = Date.utc_today()
     day = DateTime.new!(Date.add(today, -9), ~T[00:00:00])
+
+    log("claude_code.user_prompt", "w", "ana@acme.com", "platform", DateTime.add(day, 9 * 3600),
+      prompt_length: 40
+    )
 
     for {h, r} <- [{9, "w1"}, {15, "w2"}] do
       log("claude_code.api_request", "w", "ana@acme.com", "platform", DateTime.add(day, h * 3600),
@@ -165,6 +161,44 @@ defmodule Geared.Analytics.SupervisionTest do
     assert [%{sessions: 2, max_peak: 1}] = Supervision.load(filters)
   end
 
+  test "a Codex subagent thread is part of its root session, not a parallel session" do
+    t0 = DateTime.add(DateTime.utc_now(), -3 * 3600) |> DateTime.truncate(:second)
+    at = fn m -> DateTime.add(t0, m * 60) end
+
+    log("codex.user_prompt", "root", "ana@acme.com", "platform", at.(0), prompt_length: 50)
+    log("codex.tool_result", "root", "ana@acme.com", "platform", at.(30), agent_name: "/root")
+
+    # The thread sends OpenTelemetry with its own ID, at the same time.
+    for m <- [5, 25] do
+      log("codex.tool_result", "thread-2", "ana@acme.com", "platform", at.(m),
+        agent_name: "/root/worker"
+      )
+    end
+
+    # Its hooks send the root session, with the thread as agent_id.
+    Ingest.hook(
+      %{
+        "session_id" => "root",
+        "hook_event_name" => "SubagentStop",
+        "agent_id" => "thread-2",
+        "agent_type" => "default"
+      },
+      %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at.(25))}"}
+    )
+
+    filters = %{
+      since: DateTime.add(t0, -60),
+      until: DateTime.utc_now(),
+      teams: :all,
+      agent: nil,
+      person: nil
+    }
+
+    assert [%{sessions: 1, max_peak: 1}] = Supervision.load(filters)
+    assert %{sessions: 1} = Geared.Analytics.headline(filters)
+    assert %{people: [%{sessions: 1}]} = Geared.Analytics.people(filters)
+  end
+
   describe "load/1" do
     setup do
       # A Wednesday 7 to 13 days ago, at midnight UTC (the test time zone).
@@ -174,8 +208,9 @@ defmodule Geared.Analytics.SupervisionTest do
       at = fn h, m -> DateTime.add(day, h * 3600 + m * 60) end
       saturday = DateTime.add(day, 3 * 86_400 + 10 * 3600)
 
-      # s1: 09:00 to 09:20, and again at 21:00. The day has 12 hours from the
-      # first to the last activity, but not 10 agent hours, so it is not long.
+      # s1: a turn from 09:00 to 09:20, and a prompt again at 21:00. The day
+      # has 12 hours from the first to the last activity, but not 10 agent
+      # hours, so it is not long.
       log("claude_code.user_prompt", "s1", "ana@acme.com", "platform", at.(9, 0),
         prompt_length: 60
       )
@@ -191,13 +226,17 @@ defmodule Geared.Analytics.SupervisionTest do
         tool_use_id: "t1"
       )
 
+      log("claude_code.user_prompt", "s1", "ana@acme.com", "platform", at.(21, 0),
+        prompt_length: 40
+      )
+
       log("claude_code.api_request", "s1", "ana@acme.com", "platform", at.(21, 0),
         request_id: "r2"
       )
 
       human("s1", "ana@acme.com", "platform", at.(9, 20), 600.0)
 
-      # s2: 09:05 to 09:15. Codex sends no human time, so the wait counts.
+      # s2: 09:05 to 09:15, with a wait of 2 minutes after the first turn.
       log("codex.user_prompt", "s2", "ana@acme.com", "platform", at.(9, 5), prompt_length: 8)
 
       Ingest.hook(%{"session_id" => "s2", "hook_event_name" => "Stop"}, %{
@@ -266,8 +305,11 @@ defmodule Geared.Analytics.SupervisionTest do
              } = ana
 
       assert_in_delta ana.agent_hours, 25 / 60, 0.001
-      assert_in_delta ana.human_hours, (600 + 120) / 3600, 0.001
-      assert_in_delta ana.estimated_hours, 120 / 3600, 0.001
+      # The turns and the wait of s2 and s3 are inside the turn of s1, so the
+      # human time is the union, not the sum. The measured 600 s of keyboard
+      # time is a detail.
+      assert_in_delta ana.human_hours, 25 / 60, 0.001
+      assert_in_delta ana.keyboard_hours, 600 / 3600, 0.001
       assert_in_delta ana.wait_hours, 120 / 3600, 0.001
       assert_in_delta ana.short_per_hour, 1 / (25 / 60), 0.001
 

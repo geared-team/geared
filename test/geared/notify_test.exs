@@ -13,7 +13,8 @@ defmodule Geared.NotifyTest do
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
   defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
 
-  # One Claude Code session: a priced request and, when given, human active time.
+  # One Claude Code session: a priced request and, when given, a human prompt
+  # and a turn that ends with the Stop hook `human_seconds` later.
   defp session(id, team, cost, at, human_seconds \\ 0.0) do
     resource = %{"attributes" => [attr("team.name", team)]}
     common = [attr("session.id", id), attr("user.email", "#{id}@acme.com")]
@@ -38,32 +39,31 @@ defmodule Geared.NotifyTest do
       ]
     })
 
-    Ingest.ingest("metrics", %{
-      "resourceMetrics" => [
-        %{
-          "resource" => resource,
-          "scopeMetrics" => [
-            %{
-              "metrics" => [
-                %{
-                  "name" => "claude_code.active_time.total",
-                  "sum" => %{
-                    "aggregationTemporality" => 1,
-                    "dataPoints" => [
-                      %{
-                        "timeUnixNano" => nanos(at),
-                        "asDouble" => human_seconds,
-                        "attributes" => common ++ [attr("type", "user")]
-                      }
-                    ]
+    if human_seconds > 0 do
+      Ingest.ingest("logs", %{
+        "resourceLogs" => [
+          %{
+            "resource" => resource,
+            "scopeLogs" => [
+              %{
+                "logRecords" => [
+                  %{
+                    "timeUnixNano" => nanos(at),
+                    "body" => %{"stringValue" => "claude_code.user_prompt"},
+                    "attributes" => common ++ [attr("prompt_length", "40")]
                   }
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
+                ]
+              }
+            ]
+          }
+        ]
+      })
+
+      Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(at) + trunc(human_seconds)}"
+      })
+    end
   end
 
   defp merged_pr(session, number, merged_at) do

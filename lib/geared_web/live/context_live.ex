@@ -57,8 +57,11 @@ defmodule GearedWeb.ContextLive do
     filters = Map.merge(socket.assigns.access, %{since: since, until: now})
 
     by_type = Analytics.cost_by_type(filters)
+    threads = Analytics.cost_by_thread(filters)
 
     assign(socket,
+      threads: threads,
+      thread_total: Enum.sum_by(threads, & &1.cost),
       savings: Savings.estimates(filters),
       thresholds: Savings.thresholds(),
       by_type: by_type,
@@ -158,6 +161,37 @@ defmodule GearedWeb.ContextLive do
           </table>
           <p class="mt-3 text-xs text-muted-foreground">
             Requests later in a session read more context, so they cost more. Context is the cache read tokens of each request.
+          </p>
+        </.card>
+
+        <.card id="by-thread" title="Main thread, subagents and overhead">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Thread</.th>
+                <.th numeric>Requests</.th>
+                <.th numeric>Cost</.th>
+                <.th numeric>Share</.th>
+              </tr>
+            </thead>
+            <tbody class="font-mono text-xs">
+              <tr
+                :for={t <- @threads}
+                id={"thread-#{t.thread}-#{t.type}"}
+                class="border-t border-border"
+              >
+                <td class="py-2.5 pr-4 font-sans text-sm">{thread_label(t)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.requests}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{usd(t.cost)}</td>
+                <td class="py-2.5 text-right tabular-nums">
+                  {share_label(t.cost, @thread_total)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <.empty :if={@threads == []} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            A subagent is an agent that the main agent starts for a part of the work. Overhead requests are the requests that Claude Code makes for itself, such as the session title and prompt suggestions.
           </p>
         </.card>
       </div>
@@ -277,6 +311,11 @@ defmodule GearedWeb.ContextLive do
 
   # A whole number with thousands separators: 200000 is "200,000".
   defp n(int), do: int |> Integer.to_string() |> String.replace(~r/\B(?=(\d{3})+$)/, ",")
+
+  defp thread_label(%{thread: "main"}), do: "Main thread"
+  defp thread_label(%{thread: "overhead"}), do: "Overhead"
+  defp thread_label(%{thread: "subagent", type: nil}), do: "Subagent, type unknown"
+  defp thread_label(%{thread: "subagent", type: type}), do: "Subagent: #{type}"
 
   defp rule_title(:model), do: "Small work on expensive models"
   defp rule_title(:long), do: "A new session after a long context"

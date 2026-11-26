@@ -175,8 +175,10 @@ Geared reads issue keys from the title, the body and the head branch of each pul
 
 The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
 
-1. `geared hook` reads the hook event on stdin. It keeps tool calls (`git commit` and `gh pr create` in full, the others as sizes), prompts (as lengths), the end of each turn (`Stop`) and the start of each session (`SessionStart`), and writes each one to a file in `~/.geared/queue`. It always exits 0.
-   - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. For a prompt, it sends only the length. The content never leaves the machine.
+1. `geared hook` reads the hook event on stdin. It keeps tool calls (`git commit` and `gh pr create` with their command and output, the others as sizes), prompts (as lengths), and the IDs of other events such as `Stop`, `SessionStart`, `SubagentStart` and `SubagentStop`. It writes each one to a file in `~/.geared/queue`. It always exits 0.
+   - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. The content never leaves the machine.
+   - For a prompt, it sends only the length and the origin: `agent` for a hand-back from a subagent or a teammate (`<agent-message`), `cross_session` for a message from another session (`<cross-session-message`), `task` for a task notification (`<task-notification`), and `human` for all other prompts. Claude Code sends these messages as prompts, and only the client sees the text.
+   - For any other event, it sends only the session, conversation, prompt and agent IDs, the agent type, the model, the source, the user email and the number of background tasks. The `Usage` event of the OpenCode plugin also keeps its message ID, tokens and cost. The last assistant message, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
    - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders, and of the list of skill names. Only the hashes leave the machine. Geared groups sessions by these hashes on the configurations page.
 2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
@@ -289,10 +291,10 @@ Geared does not know who holds a seat. A person who used an agent counts as a ho
 
 The supervision load shows how much agent work each person watches over. These are signals to talk about with the person, not a score. Only interactive sessions count, so a nightly CI run does not flag a person. Days and hours are in the dashboard time zone.
 
-- **Parallel sessions:** for each day, the highest number of sessions with activity at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
-- **Agent hours:** the time that at least one session of the person was active. Geared splits a session where two events are more than 15 minutes apart, and cuts it at midnight.
-- **Human hours:** the human active time that Claude Code measures. For other sessions, the estimate from the wait after each turn.
-- **Agents waiting:** the time from the end of a turn (the Stop hook) to the next prompt, up to 15 minutes each.
+- **Parallel sessions:** for each day, the highest number of sessions in a turn at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
+- **Agent hours:** the time that at least one session of the person was in a turn. A turn starts at a human prompt and ends at the Stop hook, or at the last event before the next human prompt. Geared cuts a turn at midnight.
+- **Human hours:** each turn and the wait after it, merged over the parallel sessions of the person. A wait of more than 15 minutes is time away and adds nothing. The keyboard time that Claude Code measures is a detail next to it.
+- **Agents waiting:** the time from the end of a turn to the next human prompt, for waits of 15 minutes or less.
 - **Short prompts and approvals by hand:** for each agent hour.
 - **After hours:** sessions that started before 8:00 or from 19:00, or on a Saturday or Sunday.
 - **Long days:** days with more than 10 agent hours.

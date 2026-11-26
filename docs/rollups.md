@@ -94,6 +94,8 @@ Intervals and waits have exact times, so a window clips them at `since` and `unt
 
 ## 8. The two planned changes
 
+`Geared.Analytics.Timing` has the human time and the prompt origin rules below. It computes them from the raw rows at query time. The cycle query in it is the SQL that a builder of `session_intervals` and `session_waits` can use, and `Timing.merge/1` is the merge that a query can do in SQL.
+
 - **Human time as merged intervals.** Human time for each person becomes the union of the human intervals of all sessions of the person, not a sum for each session. A union cannot come from added rows, so `session_intervals` keeps the intervals of each session. A query merges the intervals of a person inside the window with one window-function pass (sort by start, start a new group when an interval starts after the end of the group). A 30-day range has about 60,000 intervals, so the merge takes about 50 ms. A wait over 15 min is time away, with the same limit as the session spans.
 - **Prompt origin.** The builder joins each prompt to the origin that the client sends, by `prompt_id`. Only human prompts count in human prompts, waits, human time and modes. A turn end while background tasks run starts no wait. When the origin arrives after the prompt, the refresh of the session builds its rows again.
 - **Subagent cost.** `agent_id` is in the key of `session_hours` and `session_hour_models`, so cost splits by subagent without a new query.

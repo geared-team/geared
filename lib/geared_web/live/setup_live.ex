@@ -335,6 +335,7 @@ defmodule GearedWeb.SetupLive do
   # PostToolUse gives commits, pull requests and the size of every tool
   # result. UserPromptSubmit and Stop give the start and end of each turn,
   # for human time. SessionStart gives the configuration fingerprint.
+  # SubagentStart and SubagentStop give the start and end of each subagent.
   defp hooks(agent, c) do
     handler = [
       %{"type" => "command", "command" => hook_command(agent, c), "timeout" => 5}
@@ -344,7 +345,9 @@ defmodule GearedWeb.SetupLive do
       "PostToolUse" => [%{"hooks" => handler}],
       "UserPromptSubmit" => [%{"hooks" => handler}],
       "Stop" => [%{"hooks" => handler}],
-      "SessionStart" => [%{"hooks" => handler}]
+      "SessionStart" => [%{"hooks" => handler}],
+      "SubagentStart" => [%{"hooks" => handler}],
+      "SubagentStop" => [%{"hooks" => handler}]
     }
   end
 

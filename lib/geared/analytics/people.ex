@@ -19,12 +19,14 @@ defmodule Geared.Analytics.People do
     rows =
       from(e in Event,
         where: e.source == "otel" and not is_nil(e.session_id),
+        left_join: t in subquery(threads(filters)),
+        on: t.thread == e.session_id,
         group_by: selected_as(:person),
         select: %{
           person: selected_as(person_sql(e.attributes), :person),
           team: max(team_sql(e.attributes)),
           agents: fragment("array_agg(DISTINCT ?)", e.agent),
-          sessions: count(e.session_id, :distinct),
+          sessions: count(root_sql(e.session_id, t), :distinct),
           active_days:
             fragment(
               "count(DISTINCT ((? AT TIME ZONE 'UTC') AT TIME ZONE ?)::date)",
@@ -95,9 +97,11 @@ defmodule Geared.Analytics.People do
     sessions =
       from(e in Event,
         where: e.source == "otel" and not is_nil(e.session_id),
-        group_by: [e.session_id, selected_as(:person)],
+        left_join: t in subquery(threads(filters)),
+        on: t.thread == e.session_id,
+        group_by: [root_sql(e.session_id, t), selected_as(:person)],
         select: %{
-          id: e.session_id,
+          id: root_sql(e.session_id, t),
           person: selected_as(person_sql(e.attributes), :person),
           agent: max(e.agent),
           start: min(e.time),
