@@ -80,7 +80,7 @@ defmodule Geared.RetentionTest do
   end
 
   test "deletes raw rows older than the limit and keeps pull request links" do
-    {:ok, _} = Retention.save_setting(%{"raw_days" => "14"})
+    {:ok, _} = Retention.save_setting(%{"raw_days" => "32"})
 
     # Hook rows must be recent, so the rows are at real times and `now` is
     # later than the real time.
@@ -89,7 +89,7 @@ defmodule Geared.RetentionTest do
       |> DateTime.truncate(:second)
       |> DateTime.add(-3600 * 1_000_000, :microsecond)
 
-    now = DateTime.add(base, 14 * 86_400)
+    now = DateTime.add(base, 32 * 86_400)
     inside = DateTime.add(base, 1)
     outside = DateTime.add(base, -1)
 
@@ -139,12 +139,12 @@ defmodule Geared.RetentionTest do
     # that is old and has no rows left goes.
     assert Repo.aggregate("otlp_payloads", :count) == payloads
 
-    assert %{otlp_payloads: 4} = Retention.run(DateTime.add(DateTime.utc_now(), 15 * 86_400))
+    assert %{otlp_payloads: 4} = Retention.run(DateTime.add(DateTime.utc_now(), 33 * 86_400))
     assert times(Geared.Activity.MetricPoint) == []
   end
 
-  test "refuses a limit shorter than 14 days" do
-    assert {:error, changeset} = Retention.save_setting(%{"raw_days" => "7"})
+  test "refuses a limit shorter than 32 days" do
+    assert {:error, changeset} = Retention.save_setting(%{"raw_days" => "31"})
     assert errors_on(changeset).raw_days != []
     assert Retention.raw_days() == nil
   end

@@ -339,7 +339,7 @@ defmodule GearedWeb.SettingsLive do
           <.input
             field={@retention_form[:raw_days]}
             type="number"
-            min="14"
+            min="32"
             step="1"
             label="Keep raw rows for this many days"
             placeholder="Keep every row"
@@ -352,7 +352,7 @@ defmodule GearedWeb.SettingsLive do
           {if @retention_days,
             do:
               "Geared deletes events, metric points and payloads older than #{@retention_days} days, once an hour.",
-            else: "Geared keeps every raw row."} Links between sessions and pull requests, and the pull requests, stay. Pages show nothing for days older than the limit, except the pull request numbers on the outcomes page. Leave the field blank to keep every row. The minimum is 14 days, because the digest compares two weeks.
+            else: "Geared keeps every raw row."} The links between sessions and pull requests, and the pull requests, stay. A range that starts before the limit shows only the rows that are left. Leave the field blank to keep every row. The minimum is 32 days, because a budget alert needs the spend of the whole month.
         </p>
       </.card>
 

@@ -58,8 +58,8 @@ defmodule GearedWeb.SettingsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/settings")
     assert has_element?(view, "#retention-state", "keeps every raw row")
 
-    view |> form("#retention-form", retention: %{raw_days: "7"}) |> render_submit()
-    assert has_element?(view, "#retention-form", "must be greater than or equal to 14")
+    view |> form("#retention-form", retention: %{raw_days: "31"}) |> render_submit()
+    assert has_element?(view, "#retention-form", "must be greater than or equal to 32")
     assert Geared.Retention.raw_days() == nil
 
     view |> form("#retention-form", retention: %{raw_days: "90"}) |> render_submit()

@@ -15,6 +15,6 @@ defmodule Geared.Retention.Setting do
   def changeset(setting, attrs) do
     setting
     |> cast(attrs, [:raw_days], empty_values: [""])
-    |> validate_number(:raw_days, greater_than_or_equal_to: 14)
+    |> validate_number(:raw_days, greater_than_or_equal_to: 32)
   end
 end
