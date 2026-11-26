@@ -38,19 +38,22 @@ defmodule Geared.Analytics.Overview do
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.Repo
-  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.Activity.{Event, MetricPoint, SessionFacts}
   alias Geared.Analytics.Delivery
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   @doc "The numbers for one window: `total` and a list of `teams`."
   def overview(filters) do
-    teams = session_teams()
     deploy_repos = Deployments.deploy_repos()
-    deliveries = deliveries(filters, teams)
-    human = by_team(human_seconds(filters, teams))
+    delivered = merged_prs(filters) ++ direct_deliveries(filters)
+    resolved = linked_prs(filters, :resolved_at)
+    estimated = Geared.Analytics.Attention.estimated_human_seconds(filters)
+    teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id) ++ Map.keys(estimated))
+    deliveries = deliveries(delivered, filters, teams)
+    human = by_team(human_seconds(filters, teams, estimated))
     spend = by_team(spend(filters))
     idle = by_team(spend_without_commit(filters))
-    resolved = resolved(filters, teams)
+    resolved = with_team(resolved, filters, teams)
 
     names =
       [Map.keys(human), Map.keys(spend), Enum.map(deliveries, & &1.team)]
@@ -135,13 +138,11 @@ defmodule Geared.Analytics.Overview do
 
   # The team of each session, from its OpenTelemetry rows. Hook rows can
   # come without a team, so the team always comes from here.
-  defp session_teams do
-    from(e in Event,
-      where: e.source == "otel" and not is_nil(e.session_id),
-      group_by: e.session_id,
-      select:
-        {e.session_id,
-         %{team: max(team_sql(e.attributes)), person: max(person_sql(e.attributes))}}
+  defp session_teams(ids) do
+    from(f in SessionFacts,
+      where: f.session_id in ^Enum.uniq(ids),
+      group_by: f.session_id,
+      select: {f.session_id, %{team: max(f.otel_team), person: max(f.otel_person)}}
     )
     |> Repo.all()
     |> Map.new()
@@ -150,9 +151,8 @@ defmodule Geared.Analytics.Overview do
   # Merged pull requests with `merged_at` in the window and direct pushes
   # with the commit in the window, with the team and the mode of their
   # session.
-  defp deliveries(filters, teams) do
-    prs = filters |> linked_prs(:merged_at) |> Enum.map(&Map.put(&1, :kind, :pull_request))
-    deliveries = with_team(prs ++ direct_deliveries(filters), filters, teams)
+  defp deliveries(delivered, filters, teams) do
+    deliveries = with_team(delivered, filters, teams)
     modes = Geared.Analytics.Modes.of(Enum.map(deliveries, & &1.session_id))
     Enum.map(deliveries, &Map.put(&1, :mode, modes[&1.session_id]))
   end
@@ -179,8 +179,8 @@ defmodule Geared.Analytics.Overview do
     |> Enum.map(&Map.put(&1, :kind, :direct))
   end
 
-  # Merged or closed pull requests that were resolved in the window.
-  defp resolved(filters, teams), do: with_team(linked_prs(filters, :resolved_at), filters, teams)
+  defp merged_prs(filters),
+    do: filters |> linked_prs(:merged_at) |> Enum.map(&Map.put(&1, :kind, :pull_request))
 
   defp with_team(prs, filters, owners) do
     prs
@@ -247,7 +247,7 @@ defmodule Geared.Analytics.Overview do
 
   # Human time is measured where the agent reports it (Claude Code), and
   # estimated from turn ends and prompts for the other sessions.
-  defp human_seconds(filters, owners) do
+  defp human_seconds(filters, owners, estimated) do
     measured =
       from(p in MetricPoint,
         where: p.measure == "human_seconds" and p.temporality == delta(),
@@ -260,7 +260,7 @@ defmodule Geared.Analytics.Overview do
     known = MapSet.new(measured, &elem(&1, 0))
 
     estimated =
-      for {id, seconds} <- Geared.Analytics.Attention.estimated_human_seconds(filters),
+      for {id, seconds} <- estimated,
           not MapSet.member?(known, id),
           owner = owners[id] || %{},
           is_nil(filters[:person]) or owner[:person] == filters[:person],
