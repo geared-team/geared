@@ -65,7 +65,7 @@ defmodule GearedWeb.SettingsLive do
 
     socket =
       case result do
-        :ok ->
+        :sent ->
           put_flash(socket, :info, "Sent the test digest to Slack.")
 
         :no_webhook ->
@@ -75,11 +75,18 @@ defmodule GearedWeb.SettingsLive do
             "Built the test digest. No webhook is set, so Geared sent nothing."
           )
 
-        {:error, reason} ->
-          put_flash(socket, :error, "Slack did not accept the digest: #{inspect(reason)}.")
+        {:permanent, reason} ->
+          put_flash(socket, :error, "Slack refused the webhook: #{reason}. Save a new webhook.")
+
+        {:retry, reason, _seconds} ->
+          put_flash(
+            socket,
+            :error,
+            "Slack did not accept the digest: #{reason}. Try again later."
+          )
       end
 
-    {:noreply, assign(socket, digest: digest)}
+    {:noreply, socket |> assign(digest: digest) |> load()}
   end
 
   defp load(socket) do
@@ -153,6 +160,13 @@ defmodule GearedWeb.SettingsLive do
                 </td>
                 <td class="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
                   {row.webhook || "–"}
+                  <p
+                    :if={row.webhook && row.setting.slack_error}
+                    id={"webhook-error-#{row.setting.id}"}
+                    class="mt-1 font-sans text-destructive"
+                  >
+                    Slack refused this webhook ({row.setting.slack_error}). Geared sends nothing to it. Save a new webhook.
+                  </p>
                 </td>
                 <td class="py-2.5">
                   <div class="flex flex-wrap justify-end gap-1">

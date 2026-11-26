@@ -39,9 +39,8 @@ config :geared, :github,
   token: "test-token",
   req_options: [plug: {Req.Test, Geared.Outcomes.GitHub}, retry: false]
 
-# Tests stub Slack, so no message leaves the machine. The scheduler runs
-# only in the tests that start it.
-config :geared, Geared.Notify.Slack, req_options: [plug: {Req.Test, Geared.Notify.Slack}]
+# The scheduler does not run in tests, so no message goes to Slack. Only the
+# tests tagged :external send to Slack.
 config :geared, Geared.Notify.Scheduler, enabled: false
 
 config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Test
