@@ -1,6 +1,6 @@
-# Runs Geared and PostgreSQL. Set SECRET_KEY_BASE first, for example:
-#   export SECRET_KEY_BASE=$(openssl rand -base64 48)
-#   docker compose up
+# Runs Geared and PostgreSQL: docker compose up
+# Geared makes its secret key at the first start and keeps it in the data volume.
+# Set GEARED_PORT to use another port than 4000.
 services:
   db:
     image: postgres:17
@@ -16,20 +16,26 @@ services:
       retries: 30
 
   geared:
+    # The published image. Without it, Compose builds the image from this folder.
+    image: ${GEARED_IMAGE:-ghcr.io/geared/geared:latest}
     build: .
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "4000:4000"
+      - "${GEARED_PORT:-4000}:4000"
+    volumes:
+      - data:/var/lib/geared
     environment:
       DATABASE_URL: ecto://geared:geared@db/geared
-      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?Set SECRET_KEY_BASE, for example with openssl rand -base64 48}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:-}
       PHX_HOST: ${PHX_HOST:-localhost}
-      PHX_URL_PORT: ${PHX_URL_PORT:-4000}
+      PHX_URL_PORT: ${PHX_URL_PORT:-${GEARED_PORT:-4000}}
       PHX_URL_SCHEME: ${PHX_URL_SCHEME:-http}
       GEARED_TIMEZONE: ${GEARED_TIMEZONE:-Etc/UTC}
       GEARED_ADMIN_EMAIL: ${GEARED_ADMIN_EMAIL:-}
+      GEARED_GITHUB_TOKEN: ${GEARED_GITHUB_TOKEN:-}
+      GEARED_PRODUCTION_ENVIRONMENTS: ${GEARED_PRODUCTION_ENVIRONMENTS:-}
       GEARED_MAIL_FROM: ${GEARED_MAIL_FROM:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}
@@ -39,3 +45,4 @@ services:
 
 volumes:
   db:
+  data:

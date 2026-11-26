@@ -18,7 +18,7 @@ end
 # GitHub access for pull request outcomes. The token needs read access to
 # pull requests and contents.
 if config_env() != :test do
-  config :geared, :github, token: System.get_env("GEARED_GITHUB_TOKEN")
+  config :geared, :github, token: env.("GEARED_GITHUB_TOKEN")
 end
 
 # GitHub deployment environments that count as production, separated by
@@ -84,17 +84,26 @@ if config_env() == :prod do
     # pool_count: 4,
     socket_options: maybe_ipv6
 
-  # The secret key base is used to sign/encrypt cookies and other secrets.
-  # A default value is used in config/dev.exs and config/test.exs but you
-  # want to use a different value for prod and you most likely don't want
-  # to check this value into version control, so we use an environment
-  # variable instead.
+  # The key that signs the login cookies. SECRET_KEY_BASE wins. Without it,
+  # Geared reads the key from GEARED_DATA_DIR, and makes a random key there
+  # at the first start. The Docker image sets GEARED_DATA_DIR to a volume.
   secret_key_base =
-    System.get_env("SECRET_KEY_BASE") ||
-      raise """
-      environment variable SECRET_KEY_BASE is missing.
-      You can generate one by calling: mix phx.gen.secret
-      """
+    env.("SECRET_KEY_BASE") ||
+      if dir = env.("GEARED_DATA_DIR") do
+        path = Path.join(dir, "secret_key_base")
+
+        # :exclusive fails when the file exists, so a second start keeps the key.
+        if File.write(path, Base.encode64(:crypto.strong_rand_bytes(48)), [:write, :exclusive]) ==
+             :ok,
+           do: File.chmod!(path, 0o600)
+
+        case File.read(path) do
+          {:ok, key} -> key
+          {:error, reason} -> raise "Cannot read #{path}: #{:file.format_error(reason)}"
+        end
+      else
+        raise "Set SECRET_KEY_BASE (openssl rand -base64 48), or set GEARED_DATA_DIR to a folder that Geared can write."
+      end
 
   host = System.get_env("PHX_HOST") || "example.com"
 

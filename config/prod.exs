@@ -7,6 +7,11 @@ import Config
 # before starting your production server.
 config :geared, GearedWeb.Endpoint, cache_static_manifest: "priv/static/cache_manifest.json"
 
+# The live socket accepts the origin of the host that the browser opened, so
+# Geared works by name, by IP address and on any port without PHX_HOST. It
+# still refuses pages of other sites.
+config :geared, GearedWeb.Endpoint, check_origin: :conn
+
 # Geared does not redirect to HTTPS. Agents send telemetry over plain HTTP
 # inside a network. Put TLS on a proxy in front of Geared.
 

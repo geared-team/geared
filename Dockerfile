@@ -58,6 +58,9 @@ COPY priv priv
 
 COPY lib lib
 
+# The setup page shows the OpenCode plugin, and reads it at compile time.
+COPY client/opencode client/opencode
+
 # Compile the release
 RUN mix compile
 
@@ -91,8 +94,13 @@ ENV LC_ALL=en_US.UTF-8
 WORKDIR "/app"
 RUN chown nobody /app
 
+# Geared keeps its secret key here when SECRET_KEY_BASE is not set. Mount a
+# volume on this folder, so the key stays after the container is removed.
+RUN install -d -m 0700 -o nobody /var/lib/geared
+
 # set runner ENV
 ENV MIX_ENV="prod"
+ENV GEARED_DATA_DIR=/var/lib/geared
 
 # Only copy the final release from the build stage
 COPY --from=builder --chown=nobody:root /app/_build/${MIX_ENV}/rel/geared ./
