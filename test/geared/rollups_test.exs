@@ -295,8 +295,8 @@ defmodule Geared.RollupsTest do
     ]
   end
 
-  defp assert_same(expected, base) do
-    for {f, before} <- Enum.zip(windows(base), expected) do
+  defp assert_same(expected, windows) do
+    for {f, before} <- Enum.zip(windows, expected) do
       now = pages(f)
 
       for {key, value} <- before do
@@ -358,7 +358,7 @@ defmodule Geared.RollupsTest do
 
     assert stored("session_savings") > 0 and stored("session_hour_decisions") > 0
 
-    assert_same(raw, base)
+    assert_same(raw, windows(base))
 
     # The numbers are not empty, so the comparison can fail.
     [first | _] = raw
@@ -381,7 +381,7 @@ defmodule Geared.RollupsTest do
     late = Enum.map(windows(base), &pages/1)
     refute late == raw
     assert Rollups.run() == 3
-    assert_same(late, base)
+    assert_same(late, windows(base))
 
     # The thread is part of its main session now.
     assert %{"x1" => _} = Geared.Analytics.Query.session_costs(["x1"])
@@ -402,7 +402,7 @@ defmodule Geared.RollupsTest do
     committed = Enum.map(windows(base), &pages/1)
     refute committed == late
     assert Rollups.run() == 1
-    assert_same(committed, base)
+    assert_same(committed, windows(base))
     late = committed
 
     # A backfill builds the same rows again, in day batches.
@@ -412,12 +412,77 @@ defmodule Geared.RollupsTest do
 
     Repo.query!("UPDATE rollup_state SET backfill_before = $1 WHERE id = 1", [DateTime.utc_now()])
     refute Rollups.backfilled?()
-    assert_same(late, base)
+    assert_same(late, windows(base))
 
     assert Stream.repeatedly(&Rollups.backfill/0) |> Enum.find(&(&1 == :done))
     assert Rollups.backfilled?()
     assert stored("session_hours") > 0
-    assert_same(late, base)
+    assert_same(late, windows(base))
+  end
+
+  test "pages read whole UTC days from session_days, and queued sessions from raw rows" do
+    day =
+      DateTime.utc_now() |> DateTime.add(-4 * 86_400) |> Rollups.floor_hour() |> Map.put(:hour, 0)
+
+    at = fn d, h, m -> DateTime.add(day, d * 86_400 + h * 3600 + m * 60) end
+
+    # c1 and c3 cross a UTC midnight. c2 is inside day 1, c4 at the end of
+    # day 2.
+    claude("c1", "ana@acme.dev", "platform", at.(0, 23, 20), commit: 7)
+    claude("c2", "ana@acme.dev", "platform", at.(1, 10, 5))
+    claude("c3", "bo@acme.dev", "data", at.(1, 23, 30), headless: true)
+    codex("x1", "bo@acme.dev", "data", at.(2, 1, 15))
+    link("x1", at.(2, 1, 40))
+    claude("c4", "ana@acme.dev", "platform", at.(2, 21, 50))
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/7",
+      repo: "acme/api",
+      number: 7,
+      state: "merged",
+      additions: 10,
+      surviving_lines: 8,
+      opened_at: DateTime.truncate(at.(0, 23, 40), :second),
+      merged_at: DateTime.truncate(at.(1, 9, 0), :second),
+      commit_shas: [@sha],
+      synced_at: DateTime.utc_now(:second)
+    })
+
+    all = %{teams: :all, agent: nil, person: nil}
+    inside = Map.merge(all, %{since: at.(0, 21, 10), until: at.(2, 22, 20)})
+
+    windows = [
+      # Part of day 0, all of day 1, part of day 2, with edges in hours.
+      inside,
+      # Whole days only.
+      %{inside | since: at.(0, 0, 0), until: at.(3, 0, 0)},
+      %{inside | teams: ["data"]},
+      %{inside | person: "ana@acme.dev"},
+      %{inside | agent: "codex"}
+    ]
+
+    raw = Enum.map(windows, &pages/1)
+    assert Rollups.run() == 6
+    assert stored("session_days") > 0
+    assert_same(raw, windows)
+
+    [first | _] = raw
+    assert first.overview.overview.total.deliveries == 1
+    assert first.summary.headline.sessions == 5
+
+    # A late row of c2 puts it in the queue. Its day rows stay, so a page
+    # must read c2 from raw rows only.
+    log("claude_code.api_request", "c2", at.(1, 12, 0), "platform",
+      "user.email": "ana@acme.dev",
+      request_id: "c2-late",
+      model: "claude-opus-5-5",
+      cost_usd: 4.0
+    )
+
+    late = Enum.map(windows, &pages/1)
+    refute late == raw
+    assert Rollups.run() == 1
+    assert_same(late, windows)
   end
 
   test "supervision follows the turns that cross the window start" do

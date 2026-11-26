@@ -26,7 +26,8 @@ defmodule Geared.Analytics.People do
           max(last) AS last_active
         FROM rows WHERE events > 0 GROUP BY person
         """,
-        [tz]
+        [tz],
+        hours: true
       )
       |> Enum.map(fn row ->
         %{row | agents: Enum.reject(row.agents, &is_nil/1), last_active: utc(row.last_active)}
@@ -63,7 +64,8 @@ defmodule Geared.Analytics.People do
           count(DISTINCT person) AS people
         FROM rows WHERE events > 0 AND person IS NOT NULL GROUP BY 1
         """,
-        [tz]
+        [tz],
+        hours: true
       )
       |> Map.new(&{NaiveDateTime.truncate(&1.week, :second), &1.people})
 

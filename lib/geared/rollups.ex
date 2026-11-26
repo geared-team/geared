@@ -14,11 +14,13 @@ defmodule Geared.Rollups do
   - `backfill/0` refreshes the sessions of one day of history, from now
     back to the oldest row. `rollup_state.backfill_before` is the time
     before which the history is not built yet.
-  - Pages read the stored rows of the whole hours of a window, and build
-    the rows of the two parts outside whole hours, of the queued sessions
-    and of the history that the backfill did not build yet from the raw
-    rows (`source/2`). So a page gives the same result before and after
-    the job.
+  - `session_days` merges the `session_hours` rows of each session and UTC
+    day. `refresh/1` writes them after the hour rows.
+  - Pages read the stored rows of the whole days and hours of a window,
+    and build the rows of the two parts outside whole hours, of the queued
+    sessions and of the history that the backfill did not build yet from
+    the raw rows (`source/1`, `days_source/1`). So a page gives the same
+    result before and after the job.
 
   Only one process refreshes at a time (`Geared.Rollups.Worker`), so two
   refreshes of one session never meet.
@@ -93,12 +95,16 @@ defmodule Geared.Rollups do
              "coalesce(sum(value) FILTER (WHERE measure = '#{m}' AND temporality = 1), 0)", 0}
   end
 
-  @doc "The columns of a rollup table, in the order of its builder."
-  def columns("session_hours"),
+  # The columns of `session_hours` after the hour. `session_days` has them
+  # after the day.
+  defp hour_values,
     do:
-      @session ++
-        ~w(hour interactive committed delivered) ++
+      ~w(interactive committed delivered) ++
         Enum.map(event_sums(), &elem(&1, 0)) ++ Enum.map(point_sums(), &elem(&1, 0))
+
+  @doc "The columns of a rollup table, in the order of its builder."
+  def columns("session_hours"), do: @session ++ ["hour" | hour_values()]
+  def columns("session_days"), do: @session ++ ["day" | hour_values()]
 
   def columns("session_hour_models"),
     do:
@@ -130,7 +136,7 @@ defmodule Geared.Rollups do
   defp facts(ids) do
     """
     f AS (#{SessionFacts.merged_sql(ids)}),
-    r AS (#{SessionFacts.merged_sql("SELECT coalesce(root, session_id) FROM f")})
+    r AS (#{SessionFacts.merged_sql("SELECT unnest(ARRAY(SELECT coalesce(root, session_id) FROM f))")})
     """
   end
 
@@ -327,6 +333,30 @@ defmodule Geared.Rollups do
     """
   end
 
+  # The day rows of the sessions in `$1` from their stored hour rows from
+  # `$2`. A day row merges each column by the rule of its hour column. The
+  # facts of the session are in the key, so the rows of hours with other
+  # facts stay apart.
+  @day_key ~w(interactive committed delivered)
+
+  defp days_sql do
+    values =
+      Enum.map_join(hour_values(), ", ", fn
+        c when c in @day_key -> c
+        "first" -> "min(first)"
+        c when c in ~w(last project) -> "max(#{c})"
+        c -> "sum(#{c})"
+      end)
+
+    keys = Enum.join(@session ++ @day_key, ", ")
+
+    """
+    SELECT #{Enum.join(@session, ", ")}, hour::date, #{values}
+    FROM session_hours WHERE session_id = ANY($1) AND hour >= $2
+    GROUP BY #{keys}, hour::date
+    """
+  end
+
   # The list prices of the models, for the split of the cost by token type
   # (`Geared.Analytics.Context`). A price change applies to rows that the
   # job builds after it.
@@ -386,6 +416,20 @@ defmodule Geared.Rollups do
 
           insert(table, filter, [ids, limit])
         end
+
+        # The day of the retention limit keeps its older hour rows, so its
+        # day rows come again from all its hour rows.
+        day = floor_day(limit)
+
+        Repo.query!("DELETE FROM session_days WHERE session_id = ANY($1) AND day >= $2", [
+          ids,
+          DateTime.to_date(day)
+        ])
+
+        Repo.query!(
+          "INSERT INTO session_days (#{Enum.join(columns("session_days"), ", ")}) #{days_sql()}",
+          [ids, day]
+        )
 
         Repo.query!("DELETE FROM session_turns WHERE session_id = ANY($1) AND started_at >= $2", [
           ids,
@@ -548,17 +592,23 @@ defmodule Geared.Rollups do
   hours inside it that the backfill built. The parts `[since, h1)` and
   `[h2, until)` come from raw rows.
   """
-  def split(filters), do: filters |> bounds() |> Tuple.delete_at(2)
+  def split(filters) do
+    {h1, h2, _built, _d1, _d2} = bounds(filters)
+    {h1, h2}
+  end
 
-  # `{h1, h2, built}`: the stored hours, and the time from which the
-  # backfill built the sessions (`since` when it is done).
+  # `{h1, h2, built, d1, d2}`: the stored hours, the time from which the
+  # backfill built the sessions (`since` when it is done), and the whole
+  # UTC days `[d1, d2)` inside the stored hours.
   defp bounds(%{since: since, until: until}) do
     backfill = backfill_before()
     h1 = min_time(ceil_hour(since), until)
     h1 = if backfill, do: min_time(max_time(h1, backfill), until), else: h1
     h2 = max_time(floor_hour(until), h1)
     built = if backfill, do: min_time(max_time(backfill, since), until), else: since
-    {h1, h2, built}
+    d1 = min_time(ceil_day(h1), h2)
+    d2 = max_time(floor_day(h2), d1)
+    {h1, h2, built, d1, d2}
   end
 
   defp max_time(a, b), do: Enum.max([a, b], DateTime)
@@ -571,19 +621,35 @@ defmodule Geared.Rollups do
     if DateTime.compare(floor, t) == :eq, do: floor, else: DateTime.add(floor, 3600)
   end
 
+  defp floor_day(%DateTime{} = t), do: %{floor_hour(t) | hour: 0}
+
+  defp ceil_day(%DateTime{} = t) do
+    floor = floor_day(t)
+    if DateTime.compare(floor, t) == :eq, do: floor, else: DateTime.add(floor, 86_400)
+  end
+
   @doc """
   Runs `sql` over the rows of `table` in the filters, which `sql` reads as
   `rows`. `$1` to `$7` are the window, the hours of `split/1` and the team,
   person and agent filters, `$8` is the time from which the backfill built
   the sessions, and `params` follow from `$9`. Returns maps
   with the column names as keys.
+
+  The rows of `session_hours` have no `hour` column: the whole UTC days of
+  the window come from `session_days`, which has about 4 times fewer rows.
+  A query that needs the hour passes `hours: true` in `opts`.
   """
-  def all(table, filters, sql, params \\ []) do
-    {h1, h2, built} = bounds(filters)
+  def all(table, filters, sql, params \\ [], opts \\ []) do
+    {h1, h2, built, d1, d2} = bounds(filters)
     teams = if filters.teams == :all, do: nil, else: filters.teams
 
+    {source, days} =
+      if table == "session_hours" and not Keyword.get(opts, :hours, false),
+        do: {days_source(length(params) + 9), [d1, d2]},
+        else: {source(table), []}
+
     query = """
-    WITH src AS (#{source(table)}),
+    WITH src AS (#{source}),
     rows AS (
       SELECT * FROM src
       WHERE ($5::text[] IS NULL OR team = ANY($5)) AND ($6::text IS NULL OR person = $6)
@@ -603,10 +669,35 @@ defmodule Geared.Rollups do
         teams,
         filters[:person],
         filters[:agent],
-        built | params
+        built | params ++ days
       ]
     )
     |> maps()
+  end
+
+  # The rows of a window in three parts: the whole UTC days from
+  # `session_days`, the whole hours of the partial days at both ends from
+  # `session_hours`, and the rest from the raw rows, as in `source/1`. The
+  # queued sessions come only from raw rows. Parameters `d` and `d + 1` are
+  # the start of the first whole day and the end of the last one. Without
+  # a whole day both are `h2`, so the day part is empty.
+  defp days_source(d) do
+    cols = Enum.join(@session ++ hour_values(), ", ")
+    hours = Enum.join(columns("session_hours"), ", ")
+
+    """
+    SELECT #{cols} FROM session_days s
+    WHERE s.day >= $#{d}::timestamp::date AND s.day < $#{d + 1}::timestamp::date
+      AND s.session_id NOT IN (#{queued()})
+    UNION ALL
+    SELECT #{cols} FROM session_hours s
+    WHERE ((s.hour >= $3 AND s.hour < $#{d}::timestamp) OR (s.hour >= $#{d + 1}::timestamp AND s.hour < $4))
+      AND s.session_id NOT IN (#{queued()})
+    UNION ALL
+    SELECT #{cols} FROM (#{build("session_hours", "(time >= $1 AND time < $3) OR (time >= $4 AND time < $2)")}) b(#{hours})
+    UNION ALL
+    SELECT #{cols} FROM (#{build("session_hours", "session_id IN (#{queued()}) AND time >= $3 AND time < $4")}) q(#{hours})
+    """
   end
 
   # The stored rows of the whole hours, and the rows that the builder makes
