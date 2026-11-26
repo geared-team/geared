@@ -137,7 +137,8 @@ defmodule Geared.Annotations.Comparison do
             survival: {survival(before_f), survival(after_f)}
           }
 
-          age = common_age(sides.survival)
+          {before_survival, after_survival} = sides.survival
+          age = survival_age(counts(before_survival), counts(after_survival))
 
           Map.merge(result, %{status: :ok, rows: rows(sides, age), survival_age: age})
       end
@@ -232,13 +233,27 @@ defmodule Geared.Annotations.Comparison do
 
   defp pair({before, later}, fun), do: {fun.(before), fun.(later)}
 
-  # The oldest survival age that both windows have. Older merges had more
-  # time to lose lines, so the two windows must be compared at one age.
-  defp common_age({before, later}) do
+  defp counts(survival), do: Map.new(survival, fn {age, m} -> {age, m.prs} end)
+
+  @doc """
+  The survival age to compare, from the pull requests measured at each age
+  in the two windows (`%{age => count}`). Older merges had more time to
+  lose lines, so both windows use one age. The age is the oldest one where
+  both windows reach the minimum sample. When no age reaches it, the age
+  with the most pull requests in the smaller window. Nil when the windows
+  share no age.
+  """
+  def survival_age(before, later) do
     before
     |> Map.keys()
     |> Enum.filter(&Map.has_key?(later, &1))
-    |> Enum.max(fn -> nil end)
+    |> Enum.max_by(
+      fn age ->
+        smaller = min(before[age], later[age])
+        {smaller >= @min_prs, if(smaller >= @min_prs, do: age, else: smaller), age}
+      end,
+      fn -> nil end
+    )
   end
 
   # Code survival at each measured age, for the agent pull requests merged
