@@ -19,102 +19,29 @@ defmodule Geared.Analytics.Context do
   what entered the context, not how long it stayed.
   """
 
-  import Ecto.Query
-  import Geared.Analytics.Query
-  alias Geared.Repo
-  alias Geared.Activity.{Event, Prices, SessionFacts}
+  alias Geared.Rollups
 
   @bytes_per_token 4
-  @unit_tokens %{
-    "input_tokens" => 1,
-    "cache_read_tokens" => 1,
-    "cache_creation_tokens" => 1,
-    "output_tokens" => 1
-  }
-
   def bytes_per_token, do: @bytes_per_token
 
-  # A part of the requests with a list price, scaled by the reported cost.
-  defmacrop split_sum(r, part) do
-    quote do
-      coalesce(
-        sum(
-          fragment(
-            "CASE WHEN ? AND ? > 0 THEN ? * coalesce(? / ?, 1.0) END",
-            unquote(r).priced,
-            unquote(r).estimate,
-            unquote(part),
-            unquote(r).cost,
-            unquote(r).estimate
-          )
-        ),
-        0.0
-      )
-    end
-  end
-
+  @doc """
+  The cost split by token type. `Geared.Rollups` splits each request with
+  the rule of `Geared.Activity.Prices.split/2` when it builds the rows.
+  """
   def cost_by_type(filters) do
-    # The list prices go to Postgres as a table, so the split runs there,
-    # with the rule of `Geared.Activity.Prices.split/2` for each request.
-    prices =
-      for {model, _} <- Application.get_env(:geared, :model_prices, %{}),
-          p = Prices.split(model, @unit_tokens),
-          do: {model, p["input"], p["cache_read"], p["cache_write"], p["output"]}
-
-    columns = for i <- 0..4, do: Enum.map(prices, &elem(&1, i))
-
-    parts =
-      from(e in requests(filters),
-        left_join:
-          p in fragment(
-            "SELECT * FROM unnest(?::text[], ?::float8[], ?::float8[], ?::float8[], ?::float8[]) AS p(model, input, cache_read, cache_write, output)",
-            ^Enum.at(columns, 0),
-            ^Enum.at(columns, 1),
-            ^Enum.at(columns, 2),
-            ^Enum.at(columns, 3),
-            ^Enum.at(columns, 4)
-          ),
-        on: p.model == fragment("?->>'model'", e.data),
-        select: %{
-          cost: cost_sql(e.data),
-          priced: not is_nil(p.model),
-          input: fragment("coalesce((?->>'input_tokens')::float8, 0) * ?", e.data, p.input),
-          cache_read:
-            fragment("coalesce((?->>'cache_read_tokens')::float8, 0) * ?", e.data, p.cache_read),
-          cache_write:
-            fragment(
-              "coalesce((?->>'cache_creation_tokens')::float8, 0) * ?",
-              e.data,
-              p.cache_write
-            ),
-          output: fragment("coalesce((?->>'output_tokens')::float8, 0) * ?", e.data, p.output)
-        }
+    [row] =
+      Rollups.all(
+        "session_hour_models",
+        filters,
+        """
+        SELECT coalesce(sum(split_input), 0) AS input, coalesce(sum(split_cache_read), 0) AS cache_read,
+          coalesce(sum(split_cache_write), 0) AS cache_write, coalesce(sum(split_output), 0) AS output,
+          coalesce(sum(unpriced), 0) AS unpriced
+        FROM rows
+        """
       )
 
-    from(r in subquery(parts),
-      select: %{
-        estimate: fragment("? + ? + ? + ?", r.input, r.cache_read, r.cache_write, r.output),
-        cost: r.cost,
-        priced: r.priced,
-        input: r.input,
-        cache_read: r.cache_read,
-        cache_write: r.cache_write,
-        output: r.output
-      }
-    )
-    |> subquery()
-    |> select([r], %{
-      "input" => split_sum(r, r.input),
-      "cache_read" => split_sum(r, r.cache_read),
-      "cache_write" => split_sum(r, r.cache_write),
-      "output" => split_sum(r, r.output),
-      "unpriced" =>
-        coalesce(
-          sum(fragment("CASE WHEN NOT ? OR ? <= 0 THEN ? END", r.priced, r.estimate, r.cost)),
-          0.0
-        )
-    })
-    |> Repo.one()
+    Map.new(row, fn {k, v} -> {Atom.to_string(k), v * 1.0} end)
   end
 
   @doc """
@@ -125,26 +52,14 @@ defmodule Geared.Analytics.Context do
   (`Query.threads/1`) is a subagent request, with the type of the thread.
   """
   def cost_by_thread(filters) do
-    from(e in requests(filters),
-      left_join: t in subquery(threads(filters)),
-      on: t.thread == e.session_id,
-      group_by: [selected_as(:class), selected_as(:subagent_type)],
-      select: %{
-        thread:
-          selected_as(
-            fragment(
-              "CASE WHEN ? IS NOT NULL THEN 'subagent' ELSE coalesce(?->>'thread', 'main') END",
-              t.root,
-              e.data
-            ),
-            :class
-          ),
-        type: selected_as(coalesce(fragment("?->>'agent_type'", e.data), t.type), :subagent_type),
-        requests: count(),
-        cost: coalesce(sum(cost_sql(e.data)), 0.0)
-      }
+    Rollups.all(
+      "session_hour_models",
+      filters,
+      """
+      SELECT thread, agent_type AS type, sum(requests) AS requests, coalesce(sum(cost), 0) AS cost
+      FROM rows GROUP BY thread, agent_type
+      """
     )
-    |> Repo.all()
     |> Enum.sort_by(
       &{Map.fetch!(%{"main" => 0, "subagent" => 1, "overhead" => 2}, &1.thread), -&1.cost}
     )
@@ -159,32 +74,17 @@ defmodule Geared.Analytics.Context do
   ]
 
   def cost_by_age(filters) do
-    bounds = for {_label, from, _to} <- @ages, do: from * 1.0
-
     rows =
-      from(e in requests(filters),
-        join: s in subquery(SessionFacts.merged()),
-        on: s.session_id == e.session_id,
-        group_by: selected_as(:bucket),
-        select: %{
-          bucket:
-            selected_as(
-              fragment(
-                "width_bucket(extract(epoch from ? - ?)::float8 / 3600, ?::float8[])",
-                e.time,
-                s.first_at,
-                ^bounds
-              ),
-              :bucket
-            ),
-          requests: count(),
-          priced: count(cost_sql(e.data)),
-          cost: sum(cost_sql(e.data)),
-          read: sum(fragment("coalesce((?->>'cache_read_tokens')::bigint, 0)", e.data))
-        }
+      Rollups.all(
+        "session_hour_models",
+        filters,
+        """
+        SELECT age, sum(requests) AS requests, sum(priced) AS priced, sum(cost) AS cost,
+          sum(cache_read_tokens) AS read
+        FROM rows GROUP BY age
+        """
       )
-      |> Repo.all()
-      |> Map.new(&{&1.bucket, &1})
+      |> Map.new(&{&1.age, &1})
 
     for {{label, _from, _to}, i} <- Enum.with_index(@ages, 1) do
       b = rows[i] || %{requests: 0, priced: 0, cost: nil, read: 0}
@@ -194,34 +94,27 @@ defmodule Geared.Analytics.Context do
         requests: b.requests,
         cost: b.cost || 0,
         cost_per_request: if(b.priced > 0, do: b.cost / b.priced),
-        context_per_request: if(b.requests > 0, do: to_number(b.read) / b.requests)
+        context_per_request: if(b.requests > 0, do: b.read / b.requests)
       }
     end
   end
 
+  @doc """
+  Bytes and calls of each tool: the hook sizes, and the OpenTelemetry sizes
+  of the sessions without hook sizes.
+  """
   def context_by_tool(filters) do
-    hooked =
-      from(e in Event, where: e.kind == "tool_size", distinct: true, select: e.session_id)
-      |> scope(Map.delete(filters, :person))
-      |> person_sessions(filters)
-
     sizes =
-      from(e in Event,
-        where:
-          e.kind == "tool_size" or
-            (e.kind == "tool_result" and not is_nil(fragment("?->>'result_bytes'", e.data)) and
-               e.session_id not in subquery(hooked)),
-        group_by: fragment("?->>'tool'", e.data),
-        select: %{
-          tool: fragment("?->>'tool'", e.data),
-          calls: count(e.id),
-          bytes: sum(fragment("(?->>'result_bytes')::bigint", e.data))
-        }
+      Rollups.all(
+        "session_hour_tools",
+        filters,
+        """
+        SELECT tool, sum(size_calls + CASE WHEN hooked THEN 0 ELSE result_calls END) AS calls,
+          sum(size_bytes + CASE WHEN hooked THEN 0 ELSE result_bytes END) AS bytes
+        FROM rows GROUP BY tool
+        HAVING sum(size_calls + CASE WHEN hooked THEN 0 ELSE result_calls END) > 0
+        """
       )
-      |> scope(Map.delete(filters, :person))
-      |> person_sessions(filters)
-      |> Repo.all()
-      |> Enum.map(&%{&1 | bytes: to_number(&1.bytes)})
 
     total = Enum.sum_by(sizes, & &1.bytes)
 
@@ -237,25 +130,17 @@ defmodule Geared.Analytics.Context do
   end
 
   def skills(filters) do
-    from(e in Event,
-      where: e.kind == "tool_result" and fragment("?->>'tool'", e.data) == "Skill",
-      group_by: fragment("?->>'skill'", e.data),
-      select: %{
-        skill: fragment("?->>'skill'", e.data),
-        loads: count(e.id),
-        sessions: count(e.session_id, :distinct),
-        bytes: sum(fragment("coalesce((?->>'result_bytes')::bigint, 0)", e.data))
-      }
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      """
+      SELECT skill, sum(calls) AS loads, count(DISTINCT session_id) AS sessions,
+        sum(result_bytes) AS bytes
+      FROM rows WHERE tool = 'Skill' AND calls > 0 GROUP BY skill
+      """
     )
-    |> scope(filters)
-    |> Repo.all()
     |> Enum.map(fn s ->
-      bytes = to_number(s.bytes)
-
-      Map.merge(s, %{
-        bytes: bytes,
-        tokens_per_load: div(div(bytes, max(s.loads, 1)), @bytes_per_token)
-      })
+      Map.put(s, :tokens_per_load, div(div(s.bytes, max(s.loads, 1)), @bytes_per_token))
     end)
     |> Enum.sort_by(&(-&1.bytes))
   end

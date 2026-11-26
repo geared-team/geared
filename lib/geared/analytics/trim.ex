@@ -16,10 +16,7 @@ defmodule Geared.Analytics.Trim do
   rule on the context page for the same period, team and person.
   """
 
-  import Ecto.Query
-  import Geared.Analytics.Query
-  alias Geared.{Analytics, Repo}
-  alias Geared.Activity.Event
+  alias Geared.{Analytics, Rollups}
   alias Geared.Analytics.{Permissions, Savings}
 
   @long_session_hours 4
@@ -176,34 +173,37 @@ defmodule Geared.Analytics.Trim do
   # Spend and merged pull requests of sessions longer than the limit,
   # compared with all sessions. At least 5 long sessions.
   defp long_sessions(filters) do
-    sessions =
-      from(e in Event,
-        where: not is_nil(e.session_id) and not is_nil(e.kind),
-        group_by: e.session_id,
-        select: %{
-          id: e.session_id,
-          hours: fragment("extract(epoch from max(?) - min(?)) / 3600", e.time, e.time),
-          cost: filter(sum(cost_sql(e.data)), e.kind == "request")
-        }
+    [s] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        , s AS (
+          SELECT session_id, extract(epoch FROM max(last) - min(first)) / 3600 > $9 AS long,
+            sum(cost) AS cost
+          FROM rows WHERE events > 0 GROUP BY session_id HAVING sum(cost) IS NOT NULL
+        ), m AS (
+          SELECT DISTINCT e.session_id FROM events e
+          JOIN pull_requests p ON p.url = e.data->>'url'
+          WHERE e.kind = 'pull_request' AND p.state = 'merged' AND e.session_id IN (SELECT session_id FROM s)
+        )
+        SELECT count(*) FILTER (WHERE long) AS long, coalesce(sum(cost), 0) AS spend,
+          coalesce(sum(cost) FILTER (WHERE long), 0) AS long_spend,
+          count(m.session_id) AS delivered, count(m.session_id) FILTER (WHERE long) AS long_delivered
+        FROM s LEFT JOIN m ON m.session_id = s.session_id
+        """,
+        [@long_session_hours]
       )
-      |> scope(filters)
-      |> Repo.all()
-      |> Enum.filter(& &1.cost)
 
-    merged = merged_sessions()
-    long = Enum.filter(sessions, &(to_float(&1.hours) > @long_session_hours))
-    spend = Enum.sum_by(sessions, & &1.cost)
-    delivered = Enum.count(sessions, &MapSet.member?(merged, &1.id))
-
-    if length(long) >= 5 and spend > 0 and delivered > 0 do
-      long_spend = Enum.sum_by(long, & &1.cost) / spend
-      long_delivered = Enum.count(long, &MapSet.member?(merged, &1.id)) / delivered
+    if s.long >= 5 and s.spend > 0 and s.delivered > 0 do
+      long_spend = s.long_spend / s.spend
+      long_delivered = s.long_delivered / s.delivered
 
       if long_spend - long_delivered >= 0.2 do
         finding(
           "long-sessions",
           "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
-          "#{length(long)} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
+          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
           "/delivery"
         )
       end
@@ -221,20 +221,4 @@ defmodule Geared.Analytics.Trim do
       )
     end
   end
-
-  defp merged_sessions do
-    from(e in Event,
-      join: p in Geared.Outcomes.PullRequest,
-      on: p.url == fragment("?->>'url'", e.data),
-      where: e.kind == "pull_request" and p.state == "merged",
-      distinct: true,
-      select: e.session_id
-    )
-    |> Repo.all()
-    |> MapSet.new()
-  end
-
-  defp to_float(%Decimal{} = d), do: Decimal.to_float(d)
-  defp to_float(nil), do: 0.0
-  defp to_float(n), do: n * 1.0
 end
