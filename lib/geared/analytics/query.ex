@@ -153,11 +153,23 @@ defmodule Geared.Analytics.Query do
   a session is older than the first time of the session in
   `Geared.Activity.SessionFacts`, so Postgres reads the rows of the kind
   from the first time of these sessions on, not from the start of the data.
+
+  The time is a parameter, not a subquery, so the planner knows the size of
+  the range. Without facts it is nil, and no row matches.
   """
   def of_sessions(query, ids) do
     ids = Enum.uniq(ids)
-    first = from(f in SessionFacts, where: f.session_id in ^ids, select: min(f.first_at))
-    where(query, [r], r.session_id in ^ids and r.time >= subquery(first))
+
+    first =
+      Geared.Repo.one(
+        from(f in SessionFacts, where: f.session_id in ^ids, select: min(f.first_at))
+      )
+
+    where(
+      query,
+      [r],
+      r.session_id in ^ids and fragment("? >= ?", r.time, type(^first, :utc_datetime_usec))
+    )
   end
 
   @doc """
