@@ -1,5 +1,9 @@
 import Config
 
+# An env var, or nil when it is not set or empty. Docker Compose passes
+# empty strings for variables that the shell does not set.
+env = fn name -> if System.get_env(name) not in [nil, ""], do: System.get_env(name) end
+
 # The time zone for day and week buckets on the dashboard, for example
 # "America/Sao_Paulo". Postgres converts the times, so any name that
 # Postgres knows works.
@@ -8,7 +12,7 @@ config :geared, timezone: System.get_env("GEARED_TIMEZONE", "Etc/UTC")
 # The first admin. Geared adds this person at startup, or makes them an
 # admin when they exist. Geared needs a login once the first person exists.
 if config_env() != :test do
-  config :geared, :admin_email, System.get_env("GEARED_ADMIN_EMAIL")
+  config :geared, :admin_email, env.("GEARED_ADMIN_EMAIL")
 end
 
 # GitHub access for pull request outcomes. The token needs read access to
@@ -91,13 +95,13 @@ if config_env() == :prod do
 
   # The login emails. With SMTP_HOST, Geared sends them over SMTP with
   # STARTTLS. Without it, Geared writes them to the log, links included.
-  if smtp_host = System.get_env("SMTP_HOST") do
+  if smtp_host = env.("SMTP_HOST") do
     config :geared, Geared.Mailer,
       adapter: Swoosh.Adapters.SMTP,
       relay: smtp_host,
-      port: String.to_integer(System.get_env("SMTP_PORT", "587")),
-      username: System.get_env("SMTP_USERNAME"),
-      password: System.get_env("SMTP_PASSWORD"),
+      port: String.to_integer(env.("SMTP_PORT") || "587"),
+      username: env.("SMTP_USERNAME"),
+      password: env.("SMTP_PASSWORD"),
       auth: :if_available,
       tls: :always,
       tls_options: [
@@ -110,7 +114,7 @@ if config_env() == :prod do
     config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Logger, log_full_email: true
   end
 
-  if from = System.get_env("GEARED_MAIL_FROM") do
+  if from = env.("GEARED_MAIL_FROM") do
     config :geared, :mail_from, from
   end
 
