@@ -10,7 +10,7 @@ defmodule Geared.Analytics.Query do
   """
 
   import Ecto.Query
-  alias Geared.Activity.Event
+  alias Geared.Activity.{Event, SessionFacts}
 
   @doc "The OTLP delta temporality, as a literal for queries."
   defmacro delta, do: 1
@@ -108,16 +108,29 @@ defmodule Geared.Analytics.Query do
   def to_number(n), do: n
 
   @doc """
+  Restricts a query of events to the sessions `ids`, at any time. No row of
+  a session is older than the first time of the session in
+  `Geared.Activity.SessionFacts`, so Postgres reads the rows of the kind
+  from the first time of these sessions on, not from the start of the data.
+  """
+  def of_sessions(query, ids) do
+    ids = Enum.uniq(ids)
+    first = from(f in SessionFacts, where: f.session_id in ^ids, select: min(f.first_at))
+    where(query, [r], r.session_id in ^ids and r.time >= subquery(first))
+  end
+
+  @doc """
   The cost of each session, from its request events, as a map. A session
   without priced requests (Codex) is not in the map.
   """
   def session_costs(ids) do
     from(e in Event,
-      where: e.kind == "request" and e.session_id in ^Enum.uniq(ids),
+      where: e.kind == "request",
       group_by: e.session_id,
       having: not is_nil(sum(cost_sql(e.data))),
       select: {e.session_id, sum(cost_sql(e.data))}
     )
+    |> of_sessions(ids)
     |> Geared.Repo.all()
     |> Map.new()
   end
