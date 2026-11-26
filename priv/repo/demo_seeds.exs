@@ -596,6 +596,10 @@ for {team, {people, repos}} <- teams, repo <- repos, day <- 28..1//-1 do
   end
 end
 
+# The seed stores the pull requests after their links, so their first
+# links come here, as after a GitHub sync.
+PullRequest |> Repo.all() |> Enum.map(& &1.url) |> Geared.Outcomes.refresh_first_links()
+
 for {at, title, team, repo, note} <- changes do
   Repo.insert!(%Geared.Annotations.Annotation{at: DateTime.truncate(at, :second), title: title, team: team, repo: repo, note: note})
 end

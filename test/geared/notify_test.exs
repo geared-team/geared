@@ -4,9 +4,8 @@ defmodule Geared.NotifyTest do
 
   import Phoenix.LiveViewTest
 
-  alias Geared.{Ingest, Notify, Repo}
+  alias Geared.{Ingest, Notify}
   alias Geared.Notify.Slack
-  alias Geared.Outcomes.PullRequest
 
   @webhook "https://hooks.slack.com/services/T000/B000/secret"
 
@@ -79,7 +78,7 @@ defmodule Geared.NotifyTest do
       %{"x-geared-agent" => "claude_code"}
     )
 
-    Repo.insert!(%PullRequest{
+    Geared.Fixtures.pull_request!(%{
       url: url,
       repo: "acme/api",
       number: number,

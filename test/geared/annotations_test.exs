@@ -5,7 +5,6 @@ defmodule Geared.AnnotationsTest do
   alias Geared.{Analytics, Annotations, Ingest}
   alias Geared.Accounts.Scope
   alias Geared.Annotations.{Annotation, Comparison}
-  alias Geared.Outcomes.PullRequest
 
   @day 86_400
 
@@ -61,7 +60,7 @@ defmodule Geared.AnnotationsTest do
       %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(merged_at)}"}
     )
 
-    Repo.insert!(%PullRequest{
+    Geared.Fixtures.pull_request!(%{
       url: "https://github.com/acme/web/pull/#{number}",
       repo: "acme/web",
       number: number,

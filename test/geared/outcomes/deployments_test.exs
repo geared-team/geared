@@ -7,7 +7,7 @@ defmodule Geared.Outcomes.DeploymentsTest do
   use Geared.DataCase, async: true
 
   alias Geared.{Analytics, Ingest}
-  alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery, PullRequest}
+  alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery}
 
   @repo "elixir-lang/elixir-lang.github.com"
   @fixtures "test/support/fixtures/github"
@@ -258,7 +258,7 @@ defmodule Geared.Outcomes.DeploymentsTest do
     [pr] = pulls[@squash]
     link_pr("s-pr", pr["html_url"])
 
-    Repo.insert!(%PullRequest{
+    Geared.Fixtures.pull_request!(%{
       url: pr["html_url"],
       repo: @repo,
       number: pr["number"],

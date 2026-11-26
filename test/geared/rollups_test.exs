@@ -5,7 +5,6 @@ defmodule Geared.RollupsTest do
 
   alias Geared.{Analytics, Ingest, Repo, Rollups}
   alias Geared.Analytics.{Savings, Supervision}
-  alias Geared.Outcomes.PullRequest
 
   @sha "b07bb86e93222e276ea5f7b40607a5ed925b2f97"
 
@@ -334,7 +333,7 @@ defmodule Geared.RollupsTest do
       at.(0, 40)
     )
 
-    Repo.insert!(%PullRequest{
+    Geared.Fixtures.pull_request!(%{
       url: "https://github.com/acme/api/pull/7",
       repo: "acme/api",
       number: 7,

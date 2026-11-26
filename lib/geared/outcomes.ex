@@ -525,14 +525,48 @@ defmodule Geared.Outcomes do
     end)
   end
 
-  @doc "Inserts or replaces pull request rows from `pull_request_attrs/4`."
+  @doc """
+  Inserts or replaces pull request rows from `pull_request_attrs/4`. The
+  first link columns are not in the attributes, so they stay.
+  """
   def upsert(rows) do
     fields = rows |> List.first(%{}) |> Map.keys() |> Kernel.--([:url])
 
-    Repo.insert_all(PullRequest, rows,
-      on_conflict: {:replace, fields},
-      conflict_target: :url
+    result =
+      Repo.insert_all(PullRequest, rows,
+        on_conflict: {:replace, fields},
+        conflict_target: :url
+      )
+
+    refresh_first_links(Enum.map(rows, & &1.url))
+    result
+  end
+
+  @doc """
+  Stores the first link of the pull requests with these URLs: the session,
+  agent and time of the earliest `pull_request` event. The link can arrive
+  before or after the pull request row, so `Geared.Activity.insert/3` and
+  `upsert/1` both call this function. A stored link changes only to an
+  earlier one, so a link with an earlier time that arrives later wins.
+  """
+  def refresh_first_links([]), do: :ok
+
+  def refresh_first_links(urls) do
+    Repo.query!(
+      """
+      UPDATE pull_requests p
+      SET first_session_id = l.session_id, first_agent = l.agent, first_linked_at = l.time
+      FROM (
+        SELECT DISTINCT ON (data->>'url') data->>'url' AS url, session_id, agent, time
+        FROM events WHERE kind = 'pull_request' AND data->>'url' = ANY($1)
+        ORDER BY data->>'url', time, id
+      ) l
+      WHERE p.url = l.url AND (p.first_linked_at IS NULL OR l.time < p.first_linked_at)
+      """,
+      [Enum.uniq(urls)]
     )
+
+    :ok
   end
 
   # Agent commits without a pull request yet, and the pull requests that
