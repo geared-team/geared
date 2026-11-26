@@ -95,7 +95,7 @@ defmodule Geared.Analytics.Overview do
     %{
       total: total,
       teams: team_rows,
-      withheld: not total_shown?,
+      withheld: not total_shown? or Privacy.withheld?(filters),
       coverage: Delivery.hook_coverage(filters)
     }
   end

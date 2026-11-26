@@ -46,7 +46,7 @@ defmodule GearedWeb.PermissionsLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns)
+  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/permissions")
 
   def render(assigns) do
     ~H"""

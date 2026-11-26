@@ -76,7 +76,7 @@ defmodule GearedWeb.ContextLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns)
+  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/context")
 
   def render(assigns) do
     ~H"""

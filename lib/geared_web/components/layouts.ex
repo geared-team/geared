@@ -147,18 +147,35 @@ defmodule GearedWeb.Layouts do
   end
 
   @doc """
-  The page of a view that shows no numbers, because it would point at a
-  team with too few people (`Geared.Analytics.Privacy.withheld?/1`).
+  The page at `path` when its view shows no numbers, because it would point
+  at a team with too few people (`Geared.Analytics.Privacy.withheld?/1`).
+  It links to the same page for each team that the viewer may choose.
   """
-  def withheld(assigns) do
+  def withheld(assigns, path) do
+    assigns =
+      assign(assigns,
+        path: path,
+        choices: Geared.Analytics.teams(assigns.current_scope.teams)
+      )
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.card id="withheld" title={Geared.Analytics.Privacy.too_few()}>
         <p class="text-sm">
-          This view has a team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period. Geared shows no numbers, because they could point at one person, also as the total minus the other teams.
-          <.link navigate={~p"/"} class="font-medium underline">Open the overview</.link>
-          to choose a larger team.
+          This view has a team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period. Geared shows no numbers, because they could point at one person, also as the total minus the other teams. Choose a larger team.
         </p>
+        <div :if={@choices != []} class="mt-3">
+          <.pill_group>
+            <.pill
+              :for={team <- @choices}
+              id={"withheld-#{team}"}
+              active={false}
+              patch={"#{@path}?#{URI.encode_query(team: team)}"}
+            >
+              {team}
+            </.pill>
+          </.pill_group>
+        </div>
       </.card>
     </Layouts.app>
     """

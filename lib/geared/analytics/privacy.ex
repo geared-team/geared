@@ -52,9 +52,12 @@ defmodule Geared.Analytics.Privacy do
   The distinct people of each team in the filters, as a map from the team
   (nil for rows without `team.name`) to a list of people. It reads the
   session rollups, so it follows the window and the team, agent and person
-  filters of the view.
+  filters of the view. A team in the team filter without sessions in the
+  window has no people, because its pull requests can still count.
   """
   def team_people(filters) do
+    named = if is_list(filters.teams), do: Map.new(filters.teams, &{&1, []}), else: %{}
+
     Rollups.all(
       "session_hours",
       filters,
@@ -64,6 +67,7 @@ defmodule Geared.Analytics.Privacy do
       """
     )
     |> Map.new(&{&1.team, &1.people})
+    |> then(&Map.merge(named, &1))
   end
 
   @doc """

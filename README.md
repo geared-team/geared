@@ -84,7 +84,7 @@ Open http://localhost:4000/setup. The page has three steps:
 
 1. Make an ingest token. Enter a team name and click "Make a token". Geared adds the team and shows the token once. The commands on the page contain it. A single developer on one machine can skip this step.
 2. Copy the command for Claude Code or Codex into a terminal. The command sets the variables only for that process, so it changes no file.
-3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview.
+3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview. With fewer than 5 people, the overview shows a notice instead of numbers (see "Minimum group").
 
 The commands use the address that your browser used to open Geared. Open Geared with the address that the machines of the agents can reach.
 
@@ -543,7 +543,7 @@ A team view must not point at one person. Two settings in `config/config.exs` se
 - `config :geared, :min_group_size`: the minimum number of distinct people in a team cell. The default is 5. A cell with fewer people shows "Fewer than 5 people" instead of numbers. The text uses the configured number.
 - `config :geared, :min_group_turns`: the minimum number of human turns for a share of turn classes. The default is 50. A cell with fewer turns shows "Fewer than 50 turns".
 
-The people of a team are the distinct people (`user.email`, else the account ID) with a session of the team in the period of the view, after its agent filter. A session without a person adds no one, so a team with only such sessions has 0 people.
+The people of a team are the distinct people (`user.email`, else the account ID) with a session of the team in the period of the view, after its agent filter. A session without a person adds no one, so a team with only such sessions has 0 people. A team on the team filter without a session in the period also has 0 people, because its pull requests can still count.
 
 The rules, in `Geared.Analytics.Privacy`:
 
@@ -556,14 +556,14 @@ Where the rules apply:
 
 - **Overview:** the rows by team, with "Other teams". When the total is hidden, the page shows a notice and the leverage map instead of the three answers, the modes, the attention, the work types, the spend flow and the findings. The change from the previous period shows only when the previous total is not hidden.
 - **Leverage map:** each week on its own. A team with fewer than 5 people in a week has no dot, and the small teams together get an "Other teams" dot when they are large enough.
-- **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 hides its total. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
+- **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 hides its total. The notice links to the same page for each team that the viewer may choose. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
 - **People page:** the rows by team and the team rows of the supervision load follow rule 1. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them.
 - **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.
 - **Changes:** the comparison shows a notice when the before or the after window is hidden.
 
-Rule 2 compares the teams inside one view, after the agent filter of the view. It does not compare two views. For example, the view of all agents minus the view of one agent can give the numbers of a small group that uses the other agent. Two views of different periods have the same limit. The budget alerts and the spend on the settings page show the spend of each team to the admin who set the budget, without the minimum group.
+Rule 2 compares the teams inside one view, after the agent filter of the view. It does not compare two views. For example, the view of all agents minus the view of one agent can give the numbers of a small group that uses the other agent. Two views of different periods have the same limit. The budget alerts and the spend on the settings page do not use the minimum group. An alert sends the spend of a team to the Slack webhook that an admin set for that team, or for all teams.
 
-A single developer, or a team of fewer than 5 people, sees the notice on most pages. To see the numbers on such an install, set `config :geared, :min_group_size` to a lower number. Then the promise of 5 people does not hold.
+A single developer, or a team of fewer than 5 people, sees the notice on most pages. To see the numbers on such an install, set `config :geared, :min_group_size` in `config/config.exs` to a lower number. The value is part of the build, so a release or a Docker image needs a new build after the change. Then the promise of 5 people does not hold.
 
 ## What Geared stores
 

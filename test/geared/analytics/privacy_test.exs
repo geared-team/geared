@@ -104,6 +104,10 @@ defmodule Geared.Analytics.PrivacyTest do
     assert Analytics.overview(filters(["small"])).withheld
     assert Privacy.withheld?(filters(["small"]))
 
+    # A team without sessions in the window has no people, but its pull
+    # requests can still count.
+    assert Privacy.withheld?(filters(["ghost"]))
+
     # A view for one person shows: the role rules decide.
     refute Analytics.overview(filters(:all, "dan@acme.com")).withheld
     refute Privacy.withheld?(filters(["small"], "dan@acme.com"))
@@ -146,11 +150,17 @@ defmodule Geared.Analytics.PrivacyTest do
     assert has_element?(view, "#answers")
     refute has_element?(view, "#withheld")
 
-    {:ok, view, _} = live(conn, ~p"/usage")
-    assert has_element?(view, "#withheld", "Fewer than 3 people")
+    for path <- ~w(/usage /context /delivery /outcomes /configs /permissions) do
+      {:ok, view, _} = live(conn, path)
+      assert has_element?(view, "#withheld", "Fewer than 3 people"), path
+
+      # The notice links to the same page for a larger team.
+      view |> element("#withheld-big") |> render_click()
+      assert_patch(view, "#{path}?team=big")
+      refute has_element?(view, "#withheld"), path
+    end
 
     {:ok, view, _} = live(conn, ~p"/usage?team=big")
-    refute has_element?(view, "#withheld")
     assert has_element?(view, "#cost-by-team", "big")
 
     assert [%{value: "–", sentence: sentence}] = Notify.digest("small").answers
