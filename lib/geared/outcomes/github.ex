@@ -3,7 +3,7 @@ defmodule Geared.Outcomes.GitHub do
   A read-only client for the GitHub REST and GraphQL APIs.
 
   The token comes from `GEARED_GITHUB_TOKEN`. Geared never stores or logs
-  the token.
+  the token. Without a token, every call returns `{:error, :no_token}`.
   """
 
   @api "https://api.github.com"
@@ -57,24 +57,24 @@ defmodule Geared.Outcomes.GitHub do
   defp result({:ok, %Req.Response{status: status}}), do: {:error, {:http, status}}
   defp result({:error, exception}), do: {:error, Exception.message(exception)}
 
+  # `anonymous: true` sends requests without a token, for the tests that
+  # read the public API. GitHub allows 60 of them per hour.
   defp client do
-    case token() do
-      nil ->
-        {:error, :no_token}
-
-      token ->
-        options = Keyword.get(config(), :req_options, [])
-
-        {:ok,
-         Req.new(
-           [
-             base_url: @api,
-             auth: {:bearer, token},
-             headers: [{"accept", "application/vnd.github+json"}],
-             receive_timeout: 30_000
-           ] ++ options
-         )}
+    case {token(), config()[:anonymous]} do
+      {nil, true} -> {:ok, new([])}
+      {nil, _} -> {:error, :no_token}
+      {token, _} -> {:ok, new(auth: {:bearer, token})}
     end
+  end
+
+  defp new(auth) do
+    Req.new(
+      [
+        base_url: @api,
+        headers: [{"accept", "application/vnd.github+json"}],
+        receive_timeout: 30_000
+      ] ++ auth ++ Keyword.get(config(), :req_options, [])
+    )
   end
 
   defp token, do: config()[:token]
