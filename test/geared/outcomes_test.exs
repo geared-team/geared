@@ -341,6 +341,53 @@ defmodule Geared.OutcomesTest do
     assert Outcomes.pending_commits(since) == []
   end
 
+  test "a pull request keeps its earliest link, in whatever order the link and the sync arrive" do
+    first = fn number ->
+      pr = Repo.get_by!(PullRequest, url: "#{@nx}/#{number}")
+      {pr.first_session_id, pr.first_agent, pr.first_linked_at}
+    end
+
+    # The sync stores the pull request before the link, and after it.
+    store(1903, "agent")
+    link("s1", "#{@nx}/1903")
+    link("s2", "#{@nx}/1904")
+    store(1904, "agent")
+
+    assert first.(1903) == {"s1", "claude_code", ~U[2026-11-25 09:46:40.000000Z]}
+    assert first.(1904) == {"s2", "claude_code", ~U[2026-11-25 09:46:40.000000Z]}
+
+    # The sync finds the pull request of an older agent commit of s3. Its
+    # link comes later, but has the earlier time of the commit.
+    Ingest.hook(
+      %{
+        "session_id" => "s3",
+        "tool_use_id" => "t-s3",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[main 68a7bb4] x\n"}
+      },
+      %{
+        "x-geared-agent" => "codex",
+        "x-geared-time" => "1795500000",
+        "x-geared-repo" => "git@github.com:elixir-nx/nx.git",
+        "x-geared-head" => "68a7bb416c8073a52f92682cddf9cc32cd27a610"
+      }
+    )
+
+    [commit] = Outcomes.pending_commits(~U[2026-01-01 00:00:00Z])
+
+    Activity.insert(
+      Event,
+      Enum.map(fixture("nx_commit_pulls.json"), &Outcomes.commit_link(commit, &1))
+    )
+
+    assert first.(1904) == {"s3", "codex", ~U[2026-11-24 06:00:00.000000Z]}
+
+    # A later link and a new sync keep the earliest link.
+    link("s4", "#{@nx}/1904")
+    store(1904, "agent")
+    assert first.(1904) == {"s3", "codex", ~U[2026-11-24 06:00:00.000000Z]}
+  end
+
   describe "outcomes" do
     setup do
       # Session a costs $3 and links nx#1904 (merged) and nx#1906 (merged,

@@ -90,7 +90,9 @@ defmodule Geared.Analytics.Savings do
         """
         SELECT DISTINCT session_id, session_id IN (#{Rollups.unbuilt()}) AS unbuilt FROM rows
         WHERE requests > 0 AND (hour < $3 OR hour >= $4 OR session_id IN (#{Rollups.unbuilt()}))
-        """
+        """,
+        [],
+        hours: true
       )
 
     ids = Enum.map(outside, & &1.session_id)

@@ -88,6 +88,7 @@ defmodule Geared.Activity do
           sessions = rows |> Enum.map(& &1[:session_id]) |> Enum.reject(&is_nil/1)
           SessionFacts.refresh(sessions)
           Rollups.enqueue(sessions ++ threads(rows))
+          Geared.Outcomes.refresh_first_links(links(rows))
         end
 
         count
@@ -102,6 +103,10 @@ defmodule Geared.Activity do
     for %{kind: kind, data: %{"own_session" => _, "agent_id" => id}} <- rows,
         kind in ["subagent_start", "subagent_stop"] and is_binary(id),
         do: id
+  end
+
+  defp links(rows) do
+    for %{kind: "pull_request", data: %{"url" => url}} <- rows, is_binary(url), do: url
   end
 
   @doc "The team of a session, from any of its rows, or nil."

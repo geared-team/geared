@@ -87,7 +87,8 @@ defmodule Geared.Analytics do
           sum(cost) AS cost
         FROM rows WHERE events > 0 GROUP BY 1, 2
         """,
-        [bucket, timezone()]
+        [bucket, timezone()],
+        hours: true
       )
 
     %{buckets: buckets(filters, bucket), rows: rows}

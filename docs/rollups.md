@@ -1,6 +1,6 @@
 # Rollups: design
 
-This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups.
+This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups. Section 12 adds the day rows and the first links of pull requests.
 
 ## 1. Measured timings
 
@@ -197,3 +197,81 @@ Backfill and disk:
 - The migration took 13 s on this database, with the new session facts of 13.3 M events.
 - The backfill built 179 day batches in 455 s, with ingest off.
 - The rollup tables take 1.5 GB after `VACUUM FULL`: `session_hour_tools` 515 MB, `session_hour_models` 381 MB, `session_savings` 308 MB, `session_hours` 201 MB, `session_turns` 134 MB, `session_spans` 24 MB and `session_hour_decisions` 17 MB.
+
+## 12. Day rows and first links
+
+Section 11 named two next steps. Both exist now.
+
+### First link of each pull request
+
+The overview reads the session and the agent of the first link of each pull request of a window. Before, it found them in the link events with `DISTINCT ON` over the URL, about 160 ms for each window. The home page has 6 windows.
+
+- `pull_requests` has 3 new columns: `first_session_id`, `first_agent` and `first_linked_at`. They store the raw session ID. The root session and the team come at read time, as before, because a later link of a Codex thread can change the root.
+- `Geared.Outcomes.refresh_first_links/1` finds the earliest `pull_request` event of a list of URLs (by time, then by ID). It changes a stored link only to an earlier one. So a link with an earlier time that arrives later wins, and two refreshes at the same time cannot put back a later link.
+- `Geared.Activity.insert/3` calls it in the insert transaction, for the links in the rows. `Geared.Outcomes.upsert/1` calls it after the insert of the pull requests. So the link and the GitHub sync can come in any order. The upsert replaces only the keys of `pull_request_attrs/4`, so a sync does not clear the new columns.
+- The migration fills the columns from the link events. Retention keeps the `pull_request` events, so a refresh is always correct.
+
+The code has two definitions of a link between a session and a pull request:
+
+- The first link: the earliest link of a pull request, from all sessions. Only the overview (`linked_prs` in `Geared.Analytics.Overview`) uses it. This site now reads the new columns.
+- Any link: a pull request counts when one of its links matches the window or the filters. The outcomes page (`outcomes/1`, `baseline/1`, `survival_curve/1`), the survival of the changes page, the person page (`pull_requests/1`, `loom/1`), delivery, configurations, the long sessions finding, the spend flow, `mark_authors/0` and the deployments use it. These sites did not change. The moduledoc of `Geared.Analytics.Outcomes` says that a pull request counts when its first link is in the window, but the code counts a pull request with any link in the window.
+
+Known limits:
+
+- If a link and the first sync of its pull request commit at the same moment, each refresh can miss the row of the other. The columns then stay empty until the next link of that pull request, or the next sync of it while it is open.
+- During a rolling deploy, nodes of the older release do not refresh first links and do not write day rows. After such a deploy, set `backfill_before` to the current hour (section 9), and run `Geared.Outcomes.refresh_first_links/1` for the pull requests of the deploy time.
+
+### Day rows
+
+- `session_days` has the key of `session_hours` with a UTC `day` in place of the hour. UTC days are necessary because `GEARED_TIMEZONE` is runtime configuration. The scale data has 119,793 day rows and 529,834 hour rows, 4.4 times fewer. The table takes 40 MB.
+- A day row merges the hour rows of its session and day: the first time by min, the last time and the project by max, all other values by sum. The mode and the commit and delivery facts of the session are in the key, so hour rows with other facts stay apart.
+- `Geared.Rollups.refresh/1` writes the day rows from the stored hour rows, after it writes the hour rows. So the job, the backfill and the rebuild of a Codex thread write them. The day of the retention limit gets its day rows again from all its hour rows, also the older hours. The migration fills the table from `session_hours` with one `INSERT ... SELECT ... GROUP BY`, so a second backfill is not necessary.
+- `Geared.Rollups.all/5` reads a `session_hours` window in three parts: the whole UTC days from `session_days`, the whole hours of the partial days at both ends from `session_hours`, and the parts outside whole hours from raw rows, as before. The queued sessions come only from raw rows, so the day rows exclude them as the hour rows do. Without a whole day in the window, the day part is empty.
+- These rows have no `hour` column, so a query that needs the hour fails and does not give wrong numbers. The 4 queries that group by hour or by local day pass `hours: true`: `series/2`, the active days and the weekly people of `people/1`, and the edge sessions of `Savings.estimates/1`.
+- Each row has the session columns, so `count(DISTINCT root)` and the other distinct counts stay correct over the three parts.
+- The builder of the raw edges found the facts of the main sessions with a hash join over all of `session_facts` (about 30 ms for each query), because the planner expected too many sessions. It now passes the sessions as an array, and Postgres uses the index. The rows do not change.
+
+### Timings
+
+Same database, after both migrations, with the rollup job off. Median of 3 runs after a warm-up run, with the 15 s timeout. Each window ends now, after the last row of the data. Each cell is "before → first links → day rows", in seconds. Before is `hooks` at 37c2f7e, measured again for this change, because the numbers of section 11 are from before the work on human time and threads.
+
+| Page | 7 days | 30 days | 90 days | 180 days |
+|---|---|---|---|---|
+| `/` (all teams) | 1.7 → 0.88 → 0.79 | 3.2 → 2.6 → 1.8 | 6.3 → 5.5 → 3.6 | 11 → 11 → 8.7 |
+| `/` (one team) | 1.3 → 0.53 → 0.47 | 1.8 → 1.2 → 0.72 | 2.1 → 1.3 → 1.1 | 4.0 → 1.6 → 1.6 |
+| `/people` | 0.42 → 0.43 → 0.26 | 1.3 → 1.1 → 0.86 | 2.8 → 2.6 → 2.5 | 4.9 → 4.8 → 4.5 |
+| `/people/:person` | 1.7 → 0.99 → 0.91 | 2.4 → 2.0 → 1.3 | 2.6 → 2.2 → 1.6 | 5.4 → 2.3 → 2.1 |
+| `/delivery` | 0.46 → 0.41 → 0.44 | 1.3 → 1.3 → 1.1 | 4.6 → 4.5 → 4.4 | 14 → 12 → 12 |
+| `/outcomes` | 0.38 → 0.49 → 0.42 | 0.55 → 0.68 → 0.61 | 1.3 → 1.4 → 1.2 | 2.9 → 3.5 → 2.9 |
+| `/context` | 0.22 → 0.21 → 0.18 | 0.79 → 0.76 → 0.74 | 2.2 → 2.2 → 2.3 | 3.3 → 3.4 → 3.3 |
+| `/usage` | 0.26 → 0.25 → 0.19 | 0.96 → 0.96 → 0.65 | 2.6 → 2.6 → 1.6 | 4.2 → 4.1 → 3.0 |
+| Digest (always 7 days) | 0.94 → 0.41 → 0.39 | 0.92 → 0.40 → 0.35 | 0.93 → 0.40 → 0.33 | 0.93 → 0.41 → 0.32 |
+
+From `GEARED_BENCH_QUERIES=1`:
+
+- First links: the home page at 30 days ran the `DISTINCT ON` query 7 to 8 times for each load, about 1.3 s in total. After the change, this query does not run.
+- Day rows: one hour-row query of the home page took 61 ms on average at 30 days and 238 ms at 90 days. One day-path query takes 35 ms and 74 ms. On `/usage` at 90 days, one query went from 225 ms to about 50 ms. The hour-row queries of the home page took about 590 ms for each load at 30 days, and now take about 270 ms.
+- The pages changed less than the queries, because other queries now take most of the time (see below). At 30 days, a day-path query still reads about 19,500 day rows, sorts them for `count(DISTINCT root)` and is planned again (3.5 ms). The edges take about 5 ms.
+- The small changes in the other cells, for example `/outcomes` and `/delivery` at 7 days, are noise. Their code did not change.
+
+### Equivalence
+
+A script ran the functions of the home page, `/people`, `/people/:person`, `/delivery`, `/outcomes`, `/context`, `/usage` and the digest for 7, 30, 90 and 180 days, for all teams, one team and one person: 81 results for each run. Each window has a fixed end inside the data. The script compared the results of the new code with the results of 37c2f7e, after it sorted the lists and rounded the floats to 6 digits. The runs:
+
+- UTC, with the end at 14:27:31.123456 UTC, so both edges are inside an hour.
+- `GEARED_TIMEZONE=America/Sao_Paulo`, with the same end.
+- UTC, with the end at UTC midnight, so the window has no edges and no partial days.
+- `GEARED_TIMEZONE=America/Sao_Paulo`, with the end at local midnight (03:00 UTC), so the window does not start at UTC midnight.
+- 400 sessions of the last 8 days in `rollup_queue`, with the first and the fourth window. The base is the run without a queue.
+
+After each change, all results are equal, with one exception. `recent_sessions` of `/usage` sorts by `max(last)` with `LIMIT 20`, and many sessions of the scale data have the same last time. So the 20 sessions can change between runs and plans. The list of their last times is equal in all runs, and the code of 37c2f7e gives the same difference with a queue.
+
+The scale data has no session over a UTC midnight. A DataCase test in `test/geared/rollups_test.exs` covers this case. It has sessions over two UTC midnights, windows with partial days at both ends, a window of whole days, and team, person and agent filters. It compares the pages before the job (raw rows), after the job, and with a late row that puts one session in the queue. Without the queue exclusion of the day rows, this test fails. On the scale data, `Rollups.refresh/1` for 500 sessions wrote the same day rows as the migration.
+
+### Still slow
+
+- `/people` at 90 days (2.5 s): the turns queries of the supervision days take about 1.6 s for each load, and the active days and the weekly people still read hour rows (about 300 ms each).
+- The home page at 90 and 180 days: the savings query (`session_savings`, 1.2 s at 180 days), the spend flow, which reads the link events of all sessions of the window (0.5 to 2 s at 180 days), the full pull request rows of the Slip baseline (up to 2 s at 180 days) and the turns.
+- `/context` at 90 days (2.3 s): the queries over `session_hour_models`, `session_hour_tools` and `session_savings`, 300 to 500 ms each. These tables have no day rows.
+- `/delivery` at 90 and 180 days: the commit times by SHA, the pull request rows and `delivery_production` by SHA (each 1 to 1.7 s at 180 days), and the costs of all sessions of the window.
+- `/usage` at 90 days: `series/2` by week and the tool and model queries read hour rows (300 to 440 ms each).

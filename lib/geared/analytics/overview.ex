@@ -40,7 +40,7 @@ defmodule Geared.Analytics.Overview do
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.{Repo, Rollups}
-  alias Geared.Activity.{Event, SessionFacts}
+  alias Geared.Activity.SessionFacts
   alias Geared.Analytics.{Delivery, Timing}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
@@ -192,14 +192,14 @@ defmodule Geared.Analytics.Overview do
     |> Enum.filter(&(is_nil(filters[:person]) or &1.person == filters[:person]))
   end
 
-  # The pull requests of the window, each with the session of its first
-  # link. The links come from the index on their URL, for the pull
-  # requests of the window only.
+  # The linked pull requests of the window, each with the session and the
+  # agent of its first link (`Geared.Outcomes.refresh_first_links/1`).
   defp linked_prs(filters, time_field) do
     query =
       from(p in PullRequest,
         left_join: dp in "delivery_production",
         on: dp.repo == p.repo and dp.sha == p.merge_commit_sha,
+        where: not is_nil(p.first_linked_at),
         select: %{
           url: p.url,
           repo: p.repo,
@@ -210,42 +210,29 @@ defmodule Geared.Analytics.Overview do
           reverted_at: p.reverted_at,
           checks: p.merge_checks,
           reached_at: type(dp.reached_at, :utc_datetime),
-          escape: dp.escape
+          escape: dp.escape,
+          session_id: p.first_session_id,
+          agent: p.first_agent
         }
       )
 
-    prs =
-      case time_field do
-        :merged_at ->
-          where(query, [p], p.merged_at >= ^filters.since and p.merged_at < ^filters.until)
+    query =
+      if filters[:agent], do: where(query, [p], p.first_agent == ^filters.agent), else: query
 
-        :resolved_at ->
-          where(
-            query,
-            [p],
-            p.state in ["merged", "closed"] and
-              coalesce(p.merged_at, p.closed_at) >= ^filters.since and
-              coalesce(p.merged_at, p.closed_at) < ^filters.until
-          )
-      end
-      |> Repo.all()
+    case time_field do
+      :merged_at ->
+        where(query, [p], p.merged_at >= ^filters.since and p.merged_at < ^filters.until)
 
-    links =
-      from(e in Event,
-        where:
-          e.kind == "pull_request" and
-            fragment("?->>'url'", e.data) in ^Enum.map(prs, & &1.url),
-        distinct: fragment("?->>'url'", e.data),
-        order_by: [fragment("?->>'url'", e.data), e.time],
-        select: {fragment("?->>'url'", e.data), %{session_id: e.session_id, agent: e.agent}}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    for pr <- prs,
-        link = links[pr.url],
-        is_nil(filters[:agent]) or link.agent == filters[:agent],
-        do: Map.merge(pr, link)
+      :resolved_at ->
+        where(
+          query,
+          [p],
+          p.state in ["merged", "closed"] and
+            coalesce(p.merged_at, p.closed_at) >= ^filters.since and
+            coalesce(p.merged_at, p.closed_at) < ^filters.until
+        )
+    end
+    |> Repo.all()
   end
 
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."

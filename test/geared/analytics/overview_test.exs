@@ -59,22 +59,19 @@ defmodule Geared.Analytics.OverviewTest do
   defp pr(number, state, attrs) do
     now = DateTime.utc_now(:second)
 
-    Repo.insert!(
-      struct(
-        PullRequest,
-        Map.merge(
-          %{
-            url: "https://github.com/acme/api/pull/#{number}",
-            repo: "acme/api",
-            number: number,
-            state: state,
-            opened_at: DateTime.add(now, -86_400),
-            merged_at: if(state == "merged", do: DateTime.add(now, -3600)),
-            closed_at: DateTime.add(now, -3600),
-            synced_at: now
-          },
-          attrs
-        )
+    Geared.Fixtures.pull_request!(
+      Map.merge(
+        %{
+          url: "https://github.com/acme/api/pull/#{number}",
+          repo: "acme/api",
+          number: number,
+          state: state,
+          opened_at: DateTime.add(now, -86_400),
+          merged_at: if(state == "merged", do: DateTime.add(now, -3600)),
+          closed_at: DateTime.add(now, -3600),
+          synced_at: now
+        },
+        attrs
       )
     )
   end

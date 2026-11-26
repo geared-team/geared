@@ -33,5 +33,8 @@ defmodule Geared.Outcomes.PullRequest do
     field :ci_failed, :boolean
     field :rubber_stamp, :boolean
     field :issue_keys, {:array, :string}, default: []
+    field :first_session_id, :string
+    field :first_agent, :string
+    field :first_linked_at, :utc_datetime_usec
   end
 end
