@@ -69,10 +69,10 @@ defmodule Geared.Analytics.People do
   # sees only their own row, so the person filter shows it.
   defp team_min_group(rows, _known, %{person: person}) when is_binary(person), do: rows
 
-  defp team_min_group(rows, known, _filters) do
+  defp team_min_group(rows, known, filters) do
     people = known |> Enum.group_by(& &1.team, & &1.person)
     other = fn small -> team_row(nil, Enum.filter(known, &(&1.team in small))) end
-    {rows, _total_shown?} = Privacy.breakdown(rows, people, other)
+    {rows, _total_shown?} = Privacy.breakdown(rows, people, other, filters[:viewer])
     rows
   end
 
@@ -153,6 +153,7 @@ defmodule Geared.Analytics.People do
       |> Map.new(fn {team, ps} -> {team, Enum.uniq(ps)} end)
 
     rosters = rosters(filters)
+    viewer = filters[:viewer] && String.downcase(filters[:viewer])
 
     (Map.keys(people) ++ Map.keys(rosters))
     |> Enum.uniq()
@@ -164,18 +165,18 @@ defmodule Geared.Analytics.People do
         team: team,
         people: length(ps),
         bands:
-          if(Privacy.large_enough?(ps),
+          if(Privacy.large_enough?(ps, viewer),
             do: Map.new(bands(), fn b -> {b, Enum.count(ps, &(bands[&1] == b))} end)
           ),
-        coverage: coverage(Map.get(rosters, team), bands)
+        coverage: coverage(Map.get(rosters, team), bands, viewer)
       }
     end)
   end
 
-  defp coverage(nil, _bands), do: :no_roster
+  defp coverage(nil, _bands, _viewer), do: :no_roster
 
-  defp coverage(roster, bands) do
-    if Privacy.large_enough?(roster),
+  defp coverage(roster, bands, viewer) do
+    if Privacy.large_enough?(roster, viewer),
       do: {Enum.count(roster, &(bands[&1] in ["regular", "daily"])), length(roster)},
       else: :too_few
   end

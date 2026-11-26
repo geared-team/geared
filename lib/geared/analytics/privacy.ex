@@ -6,14 +6,22 @@ defmodule Geared.Analytics.Privacy do
   size, a number can point at one person. A person is a `user.email` or an
   account ID, so a session without a person adds no one to its team.
 
+  The minimum group protects the people other than the viewer. A group
+  whose people are only the viewer shows its numbers, because the viewer
+  can see their own sessions. A group with one other person or more keeps
+  the minimum. A group without people stays small, because its data can
+  come from other people. The viewer is `filters.viewer`, the email of the
+  person who is logged in (`Geared.Accounts.analytics_filters/3`). A view
+  without a viewer, such as the digest, has no exception.
+
   The rules:
 
-  - A breakdown by team (`breakdown/3`) shows "Fewer than 5 people"
+  - A breakdown by team (`breakdown/4`) shows "Fewer than 5 people"
     instead of the numbers of a small team. When the small teams together
     have enough people, one row "Other teams" shows their combined numbers.
   - No differencing. A total over teams shows only when no team is small,
     or when the small teams together have enough people
-    (`total_shown?/1`). Else the total minus the teams that show would give
+    (`total_shown?/2`). Else the total minus the teams that show would give
     the numbers of the small teams.
   - A view for a set of teams, such as one team on the team filter or the
     digest of a team, is a total over these teams (`withheld?/1`). So one
@@ -47,10 +55,12 @@ defmodule Geared.Analytics.Privacy do
 
   @doc """
   Whether a group of people is large enough to show: at least
-  `min_group_size/0` distinct people. `nil` is not a person.
+  `min_group_size/0` distinct people, or only the `viewer` (nil for no
+  viewer). `nil` is not a person, so a group without people is small.
   """
-  def large_enough?(people) do
-    people |> Enum.reject(&is_nil/1) |> Enum.uniq() |> length() >= min_group_size()
+  def large_enough?(people, viewer) do
+    people = people |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    people == [viewer] or length(people) >= min_group_size()
   end
 
   @doc """
@@ -102,12 +112,13 @@ defmodule Geared.Analytics.Privacy do
   end
 
   @doc """
-  Whether a total over the teams in `people` (team => people) may show:
-  no team is small, or the small teams together are large enough.
+  Whether a total over the teams in `people` (team => people) may show to
+  the `viewer`: no team is small, or the small teams together are large
+  enough (`large_enough?/2`).
   """
-  def total_shown?(people) do
-    small = people |> Map.values() |> Enum.reject(&large_enough?/1)
-    small == [] or large_enough?(Enum.concat(small))
+  def total_shown?(people, viewer) do
+    small = people |> Map.values() |> Enum.reject(&large_enough?(&1, viewer))
+    small == [] or large_enough?(Enum.concat(small), viewer)
   end
 
   @doc """
@@ -116,7 +127,7 @@ defmodule Geared.Analytics.Privacy do
   always shows.
 
   The view and the other agents of its teams must both pass
-  `total_shown?/1`. The other agents are the view without its agent filter
+  `total_shown?/2`. The other agents are the view without its agent filter
   minus the view, so the view of all agents minus this view cannot give a
   small group. Without an agent filter, there are no other agents.
   """
@@ -125,13 +136,15 @@ defmodule Geared.Analytics.Privacy do
   def withheld?(filters) do
     cells = cells(filters)
     others = people_where(cells, &(not in_view?(filters, &1)))
-    not (total_shown?(team_people(filters, cells)) and total_shown?(others))
+    viewer = filters[:viewer]
+    not (total_shown?(team_people(filters, cells), viewer) and total_shown?(others, viewer))
   end
 
   @doc """
-  Applies the minimum group to the rows of a breakdown by team. Each row is
-  a map with a `team` key, and `people` maps each team to its people. A
-  team that is not in `people` has no people.
+  Applies the minimum group to the rows of a breakdown by team for the
+  `viewer` (`large_enough?/2`). Each row is a map with a `team` key, and
+  `people` maps each team to its people. A team that is not in `people` has
+  no people.
 
   Returns `{rows, total_shown?}`. A row of a small team becomes
   `%{team: team, withheld: :people}`. When the small teams together are
@@ -139,9 +152,9 @@ defmodule Geared.Analytics.Privacy do
   `other/0`, and the total of the breakdown may show. Without small teams,
   the rows stay as they are.
   """
-  def breakdown(rows, people, other) do
+  def breakdown(rows, people, other, viewer) do
     people = Map.new(rows, &{&1.team, Map.get(people, &1.team, [])})
-    small = for {team, ps} <- people, not large_enough?(ps), do: team
+    small = for {team, ps} <- people, not large_enough?(ps, viewer), do: team
 
     rows =
       Enum.map(rows, fn row ->
@@ -150,7 +163,7 @@ defmodule Geared.Analytics.Privacy do
 
     cond do
       small == [] -> {rows, true}
-      total_shown?(people) -> {rows ++ [Map.put(other.(small), :team, @other)], true}
+      total_shown?(people, viewer) -> {rows ++ [Map.put(other.(small), :team, @other)], true}
       true -> {rows, false}
     end
   end

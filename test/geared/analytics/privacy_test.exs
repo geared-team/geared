@@ -98,14 +98,15 @@ defmodule Geared.Analytics.PrivacyTest do
       rows = [%{team: "a", n: 1}, %{team: "b", n: 2}]
       people = %{"a" => ~w(p1 p2 p3), "b" => ~w(p4 p5 p6)}
 
-      assert Privacy.breakdown(rows, people, fn _ -> flunk("no other row") end) == {rows, true}
+      assert Privacy.breakdown(rows, people, fn _ -> flunk("no other row") end, nil) ==
+               {rows, true}
     end
 
     test "one small team hides its row and the total" do
       rows = [%{team: "a", n: 1}, %{team: "b", n: 2}]
       people = %{"a" => ~w(p1 p2 p3), "b" => ~w(p4 p5)}
 
-      assert Privacy.breakdown(rows, people, fn _ -> flunk("no other row") end) ==
+      assert Privacy.breakdown(rows, people, fn _ -> flunk("no other row") end, nil) ==
                {[%{team: "a", n: 1}, %{team: "b", withheld: :people}], false}
     end
 
@@ -117,7 +118,7 @@ defmodule Geared.Analytics.PrivacyTest do
         %{n: small |> Enum.map(&Enum.find(rows, fn r -> r.team == &1 end).n) |> Enum.sum()}
       end
 
-      assert Privacy.breakdown(rows, people, other) ==
+      assert Privacy.breakdown(rows, people, other, nil) ==
                {[
                   %{team: "a", n: 1},
                   %{team: "b", withheld: :people},
@@ -130,7 +131,7 @@ defmodule Geared.Analytics.PrivacyTest do
       rows = [%{team: "a"}, %{team: "b"}, %{team: "c"}, %{team: "d"}]
       people = %{"a" => ~w(p1 p2 p3), "b" => ~w(p4 p5), "c" => ~w(p5)}
 
-      assert {_rows, false} = Privacy.breakdown(rows, people, fn _ -> %{} end)
+      assert {_rows, false} = Privacy.breakdown(rows, people, fn _ -> %{} end, nil)
     end
   end
 
@@ -268,5 +269,68 @@ defmodule Geared.Analytics.PrivacyTest do
 
     assert %{status: :withheld, rows: []} =
              Geared.Annotations.Comparison.compare(change, filters(["small"]), 7, now)
+  end
+
+  describe "the viewer" do
+    setup do: Geared.DataCase.min_group_size(5)
+
+    defp viewer(email, role \\ "admin"),
+      do: Geared.AccountsFixtures.user_fixture(%{email: email, role: role})
+
+    test "a person alone sees all numbers of their own install", %{conn: conn} do
+      session("solo", "ana", 2.0)
+      conn = log_in_user(conn, viewer("ana@acme.com"))
+
+      {:ok, view, _} = live(conn, ~p"/")
+      assert has_element?(view, "#answers")
+      refute has_element?(view, "#withheld")
+      assert has_element?(view, "#by-team-solo", "$2.00")
+
+      for path <- ~w(/usage /context /delivery /outcomes /configs /permissions) do
+        {:ok, view, _} = live(conn, path)
+        refute has_element?(view, "#withheld"), path
+      end
+
+      # Without the viewer, the same group is small.
+      assert Privacy.withheld?(filters())
+      refute Privacy.withheld?(Map.put(filters(), :viewer, "ana@acme.com"))
+    end
+
+    test "two people see the notice, also an admin without sessions", %{conn: conn} do
+      session("pair", "ana", 1.0)
+      session("pair", "ben", 1.0)
+
+      for user <- [viewer("ana@acme.com", "member"), viewer("cy@acme.com")] do
+        Geared.Accounts.add_member(user, Geared.AccountsFixtures.team_fixture("pair"))
+        conn = log_in_user(conn, user)
+
+        {:ok, view, _} = live(conn, ~p"/")
+        assert has_element?(view, "#withheld"), user.email
+        refute has_element?(view, "#answers")
+        assert has_element?(view, "#by-team-pair", "Fewer than 5 people")
+
+        {:ok, view, _} = live(conn, ~p"/usage")
+        assert has_element?(view, "#withheld"), user.email
+      end
+    end
+
+    test "the total does not give a small other team", %{conn: conn} do
+      session("own", "ana", 1.0)
+      session("other", "ben", 4.0)
+      conn = log_in_user(conn, viewer("ana@acme.com"))
+
+      {:ok, view, _} = live(conn, ~p"/")
+      assert has_element?(view, "#by-team-own", "$1.00")
+      assert has_element?(view, "#by-team-other", "Fewer than 5 people")
+      assert has_element?(view, "#withheld")
+
+      {:ok, view, _} = live(conn, ~p"/?team=own")
+      refute has_element?(view, "#withheld")
+
+      # The viewer and the other person in one team are a group of two.
+      session("own", "ben", 4.0)
+      {:ok, view, _} = live(conn, ~p"/?team=own")
+      assert has_element?(view, "#withheld")
+    end
   end
 end

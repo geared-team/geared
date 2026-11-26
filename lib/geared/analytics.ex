@@ -109,7 +109,7 @@ defmodule Geared.Analytics do
   defdelegate adoption(filters, now), to: People
   defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
   defdelegate supervision(filters), to: Supervision, as: :load
-  defdelegate supervision_teams(rows), to: Supervision, as: :teams
+  defdelegate supervision_teams(rows, viewer), to: Supervision, as: :teams
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate leverage_trail(filters), to: Overview
@@ -264,7 +264,8 @@ defmodule Geared.Analytics do
       %{cost: rows |> Enum.filter(&(&1.team in small)) |> Enum.sum_by(&(&1.cost || 0))}
     end
 
-    {rows, _total_shown?} = Privacy.breakdown(rows, Privacy.team_people(filters), other)
+    {rows, _total_shown?} =
+      Privacy.breakdown(rows, Privacy.team_people(filters), other, filters[:viewer])
 
     # The rows are in cost order, so a small team goes last: its place
     # would compare its cost with the others.

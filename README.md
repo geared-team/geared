@@ -84,7 +84,7 @@ Open http://localhost:4000/setup. The page has three steps:
 
 1. Make an ingest token. Enter a team name and click "Make a token". Geared adds the team and shows the token once. The commands on the page contain it. A single developer on one machine can skip this step.
 2. Copy the command for Claude Code or Codex into a terminal. The command sets the variables only for that process, so it changes no file.
-3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview. With fewer than 5 people, the overview shows a notice instead of numbers (see "Minimum group").
+3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview. With fewer than 5 people, the overview shows a notice instead of numbers. A person alone who logs in with the email that the agent sends sees the numbers (see "Minimum group").
 
 The commands use the address that your browser used to open Geared. Open Geared with the address that the machines of the agents can reach.
 
@@ -370,7 +370,7 @@ The people page shows the habit of each team in the 28 local days that end today
 
 For each team, the page shows how many people are in each band, and the coverage: the people on the team roster in the regular or daily band, divided by the people on the roster. The roster is the members of the team on the admin page. A team without members shows "No roster". The band of a person counts all their active days that the page shows: with a team filter, or for a lead, only the days in those teams. A person counts for each team that they worked for.
 
-A team cell needs at least 5 people (see "Minimum group"). The bands count the people with an active day for the team. The coverage counts the roster. A cell with fewer people shows "Fewer than 5 people". A member sees only their own data, so their team cells show no numbers.
+A team cell needs at least 5 people (see "Minimum group"). The bands count the people with an active day for the team. The coverage counts the roster. A cell with fewer people shows "Fewer than 5 people", unless its only person is the viewer.
 
 ### Seats
 
@@ -442,7 +442,7 @@ Limits:
 
 Privacy rules:
 
-- A team cell needs at least 5 people and 50 human turns (see "Minimum group"). Else it shows "Fewer than 5 people" or "Fewer than 50 turns".
+- A team cell needs at least 5 people and 50 human turns (see "Minimum group"). Else it shows "Fewer than 5 people" or "Fewer than 50 turns". A cell of only the viewer also needs 5 people here.
 - The page shows no total over the teams, so a hidden team cannot come from a subtraction.
 - The page shows no class mix of a person and no order by a class. A member sees only their own turns, so their team cells show no numbers.
 
@@ -545,9 +545,17 @@ A team view must not point at one person. Two settings in `config/config.exs` se
 
 The people of a team are the distinct people (`user.email`, else the account ID) with a session of the team in the period of the view, after its agent filter. A session without a person adds no one, so a team with only such sessions has 0 people. A team on the team filter without a session in the period also has 0 people, because its pull requests can still count. A team with a delivery or a resolved pull request in the period, but without a session in the period, also has 0 people. So it is a small team on every page, the same as on the overview.
 
-The rules, in `Geared.Analytics.Privacy`:
+The minimum group protects the people other than the viewer. The viewer is the person who is logged in, with their login email.
 
-1. A breakdown by team shows "Fewer than 5 people" for each team with fewer people. When these small teams have 5 or more distinct people together, one more row, "Other teams", shows their combined numbers. A person in two small teams counts once.
+- A group whose only person is the viewer shows its numbers. The viewer can already see their own sessions on their person page.
+- A group with one other person or more keeps the minimum of 5 people. The viewer counts as one of the 5.
+- A group with 0 people stays small, because its data can come from other people.
+- The digest and the budget alerts go to Slack. They have no viewer, so a group of one person is small there.
+- An install without people has no login, so it has no viewer.
+
+The rules, in `Geared.Analytics.Privacy`. "Small" means fewer than 5 people, and not only the viewer:
+
+1. A breakdown by team shows "Fewer than 5 people" for each small team. When these small teams have 5 or more distinct people together, one more row, "Other teams", shows their combined numbers. A person in two small teams counts once.
 2. No differencing. A total over teams shows only when no team is small, or when the small teams together have 5 or more people. Else the total minus the teams that show would give the numbers of the small teams, so Geared hides the total.
 3. The team filter, the digest of a team and the comparison of a change for a team show a total over their teams. Rule 2 applies to them. So a small team shows no numbers on its own, and the view of all teams shows no total while one small team is alone.
 4. The agent filter shows a total over one agent. The view of all agents minus this view gives the other agents of the same teams, so they are a total too. Rule 2 applies to both totals. So an agent view shows a notice when the other agents of its teams are a small group, for example one person on Codex in a team that uses Claude Code. A team that uses only one agent has no other agents.
@@ -568,7 +576,12 @@ Known limits:
 - **Team rows of an agent view:** rule 4 hides the total of an agent view. The rows by team on the overview of an agent view follow rule 1 for the people of that agent only. A team row of all agents minus the same team row of one agent can give the other agents of that team.
 - **One person with two identities:** Geared counts the email and the account ID as two people. One agent can send `user.email` and another agent only `user.account_id`. Then one person counts twice, and a team can show with fewer real people than the minimum.
 
-A single developer, or a team of fewer than 5 people, sees the notice on most pages. To see the numbers on such an install, set `GEARED_MIN_GROUP_SIZE` to a lower number, for example `GEARED_MIN_GROUP_SIZE=1`. Then the promise of 5 people does not hold.
+A single developer sees all numbers on their own install when they log in:
+
+1. Set `GEARED_ADMIN_EMAIL` to the email that the agent sends as `user.email`. The two must be the same, letter case included.
+2. Start Geared and log in with that email (see "Add the first admin").
+
+Without a login, or when the agent sends only an account ID, the developer sees the notice on most pages. A team of fewer than 5 people also sees the notice. To see the numbers on such an install, set `GEARED_MIN_GROUP_SIZE` to a lower number, for example `GEARED_MIN_GROUP_SIZE=1`. Then the promise of 5 people does not hold.
 
 ## What Geared stores
 

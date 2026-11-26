@@ -105,7 +105,7 @@ defmodule Geared.Analytics.Overview do
   defp min_group(rows, %{person: person}, _other) when is_binary(person), do: {rows, true}
 
   defp min_group(rows, filters, other),
-    do: Privacy.breakdown(rows, Privacy.team_people(filters), other)
+    do: Privacy.breakdown(rows, Privacy.team_people(filters), other, filters[:viewer])
 
   @doc """
   The team and the agent of each delivery and each resolved pull request
