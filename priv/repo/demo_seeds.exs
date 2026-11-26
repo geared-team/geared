@@ -410,4 +410,91 @@ for {team, {people, repos}} <- teams, repo <- repos, day <- 28..1//-1 do
   end
 end
 
+# Sessions for the savings estimates on the context page: small work on
+# Opus, very long sessions, a heavy skill and a tool with large outputs.
+# The values are fixed, so the random numbers above do not change. The
+# context of each session grows at each request.
+savings_session = fn {team, person}, id, start, n, minutes, opts ->
+  model = "claude-opus-5-5"
+  ids = [attr.("session.id", id), attr.("user.email", "#{person}@acme.dev")]
+  at = fn minute -> DateTime.add(start, trunc(minute * 60)) end
+
+  requests =
+    for i <- 1..n do
+      tokens = %{
+        "input_tokens" => 300,
+        "output_tokens" => opts.output,
+        "cache_read_tokens" => opts.context.(i),
+        "cache_creation_tokens" => 2_000
+      }
+
+      %{
+        "timeUnixNano" => nanos.(at.(i * minutes / n)),
+        "body" => %{"stringValue" => "claude_code.api_request"},
+        "attributes" =>
+          ids ++
+            [
+              attr.("request_id", "#{id}-#{i}"),
+              attr.("model", model),
+              attr.("cost_usd", Float.round(Geared.Activity.Prices.estimate(model, tokens), 6))
+            ] ++ Enum.map(tokens, fn {k, v} -> attr.(k, v) end)
+      }
+    end
+
+  tools =
+    for {{tool, bytes, minute, params}, i} <- Enum.with_index(opts.tools) do
+      %{
+        "timeUnixNano" => nanos.(at.(minute)),
+        "body" => %{"stringValue" => "claude_code.tool_result"},
+        "attributes" =>
+          ids ++
+            [
+              attr.("tool_name", tool),
+              attr.("tool_use_id", "#{id}-t#{i}"),
+              attr.("success", true),
+              attr.("tool_result_size_bytes", bytes),
+              attr.("tool_parameters", Jason.encode!(params))
+            ]
+      }
+    end
+
+  logs.(team, requests ++ tools)
+end
+
+who = [{"platform", "ana"}, {"growth", "marco"}, {"mobile", "hana"}, {"data", "eli"}]
+reads = fn count, bytes -> for m <- 1..count, do: {"Read", bytes, m, %{}} end
+day_start = fn day, hour -> now |> DateTime.add(-day * 86_400) |> Map.merge(%{hour: hour, minute: 0, second: 0, microsecond: {0, 6}}) end
+
+for k <- 1..20 do
+  savings_session.(Enum.at(who, rem(k, 4)), "demo-small-#{k}", day_start.(k, 9), 3, 9, %{
+    output: 3_000,
+    context: &(30_000 + &1 * 4_000),
+    tools: reads.(4, 3_000)
+  })
+end
+
+for k <- 1..4 do
+  savings_session.(Enum.at(who, rem(k, 4)), "demo-long-#{k}", day_start.(k * 5, 8), 300, 300, %{
+    output: 800,
+    context: &(40_000 + &1 * 1_800),
+    tools: reads.(30, 5_000)
+  })
+end
+
+for k <- 1..8 do
+  savings_session.({"data", Enum.at(~w(eli fatima hugo), rem(k, 3))}, "demo-skill-#{k}", day_start.(k * 3, 10), 60, 90, %{
+    output: 1_200,
+    context: &(50_000 + &1 * 1_500),
+    tools: [{"Skill", 120_000, 2, %{"skill" => "data-platform-runbook"}} | reads.(10, 4_000)]
+  })
+end
+
+for k <- 1..8 do
+  savings_session.({"platform", Enum.at(~w(ana bruno emma), rem(k, 3))}, "demo-grafana-#{k}", day_start.(k * 3, 14), 60, 90, %{
+    output: 1_200,
+    context: &(50_000 + &1 * 1_500),
+    tools: for(m <- [10, 25, 40, 55], do: {"mcp__grafana__query_range", 120_000, m, %{}})
+  })
+end
+
 IO.puts("Seeded synthetic demo data.")
