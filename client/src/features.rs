@@ -264,14 +264,19 @@ fn diff(text: &str) -> bool {
             .any(|w| w[0].starts_with("--- ") && w[1].starts_with("+++ "))
 }
 
-/// A word that names a file: it starts with `/`, `./`, `../` or `~/`, or it
-/// has a `/` and its last part has an extension. A URL is not a path.
+/// A word that names a file: it starts with `./`, `../` or `~/`, it starts
+/// with `/` and has a second `/`, or it has a `/` and its last part has an
+/// extension. A URL is not a path, and a slash command such as `/deploy` is
+/// not a path.
 fn file_path(word: &str) -> bool {
     let word = word.trim_matches(|c: char| "()[]<>{}\"'`,;:".contains(c));
     if word.contains("://") || !word.contains('/') {
         return false;
     }
-    let rooted = ["/", "./", "../", "~/"].iter().any(|p| word.starts_with(p)) && word.len() > 2;
+    let rooted = ["./", "../", "~/"]
+        .iter()
+        .any(|p| word.starts_with(p) && word.len() > p.len())
+        || (word.starts_with('/') && word[1..].contains('/'));
     let extension = word
         .rsplit('/')
         .next()

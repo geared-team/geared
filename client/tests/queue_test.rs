@@ -90,9 +90,9 @@ fn keeps_commits_whole_and_other_tool_calls_as_sizes_only() {
     assert!(!kept.to_string().contains("secret"));
 }
 
-/// Hook events of each agent, with neutral IDs, paths and text. The Claude
-/// Code file has real Claude Code 2.1 events. The others follow the payloads
-/// in the documentation of each agent. Every free-text field holds the word
+/// Hook events of each agent, with neutral IDs, paths and text. The first 10
+/// lines of the Claude Code file are real Claude Code 2.1 events. The other
+/// lines follow the payloads in the documentation of each agent. Every free-text field holds the word
 /// "secret".
 const FIXTURES: [(&str, &str); 4] = [
     (
@@ -206,6 +206,8 @@ fn prompt_features_follow_fixed_rules() {
     );
     assert_eq!(structure("see https://example.com/a.html"), json!(["url"]));
     assert_eq!(structure("edit ./src/main.rs"), json!(["file_path"]));
+    assert_eq!(structure("cat /etc/hosts"), json!(["file_path"]));
+    assert_eq!(structure("/deploy staging"), json!([]));
     assert_eq!(
         structure("TypeError: x\n    at f (app.js:10:5)\n    at g (app.js:20:1)"),
         json!(["stack_trace"])

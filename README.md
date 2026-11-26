@@ -215,7 +215,7 @@ The fields that the client sends. A field with a fixed list of values sends `oth
 
 | Event | Field | Values |
 |---|---|---|
-| Every event | `session_id`, `conversation_id`, `prompt_id`, `turn_id` (Codex), `agent_id`, `agent_type`, `model`, `source`, `user_email` | IDs and names from the agent |
+| Every event | `hook_event_name`, `session_id`, `conversation_id`, `prompt_id`, `turn_id` (Codex), `agent_id`, `agent_type`, `model`, `source`, `user_email` | IDs and names from the agent |
 | Every event | `permission_mode` | `default`, `plan`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, `other` |
 | Prompt (`UserPromptSubmit`, `BeforeAgent`, `beforeSubmitPrompt`) | `prompt_length` | Characters of the prompt, not bytes |
 | Prompt | `prompt_origin` | `agent` (`<agent-message`), `cross_session` (`<cross-session-message`), `task` (`<task-notification`), `human` |
