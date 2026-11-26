@@ -127,11 +127,15 @@ defmodule Geared.Ingest.HookTest do
     stop = %{start | "hook_event_name" => "SubagentStop"}
     assert [%{kind: "subagent_stop", session_id: "s1"}] = Hook.rows(stop, @headers)
 
-    # Codex sends Stop in a subagent thread, with the thread as agent_id.
-    codex_stop = %{"session_id" => "root", "hook_event_name" => "Stop", "agent_id" => "thread-2"}
+    # A Stop with an agent ID ends the turn of a subagent, not of the session.
+    subagent_turn = %{
+      "session_id" => "root",
+      "hook_event_name" => "Stop",
+      "agent_id" => "thread-2"
+    }
 
     assert [%{kind: "subagent_stop", session_id: "root"}] =
-             Hook.rows(codex_stop, %{@headers | "x-geared-agent" => "codex"})
+             Hook.rows(subagent_turn, %{@headers | "x-geared-agent" => "codex"})
   end
 
   test "keeps the time of the event that the client sends, when it is plausible" do

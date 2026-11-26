@@ -19,7 +19,7 @@ defmodule Geared.Analytics.People do
     rows =
       from(e in Event,
         where: e.source == "otel" and not is_nil(e.session_id),
-        left_join: t in subquery(threads()),
+        left_join: t in subquery(threads(filters)),
         on: t.thread == e.session_id,
         group_by: selected_as(:person),
         select: %{
@@ -97,7 +97,7 @@ defmodule Geared.Analytics.People do
     sessions =
       from(e in Event,
         where: e.source == "otel" and not is_nil(e.session_id),
-        left_join: t in subquery(threads()),
+        left_join: t in subquery(threads(filters)),
         on: t.thread == e.session_id,
         group_by: [root_sql(e.session_id, t), selected_as(:person)],
         select: %{

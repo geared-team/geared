@@ -15,7 +15,7 @@ defmodule Geared.Analytics.Supervision do
     summary is the median and the highest of these daily peaks. The minute
     keeps out short internal threads, such as the one that the Codex
     terminal UI starts next to each session. A subagent is part of its main
-    session, so it is never a parallel session (`Query.threads/0`).
+    session, so it is never a parallel session (`Query.threads/1`).
   - Agent hours: the time that at least one session of the person was in an
     active span.
   - Human hours: the measured human active time (Claude Code), else the
@@ -161,11 +161,11 @@ defmodule Geared.Analytics.Supervision do
 
   # The person and team of each session with a person in the filters. Hook
   # rows of Cursor carry the person too. A subagent thread is part of its
-  # main session (`Query.threads/0`), so it is never a parallel session.
+  # main session (`Query.threads/1`), so it is never a parallel session.
   defp owners(filters) do
     from(e in Event,
       where: not is_nil(e.session_id) and not is_nil(person_sql(e.attributes)),
-      left_join: t in subquery(threads()),
+      left_join: t in subquery(threads(filters)),
       on: t.thread == e.session_id,
       group_by: root_sql(e.session_id, t),
       select:

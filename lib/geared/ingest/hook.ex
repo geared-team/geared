@@ -32,7 +32,7 @@ defmodule Geared.Ingest.Hook do
   are rows too, and a turn end with an `agent_id` is a `subagent_stop`, not
   a `turn_end` of the session. In Codex, `agent_id` is the thread ID, which
   OpenTelemetry sends as the session ID of the thread
-  (`Geared.Analytics.Query.threads/0`).
+  (`Geared.Analytics.Query.threads/1`).
   """
 
   alias Geared.Activity.Command
@@ -75,7 +75,14 @@ defmodule Geared.Ingest.Hook do
 
     cond do
       event in @subagent_starts ->
-        [row(base, "subagent_start", "#{agent}:subagent_start:#{thread["agent_id"]}", %{})]
+        [
+          row(
+            base,
+            "subagent_start",
+            "#{agent}:subagent_start:#{thread["agent_id"]}",
+            own_session(agent)
+          )
+        ]
 
       event in @subagent_stops or (event in @turn_ends and is_map_key(thread, "agent_id")) ->
         [
@@ -83,7 +90,7 @@ defmodule Geared.Ingest.Hook do
             base,
             "subagent_stop",
             "#{agent}:subagent_stop:#{thread["agent_id"]}:#{DateTime.to_unix(time, :millisecond)}",
-            %{}
+            own_session(agent)
           )
         ]
 
@@ -258,6 +265,11 @@ defmodule Geared.Ingest.Hook do
   end
 
   def github_repo(_url), do: nil
+
+  # Codex sends the OpenTelemetry rows of a subagent thread with the thread
+  # ID as the session ID (`Geared.Analytics.Query.threads/1`).
+  defp own_session("codex"), do: %{"own_session" => true}
+  defp own_session(_agent), do: %{}
 
   # A time more than 30 days old or in the future is not trusted.
   defp event_time(value) do

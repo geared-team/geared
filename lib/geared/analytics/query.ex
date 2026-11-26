@@ -99,30 +99,41 @@ defmodule Geared.Analytics.Query do
   end
 
   @doc """
-  The subagent threads that have their own session ID, as `%{thread, root}`.
+  The subagent threads that have their own session ID, as
+  `%{thread, root, type}`.
 
   A subagent belongs to the session of its main thread. Claude Code sends
   the rows of a subagent with the session ID of the main thread, so it has
   no thread here. Codex sends the OpenTelemetry rows of a subagent thread
   with the thread ID as the session ID, and no link to the main thread. Its
-  hooks send the session of the main thread with the thread ID as
-  `agent_id`, so the `subagent_start` and `subagent_stop` rows give the
-  link. A thread is a session of its own until its first such row.
+  `SubagentStart` and `SubagentStop` hooks send the session of the main
+  thread, the thread ID as `agent_id` and the role as `agent_type`. The
+  hook marks these rows with `own_session`, so they give the link. A thread
+  is a session of its own until its first such row.
+
+  Only the rows from one day before `since` to one day after `until` count,
+  so the query does not read the rows of all time. A thread that runs for
+  more than a day around the window can count as a session of its own.
   """
-  def threads do
+  def threads(filters) do
     from(e in Event,
       where:
         e.kind in ["subagent_start", "subagent_stop"] and
-          not is_nil(fragment("?->>'agent_id'", e.data)) and
-          fragment("?->>'agent_id'", e.data) != e.session_id,
+          e.time >= ^DateTime.add(filters.since, -86_400) and
+          e.time < ^DateTime.add(filters.until, 86_400) and
+          not is_nil(fragment("?->>'own_session'", e.data)),
       distinct: fragment("?->>'agent_id'", e.data),
-      select: %{thread: fragment("?->>'agent_id'", e.data), root: e.session_id}
+      select: %{
+        thread: fragment("?->>'agent_id'", e.data),
+        root: e.session_id,
+        type: fragment("?->>'agent_type'", e.data)
+      }
     )
   end
 
   @doc """
   The session that a row belongs to: its main session when it is a subagent
-  thread. `thread` is a left join of `threads/0` on the session ID.
+  thread. `thread` is a left join of `threads/1` on the session ID.
   """
   defmacro root_sql(session_id, thread) do
     quote do: coalesce(unquote(thread).root, unquote(session_id))

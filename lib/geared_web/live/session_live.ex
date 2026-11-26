@@ -202,6 +202,8 @@ defmodule GearedWeb.SessionLive do
   defp label(%{kind: "prompt"}), do: "Prompt"
   defp label(%{kind: "api_error"}), do: "API error"
   defp label(%{kind: "session_start"}), do: "Session start"
+  defp label(%{kind: "subagent_start"}), do: "Subagent start"
+  defp label(%{kind: "subagent_stop"}), do: "Subagent stop"
   defp label(%{kind: kind}), do: kind
 
   defp details(%{kind: "request", data: d}) do
@@ -233,7 +235,7 @@ defmodule GearedWeb.SessionLive do
   defp details(%{data: d}),
     do:
       d
-      |> Map.take(~w(model sandbox_policy approval_policy reasoning_effort))
+      |> Map.take(~w(model sandbox_policy approval_policy reasoning_effort agent_type))
       |> Enum.map_join(" · ", fn {k, v} -> "#{k}: #{v}" end)
 
   defp ms(nil), do: nil

@@ -122,13 +122,13 @@ defmodule Geared.Analytics.Context do
   overhead requests (`Geared.Ingest.Normalize.thread/1`), as
   `%{thread, type, requests, cost}`: main first, then subagents by cost,
   then overhead. A request of a subagent thread with its own session ID
-  (`Query.threads/0`) is a subagent request of an unknown type.
+  (`Query.threads/1`) is a subagent request, with the type of the thread.
   """
   def cost_by_thread(filters) do
     from(e in requests(filters),
-      left_join: t in subquery(threads()),
+      left_join: t in subquery(threads(filters)),
       on: t.thread == e.session_id,
-      group_by: [selected_as(:class), selected_as(:type)],
+      group_by: [selected_as(:class), selected_as(:subagent_type)],
       select: %{
         thread:
           selected_as(
@@ -139,7 +139,7 @@ defmodule Geared.Analytics.Context do
             ),
             :class
           ),
-        type: selected_as(fragment("?->>'agent_type'", e.data), :type),
+        type: selected_as(coalesce(fragment("?->>'agent_type'", e.data), t.type), :subagent_type),
         requests: count(),
         cost: coalesce(sum(cost_sql(e.data)), 0.0)
       }

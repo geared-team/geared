@@ -181,7 +181,12 @@ defmodule Geared.Analytics.SupervisionTest do
 
     # Its hooks send the root session, with the thread as agent_id.
     Ingest.hook(
-      %{"session_id" => "root", "hook_event_name" => "Stop", "agent_id" => "thread-2"},
+      %{
+        "session_id" => "root",
+        "hook_event_name" => "SubagentStop",
+        "agent_id" => "thread-2",
+        "agent_type" => "default"
+      },
       %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at.(25))}"}
     )
 

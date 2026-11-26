@@ -119,7 +119,16 @@ defmodule Geared.Analytics.ContextTest do
       "user.email": "ana@acme.dev"
     )
 
-    hook("codex", "root", %{"hook_event_name" => "Stop", "agent_id" => "thread-2"}, t0)
+    hook(
+      "codex",
+      "root",
+      %{
+        "hook_event_name" => "SubagentStart",
+        "agent_id" => "thread-2",
+        "agent_type" => "default"
+      },
+      t0
+    )
 
     ana = Map.put(f, :person, "ana@acme.dev")
     split = Analytics.cost_by_thread(ana)
@@ -128,7 +137,7 @@ defmodule Geared.Analytics.ContextTest do
              %{thread: "main", type: nil, requests: 1, cost: main},
              %{thread: "subagent", type: "general-purpose", requests: 2, cost: general},
              %{thread: "subagent", type: "Explore", requests: 1},
-             %{thread: "subagent", type: nil, requests: 1},
+             %{thread: "subagent", type: "default", requests: 1},
              %{thread: "overhead", type: nil, requests: 2, cost: overhead}
            ] = split
 

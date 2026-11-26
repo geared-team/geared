@@ -80,7 +80,7 @@ defmodule Geared.Analytics do
     rows =
       from(e in Event,
         where: not is_nil(e.kind),
-        left_join: t in subquery(threads()),
+        left_join: t in subquery(threads(filters)),
         on: t.thread == e.session_id,
         group_by: [selected_as(:bucket), e.agent],
         select: %{
@@ -229,7 +229,7 @@ defmodule Geared.Analytics do
       |> scope(filters)
 
     from(s in subquery(union(events, ^points)),
-      left_join: t in subquery(threads()),
+      left_join: t in subquery(threads(filters)),
       on: t.thread == s.id,
       select: count(root_sql(s.id, t), :distinct)
     )
