@@ -263,6 +263,17 @@ defmodule Geared.Outcomes.DeploymentsTest do
            }
 
     assert o.escape_rules == %{production: 3, merge: 0}
+
+    # The delivery page: the pushes reached production about 1 minute after
+    # the commit. The pull request row has no commit SHAs, so it has no
+    # first commit.
+    d = Analytics.delivery(%{@all | until: ~U[2100-01-01 00:00:00Z]})
+
+    assert d.production == [
+             %{repo: @repo, deliveries: 3, direct: 2, deployed: true, reached: 3, escaped: 0}
+           ]
+
+    assert_in_delta d.lead_times.to_production, 61 / 3600, 0.0001
   end
 
   test "a repository without deployments keeps the merge rule for escape" do

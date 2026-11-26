@@ -527,6 +527,18 @@ defmodule Geared.Outcomes.Deployments do
     )
   end
 
+  @doc """
+  Whether a delivery escaped. A repository in `deploy_repos` uses the
+  production rule, the result of `link/3`. The other repositories use the
+  merge rule: reverted on the default branch, or failed checks on the merge
+  commit or the pushed commit.
+  """
+  def escaped?(delivery, deploy_repos) do
+    if MapSet.member?(deploy_repos, delivery.repo),
+      do: delivery.escape != nil,
+      else: delivery.reverted_at != nil or delivery.checks == "failure"
+  end
+
   @doc "The repositories with at least one successful production deployment."
   def deploy_repos do
     from(d in Deployment, where: not is_nil(d.succeeded_at), distinct: true, select: d.repo)

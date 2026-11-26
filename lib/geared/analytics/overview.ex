@@ -115,7 +115,8 @@ defmodule Geared.Analytics.Overview do
           do: Enum.count(rework_known, &(&1.commits_after_open > 0)) / length(rework_known)
         ),
       rejected: if(resolved != [], do: (length(resolved) - length(merged)) / length(resolved)),
-      escape: if(count > 0, do: Enum.count(deliveries, &escaped?(&1, deploy_repos)) / count),
+      escape:
+        if(count > 0, do: Enum.count(deliveries, &Deployments.escaped?(&1, deploy_repos)) / count),
       escape_rules: %{production: length(deployed), merge: count - length(deployed)},
       production: %{
         deliveries: length(deployed),
@@ -124,12 +125,6 @@ defmodule Geared.Analytics.Overview do
         repos_without: without_data
       }
     }
-  end
-
-  defp escaped?(delivery, deploy_repos) do
-    if MapSet.member?(deploy_repos, delivery.repo),
-      do: delivery.escape != nil,
-      else: delivery.reverted_at != nil or delivery.checks == "failure"
   end
 
   # The team of each session, from its OpenTelemetry rows. Hook rows can
