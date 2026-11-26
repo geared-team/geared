@@ -122,7 +122,9 @@ defmodule Geared.Rollups do
         ~w(hour tool command decisions by_user automatic rejected_by_user rejected_by_rule)
 
   def columns("session_turns"),
-    do: @session ++ ~w(interactive started_at ended_at next_at human_end short)
+    do:
+      @session ++
+        ~w(interactive started_at ended_at next_at human_end short origin permission_mode command_name command_source own_length paste_ratio paste_estimated structure ack agent_prompts end_status ended_with_question approvals rejections plan_approvals plan_rejections interrupts permission_waits crons previous_status after_question after_rejection after_plan after_crons gap)
 
   def columns("session_spans"), do: @session ++ ~w(started_at ended_at)
 
@@ -146,13 +148,15 @@ defmodule Geared.Rollups do
     do:
       "LEFT JOIN f ON f.session_id = #{s}.session_id LEFT JOIN r ON r.session_id = coalesce(f.root, #{s}.session_id)"
 
-  # The rows of `kinds`, or of every kind that is not a signal
-  # (`Geared.Activity.Event.signals/0`).
+  # The rows of `kinds`, of every kind with `:all`, or of every kind that
+  # is not a signal (`Geared.Activity.Event.signals/0`).
   defp events(filter, kinds \\ nil) do
     kinds =
-      if kinds,
-        do: "kind IN (#{quote_list(kinds)})",
-        else: "kind NOT IN (#{quote_list(Geared.Activity.Event.signals())})"
+      case kinds do
+        nil -> "kind NOT IN (#{quote_list(Geared.Activity.Event.signals())})"
+        :all -> "kind IS NOT NULL"
+        kinds -> "kind IN (#{quote_list(kinds)})"
+      end
 
     """
     e AS MATERIALIZED (
@@ -281,45 +285,134 @@ defmodule Geared.Rollups do
   # from all its rows that match `filter`. The filter must take whole
   # sessions. A turn end and a prompt in the same second keep that order,
   # because hook times have whole seconds.
+  #
+  # A turn also has the features that `Geared.Analytics.TurnClasses` reads.
+  # A feature is NULL when the rows do not say, never a default:
+  #
+  # - The prompt: the fixed values of the hook prompt of the turn. When the
+  #   human prompt is an OpenTelemetry prompt (Codex, older clients), a
+  #   hook prompt less than 2 s before it belongs to it, because hook times
+  #   are whole seconds. The slash command comes from the OpenTelemetry
+  #   prompt with the same prompt ID.
+  # - Inside the turn: decisions by hand (`ExitPlanMode` is a plan
+  #   decision), interrupts, permission waits and prompts that an agent
+  #   started. Signal rows are in the turn of their time, but they do not
+  #   move its end. An interrupt row sorts before a prompt of the same
+  #   second, as a turn end does.
+  # - The end: `interrupted` after an interrupt signal, a Cursor `aborted`
+  #   status or a tool failure by interrupt, else `completed` after a turn
+  #   end with no running task. Claude Code runs no Stop hook after an
+  #   interrupt, so a Claude Code turn with no turn end at all, no API
+  #   error and a next prompt is interrupted, but only in a session that
+  #   has a turn end, so the Stop hook runs. Else NULL. The question flag
+  #   and the crons come from the last turn end or response of the turn.
+  # - The turn before: its end, question flag, rejections, plan exit and
+  #   crons, and the gap in seconds from its end to this prompt.
   def build("session_turns", filter) do
+    by_hand = "kind = 'tool_decision' AND data->>'decided_by' = 'user'"
+    plan = "data->>'tool' = 'ExitPlanMode'"
+    other = "data->>'tool' IS DISTINCT FROM 'ExitPlanMode'"
+    human_origin = "coalesce(data->>'prompt_origin', 'human') = 'human'"
+
     """
-    WITH #{events(filter)},
+    WITH #{events(filter, :all)},
     #{facts("SELECT DISTINCT session_id FROM e")},
+    h AS (
+      SELECT session_id, time, kind, data,
+        kind IN (#{quote_list(Geared.Activity.Event.signals())}) AS signal,
+        (data->>'prompt_length')::int < #{Geared.Analytics.Timing.short_threshold()} AS short,
+        kind = 'turn_end' AND coalesce((data->>'background_tasks')::int, 0) = 0 AS stop,
+        CASE
+          WHEN bool_or(kind = 'turn_start' AND data->>'prompt_id' IS NOT NULL) OVER w
+            THEN kind = 'turn_start' AND #{human_origin}
+          WHEN bool_or(kind = 'prompt') OVER w THEN kind = 'prompt'
+          ELSE kind = 'turn_start'
+        END AS human,
+        bool_or(kind = 'turn_end') OVER w AS stop_hook
+      FROM e
+      WINDOW w AS (PARTITION BY session_id)
+    ),
+    n AS (
+      SELECT *,
+        count(*) FILTER (WHERE human) OVER (o ROWS UNBOUNDED PRECEDING) AS cycle,
+        min(time) FILTER (WHERE human) OVER (o ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS next_human
+      FROM h
+      WINDOW o AS (PARTITION BY session_id ORDER BY time, stop DESC, kind = 'interrupt' DESC, human DESC)
+    ),
     c AS (
       SELECT session_id, cycle, min(time) FILTER (WHERE human) AS prompt,
-        min(time) FILTER (WHERE stop) AS stop, max(time) AS last, bool_or(human AND short) AS short
-      FROM (
-        SELECT session_id, time, short, human, stop,
-          count(*) FILTER (WHERE human)
-            OVER (PARTITION BY session_id ORDER BY time, stop DESC, human DESC ROWS UNBOUNDED PRECEDING)
-            AS cycle
-        FROM (
-          SELECT session_id, time,
-            (data->>'prompt_length')::int < #{Geared.Analytics.Timing.short_threshold()} AS short,
-            kind = 'turn_end' AND coalesce((data->>'background_tasks')::int, 0) = 0 AS stop,
-            CASE
-              WHEN bool_or(kind = 'turn_start' AND data->>'prompt_id' IS NOT NULL) OVER w
-                THEN kind = 'turn_start' AND coalesce(data->>'prompt_origin', 'human') = 'human'
-              WHEN bool_or(kind = 'prompt') OVER w THEN kind = 'prompt'
-              ELSE kind = 'turn_start'
-            END AS human
-          FROM e
-          WINDOW w AS (PARTITION BY session_id)
-        ) h
-      ) n
-      GROUP BY session_id, cycle
+        min(time) FILTER (WHERE stop) AS stop, max(time) FILTER (WHERE NOT signal) AS last,
+        bool_or(human AND short) AS short,
+        (array_agg(data ORDER BY time) FILTER (WHERE human))[1] AS p,
+        count(*) FILTER (WHERE kind = 'turn_start' AND NOT human AND NOT #{human_origin}) AS agent_prompts,
+        bool_or(stop AND coalesce(data->>'status', 'completed') = 'completed') AS completed,
+        bool_or(kind = 'turn_end') AS ended,
+        bool_or(kind = 'api_error') AS failed,
+        bool_or(stop_hook) AS stop_hook,
+        (array_agg((data->>'ended_with_question')::boolean ORDER BY time DESC)
+          FILTER (WHERE kind IN ('turn_end', 'agent_response') AND data ? 'ended_with_question'))[1] AS question,
+        (array_agg((data->>'session_crons')::int ORDER BY time DESC)
+          FILTER (WHERE kind = 'turn_end' AND data ? 'session_crons'))[1] AS crons,
+        count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'accept' AND #{other}) AS approvals,
+        count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'reject' AND #{other}) AS rejections,
+        count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'accept' AND #{plan}) AS plan_approvals,
+        count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'reject' AND #{plan}) AS plan_rejections,
+        count(*) FILTER (WHERE kind = 'interrupt' OR (kind = 'turn_end' AND data->>'status' = 'aborted')
+          OR (kind = 'tool_failure' AND data->>'is_interrupt' = 'true')) AS interrupts,
+        count(*) FILTER (WHERE kind = 'permission_request'
+          OR (kind = 'notification' AND data->>'notification_type' = 'ToolPermission')) AS permission_waits,
+        bool_or(kind = 'permission_mode' AND data->>'trigger' = 'exit_plan_mode') AS plan_exit
+      FROM n GROUP BY session_id, cycle
+    ),
+    hp AS (
+      SELECT session_id,
+        CASE WHEN NOT human AND next_human - time < interval '2 seconds' THEN cycle + 1 ELSE cycle END AS cycle,
+        (array_agg(data ORDER BY time))[1] AS d
+      FROM n WHERE kind = 'turn_start' AND #{human_origin}
+      GROUP BY 1, 2
+    ),
+    k AS (
+      SELECT session_id, data->>'prompt_id' AS prompt_id, max(data->>'command_name') AS command_name,
+        max(data->>'command_source') AS command_source
+      FROM e WHERE kind = 'prompt' AND data->>'prompt_id' IS NOT NULL AND data->>'command_source' IS NOT NULL
+      GROUP BY 1, 2
     ),
     t AS (
-      SELECT session_id, prompt, coalesce(stop, last) AS finish,
-        lead(prompt) OVER (PARTITION BY session_id ORDER BY cycle) AS next, coalesce(short, false) AS short
-      FROM c WHERE cycle > 0
+      SELECT c.*, hp.d, coalesce(c.stop, c.last) AS finish,
+        lead(c.prompt) OVER (PARTITION BY c.session_id ORDER BY c.cycle) AS next
+      FROM c LEFT JOIN hp ON hp.session_id = c.session_id AND hp.cycle = c.cycle
+      WHERE c.cycle > 0
+    ),
+    u AS (
+      SELECT t.*,
+        CASE
+          WHEN t.interrupts > 0 THEN 'interrupted'
+          WHEN t.completed THEN 'completed'
+          WHEN f.agent = 'claude_code' AND t.stop_hook AND NOT t.ended AND NOT t.failed
+            AND t.next IS NOT NULL THEN 'interrupted'
+        END AS status
+      FROM t LEFT JOIN f ON f.session_id = t.session_id
     )
-    SELECT #{session_select("t")}, coalesce(f.acted, false) OR NOT coalesce(f.headless, false),
-      t.prompt, t.finish, t.next,
-      CASE WHEN t.next - t.finish <= interval '#{Geared.Analytics.Timing.away()} seconds' THEN t.next ELSE t.finish END,
-      t.short
-    FROM t #{facts_join("t")}
+    SELECT #{session_select("u")}, coalesce(f.acted, false) OR NOT coalesce(f.headless, false),
+      u.prompt, u.finish, u.next,
+      CASE WHEN u.next - u.finish <= interval '#{Geared.Analytics.Timing.away()} seconds' THEN u.next ELSE u.finish END,
+      coalesce(u.short, false),
+      u.p->>'prompt_origin', u.d->>'permission_mode',
+      coalesce(u.p->>'command_name', k.command_name), coalesce(u.p->>'command_source', k.command_source),
+      u.d->>'own_length', u.d->>'paste_ratio', (u.d->>'paste_estimated')::boolean,
+      CASE WHEN jsonb_typeof(u.d->'structure') = 'array'
+        THEN ARRAY(SELECT jsonb_array_elements_text(u.d->'structure')) END,
+      u.d->>'ack', u.agent_prompts, u.status, u.question,
+      u.approvals, u.rejections, u.plan_approvals, u.plan_rejections, u.interrupts, u.permission_waits, u.crons,
+      lag(u.status) OVER s, lag(u.question) OVER s,
+      lag(u.rejections + u.plan_rejections > 0) OVER s,
+      lag(u.plan_exit OR u.plan_approvals > 0) OVER s,
+      lag(u.crons > 0) OVER s,
+      extract(epoch FROM u.prompt - lag(u.finish) OVER s)::float8
+    FROM u #{facts_join("u")}
+    LEFT JOIN k ON k.session_id = u.session_id AND k.prompt_id = coalesce(u.d->>'prompt_id', u.p->>'prompt_id')
     WHERE f.root IS NULL
+    WINDOW s AS (PARTITION BY u.session_id ORDER BY u.cycle)
     """
   end
 

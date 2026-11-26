@@ -41,6 +41,39 @@ defmodule GearedWeb.PeopleLiveTest do
     # One person is too few for the habit of a team, and a session without a team has no roster.
     assert has_element?(view, "#habit-none", "Fewer than 5 people")
     assert has_element?(view, "#habit-none", "No roster")
+    assert has_element?(view, "#turn-classes-none", "Fewer than 5 people")
+  end
+
+  test "the turn classes of a team with 5 people and 50 turns show as shares", %{conn: conn} do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+
+    for p <- 1..5, i <- 1..10 do
+      Geared.Ingest.hook(
+        %{
+          "session_id" => "big-#{p}",
+          "hook_event_name" => "UserPromptSubmit",
+          "prompt_id" => "big-#{p}-#{i}",
+          "prompt_origin" => "human",
+          "user_email" => "p#{p}@acme.dev",
+          "own_length" => if(i == 1, do: "1-19", else: "20-99"),
+          "paste_ratio" => "none",
+          "ack" => "none"
+        },
+        %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-time" => "#{DateTime.to_unix(DateTime.add(at, i * 60))}",
+          "x-geared-team" => "big"
+        }
+      )
+    end
+
+    {:ok, view, _} = live(conn, ~p"/people")
+
+    # The first turn of each person says too little, so 5 of 50 turns are
+    # unclassified.
+    assert has_element?(view, "#turn-classes-big", "90.0%")
+    assert has_element?(view, "#turn-classes-big", "10.0%")
+    assert has_element?(view, "#turn-classes-big", "50")
   end
 
   test "the person page shows the period and each of the last 8 weeks", %{conn: conn} do
