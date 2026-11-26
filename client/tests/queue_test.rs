@@ -76,6 +76,7 @@ fn opts(server: &str) -> HookOptions {
         agent: "claude_code".into(),
         server: server.into(),
         team: Some("platform".into()),
+        token: Some("gt_abc".into()),
     }
 }
 
@@ -212,6 +213,7 @@ fn keeps_an_event_through_server_errors_and_sends_it_with_its_headers() {
     assert!(head.starts_with("POST /v1/hooks"));
     assert!(head.to_lowercase().contains("x-geared-agent: claude_code"));
     assert!(head.to_lowercase().contains("x-geared-team: platform"));
+    assert!(head.to_lowercase().contains("authorization: bearer gt_abc"));
     assert!(head.to_lowercase().contains("x-geared-time: "));
     assert!(body.contains("\"tool_use_id\":\"toolu_1\""));
     assert_eq!(rx.iter().count(), 2);

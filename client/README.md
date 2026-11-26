@@ -4,9 +4,11 @@ Sends Claude Code and Codex hook events to a Geared server. The hook writes each
 
 ```sh
 cargo install --path .
-geared hook --agent claude_code --server http://localhost:4000 --team platform < event.json
+geared hook --agent claude_code --server http://localhost:4000 --token gt_... < event.json
 geared sync
 geared status
 ```
+
+`--token` is an ingest token from the admin page of Geared. The client stores it with each queued event and sends it as `Authorization: Bearer <token>`. The token decides the team. `--team` sets the team only on a server without tokens.
 
 Set `GEARED_HOME` to use a folder other than `~/.geared`.
