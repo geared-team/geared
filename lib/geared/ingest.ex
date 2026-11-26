@@ -3,16 +3,18 @@ defmodule Geared.Ingest do
   Receives OTLP payloads from the agents, stores them and derives activity
   rows from them.
 
-  Geared stores only the attributes on the allowlist
-  (`Geared.Ingest.Attributes`), and a log body only when it is an event
-  name. Everything else, such as prompt text, tool arguments, the host name
+  Geared stores only the fields of the OTLP schema, the attributes on the
+  allowlist (`Geared.Ingest.Attributes`), and a log body only when it is an
+  event name (`scrub/2`). Everything else, such as unknown keys, such as prompt text, tool arguments, the host name
   and error messages, is removed before Geared stores anything. The
   scrubbed payload is stored first and on its own, so derivation can fail
   on an unknown shape without losing data, and `derive/1` can run again
   later.
 
   The rows come from the request body before scrubbing, so a derived field
-  such as a command prefix survives. A later `derive/1` from the stored
+  such as a command prefix survives. The rows read only the fields of the
+  schema (`Geared.Ingest.Otlp`), and `Geared.Activity.insert/3` keeps only
+  the attributes on the allowlist. A later `derive/1` from the stored
   payload cannot recover those fields.
 
   `team` is the team of the ingest token that sent the data, or nil without
@@ -27,7 +29,7 @@ defmodule Geared.Ingest do
 
   @doc "Stores an OTLP body in the OTLP/JSON shape and derives its rows."
   def ingest(signal, body, team \\ nil) when signal in ["metrics", "logs"] do
-    payload = Repo.insert!(%Payload{signal: signal, body: scrub(body), team: team})
+    payload = Repo.insert!(%Payload{signal: signal, body: scrub(signal, body), team: team})
 
     try do
       insert_rows(signal, body, payload.id, team)
@@ -131,11 +133,13 @@ defmodule Geared.Ingest do
         end),
       otlp_payloads:
         prune_rows("otlp_payloads", max(div(batch, 10), 1), fn from, to ->
-          Repo.query!("SELECT id, body FROM otlp_payloads WHERE id > $1 AND id <= $2", [from, to],
+          Repo.query!(
+            "SELECT id, signal, body FROM otlp_payloads WHERE id > $1 AND id <= $2",
+            [from, to],
             log: false
           ).rows
-          |> Enum.count(fn [id, body] ->
-            scrubbed = scrub(body)
+          |> Enum.count(fn [id, signal, body] ->
+            scrubbed = scrub(signal, body)
 
             scrubbed != body and
               Repo.query!("UPDATE otlp_payloads SET body = $2 WHERE id = $1", [id, scrubbed],
@@ -158,30 +162,52 @@ defmodule Geared.Ingest do
     |> Enum.sum_by(&fun.(&1, &1 + batch))
   end
 
-  @key_value_lists ["attributes", "filteredAttributes", "metadata"]
-
   @doc """
-  Removes the attributes that are not on the allowlist at every level of an
-  OTLP body. A log body or `eventName` stays only when it is an event name
-  (`Geared.Ingest.Otlp.name?/1`), because some agents send free text there.
+  Keeps only what Geared stores from an OTLP body in the OTLP/JSON shape.
+  The fields of the OTLP schema (`Geared.Ingest.Protobuf.fields/1`) are the
+  known keys, so the JSON and the protobuf paths keep the same fields:
+
+  - A key that the schema does not have for its message is removed, at every
+    level, for example an unknown key at the top of the request body.
+  - Every list of key-value pairs keeps only the attributes on the allowlist
+    (`Geared.Ingest.Attributes`), at every level, also inside a
+    `kvlistValue`.
+  - A message field keeps only a map (or a list of maps), and a scalar
+    field keeps only a scalar (or a list of scalars).
+  - A log body or `eventName` stays only when it is an event name
+    (`Geared.Ingest.Otlp.name?/1`), because some agents send free text there.
   """
-  def scrub(%{} = map) do
-    Enum.flat_map(map, fn
-      {key, list} when key in @key_value_lists and is_list(list) ->
-        [{key, list |> Enum.filter(&Attributes.keep?(&1["key"])) |> Enum.map(&scrub/1)}]
+  def scrub(signal, body), do: scrub_message(body, Protobuf.request(signal))
 
-      {"body", body} ->
-        if Otlp.name?(Otlp.any_value(body)), do: [{"body", body}], else: []
+  defp scrub_message(%{} = map, message) do
+    fields = Protobuf.fields(message)
 
-      {"eventName", name} ->
-        if Otlp.name?(name), do: [{"eventName", name}], else: []
-
-      {key, value} ->
-        [{key, scrub(value)}]
-    end)
-    |> Map.new()
+    for {key, value} <- map,
+        Map.has_key?(fields, key),
+        keep_value?(key, value),
+        {:ok, value} <- [scrub_field(fields[key], value)],
+        into: %{},
+        do: {key, value}
   end
 
-  def scrub(list) when is_list(list), do: Enum.map(list, &scrub/1)
-  def scrub(value), do: value
+  defp keep_value?("body", body), do: Otlp.name?(Otlp.any_value(body))
+  defp keep_value?("eventName", name), do: Otlp.name?(name)
+  defp keep_value?(_key, _value), do: true
+
+  defp scrub_field({:msg, :key_value}, list) when is_list(list),
+    do:
+      {:ok, for(%{} = kv <- list, Attributes.keep?(kv["key"]), do: scrub_message(kv, :key_value))}
+
+  defp scrub_field({:msg, message}, list) when is_list(list),
+    do: {:ok, for(%{} = value <- list, do: scrub_message(value, message))}
+
+  defp scrub_field({:msg, message}, %{} = value), do: {:ok, scrub_message(value, message)}
+  defp scrub_field({:msg, _message}, _value), do: :drop
+
+  defp scrub_field(_scalar, list) when is_list(list),
+    do: if(Enum.all?(list, &scalar?/1), do: {:ok, list}, else: :drop)
+
+  defp scrub_field(_scalar, value), do: if(scalar?(value), do: {:ok, value}, else: :drop)
+
+  defp scalar?(value), do: is_binary(value) or is_number(value) or is_boolean(value)
 end

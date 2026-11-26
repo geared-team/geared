@@ -567,12 +567,15 @@ A single developer, or a team of fewer than 5 people, sees the notice on most pa
 
 ## What Geared stores
 
-Geared stores only the OpenTelemetry attributes that it reads. The list is in `Geared.Ingest.Attributes`, with a comment for each key that names the code that reads it. Geared removes every other attribute before it writes a payload or a row, in resource, scope, log, metric point and exemplar attributes. Examples of removed attributes are `prompt`, `prompt_text`, `response`, `arguments`, `tool_parameters`, `host.name`, `os.type`, `terminal.type`, `user.account_uuid` and `organization.id`.
+Geared stores only the OpenTelemetry attributes that it reads. The list is in `Geared.Ingest.Attributes`, with a comment for each key that names the code that reads it. Geared removes every other attribute before it writes a payload or a row, in resource, scope, log, metric point and exemplar attributes, and inside a `kvlistValue`. Examples of removed attributes are `prompt`, `prompt_text`, `response`, `arguments`, `tool_parameters`, `host.name`, `os.type`, `terminal.type`, `user.account_uuid` and `organization.id`.
 
 - The list keeps the person and the team: `user.email`, `user.account_id`, `user.id` and `team.name`. Geared uses `user.account_id` and `user.id` as the person when the agent sends no email.
 - For an API error, Geared keeps only the status code (`status_code`, `http.response.status_code`). It removes the error message, because the message is free text. For a tool call, it keeps the error type, for example `ShellError`.
 - A log body stays only when it is an event name, such as `claude_code.api_request`. Codex sends some log lines with free text as the body, and Geared removes that text.
 - Geared reads the command prefix and the skill name from `arguments` and `tool_parameters` before it removes them. Only the result is stored (see "Claude Code").
+- Outside the attributes, Geared keeps only the fields of the OTLP schema, for example `timeUnixNano`, `body`, `severityText` and `dataPoints`. It removes every other key at every level, for example an unknown key at the top of a JSON body. The list of fields is the protobuf schema in `Geared.Ingest.Protobuf`, so the JSON and the protobuf paths keep the same fields. A field keeps only a value of its type: a map under a text field is removed.
+- The payload keeps some schema fields that Geared does not read, for example `description`, `unit`, `severityText`, `traceId` and `spanId`. These fields describe the telemetry and hold no prompt text.
+- A hook body is not stored. A hook row keeps only fixed values (see the `events` table below).
 
 Older versions of Geared stored all attributes except 7. Those rows keep the extra attributes until you remove them:
 

@@ -2,7 +2,7 @@ defmodule Geared.Ingest.Attributes do
   @moduledoc """
   The OpenTelemetry attributes that Geared stores: a closed list of the
   keys that the code reads. Geared drops every other attribute before it
-  writes a payload (`Geared.Ingest.scrub/1`) or a row
+  writes a payload (`Geared.Ingest.scrub/2`) or a row
   (`Geared.Activity.insert/3`), for example the host name, the operating
   system, the terminal type, organization and account UUIDs, and error
   messages.

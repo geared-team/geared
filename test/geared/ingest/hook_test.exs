@@ -239,6 +239,19 @@ defmodule Geared.Ingest.HookTest do
     assert byte_size(fp) == 12
   end
 
+  test "stores no unknown key of a hook body" do
+    body = %{
+      "session_id" => "s1",
+      "hook_event_name" => "Stop",
+      "transcript" => "secret-word",
+      "extra" => %{"prompt" => "secret-word"}
+    }
+
+    assert Ingest.hook(body, @headers) == 1
+    [row] = Repo.all(Event)
+    refute Jason.encode!(Map.take(row, [:attributes, :data])) =~ "secret-word"
+  end
+
   test "a turn end keeps the number of background tasks, also from the list of old clients" do
     stop = %{"session_id" => "s1", "hook_event_name" => "Stop"}
     tasks = [%{"id" => "a1", "status" => "running"}, %{"id" => "a2", "status" => "running"}]

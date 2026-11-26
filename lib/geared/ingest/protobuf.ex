@@ -158,10 +158,23 @@ defmodule Geared.Ingest.Protobuf do
     kvlist_value: %{1 => {"values", {:msg, :key_value}, :repeated}}
   }
 
+  @fields Map.new(@schema, fn {message, fields} ->
+            {message, Map.new(Map.values(fields), fn {name, type, _} -> {name, type} end)}
+          end)
+
+  @doc "The export request message of a signal."
+  def request("metrics"), do: :metrics_request
+  def request("logs"), do: :logs_request
+
+  @doc """
+  The fields of a message in the OTLP/JSON shape, as a map from the field
+  name to its type. `Geared.Ingest.scrub/2` keeps only these fields.
+  """
+  def fields(message), do: Map.fetch!(@fields, message)
+
   @doc "Decodes an ExportMetricsServiceRequest or ExportLogsServiceRequest."
   def decode(signal, binary) when signal in ["metrics", "logs"] do
-    message = if signal == "metrics", do: :metrics_request, else: :logs_request
-    {:ok, decode_message(binary, message)}
+    {:ok, decode_message(binary, request(signal))}
   rescue
     _ -> {:error, :invalid_protobuf}
   end

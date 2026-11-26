@@ -55,14 +55,21 @@ defmodule Geared.Ingest.Otlp do
 
   def events(_), do: []
 
-  @doc "Decodes an OTLP AnyValue into a plain JSON-compatible term."
+  @doc """
+  Decodes an OTLP AnyValue into a plain JSON-compatible term. A
+  `kvlistValue` keeps only the keys on the allowlist
+  (`Geared.Ingest.Attributes`), as in `Geared.Ingest.scrub/2`.
+  """
   def any_value(%{"stringValue" => v}), do: v
   def any_value(%{"boolValue" => v}), do: v
   def any_value(%{"intValue" => v}), do: number(v)
   def any_value(%{"doubleValue" => v}), do: number(v)
   def any_value(%{"bytesValue" => v}), do: v
   def any_value(%{"arrayValue" => a}), do: Enum.map(Map.get(a, "values", []), &any_value/1)
-  def any_value(%{"kvlistValue" => kv}), do: attributes(Map.get(kv, "values", []))
+
+  def any_value(%{"kvlistValue" => kv}),
+    do: kv |> Map.get("values", []) |> attributes() |> Geared.Ingest.Attributes.take()
+
   def any_value(_), do: nil
 
   defp attributes(nil), do: %{}

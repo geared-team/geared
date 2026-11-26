@@ -67,12 +67,63 @@ defmodule Geared.Ingest.AttributesTest do
   test "rows derived from the stored payload equal the rows from the request" do
     for {signal, name} <- @fixtures do
       body = otlp(name)
-      scrubbed = Ingest.scrub(body)
+      scrubbed = Ingest.scrub(signal, body)
 
       assert Enum.map(rows(signal, scrubbed), &derived/1) ==
                Enum.map(rows(signal, body), &derived/1),
              name
     end
+  end
+
+  test "keeps only the known keys of a JSON body, in the payload and in the rows" do
+    secret = %{"stringValue" => "secret-word"}
+
+    nested = %{
+      "key" => "trigger",
+      "value" => %{
+        "kvlistValue" => %{
+          "values" => [
+            %{"key" => "prompt", "value" => secret},
+            %{"key" => "user.email", "value" => %{"stringValue" => "ana@acme.com"}}
+          ]
+        }
+      }
+    }
+
+    %{"resourceLogs" => [rl | rest]} = otlp("claude_logs")
+    %{"scopeLogs" => [sl | sls]} = rl
+    %{"logRecords" => [record | records]} = sl
+
+    record =
+      record
+      |> Map.put("unknownField", secret)
+      |> Map.put("severityText", %{"text" => secret})
+      |> Map.update!("attributes", &[nested | &1])
+
+    sl = Map.merge(sl, %{"logRecords" => [record | records], "extra" => [secret]})
+
+    rl =
+      Map.merge(rl, %{"scopeLogs" => [sl | sls], "schemaUrl" => %{"url" => "secret-word"}})
+
+    body = %{"resourceLogs" => [rl | rest], "debug" => %{"prompt" => "secret-word"}}
+    payload = Ingest.ingest("logs", body)
+
+    stored = Jason.encode!(Repo.get!(Geared.Ingest.Payload, payload.id).body)
+    refute stored =~ "secret-word"
+    refute stored =~ ~s("debug")
+    refute stored =~ ~s("unknownField")
+    assert stored =~ ~s("kvlistValue":{"values":[{"key":"user.email")
+
+    rows = Repo.all(Event)
+    assert length(rows) == length(Otlp.events(body))
+    refute Jason.encode!(Enum.map(rows, &Map.take(&1, [:attributes, :data]))) =~ "secret-word"
+
+    [row] = Enum.filter(rows, &is_map(&1.attributes["trigger"]))
+    assert row.attributes["trigger"] == %{"user.email" => "ana@acme.com"}
+
+    # The protobuf path skips unknown fields, so a clean body stays the same.
+    clean = otlp("claude_logs")
+    assert Ingest.scrub("logs", Ingest.scrub("logs", clean)) == Ingest.scrub("logs", clean)
   end
 
   test "drops a log body that is free text" do
@@ -139,7 +190,7 @@ defmodule Geared.Ingest.AttributesTest do
 
     assert Enum.all?(events ++ points, &(Map.keys(&1.attributes) -- Attributes.keys() == []))
     assert Repo.get!(Event, first.id).data == %{"status_code" => "500"}
-    assert Repo.get!(Geared.Ingest.Payload, payload.id).body == Ingest.scrub(raw)
+    assert Repo.get!(Geared.Ingest.Payload, payload.id).body == Ingest.scrub("logs", raw)
 
     assert Ingest.prune_stored(3) == %{events: 0, metric_points: 0, otlp_payloads: 0}
   end

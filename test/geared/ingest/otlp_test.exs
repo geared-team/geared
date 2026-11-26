@@ -99,9 +99,11 @@ defmodule Geared.Ingest.OtlpTest do
     assert Otlp.any_value(%{"arrayValue" => %{}}) == []
 
     assert Otlp.any_value(%{
-             "kvlistValue" => %{"values" => [%{"key" => "k", "value" => %{"intValue" => "1"}}]}
+             "kvlistValue" => %{
+               "values" => [%{"key" => "model", "value" => %{"intValue" => "1"}}]
+             }
            }) ==
-             %{"k" => 1}
+             %{"model" => 1}
 
     assert Otlp.any_value(%{}) == nil
   end
