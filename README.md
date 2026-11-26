@@ -8,11 +8,25 @@ Geared measures leverage by team, and also for each person. The people page show
 
 ### With Docker Compose
 
-1. Set a secret: `export SECRET_KEY_BASE=$(openssl rand -base64 48)`.
-2. Run `docker compose up`.
-3. Open http://localhost:4000.
+1. Run `docker compose up -d`.
+2. Open http://localhost:4000. The overview links to the setup page.
+3. On the setup page, make a token, run the command for your agent, and wait for the first event (see "Connect an agent").
 
-The Dockerfile and the Compose file were not built in a container yet. The release that they run was built and tested on macOS.
+Compose pulls the image in `GEARED_IMAGE`. The default is `ghcr.io/geared/geared:latest`, which is not published yet. When the pull fails, Compose builds the image from this folder. The build took 70 s on 4 CPUs.
+
+At the first start, Geared makes a random secret key and keeps it in the `data` volume. The key signs the login cookies, so keep the volume. To use your own key, set `SECRET_KEY_BASE`.
+
+Set these variables before `docker compose up -d` when you need them:
+
+- `GEARED_PORT`: the port on the host. The default is 4000.
+- `PHX_HOST`, `PHX_URL_PORT` and `PHX_URL_SCHEME`: the public URL in the login emails. The setup page shows the address that your browser used.
+- `GEARED_ADMIN_EMAIL`: the first admin (see "Add the first admin").
+- `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes.
+- `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS` and the SMTP variables: see the sections below.
+
+To change a variable later, set it and run `docker compose up -d` again. Compose starts Geared again with the new value in about 15 s.
+
+On a Mac with Podman and Compose v2.23, `docker compose up -d` with a built image showed the first page after 6 to 7 s. The first agent session showed on the overview 41 s and 61 s after `docker compose up -d`, in two runs from empty volumes.
 
 ### With Elixir
 
@@ -63,13 +77,23 @@ Without `SMTP_HOST`, production writes each email to the log, with the link. A p
 
 ## Connect an agent
 
-Open http://localhost:4000/setup. The page shows the configuration for each agent, with the URL of your server and an optional team name. It also shows when Geared received the last event from each agent.
+Open http://localhost:4000/setup. The page has three steps:
+
+1. Make an ingest token. Enter a team name and click "Make a token". Geared adds the team and shows the token once. The commands on the page contain it. A single developer on one machine can skip this step.
+2. Copy the command for Claude Code or Codex into a terminal. The command sets the variables only for that process, so it changes no file.
+3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview.
+
+The commands use the address that your browser used to open Geared. Open Geared with the address that the machines of the agents can reach.
+
+Below the three steps, the page shows the configuration that keeps telemetry on for every session, the managed settings for a company, the hooks that link pull requests, and the other agents. It also shows when Geared received the last event from each agent.
 
 Geared accepts OTLP over HTTP with protobuf or JSON, on `POST /v1/metrics` and `POST /v1/logs`. It also accepts bodies compressed with gzip. Agent hooks send JSON to `POST /v1/hooks`.
 
 ### Ingest tokens
 
 Agents send an ingest token in `Authorization: Bearer <token>` to `/v1/logs`, `/v1/metrics` and `/v1/hooks`.
+
+An admin makes the first token on `/setup` (see "Connect an agent"). To make more tokens:
 
 1. Open `/admin` as an admin.
 2. Add a team.
@@ -102,7 +126,7 @@ OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>" \
 claude
 ```
 
-To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`. Also add the `hooks` block from the setup page, so Geared can link pull requests to sessions. For every machine in a company, put both blocks in `managed-settings.json`.
+To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`. To link pull requests to sessions, install the Geared client and add the `hooks` block from the setup page (see "The Geared client"). For every machine in a company, put both blocks in `managed-settings.json`.
 
 Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
 
@@ -448,7 +472,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
-- **Setup (`/setup`):** the agent configuration with the ingest token, the hook and the data that Geared received from each agent.
+- **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.
 
