@@ -176,6 +176,7 @@ defmodule Geared.NotifyTest do
       assert length(alerts) == 4
     end
 
+    @tag :capture_log
     test "a failed send is tried again on the next run" do
       {:ok, _} =
         Notify.save_setting(%{

@@ -24,6 +24,7 @@ defmodule GearedWeb.Router do
     live "/context", ContextLive
     live "/outcomes", OutcomesLive
     live "/delivery", DeliveryLive
+    live "/settings", SettingsLive
   end
 
   scope "/v1", GearedWeb do

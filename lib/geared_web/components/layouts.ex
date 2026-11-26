@@ -57,7 +57,8 @@ defmodule GearedWeb.Layouts do
                 {"Usage", "/usage"},
                 {"Permissions", "/permissions"},
                 {"Configs", "/configs"},
-                {"Setup", "/setup"}
+                {"Setup", "/setup"},
+                {"Settings", "/settings"}
               ]
             }
             navigate={path}

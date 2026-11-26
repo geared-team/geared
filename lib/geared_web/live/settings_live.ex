@@ -1,0 +1,287 @@
+defmodule GearedWeb.SettingsLive do
+  @moduledoc """
+  Monthly budgets and Slack webhooks for each team and for all teams, and a
+  button that builds and sends a test digest. The page never shows a stored
+  webhook URL, only its end.
+  """
+
+  use GearedWeb, :live_view
+
+  alias Geared.{Analytics, Notify}
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok, socket |> assign(digest: nil) |> reset_form() |> load()}
+  end
+
+  @impl true
+  def handle_event("validate", %{"setting" => params}, socket) do
+    changeset = Notify.change_setting(%Notify.Setting{}, params)
+    {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
+  end
+
+  def handle_event("save", %{"setting" => params}, socket) do
+    case Notify.save_setting(params) do
+      {:ok, setting} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Saved the setting for #{label(setting.team)}.")
+         |> reset_form()
+         |> load()}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, form: to_form(changeset, action: :insert))}
+    end
+  end
+
+  def handle_event("edit", %{"team" => team}, socket) do
+    setting = Notify.get_setting(blank(team))
+
+    params = %{
+      "team" => team,
+      "budget_usd" =>
+        setting.budget_usd && :erlang.float_to_binary(setting.budget_usd, decimals: 2)
+    }
+
+    {:noreply, assign(socket, form: to_form(Notify.change_setting(%Notify.Setting{}, params)))}
+  end
+
+  def handle_event("remove_webhook", %{"team" => team}, socket) do
+    {:ok, _} = team |> blank() |> Notify.get_setting() |> Notify.remove_webhook()
+
+    {:noreply,
+     socket |> put_flash(:info, "Removed the webhook of #{label(blank(team))}.") |> load()}
+  end
+
+  def handle_event("delete", %{"team" => team}, socket) do
+    {:ok, _} = team |> blank() |> Notify.get_setting() |> Notify.delete_setting()
+
+    {:noreply,
+     socket |> put_flash(:info, "Deleted the setting of #{label(blank(team))}.") |> load()}
+  end
+
+  def handle_event("test_digest", %{"team" => team}, socket) do
+    {digest, result} = Notify.send_test_digest(blank(team))
+
+    socket =
+      case result do
+        :ok ->
+          put_flash(socket, :info, "Sent the test digest to Slack.")
+
+        :no_webhook ->
+          put_flash(
+            socket,
+            :info,
+            "Built the test digest. No webhook is set, so Geared sent nothing."
+          )
+
+        {:error, reason} ->
+          put_flash(socket, :error, "Slack did not accept the digest: #{inspect(reason)}.")
+      end
+
+    {:noreply, assign(socket, digest: digest)}
+  end
+
+  defp load(socket) do
+    now = DateTime.utc_now()
+    settings = Notify.list_settings()
+
+    rows =
+      for s <- settings do
+        %{
+          setting: s,
+          spend: s.budget_usd && Notify.month_spend(s.team, now),
+          webhook: Notify.mask(s.slack_webhook)
+        }
+      end
+
+    teams = Enum.uniq(Analytics.teams() ++ Enum.reject(Enum.map(settings, & &1.team), &is_nil/1))
+    assign(socket, rows: rows, teams: Enum.sort(teams))
+  end
+
+  defp reset_form(socket),
+    do: assign(socket, form: to_form(Notify.change_setting(%Notify.Setting{}, %{})))
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash}>
+      <.page_header eyebrow="Settings">
+        Digest and budgets
+        <:subtitle>
+          Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. Times are in the {Analytics.timezone()} time zone.
+        </:subtitle>
+        <:actions>
+          <.button
+            id="test-digest"
+            phx-click="test_digest"
+            phx-value-team=""
+            phx-disable-with="Building…"
+          >
+            <.icon name="hero-paper-airplane-micro" /> Send a test digest
+          </.button>
+        </:actions>
+      </.page_header>
+
+      <.card id="settings" title="Budgets and Slack webhooks">
+        <div class="overflow-x-auto">
+          <table :if={@rows != []} class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Team</.th>
+                <.th numeric>Budget, USD</.th>
+                <.th numeric>Spent this month</.th>
+                <.th>Slack webhook</.th>
+                <.th numeric>Actions</.th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={row <- @rows}
+                id={"setting-#{row.setting.id}"}
+                class="border-t border-border"
+              >
+                <td class="py-2.5 pr-4">{label(row.setting.team)}</td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                  {if row.setting.budget_usd, do: usd(row.setting.budget_usd), else: "–"}
+                </td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                  <span :if={row.spend} class={spend_tone(row.spend, row.setting.budget_usd)}>
+                    {usd(row.spend)} · {round(row.spend / row.setting.budget_usd * 100)}%
+                  </span>
+                  <span :if={!row.spend}>–</span>
+                </td>
+                <td class="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
+                  {row.webhook || "–"}
+                </td>
+                <td class="py-2.5">
+                  <div class="flex flex-wrap justify-end gap-1">
+                    <.button variant="ghost" phx-click="edit" phx-value-team={row.setting.team || ""}>
+                      Edit
+                    </.button>
+                    <.button
+                      id={"test-digest-#{row.setting.id}"}
+                      variant="ghost"
+                      phx-click="test_digest"
+                      phx-value-team={row.setting.team || ""}
+                      phx-disable-with="Building…"
+                    >
+                      Test digest
+                    </.button>
+                    <.button
+                      :if={row.webhook}
+                      variant="ghost"
+                      phx-click="remove_webhook"
+                      phx-value-team={row.setting.team || ""}
+                      data-confirm="Remove this webhook?"
+                    >
+                      Remove webhook
+                    </.button>
+                    <.button
+                      variant="ghost"
+                      phx-click="delete"
+                      phx-value-team={row.setting.team || ""}
+                      data-confirm="Delete this setting?"
+                    >
+                      Delete
+                    </.button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <.empty :if={@rows == []}>No budget or webhook yet. Add one below.</.empty>
+        <p class="mt-3 text-xs text-muted-foreground">
+          Spend is the cost of all model requests in the calendar month, as on the home page. The digest of a team goes to the webhook of that team. A budget alert goes to the webhook of its team, else to the webhook for all teams.
+        </p>
+      </.card>
+
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="setting-form-card" title="Add or change a setting">
+          <.form for={@form} id="setting-form" phx-change="validate" phx-submit="save">
+            <div class="mb-2">
+              <label for="setting-team" class="block">
+                <span class="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                  Team
+                </span>
+                <select
+                  id="setting-team"
+                  name={@form[:team].name}
+                  class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition focus:border-ring focus:glow"
+                >
+                  <option value="">All teams</option>
+                  <option :for={team <- @teams} value={team} selected={@form[:team].value == team}>
+                    {team}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <.input
+              field={@form[:budget_usd]}
+              type="number"
+              step="0.01"
+              min="0"
+              label="Monthly budget, USD"
+              placeholder="No budget"
+            />
+            <.input
+              field={@form[:slack_webhook]}
+              value={@form.params["slack_webhook"]}
+              type="password"
+              autocomplete="off"
+              label="Slack incoming webhook URL"
+              placeholder={webhook_hint(@rows, @form[:team].value)}
+            />
+            <.button type="submit" variant="primary" class="mt-2" phx-disable-with="Saving…">
+              Save
+            </.button>
+          </.form>
+        </.card>
+
+        <.card id="digest-preview" title="Test digest">
+          <div :if={@digest} class="space-y-4">
+            <p class="font-medium">{@digest.title}</p>
+            <div :for={a <- @digest.answers} class="text-sm">
+              <p class="font-mono text-[11px] uppercase tracking-[0.16em] text-accent-ink">
+                {a.label} · {a.value}
+                <span :if={a.delta} class="text-muted-foreground">{elem(a.delta, 0)}</span>
+              </p>
+              <p class="mt-1">{a.sentence}</p>
+            </div>
+            <ul class="divide-y divide-border text-sm">
+              <li :for={f <- @digest.findings} class="py-2">
+                <p class="font-medium">{f.title}</p>
+                <p class="text-muted-foreground">{f.detail}</p>
+              </li>
+            </ul>
+            <.empty :if={@digest.findings == []}>Nothing to trim this week.</.empty>
+          </div>
+          <.empty :if={!@digest}>
+            Press "Send a test digest" to see the digest that Geared sends on Monday.
+          </.empty>
+        </.card>
+      </div>
+    </Layouts.app>
+    """
+  end
+
+  defp webhook_hint(rows, team) do
+    team = blank(team)
+
+    case Enum.find(rows, &(&1.setting.team == team)) do
+      %{webhook: masked} when is_binary(masked) -> "Stored: #{masked}. Leave blank to keep it."
+      _other -> "https://hooks.slack.com/services/…"
+    end
+  end
+
+  defp spend_tone(spend, budget) when spend >= budget, do: "text-destructive"
+  defp spend_tone(spend, budget) when spend >= budget * 0.8, do: "text-warning"
+  defp spend_tone(_spend, _budget), do: nil
+
+  defp label(nil), do: "All teams"
+  defp label(team), do: team
+
+  defp blank(""), do: nil
+  defp blank(team), do: team
+end

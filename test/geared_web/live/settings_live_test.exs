@@ -1,0 +1,45 @@
+defmodule GearedWeb.SettingsLiveTest do
+  use GearedWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+
+  @webhook "https://hooks.slack.com/services/T000/B000/secret"
+
+  test "saves a budget and a webhook, and shows only the end of the webhook", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings")
+
+    view
+    |> form("#setting-form", setting: %{team: "", budget_usd: "200", slack_webhook: @webhook})
+    |> render_submit()
+
+    row = "#setting-#{Geared.Notify.get_setting(nil).id}"
+    assert has_element?(view, row, "$200.00")
+    assert has_element?(view, row, "hooks.slack.com/…cret")
+    refute render(view) =~ "B000/secret"
+
+    # The edit form never puts the stored webhook in the page.
+    view |> element("#{row} button", "Edit") |> render_click()
+    refute render(view) =~ "B000/secret"
+    assert has_element?(view, ~s(#setting-form input[placeholder*="Leave blank to keep it"]))
+  end
+
+  test "the test digest shows the digest and sends it to the webhook", %{conn: conn} do
+    {:ok, _} = Geared.Notify.save_setting(%{"team" => "", "slack_webhook" => @webhook})
+    test = self()
+
+    Req.Test.stub(Geared.Notify.Slack, fn conn ->
+      send(test, {:slack, conn.request_path})
+      Req.Test.text(conn, "ok")
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/settings")
+    Req.Test.allow(Geared.Notify.Slack, self(), view.pid)
+
+    view |> element("#test-digest") |> render_click()
+
+    assert has_element?(view, "#digest-preview", "Geared weekly digest: all teams")
+    assert_received {:slack, "/services/T000/B000/secret"}
+    # A test digest does not count as the weekly digest.
+    assert Geared.Repo.aggregate("notify_sent", :count) == 0
+  end
+end

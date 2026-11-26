@@ -100,7 +100,9 @@ defmodule GearedWeb.CoreComponents do
   attr :type, :string, default: "text"
   attr :field, Phoenix.HTML.FormField, doc: "a form field struct, for example: @form[:email]"
   attr :errors, :list, default: []
-  attr :rest, :global, include: ~w(autocomplete disabled maxlength placeholder readonly required)
+
+  attr :rest, :global,
+    include: ~w(autocomplete disabled maxlength min placeholder readonly required step)
 
   def input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     errors = if Phoenix.Component.used_input?(field), do: field.errors, else: []
