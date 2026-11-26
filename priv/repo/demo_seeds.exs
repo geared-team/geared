@@ -344,7 +344,77 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           }
         end
 
-      logs.(team, requests ++ tools ++ prompts ++ typed ++ skills)
+      # About 40% of the interactive Claude Code sessions start subagents,
+      # which take 20 to 40% of the cost of the session. Every session has
+      # overhead requests: a session title and prompt suggestions. The
+      # choices come from the session ID, so the random numbers of the rest
+      # of the seed do not change.
+      main_cost =
+        for r <- requests, a <- r["attributes"], a["key"] == "cost_usd", reduce: 0.0 do
+          sum -> sum + elem(Float.parse(a["value"]["stringValue"]), 0)
+        end
+
+      runs =
+        if agent == "claude_code" and not autonomous and :erlang.phash2({id, :subagents}, 100) < 40 do
+          share = 0.2 + :erlang.phash2({id, :share}, 21) / 100
+          count = 1 + :erlang.phash2({id, :runs}, 3)
+
+          for run <- 1..count do
+            type = Enum.at(["Explore", "general-purpose", "Plan"], :erlang.phash2({id, run}, 3))
+            agent_id = "a" <> (:crypto.hash(:md5, "#{id}-#{run}") |> Base.encode16(case: :lower) |> binary_part(0, 16))
+            {agent_id, type, run, main_cost * share / (1 - share) / count}
+          end
+        else
+          []
+        end
+
+      subagents =
+        for {agent_id, type, run, cost} <- runs, i <- 1..5 do
+          %{
+            "timeUnixNano" => nanos.(DateTime.add(start, run * 600 + i * 20)),
+            "body" => %{"stringValue" => "claude_code.api_request"},
+            "attributes" =>
+              ids ++
+                [
+                  attr.("query_source", "agent:builtin:#{type}"),
+                  attr.("agent_id", agent_id),
+                  attr.("agent.name", type),
+                  attr.("request_id", "#{id}-#{agent_id}-#{i}"),
+                  attr.("model", "claude-opus-5-5"),
+                  attr.("cost_usd", Float.round(cost / 5, 6)),
+                  attr.("input_tokens", 2),
+                  attr.("output_tokens", 400),
+                  attr.("cache_read_tokens", 47_000),
+                  attr.("cache_creation_tokens", 5_000)
+                ]
+          }
+        end
+
+      overhead =
+        for {source, i} <- Enum.with_index(["generate_session_title" | List.duplicate("prompt_suggestion", length(typed))]),
+            agent == "claude_code" do
+          %{
+            "timeUnixNano" => nanos.(DateTime.add(start, 30 + i * 900)),
+            "body" => %{"stringValue" => "claude_code.api_request"},
+            "attributes" =>
+              ids ++
+                [
+                  attr.("query_source", source),
+                  attr.("request_id", "#{id}-o#{i}"),
+                  attr.("model", if(i == 0, do: "claude-haiku-5-5", else: "claude-opus-5-5")),
+                  attr.("cost_usd", if(i == 0, do: 0.00014, else: 0.017))
+                ]
+          }
+        end
+
+      logs.(team, requests ++ tools ++ prompts ++ typed ++ skills ++ subagents ++ overhead)
+
+      for {agent_id, type, run, _cost} <- runs do
+        Ingest.hook(
+          %{"session_id" => id, "hook_event_name" => "SubagentStart", "agent_id" => agent_id, "agent_type" => type},
+          %{"x-geared-agent" => "claude_code", "x-geared-team" => team, "x-geared-time" => "#{DateTime.to_unix(DateTime.add(start, run * 600))}"}
+        )
+      end
 
       # Codex reports no human time, so its turns come from the hook.
       if agent == "codex" and not autonomous do

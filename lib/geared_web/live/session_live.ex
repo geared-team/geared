@@ -99,6 +99,7 @@ defmodule GearedWeb.SessionLive do
           value={"#{@session.requests}"}
           hint={"#{compact(@session.tokens)} tokens"}
         />
+        <.fact :if={@session.subagents > 0} label="Subagent runs" value={"#{@session.subagents}"} />
         <.fact :if={@session.branch} label="Branch" value={@session.branch} />
         <.fact :if={@session.team} label="Team" value={@session.team} />
         <.fact label="Commits" value={int(@session.measures["commits"])} />
