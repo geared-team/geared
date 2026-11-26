@@ -14,9 +14,16 @@ defmodule Geared.Analytics.Permissions do
   def permissions(filters) do
     # Codex can send two tool results for one call, and an exporter can send a
     # batch twice. One command for each call keeps every decision counted once.
+    # Only the sessions with a decision in the filters can match.
+    decided =
+      from(d in Event, where: d.kind == "tool_decision", select: d.session_id)
+      |> scope(filters)
+
     commands =
       from(r in Event,
-        where: r.kind == "tool_result" and not is_nil(fragment("?->>'call_id'", r.data)),
+        where:
+          r.kind == "tool_result" and not is_nil(fragment("?->>'call_id'", r.data)) and
+            r.session_id in subquery(decided),
         group_by: [r.session_id, fragment("?->>'call_id'", r.data)],
         select: %{
           session_id: r.session_id,
