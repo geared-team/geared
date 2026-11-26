@@ -262,9 +262,45 @@ The people page has one row for each person, under a total row for each team. Th
 
 The Codex terminal UI starts an internal thread with its own conversation ID and no marker. That thread counts as one more interactive session in the session and after-hours counts.
 
+## Changes: before and after
+
+The changes page answers the question "did the change help?". Examples: "we switched the default model to Opus 5.5 on the 3rd", "we rolled out CLAUDE.md v2", "team Platform started using the review skill".
+
+A change has a date and time, a title, an optional note and a scope. The scope is all teams or one team. A change can also name one repository, but the repository is only a label: the numbers cover the whole team. Enter the time in the dashboard time zone (`GEARED_TIMEZONE`).
+
+Who can do what:
+
+- **admin:** adds and removes changes for all teams or for any team.
+- **lead:** adds and removes changes only for one of their own teams. A lead cannot add a change for all teams.
+- **member:** reads the changes.
+
+Everybody sees the changes for all teams and the changes of their own teams. The comparison of a change for all teams covers only the teams of the person.
+
+### The comparison
+
+Geared compares two windows of the same length: the days before the change and the days after it. Choose 7, 14 or 28 days. The default is 14 days. The numbers come from the same functions as the other pages:
+
+- Ratio, Friction and Slip (escape rate), from the overview totals.
+- Cost per session and active people.
+- Code survival of the agent pull requests that merged in each window.
+- Time to merge and commits after open, for agent and for human pull requests, as in the Slip answer.
+
+Each row shows the value before, the value after, the change and the sample size of each window. A share (escape rate, survival) changes in percentage points. The other numbers change in percent.
+
+Rules:
+
+- **Cut at now:** the after window never goes past now. When the after window is not complete, the before window gets the same length, and the page says how many days the windows cover.
+- **Full data:** when the data does not cover the whole before window, the page shows no comparison. The home page uses the same rule.
+- **Minimum sample:** a change shows only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Ratio, Friction, Slip) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows "Sample too small".
+- **Same age for survival:** older merges had more time to lose lines. So Geared compares survival at one age after the merge: the oldest age where both windows reach the minimum sample.
+- **Escape rate:** recent merges had less time for a revert, so the escape rate of the after window can be low at first. The page says so.
+- **Overlap:** when another change falls inside the windows, the page shows a warning. Two changes overlap when one of them is for all teams, or when both are for the same team.
+
+The comparison shows what changed in the same period. It does not show that the change caused it.
+
 ## Demo data
 
-`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago, so their seats show as idle. Use a separate database:
+`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago, so their seats show as idle. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -292,6 +328,7 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 - **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
+- **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
