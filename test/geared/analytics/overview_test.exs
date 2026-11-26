@@ -177,6 +177,7 @@ defmodule Geared.Analytics.OverviewTest do
 
     Repo.update_all(from(p in PullRequest, where: p.number == 1),
       set: [
+        opened_at: opened,
         reviews: 2,
         reviewers: ["jo"],
         changes_requested: 1,
@@ -186,6 +187,7 @@ defmodule Geared.Analytics.OverviewTest do
 
     Repo.update_all(from(p in PullRequest, where: p.number in [2, 3]),
       set: [
+        opened_at: opened,
         reviews: 1,
         reviewers: ["jo", "al"],
         changes_requested: 0,
