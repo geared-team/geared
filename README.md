@@ -28,7 +28,7 @@ Set these variables before `docker compose up -d` when you need them:
 
 To change a variable later, set it and run `docker compose up -d` again. Compose starts Geared again with the new value in about 15 s.
 
-On a Mac with Podman and Compose v2.23, `docker compose up -d` with a built image showed the first page after 6 to 7 s. The first agent session showed on the overview 41 s and 61 s after `docker compose up -d`, in two runs from empty volumes.
+On a Mac with Podman and Compose v2.23, `docker compose up -d` with a built image showed the first page after 6 to 7 s. The first agent session showed on the overview 40 s to 61 s after `docker compose up -d`, in three runs from empty volumes. The pull of the image is not in these times.
 
 ### With Elixir
 
