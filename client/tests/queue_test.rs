@@ -56,30 +56,27 @@ fn entry(path: &PathBuf) -> Value {
 }
 
 #[test]
-fn keeps_commits_whole_and_other_tool_calls_and_prompts_as_sizes_only() {
+fn keeps_commits_whole_and_other_tool_calls_as_sizes_only() {
     assert_eq!(keep("not json"), None);
 
-    // A commit keeps its output, so the server can read the SHA.
+    // A commit keeps its output, so the server can read the SHA. The folder
+    // stays on the machine.
     let commit = keep(&event("git commit -m x")).unwrap();
     assert!(commit.to_string().contains("a07bb86"));
+    assert!(commit.get("cwd").is_none());
 
     // Any other command keeps only the tool name and sizes.
     let mut cat: Value = serde_json::from_str(&event("cat secrets.txt")).unwrap();
     cat["tool_name"] = "Bash".into();
     let other = keep(&cat.to_string()).unwrap();
     assert_eq!(other["tool_name"], "Bash");
+    assert_eq!(other["tool_use_id"], "toolu_1");
     assert_eq!(
         other["tool_result_bytes"],
         cat["tool_response"].to_string().len()
     );
     assert!(!other.to_string().contains("secrets"));
     assert!(!other.to_string().contains("a07bb86"));
-
-    // A prompt keeps only its length.
-    let prompt = json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "fix the bug" });
-    let kept = keep(&prompt.to_string()).unwrap();
-    assert_eq!(kept["prompt_length"], 11);
-    assert!(!kept.to_string().contains("fix the bug"));
 
     // Cursor sends the command and the output at the top level.
     let cursor = json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "git commit -m x", "output": "[main a07bb86] x" });
@@ -91,14 +88,65 @@ fn keeps_commits_whole_and_other_tool_calls_and_prompts_as_sizes_only() {
     let kept = keep(&ls.to_string()).unwrap();
     assert_eq!(kept["tool_result_bytes"], 6);
     assert!(!kept.to_string().contains("secret"));
+}
 
-    // Turn ends and OpenCode usage stay whole. Other events are not kept.
-    for hook in ["Stop", "Usage"] {
-        let e = json!({ "session_id": "s1", "hook_event_name": hook, "message_id": "m1" });
-        assert_eq!(keep(&e.to_string()), Some(e));
+/// Real Claude Code 2.1 hook events, with neutral IDs, paths and text.
+fn fixture(hook: &str, nth: usize) -> String {
+    include_str!("fixtures/claude_code_hooks.jsonl")
+        .lines()
+        .filter(|l| l.contains(&format!("\"hook_event_name\": \"{hook}\"")))
+        .nth(nth)
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn prompts_keep_their_length_and_origin_but_not_their_text() {
+    let human = keep(&fixture("UserPromptSubmit", 0)).unwrap();
+    assert_eq!(
+        human,
+        json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt_id": "p2", "prompt_length": 19, "prompt_origin": "human" })
+    );
+
+    let origin = |input: String| keep(&input).unwrap()["prompt_origin"].clone();
+    assert_eq!(origin(fixture("UserPromptSubmit", 1)), "agent");
+    assert_eq!(origin(fixture("UserPromptSubmit", 2)), "cross_session");
+    let task = json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "\n <task-notification>done</task-notification>" });
+    assert_eq!(origin(task.to_string()), "task");
+}
+
+#[test]
+fn other_events_keep_only_the_whitelist_and_the_number_of_background_tasks() {
+    // The Stop event has the last message, the transcript and two tasks.
+    assert_eq!(
+        keep(&fixture("Stop", 0)).unwrap(),
+        json!({ "session_id": "s1", "hook_event_name": "Stop", "prompt_id": "p2", "background_tasks": 2 })
+    );
+    assert_eq!(
+        keep(&fixture("SubagentStop", 1)).unwrap(),
+        json!({ "session_id": "s1", "hook_event_name": "SubagentStop", "prompt_id": "p7", "agent_id": "a8", "agent_type": "", "background_tasks": 0 })
+    );
+
+    // An event name and a field that the client does not know.
+    let unknown = json!({ "session_id": "s1", "hook_event_name": "TeamMessage", "body": "secret", "model": "m", "tool_use_id": "t1" });
+    assert_eq!(
+        keep(&unknown.to_string()).unwrap(),
+        json!({ "session_id": "s1", "hook_event_name": "TeamMessage", "model": "m", "background_tasks": 0 })
+    );
+
+    // The OpenCode usage event keeps its tokens and cost.
+    let usage = json!({ "session_id": "s1", "hook_event_name": "Usage", "message_id": "m1", "tokens": { "input": 5 }, "cost": 0.1 });
+    let kept = keep(&usage.to_string()).unwrap();
+    assert_eq!(kept["tokens"], usage["tokens"]);
+    assert_eq!(kept["cost"], 0.1);
+
+    for line in include_str!("fixtures/claude_code_hooks.jsonl").lines() {
+        let kept = keep(line).unwrap().to_string();
+        assert!(
+            !kept.contains("secret") && !kept.contains("/home/dev"),
+            "{kept}"
+        );
     }
-    let note = json!({ "session_id": "s1", "hook_event_name": "Notification" });
-    assert_eq!(keep(&note.to_string()), None);
 }
 
 #[test]
@@ -178,6 +226,7 @@ fn queues_session_starts_with_a_config_fingerprint() {
     let hash = format!("{:016x}", geared::fnv1a(b"Use mix test."));
     assert_eq!(entry["body"]["geared_config"]["CLAUDE.md"], hash);
     assert!(!entry.to_string().contains("Use mix test."));
+    assert!(entry["body"].get("cwd").is_none());
 }
 
 #[test]
