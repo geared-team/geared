@@ -25,7 +25,7 @@ Set these variables before `docker compose up -d` when you need them:
 - `GEARED_ADMIN_EMAIL`: the first admin (see "Add the first admin").
 - `GEARED_INGEST_URL`: the address that agents send to, if it is not the address of the pages. For example `https://ingest.example.com` next to `https://app.example.com`. The setup page puts it into the agent commands.
 - `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes.
-- `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS` and the SMTP variables: see the sections below.
+- `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS`, `GEARED_MIN_GROUP_SIZE` and the SMTP variables: see the sections below.
 
 To change a variable later, set it and run `docker compose up -d` again. Compose starts Geared again with the new value in about 15 s.
 
@@ -563,7 +563,7 @@ Where the rules apply:
 
 Rule 2 compares the teams inside one view, after the agent filter of the view. It does not compare two views. For example, the view of all agents minus the view of one agent can give the numbers of a small group that uses the other agent. Two views of different periods have the same limit. The budget alerts and the spend on the settings page do not use the minimum group. An alert sends the spend of a team to the Slack webhook that an admin set for that team, or for all teams.
 
-A single developer, or a team of fewer than 5 people, sees the notice on most pages. To see the numbers on such an install, set `config :geared, :min_group_size` in `config/config.exs` to a lower number. The value is part of the build, so a release or a Docker image needs a new build after the change. Then the promise of 5 people does not hold.
+A single developer, or a team of fewer than 5 people, sees the notice on most pages. To see the numbers on such an install, set `GEARED_MIN_GROUP_SIZE` to a lower number, for example `GEARED_MIN_GROUP_SIZE=1`. Then the promise of 5 people does not hold.
 
 ## What Geared stores
 
