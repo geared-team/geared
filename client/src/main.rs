@@ -1,6 +1,6 @@
 //! geared hook --agent claude_code|codex --server URL [--team NAME] [--token TOKEN]
-//!     Reads a PostToolUse hook event on stdin and queues it. Always exits 0,
-//!     so the agent never sees an error.
+//!     Reads a hook event on stdin, keeps only the fields that Geared uses
+//!     and queues them. Always exits 0, so the agent never sees an error.
 //! geared sync
 //!     Sends the queued events to the server, with retries.
 //! geared status
