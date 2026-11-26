@@ -13,30 +13,23 @@ defmodule Geared.Analytics.Permissions do
   """
   def permissions(filters) do
     # Codex can send two tool results for one call, and an exporter can send a
-    # batch twice. One command for each call keeps every decision counted once.
-    # Only the sessions with a decision in the filters can match. A list, not
-    # a subquery, so Postgres reads their rows through an index.
-    decided =
-      from(d in Event, where: d.kind == "tool_decision", distinct: true, select: d.session_id)
-      |> scope(filters)
-      |> Repo.all()
-
+    # batch twice. One command for each decision keeps every decision counted
+    # once. Each decision reads only the tool results with its call ID, through
+    # the call ID index.
     commands =
       from(r in Event,
         where:
-          r.kind == "tool_result" and not is_nil(fragment("?->>'call_id'", r.data)) and
-            r.session_id in ^decided,
-        group_by: [r.session_id, fragment("?->>'call_id'", r.data)],
-        select: %{
-          session_id: r.session_id,
-          call_id: fragment("?->>'call_id'", r.data),
-          command: max(fragment("?->>'command'", r.data))
-        }
+          r.kind == "tool_result" and
+            fragment("?->>'call_id'", r.data) ==
+              fragment("?->>'call_id'", parent_as(:decision).data) and
+            r.session_id == parent_as(:decision).session_id,
+        select: %{command: max(fragment("?->>'command'", r.data))}
       )
 
     from(d in Event,
-      left_join: r in subquery(commands),
-      on: r.session_id == d.session_id and r.call_id == fragment("?->>'call_id'", d.data),
+      as: :decision,
+      left_lateral_join: r in subquery(commands),
+      on: true,
       where: d.kind == "tool_decision",
       group_by: [d.agent, selected_as(:tool), selected_as(:command_prefix)],
       select: %{
