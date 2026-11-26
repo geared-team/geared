@@ -33,12 +33,12 @@ defmodule GearedWeb.Supervision do
             <.th numeric>Long days</.th>
           </tr>
         </thead>
-        <tbody class="font-mono text-xs">
+        <tbody class="text-xs">
           <tr
             :for={{label, link, total, r} <- @rows}
             class={["border-t border-border", total && "bg-muted/40 font-semibold"]}
           >
-            <td class="py-2.5 pr-4 font-sans text-sm">
+            <td class="py-2.5 pr-4 text-sm">
               <.link :if={link} navigate={link} class="hover:text-accent-ink">{label}</.link>
               <span :if={!link}>{label}</span>
             </td>

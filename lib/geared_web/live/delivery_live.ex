@@ -76,7 +76,7 @@ defmodule GearedWeb.DeliveryLive do
             <div :for={stage <- @d.funnel}>
               <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
                 <span>{stage.label}</span>
-                <span class="font-mono text-xs tabular-nums">
+                <span class="text-xs tabular-nums">
                   {stage.sessions}
                   <span class="text-muted-foreground">
                     · {share_label(stage.sessions, @top)} · {if stage.cost,
@@ -99,7 +99,7 @@ defmodule GearedWeb.DeliveryLive do
         </.card>
 
         <.card id="coverage" title="Hook coverage">
-          <div class="font-display text-5xl font-extrabold leading-none tabular-nums [font-stretch:75%]">
+          <div class="text-5xl font-bold leading-none tracking-tight">
             {share_label(@d.coverage.with_hook, @d.coverage.otel_sessions)}
           </div>
           <p class="mt-3 text-sm text-muted-foreground">
@@ -148,7 +148,7 @@ defmodule GearedWeb.DeliveryLive do
                 <.th>Escape rule</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr
                 :for={r <- @d.production}
                 id={"production-#{String.replace(r.repo, ~r/[^\w-]/, "-")}"}
@@ -168,7 +168,7 @@ defmodule GearedWeb.DeliveryLive do
                   <% end %>
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{r.escaped}</td>
-                <td class="py-2.5 font-sans text-xs text-muted-foreground">
+                <td class="py-2.5 text-xs text-muted-foreground">
                   {if r.deployed,
                     do: "Reverted after production, or a failed or rolled back deployment",
                     else: "Reverted, or failed checks on the merged commit"}
@@ -198,9 +198,9 @@ defmodule GearedWeb.DeliveryLive do
                 <.th numeric>Cost, USD</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={a <- @d.agents} class="border-t border-border">
-                <td class="py-2.5 pr-4 font-sans text-sm">{agent_label(a.agent)}</td>
+                <td class="py-2.5 pr-4 text-sm">{agent_label(a.agent)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{a.sessions}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {a.committed}
@@ -232,7 +232,7 @@ defmodule GearedWeb.DeliveryLive do
                 <.th numeric>Cost, USD</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={r <- @d.repos} class="border-t border-border">
                 <td class="py-2.5 pr-4">{r.repo}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{r.sessions}</td>

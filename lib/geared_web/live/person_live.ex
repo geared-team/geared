@@ -58,7 +58,7 @@ defmodule GearedWeb.PersonLive do
     <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow={"Person#{if @team, do: " · #{@team}"}"}>
         {@person |> String.split("@") |> hd()}
-        <:subtitle><span class="font-mono text-xs">{@person}</span></:subtitle>
+        <:subtitle><span class="text-xs">{@person}</span></:subtitle>
         <:actions>
           <.button navigate={~p"/people"} variant="ghost">
             <.icon name="hero-arrow-left-micro" class="size-4" /> People
@@ -112,14 +112,14 @@ defmodule GearedWeb.PersonLive do
                 <.th numeric>Commits</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={s <- Enum.take(@sessions, 12)} class="border-t border-border">
                 <td class="py-2 pr-4">
                   <.link navigate={~p"/sessions/#{s.session_id}"} class="hover:text-accent-ink">
                     {String.slice(s.session_id, 0, 8)}
                   </.link>
                 </td>
-                <td class="py-2 pr-4 font-sans text-sm">{agent_label(s.agent)}</td>
+                <td class="py-2 pr-4 text-sm">{agent_label(s.agent)}</td>
                 <td class="py-2 pr-4 text-muted-foreground">{ago(s.last_seen)}</td>
                 <td class="py-2 pr-4 text-right tabular-nums">
                   {if s.cost, do: usd(s.cost), else: "–"}
@@ -148,16 +148,18 @@ defmodule GearedWeb.PersonLive do
                     href={pr.url}
                     target="_blank"
                     rel="noopener"
-                    class="font-mono text-xs hover:text-accent-ink"
+                    class="text-xs hover:text-accent-ink"
                   >
                     {pr.repo}#{pr.number}
                   </a>
                 </td>
-                <td class="py-2 pr-4 font-mono text-[10px] uppercase tracking-wider">{pr.state}</td>
-                <td class="py-2 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2 pr-4 text-[11px] font-semibold uppercase tracking-[0.08em]">
+                  {pr.state}
+                </td>
+                <td class="py-2 pr-4 text-right text-xs tabular-nums">
                   +{pr.additions || 0}
                 </td>
-                <td class="py-2 text-right font-mono text-xs tabular-nums">
+                <td class="py-2 text-right text-xs tabular-nums">
                   {if pr.surviving_lines && pr.additions && pr.additions > 0,
                     do: "#{round(pr.surviving_lines / pr.additions * 100)}%",
                     else: "–"}

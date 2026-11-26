@@ -103,15 +103,15 @@ defmodule GearedWeb.PermissionsLive do
                 <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
                 <td class="py-2.5 pr-4">{row.tool || "unknown tool"}</td>
                 <td class="py-2.5 pr-4 font-mono text-xs">{row.command || "–"}</td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">{row.by_user}</td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">{row.by_user}</td>
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {row.rejected_by_user}
                 </td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {row.rejected_by_rule}
                 </td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">{row.automatic}</td>
-                <td class="py-2.5 font-mono text-xs">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">{row.automatic}</td>
+                <td class="py-2.5 text-xs">
                   <code :if={row.suggestion} class="rounded-md bg-muted px-1.5 py-0.5 text-accent-ink">
                     {row.suggestion}
                   </code>

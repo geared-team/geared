@@ -129,9 +129,9 @@ defmodule GearedWeb.PeopleLive do
                 <.th numeric>In use</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={s <- @seats} id={"seats-#{s.agent}"} class="border-t border-border">
-                <td class="py-2.5 pr-4 font-sans text-sm">{agent_label(s.agent)}</td>
+                <td class="py-2.5 pr-4 text-sm">{agent_label(s.agent)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{s.seats}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{s.active}</td>
                 <td class={[
@@ -144,7 +144,7 @@ defmodule GearedWeb.PeopleLive do
             </tbody>
           </table>
           <div id="idle-seats">
-            <p class="mb-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+            <p class="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
               No session in 30 days
             </p>
             <ul class="divide-y divide-border text-sm">
@@ -160,7 +160,7 @@ defmodule GearedWeb.PeopleLive do
                   {i.person}
                 </.link>
                 <span class="text-muted-foreground">{agent_label(agent)}</span>
-                <span class="w-24 text-right font-mono text-xs text-muted-foreground">
+                <span class="w-24 text-right text-xs text-muted-foreground">
                   {ago(i.last)}
                 </span>
               </li>
@@ -181,7 +181,7 @@ defmodule GearedWeb.PeopleLive do
       <.card id="loom" title="Session loom: last 7 days">
         <Viz.loom id="session-loom" rows={@loom_rows} since={@loom_since} until={@loom_until} />
         <p class="mt-2 text-xs text-muted-foreground">
-          Each thread is a session, stacked when a person runs sessions in parallel. The color is the agent: orange for Claude Code, cyan for Codex, violet for Gemini CLI, green for Cursor and gray for OpenCode. Ticks are commits, diamonds are links to pull requests that merged.
+          Each thread is a session, stacked when a person runs sessions in parallel. The color is the agent: violet for Claude Code, cyan for Codex, pink for Gemini CLI, blue for Cursor and gray for OpenCode. Ticks are commits, diamonds are links to pull requests that merged.
         </p>
       </.card>
 
@@ -196,9 +196,9 @@ defmodule GearedWeb.PeopleLive do
                 <.th numeric>Sessions per person</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={t <- @p.teams} class="border-t border-border">
-                <td class="py-2.5 pr-4 font-sans text-sm">{t.team || "no team.name"}</td>
+                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
                 <td class="py-2.5 text-right tabular-nums">
@@ -223,13 +223,13 @@ defmodule GearedWeb.PeopleLive do
                 <.th numeric>Coverage</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr
                 :for={t <- @adoption}
                 id={"habit-#{t.team || "none"}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 font-sans text-sm">{t.team || "no team.name"}</td>
+                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
                 <%= if t.bands do %>
                   <td
                     :for={band <- Geared.Analytics.People.bands()}
@@ -238,7 +238,7 @@ defmodule GearedWeb.PeopleLive do
                     {t.bands[band]}
                   </td>
                 <% else %>
-                  <td colspan="4" class="py-2.5 pr-4 text-right font-sans text-muted-foreground">
+                  <td colspan="4" class="py-2.5 pr-4 text-right text-muted-foreground">
                     {too_few()}
                   </td>
                 <% end %>
@@ -247,9 +247,9 @@ defmodule GearedWeb.PeopleLive do
                     <% {covered, roster} -> %>
                       {covered} of {roster}, {round(covered / roster * 100)}%
                     <% :too_few -> %>
-                      <span class="font-sans text-muted-foreground">{too_few()}</span>
+                      <span class="text-muted-foreground">{too_few()}</span>
                     <% :no_roster -> %>
-                      <span class="font-sans text-muted-foreground">No roster</span>
+                      <span class="text-muted-foreground">No roster</span>
                   <% end %>
                 </td>
               </tr>
@@ -274,13 +274,13 @@ defmodule GearedWeb.PeopleLive do
                 <.th :for={{_, label, _} <- TurnClasses.classes()} numeric>{label}</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr
                 :for={t <- @turn_mix}
                 id={"turn-classes-#{t.team || "none"}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 font-sans text-sm">{t.team || "no team.name"}</td>
+                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
                 <%= if t.classes do %>
                   <td class="py-2.5 pr-4 text-right tabular-nums">{t.turns}</td>
                   <td class="py-2.5 pr-4 text-right tabular-nums">{t.agent_prompts}</td>
@@ -306,7 +306,7 @@ defmodule GearedWeb.PeopleLive do
                 <% else %>
                   <td
                     colspan={length(TurnClasses.classes()) + 3}
-                    class="py-2.5 pr-4 text-right font-sans text-muted-foreground"
+                    class="py-2.5 pr-4 text-right text-muted-foreground"
                   >
                     {withheld(t.withheld)}
                   </td>
@@ -354,13 +354,13 @@ defmodule GearedWeb.PeopleLive do
                 </td>
                 <td class="py-2.5 pr-4">{person.team || "–"}</td>
                 <td class="py-2.5 pr-4">{Enum.map_join(person.agents, ", ", &agent_label/1)}</td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {person.sessions}
                 </td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {person.active_days}
                 </td>
-                <td class="py-2.5 font-mono text-xs text-muted-foreground">
+                <td class="py-2.5 text-xs text-muted-foreground">
                   {ago(person.last_active)}
                 </td>
               </tr>

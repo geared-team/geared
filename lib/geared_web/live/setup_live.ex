@@ -201,7 +201,7 @@ defmodule GearedWeb.SetupLive do
         </table>
       </.card>
 
-      <h2 class="mt-4 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+      <h2 class="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
         Keep telemetry on
       </h2>
 
@@ -241,7 +241,7 @@ defmodule GearedWeb.SetupLive do
         <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
       </.snippet>
 
-      <h2 class="mt-4 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+      <h2 class="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
         Link pull requests
       </h2>
 
@@ -293,7 +293,7 @@ defmodule GearedWeb.SetupLive do
         </:help>
       </.snippet>
 
-      <h2 class="mt-4 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+      <h2 class="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
         Other agents
       </h2>
 
@@ -329,7 +329,7 @@ defmodule GearedWeb.SetupLive do
 
   defp seen(assigns) do
     ~H"""
-    <span class="inline-flex items-center gap-2 font-mono text-xs text-muted-foreground">
+    <span class="inline-flex items-center gap-2 text-xs text-muted-foreground">
       <span class={[
         "inline-block size-2 rounded-full",
         if(@at, do: "bg-success glow", else: "bg-border")

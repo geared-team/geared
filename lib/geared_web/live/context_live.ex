@@ -146,9 +146,9 @@ defmodule GearedWeb.ContextLive do
                 <.th numeric>Context per request</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={a <- @ages} class="border-t border-border">
-                <td class="py-2.5 pr-4 font-sans text-sm">{a.label}</td>
+                <td class="py-2.5 pr-4 text-sm">{a.label}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{a.requests}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {if a.cost_per_request,
@@ -176,13 +176,13 @@ defmodule GearedWeb.ContextLive do
                 <.th numeric>Share</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr
                 :for={t <- @threads}
                 id={"thread-#{t.thread}-#{t.type}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 font-sans text-sm">{thread_label(t)}</td>
+                <td class="py-2.5 pr-4 text-sm">{thread_label(t)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{t.requests}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{usd(t.cost)}</td>
                 <td class="py-2.5 text-right tabular-nums">
@@ -210,7 +210,7 @@ defmodule GearedWeb.ContextLive do
           >
             <div class="flex items-baseline justify-between gap-3">
               <h3 class="font-medium">{rule_title(rule.id)}</h3>
-              <span class="font-display text-2xl font-extrabold tabular-nums [font-stretch:75%]">
+              <span class="text-2xl font-bold">
                 {usd(rule.usd)}
               </span>
             </div>
@@ -226,7 +226,7 @@ defmodule GearedWeb.ContextLive do
                 >
                   {session}
                 </.link>
-                <span class="font-mono text-xs tabular-nums">{usd(usd)}</span>
+                <span class="text-xs tabular-nums">{usd(usd)}</span>
               </li>
             </ul>
           </div>
@@ -251,9 +251,9 @@ defmodule GearedWeb.ContextLive do
                 <.th>Share</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={t <- @tools} class="border-t border-border">
-                <td class="py-2.5 pr-4 font-sans text-sm">{t.tool || "unknown tool"}</td>
+                <td class="py-2.5 pr-4 text-sm">{t.tool || "unknown tool"}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{t.calls}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{compact(t.tokens)} tokens</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
@@ -290,9 +290,9 @@ defmodule GearedWeb.ContextLive do
                 <.th numeric>Tokens per load</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={s <- @skills} class="border-t border-border">
-                <td class="py-2.5 pr-4 font-sans text-sm">
+                <td class="py-2.5 pr-4 text-sm">
                   {s.skill || "skill with no name in the data"}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{s.loads}</td>

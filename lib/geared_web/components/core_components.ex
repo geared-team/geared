@@ -5,13 +5,15 @@ defmodule GearedWeb.CoreComponents do
   The components use the design tokens in `assets/css/app.css`. The token
   names follow shadcn/ui: `background`, `card`, `muted`, `border`,
   `primary`, `chart-1` and so on. Neon colors are for data and accents, so
-  text uses `foreground` or `muted-foreground`.
+  text uses `foreground`, `muted-foreground` or `accent-ink`.
 
   Type roles:
 
-  - `font-display`: page titles and headline numbers, condensed and heavy.
-  - `font-mono`: labels, numbers in tables and identifiers.
-  - `font-sans`: body text.
+  - `font-display` (Sofia Sans Extra Condensed): page titles and large
+    section headings, uppercase and heavy.
+  - `font-sans` (Golos Text, the default): all other text, labels, tables
+    and numbers. The body sets tabular figures.
+  - `font-mono` (Azeret Mono): code, commands and identifiers only.
   """
   use Phoenix.Component
 
@@ -71,10 +73,10 @@ defmodule GearedWeb.CoreComponents do
     assigns =
       assign(assigns,
         classes: [
-          "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition cursor-pointer disabled:opacity-50 disabled:cursor-wait",
+          "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] transition cursor-pointer disabled:opacity-50 disabled:cursor-wait",
           case assigns.variant do
-            "primary" -> "bg-primary text-primary-foreground hover:glow"
-            "outline" -> "border border-border hover:border-ring hover:text-accent-ink"
+            "primary" -> "bg-primary text-primary-foreground shadow-primary hover:glow"
+            "outline" -> "border border-input hover:border-ring hover:text-accent-ink"
             "ghost" -> "text-muted-foreground hover:text-foreground"
           end,
           assigns.class
@@ -122,7 +124,7 @@ defmodule GearedWeb.CoreComponents do
       <label for={@id} class="block">
         <span
           :if={@label}
-          class="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+          class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
         >
           {@label}
         </span>
@@ -148,7 +150,7 @@ defmodule GearedWeb.CoreComponents do
       <label for={@id} class="block">
         <span
           :if={@label}
-          class="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+          class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
         >
           {@label}
         </span>
@@ -183,11 +185,11 @@ defmodule GearedWeb.CoreComponents do
       <div class="min-w-0">
         <p
           :if={@eyebrow}
-          class="font-mono text-[11px] uppercase tracking-[0.18em] text-accent-ink"
+          class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink"
         >
           {@eyebrow}
         </p>
-        <h1 class="font-display text-4xl font-extrabold leading-none tracking-tight [font-stretch:75%] sm:text-5xl">
+        <h1 class="text-balance font-display text-5xl font-black uppercase leading-[0.9] tracking-[0.01em] sm:text-6xl">
           {render_slot(@inner_block)}
         </h1>
         <p :if={@subtitle != []} class="mt-2 max-w-2xl text-sm text-muted-foreground">
@@ -208,7 +210,7 @@ defmodule GearedWeb.CoreComponents do
   def card(assigns) do
     ~H"""
     <section id={@id} class={["min-w-0 rounded-2xl border border-border bg-card p-5", @class]}>
-      <h2 class="mb-4 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
+      <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
         {@title}
       </h2>
       {render_slot(@inner_block)}
@@ -229,18 +231,18 @@ defmodule GearedWeb.CoreComponents do
   def stat(assigns) do
     ~H"""
     <div id={@id} class="min-w-0 rounded-2xl border border-border bg-card p-5">
-      <div class="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
+      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
         {@label}
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span class="font-display text-4xl font-extrabold leading-none tabular-nums [font-stretch:75%] sm:text-5xl">
+        <span class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
           {@value}
         </span>
         <span
           :if={@delta}
           title="Change from the previous period"
           class={[
-            "rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums",
+            "rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
             delta_class(elem(@delta, 1))
           ]}
         >
@@ -265,10 +267,10 @@ defmodule GearedWeb.CoreComponents do
       <div :for={{label, value, extra, color} <- @rows} class="flex items-center gap-2 py-2">
         <span :if={color} class="inline-block size-2.5 rounded-sm" style={"background: #{color}"} />
         <dt class="flex-1 truncate">{label}</dt>
-        <dd :if={extra} class="w-16 text-right font-mono text-xs tabular-nums text-muted-foreground">
+        <dd :if={extra} class="w-16 text-right text-xs tabular-nums text-muted-foreground">
           {extra}
         </dd>
-        <dd class="w-24 text-right font-mono text-xs tabular-nums">{value}</dd>
+        <dd class="w-24 text-right text-xs tabular-nums">{value}</dd>
       </div>
     </dl>
     """
@@ -298,9 +300,9 @@ defmodule GearedWeb.CoreComponents do
       patch={@patch}
       aria-current={@active && "true"}
       class={[
-        "rounded-lg px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition",
+        "rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] transition",
         if(@active,
-          do: "bg-primary text-primary-foreground glow",
+          do: "bg-primary text-primary-foreground shadow-primary",
           else: "text-muted-foreground hover:bg-muted hover:text-foreground"
         )
       ]}
@@ -315,7 +317,7 @@ defmodule GearedWeb.CoreComponents do
 
   def pill_group(assigns) do
     ~H"""
-    <div class="inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1">
+    <div class="inline-flex flex-wrap items-center gap-1 rounded-xl border border-input bg-card p-1">
       {render_slot(@inner_block)}
     </div>
     """
@@ -328,7 +330,7 @@ defmodule GearedWeb.CoreComponents do
   def th(assigns) do
     ~H"""
     <th class={[
-      "py-2 pr-4 font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-muted-foreground last:pr-0",
+      "py-2 pr-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground last:pr-0",
       if(@numeric, do: "text-right", else: "text-left")
     ]}>
       {render_slot(@inner_block)}

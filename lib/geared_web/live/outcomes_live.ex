@@ -76,7 +76,7 @@ defmodule GearedWeb.OutcomesLive do
         </:actions>
       </.page_header>
 
-      <p :if={@sync_result} id="sync-result" class="font-mono text-xs">
+      <p :if={@sync_result} id="sync-result" class="text-xs">
         Read {@sync_result.fetched} pull requests, {@sync_result.humans} of them human, in {Float.round(
           @sync_result.milliseconds / 1000,
           1
@@ -206,16 +206,16 @@ defmodule GearedWeb.OutcomesLive do
                     class="border-t border-border transition-colors hover:bg-muted"
                   >
                     <td class={[
-                      "py-2 pr-4 font-mono text-xs",
+                      "py-2 pr-4 text-xs",
                       is_nil(issue.key) && "text-muted-foreground"
                     ]}>
                       {issue.key || "No issue key"}
                     </td>
-                    <td class="py-2 pr-4 text-right font-mono text-xs tabular-nums">{issue.prs}</td>
-                    <td class="py-2 pr-4 text-right font-mono text-xs tabular-nums">
+                    <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.prs}</td>
+                    <td class="py-2 pr-4 text-right text-xs tabular-nums">
                       {issue.merged}
                     </td>
-                    <td class="py-2 text-right font-mono text-xs tabular-nums">
+                    <td class="py-2 text-right text-xs tabular-nums">
                       {if issue.cost, do: usd(issue.cost), else: "–"}
                     </td>
                   </tr>
@@ -255,7 +255,7 @@ defmodule GearedWeb.OutcomesLive do
               >
                 <td class="max-w-md py-2.5 pr-4">
                   <a href={row.url} target="_blank" rel="noopener" class="hover:text-accent-ink">
-                    <span class="font-mono text-xs text-muted-foreground">
+                    <span class="text-xs text-muted-foreground">
                       {row.repo}#{row.number}
                     </span>
                     <span :if={row.pr} class="block truncate">{row.pr.title}</span>
@@ -272,23 +272,23 @@ defmodule GearedWeb.OutcomesLive do
                 </td>
                 <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
                 <td class="py-2.5 pr-4"><.state pr={row.pr} /></td>
-                <td class="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                   {ago(row.linked_at)}
                 </td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {if row.pr && row.pr.merged_at,
                     do: hours(DateTime.diff(row.pr.merged_at, row.pr.opened_at) / 3600),
                     else: "–"}
                 </td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {if row.pr && row.pr.additions,
                     do: "+#{row.pr.additions} / -#{row.pr.deletions}",
                     else: "–"}
                 </td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {if row.cost, do: usd(row.cost), else: "–"}
                 </td>
-                <td class="py-2.5 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 text-right text-xs tabular-nums">
                   {survival(row.pr)}
                 </td>
               </tr>
@@ -344,7 +344,7 @@ defmodule GearedWeb.OutcomesLive do
             :for={{value, color} <- [{agent, "bg-author-agent"}, {human, "bg-author-human"}]}
             class="w-28 py-2 pl-2 text-right"
           >
-            <span class="font-mono text-xs tabular-nums">{format(value, format)}</span>
+            <span class="text-xs tabular-nums">{format(value, format)}</span>
             <span
               :if={format == :share and is_number(value)}
               class="mt-1 ml-auto block h-1 w-20 overflow-hidden rounded-full bg-muted"
@@ -393,7 +393,7 @@ defmodule GearedWeb.OutcomesLive do
   defp state(assigns) do
     ~H"""
     <span class={[
-      "rounded-md px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider",
+      "rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em]",
       state_class(@pr && @pr.state)
     ]}>
       {(@pr && @pr.state) || "not synced"}

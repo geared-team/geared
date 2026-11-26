@@ -138,7 +138,7 @@ defmodule GearedWeb.ChangesLive do
                   ]}
                 >
                   <span class="block text-sm font-medium">{a.title}</span>
-                  <span class="block font-mono text-[11px] text-muted-foreground">
+                  <span class="block text-[11px] text-muted-foreground">
                     {Calendar.strftime(a.local_at, "%b %-d, %Y %H:%M")} · {scope_label(a)}
                   </span>
                 </.link>
@@ -152,10 +152,10 @@ defmodule GearedWeb.ChangesLive do
           <.card :if={@selected} id="comparison" title="What changed in the same period">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
-                <h2 class="font-display text-2xl font-extrabold [font-stretch:75%]">
+                <h2 class="text-xl font-bold">
                   {@selected.title}
                 </h2>
-                <p class="font-mono text-[11px] text-muted-foreground">
+                <p class="text-[11px] text-muted-foreground">
                   {Calendar.strftime(@selected.local_at, "%b %-d, %Y %H:%M")} {@timezone} · {scope_label(
                     @selected
                   )}
@@ -240,13 +240,13 @@ defmodule GearedWeb.ChangesLive do
                       <.th numeric>Sample</.th>
                     </tr>
                   </thead>
-                  <tbody class="font-mono text-xs">
+                  <tbody class="text-xs">
                     <tr
                       :for={row <- @comparison.rows}
                       id={"metric-#{row_id(row.key)}"}
                       class="border-t border-border"
                     >
-                      <td class="py-2.5 pr-4 font-sans text-sm">{row.label}</td>
+                      <td class="py-2.5 pr-4 text-sm">{row.label}</td>
                       <td class="py-2.5 pr-4 text-right tabular-nums">
                         {value(row.unit, row.before)}
                       </td>
@@ -260,10 +260,10 @@ defmodule GearedWeb.ChangesLive do
                         >
                           {change_text(row.change)}
                         </span>
-                        <span :if={row.status == :small} class="font-sans text-muted-foreground">
+                        <span :if={row.status == :small} class="text-muted-foreground">
                           Sample too small
                         </span>
-                        <span :if={row.status == :unknown} class="font-sans text-muted-foreground">
+                        <span :if={row.status == :unknown} class="text-muted-foreground">
                           Not known
                         </span>
                       </td>

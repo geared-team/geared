@@ -107,9 +107,9 @@ defmodule GearedWeb.OverviewLive do
                 <.th numeric>Follow-up commits</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={t <- @overview.teams} class="border-t border-border">
-                <td class="py-2.5 pr-4 font-sans text-sm">{t.team || "no team.name"}</td>
+                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{t.deliveries}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {dash(t.human_hours > 0 && Float.round(t.human_hours, 1))}

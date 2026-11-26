@@ -135,7 +135,7 @@ defmodule GearedWeb.AdminLive do
             <span
               :for={team <- @teams}
               id={"team-#{team.id}"}
-              class="rounded-full border border-border px-3 py-1 font-mono text-xs"
+              class="rounded-full border border-border px-3 py-1 text-xs"
             >
               {team.name}
             </span>
@@ -198,11 +198,11 @@ defmodule GearedWeb.AdminLive do
             <tbody>
               <tr :for={t <- @tokens} id={"token-#{t.id}"} class="border-t border-border">
                 <td class="py-2.5 pr-4">{t.name}</td>
-                <td class="py-2.5 pr-4 font-mono text-xs">{t.team.name}</td>
-                <td class="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
+                <td class="py-2.5 pr-4 text-xs">{t.team.name}</td>
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                   {Calendar.strftime(t.inserted_at, "%Y-%m-%d")}
                 </td>
-                <td class="py-2.5 pr-4 font-mono text-xs">
+                <td class="py-2.5 pr-4 text-xs">
                   {if t.revoked_at, do: "revoked", else: "active"}
                 </td>
                 <td class="py-2 text-right">
@@ -240,7 +240,7 @@ defmodule GearedWeb.AdminLive do
                 id={"user-#{user.id}"}
                 class="border-t border-border align-top"
               >
-                <td class="py-2.5 pr-4 font-mono text-xs">{user.email}</td>
+                <td class="py-2.5 pr-4 text-xs">{user.email}</td>
                 <td class="py-2 pr-4">
                   <.form
                     for={to_form(%{"user_id" => user.id, "role" => user.role}, as: :row)}
@@ -261,7 +261,7 @@ defmodule GearedWeb.AdminLive do
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span
                       :for={team <- user.teams}
-                      class="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 font-mono text-xs"
+                      class="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs"
                     >
                       {team.name}
                       <button
@@ -300,7 +300,7 @@ defmodule GearedWeb.AdminLive do
                     />
                   </.form>
                 </td>
-                <td class="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                   {if user.confirmed_at, do: "active", else: "invited"}
                 </td>
                 <td class="py-2 text-right">

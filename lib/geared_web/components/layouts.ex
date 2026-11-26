@@ -37,13 +37,38 @@ defmodule GearedWeb.Layouts do
     ~H"""
     <header class="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
       <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-        <a href="/" class="group flex items-center gap-3">
-          <span class="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground group-hover:glow">
-            <.icon name="hero-cog-8-tooth-solid" class="size-4" />
-          </span>
-          <span class="font-display text-2xl font-extrabold uppercase leading-none tracking-tight [font-stretch:75%]">
-            Geared
-          </span>
+        <a href="/" id="home-logo" aria-label="Geared" class="flex shrink-0 items-center">
+          <svg class="h-7 w-auto" aria-hidden="true" viewBox="0 0 256.0 64">
+            <defs>
+              <clipPath id="hlc">
+                <circle cx="32" cy="32" r="30" />
+              </clipPath>
+              <mask id="hlm" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+                <rect width="64" height="64" fill="#fff" />
+                <path
+                  d="M65.00 39.00L48.00 39.00L48.00 25.00L32.00 25.00L32.00 39.00L16.00 39.00L16.00 25.00L-1.00 25.00"
+                  fill="none"
+                  stroke="#000"
+                  stroke-width="2.2"
+                />
+              </mask>
+            </defs>
+            <g clip-path="url(#hlc)" mask="url(#hlm)">
+              <path
+                d="M65.00 39.00L48.00 39.00L48.00 25.00L32.00 25.00L32.00 39.00L16.00 39.00L16.00 25.00L-1.00 25.00L-1.00 -1.00L65.00 -1.00Z"
+                class="fill-mark-lime"
+              />
+              <path
+                d="M65.00 39.00L48.00 39.00L48.00 25.00L32.00 25.00L32.00 39.00L16.00 39.00L16.00 25.00L-1.00 25.00L-1.00 65.00L65.00 65.00Z"
+                class="fill-mark-ink"
+              />
+            </g>
+            <path
+              transform="translate(79.04 47) scale(0.04348)"
+              d="M68 -176V-514Q68 -690 244 -690H526L604 -630V-533H253Q242 -533 242 -522V-168Q242 -157 253 -157H450V-273H337V-430H624V0H244Q68 0 68 -176ZM790.0 0V-690H1273.0V-533H964.0V-430H1243.0V-273H964.0V-157H1273.0V0ZM1370.0 -32 1565.0 -690H1825.0L2020.0 -32L1999.0 0H1853.0L1819.0 -123H1571.0L1537.0 0H1391.0ZM1617.0 -280H1773.0L1701.0 -533H1689.0ZM2145.0 0V-690H2485.0Q2661.0 -690 2661.0 -514V-398Q2661.0 -276 2577.0 -238L2681.0 -35L2661.0 0H2511.0L2397.0 -223H2319.0V0ZM2319.0 -380H2476.0Q2487.0 -380 2487.0 -391V-522Q2487.0 -533 2476.0 -533H2319.0ZM2827.0 0V-690H3310.0V-533H3001.0V-430H3280.0V-273H3001.0V-157H3310.0V0ZM3468.0 0V-690H3726.0Q4024.0 -690 4024.0 -392V-298Q4024.0 0 3726.0 0ZM3642.0 -157H3736.0Q3850.0 -157 3850.0 -272V-418Q3850.0 -533 3736.0 -533H3642.0Z"
+              class="fill-foreground"
+            />
+          </svg>
         </a>
         <nav class="hidden items-center gap-1 sm:flex">
           <.link
@@ -63,7 +88,7 @@ defmodule GearedWeb.Layouts do
               ]
             }
             navigate={path}
-            class="rounded-lg px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            class="rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground"
           >
             {label}
           </.link>
@@ -72,14 +97,14 @@ defmodule GearedWeb.Layouts do
           <.link
             :if={@current_scope && @current_scope.role == "admin"}
             navigate={~p"/admin"}
-            class="rounded-lg px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            class="rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground"
           >
             Admin
           </.link>
           <span
             :if={@current_scope && @current_scope.user}
             id="current-user"
-            class="hidden max-w-40 truncate font-mono text-[11px] text-muted-foreground lg:inline"
+            class="hidden max-w-40 truncate text-[11px] text-muted-foreground lg:inline"
           >
             {@current_scope.user.email}
           </span>
@@ -88,7 +113,7 @@ defmodule GearedWeb.Layouts do
             id="log-out"
             href={~p"/users/log-out"}
             method="delete"
-            class="rounded-lg px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            class="rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground"
           >
             Log out
           </.link>
@@ -114,7 +139,9 @@ defmodule GearedWeb.Layouts do
   def loading(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope}>
-      <div id="loading" class="py-24 text-center text-sm text-zinc-500">Loading the data...</div>
+      <div id="loading" class="py-24 text-center text-sm text-muted-foreground">
+        Loading the data...
+      </div>
     </Layouts.app>
     """
   end
@@ -175,7 +202,7 @@ defmodule GearedWeb.Layouts do
   """
   def theme_toggle(assigns) do
     ~H"""
-    <div class="relative flex flex-row items-center rounded-lg border border-border bg-card p-0.5">
+    <div class="relative flex flex-row items-center rounded-lg border border-input bg-card p-0.5">
       <div class="absolute left-0.5 h-[calc(100%-4px)] w-[calc(33.33%-1px)] rounded-md bg-muted transition-[left] [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3 [[data-theme-source=system]_&]:!left-0.5" />
       <button
         :for={

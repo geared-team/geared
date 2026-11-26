@@ -112,7 +112,7 @@ defmodule GearedWeb.SessionLive do
       </section>
 
       <.card id="timeline" title="Timeline">
-        <div :if={@pages > 1} id="pages" class="mb-3 flex items-center gap-3 font-mono text-xs">
+        <div :if={@pages > 1} id="pages" class="mb-3 flex items-center gap-3 text-xs">
           <span class="text-muted-foreground">
             Page {@page} of {@pages} ({@session.events} events)
           </span>
@@ -153,19 +153,19 @@ defmodule GearedWeb.SessionLive do
                   failed?(row) && "text-destructive"
                 ]}
               >
-                <td class="whitespace-nowrap py-2 pr-4 font-mono text-xs tabular-nums text-muted-foreground">
+                <td class="whitespace-nowrap py-2 pr-4 text-xs tabular-nums text-muted-foreground">
                   +{offset(row.time, @session.started)}
                 </td>
                 <td class="whitespace-nowrap py-2 pr-4">
                   <span class={[
-                    "rounded-md px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider",
+                    "rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em]",
                     if(failed?(row), do: "bg-destructive/15", else: "bg-muted")
                   ]}>
                     {label(row)}
                   </span>
                 </td>
                 <td class="py-2 pr-4">{details(row)}</td>
-                <td class="py-2 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                <td class="py-2 text-right text-xs tabular-nums text-muted-foreground">
                   {if row.total > 0, do: :erlang.float_to_binary(row.total, decimals: 3)}
                 </td>
               </tr>
@@ -184,10 +184,10 @@ defmodule GearedWeb.SessionLive do
   defp fact(assigns) do
     ~H"""
     <div class="min-w-0 rounded-2xl border border-border bg-card p-4">
-      <div class="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
         {@label}
       </div>
-      <div class="mt-1.5 truncate font-display text-xl font-bold [font-stretch:85%]">{@value}</div>
+      <div class="mt-1.5 truncate text-xl font-bold">{@value}</div>
       <div :if={@hint} class="text-xs text-muted-foreground">{@hint}</div>
     </div>
     """

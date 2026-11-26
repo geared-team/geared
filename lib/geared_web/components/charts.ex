@@ -74,7 +74,7 @@ defmodule GearedWeb.Charts do
     <div id={@id}>
       <div
         :if={length(@series) > 1}
-        class="mb-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground"
+        class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
       >
         <span :for={{_key, label, color} <- @series} class="inline-flex items-center gap-1.5">
           <span class="inline-block size-2.5 rounded-sm" style={"background: #{color}"} />{label}
@@ -94,7 +94,7 @@ defmodule GearedWeb.Charts do
             x={@plot_left - 6}
             y={ty + 3}
             text-anchor="end"
-            class="fill-muted-foreground font-mono"
+            class="fill-muted-foreground"
             font-size="9"
           >
             {@format.(value)}
@@ -112,7 +112,7 @@ defmodule GearedWeb.Charts do
             x={col.x + @bar / 2}
             y={@baseline + 15}
             text-anchor="middle"
-            class="fill-muted-foreground font-mono"
+            class="fill-muted-foreground"
             font-size="9"
           >
             {@bucket_label.(col.bucket)}

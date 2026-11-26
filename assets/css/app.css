@@ -24,87 +24,143 @@
 /* Make LiveView wrapper divs transparent for layout */
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
-/* Fonts: self-hosted variable fonts under the SIL Open Font License,
-   from Fontsource. See priv/static/fonts for the license files. */
+/* Fonts: the same files as the marketing site. Variable fonts from
+   Fontsource 5.3.0 under the SIL Open Font License, with a Latin and a
+   Latin Extended file split by unicode-range. The license files are in
+   priv/static/fonts.
+   - Sofia Sans Extra Condensed: page titles and large section headings.
+   - Golos Text: all other text, labels, tables and numbers.
+   - Azeret Mono: code, commands and identifiers only. */
 @font-face {
-  font-family: "Bricolage Grotesque";
+  font-family: "Sofia Sans Extra Condensed";
   font-style: normal;
   font-display: swap;
-  font-weight: 200 800;
-  font-stretch: 75% 100%;
-  src: url("/fonts/bricolage-grotesque.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  src: url("/fonts/sofia-sans-extra-condensed-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "Martian Mono";
+  font-family: "Sofia Sans Extra Condensed";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 800;
-  font-stretch: 75% 112.5%;
-  src: url("/fonts/martian-mono.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  src: url("/fonts/sofia-sans-extra-condensed-latin-ext.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-/* Design tokens. The names follow shadcn/ui, so a shadcn-style component
-   can use them as they are. Neon colors are for data marks and accents
-   only. Text uses foreground and muted-foreground, which pass WCAG AA.
-   The series colors pass the dataviz palette validator for each theme. */
+@font-face {
+  font-family: "Golos Text";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url("/fonts/golos-text-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Golos Text";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url("/fonts/golos-text-latin-ext.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Azeret Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/azeret-mono-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Azeret Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/azeret-mono-latin-ext.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Design tokens: the synthwave palette of the marketing site. The names
+   follow shadcn/ui, so a shadcn-style component can use them as they are.
+   - Neon pink and violet (mark-lime, mark-ink, glow) are for the logo,
+     fills and glows. They are never small text.
+   - Buttons use the deeper pink (primary) with white text.
+   - Text uses foreground, muted-foreground and accent-ink. Each passes
+     WCAG AA on background, card and muted, in both themes.
+   - Controls have a border of input (3:1). border is only for decoration.
+   - Warnings use orange, so they do not look like the brand pink.
+   - success is deeper than on the site, because the app uses it as text.
+   The chart colors pass the dataviz palette validator for each theme, on
+   all pairs, and do not reuse the status colors. */
 :root {
-  --background: #f7f8fa;
-  --foreground: #0f131a;
+  --background: #fcf8ff;
+  --foreground: #1b1030;
   --card: #ffffff;
-  --muted: #f0f2f5;
-  --muted-foreground: #5a6375;
-  --border: #dde1e8;
-  --input: #8a93a3;
-  --primary: #bef264;
-  --primary-foreground: #0f131a;
-  --accent-ink: #3f6212;
-  --ring: #65a30d;
-  --glow: transparent;
-  --success: #047857;
-  --warning: #a16207;
-  --destructive: #d6264a;
-  --chart-1: #d64d00;
-  --chart-2: #008aa3;
-  --chart-3: #7235d0;
-  --chart-4: #008954;
-  --tok-1: #e88fcb;
-  --tok-2: #cd5cac;
-  --tok-3: #aa2b8a;
-  --tok-4: #7a1162;
-  /* Agent and human pull requests in the baseline. Not the agent colors. */
-  --author-agent: #3156c9;
-  --author-human: #8c7650;
-  --grid-line: rgb(15 19 26 / 0.05);
+  --muted: #f5eefc;
+  --muted-foreground: #4f4568;
+  --border: #eadff7;
+  --input: #8f7bb8;
+  --primary: #d1006f;
+  --primary-foreground: #ffffff;
+  --accent-ink: #6a1fe0;
+  --ring: #6a1fe0;
+  --mark-lime: #ff2e97;
+  --mark-ink: #7b2ff7;
+  --glow: rgb(255 46 151 / 0.45);
+  --success: #0a7558;
+  --warning: #b93a06;
+  --destructive: #b93a06;
+  /* Categorical: the agents and the teams, in this order. */
+  --chart-1: #8d4df9;
+  --chart-2: #2e93b1;
+  --chart-3: #c8106f;
+  --chart-4: #0f4ea3;
+  /* Token types: one pink ramp, light to dark. */
+  --tok-1: #f290c0;
+  --tok-2: #df5ba1;
+  --tok-3: #b73e81;
+  --tok-4: #8d2661;
+  /* Agent and human pull requests in the baseline: the colors of the
+     logo, violet for the agents and pink for the people. */
+  --author-agent: #7b2ff7;
+  --author-human: #ff2e97;
+  --grid-line: rgb(123 47 247 / 0.06);
 }
 
 [data-theme="dark"] {
-  --background: #0b0d12;
-  --foreground: #e8ecf3;
-  --card: #12151c;
-  --muted: #1a1e27;
-  --muted-foreground: #9aa3b5;
-  --border: #262c38;
-  --input: #636c7e;
-  --primary: #c8ff2e;
-  --primary-foreground: #0b0d12;
-  --accent-ink: #c8ff2e;
-  --ring: #c8ff2e;
-  --glow: rgb(200 255 46 / 0.45);
-  --success: #34d399;
-  --warning: #fbbf24;
-  --destructive: #ff5c7a;
-  --chart-1: #fa6e1d;
-  --chart-2: #00b0c7;
-  --chart-3: #9362f4;
-  --chart-4: #5fb506;
-  --tok-1: #ffb2ea;
-  --tok-2: #ef7bcc;
-  --tok-3: #cf48ab;
-  --tok-4: #a61b86;
-  --author-agent: #7f9dff;
-  --author-human: #c9b58c;
-  --grid-line: rgb(232 236 243 / 0.035);
+  --background: #0d0b14;
+  --foreground: #f2eefc;
+  --card: #16121f;
+  --muted: #211a2e;
+  --muted-foreground: #c8bee0;
+  --border: #2e2440;
+  --input: #6f5d92;
+  --primary: #e0007a;
+  --primary-foreground: #ffffff;
+  --accent-ink: #d2b6ff;
+  --ring: #d2b6ff;
+  --mark-lime: #ff4fae;
+  --mark-ink: #b47cff;
+  --glow: rgb(255 79 174 / 0.55);
+  --success: #3ee6a8;
+  --warning: #ff8a3d;
+  --destructive: #ff8a3d;
+  --chart-1: #9264ef;
+  --chart-2: #39aacc;
+  --chart-3: #c83b86;
+  --chart-4: #2460b7;
+  --tok-1: #ffb3d9;
+  --tok-2: #f779ba;
+  --tok-3: #cd5394;
+  --tok-4: #a42c71;
+  --author-agent: #b47cff;
+  --author-human: #ff4fae;
+  --grid-line: rgb(180 124 255 / 0.07);
 }
 
 @media (prefers-contrast: more) {
@@ -123,6 +179,8 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-accent-ink: var(--accent-ink);
   --color-ring: var(--ring);
+  --color-mark-lime: var(--mark-lime);
+  --color-mark-ink: var(--mark-ink);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-destructive: var(--destructive);
@@ -132,9 +190,9 @@
   --color-chart-4: var(--chart-4);
   --color-author-agent: var(--author-agent);
   --color-author-human: var(--author-human);
-  --font-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Martian Mono", ui-monospace, monospace;
+  --font-sans: "Golos Text", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Sofia Sans Extra Condensed", "Arial Narrow", ui-sans-serif, sans-serif;
+  --font-mono: "Azeret Mono", ui-monospace, monospace;
 }
 
 html { color-scheme: light; }
@@ -144,7 +202,7 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
-  font-optical-sizing: auto;
+  font-variant-numeric: tabular-nums;
   background-image:
     linear-gradient(var(--grid-line) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
@@ -153,5 +211,7 @@ body {
 
 /* A neon glow for active controls and focus. It is never on text. */
 @utility glow { box-shadow: 0 0 0 1px var(--ring), 0 0 18px -2px var(--glow); }
+/* The soft pink shadow under a filled pink control, as on the site. */
+@utility shadow-primary { box-shadow: 0 6px 20px -6px var(--glow); }
 :where(p, li, dd) code { font-size: 0.8em; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

@@ -156,7 +156,7 @@ defmodule GearedWeb.Leverage do
           </div>
           <.link
             navigate={f.link}
-            class="shrink-0 font-mono text-xs uppercase tracking-wider text-muted-foreground hover:text-accent-ink"
+            class="shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
           >
             See data
           </.link>
@@ -181,7 +181,7 @@ defmodule GearedWeb.Leverage do
     <div id={@id}>
       <div class="flex items-baseline justify-between gap-2 text-sm">
         <span>{@label}</span>
-        <span class="font-mono text-xs tabular-nums">
+        <span class="text-xs tabular-nums">
           <span class="text-accent-ink">{@format.(@interactive)}</span>
           <span class="text-muted-foreground">·</span>
           <span class="text-muted-foreground">{@format.(@autonomous)}</span>
@@ -203,17 +203,17 @@ defmodule GearedWeb.Leverage do
   defp answer(assigns) do
     ~H"""
     <div id={@id} class="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5">
-      <div class="font-mono text-[11px] uppercase tracking-[0.16em] text-accent-ink">{@label}</div>
+      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">{@label}</div>
       <p class="mt-1 text-sm text-muted-foreground">{@question}</p>
       <div class="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span class="font-display text-5xl font-extrabold leading-none tabular-nums [font-stretch:75%]">
+        <span class="text-5xl font-bold leading-none tracking-tight">
           {@answer.value}
         </span>
         <span
           :if={@answer.delta}
           title="Change from the previous period"
           class={[
-            "rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums",
+            "rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
             tone(elem(@answer.delta, 1))
           ]}
         >

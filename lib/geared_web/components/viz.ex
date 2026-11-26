@@ -97,7 +97,7 @@ defmodule GearedWeb.Viz do
           y={y + 3}
           text-anchor="end"
           font-size="10"
-          class="fill-muted-foreground font-mono"
+          class="fill-muted-foreground"
         >
           {v}
         </text>
@@ -108,7 +108,7 @@ defmodule GearedWeb.Viz do
         y={@bottom + 16}
         text-anchor="middle"
         font-size="10"
-        class="fill-muted-foreground font-mono"
+        class="fill-muted-foreground"
       >
         {v} h
       </text>
@@ -117,7 +117,7 @@ defmodule GearedWeb.Viz do
         y={@bottom + 30}
         text-anchor="end"
         font-size="10"
-        class="fill-muted-foreground font-mono"
+        class="fill-muted-foreground"
       >
         human hours per week
       </text>
@@ -127,7 +127,7 @@ defmodule GearedWeb.Viz do
         y={(@top + @bottom) / 2}
         text-anchor="middle"
         font-size="10"
-        class="fill-muted-foreground font-mono"
+        class="fill-muted-foreground"
       >
         delivered changes per week
       </text>
@@ -146,7 +146,7 @@ defmodule GearedWeb.Viz do
           x={ray.x2 + 4}
           y={ray.y2 + 3}
           font-size="10"
-          class="fill-muted-foreground font-mono"
+          class="fill-muted-foreground"
         >
           {ray.label}
         </text>
@@ -310,7 +310,7 @@ defmodule GearedWeb.Viz do
           x={node.x + 12}
           y={node.y + min(node.h / 2, 14) + 18}
           font-size="10"
-          class="fill-muted-foreground font-mono"
+          class="fill-muted-foreground"
         >
           ${round(node.value)} · {round(node.share * 100)}%
         </text>
@@ -377,7 +377,7 @@ defmodule GearedWeb.Viz do
     >
       <g :for={day <- @days}>
         <line x1={day.x} x2={day.x} y1="16" y2={@h} class="stroke-border" stroke-width="1" />
-        <text x={day.x + 3} y="12" font-size="10" class="fill-muted-foreground font-mono">
+        <text x={day.x + 3} y="12" font-size="10" class="fill-muted-foreground">
           {day.label}
         </text>
       </g>

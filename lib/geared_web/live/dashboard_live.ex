@@ -104,7 +104,9 @@ defmodule GearedWeb.DashboardLive do
         id="empty"
         class="rounded-2xl border border-dashed border-border bg-card p-10 text-center"
       >
-        <h2 class="font-display text-2xl font-extrabold [font-stretch:75%]">No agent data yet</h2>
+        <h2 class="font-display text-3xl font-extrabold uppercase tracking-[0.01em]">
+          No agent data yet
+        </h2>
         <p class="mt-2 text-sm text-muted-foreground">
           Point Claude Code or Codex at this server, or import local history. Data shows here after the first export.
         </p>
@@ -305,10 +307,10 @@ defmodule GearedWeb.DashboardLive do
                 </.link>
                 <span class="text-muted-foreground">· {agent_label(t.agent)}</span>
               </dt>
-              <dd class="w-24 text-right font-mono text-xs tabular-nums text-muted-foreground">
+              <dd class="w-24 text-right text-xs tabular-nums text-muted-foreground">
                 {t.requests} req
               </dd>
-              <dd class="w-24 text-right font-mono text-xs tabular-nums">
+              <dd class="w-24 text-right text-xs tabular-nums">
                 {if t.cost, do: usd(t.cost), else: "not priced"}
               </dd>
             </div>
@@ -342,7 +344,7 @@ defmodule GearedWeb.DashboardLive do
                 <.th numeric>Agent / human</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr
                 :for={row <- @s.recent_sessions}
                 class="border-t border-border transition-colors hover:bg-muted"
@@ -352,13 +354,13 @@ defmodule GearedWeb.DashboardLive do
                     {String.slice(row.session_id, 0, 8)}
                   </.link>
                 </td>
-                <td class="py-2.5 pr-4 font-sans text-sm">
+                <td class="py-2.5 pr-4 text-sm">
                   <span
                     class="mr-1.5 inline-block size-2 rounded-sm align-middle"
                     style={"background: #{agent_color(row.agent)}"}
                   />{agent_label(row.agent)}
                 </td>
-                <td class="py-2.5 pr-4 font-sans text-sm">{row.team || "–"}</td>
+                <td class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
                 <td class="py-2.5 pr-4 text-muted-foreground">{ago(row.last_seen)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {if row.cost, do: usd(row.cost), else: "–"}

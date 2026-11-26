@@ -76,10 +76,10 @@ defmodule GearedWeb.ConfigsLive do
                 <.th numeric>Survival</.th>
               </tr>
             </thead>
-            <tbody class="font-mono text-xs">
+            <tbody class="text-xs">
               <tr :for={c <- @configs} class="border-t border-border">
                 <td class="py-2.5 pr-4">{c.fingerprint}</td>
-                <td class="py-2.5 pr-4 font-sans text-xs text-muted-foreground">
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                   {c.parts |> Map.keys() |> Enum.sort() |> Enum.join(", ")}
                 </td>
                 <td class="py-2.5 pr-4 text-muted-foreground">{ago(c.first_seen)}</td>

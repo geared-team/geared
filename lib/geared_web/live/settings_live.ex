@@ -200,10 +200,10 @@ defmodule GearedWeb.SettingsLive do
                 class="border-t border-border"
               >
                 <td class="py-2.5 pr-4">{label(row.setting.team)}</td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {if row.setting.budget_usd, do: usd(row.setting.budget_usd), else: "–"}
                 </td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   <span :if={row.spend} class={spend_tone(row.spend, row.setting.budget_usd)}>
                     {usd(row.spend)} · {round(row.spend / row.setting.budget_usd * 100)}%
                   </span>
@@ -214,7 +214,7 @@ defmodule GearedWeb.SettingsLive do
                   <p
                     :if={row.webhook && row.setting.slack_error}
                     id={"webhook-error-#{row.setting.id}"}
-                    class="mt-1 font-sans text-destructive"
+                    class="mt-1 text-destructive"
                   >
                     Slack refused this webhook ({row.setting.slack_error}). Geared sends nothing to it. Save a new webhook.
                   </p>
@@ -267,7 +267,7 @@ defmodule GearedWeb.SettingsLive do
           <.form for={@form} id="setting-form" phx-change="validate" phx-submit="save">
             <div class="mb-2">
               <label for="setting-team" class="block">
-                <span class="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                <span class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                   Team
                 </span>
                 <select
@@ -308,7 +308,7 @@ defmodule GearedWeb.SettingsLive do
           <div :if={@digest} class="space-y-4">
             <p class="font-medium">{@digest.title}</p>
             <div :for={a <- @digest.answers} class="text-sm">
-              <p class="font-mono text-[11px] uppercase tracking-[0.16em] text-accent-ink">
+              <p class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">
                 {a.label} · {a.value}
                 <span :if={a.delta} class="text-muted-foreground">{elem(a.delta, 0)}</span>
               </p>
