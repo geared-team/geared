@@ -57,7 +57,7 @@ defmodule Geared.Analytics.CostFlow do
 
   @doc """
   The rows of `rows/1` for the breakdown by team, under the minimum group
-  (`Geared.Analytics.Privacy.breakdown/3`): the rows of a small team go
+  (`Geared.Analytics.Privacy.breakdown/4`): the rows of a small team go
   to the team `Privacy.other/0`. Returns nil when the small teams together
   are too small, because then the team column would show them. A view for
   one person keeps its rows.
@@ -68,7 +68,7 @@ defmodule Geared.Analytics.CostFlow do
     teams = rows |> Enum.map(& &1.team) |> Enum.uniq() |> Enum.map(&%{team: &1})
 
     {teams, total_shown?} =
-      Privacy.breakdown(teams, Privacy.team_people(filters), fn _ -> %{} end)
+      Privacy.breakdown(teams, Privacy.team_people(filters), fn _ -> %{} end, filters[:viewer])
 
     small = for %{withheld: _, team: team} <- teams, do: team
 
