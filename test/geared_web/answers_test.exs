@@ -61,7 +61,7 @@ defmodule GearedWeb.AnswersTest do
 
     no_human = Answers.answers(numbers(human_hours: 0.0, ratio: nil), nil, context())
     assert no_human.ratio.value == "8 delivered"
-    assert no_human.ratio.sentence =~ "no human active time"
+    assert no_human.ratio.sentence =~ "no human time"
 
     no_cost = Answers.answers(numbers(spend: 0.0, spend_per_delivery: nil), nil, context())
     assert no_cost.friction.value == "–"

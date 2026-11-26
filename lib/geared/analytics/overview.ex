@@ -26,8 +26,10 @@ defmodule Geared.Analytics.Overview do
     The other repositories use the merge rule: reverted on the default
     branch, or the checks on the merge commit (or the pushed commit)
     failed.
-  - Human attention is the Claude Code active time of type `user`, from
-    OpenTelemetry, in the window. Codex reports no human time.
+  - Human attention is the human time of `Geared.Analytics.Timing`: for
+    each person, the union of the human intervals of their interactive
+    sessions in the window. The total is the sum over the people, so a
+    person who works for two teams counts once in the total.
   - Spend is the cost of all model requests in the window, from
     OpenTelemetry. Spend per delivery divides all spend by deliveries, so
     work that did not ship counts too.
@@ -38,8 +40,8 @@ defmodule Geared.Analytics.Overview do
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.Repo
-  alias Geared.Activity.{Event, MetricPoint, SessionFacts}
-  alias Geared.Analytics.Delivery
+  alias Geared.Activity.{Event, SessionFacts}
+  alias Geared.Analytics.{Delivery, Timing}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   @doc "The numbers for one window: `total` and a list of `teams`."
@@ -47,10 +49,15 @@ defmodule Geared.Analytics.Overview do
     deploy_repos = Deployments.deploy_repos()
     delivered = merged_prs(filters) ++ direct_deliveries(filters)
     resolved = linked_prs(filters, :resolved_at)
-    estimated = Geared.Analytics.Attention.estimated_human_seconds(filters)
-    teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id) ++ Map.keys(estimated))
+    teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
     deliveries = deliveries(delivered, filters, teams)
-    human = by_team(human_seconds(filters, teams, estimated))
+    sessions = Timing.load(filters)
+
+    human =
+      sessions
+      |> Enum.group_by(& &1.team)
+      |> Map.new(fn {t, s} -> {t, Timing.people_seconds(s)} end)
+
     spend = by_team(spend(filters))
     idle = by_team(spend_without_commit(filters))
     resolved = with_team(resolved, filters, teams)
@@ -78,7 +85,7 @@ defmodule Geared.Analytics.Overview do
       numbers(
         :total,
         deliveries,
-        human |> Map.values() |> Enum.sum(),
+        Timing.people_seconds(sessions),
         spend |> Map.values() |> Enum.sum(),
         idle |> Map.values() |> Enum.sum(),
         resolved,
@@ -243,33 +250,6 @@ defmodule Geared.Analytics.Overview do
       if filters[:agent], do: where(q, [_p, l], l.agent == ^filters.agent), else: q
     end)
     |> Repo.all()
-  end
-
-  # Human time is measured where the agent reports it (Claude Code), and
-  # estimated from turn ends and prompts for the other sessions.
-  defp human_seconds(filters, owners, estimated) do
-    measured =
-      from(p in MetricPoint,
-        where: p.measure == "human_seconds" and p.temporality == delta(),
-        group_by: p.session_id,
-        select: {p.session_id, max(team_sql(p.attributes)), sum(p.value)}
-      )
-      |> scope(filters)
-      |> Repo.all()
-
-    known = MapSet.new(measured, &elem(&1, 0))
-
-    estimated =
-      for {id, seconds} <- estimated,
-          not MapSet.member?(known, id),
-          owner = owners[id] || %{},
-          is_nil(filters[:person]) or owner[:person] == filters[:person],
-          team_allowed?(filters, owner[:team]),
-          do: {owner[:team], seconds}
-
-    (Enum.map(measured, fn {_id, team, s} -> {team, s} end) ++ estimated)
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Enum.map(fn {team, values} -> {team, Enum.sum(values)} end)
   end
 
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."

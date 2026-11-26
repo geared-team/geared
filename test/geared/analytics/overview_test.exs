@@ -7,8 +7,8 @@ defmodule Geared.Analytics.OverviewTest do
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
   defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
 
-  # One Claude Code session through OpenTelemetry: a priced request, human
-  # active time, and the team and person in the resource.
+  # One Claude Code session: a human prompt, a priced request and the Stop
+  # hook `human_seconds` later, and the team and person in the resource.
   defp session(id, team, email, cost, human_seconds, at) do
     resource = %{"attributes" => [attr("team.name", team)]}
     common = [attr("session.id", id), attr("user.email", email)]
@@ -22,6 +22,11 @@ defmodule Geared.Analytics.OverviewTest do
               "logRecords" => [
                 %{
                   "timeUnixNano" => nanos(at),
+                  "body" => %{"stringValue" => "claude_code.user_prompt"},
+                  "attributes" => common ++ [attr("prompt_length", "40")]
+                },
+                %{
+                  "timeUnixNano" => nanos(DateTime.add(at, trunc(human_seconds))),
                   "body" => %{"stringValue" => "claude_code.api_request"},
                   "attributes" =>
                     common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", "#{cost}")]
@@ -33,31 +38,9 @@ defmodule Geared.Analytics.OverviewTest do
       ]
     })
 
-    Ingest.ingest("metrics", %{
-      "resourceMetrics" => [
-        %{
-          "resource" => resource,
-          "scopeMetrics" => [
-            %{
-              "metrics" => [
-                %{
-                  "name" => "claude_code.active_time.total",
-                  "sum" => %{
-                    "aggregationTemporality" => 1,
-                    "dataPoints" => [
-                      %{
-                        "timeUnixNano" => nanos(at),
-                        "asDouble" => human_seconds,
-                        "attributes" => common ++ [attr("type", "user")]
-                      }
-                    ]
-                  }
-                }
-              ]
-            }
-          ]
-        }
-      ]
+    Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, %{
+      "x-geared-agent" => "claude_code",
+      "x-geared-time" => "#{DateTime.to_unix(at) + trunc(human_seconds)}"
     })
   end
 
@@ -97,7 +80,7 @@ defmodule Geared.Analytics.OverviewTest do
   end
 
   setup do
-    at = DateTime.add(DateTime.utc_now(), -2 * 3600)
+    at = DateTime.add(DateTime.utc_now(), -3 * 3600)
     # Platform: 2 h of human time, $30, two merged pull requests.
     session("p1", "platform", "ana@acme.com", 30.0, 7200.0, at)
     # Data: 1 h of human time, $10, one closed pull request.

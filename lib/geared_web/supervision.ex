@@ -48,7 +48,7 @@ defmodule GearedWeb.Supervision do
               <td class="py-2.5 pr-4 text-right tabular-nums">{hours(r.agent_hours)}</td>
               <td
                 class="py-2.5 pr-4 text-right tabular-nums"
-                title={"#{hours(r.estimated_hours)} estimated from the wait after each turn"}
+                title={"#{hours(r.keyboard_hours)} keyboard time measured by Claude Code"}
               >
                 {hours(r.human_hours)}
               </td>
@@ -75,7 +75,7 @@ defmodule GearedWeb.Supervision do
   def note(assigns) do
     ~H"""
     <p class="mt-3 text-xs text-muted-foreground">
-      These are signals to talk about with the person, not a score. Only interactive sessions count. Parallel: the highest number of sessions at the same time for at least one minute on each day. Agent hours: time with at least one session active, split at gaps of more than 15 minutes. Human hours: measured by Claude Code, else estimated from the wait after each turn. Agents waiting: the time from the end of a turn to the next prompt, up to 15 minutes each. Short prompts and approvals by hand are per agent hour. After hours: sessions that started before 8:00 or from 19:00 ({Geared.Analytics.timezone()}), or on a weekend. Long days: days with more than 10 agent hours.
+      These are signals to talk about with the person, not a score. Only interactive sessions count. Parallel: the highest number of sessions at the same time for at least one minute on each day. Agent hours: time with at least one session in a turn, from a human prompt to the end of the turn. Human hours: each turn and the wait after it, merged over parallel sessions. A wait of more than 15 minutes is time away and does not count. Agents waiting: the time from the end of a turn to the next human prompt. Short prompts and approvals by hand are per agent hour. After hours: sessions that started before 8:00 or from 19:00 ({Geared.Analytics.timezone()}), or on a weekend. Long days: days with more than 10 agent hours.
     </p>
     """
   end

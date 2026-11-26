@@ -12,7 +12,8 @@ defmodule Geared.AnnotationsTest do
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
   defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
 
-  # One Claude Code session: a priced request and one hour of human time.
+  # One Claude Code session: a human prompt, a priced request and a turn of
+  # one hour that ends with the Stop hook.
   defp session(id, team, cost, at) do
     resource = %{"attributes" => [attr("team.name", team)]}
     common = [attr("session.id", id), attr("user.email", "#{id}@acme.com")]
@@ -26,6 +27,11 @@ defmodule Geared.AnnotationsTest do
               "logRecords" => [
                 %{
                   "timeUnixNano" => nanos(at),
+                  "body" => %{"stringValue" => "claude_code.user_prompt"},
+                  "attributes" => common ++ [attr("prompt_length", "40")]
+                },
+                %{
+                  "timeUnixNano" => nanos(at),
                   "body" => %{"stringValue" => "claude_code.api_request"},
                   "attributes" =>
                     common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", "#{cost}")]
@@ -37,31 +43,9 @@ defmodule Geared.AnnotationsTest do
       ]
     })
 
-    Ingest.ingest("metrics", %{
-      "resourceMetrics" => [
-        %{
-          "resource" => resource,
-          "scopeMetrics" => [
-            %{
-              "metrics" => [
-                %{
-                  "name" => "claude_code.active_time.total",
-                  "sum" => %{
-                    "aggregationTemporality" => 1,
-                    "dataPoints" => [
-                      %{
-                        "timeUnixNano" => nanos(at),
-                        "asDouble" => 3600.0,
-                        "attributes" => common ++ [attr("type", "user")]
-                      }
-                    ]
-                  }
-                }
-              ]
-            }
-          ]
-        }
-      ]
+    Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, %{
+      "x-geared-agent" => "claude_code",
+      "x-geared-time" => "#{DateTime.to_unix(at) + 3600}"
     })
   end
 
