@@ -56,6 +56,10 @@ defmodule GearedWeb.FirstAdminController do
         "No admin exists yet. To add login, open #{url(~p"/first-admin/#{code()}")} and create the first admin."
       )
     end
+  rescue
+    # Before the migrations, the users table does not exist. A log line
+    # must not stop the start.
+    e in Postgrex.Error -> Logger.warning("No first admin link: #{Exception.message(e)}")
   end
 
   defp render_form(conn, form), do: render(conn, :new, form: form, code: code())
