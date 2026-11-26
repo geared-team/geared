@@ -28,15 +28,22 @@
    Fontsource 5.3.0 under the SIL Open Font License, with a Latin and a
    Latin Extended file split by unicode-range. The license files are in
    priv/static/fonts.
-   - Arvo 700: page titles and large section headings, in sentence case.
+   - Arvo Regular: page titles and large section headings, in sentence case. The app uses no bold for headings.
    - Golos Text: all other text, labels, tables and numbers.
    - Azeret Mono: code, commands and identifiers only. */
 @font-face {
   font-family: "Arvo";
   font-style: normal;
   font-display: swap;
-  /* One bold file. The range stops the browser from making a fake bold. */
-  font-weight: 100 1000;
+  font-weight: 100 550;
+  src: url("/fonts/arvo-latin-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Arvo";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 551 1000;
   src: url("/fonts/arvo-latin-700.woff2") format("woff2");
 }
 
