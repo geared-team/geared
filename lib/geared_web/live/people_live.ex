@@ -53,6 +53,8 @@ defmodule GearedWeb.PeopleLive do
   end
 
   @impl true
+  def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope}>

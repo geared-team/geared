@@ -107,6 +107,18 @@ defmodule GearedWeb.Layouts do
     """
   end
 
+  @doc "The page before the socket connects and the page loads its data."
+  attr :flash, :map, required: true
+  attr :current_scope, :map, default: nil
+
+  def loading(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
+      <div id="loading" class="py-24 text-center text-sm text-zinc-500">Loading the data...</div>
+    </Layouts.app>
+    """
+  end
+
   @doc """
   Shows the flash group with standard titles and content.
 

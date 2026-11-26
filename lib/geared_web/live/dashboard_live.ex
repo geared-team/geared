@@ -87,6 +87,8 @@ defmodule GearedWeb.DashboardLive do
   defp values(rows, key), do: Map.new(rows, &{{&1.bucket, &1.agent}, &1[key] || 0})
 
   @impl true
+  def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope}>
