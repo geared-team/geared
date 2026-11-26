@@ -1,9 +1,16 @@
-# Runs Geared and PostgreSQL: docker compose up
-# Geared makes its secret key at the first start and keeps it in the data volume.
-# Set GEARED_PORT to use another port than 4000.
+# Geared and PostgreSQL. This file works alone, without the source code:
+#
+#   curl -fsSL https://geared.team/compose.yaml -o compose.yaml
+#   docker compose up -d
+#
+# Geared makes its secret key at the first start and keeps it in the data
+# volume. The port listens only on this machine (127.0.0.1). On a team
+# server, set GEARED_BIND=0.0.0.0, so the agents on other machines can send,
+# and put TLS on a proxy in front of Geared. See "Run Geared" in the README.
 services:
   db:
     image: postgres:17
+    restart: unless-stopped
     environment:
       POSTGRES_USER: geared
       POSTGRES_PASSWORD: geared
@@ -16,14 +23,14 @@ services:
       retries: 30
 
   geared:
-    # The published image. Without it, Compose builds the image from this folder.
-    image: ${GEARED_IMAGE:-ghcr.io/geared/geared:latest}
-    build: .
+    # To run your own build: docker build -t ghcr.io/geared-team/geared .
+    image: ${GEARED_IMAGE:-ghcr.io/geared-team/geared:latest}
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "${GEARED_PORT:-4000}:4000"
+      - "${GEARED_BIND:-127.0.0.1}:${GEARED_PORT:-4000}:4000"
     volumes:
       - data:/var/lib/geared
     environment:
@@ -34,6 +41,8 @@ services:
       PHX_URL_SCHEME: ${PHX_URL_SCHEME:-http}
       GEARED_TIMEZONE: ${GEARED_TIMEZONE:-Etc/UTC}
       GEARED_ADMIN_EMAIL: ${GEARED_ADMIN_EMAIL:-}
+      GEARED_INGEST_URL: ${GEARED_INGEST_URL:-}
+      GEARED_MIN_GROUP_SIZE: ${GEARED_MIN_GROUP_SIZE:-}
       GEARED_GITHUB_TOKEN: ${GEARED_GITHUB_TOKEN:-}
       GEARED_PRODUCTION_ENVIRONMENTS: ${GEARED_PRODUCTION_ENVIRONMENTS:-}
       GEARED_MAIL_FROM: ${GEARED_MAIL_FROM:-}
