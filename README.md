@@ -23,6 +23,7 @@ Set these variables before `docker compose up -d` when you need them:
   - Without `PHX_HOST`, the pages work by name and by IP address over plain HTTP.
   - Behind a TLS proxy, set `PHX_HOST` to the public host name. The pages then work only on that host.
 - `GEARED_ADMIN_EMAIL`: the first admin (see "Add the first admin").
+- `GEARED_INGEST_URL`: the address that agents send to, if it is not the address of the pages. For example `https://ingest.example.com` next to `https://app.example.com`. The setup page puts it into the agent commands.
 - `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes.
 - `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS` and the SMTP variables: see the sections below.
 

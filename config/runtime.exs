@@ -15,6 +15,11 @@ if config_env() != :test do
   config :geared, :admin_email, env.("GEARED_ADMIN_EMAIL")
 end
 
+# The address that agents send to, when it differs from the address of the
+# pages (for example ingest.example.com next to app.example.com). Without
+# it, the setup page uses the address that the browser used.
+config :geared, :ingest_url, env.("GEARED_INGEST_URL")
+
 # GitHub access for pull request outcomes. The token needs read access to
 # pull requests and contents.
 if config_env() != :test do

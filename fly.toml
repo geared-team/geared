@@ -1,4 +1,5 @@
-# Fly.io configuration for the Geared instance at app.geared.team.
+# Fly.io configuration for the Geared instance at app.geared.team. Agents
+# send to ingest.geared.team, which points to the same app.
 # Secrets (DATABASE_URL, SECRET_KEY_BASE, GEARED_ADMIN_EMAIL) are set with
 # `fly secrets set`, never here.
 app = "geared"
@@ -10,7 +11,8 @@ primary_region = "iad"
   release_command = "/app/bin/migrate"
 
 [env]
-  PHX_HOST = "geared.fly.dev"
+  PHX_HOST = "app.geared.team"
+  GEARED_INGEST_URL = "https://ingest.geared.team"
   PORT = "4000"
   ECTO_IPV6 = "true"
   ERL_AFLAGS = "-proto_dist inet6_tcp"

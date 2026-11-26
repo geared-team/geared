@@ -25,12 +25,17 @@ defmodule GearedWeb.SetupLive do
      |> load_seen()}
   end
 
-  # The agents use the address that this browser used to open Geared, so
-  # the commands work by name, by IP address and behind a proxy.
+  # The agents use GEARED_INGEST_URL, else the address that this browser
+  # used to open Geared, so the commands work by name, by IP address and
+  # behind a proxy.
   @impl true
   def handle_params(_params, uri, socket) do
     url =
-      uri |> URI.parse() |> Map.merge(%{path: nil, query: nil, fragment: nil}) |> URI.to_string()
+      Application.get_env(:geared, :ingest_url) ||
+        uri
+        |> URI.parse()
+        |> Map.merge(%{path: nil, query: nil, fragment: nil})
+        |> URI.to_string()
 
     cfg = Map.merge(%{team: "", token: ""}, socket.assigns[:cfg] || %{})
     {:noreply, assign(socket, url: url, cfg: Map.put(cfg, :url, url))}
@@ -150,7 +155,7 @@ defmodule GearedWeb.SetupLive do
         code={claude_env(@cfg)}
       >
         <:help>
-          Paste this into a terminal and give Claude Code a prompt. The command changes no file, and only this session sends data. The agent sends to {@url}, the address of this page.
+          Paste this into a terminal and give Claude Code a prompt. The command changes no file, and only this session sends data. The agent sends to {@url}.
         </:help>
       </.snippet>
 
