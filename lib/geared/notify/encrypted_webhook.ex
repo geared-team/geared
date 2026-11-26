@@ -76,5 +76,8 @@ defmodule Geared.Notify.EncryptedWebhook do
 
   defp key(secret), do: Plug.Crypto.KeyGenerator.generate(secret, @salt, length: 32)
 
-  defp secret, do: GearedWeb.Endpoint.config(:secret_key_base)
+  # From the application config, not from the endpoint: the scheduler can
+  # read the settings before the endpoint starts.
+  defp secret,
+    do: :geared |> Application.fetch_env!(GearedWeb.Endpoint) |> Keyword.fetch!(:secret_key_base)
 end
