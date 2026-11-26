@@ -30,7 +30,7 @@ You need Docker or Podman with Compose. Three commands show your own Claude Code
 
 4. Open http://localhost:4000. The overview shows your session about 5 s after the first prompt.
 
-With Podman, write `podman compose` in place of `docker compose`.
+With Podman, write `podman compose` in place of `docker compose`. `podman compose` needs a Compose provider: `docker-compose` or `podman-compose`. The path worked with both, with Compose v2.23 and with podman-compose 1.2.0.
 
 - `GEARED_MIN_GROUP_SIZE=1` lets the overview show the numbers of a team with one person. Without it, the overview shows "Fewer than 5 people" in place of your numbers, and only the session page shows your session (see "Minimum group"). To keep the setting for each `docker compose up -d`, put the line `GEARED_MIN_GROUP_SIZE=1` in a file `.env` next to `compose.yaml`.
 - Nobody logs in, because Geared runs open until the first person exists. The port listens only on 127.0.0.1, so other machines cannot open Geared. To add a login, see "Add the first admin".
@@ -42,14 +42,14 @@ The times of this path on a Mac, with Podman 4.8 in a QEMU machine with 4 CPUs a
 
 | Step | Run 1 | Run 2 | Run 3 |
 |---|---|---|---|
-| `curl` downloads `compose.yaml` | 0.1 s | 0.0 s | 0.1 s |
-| `docker compose up -d` returns | 3.5 s | 3.1 s | 3.0 s |
-| The first page answers | 2.2 s | 2.1 s | 1.9 s |
-| The agent sends its first session | 0.6 s | 0.5 s | 0.4 s |
-| The overview shows the session | 0.3 s | 0.2 s | 0.3 s |
-| Total | 6.5 s | 6.0 s | 5.7 s |
+| `curl` downloads `compose.yaml` | 0.1 s | 0.1 s | 0.1 s |
+| `docker compose up -d` returns | 3.2 s | 3.1 s | 3.1 s |
+| The first page answers | 2.1 s | 2.1 s | 2.2 s |
+| A script posts a captured Claude Code session | 0.6 s | 0.5 s | 0.6 s |
+| The overview shows the session | 0.3 s | 0.2 s | 0.2 s |
+| Total | 6.4 s | 6.0 s | 6.2 s |
 
-- The images were already on the machine. The pull is about 210 MB: Geared is 51 MB and PostgreSQL 17 is 161 MB, compressed. At 100 Mbit/s, the pull adds about 17 s.
+- The images were already on the machine, so the pull is not in these times. The images are about 210 MB with gzip: Geared 51 MB and PostgreSQL 17 161 MB. At 100 Mbit/s, the pull adds about 17 s. This number is a calculation, not a measurement.
 - `curl` read `compose.yaml` from the disk, because https://geared.team/compose.yaml does not exist yet.
 - The agent step sent a real Claude Code capture (`test/support/fixtures/claude_interactive_*.json`) with new times and a new session ID, in place of a live Claude Code session. Claude Code sends its events about 5 s after each prompt, and its metrics every 60 s.
 - The check for the overview read the page through the LiveView socket, as a browser does, and looked for "Sessions 1".
@@ -72,6 +72,7 @@ Set these variables before `docker compose up -d` when you need them:
 - `GEARED_PORT`: the port on the host. The default is 4000.
 - `PHX_HOST`, `PHX_URL_PORT` and `PHX_URL_SCHEME`: the public URL in the login emails. The setup page shows the address that your browser used.
   - Without `PHX_HOST`, the pages work by name and by IP address over plain HTTP.
+  - Without `PHX_URL_PORT`, the URL uses `GEARED_PORT`.
   - Behind a TLS proxy, set `PHX_HOST` to the public host name. The pages then work only on that host.
 - `GEARED_ADMIN_EMAIL`: the first admin (see "Add the first admin").
 - `GEARED_INGEST_URL`: the address that agents send to, if it is not the address of the pages. For example `https://ingest.example.com` next to `https://app.example.com`. The setup page puts it into the agent commands.
@@ -159,9 +160,9 @@ Geared accepts OTLP over HTTP with protobuf or JSON, on `POST /v1/metrics` and `
 
 ### What the Geared client adds
 
-OpenTelemetry alone is enough to see a Claude Code session on the overview. A test from empty volumes with only the OpenTelemetry variables showed:
+OpenTelemetry alone is enough to see a Claude Code session on the overview. A test from empty volumes with a captured Claude Code session (OpenTelemetry only, 3 prompts over 11 minutes) showed:
 
-- On the overview: 1 interactive session, its spend, 3 prompts, the share of short prompts, the time that the agent waited for a person, human hours and the work type of the session.
+- On the overview: 1 interactive session, its spend, 3 prompts, the share of short prompts, the time that the agent waited for a person (median 6 min), 0.2 human hours and the work type of the session.
 - On the session page: the duration, the cost, the requests, the tokens and a timeline of prompts and model requests.
 - Leverage, Cost per change and Slip had no numbers, because Geared knew no commit and no pull request of the session.
 
@@ -673,6 +674,7 @@ The rules:
 - The removal deletes the rows of the sample sessions in each table with a `session_id` column, rollup rows included, and the rows with the kept IDs in the other tables. Rows that arrived after the load stay. A seat stays when an admin changed its count.
 - While the sample data is loaded, each page shows a bar that says so. The setup page does not count the sample sessions as the first event of an agent.
 - The weekly digest and the budget alerts do not mark the sample data. Remove it before you turn them on.
+- The sample repositories are `acme/*`. A GitHub sync while the sample data is loaded can add pull requests of these repositories that the removal does not know. Remove the sample data before you set `GEARED_GITHUB_TOKEN` and sync.
 
 ## Scale
 

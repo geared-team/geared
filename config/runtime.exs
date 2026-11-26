@@ -154,11 +154,12 @@ if config_env() == :prod do
   end
 
   config :geared, GearedWeb.Endpoint,
-    # The public URL in the login emails.
+    # The public URL in the login emails. Compose passes the host port in
+    # GEARED_PORT.
     url: [
       host: host,
-      port: String.to_integer(System.get_env("PHX_URL_PORT", "443")),
-      scheme: System.get_env("PHX_URL_SCHEME", "https")
+      port: String.to_integer(env.("PHX_URL_PORT") || env.("GEARED_PORT") || "443"),
+      scheme: env.("PHX_URL_SCHEME") || "https"
     ],
     http: [
       # Enable IPv6 and bind on all interfaces.
