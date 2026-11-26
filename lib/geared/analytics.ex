@@ -25,7 +25,7 @@ defmodule Geared.Analytics do
     Trim
   }
 
-  alias Geared.Repo
+  alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, MetricPoint, SessionFacts}
 
   @doc """
@@ -33,16 +33,14 @@ defmodule Geared.Analytics do
   `agent` and `person` (nil for all). See `Geared.Analytics.Query.scope/2`.
   """
   def summary(filters) do
-    requests = requests(filters)
-
     %{
       headline: headline(filters),
-      cost_by_team: cost_by_team(requests),
+      cost_by_team: cost_by_team(filters),
       models: models(filters),
       tokens: tokens(filters),
       measures: measures(filters),
       tool_results: tool_results(filters),
-      api_errors: count_kind(filters, "api_error"),
+      api_errors: hours(filters, "coalesce(sum(api_errors), 0)"),
       top_sessions: top_sessions(filters),
       recent_sessions: recent_sessions(filters)
     }
@@ -50,62 +48,47 @@ defmodule Geared.Analytics do
 
   @doc "Headline numbers for one window. The dashboard compares two windows."
   def headline(filters) do
+    [h] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT count(DISTINCT root) AS sessions, coalesce(sum(cost), 0) AS cost,
+          coalesce(sum(estimated_cost), 0) AS estimated_cost,
+          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens
+        FROM rows
+        """
+      )
+
     measures = measures(filters)
 
-    %{
-      sessions: sessions(filters),
-      cost: requests(filters) |> select([e], coalesce(sum(cost_sql(e.data)), 0.0)) |> Repo.one(),
-      estimated_cost:
-        requests(filters)
-        |> where([e], fragment("(?->>'cost_estimated')::boolean", e.data))
-        |> select([e], coalesce(sum(cost_sql(e.data)), 0.0))
-        |> Repo.one(),
-      tokens: tokens(filters) |> Map.values() |> Enum.sum(),
+    Map.merge(h, %{
       agent_seconds: measures["agent_seconds"] || 0.0,
       human_seconds: measures["human_seconds"] || 0.0,
       commits: measures["commits"] || 0.0,
       pull_requests: measures["pull_requests"] || 0.0
-    }
+    })
   end
 
   @doc """
-  Sessions, tokens and cost for each time bucket and agent. Times are stored
-  as UTC timestamps without a zone, so the query marks them as UTC before it
-  converts them to the dashboard time zone. Buckets with no
-  data are included, so every series has the same length.
+  Sessions, tokens and cost for each time bucket and agent, in the
+  dashboard time zone. Buckets with no data are included, so every series
+  has the same length.
   """
   def series(filters, bucket) when bucket in ["hour", "day", "week"] do
-    tz = timezone()
-
     rows =
-      from(e in Event,
-        where: not is_nil(e.kind),
-        left_join: t in subquery(threads(filters)),
-        on: t.thread == e.session_id,
-        group_by: [selected_as(:bucket), e.agent],
-        select: %{
-          bucket:
-            selected_as(
-              type(
-                fragment(
-                  "date_trunc(?, (? AT TIME ZONE 'UTC') AT TIME ZONE ?)",
-                  ^bucket,
-                  e.time,
-                  ^tz
-                ),
-                :naive_datetime_usec
-              ),
-              :bucket
-            ),
-          agent: e.agent,
-          sessions: count(root_sql(e.session_id, t), :distinct),
-          tokens: filter(sum(tokens_sql(e.data)), e.kind == "request"),
-          cost: filter(sum(cost_sql(e.data)), e.kind == "request")
-        }
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT date_trunc($9, (hour AT TIME ZONE 'UTC') AT TIME ZONE $10) AS bucket, agent,
+          count(DISTINCT root) AS sessions,
+          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
+          sum(cost) AS cost
+        FROM rows WHERE events > 0 GROUP BY 1, 2
+        """,
+        [bucket, timezone()]
       )
-      |> scope(filters)
-      |> Repo.all()
-      |> Enum.map(&%{&1 | tokens: to_number(&1.tokens)})
 
     %{buckets: buckets(filters, bucket), rows: rows}
   end
@@ -213,66 +196,54 @@ defmodule Geared.Analytics do
 
   def timezone, do: Application.get_env(:geared, :timezone, "Etc/UTC")
 
-  defp sessions(filters) do
-    events =
-      from(e in Event,
-        where: not is_nil(e.kind) and not is_nil(e.session_id),
-        select: %{id: e.session_id}
-      )
-      |> scope(filters)
-
-    points =
-      from(p in MetricPoint,
-        where: not is_nil(p.measure) and not is_nil(p.session_id),
-        select: %{id: p.session_id}
-      )
-      |> scope(filters)
-
-    from(s in subquery(union(events, ^points)),
-      left_join: t in subquery(threads(filters)),
-      on: t.thread == s.id,
-      select: count(root_sql(s.id, t), :distinct)
-    )
-    |> Repo.one()
+  # One sum over the hour rows in the filters.
+  defp hours(filters, sql) do
+    [%{value: value}] = Rollups.all("session_hours", filters, "SELECT #{sql} AS value FROM rows")
+    value
   end
 
   @doc "Tokens of each type of the requests in the filters."
   def tokens(filters) do
-    requests(filters)
-    |> select([e], %{
-      "input_tokens" => sum(fragment("(?->>'input_tokens')::bigint", e.data)),
-      "output_tokens" => sum(fragment("(?->>'output_tokens')::bigint", e.data)),
-      "cache_read_tokens" => sum(fragment("(?->>'cache_read_tokens')::bigint", e.data)),
-      "cache_creation_tokens" => sum(fragment("(?->>'cache_creation_tokens')::bigint", e.data))
-    })
-    |> Repo.one()
-    |> Map.new(fn {k, v} -> {k, to_number(v)} end)
+    [t] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT coalesce(sum(input_tokens), 0) AS input_tokens, coalesce(sum(output_tokens), 0) AS output_tokens,
+          coalesce(sum(cache_read_tokens), 0) AS cache_read_tokens,
+          coalesce(sum(cache_creation_tokens), 0) AS cache_creation_tokens
+        FROM rows
+        """
+      )
+
+    Map.new(t, fn {k, v} -> {Atom.to_string(k), v} end)
   end
 
   defp models(filters) do
-    from(e in requests(filters),
-      group_by: [selected_as(:model), e.agent],
-      select: %{
-        model: selected_as(fragment("?->>'model'", e.data), :model),
-        agent: e.agent,
-        tokens: sum(tokens_sql(e.data)),
-        cost: sum(cost_sql(e.data))
-      },
-      order_by: [desc_nulls_last: sum(cost_sql(e.data)), desc: sum(tokens_sql(e.data))]
+    Rollups.all(
+      "session_hour_models",
+      filters,
+      """
+      SELECT model, agent,
+        coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
+        sum(cost) AS cost
+      FROM rows GROUP BY model, agent
+      ORDER BY sum(cost) DESC NULLS LAST, 3 DESC
+      """
     )
-    |> Repo.all()
-    |> Enum.map(&%{&1 | tokens: to_number(&1.tokens)})
   end
 
-  defp cost_by_team(requests) do
-    from(e in requests,
-      group_by: selected_as(:team),
-      select: {selected_as(team_sql(e.attributes), :team), sum(cost_sql(e.data))},
-      order_by: [desc_nulls_last: sum(cost_sql(e.data))]
+  defp cost_by_team(filters) do
+    Rollups.all(
+      "session_hours",
+      filters,
+      "SELECT team, sum(cost) AS cost FROM rows WHERE requests > 0 GROUP BY team ORDER BY 2 DESC NULLS LAST"
     )
-    |> Repo.all()
+    |> Enum.map(&{&1.team, &1.cost})
   end
 
+  # Metric points are few, and some have no session (Codex), so the
+  # measures come from the raw points.
   defp measures(filters) do
     from(p in MetricPoint,
       where: not is_nil(p.measure) and p.temporality == delta(),
@@ -284,66 +255,46 @@ defmodule Geared.Analytics do
     |> Map.new()
   end
 
-  defp count_kind(filters, kind) do
-    from(e in Event, where: e.kind == ^kind, select: count(e.id)) |> scope(filters) |> Repo.one()
-  end
-
   @doc "Calls and failures of each tool in the filters."
   def tool_results(filters) do
-    from(e in Event,
-      where: e.kind == "tool_result",
-      group_by: selected_as(:tool),
-      select: %{
-        tool: selected_as(fragment("?->>'tool'", e.data), :tool),
-        calls: count(e.id),
-        failures:
-          selected_as(
-            filter(count(e.id), fragment("(?->>'success')::boolean = false", e.data)),
-            :failures
-          )
-      },
-      order_by: [desc: selected_as(:failures), desc: count(e.id)]
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      """
+      SELECT tool, sum(calls) AS calls, sum(failures) AS failures FROM rows
+      GROUP BY tool HAVING sum(calls) > 0
+      ORDER BY 3 DESC, 2 DESC
+      """
     )
-    |> scope(filters)
-    |> Repo.all()
   end
 
   defp top_sessions(filters) do
-    from(e in requests(filters),
-      where: not is_nil(e.session_id),
-      group_by: e.session_id,
-      select: %{
-        session_id: e.session_id,
-        agent: max(e.agent),
-        project: max(fragment("?->>'project'", e.attributes)),
-        cost: sum(cost_sql(e.data)),
-        requests: count(e.id)
-      },
-      order_by: [desc_nulls_last: sum(cost_sql(e.data))],
-      limit: 10
+    Rollups.all(
+      "session_hours",
+      filters,
+      """
+      SELECT session_id, max(agent) AS agent, max(project) AS project, sum(cost) AS cost,
+        sum(requests) AS requests
+      FROM rows WHERE requests > 0 GROUP BY session_id
+      ORDER BY sum(cost) DESC NULLS LAST LIMIT 10
+      """
     )
-    |> Repo.all()
   end
 
   defp recent_sessions(filters) do
     sessions =
-      from(e in Event,
-        where: not is_nil(e.kind) and not is_nil(e.session_id),
-        group_by: e.session_id,
-        select: %{
-          session_id: e.session_id,
-          agent: max(e.agent),
-          team: max(team_sql(e.attributes)),
-          started: min(e.time),
-          last_seen: max(e.time),
-          cost: filter(sum(cost_sql(e.data)), e.kind == "request"),
-          tokens: filter(sum(tokens_sql(e.data)), e.kind == "request")
-        },
-        order_by: [desc: max(e.time)],
-        limit: 20
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT session_id, max(agent) AS agent, max(team) AS team, min(first) AS started,
+          max(last) AS last_seen, sum(cost) AS cost,
+          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens
+        FROM rows WHERE events > 0 GROUP BY session_id
+        ORDER BY max(last) DESC LIMIT 20
+        """
       )
-      |> scope(filters)
-      |> Repo.all()
+      |> Enum.map(&%{&1 | started: utc(&1.started), last_seen: utc(&1.last_seen)})
 
     ids = Enum.map(sessions, & &1.session_id)
 
@@ -357,12 +308,11 @@ defmodule Geared.Analytics do
       |> Enum.group_by(&elem(&1, 0), fn {_, m, v} -> {m, v} end)
       |> Map.new(fn {id, pairs} -> {id, Map.new(pairs)} end)
 
-    Enum.map(sessions, fn s ->
-      Map.merge(%{s | tokens: to_number(s.tokens)}, %{
-        measures: Map.get(measures, s.session_id, %{})
-      })
-    end)
+    Enum.map(sessions, &Map.put(&1, :measures, Map.get(measures, &1.session_id, %{})))
   end
+
+  defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
+  defp utc(t), do: t
 
   # Postgres makes the bucket list in the configured time zone, so Geared
   # needs no time zone database.

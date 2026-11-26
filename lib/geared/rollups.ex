@@ -35,7 +35,7 @@ defmodule Geared.Rollups do
   alias Geared.Analytics.{Attention, Savings}
 
   @session ~w(session_id root agent team person)
-  @measures ~w(commits pull_requests lines_added lines_removed edits_accepted edits_rejected human_seconds agent_seconds)
+  @measures ~w(commits human_seconds)
   @hour_tables ~w(session_hours session_hour_models session_hour_tools session_hour_decisions)
 
   @cost "(data->>'cost_usd')::float8"

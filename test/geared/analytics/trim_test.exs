@@ -47,7 +47,7 @@ defmodule Geared.Analytics.TrimTest do
       "attributes" =>
         [
           {"session.id", id},
-          {"request_id", id},
+          {"request_id", "trim-#{id}"},
           {"model", "claude-opus-5-5"},
           {"output_tokens", "15000"},
           {"cache_read_tokens", "1000000"}
