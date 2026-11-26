@@ -1,0 +1,231 @@
+defmodule Geared.Analytics.SupervisionTest do
+  use Geared.DataCase, async: true
+
+  alias Geared.Ingest
+  alias Geared.Analytics.Supervision
+
+  defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
+  defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
+
+  defp log(name, session, email, team, at, attrs) do
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(at),
+                  "body" => %{"stringValue" => name},
+                  "attributes" =>
+                    [attr("session.id", session), attr("user.email", email)] ++
+                      Enum.map(attrs, fn {k, v} -> attr(k, v) end)
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  defp human(session, email, team, at, seconds) do
+    Ingest.ingest("metrics", %{
+      "resourceMetrics" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeMetrics" => [
+            %{
+              "metrics" => [
+                %{
+                  "name" => "claude_code.active_time.total",
+                  "sum" => %{
+                    "aggregationTemporality" => 1,
+                    "dataPoints" => [
+                      %{
+                        "timeUnixNano" => nanos(at),
+                        "asDouble" => seconds,
+                        "attributes" => [
+                          attr("session.id", session),
+                          attr("user.email", email),
+                          attr("type", "user")
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  describe "the rules" do
+    test "a span is cut at each local midnight" do
+      assert Supervision.split_at_midnight(~N[2026-11-18 23:50:00], ~N[2026-11-19 00:20:00]) == [
+               {~D[2026-11-18], ~N[2026-11-18 23:50:00], ~N[2026-11-19 00:00:00]},
+               {~D[2026-11-19], ~N[2026-11-19 00:00:00], ~N[2026-11-19 00:20:00]}
+             ]
+
+      assert Supervision.split_at_midnight(~N[2026-11-18 22:00:00], ~N[2026-11-19 00:00:00]) ==
+               [{~D[2026-11-18], ~N[2026-11-18 22:00:00], ~N[2026-11-19 00:00:00]}]
+    end
+
+    test "intervals that only touch do not overlap" do
+      assert Supervision.peak([]) == 0
+      assert Supervision.peak([{~N[2026-11-18 09:00:00], ~N[2026-11-18 09:00:00]}]) == 1
+
+      assert Supervision.peak([
+               {~N[2026-11-18 09:00:00], ~N[2026-11-18 10:00:00]},
+               {~N[2026-11-18 10:00:00], ~N[2026-11-18 11:00:00]}
+             ]) == 1
+
+      assert Supervision.peak([
+               {~N[2026-11-18 09:00:00], ~N[2026-11-18 10:00:00]},
+               {~N[2026-11-18 09:30:00], ~N[2026-11-18 11:00:00]},
+               {~N[2026-11-18 09:45:00], ~N[2026-11-18 09:50:00]}
+             ]) == 3
+    end
+
+    test "the union counts overlapping time once" do
+      assert Supervision.union_seconds([
+               {~N[2026-11-18 09:00:00], ~N[2026-11-18 09:20:00]},
+               {~N[2026-11-18 09:10:00], ~N[2026-11-18 09:30:00]},
+               {~N[2026-11-18 10:00:00], ~N[2026-11-18 10:05:00]}
+             ]) == 35 * 60
+    end
+
+    test "working hours are 8:00 to 19:00 from Monday to Friday" do
+      # 2026-11-18 is a Wednesday, 2026-11-21 a Saturday.
+      assert Supervision.after_hours?(~N[2026-11-18 07:59:59])
+      refute Supervision.after_hours?(~N[2026-11-18 08:00:00])
+      refute Supervision.after_hours?(~N[2026-11-18 18:59:59])
+      assert Supervision.after_hours?(~N[2026-11-18 19:00:00])
+      assert Supervision.after_hours?(~N[2026-11-21 12:00:00])
+    end
+
+    test "a long day is more than 10 hours" do
+      refute Supervision.long_day?(10 * 3600)
+      assert Supervision.long_day?(10 * 3600 + 1)
+    end
+  end
+
+  describe "load/1" do
+    setup do
+      # A Wednesday 7 to 13 days ago, at midnight UTC (the test time zone).
+      today = Date.utc_today()
+      wednesday = Date.add(today, -7 - Integer.mod(Date.day_of_week(today) - 3, 7))
+      day = DateTime.new!(wednesday, ~T[00:00:00])
+      at = fn h, m -> DateTime.add(day, h * 3600 + m * 60) end
+      saturday = DateTime.add(day, 3 * 86_400 + 10 * 3600)
+
+      # s1: 09:00 to 09:20, and again at 21:00, so the day is 12 hours long.
+      log("claude_code.user_prompt", "s1", "ana@acme.com", "platform", at.(9, 0),
+        prompt_length: 60
+      )
+
+      log("claude_code.api_request", "s1", "ana@acme.com", "platform", at.(9, 20),
+        request_id: "r1"
+      )
+
+      log("claude_code.tool_decision", "s1", "ana@acme.com", "platform", at.(9, 10),
+        tool_name: "Bash",
+        decision: "accept",
+        source: "user_temporary",
+        tool_use_id: "t1"
+      )
+
+      log("claude_code.api_request", "s1", "ana@acme.com", "platform", at.(21, 0),
+        request_id: "r2"
+      )
+
+      human("s1", "ana@acme.com", "platform", at.(9, 20), 600.0)
+
+      # s2: 09:05 to 09:15. Codex sends no human time, so the wait counts.
+      log("codex.user_prompt", "s2", "ana@acme.com", "platform", at.(9, 5), prompt_length: 8)
+
+      Ingest.hook(%{"session_id" => "s2", "hook_event_name" => "Stop"}, %{
+        "x-geared-agent" => "codex",
+        "x-geared-time" => "#{DateTime.to_unix(at.(9, 6))}"
+      })
+
+      log("codex.user_prompt", "s2", "ana@acme.com", "platform", at.(9, 8), prompt_length: 50)
+      log("codex.tool_result", "s2", "ana@acme.com", "platform", at.(9, 15), tool_name: "exec")
+
+      # s3: 09:12 to 09:14, the third session at the same time.
+      log("claude_code.user_prompt", "s3", "ana@acme.com", "platform", at.(9, 12),
+        prompt_length: 40
+      )
+
+      log("claude_code.api_request", "s3", "ana@acme.com", "platform", at.(9, 14),
+        request_id: "r3"
+      )
+
+      # s4: a claude -p run at the same time is autonomous and not counted.
+      for {m, r} <- [{0, "r4"}, {30, "r5"}] do
+        log("claude_code.api_request", "s4", "ana@acme.com", "platform", at.(9, m),
+          request_id: r,
+          query_source: "sdk"
+        )
+      end
+
+      # s5: starts at 20:00, after hours.
+      log("claude_code.user_prompt", "s5", "ana@acme.com", "platform", at.(20, 0),
+        prompt_length: 40
+      )
+
+      log("claude_code.api_request", "s5", "ana@acme.com", "platform", at.(20, 5),
+        request_id: "r6"
+      )
+
+      # bo works on a Saturday.
+      log("claude_code.user_prompt", "s6", "bo@acme.com", "data", saturday, prompt_length: 40)
+
+      %{
+        filters: %{
+          since: day,
+          until: DateTime.add(day, 7 * 86_400),
+          teams: :all,
+          agent: nil,
+          person: nil
+        }
+      }
+    end
+
+    test "measures the supervision load of each person", %{filters: f} do
+      assert [ana, bo] = Supervision.load(f)
+
+      assert %{
+               person: "ana@acme.com",
+               team: "platform",
+               sessions: 4,
+               autonomous: 1,
+               median_peak: 3,
+               max_peak: 3,
+               short_prompts: 1,
+               approvals: 1,
+               after_hours: 1,
+               long_days: 1,
+               days: 1
+             } = ana
+
+      assert_in_delta ana.agent_hours, 25 / 60, 0.001
+      assert_in_delta ana.human_hours, (600 + 120) / 3600, 0.001
+      assert_in_delta ana.estimated_hours, 120 / 3600, 0.001
+      assert_in_delta ana.wait_hours, 120 / 3600, 0.001
+      assert_in_delta ana.short_per_hour, 1 / (25 / 60), 0.001
+
+      assert %{person: "bo@acme.com", sessions: 1, after_hours: 1, short_per_hour: nil} = bo
+    end
+
+    test "rolls the people up to teams, and follows the person filter", %{filters: f} do
+      assert [%{team: "data", people: 1}, %{team: "platform", people: 1, max_peak: 3}] =
+               f |> Supervision.load() |> Supervision.teams()
+
+      assert [%{person: "bo@acme.com"}] = Supervision.load(%{f | person: "bo@acme.com"})
+    end
+  end
+end

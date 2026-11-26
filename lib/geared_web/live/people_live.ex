@@ -4,7 +4,7 @@ defmodule GearedWeb.PeopleLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics, Seats}
-  alias GearedWeb.{Charts, Viz}
+  alias GearedWeb.{Charts, Supervision, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
 
@@ -32,12 +32,14 @@ defmodule GearedWeb.PeopleLive do
       Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
 
     p = Analytics.people(filters)
+    load = Analytics.supervision(filters)
     week = %{filters | since: DateTime.add(now, -7 * 86_400)}
     loom = Analytics.loom(week)
 
     assign(socket,
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
+      load_rows: load_rows(load),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
@@ -57,7 +59,7 @@ defmodule GearedWeb.PeopleLive do
       <.page_header eyebrow="People">
         Who uses the agents
         <:subtitle>
-          Adoption by person and team: sessions, active days and agents. Ratio, Friction and Slip stay at team level on the overview.
+          Adoption by person and team: sessions, active days, agents, seats and supervision load. Each person page has their Ratio, Friction and Slip.
         </:subtitle>
       </.page_header>
 
@@ -197,6 +199,12 @@ defmodule GearedWeb.PeopleLive do
         </div>
       </.card>
 
+      <.card id="supervision" title="Supervision load">
+        <Supervision.table id="supervision-table" first="Team and person" rows={@load_rows} />
+        <.empty :if={@load_rows == []} />
+        <Supervision.note />
+      </.card>
+
       <.card id="people" title="People">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
@@ -244,6 +252,19 @@ defmodule GearedWeb.PeopleLive do
       </.card>
     </Layouts.app>
     """
+  end
+
+  # A total row for each team, then a row for each of its people.
+  defp load_rows(load) do
+    teams = Analytics.supervision_teams(load)
+
+    Enum.flat_map(teams, fn t ->
+      people = Enum.filter(load, &(&1.team == t.team))
+
+      [{t.team || "no team.name", nil, true, t}] ++
+        for r <- people,
+            do: {r.person || "unknown", r.person && ~p"/people/#{r.person}", false, r}
+    end)
   end
 
   defp short(nil), do: "unknown"

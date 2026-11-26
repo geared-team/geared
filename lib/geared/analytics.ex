@@ -21,6 +21,7 @@ defmodule Geared.Analytics do
     People,
     Permissions,
     Sessions,
+    Supervision,
     Trim
   }
 
@@ -117,6 +118,9 @@ defmodule Geared.Analytics do
   defdelegate people(filters), to: People
   defdelegate loom(filters), to: People
   defdelegate seats(filters, seats, now), to: People
+  defdelegate supervision(filters), to: Supervision, as: :load
+  defdelegate supervision_teams(rows), to: Supervision, as: :teams
+  defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate leverage_trail(filters), to: Overview
   defdelegate spend_flow(filters), to: Overview
