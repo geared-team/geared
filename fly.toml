@@ -1,0 +1,31 @@
+# Fly.io configuration for the Geared instance at app.geared.team.
+# Secrets (DATABASE_URL, SECRET_KEY_BASE, GEARED_ADMIN_EMAIL) are set with
+# `fly secrets set`, never here.
+app = "geared"
+primary_region = "iad"
+
+[build]
+
+[deploy]
+  release_command = "/app/bin/migrate"
+
+[env]
+  PHX_HOST = "geared.fly.dev"
+  PORT = "4000"
+  ECTO_IPV6 = "true"
+  ERL_AFLAGS = "-proto_dist inet6_tcp"
+  GEARED_TIMEZONE = "America/Sao_Paulo"
+
+# One machine stays on: the rollup job, the retention job and the Monday
+# digest run inside the app.
+[http_service]
+  internal_port = 4000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
