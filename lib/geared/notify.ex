@@ -214,18 +214,25 @@ defmodule Geared.Notify do
     record_webhook(message.setting, result, now)
   end
 
+  # Only a sent message clears a permanent error, so a failed test digest
+  # to a refused webhook keeps the error.
   defp record_webhook(%Setting{id: id}, result, now) do
-    {error, retry_at} =
+    changes =
       case result do
-        {:permanent, reason} -> {reason, nil}
-        {:retry, _reason, seconds} when is_integer(seconds) -> {nil, DateTime.add(now, seconds)}
-        _sent_or_retry -> {nil, nil}
+        :sent ->
+          [slack_error: nil, slack_retry_at: nil]
+
+        {:permanent, reason} ->
+          [slack_error: reason, slack_retry_at: nil]
+
+        {:retry, _reason, seconds} when is_integer(seconds) ->
+          [slack_retry_at: now |> DateTime.add(seconds) |> DateTime.truncate(:second)]
+
+        {:retry, _reason, nil} ->
+          [slack_retry_at: nil]
       end
 
-    Repo.update_all(from(s in Setting, where: s.id == ^id),
-      set: [slack_error: error, slack_retry_at: retry_at && DateTime.truncate(retry_at, :second)]
-    )
-
+    Repo.update_all(from(s in Setting, where: s.id == ^id), set: changes)
     :ok
   end
 

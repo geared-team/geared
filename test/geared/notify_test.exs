@@ -176,6 +176,10 @@ defmodule Geared.NotifyTest do
       assert Notify.due(now) == []
       assert Notify.get_setting(nil).slack_error == "HTTP 404 no_service"
 
+      # A later failed send, such as a test digest, keeps the error.
+      Notify.record(first, {:retry, "HTTP 500 rollup_error", nil}, now)
+      assert Notify.due(now) == []
+
       # The same webhook saved again changes nothing. A new one clears the error.
       setting(%{"team" => "", "slack_webhook" => ""})
       assert Notify.due(now) == []

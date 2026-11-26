@@ -238,7 +238,7 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 
 ## Tests
 
-The tests use no stubs, fakes or mocks. The decisions are in functions that the tests call with real data: rows in Postgres, real files and real Slack response shapes. Only a thin network layer talks to Slack or to the Geared server, and the external tests below cover it.
+The Slack tests and the client tests use no stubs, fakes or mocks. The decisions are in functions that the tests call with real data: rows in Postgres, real files and real Slack response shapes. Only a thin network layer talks to Slack or to the Geared server, and the external tests below cover it.
 
 - **Server:** run `mix test`. No test sends a message to Slack.
 - **Client:** run `cargo test` in `client/`. The tests use a temporary queue folder and a closed port for a server that is down.
