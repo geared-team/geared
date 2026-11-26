@@ -146,14 +146,13 @@ defmodule Geared.Analytics.Supervision do
         SELECT person, (greatest(started_at, $1) AT TIME ZONE 'UTC') AT TIME ZONE $9 AS s,
           (least(ended_at, $2) AT TIME ZONE 'UTC') AT TIME ZONE $9 AS f
         FROM rows WHERE interactive AND person IS NOT NULL AND ended_at >= $1
-      ), d AS (
-        SELECT person, s, f, generate_series(date_trunc('day', s),
-          date_trunc('day', CASE WHEN f > s THEN f - interval '1 microsecond' ELSE s END),
-          interval '1 day') AS day
-        FROM t
       ), p AS (
-        SELECT person, day::date AS date, greatest(s, day) AS s, least(f, day + interval '1 day') AS f
-        FROM d
+        SELECT person, s::date AS date, s, f FROM t
+        WHERE date_trunc('day', s) = date_trunc('day', CASE WHEN f > s THEN f - interval '1 microsecond' ELSE s END)
+        UNION ALL
+        SELECT person, day::date, greatest(s, day), least(f, day + interval '1 day')
+        FROM t, generate_series(date_trunc('day', s), date_trunc('day', f - interval '1 microsecond'), interval '1 day') AS day
+        WHERE date_trunc('day', s) < date_trunc('day', f - interval '1 microsecond')
       ), ev AS (
         SELECT person, date, s AS t, 1 AS d FROM p UNION ALL SELECT person, date, f, -1 FROM p
       ), run AS (

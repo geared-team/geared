@@ -10,7 +10,7 @@ defmodule Geared.Analytics.Query do
   """
 
   import Ecto.Query
-  alias Geared.Activity.{Event, SessionFacts}
+  alias Geared.Activity.SessionFacts
 
   @doc "The OTLP delta temporality, as a literal for queries."
   defmacro delta, do: 1
@@ -76,7 +76,7 @@ defmodule Geared.Analytics.Query do
   @doc """
   Restricts rows that carry no person, such as hook rows, to the sessions of
   the person in the filters. The person of a session comes from its
-  OpenTelemetry rows. Without a person filter, the query does not change.
+  OpenTelemetry rows (`Geared.Activity.SessionFacts`). Without a person filter, the query does not change.
   """
   def person_sessions(query, filters) do
     case filters[:person] do
@@ -85,11 +85,7 @@ defmodule Geared.Analytics.Query do
 
       person ->
         sessions =
-          from(e in Event,
-            where: e.source == "otel" and person_sql(e.attributes) == ^person,
-            distinct: true,
-            select: e.session_id
-          )
+          from(f in SessionFacts, where: f.otel_person == ^person, select: f.session_id)
 
         where(query, [r], r.session_id in subquery(sessions))
     end

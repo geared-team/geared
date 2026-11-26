@@ -83,8 +83,12 @@ defmodule Geared.Analytics.Outcomes do
   session, as in the overview.
   """
   def baseline(filters) do
-    urls =
-      from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
+    # The links of each pull request, through the index on their URL.
+    links =
+      from(e in Event,
+        where: e.kind == "pull_request" and fragment("?->>'url'", e.data) == parent_as(:pr).url,
+        select: 1
+      )
       |> access(Map.delete(filters, :person))
       |> person_sessions(filters)
 
@@ -94,7 +98,7 @@ defmodule Geared.Analytics.Outcomes do
       |> Repo.all()
     end
 
-    agent = merged.(from(p in PullRequest, where: p.url in subquery(urls)))
+    agent = merged.(from(p in PullRequest, as: :pr, where: exists(subquery(links))))
     repos = agent |> Enum.map(& &1.repo) |> Enum.uniq()
     human = merged.(from(p in PullRequest, where: p.author_kind == "human" and p.repo in ^repos))
 

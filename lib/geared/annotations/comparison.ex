@@ -260,13 +260,18 @@ defmodule Geared.Annotations.Comparison do
   # in the window. The pull requests are the agent side of
   # `Geared.Analytics.baseline/1`.
   defp survival(filters) do
-    urls =
-      from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
+    # The links of each pull request, through the index on their URL.
+    links =
+      from(e in Event,
+        where: e.kind == "pull_request" and fragment("?->>'url'", e.data) == parent_as(:pr).url,
+        select: 1
+      )
       |> access(filters)
 
     prs =
       from(p in PullRequest,
-        where: p.url in subquery(urls) and p.additions > 0,
+        as: :pr,
+        where: exists(subquery(links)) and p.additions > 0,
         where: p.merged_at >= ^filters.since and p.merged_at < ^filters.until
       )
       |> Repo.all()
