@@ -85,14 +85,30 @@ pub struct HookOptions {
     pub token: Option<String>,
 }
 
-/// The part of a hook event that the client sends, or None when the event
-/// has nothing that Geared keeps. A prompt keeps only its length. A tool
-/// call keeps only its name and sizes, unless it is a commit or a pull
-/// request, where the server reads the SHA or the URL.
+/// The fields that the client sends from every event. A field that is not
+/// in this list, or in the extra list of its kind of event, never leaves
+/// the machine.
+const KEPT: [&str; 10] = [
+    "session_id",
+    "conversation_id",
+    "hook_event_name",
+    "prompt_id",
+    "agent_id",
+    "agent_type",
+    "tool_use_id",
+    "model",
+    "source",
+    "user_email",
+];
+
+/// The part of a hook event that the client sends, or None when the input
+/// is not JSON. A prompt keeps only its length and its origin. A tool call
+/// keeps only its name and sizes, unless it is a commit or a pull request,
+/// where the server reads the SHA or the URL. Any other event keeps only
+/// the fields in `KEPT` and the number of background tasks.
 pub fn keep(input: &str) -> Option<Value> {
     let event: Value = serde_json::from_str(input).ok()?;
     let hook = event["hook_event_name"].as_str().unwrap_or("");
-    let start = matches!(hook, "SessionStart" | "sessionStart");
     let prompt = matches!(
         hook,
         "UserPromptSubmit" | "BeforeAgent" | "beforeSubmitPrompt"
@@ -101,23 +117,49 @@ pub fn keep(input: &str) -> Option<Value> {
         hook,
         "PostToolUse" | "AfterTool" | "postToolUse" | "afterShellExecution"
     );
-    let lifecycle = matches!(
-        hook,
-        "Stop" | "stop" | "AfterAgent" | "session.idle" | "Usage"
-    );
-    if prompt {
-        Some(strip_prompt(event))
-    } else if tool && !relevant(&command_of(&event)) {
-        Some(sizes_only(event))
-    } else if start || tool || lifecycle {
-        Some(event)
+    Some(if prompt {
+        strip_prompt(&event)
+    } else if tool && relevant(&command_of(&event)) {
+        let extra = [
+            "tool_name",
+            "tool_input",
+            "tool_response",
+            "command",
+            "output",
+            "generation_id",
+        ];
+        keep_keys(&event, &extra)
+    } else if tool {
+        sizes_only(&event)
     } else {
-        None
-    }
+        // The OpenCode plugin of Geared sends tokens and cost as a Usage event.
+        let extra: &[&str] = if hook == "Usage" {
+            &["message_id", "tokens", "cost"]
+        } else {
+            &[]
+        };
+        let mut kept = keep_keys(&event, extra);
+        kept["background_tasks"] = json!(event["background_tasks"].as_array().map_or(0, Vec::len));
+        kept
+    })
+}
+
+/// Claude Code sends hand-backs from subagents, messages from other
+/// sessions and task notifications as prompts. Their text starts with a tag.
+fn prompt_origin(text: &str) -> &'static str {
+    let text = text.trim_start();
+    [
+        ("<agent-message", "agent"),
+        ("<cross-session-message", "cross_session"),
+        ("<task-notification", "task"),
+    ]
+    .iter()
+    .find(|(tag, _)| text.starts_with(tag))
+    .map_or("human", |(_, origin)| origin)
 }
 
 /// Queues one hook event. Returns the path of the queued file, or None when
-/// the event has nothing that Geared keeps.
+/// the input is not JSON.
 pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<Option<PathBuf>> {
     let Some(mut event) = keep(input) else {
         return Ok(None);
@@ -126,10 +168,12 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
         event["hook_event_name"].as_str(),
         Some("SessionStart" | "sessionStart")
     );
-    // Cursor sends the workspace folders instead of `cwd`.
-    let cwd = event["cwd"]
+    // The folder stays on the machine. Cursor sends the workspace folders
+    // instead of `cwd`.
+    let raw: Value = serde_json::from_str(input).unwrap_or_default();
+    let cwd = raw["cwd"]
         .as_str()
-        .or_else(|| event["workspace_roots"][0].as_str())
+        .or_else(|| raw["workspace_roots"][0].as_str())
         .map(String::from)
         .unwrap_or_else(|| {
             std::env::current_dir()
@@ -183,19 +227,20 @@ fn text_len(value: &Value) -> usize {
     }
 }
 
-fn strip_prompt(event: Value) -> Value {
-    let length = ["prompt", "user_prompt", "message"]
+fn strip_prompt(event: &Value) -> Value {
+    let text = ["prompt", "user_prompt", "message"]
         .iter()
-        .map(|k| text_len(&event[*k]))
-        .max()
-        .unwrap_or(0);
-    let mut kept = keep_keys(&event);
-    kept["prompt_length"] = json!(length);
+        .map(|k| &event[*k])
+        .max_by_key(|v| text_len(v))
+        .unwrap_or(&Value::Null);
+    let mut kept = keep_keys(event, &[]);
+    kept["prompt_length"] = json!(text_len(text));
+    kept["prompt_origin"] = json!(prompt_origin(text.as_str().unwrap_or("")));
     kept
 }
 
 /// The session, the tool and the sizes in bytes of the input and output.
-fn sizes_only(event: Value) -> Value {
+fn sizes_only(event: &Value) -> Value {
     let input = if event["tool_input"].is_null() {
         &event["command"]
     } else {
@@ -206,25 +251,17 @@ fn sizes_only(event: Value) -> Value {
     } else {
         &event["tool_response"]
     };
-    let mut kept = keep_keys(&event);
+    let mut kept = keep_keys(event, &[]);
     kept["tool_name"] = event["tool_name"].clone();
     kept["tool_input_bytes"] = json!(text_len(input));
     kept["tool_result_bytes"] = json!(text_len(output));
     kept
 }
 
-fn keep_keys(event: &Value) -> Value {
+/// The fields in `KEPT` and in `extra` that the event has.
+fn keep_keys(event: &Value, extra: &[&str]) -> Value {
     let mut kept = serde_json::Map::new();
-    for key in [
-        "session_id",
-        "conversation_id",
-        "agent_id",
-        "hook_event_name",
-        "tool_use_id",
-        "cwd",
-        "user_email",
-        "model",
-    ] {
+    for &key in KEPT.iter().chain(extra) {
         if !event[key].is_null() {
             kept.insert(key.into(), event[key].clone());
         }
