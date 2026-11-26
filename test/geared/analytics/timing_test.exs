@@ -229,11 +229,17 @@ defmodule Geared.Analytics.TimingTest do
     assert {a.prompts, a.median_wait_seconds} == {2, 60.5}
   end
 
-  test "an autonomous session has turns but no human time", %{at: at, filters: f} do
+  test "an autonomous session has turns but no human prompts and no human time", %{
+    at: at,
+    filters: f
+  } do
     prompt("a1", at.(0), query_source: "sdk")
     request("a1", at.(60), "r1", query_source: "sdk")
 
-    assert %{prompts: 1, waits: 0} = Timing.prompts(f)
+    assert [%{interactive: false}] =
+             Geared.Rollups.all("session_turns", f, "SELECT interactive FROM rows")
+
+    assert %{prompts: 0, waits: 0} = Timing.prompts(f)
     assert human_seconds(f) == 0
   end
 end

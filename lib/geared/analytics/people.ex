@@ -148,8 +148,10 @@ defmodule Geared.Analytics.People do
   Seat use, for each agent in `seats` (a map of agent to paid seats):
 
   - `active`: the people who used the agent in the 30 days before `now`.
-  - `idle`: the people who used the agent in the 90 days before `now`, but
-    not in the last 14 days, with the time of their last row, oldest first.
+  - `idle`: the people who last used the agent 30 to 90 days before `now`,
+    with the time of their last row, oldest first.
+
+  Both read the last row of each person, so no person is active and idle.
 
   Geared knows the number of seats, not who holds them, so a person who
   used an agent counts as a holder. The person of a row is `user.email`,
@@ -171,16 +173,16 @@ defmodule Geared.Analytics.People do
       |> Enum.group_by(& &1.agent)
 
     for {agent, count} <- Enum.sort(seats) do
-      people = Map.get(last, agent, [])
+      {active, idle} =
+        last
+        |> Map.get(agent, [])
+        |> Enum.split_with(&(DateTime.diff(now, &1.last) < 30 * 86_400))
 
       %{
         agent: agent,
         seats: count,
-        active: Enum.count(people, &(DateTime.diff(now, &1.last) < 30 * 86_400)),
-        idle:
-          people
-          |> Enum.filter(&(DateTime.diff(now, &1.last) >= 14 * 86_400))
-          |> Enum.sort_by(& &1.last, DateTime)
+        active: length(active),
+        idle: Enum.sort_by(idle, & &1.last, DateTime)
       }
     end
   end

@@ -35,10 +35,10 @@ defmodule Geared.Analytics.PeopleTest do
     days = &DateTime.add(now, -round(&1 * 86_400))
 
     prompt("a1", "ana@acme.com", "platform", days.(2))
-    # Exactly 14 days ago is idle, and a little less is not.
-    prompt("b1", "bo@acme.com", "platform", days.(14))
-    prompt("c1", "cy@acme.com", "data", days.(13.9))
-    # 40 days ago: idle, and not active in the last 30 days.
+    # Exactly 30 days ago is idle and not active. A little less is active
+    # and not idle: no person is both.
+    prompt("b1", "bo@acme.com", "platform", days.(30))
+    prompt("c1", "cy@acme.com", "data", days.(29.9))
     prompt("d1", "di@acme.com", "data", days.(40))
     # Older than 90 days: not a seat holder any more.
     prompt("e1", "ed@acme.com", "data", days.(91))
@@ -63,7 +63,7 @@ defmodule Geared.Analytics.PeopleTest do
     assert [claude, cursor] =
              Analytics.seats(f, %{"claude_code" => 10, "cursor" => 2}, now)
 
-    assert %{agent: "claude_code", seats: 10, active: 3} = claude
+    assert %{agent: "claude_code", seats: 10, active: 2} = claude
     assert Enum.map(claude.idle, & &1.person) == ["di@acme.com", "bo@acme.com"]
     assert %{agent: "cursor", active: 1, idle: []} = cursor
   end

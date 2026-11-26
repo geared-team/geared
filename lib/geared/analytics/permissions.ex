@@ -6,15 +6,17 @@ defmodule Geared.Analytics.Permissions do
   @doc """
   Permission decisions grouped by agent, tool and command prefix. The
   command comes from the tool call with the same call ID, when the agent
-  sent one (`Geared.Rollups`).
+  sent one (`Geared.Rollups`). Each decision counts in one column:
+  approved by hand (`by_user`), approved by a rule (`automatic`), rejected
+  by hand or rejected by a rule. A rule is the configuration or a hook.
   """
   def permissions(filters) do
     Rollups.all(
       "session_hour_decisions",
       filters,
       """
-      SELECT agent, tool, command, sum(by_user) AS by_user, sum(rejected) AS rejected,
-        sum(automatic) AS automatic
+      SELECT agent, tool, command, sum(by_user) AS by_user, sum(automatic) AS automatic,
+        sum(rejected_by_user) AS rejected_by_user, sum(rejected_by_rule) AS rejected_by_rule
       FROM rows GROUP BY agent, tool, command
       ORDER BY 4 DESC, sum(decisions) DESC
       """

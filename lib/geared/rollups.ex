@@ -117,7 +117,9 @@ defmodule Geared.Rollups do
         ~w(hour hooked tool skill calls failures result_calls result_bytes size_calls size_bytes)
 
   def columns("session_hour_decisions"),
-    do: @session ++ ~w(hour tool command decisions by_user rejected automatic)
+    do:
+      @session ++
+        ~w(hour tool command decisions by_user automatic rejected_by_user rejected_by_rule)
 
   def columns("session_turns"),
     do: @session ++ ~w(interactive started_at ended_at next_at human_end short)
@@ -246,7 +248,9 @@ defmodule Geared.Rollups do
   end
 
   # The command of a decision comes from the tool result with the same
-  # call ID, at any time in the session.
+  # call ID, at any time in the session. Each decision is an approval or a
+  # reject, by a person or by a rule: a decision that a person did not make
+  # (`decided_by` is not `user`) came from a rule.
   def build("session_hour_decisions", filter) do
     """
     WITH #{events(filter, ["tool_decision"])},
@@ -255,8 +259,9 @@ defmodule Geared.Rollups do
       coalesce(e.data->>'command', c.command) AS command,
       count(*),
       count(*) FILTER (WHERE e.data->>'decided_by' = 'user' AND e.data->>'decision' = 'accept'),
-      count(*) FILTER (WHERE e.data->>'decision' = 'reject'),
-      count(*) FILTER (WHERE e.data->>'decided_by' = 'config')
+      count(*) FILTER (WHERE e.data->>'decided_by' IS DISTINCT FROM 'user' AND e.data->>'decision' = 'accept'),
+      count(*) FILTER (WHERE e.data->>'decided_by' = 'user' AND e.data->>'decision' = 'reject'),
+      count(*) FILTER (WHERE e.data->>'decided_by' IS DISTINCT FROM 'user' AND e.data->>'decision' = 'reject')
     FROM e #{facts_join("e")}
     LEFT JOIN LATERAL (
       SELECT max(t.data->>'command') AS command FROM events t

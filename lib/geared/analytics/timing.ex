@@ -120,7 +120,9 @@ defmodule Geared.Analytics.Timing do
 
   @doc """
   Human prompts, short prompts (under #{@short} characters) and the waits
-  in the filters: their count, their sum and their median in seconds.
+  in the filters: their count, their sum and their median in seconds. All
+  of them come from interactive sessions only, so the prompts of a script
+  do not count as human attention.
   """
   def prompts(filters) do
     [row] =
@@ -133,8 +135,8 @@ defmodule Geared.Analytics.Timing do
           WHERE interactive AND next_at >= $1 AND next_at < $2 AND next_at - ended_at <= interval '#{@away} seconds'
         )
         SELECT
-          (SELECT count(*) FROM rows WHERE started_at >= $1 AND started_at < $2) AS prompts,
-          (SELECT count(*) FROM rows WHERE short AND started_at >= $1 AND started_at < $2) AS short,
+          (SELECT count(*) FROM rows WHERE interactive AND started_at >= $1 AND started_at < $2) AS prompts,
+          (SELECT count(*) FROM rows WHERE interactive AND short AND started_at >= $1 AND started_at < $2) AS short,
           (SELECT count(*) FROM w) AS waits,
           (SELECT coalesce(sum(wait), 0) FROM w) AS wait_seconds,
           (SELECT (array_agg(wait ORDER BY wait))[count(*) / 2 + 1] FROM w) AS median

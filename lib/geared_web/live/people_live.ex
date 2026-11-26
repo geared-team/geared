@@ -135,7 +135,7 @@ defmodule GearedWeb.PeopleLive do
           </table>
           <div id="idle-seats">
             <p class="mb-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-              No session in 14 days
+              No session in 30 days
             </p>
             <ul class="divide-y divide-border text-sm">
               <li
@@ -156,7 +156,7 @@ defmodule GearedWeb.PeopleLive do
               </li>
             </ul>
             <.empty :if={Enum.all?(@seats, &(&1.idle == []))}>
-              Everyone who used an agent in the last 90 days also used it in the last 14 days.
+              Everyone who used an agent in the last 90 days also used it in the last 30 days.
             </.empty>
           </div>
         </div>
@@ -164,7 +164,7 @@ defmodule GearedWeb.PeopleLive do
           No paid seats yet. An admin enters them on the settings page.
         </.empty>
         <p class="mt-3 text-xs text-muted-foreground">
-          Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who used an agent in the last 90 days but not in the last 14 days. OpenCode sends no person, so it shows no active people.
+          Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. OpenCode sends no person, so it shows no active people.
         </p>
       </.card>
 

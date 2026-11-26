@@ -280,6 +280,11 @@ defmodule Geared.Analytics.SupervisionTest do
         )
       end
 
+      # The prompt of the autonomous session is not a short prompt of ana.
+      log("claude_code.user_prompt", "s4", "ana@acme.com", "platform", at.(9, 1),
+        prompt_length: 5
+      )
+
       # s5: starts at 20:00, after hours.
       log("claude_code.user_prompt", "s5", "ana@acme.com", "platform", at.(20, 0),
         prompt_length: 40

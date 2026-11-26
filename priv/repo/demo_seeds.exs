@@ -7,7 +7,8 @@
 # About 15% of the sessions are autonomous (claude -p, codex exec). ana runs
 # 4 to 6 sessions in parallel. marco often works in the evening and on
 # weekends, and has some days with more than 10 agent hours. felix, iris,
-# jun and omar stopped two weeks ago, so their seats show as idle.
+# jun and omar stopped two weeks ago. A seat is idle only after 30 days
+# without use, so their seats still count as active.
 #
 # Every number here is made up. Use a separate database:
 #
