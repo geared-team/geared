@@ -26,7 +26,7 @@ Each cell is "before → after", in seconds. Before is the code of `hooks` at 34
 | `/sessions/:id` | 0.04 → 0.01 | 0.01 → 0.00 | 0.00 → 0.00 | 0.00 → 0.00 |
 | Digest (always 7 days) | 68 → 3.6 | 67 → 3.7 | 71 → 3.9 | 65 → 3.8 |
 
-The targets are 0.5 s at 30 days and 1.5 s at 90 days. After the fixes, only `/permissions` and the session page meet the 30-day target, and only the session page meets the 90-day target. `/delivery` and `/configs` got slower at 90 days: with the new index, Postgres reads the requests of 60,000 sessions one session at a time, which is slower than one pass over the table.
+The targets are 0.5 s at 30 days and 1.5 s at 90 days. After the fixes, only `/permissions` and the session page meet the 30-day target, and only the session page meets the 90-day target. Some cells got slower. Section 10 lists them.
 
 ## 2. Why the pages are slow
 
@@ -76,8 +76,12 @@ All tables have `session_id`, `agent`, `team` and `person` in the key, so the te
 ## 6. Equal to raw
 
 - One SQL function builds the rows of a table from the raw rows that match a filter. A refresh, a backfill and the edge hours all use this function.
-- After each insert of raw rows, Geared refreshes the keys (session and hour) of the inserted rows: it deletes their rollup rows and builds them again from all raw rows of those keys. It does not add increments, because the insert skips duplicate rows. A transaction lock on the session makes two refreshes of one session wait for each other.
-- Intervals, waits and savings depend on the whole session, so Geared builds them again for the whole session.
+- Do not lock rollup rows inside the insert. The first version of `session_facts` updated one row for each session inside the insert transaction. Two inserts of one session waited for each other, and the tests failed with "deadlock detected". The sum tables must work without locks in the insert:
+  - The insert returns the IDs of the rows that it inserted (`RETURNING id`). Duplicate rows are skipped, so they have no ID and count once.
+  - The same SQL function sums only the rows with those IDs and adds the sums as new rows. Readers add the rows of a key.
+  - A job outside ingest merges the rows of each key into one row, for example each hour. Only this job deletes rollup rows.
+- Intervals, waits and savings depend on the whole session. A job outside ingest builds them again for the sessions that got rows, a short time after the last row. It takes one session at a time, so no two jobs build one session.
+- Never build again a key or a session that is older than the retention limit, because its raw rows are gone. The backfill must finish before the first retention delete.
 - A test inserts rows through `Geared.Ingest.ingest/2` and `Geared.Ingest.hook/2`, with duplicates, late rows and rows on both sides of an hour edge. For each page function, it compares the result from the rollup with the result from the raw rows, for windows that start inside an hour.
 
 ## 7. Edge hours
@@ -102,6 +106,13 @@ Intervals and waits have exact times, so a window clips them at `since` and `unt
 
 ## 10. Not fixed yet
 
+Slower after this branch:
+
+- `/configs` always reads 90 days, so the page went from 5.0 s to 13 s.
+- `/permissions` at 180 days ("All time" on this data) went from 9.3 s to 15 s, and passes the 15 s timeout. The probable cause is the session list that the commands query now gets: about 50,000 sessions with a decision at 180 days.
+- `/delivery` at 90 days went from 12 s to 21 s, and at 180 days from 20 s to 25 s. The probable cause is `Geared.Analytics.Query.session_costs/1`: with the new `(kind, session_id, time)` index, Postgres reads the requests of 60,000 sessions one session at a time. Nobody ran EXPLAIN on these two cases yet.
+
+Other:
+
 - Each page loads its data twice on the first visit: once for the HTML and once when the socket connects. The timings above count one load.
-- `Geared.Analytics.Query.session_costs/1` reads the requests of each session through an index. For 60,000 sessions (90 days), one pass over the requests is faster.
 - The savings estimates and the waits load rows into Elixir. Section 5 replaces them with `session_savings` and `session_waits`.

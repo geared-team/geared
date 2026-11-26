@@ -376,7 +376,7 @@ GEARED_DEV_DB=geared_scale mix run priv/repo/scale_seeds.exs
 GEARED_DEV_DB=geared_scale mix run --no-start priv/repo/scale_bench.exs
 ```
 
-The seed takes about 10 min and makes these rows:
+The seed makes these rows. On a laptop with 10 cores, it took 4 min, and 6 min more to sort the tables by time:
 
 - 119,793 sessions.
 - 13.3 M events: 4.5 M tool results, 4.5 M hook tool sizes, 2.2 M model requests, 1.2 M turn ends and prompts from the hook, 480,000 prompts, 180,000 commits, 120,000 configuration fingerprints, 73,000 permission decisions and 39,000 pull request links.
@@ -421,7 +421,7 @@ Geared keeps these rows at every age:
 
 The pages read the raw rows. A range that starts before the limit shows only the rows after the limit, with the label of the full range. What each page can still show for a period before the limit:
 
-- **Overview, person page and digest:** the merged changes, survival, rework, rejected pull requests and escapes, by team. Human hours, spend, attention and work types are not there, so Ratio and Friction are not correct for that period. A change from the previous period shows only when the data covers the whole previous period, so a limit under 60 days hides the change of the 30-day range.
+- **Overview, person page and digest:** the merged changes, survival, rework, rejected pull requests and escapes, by team. Human hours, spend, attention and work types are not there, so Ratio and Friction are not correct for that period. A change from the previous period shows only when the data covers the whole previous period, so a limit of 60 days or less hides the change of the 30-day range.
 - **Outcomes:** the pull requests, the merge rate, the review numbers and the survival. The cost of a pull request and the spend by issue key are not there.
 - **Delivery:** the pull requests, the direct pushes and production. The sessions, the cost and the hook coverage are not there.
 - **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
@@ -429,7 +429,7 @@ The pages read the raw rows. A range that starts before the limit shows only the
 - **People:** the seats read the last 30 days, and the supervision trend of a person reads the last 8 weeks.
 - **Usage, context and cost, permission prompts and session pages:** nothing.
 
-On the scale data of the next section, a limit of 90 days deleted 6.6 M events and 160,000 metric points in 77 s. Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
+On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160,000 metric points in 77 s. Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
 
 ## Pages
 
