@@ -1,4 +1,4 @@
-//! geared hook --agent claude_code|codex --server URL [--team NAME]
+//! geared hook --agent claude_code|codex --server URL [--team NAME] [--token TOKEN]
 //!     Reads a PostToolUse hook event on stdin and queues it. Always exits 0,
 //!     so the agent never sees an error.
 //! geared sync
@@ -26,6 +26,7 @@ fn main() {
                 agent: arg(&args, "--agent").unwrap_or_default(),
                 server: arg(&args, "--server").unwrap_or_default(),
                 team: arg(&args, "--team").filter(|t| !t.is_empty()),
+                token: arg(&args, "--token").filter(|t| !t.is_empty()),
             };
             let mut input = String::new();
             let _ = std::io::stdin()
@@ -50,7 +51,7 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("usage: geared hook --agent AGENT --server URL [--team NAME] | geared sync | geared status");
+            eprintln!("usage: geared hook --agent AGENT --server URL [--team NAME] [--token TOKEN] | geared sync | geared status");
             std::process::exit(2);
         }
     }

@@ -50,6 +50,8 @@ defmodule GearedWeb do
     quote do
       use Phoenix.LiveView
 
+      import GearedWeb.Access
+
       unquote(html_helpers())
     end
   end

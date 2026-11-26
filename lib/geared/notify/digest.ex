@@ -16,7 +16,14 @@ defmodule Geared.Notify.Digest do
 
   @doc "The digest as plain data."
   def build(team, now) do
-    filters = %{since: DateTime.add(now, -7 * 86_400), until: now, team: team, agent: nil}
+    filters = %{
+      since: DateTime.add(now, -7 * 86_400),
+      until: now,
+      teams: if(team, do: [team], else: :all),
+      person: nil,
+      agent: nil
+    }
+
     period = Analytics.period(filters)
     answers = Answers.answers(period.overview.total, period.previous, period.context)
     base = GearedWeb.Endpoint.url()

@@ -11,7 +11,7 @@ defmodule GearedWeb.OtlpController do
   defp ingest(conn, signal) do
     case get_req_header(conn, "content-type") do
       ["application/json" <> _] ->
-        Ingest.ingest(signal, conn.body_params)
+        Ingest.ingest(signal, conn.body_params, conn.assigns.ingest_team)
         json(conn, %{})
 
       [type] when type in ["application/x-protobuf", "application/protobuf"] ->
@@ -28,7 +28,7 @@ defmodule GearedWeb.OtlpController do
   # empty protobuf message.
   defp ingest_protobuf(conn, signal) do
     with {:ok, body, conn} <- GearedWeb.BodyReader.read_body(conn),
-         {:ok, _payload} <- Ingest.ingest_protobuf(signal, body) do
+         {:ok, _payload} <- Ingest.ingest_protobuf(signal, body, conn.assigns.ingest_team) do
       conn
       |> put_resp_content_type("application/x-protobuf", nil)
       |> send_resp(200, "")

@@ -40,7 +40,7 @@ defmodule Geared.Analytics.AttentionTest do
 
     %{
       t0: t0,
-      filters: %{since: DateTime.add(t0, -60), until: DateTime.utc_now(), team: nil, agent: nil}
+      filters: %{since: DateTime.add(t0, -60), until: DateTime.utc_now(), teams: :all, agent: nil}
     }
   end
 

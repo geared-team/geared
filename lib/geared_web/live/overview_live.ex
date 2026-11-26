@@ -21,7 +21,7 @@ defmodule GearedWeb.OverviewLive do
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    {:noreply, socket |> assign(range: range, team: team) |> load()}
+    authorize(socket, params, :team, &(&1 |> assign(range: range, team: team) |> load()))
   end
 
   @impl true
@@ -37,20 +37,20 @@ defmodule GearedWeb.OverviewLive do
         do: DateTime.add(now, -days * 86_400),
         else: first || DateTime.add(now, -30 * 86_400)
 
-    filters = %{since: since, until: now, team: socket.assigns.team, agent: nil}
+    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
     period = Analytics.period(filters)
 
     assign(socket,
       overview: period.overview,
       report: Leverage.report_data(filters, period),
-      teams: Analytics.teams()
+      teams: Analytics.teams(socket.assigns.current_scope.teams)
     )
   end
 
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow="Overview">
         Leverage, measured
         <:subtitle>

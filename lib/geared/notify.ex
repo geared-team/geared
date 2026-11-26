@@ -85,7 +85,14 @@ defmodule Geared.Notify do
   @doc "The spend of a team (nil for all teams) in the calendar month of `now`."
   def month_spend(team, now) do
     clock = clock(now)
-    Analytics.total_spend(%{since: clock.month_start, until: now, team: team, agent: nil})
+
+    Analytics.total_spend(%{
+      since: clock.month_start,
+      until: now,
+      teams: if(team, do: [team], else: :all),
+      person: nil,
+      agent: nil
+    })
   end
 
   @doc """

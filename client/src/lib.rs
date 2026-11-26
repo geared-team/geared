@@ -81,6 +81,8 @@ pub struct HookOptions {
     pub agent: String,
     pub server: String,
     pub team: Option<String>,
+    /// The ingest token. It decides the team on the server.
+    pub token: Option<String>,
 }
 
 /// Queues one hook event. Returns the path of the queued file, or None when
@@ -138,6 +140,9 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
     let mut headers = json!({ "x-geared-agent": opts.agent, "x-geared-time": secs.to_string() });
     if let Some(team) = &opts.team {
         headers["x-geared-team"] = json!(team);
+    }
+    if let Some(token) = &opts.token {
+        headers["authorization"] = json!(format!("Bearer {token}"));
     }
     if let Some(repo) = git(&cwd, &["remote", "get-url", "origin"]) {
         headers["x-geared-repo"] = json!(repo);

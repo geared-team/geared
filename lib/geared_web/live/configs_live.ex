@@ -8,8 +8,11 @@ defmodule GearedWeb.ConfigsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, load(socket)}
+    {:ok, socket}
   end
+
+  @impl true
+  def handle_params(params, _uri, socket), do: authorize(socket, params, :team, &load/1)
 
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
@@ -19,12 +22,9 @@ defmodule GearedWeb.ConfigsLive do
 
     assign(socket,
       configs:
-        Analytics.configs(%{
-          since: DateTime.add(now, -90 * 86_400),
-          until: now,
-          team: nil,
-          agent: nil
-        }),
+        Analytics.configs(
+          Map.merge(socket.assigns.access, %{since: DateTime.add(now, -90 * 86_400), until: now})
+        ),
       min: Geared.Analytics.Configs.min_sessions()
     )
   end
@@ -32,7 +32,7 @@ defmodule GearedWeb.ConfigsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow="Configurations">
         Did the change pay off?
         <:subtitle>

@@ -10,7 +10,13 @@ defmodule Geared.OutcomesTest do
   @fixtures "test/support/fixtures/github"
 
   defp fixture(name), do: "#{@fixtures}/#{name}" |> File.read!() |> Jason.decode!()
-  @all %{since: ~U[1970-01-01 00:00:00Z], until: ~U[2100-01-01 00:00:00Z], team: nil, agent: nil}
+
+  @all %{
+    since: ~U[1970-01-01 00:00:00Z],
+    until: ~U[2100-01-01 00:00:00Z],
+    teams: :all,
+    agent: nil
+  }
 
   test "sync reads a linked pull request and its code survival, and reads a merged one once" do
     link(@session, "https://github.com/acme/shop/pull/7", 7)

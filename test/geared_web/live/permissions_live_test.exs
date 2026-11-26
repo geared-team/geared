@@ -50,7 +50,7 @@ defmodule GearedWeb.PermissionsLiveTest do
     filters = %{
       since: ~U[1970-01-01 00:00:00Z],
       until: ~U[2100-01-01 00:00:00Z],
-      team: nil,
+      teams: :all,
       agent: nil
     }
 

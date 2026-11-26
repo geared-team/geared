@@ -25,7 +25,14 @@ defmodule GearedWeb.ContextLive do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     person = if params["person"] in [nil, ""], do: nil, else: params["person"]
-    {:noreply, socket |> assign(range: range, team: team, person: person) |> load()}
+    level = if person, do: :person, else: :team
+
+    authorize(
+      socket,
+      params,
+      level,
+      &(&1 |> assign(range: range, team: team, person: person) |> load())
+    )
   end
 
   @impl true
@@ -35,13 +42,8 @@ defmodule GearedWeb.ContextLive do
     {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
 
-    filters = %{
-      since: DateTime.add(now, -days * 86_400),
-      until: now,
-      team: socket.assigns.team,
-      agent: nil,
-      person: socket.assigns.person
-    }
+    filters =
+      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
 
     by_type = Analytics.cost_by_type(filters)
 
@@ -51,14 +53,14 @@ defmodule GearedWeb.ContextLive do
       ages: Analytics.cost_by_age(filters),
       tools: Analytics.context_by_tool(filters) |> Enum.take(12),
       skills: Analytics.skills(filters),
-      teams: Analytics.teams()
+      teams: Analytics.teams(socket.assigns.current_scope.teams)
     )
   end
 
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow={
         if @person, do: "Context and cost · #{@person}", else: "Context and cost"
       }>

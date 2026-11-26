@@ -29,6 +29,12 @@ services:
       PHX_URL_PORT: ${PHX_URL_PORT:-4000}
       PHX_URL_SCHEME: ${PHX_URL_SCHEME:-http}
       GEARED_TIMEZONE: ${GEARED_TIMEZONE:-Etc/UTC}
+      GEARED_ADMIN_EMAIL: ${GEARED_ADMIN_EMAIL:-}
+      GEARED_MAIL_FROM: ${GEARED_MAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     command: ["sh", "-c", "/app/bin/migrate && /app/bin/server"]
 
 volumes:

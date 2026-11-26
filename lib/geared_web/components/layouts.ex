@@ -67,7 +67,32 @@ defmodule GearedWeb.Layouts do
             {label}
           </.link>
         </nav>
-        <.theme_toggle />
+        <div class="flex items-center gap-2">
+          <.link
+            :if={@current_scope && @current_scope.role == "admin"}
+            navigate={~p"/admin"}
+            class="rounded-lg px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          >
+            Admin
+          </.link>
+          <span
+            :if={@current_scope && @current_scope.user}
+            id="current-user"
+            class="hidden max-w-40 truncate font-mono text-[11px] text-muted-foreground lg:inline"
+          >
+            {@current_scope.user.email}
+          </span>
+          <.link
+            :if={@current_scope && @current_scope.user}
+            id="log-out"
+            href={~p"/users/log-out"}
+            method="delete"
+            class="rounded-lg px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          >
+            Log out
+          </.link>
+          <.theme_toggle />
+        </div>
       </div>
     </header>
 

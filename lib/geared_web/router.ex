@@ -1,6 +1,8 @@
 defmodule GearedWeb.Router do
   use GearedWeb, :router
 
+  import GearedWeb.UserAuth
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -8,28 +10,63 @@ defmodule GearedWeb.Router do
     plug :put_root_layout, html: {GearedWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+    plug :fetch_current_scope_for_user
+  end
+
+  # Every page needs a login once the first person exists.
+  scope "/", GearedWeb do
+    pipe_through [:browser, :require_authenticated_user]
+
+    live_session :pages, on_mount: [{GearedWeb.UserAuth, :require_authenticated}] do
+      live "/", OverviewLive
+      live "/usage", DashboardLive
+      live "/people", PeopleLive
+      live "/people/:person", PersonLive
+      live "/setup", SetupLive
+      live "/sessions/:id", SessionLive
+      live "/permissions", PermissionsLive
+      live "/configs", ConfigsLive
+      live "/context", ContextLive
+      live "/outcomes", OutcomesLive
+      live "/delivery", DeliveryLive
+    end
+
+    live_session :admin, on_mount: [{GearedWeb.UserAuth, :require_admin}] do
+      live "/admin", AdminLive
+      live "/settings", SettingsLive
+    end
   end
 
   scope "/", GearedWeb do
-    pipe_through :browser
+    pipe_through [:browser]
 
-    live "/", OverviewLive
-    live "/usage", DashboardLive
-    live "/people", PeopleLive
-    live "/people/:person", PersonLive
-    live "/setup", SetupLive
-    live "/sessions/:id", SessionLive
-    live "/permissions", PermissionsLive
-    live "/configs", ConfigsLive
-    live "/context", ContextLive
-    live "/outcomes", OutcomesLive
-    live "/delivery", DeliveryLive
-    live "/settings", SettingsLive
+    live_session :current_user, on_mount: [{GearedWeb.UserAuth, :mount_current_scope}] do
+      live "/users/log-in", UserLive.Login, :new
+      live "/users/log-in/:token", UserLive.Confirmation, :new
+    end
+
+    post "/users/log-in", UserSessionController, :create
+    delete "/users/log-out", UserSessionController, :delete
+  end
+
+  # Agents send data with an ingest token, not a browser session.
+  pipeline :ingest do
+    plug GearedWeb.IngestAuth
   end
 
   scope "/v1", GearedWeb do
+    pipe_through :ingest
+
     post "/metrics", OtlpController, :metrics
     post "/logs", OtlpController, :logs
     post "/hooks", HookController, :create
+  end
+
+  if Application.compile_env(:geared, :dev_routes) do
+    scope "/dev" do
+      pipe_through :browser
+
+      forward "/mailbox", Plug.Swoosh.MailboxPreview
+    end
   end
 end

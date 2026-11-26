@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures leverage by team, and also for each person. The people page shows adoption for each person in name order, and each person has a page with their own Ratio, Friction and Slip, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. Geared has no login yet, so everyone who can open it sees these emails.
+Geared measures leverage by team, and also for each person. The people page shows adoption for each person in name order, and each person has a page with their own Ratio, Friction and Slip, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
 
 ## Run Geared
 
@@ -24,11 +24,70 @@ You need Elixir 1.18 or later and PostgreSQL 15 or later.
 
 Set `GEARED_TIMEZONE`, for example `America/Sao_Paulo`, to put the day and week buckets of the charts in your time zone. The default is UTC.
 
+## People, roles and login
+
+Geared runs open until the first person exists. Everyone who can open it sees all data, and nobody logs in. After the first person exists, every page needs a login.
+
+People log in with a magic link. A person enters their email on the login page, and Geared sends a link that works once, for 15 minutes. There is no registration: an admin invites each person by email.
+
+### Add the first admin
+
+1. Set `GEARED_ADMIN_EMAIL` to your email, for example `GEARED_ADMIN_EMAIL=ana@acme.com mix phx.server`. With Docker Compose, export the variable before `docker compose up`.
+2. Start Geared. At each start, Geared adds this person as an admin, or makes the existing person an admin.
+3. Open http://localhost:4000/users/log-in and enter the email.
+4. Open the link in the email.
+
+### Roles
+
+- **admin:** sees all data. Invites people, sets their roles and teams, and makes ingest tokens on `/admin`.
+- **lead:** sees the data of their teams, with the people pages and the sessions.
+- **member:** sees the aggregate pages of their teams, and only their own person page and sessions.
+
+A person can be in more than one team. A lead leads all of their teams, because the role is the same for all teams of a person.
+
+A team on the admin page has the same name as `team.name` in the data. One function, `Geared.Accounts.analytics_filters/3`, decides what each person can read. A lead who puts another team in the URL goes back to the home page.
+
+Geared compares the email of a member with `user.email` in the data. The two must be the same, letter case included.
+
+### Login emails
+
+- **Dev:** Geared keeps the emails in memory. Open http://localhost:4000/dev/mailbox to see them. The login page shows a link to the mailbox.
+- **Tests:** the Swoosh test adapter keeps the emails in the test process. No email leaves the machine.
+- **Production:** set the variables below. Geared sends the emails over SMTP with STARTTLS.
+  - `SMTP_HOST`: the SMTP server, for example `smtp.example.com`.
+  - `SMTP_PORT`: the port. The default is 587.
+  - `SMTP_USERNAME` and `SMTP_PASSWORD`: the login for the SMTP server.
+  - `GEARED_MAIL_FROM`: the sender address. The default is `geared@localhost`.
+
+Without `SMTP_HOST`, production writes each email to the log, with the link. A person who can read the log can log in as the receiver of the email, so set `SMTP_HOST` on a shared server.
+
 ## Connect an agent
 
 Open http://localhost:4000/setup. The page shows the configuration for each agent, with the URL of your server and an optional team name. It also shows when Geared received the last event from each agent.
 
 Geared accepts OTLP over HTTP with protobuf or JSON, on `POST /v1/metrics` and `POST /v1/logs`. It also accepts bodies compressed with gzip. Agent hooks send JSON to `POST /v1/hooks`.
+
+### Ingest tokens
+
+Agents send an ingest token in `Authorization: Bearer <token>` to `/v1/logs`, `/v1/metrics` and `/v1/hooks`.
+
+1. Open `/admin` as an admin.
+2. Add a team.
+3. Make a token for the team. Copy the token: Geared shows it only once and keeps only a SHA-256 hash.
+4. Open `/setup` and paste the token. The setup page puts it into each configuration.
+
+The token decides the team of the data. Geared replaces the `team.name` that the agent sends, and the `x-geared-team` header of the hook, with the team of the token.
+
+Until the first token exists, Geared accepts data without a token and keeps the `team.name` that the agent sends, so a single developer needs no token. After the first token exists, Geared refuses data without a valid token with status 401. This rule stays when you revoke all tokens.
+
+The Geared client moves an event that gets a 401 to `~/.geared/failed`. Add the token to the hook commands on all machines before you make the first token.
+
+Each agent sends the token in a different setting:
+
+- **Claude Code:** `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>"`.
+- **Codex:** `headers = { "Authorization" = "Bearer <token>" }` in the two `otlp-http` exporters.
+- **Gemini CLI:** `telemetry.otlpHeaders` in `~/.gemini/settings.json`.
+- **Hooks:** `geared hook ... --token <token>`. The OpenCode plugin reads `GEARED_TOKEN`.
 
 ### Claude Code
 
@@ -39,7 +98,7 @@ CLAUDE_CODE_ENABLE_TELEMETRY=1 \
 OTEL_METRICS_EXPORTER=otlp \
 OTEL_LOGS_EXPORTER=otlp \
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000 \
-OTEL_RESOURCE_ATTRIBUTES=team.name=platform \
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>" \
 claude
 ```
 
@@ -54,9 +113,9 @@ Set `OTEL_LOG_TOOL_DETAILS=1` to let the permission report show Bash commands an
 To test with one run:
 
 ```sh
-OTEL_RESOURCE_ATTRIBUTES=team.name=platform codex \
-  -c 'otel.exporter={otlp-http={endpoint="http://localhost:4000/v1/logs",protocol="binary"}}' \
-  -c 'otel.metrics_exporter={otlp-http={endpoint="http://localhost:4000/v1/metrics",protocol="binary"}}'
+codex \
+  -c 'otel.exporter={ otlp-http = { endpoint = "http://localhost:4000/v1/logs", protocol = "binary", headers = { "Authorization" = "Bearer <token>" } } }' \
+  -c 'otel.metrics_exporter={ otlp-http = { endpoint = "http://localhost:4000/v1/metrics", protocol = "binary", headers = { "Authorization" = "Bearer <token>" } } }'
 ```
 
 To send data from every run, add an `[otel]` block to `~/.codex/config.toml`. Also add the hook from the setup page to `~/.codex/hooks.json`. Codex runs a new hook only after you trust it in `/hooks`.
@@ -73,7 +132,7 @@ The setup page shows the configuration for each one.
 
 ### Variables that Geared uses
 
-- `team.name` in `OTEL_RESOURCE_ATTRIBUTES` sets the team.
+- An ingest token sets the team. On a server without tokens, `team.name` in `OTEL_RESOURCE_ATTRIBUTES` sets the team.
 - Geared sums delta metrics only. Delta is the default of both agents. Do not set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative`.
 - Geared does not need prompt text. Keep `OTEL_LOG_USER_PROMPTS` unset.
 
@@ -88,7 +147,7 @@ Geared links a session to a pull request in these ways:
 
 Geared writes nothing into commits or repositories. A commit that a person rewrites before the push, for example with a rebase, loses its link.
 
-Claude Code does not pass `OTEL_*` variables to hooks, so the hook command has the team as `--team`. Without it, the team of a hook row comes from the OpenTelemetry rows of the same session.
+Claude Code does not pass `OTEL_*` variables to hooks, so the hook command has the token as `--token`. On a server without tokens, it has the team as `--team`. Without both, the team of a hook row comes from the OpenTelemetry rows of the same session.
 
 ### The Geared client
 
@@ -151,21 +210,22 @@ Geared removes these attributes before it stores anything: `prompt`, `prompt_tex
 - `pull_requests`: one row for each linked pull request, with the title, state, times, line counts and commit SHAs from GitHub.
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
 
-The OTLP and hook endpoints have no authentication. Do not expose them to the internet. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared.
+The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared.
 
 ## Pages
 
 - **Overview (`/`):** three answers for the period. Ratio: merged agent changes per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and merged changes for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), and the skills that the agents loaded with their size.
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** active people per week, the session loom of the last 7 days, adoption by team and one row for each person.
+- **People (`/people`):** active people per week, the session loom of the last 7 days, adoption by team and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their session loom, their recent sessions and their agent pull requests.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
-- **Setup (`/setup`):** the agent configuration, the hook and the data that Geared received from each agent.
-- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month and a button that sends a test digest.
+- **Setup (`/setup`):** the agent configuration with the ingest token, the hook and the data that Geared received from each agent.
+- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month and a button that sends a test digest. Only an admin can open it.
+- **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.
 
 ## Metric labels
 

@@ -127,13 +127,10 @@ defmodule Geared.Analytics.People do
   end
 
   @doc "The agent pull requests from the sessions of one person, newest first."
-  def pull_requests(person) do
+  def pull_requests(%{person: person} = filters) when is_binary(person) do
     sessions =
-      from(e in Event,
-        where: e.source == "otel" and person_sql(e.attributes) == ^person,
-        distinct: true,
-        select: e.session_id
-      )
+      from(e in Event, where: e.source == "otel", distinct: true, select: e.session_id)
+      |> access(filters)
 
     from(p in Geared.Outcomes.PullRequest,
       join: e in Event,

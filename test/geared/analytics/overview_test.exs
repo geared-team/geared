@@ -108,7 +108,10 @@ defmodule Geared.Analytics.OverviewTest do
     pr(1, "merged", %{additions: 10, surviving_lines: 9, commits_after_open: 0})
     pr(2, "merged", %{additions: 10, surviving_lines: 7, commits_after_open: 2})
     pr(3, "closed", %{})
-    %{filters: %{since: DateTime.add(at, -60), until: DateTime.utc_now(), team: nil, agent: nil}}
+
+    %{
+      filters: %{since: DateTime.add(at, -60), until: DateTime.utc_now(), teams: :all, agent: nil}
+    }
   end
 
   test "computes ratio, spend per change and slip in total and by team", %{filters: filters} do
@@ -128,7 +131,7 @@ defmodule Geared.Analytics.OverviewTest do
     assert %{deliveries: 0, ratio: nil, spend_per_delivery: nil, rejected: 1.0} = data
 
     # The team filter keeps only the deliveries of that team.
-    assert %{deliveries: 0} = Analytics.overview(%{filters | team: "data"}).total
+    assert %{deliveries: 0} = Analytics.overview(%{filters | teams: ["data"]}).total
   end
 
   test "escape counts merged pull requests that were reverted or failed the merge checks", %{

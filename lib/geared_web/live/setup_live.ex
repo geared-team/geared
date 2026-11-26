@@ -3,7 +3,7 @@ defmodule GearedWeb.SetupLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.Activity
+  alias Geared.{Accounts, Activity}
 
   @plugin_path Path.expand("../../../client/opencode/geared.ts", __DIR__)
   @external_resource @plugin_path
@@ -15,15 +15,23 @@ defmodule GearedWeb.SetupLive do
 
     {:ok,
      socket
-     |> assign(url: GearedWeb.Endpoint.url(), form: to_form(%{"team" => ""}), team: "")
-     |> assign(opencode_plugin: @opencode_plugin)
+     |> assign(url: GearedWeb.Endpoint.url())
+     |> assign(form: to_form(%{"team" => "", "token" => ""}))
+     |> assign(cfg: %{url: GearedWeb.Endpoint.url(), team: "", token: ""})
+     |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
      |> load_seen()}
   end
 
   @impl true
-  def handle_event("change", %{"team" => team}, socket) do
+  def handle_event("change", %{"team" => team, "token" => token}, socket) do
     team = team |> String.trim() |> String.replace(~r/[^A-Za-z0-9_.-]/, "-")
-    {:noreply, assign(socket, team: team, form: to_form(%{"team" => team}))}
+    token = token |> String.trim() |> String.replace(~r/[^A-Za-z0-9_-]/, "")
+
+    {:noreply,
+     assign(socket,
+       cfg: %{socket.assigns.cfg | team: team, token: token},
+       form: to_form(%{"team" => team, "token" => token})
+     )}
   end
 
   @impl true
@@ -34,7 +42,7 @@ defmodule GearedWeb.SetupLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow="Setup">
         Connect an agent
         <:subtitle>
@@ -79,14 +87,34 @@ defmodule GearedWeb.SetupLive do
         </.card>
       </div>
 
-      <.form for={@form} id="team-form" phx-change="change" class="max-w-sm">
+      <.form
+        for={@form}
+        id="team-form"
+        phx-change="change"
+        class="grid max-w-2xl gap-3 sm:grid-cols-2"
+      >
+        <.input
+          field={@form[:token]}
+          label={if @tokens?, do: "Ingest token (required)", else: "Ingest token (optional)"}
+          placeholder="gt_..."
+          autocomplete="off"
+          phx-debounce="200"
+        />
         <.input
           field={@form[:team]}
-          label="Team name (optional)"
+          label="Team name, without a token"
           placeholder="platform"
           phx-debounce="200"
         />
       </.form>
+      <p class="max-w-2xl text-sm text-muted-foreground">
+        An admin makes ingest tokens on the admin page. The token decides the team, so the team name is only for a server without tokens.
+        <%= if @tokens? do %>
+          This server has tokens, so it refuses data without a valid token.
+        <% else %>
+          This server has no tokens yet, so it accepts data without a token.
+        <% end %>
+      </p>
 
       <.snippet id="client" title="The Geared client" code={client_install()}>
         <:help>
@@ -104,7 +132,7 @@ defmodule GearedWeb.SetupLive do
         </:help>
       </.snippet>
 
-      <.snippet id="claude-session" title="Claude Code: one session" code={claude_env(@url, @team)}>
+      <.snippet id="claude-session" title="Claude Code: one session" code={claude_env(@cfg)}>
         <:help>
           Run this in a terminal. Only this session sends data. This test sends OpenTelemetry only. The hook that links pull requests is in the settings below.
         </:help>
@@ -113,7 +141,7 @@ defmodule GearedWeb.SetupLive do
       <.snippet
         id="claude-settings"
         title="Claude Code: every session on this machine"
-        code={claude_settings(@url, @team)}
+        code={claude_settings(@cfg)}
       >
         <:help>
           Add the <code>env</code>
@@ -131,7 +159,7 @@ defmodule GearedWeb.SetupLive do
       <.snippet
         id="claude-managed"
         title="Claude Code: every machine in a company"
-        code={claude_settings(@url, @team)}
+        code={claude_settings(@cfg)}
       >
         <:help>
           IT deploys the same <code>env</code>
@@ -144,19 +172,19 @@ defmodule GearedWeb.SetupLive do
         </:help>
       </.snippet>
 
-      <.snippet id="codex-session" title="Codex: one run" code={codex_flags(@url, @team)}>
+      <.snippet id="codex-session" title="Codex: one run" code={codex_flags(@cfg)}>
         <:help>Codex reads the configuration from flags, so only this run sends data.</:help>
       </.snippet>
 
       <.snippet
         id="codex-config"
         title="Codex: every run on this machine"
-        code={codex_toml(@url, @team)}
+        code={codex_toml(@cfg)}
       >
         <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
       </.snippet>
 
-      <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@url, @team)}>
+      <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@cfg)}>
         <:help>
           Add this block to <code>~/.codex/hooks.json</code>, or to <code>/etc/codex/hooks.json</code>
           for every user of a machine. Merge it with the hooks that the file already has.
@@ -167,13 +195,13 @@ defmodule GearedWeb.SetupLive do
         </:help>
       </.snippet>
 
-      <.snippet id="gemini" title="Gemini CLI" code={gemini_settings(@url, @team)}>
+      <.snippet id="gemini" title="Gemini CLI" code={gemini_settings(@cfg)}>
         <:help>
           Add these blocks to <code>~/.gemini/settings.json</code>. Gemini CLI sends OpenTelemetry over HTTP as JSON, and the hooks send commits, pull requests, turn ends and the configuration. Gemini CLI sends no cost, and Geared has no Gemini prices yet.
         </:help>
       </.snippet>
 
-      <.snippet id="cursor" title="Cursor" code={cursor_hooks(@url, @team)}>
+      <.snippet id="cursor" title="Cursor" code={cursor_hooks(@cfg)}>
         <:help>
           Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turn ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, so Geared shows Cursor sessions without tokens or cost.
         </:help>
@@ -183,7 +211,8 @@ defmodule GearedWeb.SetupLive do
         <:help>
           Save this as <code>~/.config/opencode/plugins/geared.ts</code>
           and set <code>GEARED_SERVER</code>
-          to {@url}. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. The plugin follows the OpenCode documentation and is not tested yet.
+          to {@url}, and <code>GEARED_TOKEN</code>
+          to the ingest token. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. The plugin follows the OpenCode documentation and is not tested yet.
         </:help>
       </.snippet>
 
@@ -235,17 +264,19 @@ defmodule GearedWeb.SetupLive do
     """
   end
 
-  defp gemini_settings(url, team) do
-    handler = [%{"type" => "command", "command" => hook_command("gemini_cli", url, team)}]
+  defp gemini_settings(c) do
+    handler = [%{"type" => "command", "command" => hook_command("gemini_cli", c)}]
 
     Jason.encode!(
       %{
-        "telemetry" => %{
-          "enabled" => true,
-          "target" => "local",
-          "otlpEndpoint" => url,
-          "otlpProtocol" => "http"
-        },
+        "telemetry" =>
+          %{
+            "enabled" => true,
+            "target" => "local",
+            "otlpEndpoint" => c.url,
+            "otlpProtocol" => "http"
+          }
+          |> Map.merge(if c.token == "", do: %{}, else: %{"otlpHeaders" => auth_header(c)}),
         "hooks" => %{
           "AfterTool" => [%{"hooks" => handler}],
           "BeforeAgent" => [%{"hooks" => handler}],
@@ -257,8 +288,8 @@ defmodule GearedWeb.SetupLive do
     )
   end
 
-  defp cursor_hooks(url, team) do
-    handler = [%{"command" => hook_command("cursor", url, team)}]
+  defp cursor_hooks(c) do
+    handler = [%{"command" => hook_command("cursor", c)}]
 
     Jason.encode!(
       %{
@@ -281,32 +312,32 @@ defmodule GearedWeb.SetupLive do
     """
   end
 
-  defp claude_env(url, team) do
-    vars = Enum.map(claude_vars(url, team), fn {k, v} -> "#{k}=#{v} \\" end)
+  defp claude_env(c) do
+    vars = Enum.map(claude_vars(c), fn {k, v} -> "#{k}=#{shell(v)} \\" end)
     Enum.join(vars ++ ["claude"], "\n")
   end
 
-  defp claude_settings(url, team) do
+  defp claude_settings(c) do
     Jason.encode!(
       Jason.OrderedObject.new([
-        {"env", Jason.OrderedObject.new(claude_vars(url, team))},
-        {"hooks", hooks("claude_code", url, team)}
+        {"env", Jason.OrderedObject.new(claude_vars(c))},
+        {"hooks", hooks("claude_code", c)}
       ]),
       pretty: true
     )
   end
 
-  defp codex_hooks(url, team),
-    do: Jason.encode!(%{"hooks" => hooks("codex", url, team)}, pretty: true)
+  defp codex_hooks(c),
+    do: Jason.encode!(%{"hooks" => hooks("codex", c)}, pretty: true)
 
   # Both agents use the same hooks shape: a PostToolUse command hook on the
   # Bash tool.
   # PostToolUse gives commits, pull requests and the size of every tool
   # result. UserPromptSubmit and Stop give the start and end of each turn,
   # for human time. SessionStart gives the configuration fingerprint.
-  defp hooks(agent, url, team) do
+  defp hooks(agent, c) do
     handler = [
-      %{"type" => "command", "command" => hook_command(agent, url, team), "timeout" => 5}
+      %{"type" => "command", "command" => hook_command(agent, c), "timeout" => 5}
     ]
 
     %{
@@ -321,45 +352,61 @@ defmodule GearedWeb.SetupLive do
   # the machine and sends it in the background, with retries. It always
   # exits 0, so it never fails the tool call.
   @doc false
-  def hook_command(agent, url, team) do
-    team_flag = if team == "", do: "", else: " --team #{team}"
-    "geared hook --agent #{agent} --server #{url}#{team_flag}"
+  def hook_command(agent, c) do
+    team_flag = if c.team == "", do: "", else: " --team #{c.team}"
+    token_flag = if c.token == "", do: "", else: " --token #{c.token}"
+    "geared hook --agent #{agent} --server #{c.url}#{team_flag}#{token_flag}"
   end
 
-  defp claude_vars(url, team) do
+  defp claude_vars(c) do
     [
       {"CLAUDE_CODE_ENABLE_TELEMETRY", "1"},
       {"OTEL_METRICS_EXPORTER", "otlp"},
       {"OTEL_LOGS_EXPORTER", "otlp"},
-      {"OTEL_EXPORTER_OTLP_ENDPOINT", url}
-    ] ++ team_var(team)
+      {"OTEL_EXPORTER_OTLP_ENDPOINT", c.url}
+    ] ++ token_var(c.token) ++ team_var(c.team)
   end
+
+  defp token_var(""), do: []
+  defp token_var(token), do: [{"OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer #{token}"}]
 
   defp team_var(""), do: []
   defp team_var(team), do: [{"OTEL_RESOURCE_ATTRIBUTES", "team.name=#{team}"}]
 
-  defp codex_flags(url, team) do
-    prefix = Enum.map(team_var(team), fn {k, v} -> "#{k}=#{v} " end) |> Enum.join()
+  defp auth_header(c), do: %{"Authorization" => "Bearer #{c.token}"}
+
+  defp shell(value), do: if(value =~ " ", do: ~s("#{value}"), else: value)
+
+  # The Codex exporter settings, with the token header when there is one.
+  defp codex_exporter(c, signal) do
+    headers =
+      if c.token == "", do: "", else: ~s(, headers = { "Authorization" = "Bearer #{c.token}" })
+
+    ~s({ otlp-http = { endpoint = "#{c.url}/v1/#{signal}", protocol = "binary"#{headers} } })
+  end
+
+  defp codex_flags(c) do
+    prefix = Enum.map(team_var(c.team), fn {k, v} -> "#{k}=#{v} " end) |> Enum.join()
 
     """
     #{prefix}codex \\
-      -c 'otel.exporter={otlp-http={endpoint="#{url}/v1/logs",protocol="binary"}}' \\
-      -c 'otel.metrics_exporter={otlp-http={endpoint="#{url}/v1/metrics",protocol="binary"}}'\
+      -c 'otel.exporter=#{codex_exporter(c, "logs")}' \\
+      -c 'otel.metrics_exporter=#{codex_exporter(c, "metrics")}'\
     """
   end
 
-  defp codex_toml(url, team) do
+  defp codex_toml(c) do
     team_line =
-      if team == "",
+      if c.team == "",
         do: "",
         else:
-          "\n# Also set OTEL_RESOURCE_ATTRIBUTES=team.name=#{team} in the shell that starts Codex."
+          "\n# Also set OTEL_RESOURCE_ATTRIBUTES=team.name=#{c.team} in the shell that starts Codex."
 
     """
     [otel]
     log_user_prompt = false
-    exporter = { otlp-http = { endpoint = "#{url}/v1/logs", protocol = "binary" } }
-    metrics_exporter = { otlp-http = { endpoint = "#{url}/v1/metrics", protocol = "binary" } }#{team_line}\
+    exporter = #{codex_exporter(c, "logs")}
+    metrics_exporter = #{codex_exporter(c, "metrics")}#{team_line}\
     """
   end
 end

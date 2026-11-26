@@ -158,11 +158,15 @@ defmodule Geared.Analytics.Outcomes do
   Code survival by age after the merge: for each age that the sync
   measured, the share of added lines still in the default branch.
   """
-  def survival_curve do
+  def survival_curve(filters) do
+    urls =
+      from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
+      |> access(filters)
+
     from(s in "pull_request_survival",
       join: p in PullRequest,
       on: p.id == s.pull_request_id,
-      where: p.additions > 0,
+      where: p.additions > 0 and p.url in subquery(urls),
       group_by: s.age_days,
       order_by: s.age_days,
       select: {s.age_days, sum(s.surviving_lines), sum(p.additions), count(p.id)}

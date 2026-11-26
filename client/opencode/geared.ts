@@ -16,10 +16,12 @@ import { spawn } from "node:child_process"
 
 const server = process.env.GEARED_SERVER ?? "http://localhost:4000"
 const team = process.env.GEARED_TEAM
+const token = process.env.GEARED_TOKEN
 
 function send(event: Record<string, unknown>) {
   const args = ["hook", "--agent", "opencode", "--server", server]
   if (team) args.push("--team", team)
+  if (token) args.push("--token", token)
 
   try {
     const child = spawn("geared", args, { stdio: ["pipe", "ignore", "ignore"] })
