@@ -7,14 +7,32 @@ defmodule GearedWeb.SettingsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Analytics, Notify}
+  alias Geared.{Analytics, Notify, Retention}
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(digest: nil) |> reset_form() |> load()}
+    {:ok, socket |> assign(digest: nil) |> reset_form() |> retention_form() |> load()}
   end
 
   @impl true
+  def handle_event("validate_retention", %{"retention" => params}, socket) do
+    changeset = Retention.change_setting(Retention.setting(), params)
+
+    {:noreply,
+     assign(socket, retention_form: to_form(changeset, action: :validate, as: :retention))}
+  end
+
+  def handle_event("save_retention", %{"retention" => params}, socket) do
+    case Retention.save_setting(params) do
+      {:ok, _setting} ->
+        {:noreply, socket |> put_flash(:info, "Saved the retention setting.") |> retention_form()}
+
+      {:error, changeset} ->
+        {:noreply,
+         assign(socket, retention_form: to_form(changeset, action: :insert, as: :retention))}
+    end
+  end
+
   def handle_event("validate", %{"setting" => params}, socket) do
     changeset = Notify.change_setting(%Notify.Setting{}, params)
     {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
@@ -104,6 +122,15 @@ defmodule GearedWeb.SettingsLive do
 
     teams = Enum.uniq(Analytics.teams() ++ Enum.reject(Enum.map(settings, & &1.team), &is_nil/1))
     assign(socket, rows: rows, teams: Enum.sort(teams))
+  end
+
+  defp retention_form(socket) do
+    setting = Retention.setting()
+
+    assign(socket,
+      retention_days: setting.raw_days,
+      retention_form: to_form(Retention.change_setting(setting), as: :retention)
+    )
   end
 
   defp reset_form(socket),
@@ -276,6 +303,34 @@ defmodule GearedWeb.SettingsLive do
           </.empty>
         </.card>
       </div>
+
+      <.card id="retention" title="Raw data retention">
+        <.form
+          for={@retention_form}
+          id="retention-form"
+          phx-change="validate_retention"
+          phx-submit="save_retention"
+          class="max-w-sm"
+        >
+          <.input
+            field={@retention_form[:raw_days]}
+            type="number"
+            min="14"
+            step="1"
+            label="Keep raw rows for this many days"
+            placeholder="Keep every row"
+          />
+          <.button type="submit" variant="primary" class="mt-2" phx-disable-with="Saving…">
+            Save
+          </.button>
+        </.form>
+        <p id="retention-state" class="mt-3 text-xs text-muted-foreground">
+          {if @retention_days,
+            do:
+              "Geared deletes events, metric points and payloads older than #{@retention_days} days, once an hour.",
+            else: "Geared keeps every raw row."} Links between sessions and pull requests, and the pull requests, stay. Pages show nothing for days older than the limit, except the pull request numbers on the outcomes page. Leave the field blank to keep every row. The minimum is 14 days, because the digest compares two weeks.
+        </p>
+      </.card>
     </Layouts.app>
     """
   end

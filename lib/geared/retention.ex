@@ -1,0 +1,121 @@
+defmodule Geared.Retention do
+  @moduledoc """
+  Deletes raw rows that are older than the retention setting. Without a
+  setting, Geared keeps every row.
+
+  Rules:
+
+  - Raw rows are `events`, `metric_points` and `otlp_payloads`. An event or
+    a metric point is old when its `time` is before the limit. A payload is
+    old when Geared received it before the limit and no row comes from it
+    any more.
+  - Geared keeps the links between sessions and pull requests (`pull_request`
+    and `commit` events) at every age. The GitHub sync reads them to know
+    which pull requests an agent made, and the `pull_requests` table is not
+    raw data.
+  - Rows go in batches of #{10_000}, so one delete does not lock a table for
+    long.
+  - This process deletes once an hour. `config :geared, Geared.Retention,
+    enabled: false` turns it off. The test configuration does that.
+  """
+
+  use GenServer
+  import Ecto.Query
+  require Logger
+
+  alias Geared.Repo
+  alias Geared.Retention.Setting
+
+  @batch 10_000
+  @kept_kinds ["pull_request", "commit"]
+
+  def kept_kinds, do: @kept_kinds
+
+  @doc "The retention setting, or a new one that keeps every row."
+  def setting, do: Repo.one(from(s in Setting, limit: 1)) || %Setting{}
+
+  @doc "The days that Geared keeps raw rows, or nil for every row."
+  def raw_days, do: setting().raw_days
+
+  def change_setting(%Setting{} = setting, attrs \\ %{}), do: Setting.changeset(setting, attrs)
+
+  def save_setting(attrs), do: setting() |> Setting.changeset(attrs) |> Repo.insert_or_update()
+
+  @doc """
+  Deletes the raw rows that are older than the setting at `now`. Returns
+  the number of deleted rows for each table, or `:keep_all` without a
+  setting.
+  """
+  def run(now) do
+    case raw_days() do
+      nil -> :keep_all
+      days -> delete_before(DateTime.add(now, -days * 86_400))
+    end
+  end
+
+  @doc "Deletes the raw rows that are older than `limit`, as in `run/1`."
+  def delete_before(limit) do
+    %{
+      events:
+        batches(
+          from(e in "events",
+            where: e.time < ^limit and (is_nil(e.kind) or e.kind not in @kept_kinds),
+            select: e.id
+          ),
+          "events"
+        ),
+      metric_points:
+        batches(from(p in "metric_points", where: p.time < ^limit, select: p.id), "metric_points"),
+      otlp_payloads:
+        batches(
+          from(p in "otlp_payloads",
+            as: :p,
+            where:
+              p.inserted_at < ^limit and
+                not exists(
+                  from(e in "events", where: e.payload_id == parent_as(:p).id, select: 1)
+                ) and
+                not exists(
+                  from(m in "metric_points", where: m.payload_id == parent_as(:p).id, select: 1)
+                ),
+            select: p.id
+          ),
+          "otlp_payloads"
+        )
+    }
+  end
+
+  defp batches(ids, table, total \\ 0) do
+    {count, _} =
+      Repo.delete_all(from(t in table, where: t.id in subquery(limit(ids, @batch))))
+
+    if count < @batch, do: total + count, else: batches(ids, table, total + count)
+  end
+
+  def start_link(opts) do
+    opts = Keyword.merge(Application.get_env(:geared, __MODULE__, []), opts)
+
+    if Keyword.get(opts, :enabled, true),
+      do: GenServer.start_link(__MODULE__, opts, name: __MODULE__),
+      else: :ignore
+  end
+
+  @impl true
+  def init(opts) do
+    Process.send_after(self(), :tick, Keyword.get(opts, :first_run, :timer.minutes(1)))
+    {:ok, Keyword.get(opts, :interval, :timer.hours(1))}
+  end
+
+  @impl true
+  def handle_info(:tick, interval) do
+    try do
+      with %{} = counts <- run(DateTime.utc_now()),
+           do: Logger.info("Retention deleted #{inspect(counts)}")
+    rescue
+      e -> Logger.error("Geared.Retention.run failed: #{Exception.message(e)}")
+    end
+
+    Process.send_after(self(), :tick, interval)
+    {:noreply, interval}
+  end
+end

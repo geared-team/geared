@@ -14,6 +14,7 @@ defmodule Geared.Application do
       {Phoenix.PubSub, name: Geared.PubSub},
       {Task.Supervisor, name: Geared.TaskSupervisor},
       Geared.Notify.Scheduler,
+      Geared.Retention,
       GearedWeb.Endpoint
     ]
 

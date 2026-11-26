@@ -53,4 +53,20 @@ defmodule GearedWeb.SettingsLiveTest do
 
     assert has_element?(view, "#webhook-error-#{setting.id}", "no_service")
   end
+
+  test "saves the retention limit, refuses a short one and clears it", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings")
+    assert has_element?(view, "#retention-state", "keeps every raw row")
+
+    view |> form("#retention-form", retention: %{raw_days: "7"}) |> render_submit()
+    assert has_element?(view, "#retention-form", "must be greater than or equal to 14")
+    assert Geared.Retention.raw_days() == nil
+
+    view |> form("#retention-form", retention: %{raw_days: "90"}) |> render_submit()
+    assert has_element?(view, "#retention-state", "older than 90 days")
+    assert Geared.Retention.raw_days() == 90
+
+    view |> form("#retention-form", retention: %{raw_days: ""}) |> render_submit()
+    assert Geared.Retention.raw_days() == nil
+  end
 end
