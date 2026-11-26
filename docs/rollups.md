@@ -158,3 +158,42 @@ Not fixed yet:
 - `overview.ex`, `attention.ex`, `modes.ex`, `savings.ex` and `people.ex` also read rows for a session list without a time bound. They can use `of_sessions/2`. This change did not edit them, but they get the fix for generic plans.
 
 The rollups (sections 4 to 9) replace the session costs and the sessions of the delivery page with `session_hours`, and the permission decisions with `session_hour_decisions`. Section 11 has the new timings.
+
+## 11. Timings with the rollups
+
+Same database as section 1, after the migration and the backfill, with the rollup job off. Median of 3 runs after a warm-up run, with the 15 s timeout. No cell failed. Before is the "after" column of the table in section 1 (for `/delivery`, `/permissions` and `/configs` the numbers of section 10). These numbers are from before the work on human time and threads, which made the raw queries slower, so the real change is larger. Each cell is "before → after", in seconds.
+
+| Page | 7 days | 30 days | 90 days | 180 days |
+|---|---|---|---|---|
+| `/` (all teams) | 7.0 → 2.1 | 31 → 3.4 | 100* → 5.6 | 371* → 11 |
+| `/` (one team) | 4.4 → 1.6 | 8.9 → 2.0 | 18 → 2.2 | 69 → 2.6 |
+| `/people` | 2.7 → 0.56 | 8.4 → 1.2 | 26 → 2.7 | 100* → 4.9 |
+| `/people/:person` | 3.9 → 2.3 | 6.1 → 2.8 | 9.1 → 3.0 | 25 → 4.3 |
+| `/delivery` | 0.60 → 0.45 | 1.7 → 1.3 | 11 → 4.0 | 30 → 10 |
+| `/outcomes` | 0.38 → 0.36 | 0.74 → 0.46 | 1.8 → 1.1 | 5.5 → 2.6 |
+| `/context` | 2.3 → 0.33 | 11 → 0.84 | 72* → 2.2 | 358* → 3.3 |
+| `/usage` | 1.6 → 0.48 | 7.6 → 1.1 | 27 → 2.7 | 90* → 3.9 |
+| `/changes` (28-day windows at 90 and 180 days) | 3.9 → 1.5 | 13 → 2.4 | 16 → 2.4 | 14 → 2.3 |
+| `/permissions` | 0.01 → 0.00 | 0.07 → 0.00 | 0.21 → 0.01 | 0.41 → 0.02 |
+| `/configs` | 0.16 → 0.05 | 0.68 → 0.37 | 7.2 → 1.6 | 17 → 3.1 |
+| `/sessions/:id` | 0.01 → 0.00 | 0.00 → 0.00 | 0.00 → 0.00 | 0.00 → 0.00 |
+| Digest (always 7 days) | 3.6 → 1.1 | 3.7 → 1.1 | 3.9 → 1.2 | 3.8 → 1.1 |
+
+A page also loads once now on the first visit, not twice. The table counts one load.
+
+`/outcomes`, `/permissions`, `/configs` and the session page meet the 30-day target. `/outcomes`, `/permissions` and the session page meet the 90-day target. The other pages do not. The causes, from `GEARED_BENCH_QUERIES=1` and EXPLAIN (ANALYZE, BUFFERS):
+
+- **Hour rows.** `session_hours` has 86,600 rows in 30 days, 4.3 hours for each session. One query over them takes 30 to 90 ms at 30 days: the index scan on `hour` takes about 27 ms, and a sort for `count(DISTINCT root)` about 20 ms. The edges take about 4 ms. The home page runs 9 of these queries for each load, `/usage` 8. At 90 days, one query takes 200 to 430 ms.
+- **First links of pull requests.** The overview reads the first link of each pull request of a window (`DISTINCT ON` through the URL index), about 80 ms for each window. The home page has 6 windows (the range, the previous range and 4 weeks of the trail), and the person page reads the pull requests of all people. The pull request side has no rollup.
+- **Supervision days.** 97,800 turns in 30 days, cut at midnight and swept for each person and day: 380 ms at 30 days, 1.3 s at 90 days.
+- **Savings and tools.** `session_savings` has 1.4 M rows and `session_hour_tools` 2.2 M rows. At 90 days, the savings query takes 690 ms and a tools query 400 to 480 ms.
+- **Delivery.** At 90 days, the commit times by SHA (raw rows) take 1.5 s, and the pull requests 570 ms.
+- **Elixir.** About 0.5 to 1 s of the home page is not in queries: the savings of the edge sessions and the answers.
+
+Next steps that the numbers point to: a table of whole days for each session, which has about 4 times fewer rows than the hours; the first session of each pull request in `pull_requests`; and fewer queries for each page, because several cards read the same hour rows for each session.
+
+Backfill and disk:
+
+- The migration took 13 s on this database, with the new session facts of 13.3 M events.
+- The backfill built 179 day batches in 455 s, with ingest off.
+- The rollup tables take 1.5 GB after `VACUUM FULL`: `session_hour_tools` 515 MB, `session_hour_models` 381 MB, `session_savings` 308 MB, `session_hours` 201 MB, `session_turns` 134 MB, `session_spans` 24 MB and `session_hour_decisions` 17 MB.
