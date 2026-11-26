@@ -448,7 +448,7 @@ Privacy rules:
 
 ## Flow charts
 
-Geared draws three flows as Sankey charts (`GearedWeb.Viz.sankey/1`). Each chart has columns of nodes. Every flow goes through every column, so each column adds up to the total. A flow that ends early goes on through a light "carry" node, for example "Not merged". Waste nodes are orange. Each chart has a table view with the values.
+Geared draws three flows as Sankey charts (`GearedWeb.Viz.sankey/1`). Each chart has columns of nodes. Every flow goes through every column, so each column adds up to the total. A flow that ends early goes on through a light "carry" node, for example "Not merged". Waste and escape nodes are orange. Each chart has a table view with the values.
 
 ### Cost flow
 
@@ -480,6 +480,26 @@ The outcomes page follows the agent pull requests of the period (`Geared.Analyti
 6. Held, reverted, rolled back (also a failed deployment) or escaped by failed checks, by the escape rule of the repository (see "Escape rate"). Failed checks on the merge commit are an escape only under the merge rule.
 
 The end nodes of an escape are orange, so they add up to the escapes in the line above the chart. A toggle changes the width from a count of pull requests to their cost, with the session cost split evenly across its pull requests.
+
+### Attention flow
+
+The attention page (`/attention`) follows the human hours of the period (`Geared.Analytics.AttentionFlow`). The unit is the human hour of the overview at every column, so the first column is the same number as the human hours of the Leverage answer.
+
+1. Human hours: for each person, the time with at least one human interval, added over the people. A human interval runs from a human prompt through its turn and through the wait after it, when the wait is 15 minutes or less (`Geared.Analytics.Timing`).
+2. Activity:
+   - Watching: the time inside a turn, while the agent works. It is an upper bound, because a person can leave the desk during a long turn.
+   - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the next prompt by the group of its class (see "Turn classes"). Other is a neutral or excluded class, or a wait whose prompt is after the end of the period.
+   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Watching, and the page shows the count of approvals by hand.
+3. Session: delivered (a merged agent pull request or a direct push of the session or its Codex threads, at any time), committed only, or no commit.
+4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
+
+The priority rule for parallel sessions: at each instant of the human time of a person, the activity is the highest of Steering, Relaying, Other and Watching, in this order. The instant goes to the sessions with that activity, split evenly. So no hour counts twice.
+
+Autonomous sessions use no human hours, so they are not in the flow. A line above the chart gives their agent hours and their deliveries.
+
+Below the chart, the page shows the escape rate of the delivered sessions in bands of their relay share: relay turns divided by steering and relay turns in the period. This is a correlation, not a cause.
+
+Privacy: the flow needs 5 people and 50 human turns in the period, as the turn classes do. Each band of the relay share needs the same. When one band is too small, the page shows no band, so no band comes from the others and the total. The page is for teams only. It has no view for one person.
 
 ## Changes: before and after
 
@@ -694,6 +714,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
 - **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
+- **Attention (`/attention`):** the attention flow and the escape rate by relay share (see "Attention flow").
 - **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.

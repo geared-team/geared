@@ -51,6 +51,16 @@ defmodule Geared.DataCase do
   end
 
   @doc """
+  Sets the minimum number of human turns of a cell of interaction classes
+  for one test, as `min_group_size/1` does for people.
+  """
+  def min_group_turns(turns) do
+    before = Application.get_env(:geared, :min_group_turns)
+    Application.put_env(:geared, :min_group_turns, turns)
+    on_exit(fn -> Application.put_env(:geared, :min_group_turns, before) end)
+  end
+
+  @doc """
   A helper that transforms changeset errors into a map of messages.
 
       assert {:error, changeset} = Accounts.create_user(%{password: "short"})

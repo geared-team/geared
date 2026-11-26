@@ -1,0 +1,52 @@
+defmodule GearedWeb.AttentionLiveTest do
+  # The minimum group is application config, so these tests do not run at
+  # the same time as others.
+  use GearedWeb.ConnCase, async: false
+
+  import Phoenix.LiveViewTest
+
+  setup do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+
+    for {event, offset, extra} <- [
+          {"UserPromptSubmit", 0,
+           %{
+             "prompt_id" => "a-1",
+             "prompt_origin" => "human",
+             "permission_mode" => "default",
+             "own_length" => "20-99",
+             "paste_ratio" => "none",
+             "paste_estimated" => false,
+             "structure" => [],
+             "ack" => "none"
+           }},
+          {"Stop", 600, %{"background_tasks" => 0, "ended_with_question" => false}}
+        ] do
+      Geared.Ingest.hook(
+        Map.merge(
+          %{"session_id" => "a", "hook_event_name" => event, "user_email" => "ana@acme.com"},
+          extra
+        ),
+        %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-time" => "#{DateTime.to_unix(at) + offset}",
+          "x-geared-team" => "platform"
+        }
+      )
+    end
+
+    :ok
+  end
+
+  test "the attention page draws the flow only with enough turns", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/attention")
+    assert has_element?(view, "#attention-withheld", "Fewer than 50 turns")
+    refute has_element?(view, "#attention-sankey")
+
+    Geared.DataCase.min_group_turns(1)
+    {:ok, view, _html} = live(conn, ~p"/attention?range=7d")
+    assert has_element?(view, "#attention-total", "0.2 h")
+    assert has_element?(view, "#attention-sankey-table", "Watching")
+    assert has_element?(view, "#relay-slip", "No delivered sessions")
+  end
+end

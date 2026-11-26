@@ -176,6 +176,13 @@ defmodule GearedWeb.Leverage do
         <p class="mt-3 text-xs text-muted-foreground">
           A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt. A wait of more than 15 minutes is time away, so it does not count.
         </p>
+        <.link
+          id="attention-link"
+          navigate={~p"/attention"}
+          class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
+        >
+          See where human hours go
+        </.link>
       </.card>
       <.card id="work-types" title="What the sessions did">
         <.rows rows={

@@ -76,6 +76,12 @@ defmodule Geared.Analytics.TurnClasses do
   @doc "The classes as `{class, label, group}`, by group."
   def classes, do: @classes
 
+  @doc "The group of a class: steering, relay, neutral or excluded."
+  def group(class), do: Enum.find_value(@classes, fn {c, _, g} -> c == class && g end)
+
+  @doc "The feature columns of `session_turns` that the rules read."
+  def features, do: Enum.map(@features, &String.to_atom/1)
+
   @doc "The class of one turn: a map with the feature columns of `session_turns`."
   def classify(turn) do
     Enum.find(@order, "unclassified", &rule?(&1, turn))

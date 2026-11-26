@@ -76,6 +76,7 @@ defmodule GearedWeb.Layouts do
               {label, path} <- [
                 {"Overview", "/"},
                 {"People", "/people"},
+                {"Attention", "/attention"},
                 {"Delivery", "/delivery"},
                 {"Outcomes", "/outcomes"},
                 {"Context", "/context"},

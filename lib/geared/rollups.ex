@@ -736,7 +736,8 @@ defmodule Geared.Rollups do
   `rows`. `$1` to `$7` are the window, the hours of `split/1` and the team,
   person and agent filters, `$8` is the time from which the backfill built
   the sessions, and `params` follow from `$9`. Returns maps
-  with the column names as keys.
+  with the column names as keys, or with `lists: true` in `opts` the rows
+  as lists in the order of the columns, for a large result.
 
   The rows of `session_hours` have no `hour` column: the whole UTC days of
   the window come from `session_days`, which has about 4 times fewer rows.
@@ -775,7 +776,7 @@ defmodule Geared.Rollups do
         built | params ++ days
       ]
     )
-    |> maps()
+    |> then(&if(Keyword.get(opts, :lists, false), do: &1.rows, else: maps(&1)))
   end
 
   # The rows of a window in three parts: the whole UTC days from
