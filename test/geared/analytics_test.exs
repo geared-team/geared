@@ -4,7 +4,12 @@ defmodule Geared.AnalyticsTest do
   import Geared.Fixtures
   alias Geared.{Analytics, Ingest}
 
-  @all %{since: ~U[1970-01-01 00:00:00Z], until: ~U[2100-01-01 00:00:00Z], team: nil, agent: nil}
+  @all %{
+    since: ~U[1970-01-01 00:00:00Z],
+    until: ~U[2100-01-01 00:00:00Z],
+    teams: :all,
+    agent: nil
+  }
 
   defp cumulative_lines(value) do
     point = %{
@@ -70,8 +75,8 @@ defmodule Geared.AnalyticsTest do
   test "filters by team and by agent" do
     assert Analytics.teams() == ["probe"]
     assert Analytics.agents() == ["claude_code", "codex"]
-    assert Analytics.summary(%{@all | team: "probe"}).headline.cost > 0
-    assert Analytics.summary(%{@all | team: "other"}).headline.sessions == 0
+    assert Analytics.summary(%{@all | teams: ["probe"]}).headline.cost > 0
+    assert Analytics.summary(%{@all | teams: ["other"]}).headline.sessions == 0
 
     codex = Analytics.summary(%{@all | agent: "codex"})
     assert codex.headline.sessions == 1

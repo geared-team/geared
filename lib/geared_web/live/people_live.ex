@@ -18,7 +18,7 @@ defmodule GearedWeb.PeopleLive do
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    {:noreply, socket |> assign(range: range, team: team) |> load()}
+    authorize(socket, params, :person, &(&1 |> assign(range: range, team: team) |> load()))
   end
 
   @impl true
@@ -28,12 +28,8 @@ defmodule GearedWeb.PeopleLive do
     {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
 
-    filters = %{
-      since: DateTime.add(now, -days * 86_400),
-      until: now,
-      team: socket.assigns.team,
-      agent: nil
-    }
+    filters =
+      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
 
     p = Analytics.people(filters)
     week = %{filters | since: DateTime.add(now, -7 * 86_400)}
@@ -41,7 +37,7 @@ defmodule GearedWeb.PeopleLive do
 
     assign(socket,
       p: p,
-      teams: Analytics.teams(),
+      teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
       loom_rows:

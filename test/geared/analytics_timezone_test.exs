@@ -17,7 +17,7 @@ defmodule Geared.AnalyticsTimezoneTest do
     filters = %{
       since: ~U[2026-11-25 12:00:00Z],
       until: ~U[2026-11-25 15:00:00Z],
-      team: nil,
+      teams: :all,
       agent: nil
     }
 
@@ -28,7 +28,7 @@ defmodule Geared.AnalyticsTimezoneTest do
   end
 
   test "gives the session start in the local time zone" do
-    summary = Analytics.session("00000000-0000-4000-8000-000000000001")
+    summary = Analytics.session("00000000-0000-4000-8000-000000000001", %{teams: :all})
 
     assert NaiveDateTime.truncate(summary.started_local, :second).hour == 10
   end

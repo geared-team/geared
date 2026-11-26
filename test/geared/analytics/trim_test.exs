@@ -30,7 +30,7 @@ defmodule Geared.Analytics.TrimTest do
     filters = %{
       since: DateTime.add(DateTime.utc_now(), -3600),
       until: DateTime.utc_now(),
-      team: nil,
+      teams: :all,
       agent: nil
     }
 

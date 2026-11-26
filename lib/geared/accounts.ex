@@ -21,6 +21,46 @@ defmodule Geared.Accounts do
   def scope_for(%User{} = user), do: user |> Repo.preload(:teams) |> Scope.for_user()
   def scope_for(nil), do: if(Repo.exists?(User), do: nil, else: Scope.open())
 
+  ## Authorization
+
+  @doc """
+  Turns the scope of a request and the request params into analytics
+  filters. Every page reads data through these filters, so this function
+  is the one place that decides what a person may see.
+
+  `level` is `:team` for pages with aggregates, and `:person` for pages
+  that show single people or sessions.
+
+  - `teams`: the `team` param when the scope may see that team, else all
+    teams of the scope (`:all` for an admin). A team outside the scope
+    gives `:error`.
+  - `person`: nil on a `:team` page. On a `:person` page, the `person`
+    param, but a member always gets their own email, and asking for
+    another person gives `:error`.
+  - `agent`: the `agent` param.
+  """
+  def analytics_filters(%Scope{} = scope, params, level) when level in [:team, :person] do
+    with {:ok, teams} <- teams_filter(scope.teams, blank(params["team"])),
+         {:ok, person} <- person_filter(scope, blank(params["person"]), level) do
+      {:ok, %{teams: teams, person: person, agent: blank(params["agent"])}}
+    end
+  end
+
+  defp teams_filter(allowed, nil), do: {:ok, allowed}
+  defp teams_filter(:all, team), do: {:ok, [team]}
+  defp teams_filter(allowed, team), do: if(team in allowed, do: {:ok, [team]}, else: :error)
+
+  defp person_filter(_scope, _person, :team), do: {:ok, nil}
+
+  defp person_filter(%Scope{role: "member", user: %User{email: own}}, person, :person),
+    do: if(person in [nil, own], do: {:ok, own}, else: :error)
+
+  defp person_filter(_scope, person, :person), do: {:ok, person}
+
+  defp blank(value) when value in [nil, ""], do: nil
+  defp blank(value) when is_binary(value), do: value
+  defp blank(_value), do: nil
+
   ## People
 
   def get_user_by_email(email) when is_binary(email), do: Repo.get_by(User, email: email)

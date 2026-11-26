@@ -104,4 +104,48 @@ defmodule Geared.AccountsTest do
       refute Accounts.get_user_by_session_token(token)
     end
   end
+
+  describe "analytics_filters/3" do
+    defp filters(user, params, level), do: Accounts.analytics_filters(user, params, level)
+
+    setup do
+      %{
+        admin: Scope.open(),
+        lead: Accounts.scope_for(user_fixture(role: "lead", teams: ["web", "api"])),
+        member: Accounts.scope_for(user_fixture(role: "member", teams: ["web"]))
+      }
+    end
+
+    test "an admin reads all teams or the one asked for", %{admin: admin} do
+      assert {:ok, %{teams: :all, person: nil, agent: nil}} = filters(admin, %{}, :team)
+
+      assert {:ok, %{teams: ["ops"], agent: "codex"}} =
+               filters(admin, %{"team" => "ops", "agent" => "codex"}, :team)
+
+      assert {:ok, %{person: "bo@acme.com"}} =
+               filters(admin, %{"person" => "bo@acme.com"}, :person)
+    end
+
+    test "a lead reads only their teams, people included", %{lead: lead} do
+      assert {:ok, %{teams: teams}} = filters(lead, %{"team" => ""}, :team)
+      assert Enum.sort(teams) == ["api", "web"]
+      assert {:ok, %{teams: ["api"]}} = filters(lead, %{"team" => "api"}, :team)
+      assert :error = filters(lead, %{"team" => "ops"}, :team)
+
+      assert {:ok, %{teams: [_, _], person: "bo@acme.com"}} =
+               filters(lead, %{"person" => "bo@acme.com"}, :person)
+    end
+
+    test "a member reads team aggregates and only their own person data", %{member: member} do
+      own = member.user.email
+
+      assert {:ok, %{teams: ["web"], person: nil}} =
+               filters(member, %{"person" => "bo@acme.com"}, :team)
+
+      assert {:ok, %{teams: ["web"], person: ^own}} = filters(member, %{}, :person)
+      assert {:ok, %{person: ^own}} = filters(member, %{"person" => own}, :person)
+      assert :error = filters(member, %{"person" => "bo@acme.com"}, :person)
+      assert :error = filters(member, %{"team" => "api"}, :team)
+    end
+  end
 end

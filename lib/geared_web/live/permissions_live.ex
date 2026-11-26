@@ -16,29 +16,25 @@ defmodule GearedWeb.PermissionsLive do
   @impl true
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    authorize(socket, params, :team, &load(&1, range))
+  end
+
+  defp load(socket, range) do
     {_, _, days} = List.keyfind(@ranges, range, 0)
     now = DateTime.utc_now()
     since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
+    rows = Analytics.permissions(Map.merge(socket.assigns.access, %{since: since, until: now}))
 
-    rows =
-      Analytics.permissions(%{
-        since: since,
-        until: now,
-        team: params["team"],
-        agent: params["agent"]
-      })
-
-    {:noreply,
-     assign(socket,
-       range: range,
-       rows: Enum.map(rows, &Map.put(&1, :suggestion, Analytics.Permissions.suggestion(&1))),
-       totals: totals(rows),
-       claude_without_command?:
-         Enum.any?(
-           rows,
-           &(&1.agent == "claude_code" and &1.tool == "Bash" and is_nil(&1.command))
-         )
-     )}
+    assign(socket,
+      range: range,
+      rows: Enum.map(rows, &Map.put(&1, :suggestion, Analytics.Permissions.suggestion(&1))),
+      totals: totals(rows),
+      claude_without_command?:
+        Enum.any?(
+          rows,
+          &(&1.agent == "claude_code" and &1.tool == "Bash" and is_nil(&1.command))
+        )
+    )
   end
 
   defp totals(rows) do

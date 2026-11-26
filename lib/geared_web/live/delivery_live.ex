@@ -16,7 +16,7 @@ defmodule GearedWeb.DeliveryLive do
   @impl true
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
-    {:noreply, socket |> assign(range: range, params: params) |> load()}
+    authorize(socket, params, :team, &(&1 |> assign(range: range) |> load()))
   end
 
   @impl true
@@ -26,8 +26,7 @@ defmodule GearedWeb.DeliveryLive do
     {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
     since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
-    p = socket.assigns.params
-    d = Analytics.delivery(%{since: since, until: now, team: p["team"], agent: p["agent"]})
+    d = Analytics.delivery(Map.merge(socket.assigns.access, %{since: since, until: now}))
     assign(socket, d: d, top: d.funnel |> hd() |> Map.fetch!(:sessions))
   end
 

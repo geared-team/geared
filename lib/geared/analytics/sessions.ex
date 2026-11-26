@@ -10,8 +10,21 @@ defmodule Geared.Analytics.Sessions do
   One session: its normalized events in time order, a summary and its
   measures. `limit` caps the events, because an imported session can have
   thousands.
+
+  Returns nil when no row of the session is inside the `teams` and `person`
+  filters. A visible session shows all its rows, also hook rows that have
+  no team or person.
   """
-  def session(session_id, limit \\ 500, offset \\ 0) do
+  def session(session_id, filters, limit \\ 500, offset \\ 0) do
+    visible? =
+      from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
+      |> access(filters)
+      |> Repo.exists?()
+
+    if visible?, do: timeline(session_id, limit, offset)
+  end
+
+  defp timeline(session_id, limit, offset) do
     tz = Analytics.timezone()
     base = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
 

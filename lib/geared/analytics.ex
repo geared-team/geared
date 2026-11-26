@@ -27,7 +27,8 @@ defmodule Geared.Analytics do
   alias Geared.Activity.{Event, MetricPoint}
 
   @doc """
-  Filters: `since` and `until` (DateTime), `team` and `agent` (nil for all).
+  Filters: `since` and `until` (DateTime), `teams` (`:all` or a list) and
+  `agent` and `person` (nil for all). See `Geared.Analytics.Query.scope/2`.
   """
   def summary(filters) do
     requests = requests(filters)
@@ -105,16 +106,16 @@ defmodule Geared.Analytics do
     %{buckets: buckets(filters, bucket), rows: rows}
   end
 
-  defdelegate session(session_id, limit \\ 500, offset \\ 0), to: Sessions
+  defdelegate session(session_id, filters, limit \\ 500, offset \\ 0), to: Sessions
   defdelegate session_cost_before(session_id, offset), to: Sessions
   defdelegate permissions(filters), to: Permissions
   defdelegate outcomes(filters), to: Outcomes
-  defdelegate survival_curve, to: Outcomes
+  defdelegate survival_curve(filters), to: Outcomes
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters), to: Overview
   defdelegate people(filters), to: People
   defdelegate loom(filters), to: People
-  defdelegate person_pull_requests(person), to: People, as: :pull_requests
+  defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate leverage_trail(filters), to: Overview
   defdelegate spend_flow(filters), to: Overview
   defdelegate findings(filters), to: Trim
@@ -125,6 +126,13 @@ defmodule Geared.Analytics do
   defdelegate cost_by_age(filters), to: Context
   defdelegate context_by_tool(filters), to: Context
   defdelegate skills(filters), to: Context
+
+  @doc """
+  The team names that a scope may choose from: all names in the data for
+  `:all`, else the given names.
+  """
+  def teams(:all), do: teams()
+  def teams(names) when is_list(names), do: Enum.sort(names)
 
   @doc "Distinct team names, from events and metric points."
   def teams do

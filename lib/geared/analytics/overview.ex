@@ -131,7 +131,7 @@ defmodule Geared.Analytics.Overview do
       owner = owners[pr.session_id] || %{}
       Map.merge(pr, %{team: owner[:team], person: owner[:person]})
     end)
-    |> Enum.filter(&(is_nil(filters[:team]) or &1.team == filters[:team]))
+    |> Enum.filter(&team_allowed?(filters, &1.team))
     |> Enum.filter(&(is_nil(filters[:person]) or &1.person == filters[:person]))
   end
 
@@ -202,7 +202,7 @@ defmodule Geared.Analytics.Overview do
           not MapSet.member?(known, id),
           owner = owners[id] || %{},
           is_nil(filters[:person]) or owner[:person] == filters[:person],
-          is_nil(filters[:team]) or owner[:team] == filters[:team],
+          team_allowed?(filters, owner[:team]),
           do: {owner[:team], seconds}
 
     (Enum.map(measured, fn {_id, team, s} -> {team, s} end) ++ estimated)

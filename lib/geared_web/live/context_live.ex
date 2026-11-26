@@ -24,7 +24,7 @@ defmodule GearedWeb.ContextLive do
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    {:noreply, socket |> assign(range: range, team: team) |> load()}
+    authorize(socket, params, :team, &(&1 |> assign(range: range, team: team) |> load()))
   end
 
   @impl true
@@ -34,12 +34,8 @@ defmodule GearedWeb.ContextLive do
     {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
 
-    filters = %{
-      since: DateTime.add(now, -days * 86_400),
-      until: now,
-      team: socket.assigns.team,
-      agent: nil
-    }
+    filters =
+      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
 
     by_type = Analytics.cost_by_type(filters)
 
@@ -49,7 +45,7 @@ defmodule GearedWeb.ContextLive do
       ages: Analytics.cost_by_age(filters),
       tools: Analytics.context_by_tool(filters) |> Enum.take(12),
       skills: Analytics.skills(filters),
-      teams: Analytics.teams()
+      teams: Analytics.teams(socket.assigns.current_scope.teams)
     )
   end
 

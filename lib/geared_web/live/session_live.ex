@@ -12,30 +12,36 @@ defmodule GearedWeb.SessionLive do
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
-    requested = page_number(params["page"])
+    authorize(socket, params, :person, &load(&1, id, page_number(params["page"])))
+  end
 
-    case Analytics.session(id, @limit, (requested - 1) * @limit) do
+  # The same message for a session that does not exist and for a session
+  # that the viewer may not see.
+  defp load(socket, id, requested) do
+    access = socket.assigns.access
+
+    case Analytics.session(id, access, @limit, (requested - 1) * @limit) do
       nil ->
-        {:noreply,
-         socket |> put_flash(:error, "No data for this session.") |> push_navigate(to: ~p"/")}
+        socket |> put_flash(:error, "No data for this session.") |> push_navigate(to: ~p"/")
 
       session ->
         pages = max(ceil(session.events / @limit), 1)
         page = min(requested, pages)
         offset = (page - 1) * @limit
-        session = if page == requested, do: session, else: Analytics.session(id, @limit, offset)
+
+        session =
+          if page == requested, do: session, else: Analytics.session(id, access, @limit, offset)
 
         # The running cost of a later page starts from the cost of the earlier pages.
         before = if offset > 0, do: Analytics.session_cost_before(id, offset), else: 0.0
 
-        {:noreply,
-         assign(socket,
-           id: id,
-           session: session,
-           page: page,
-           pages: pages,
-           rows: with_running_cost(session.list, before)
-         )}
+        assign(socket,
+          id: id,
+          session: session,
+          page: page,
+          pages: pages,
+          rows: with_running_cost(session.list, before)
+        )
     end
   end
 

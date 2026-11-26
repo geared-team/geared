@@ -17,7 +17,7 @@ defmodule GearedWeb.OutcomesLive do
   @impl true
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
-    {:noreply, socket |> assign(range: range, params: params) |> load()}
+    authorize(socket, params, :team, &(&1 |> assign(range: range) |> load()))
   end
 
   @impl true
@@ -43,21 +43,13 @@ defmodule GearedWeb.OutcomesLive do
     {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
     since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
-    params = socket.assigns.params
-
-    curve = Analytics.survival_curve()
+    curve = Analytics.survival_curve(socket.assigns.access)
 
     assign(socket,
       curve: curve,
       curve_ages: Enum.map(curve, & &1.age),
       curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
-      o:
-        Analytics.outcomes(%{
-          since: since,
-          until: now,
-          team: params["team"],
-          agent: params["agent"]
-        })
+      o: Analytics.outcomes(Map.merge(socket.assigns.access, %{since: since, until: now}))
     )
   end
 

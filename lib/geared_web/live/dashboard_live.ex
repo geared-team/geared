@@ -27,10 +27,14 @@ defmodule GearedWeb.DashboardLive do
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "7d"
 
-    {:noreply,
-     socket
-     |> assign(range: range, team: blank(params["team"]), agent: blank(params["agent"]))
-     |> load()}
+    authorize(
+      socket,
+      params,
+      :team,
+      &(&1
+        |> assign(range: range, team: blank(params["team"]), agent: blank(params["agent"]))
+        |> load())
+    )
   end
 
   @impl true
@@ -45,7 +49,7 @@ defmodule GearedWeb.DashboardLive do
         do: DateTime.add(now, -seconds),
         else: Analytics.first_time() || DateTime.add(now, -30 * 86_400)
 
-    filters = %{since: since, until: now, team: socket.assigns.team, agent: socket.assigns.agent}
+    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
 
     # A comparison needs data for the whole previous window. Without it, the
     # change would compare against a partial window and look too large.
@@ -61,7 +65,7 @@ defmodule GearedWeb.DashboardLive do
     agents = Analytics.agents()
 
     assign(socket,
-      teams: Analytics.teams(),
+      teams: Analytics.teams(socket.assigns.current_scope.teams),
       agents: agents,
       s: s,
       previous: previous,

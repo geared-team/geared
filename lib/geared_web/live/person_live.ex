@@ -20,7 +20,7 @@ defmodule GearedWeb.PersonLive do
   @impl true
   def handle_params(%{"person" => person} = params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "14d"
-    {:noreply, socket |> assign(person: person, range: range) |> load()}
+    authorize(socket, params, :person, &(&1 |> assign(person: person, range: range) |> load()))
   end
 
   @impl true
@@ -31,7 +31,7 @@ defmodule GearedWeb.PersonLive do
     now = DateTime.utc_now()
     since = DateTime.add(now, -days * 86_400)
     person = socket.assigns.person
-    filters = %{since: since, until: now, team: nil, agent: nil, person: person}
+    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
     overview = Analytics.overview(filters)
 
     previous =
@@ -48,7 +48,7 @@ defmodule GearedWeb.PersonLive do
       until: now,
       loom: [{person, sessions}],
       sessions: summary.recent_sessions,
-      prs: Analytics.person_pull_requests(person) |> Enum.take(15)
+      prs: Analytics.person_pull_requests(filters) |> Enum.take(15)
     )
   end
 

@@ -4,7 +4,12 @@ defmodule Geared.Analytics.DeliveryTest do
   alias Geared.{Analytics, Ingest}
   alias Geared.Outcomes.PullRequest
 
-  @all %{since: ~U[1970-01-01 00:00:00Z], until: ~U[2100-01-01 00:00:00Z], team: nil, agent: nil}
+  @all %{
+    since: ~U[1970-01-01 00:00:00Z],
+    until: ~U[2100-01-01 00:00:00Z],
+    teams: :all,
+    agent: nil
+  }
   @sha "a07bb86e93222e276ea5f7b40607a5ed925b2f96"
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}

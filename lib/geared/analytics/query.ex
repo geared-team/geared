@@ -48,18 +48,37 @@ defmodule Geared.Analytics.Query do
   @doc "Model request events inside the filters."
   def requests(filters), do: from(e in Event, where: e.kind == "request") |> scope(filters)
 
-  @doc "Restricts a query to the filters: `since`, `until`, `team`, `agent` and `person` (nil for all)."
+  @doc """
+  Restricts a query to the filters: `since` and `until`, `teams` (`:all` or
+  a list of team names), and `agent` and `person` (nil for all).
+
+  `Geared.Accounts.analytics_filters/3` makes the `teams`, `person` and
+  `agent` filters from the scope of the request. `teams` is required, so a
+  caller that forgets it fails instead of reading every team.
+  """
   def scope(query, filters) do
     query
     |> where([r], r.time >= ^filters.since and r.time < ^filters.until)
+    |> access(filters)
+  end
+
+  @doc "Restricts a query to the `teams`, `agent` and `person` filters, at any time."
+  def access(query, filters) do
+    query
     |> then(fn q ->
-      if filters[:team], do: where(q, [r], team_sql(r.attributes) == ^filters.team), else: q
+      if filters.teams == :all,
+        do: q,
+        else: where(q, [r], team_sql(r.attributes) in ^filters.teams)
     end)
     |> then(fn q -> if filters[:agent], do: where(q, [r], r.agent == ^filters.agent), else: q end)
     |> then(fn q ->
       if filters[:person], do: where(q, [r], person_sql(r.attributes) == ^filters.person), else: q
     end)
   end
+
+  @doc "Whether the `teams` filter lets in a row of `team` (nil when the row has no team)."
+  def team_allowed?(%{teams: :all}, _team), do: true
+  def team_allowed?(%{teams: teams}, team), do: team in teams
 
   @doc "Postgres returns sums of integers as decimals."
   def to_number(%Decimal{} = d), do: Decimal.to_integer(d)
