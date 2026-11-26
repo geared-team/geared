@@ -22,7 +22,12 @@ defmodule GearedWeb.OutcomesLive do
 
   @impl true
   def handle_event("sync", _params, socket) do
-    task = Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn -> Geared.Outcomes.sync() end)
+    task =
+      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn ->
+        result = Geared.Outcomes.sync()
+        %{result | errors: result.errors ++ Geared.Outcomes.Deployments.sync().errors}
+      end)
+
     {:noreply, assign(socket, sync: task.ref, sync_result: nil)}
   end
 
