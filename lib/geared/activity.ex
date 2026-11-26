@@ -119,10 +119,14 @@ defmodule Geared.Activity do
     |> Repo.one()
   end
 
-  @doc "The time of the last row from each agent and source, as a map of `{agent, source}`."
-  def last_seen do
+  @doc """
+  The time of the last row from each agent and source, as a map of
+  `{agent, source}`, without the rows of the sessions in `except`.
+  """
+  def last_seen(except \\ []) do
     from(e in Event,
       where: not is_nil(e.agent),
+      where: is_nil(e.session_id) or e.session_id not in ^except,
       group_by: [e.agent, e.source],
       select: {{e.agent, e.source}, max(e.time)}
     )

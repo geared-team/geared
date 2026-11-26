@@ -11,7 +11,12 @@ defmodule GearedWeb.Router do
     plug :protect_from_forgery
     plug :put_secure_browser_headers
     plug :fetch_current_scope_for_user
+    plug :put_sample_data
   end
+
+  # The root layout shows a bar on every page while the sample data is
+  # loaded.
+  defp put_sample_data(conn, _opts), do: assign(conn, :sample_data?, Geared.SampleData.loaded?())
 
   # Every page needs a login once the first person exists.
   scope "/", GearedWeb do
@@ -39,6 +44,9 @@ defmodule GearedWeb.Router do
       live "/admin", AdminLive
       live "/settings", SettingsLive
     end
+
+    post "/sample-data", SampleDataController, :create
+    delete "/sample-data", SampleDataController, :delete
   end
 
   scope "/", GearedWeb do
