@@ -119,6 +119,18 @@ Rules of the metrics:
 - Review load: reviews per pull request, the time to the first review, pull requests with changes requested, and the share that the busiest reviewer reviewed.
 - Code survival is the share of added lines of merged pull requests that git blame still gives to the pull request in the default branch. The commits of the pull request and its merge commit count, so squash merges work. Rebase merges with more than one commit, moved lines and reformatted lines count as removed. Geared measures it on the merge day and again 7, 30 and 90 days after the merge, and the outcomes page shows the curve.
 
+## Weekly digest, budgets and alerts
+
+Open http://localhost:4000/settings to set a monthly budget in USD and a Slack incoming webhook for each team, and for all teams.
+
+- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Ratio, Friction and Slip sentences of the home page for the last 7 days, the change from the 7 days before, the top 3 trim findings and a link to the overview.
+- **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert.
+- **No double sends:** a process checks every 5 minutes for a digest or alert that is due. Geared keeps each sent message in the `notify_sent` table, so a restart does not send a message again. If Geared was stopped on Monday at 09:00, it sends the digest of that week when it starts again. A failed Slack post is tried again 5 minutes later.
+- **Test digest:** the "Send a test digest" button builds the digest and shows it on the page. It sends the digest to Slack only when the setting has a webhook. A test digest does not replace the weekly digest.
+- **Plain text:** `mix geared.digest [--team NAME]` prints the digest. It sends nothing.
+
+Geared accepts only webhook URLs that start with `https://hooks.slack.com/`. The page shows only the last 4 characters of a stored webhook. Geared stores the webhooks in Postgres without encryption and keeps them out of the logs. The settings page has no login yet, so everyone who can open Geared can change the budgets and the webhooks. Email delivery is not available yet. It comes with login.
+
 ## Demo data
 
 `priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. Use a separate database:
@@ -153,6 +165,7 @@ The OTLP and hook endpoints have no authentication. Do not expose them to the in
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the agent configuration, the hook and the data that Geared received from each agent.
+- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month and a button that sends a test digest.
 
 ## Metric labels
 
