@@ -32,6 +32,7 @@ end
 # The schedulers would query the database during the measures.
 Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
 Application.put_env(:geared, Geared.Retention, enabled: false)
+Application.put_env(:geared, Geared.Rollups.Worker, enabled: false)
 {:ok, _} = Application.ensure_all_started(:geared)
 
 env = fn name, default -> System.get_env(name, default) end
@@ -97,6 +98,7 @@ pages = [
   {"/context", fn f ->
      Geared.Analytics.Savings.estimates(f)
      Analytics.cost_by_type(f)
+     Analytics.cost_by_thread(f)
      Analytics.cost_by_age(f)
      Analytics.context_by_tool(f)
      Analytics.skills(f)

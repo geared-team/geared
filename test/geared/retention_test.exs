@@ -79,6 +79,18 @@ defmodule Geared.RetentionTest do
     assert Repo.aggregate("events", :count) == 1
   end
 
+  test "deletes nothing while the rollup backfill runs" do
+    request(DateTime.add(DateTime.utc_now(), -400 * 86_400))
+    {:ok, _} = Retention.save_setting(%{"raw_days" => "32"})
+    Repo.query!("UPDATE rollup_state SET backfill_before = now() WHERE id = 1")
+
+    assert Retention.run(DateTime.utc_now()) == :backfill_running
+    assert Repo.aggregate("events", :count) == 1
+
+    assert Stream.repeatedly(&Geared.Rollups.backfill/0) |> Enum.find(&(&1 == :done))
+    assert %{events: 1} = Retention.run(DateTime.utc_now())
+  end
+
   test "deletes raw rows older than the limit and keeps pull request links" do
     {:ok, _} = Retention.save_setting(%{"raw_days" => "32"})
 

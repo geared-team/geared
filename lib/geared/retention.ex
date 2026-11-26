@@ -15,6 +15,10 @@ defmodule Geared.Retention do
     raw data.
   - Rows go in batches of #{10_000}, so one delete does not lock a table for
     long.
+  - Geared deletes nothing while the rollup backfill runs
+    (`Geared.Rollups.backfilled?/0`), because the backfill builds the
+    rollup rows from the raw rows, and a rollup row cannot come back after
+    its raw rows are gone.
   - This process deletes once an hour. `config :geared, Geared.Retention,
     enabled: false` turns it off. The test configuration does that.
   """
@@ -43,13 +47,14 @@ defmodule Geared.Retention do
 
   @doc """
   Deletes the raw rows that are older than the setting at `now`. Returns
-  the number of deleted rows for each table, or `:keep_all` without a
-  setting.
+  the number of deleted rows for each table, `:keep_all` without a
+  setting, or `:backfill_running` while the rollup backfill runs.
   """
   def run(now) do
-    case raw_days() do
-      nil -> :keep_all
-      days -> delete_before(DateTime.add(now, -days * 86_400))
+    cond do
+      raw_days() == nil -> :keep_all
+      not Geared.Rollups.backfilled?() -> :backfill_running
+      true -> delete_before(DateTime.add(now, -raw_days() * 86_400))
     end
   end
 
