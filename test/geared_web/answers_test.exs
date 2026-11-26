@@ -97,7 +97,7 @@ defmodule GearedWeb.AnswersTest do
              "escaped: reverted, or failed the checks on the merge commit"
   end
 
-  test "Wear compares the revert shares of agent and human changes only when both are known" do
+  test "Slip compares the revert shares of agent and human changes only when both are known" do
     baseline = %{agent: %{reverted: 0.04}, human: %{reverted: 0.02}}
     a = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, baseline))
 
@@ -107,6 +107,21 @@ defmodule GearedWeb.AnswersTest do
     no_humans = %{agent: %{reverted: 0.04}, human: %{reverted: nil}}
     b = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, no_humans))
     refute b.slip.sentence =~ "human"
+  end
+
+  test "Slip shows the escape rate, and a dash with a caveat when no change was delivered" do
+    rules = %{production: 0, merge: 8}
+    now = numbers(escape: 0.05, escape_rules: rules)
+    a = Answers.answers(now, numbers(escape: 0.1, escape_rules: rules), context())
+
+    assert a.slip.value == "5%"
+    assert a.slip.sentence =~ "5% of the deliveries escaped"
+    assert a.slip.delta
+
+    b = Answers.answers(numbers(deliveries: 0), nil, context())
+    assert b.slip.value == "–"
+    assert b.slip.caveat =~ "no escape rate"
+    assert b.slip.sentence =~ "80% of the merged agent code"
   end
 
   test "a hook missing on some machines adds a caveat, and no previous period gives no change" do

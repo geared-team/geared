@@ -1,6 +1,6 @@
 defmodule GearedWeb.OverviewLive do
   @moduledoc """
-  The home page: three answers (Leverage, Friction, Wear) for the period, by
+  The home page: three answers (Leverage, Cost, Slip) for the period, by
   team, and the findings that point at something to change.
   """
 
@@ -104,7 +104,7 @@ defmodule GearedWeb.OverviewLive do
                 <.th numeric>Spend, USD</.th>
                 <.th numeric>Per change, USD</.th>
                 <.th numeric>Survival</.th>
-                <.th numeric>Rework</.th>
+                <.th numeric>Follow-up commits</.th>
               </tr>
             </thead>
             <tbody class="font-mono text-xs">

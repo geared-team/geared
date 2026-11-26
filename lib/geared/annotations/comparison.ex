@@ -13,7 +13,7 @@ defmodule Geared.Annotations.Comparison do
     shows no comparison.
   - A change shows only when both windows have the minimum sample:
     10 sessions for the session numbers, 5 deliveries for Leverage,
-    Friction and Wear, and 5 pull requests for survival and for each
+    Cost and Slip, and 5 pull requests for survival and for each
     side of the agent and human numbers. Below these sizes, one session
     or pull request can move a number by 10% or more.
   - Code survival compares both windows at the oldest age that both
@@ -166,7 +166,7 @@ defmodule Geared.Annotations.Comparison do
         %{
           key: :friction,
           per: "deliveries",
-          label: "Friction: spend per delivery",
+          label: "Cost: spend per delivery",
           unit: :usd,
           better: :down
         },
@@ -175,7 +175,7 @@ defmodule Geared.Annotations.Comparison do
         @min_deliveries
       ),
       row(
-        %{key: :slip, per: "deliveries", label: "Wear: escape rate", unit: :share, better: :down},
+        %{key: :slip, per: "deliveries", label: "Slip: escape rate", unit: :share, better: :down},
         pair(sides.total, & &1.escape),
         deliveries,
         @min_deliveries

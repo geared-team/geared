@@ -47,13 +47,13 @@ defmodule GearedWeb.Leverage do
       />
       <.answer
         id="friction"
-        label="Friction"
+        label="Cost"
         question="What does each delivered change cost?"
         answer={@report.answers.friction}
       />
       <.answer
         id="slip"
-        label="Wear"
+        label="Slip"
         question="Does what the agents deliver last?"
         answer={@report.answers.slip}
       />

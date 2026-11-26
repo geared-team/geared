@@ -61,7 +61,7 @@ defmodule GearedWeb.PeopleLive do
       <.page_header eyebrow="People">
         Who uses the agents
         <:subtitle>
-          Adoption by person and team: sessions, active days, agents, seats and supervision load. Each person page has their Leverage, Friction and Wear.
+          Adoption by person and team: sessions, active days, agents, seats and supervision load. Each person page has their Leverage, Cost and Slip.
         </:subtitle>
       </.page_header>
 

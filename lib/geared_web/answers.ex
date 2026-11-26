@@ -153,30 +153,35 @@ defmodule GearedWeb.Answers do
   end
 
   defp slip(now, previous) do
+    escape = Map.get(now, :escape)
+
     parts =
       [
+        escape &&
+          "#{percent(escape)} of the deliveries escaped: #{escape_rule(now[:escape_rules])}",
         now.survival &&
           "#{percent(now.survival)} of the merged agent code is still in the default branch",
         now.rework &&
           "#{percent(now.rework)} of the pull requests needed more commits after they opened",
-        now.rejected && "#{percent(now.rejected)} were closed without a merge",
-        Map.get(now, :escape) &&
-          "#{percent(now.escape)} of the deliveries escaped: #{escape_rule(now[:escape_rules])}"
+        now.rejected && "#{percent(now.rejected)} were closed without a merge"
       ]
       |> Enum.reject(&(&1 in [nil, false]))
 
     %{
-      value: percent(now.survival || now.rework),
+      value: percent(escape),
       sentence: Enum.join(parts, ". ") <> ".",
-      delta:
-        if(now.survival,
-          do: delta(now.survival, previous && previous.survival, :up),
-          else: delta(now.rework, previous && previous.rework, :down)
-        ),
+      delta: escape && delta(escape, previous && Map.get(previous, :escape), :down),
       caveat:
-        if(now.survival == nil,
-          do: "Code survival appears after the next GitHub sync of a merged pull request."
-        )
+        cond do
+          escape == nil ->
+            "No change was delivered in this period, so there is no escape rate."
+
+          now.survival == nil ->
+            "Code survival appears after the next GitHub sync of a merged pull request."
+
+          true ->
+            nil
+        end
     }
   end
 
@@ -192,7 +197,7 @@ defmodule GearedWeb.Answers do
   defp answer(value, sentence), do: %{value: value, sentence: sentence, delta: nil}
 
   # A hook that is missing on some machines hides deliveries, so Leverage reads
-  # low and Friction reads high.
+  # low and Cost reads high.
   defp coverage_caveat(%{otel_sessions: n, with_hook: h}) when n > 0 and h < n,
     do:
       "Only #{h} of #{n} Claude Code sessions with a commit sent it through the hook, so deliveries are undercounted."

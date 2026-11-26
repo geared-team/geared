@@ -342,7 +342,7 @@ defmodule GearedWeb.ChangesLive do
   defp min_text do
     m = Comparison.minimums()
 
-    "#{m.sessions} sessions for the session numbers, #{m.deliveries} deliveries for Leverage, Friction and Wear, and #{m.prs} pull requests for the other numbers"
+    "#{m.sessions} sessions for the session numbers, #{m.deliveries} deliveries for Leverage, Cost and Slip, and #{m.prs} pull requests for the other numbers"
   end
 
   defp row_id({side, key}), do: "#{side}-#{key}"
