@@ -64,13 +64,22 @@ defmodule Geared.Outcomes do
     {humans, capped, list_errors} = human_targets(linked, linked_urls, known, since)
 
     targets =
-      for(pr <- linked, known[pr["url"]] != "merged", do: Map.put(pr, "kind", "agent")) ++
+      for(pr <- linked, not done?(known[pr["url"]]), do: Map.put(pr, "kind", "agent")) ++
         humans
 
     results =
       targets
-      |> Task.async_stream(&fetch/1, max_concurrency: 4, timeout: 300_000, ordered: false)
-      |> Enum.map(fn {:ok, result} -> result end)
+      |> Task.async_stream(&fetch/1,
+        max_concurrency: 4,
+        timeout: 300_000,
+        on_timeout: :kill_task,
+        zip_input_on_exit: true,
+        ordered: false
+      )
+      |> Enum.map(fn
+        {:ok, result} -> result
+        {:exit, {target, reason}} -> {:error, target["url"], {:exit, reason}}
+      end)
 
     fetched = for {:ok, attrs} <- results, do: attrs
     upsert(fetched)
@@ -113,20 +122,46 @@ defmodule Geared.Outcomes do
   end
 
   @doc """
-  Picks the human pull requests to read from the list of a repository:
-  opened since `since`, not merged in Geared yet, at most `cap`. Pull
-  requests that Geared never read come first. Returns `{targets, cut?}`,
-  where `cut?` says that the cap left some out.
+  Whether Geared has all it needs of a stored pull request: it is merged
+  and was read with the verification signals. A merged pull request that
+  Geared read before it kept the signals (`test_files` is nil) is read
+  once more. `known` is nil for a pull request that Geared never read.
+  """
+  def done?(%{state: "merged", test_files: tests}) when is_boolean(tests), do: true
+  def done?(_known), do: false
+
+  @doc """
+  Picks the human pull requests of a repository to read, at most `cap`:
+
+  - From the list: human pull requests opened since `since` that are not
+    `done?/1`.
+  - From `known` (the stored pull requests by URL): the human pull
+    requests of the repository that were open at the last read, also when
+    they are older than `since`. So a merge after the window is not lost.
+
+  Pull requests that Geared never read come first. Returns
+  `{targets, cut?}`, where `cut?` says that the cap left some out.
   """
   def baseline_targets(repo, listed, linked_urls, known, since, cap) do
-    candidates =
+    from_list =
       for pr <- listed,
           Signals.author_kind(pr, linked_urls) == "human",
           DateTime.compare(time(pr["created_at"]), since) != :lt,
-          known[pr["html_url"]] != "merged" do
-        %{"url" => pr["html_url"], "repo" => repo, "number" => pr["number"], "kind" => "human"}
-      end
-      |> Enum.sort_by(&Map.has_key?(known, &1["url"]))
+          not done?(known[pr["html_url"]]),
+          do: {pr["html_url"], pr["number"]}
+
+    stored =
+      for {url, k} <- known,
+          k.author_kind == "human" and k.repo == repo and k.state == "open",
+          do: {url, k.number}
+
+    candidates =
+      (from_list ++ stored)
+      |> Enum.uniq_by(&elem(&1, 0))
+      |> Enum.sort_by(&Map.has_key?(known, elem(&1, 0)))
+      |> Enum.map(fn {url, number} ->
+        %{"url" => url, "repo" => repo, "number" => number, "kind" => "human"}
+      end)
 
     {Enum.take(candidates, cap), length(candidates) > cap}
   end
@@ -151,6 +186,7 @@ defmodule Geared.Outcomes do
   end
 
   @survival_ages [0, 7, 30, 90]
+  @survival_files 100
 
   @doc """
   Counts the added lines of each merged pull request that are still in the
@@ -161,7 +197,9 @@ defmodule Geared.Outcomes do
   Git blame gives each line of a file to the commit that last changed it. A
   line survives when that commit is a commit of the pull request or its
   merge commit, which is the squash commit for a squash merge. A moved or
-  reformatted line counts as removed. Returns the errors.
+  reformatted line counts as removed. A pull request that changes more than
+  #{@survival_files} files is not measured, because each file costs one blame
+  request. Returns the errors.
   """
   def measure_survival do
     now = DateTime.utc_now(:second)
@@ -173,6 +211,7 @@ defmodule Geared.Outcomes do
 
     from(p in PullRequest,
       where: p.state == "merged" and p.additions > 0 and not is_nil(p.merged_at),
+      where: p.changed_files <= @survival_files,
       where: p.merged_at > ^DateTime.add(now, -120 * 86_400)
     )
     |> Repo.all()
@@ -184,9 +223,14 @@ defmodule Geared.Outcomes do
     |> Task.async_stream(fn {pr, age} -> {age, survival(pr)} end,
       max_concurrency: 4,
       timeout: 300_000,
+      on_timeout: :kill_task,
+      zip_input_on_exit: true,
       ordered: false
     )
     |> Enum.flat_map(fn
+      {:exit, {{pr, _age}, reason}} ->
+        [{pr.url, {:exit, reason}}]
+
       {:ok, {age, {:ok, pr, lines}}} ->
         lines = min(lines, pr.additions)
 
@@ -362,13 +406,27 @@ defmodule Geared.Outcomes do
   end
 
   defp known_states do
-    from(p in PullRequest, select: {p.url, p.state}) |> Repo.all() |> Map.new()
+    from(p in PullRequest,
+      select:
+        {p.url,
+         %{
+           state: p.state,
+           test_files: p.test_files,
+           repo: p.repo,
+           number: p.number,
+           author_kind: p.author_kind
+         }}
+    )
+    |> Repo.all()
+    |> Map.new()
   end
 
   @doc """
   Reads one pull request from GitHub: the pull request, its commits,
   reviews and files, and the check runs of its last #{@ci_commits} commits.
-  Returns `{:ok, attrs}` or `{:error, url, reason}`.
+  Returns `{:ok, attrs}` or `{:error, url, reason}`. A token without the
+  Checks permission cannot read check runs, so a failed check run read
+  leaves only the CI result unknown.
   """
   def fetch(%{"url" => url, "repo" => repo, "number" => number, "kind" => kind}) do
     path = "/repos/#{repo}/pulls/#{number}"
@@ -376,8 +434,8 @@ defmodule Geared.Outcomes do
     with {:ok, pr} <- GitHub.get(path),
          {:ok, commits} <- GitHub.get_all(path <> "/commits", [], 250),
          {:ok, reviews} <- GitHub.get_all(path <> "/reviews", [], 300),
-         {:ok, files} <- GitHub.get_all(path <> "/files", [], 300),
-         {:ok, runs} <- check_runs(repo, commits) do
+         {:ok, files} <- GitHub.get_all(path <> "/files", [], 300) do
+      runs = check_runs(repo, commits)
       responses = %{pr: pr, commits: commits, reviews: reviews, files: files, check_runs: runs}
       {:ok, pull_request_attrs(url, repo, kind, responses)}
     else
@@ -385,21 +443,22 @@ defmodule Geared.Outcomes do
     end
   end
 
+  # The check runs of the last commits, or nil when GitHub does not give them.
   defp check_runs(repo, commits) do
     commits
     |> Enum.take(-@ci_commits)
-    |> Enum.reduce_while({:ok, []}, fn %{"sha" => sha}, {:ok, acc} ->
+    |> Enum.reduce_while([], fn %{"sha" => sha}, acc ->
       case GitHub.get("/repos/#{repo}/commits/#{sha}/check-runs", per_page: 100) do
-        {:ok, %{"check_runs" => runs}} -> {:cont, {:ok, acc ++ runs}}
-        {:ok, _other} -> {:halt, {:error, :no_check_runs}}
-        {:error, reason} -> {:halt, {:error, reason}}
+        {:ok, %{"check_runs" => runs}} -> {:cont, acc ++ runs}
+        _other -> {:halt, nil}
       end
     end)
   end
 
   @doc """
   The row of a pull request, from the GitHub responses that `fetch/1`
-  reads: `pr`, `commits`, `reviews`, `files` and `check_runs`.
+  reads: `pr`, `commits`, `reviews`, `files` and `check_runs` (nil when
+  GitHub did not give them).
   """
   def pull_request_attrs(url, repo, kind, %{pr: pr, commits: commits, reviews: reviews} = r) do
     url
@@ -408,7 +467,7 @@ defmodule Geared.Outcomes do
     |> Map.merge(%{
       author_kind: kind,
       test_files: Signals.test_files?(r.files),
-      ci_failed: Signals.ci_failed?(r.check_runs, time(pr["merged_at"])),
+      ci_failed: if(r.check_runs, do: Signals.ci_failed?(r.check_runs, time(pr["merged_at"]))),
       rubber_stamp: Signals.rubber_stamp?(pr, reviews, commits),
       issue_keys: Signals.issue_keys(repo, pr["title"], pr["body"], get_in(pr, ["head", "ref"]))
     })

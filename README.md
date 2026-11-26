@@ -155,7 +155,9 @@ The outcomes page shows agent pull requests next to human pull requests in the s
 
 The sync reads the pull request list of each repository that has agent pull requests. Each sync reads at most 3 list pages (300 pull requests) for each repository, and at most 30 human pull requests that were opened in the last 30 days. When a sync links a pull request to an agent session later, the pull request becomes an agent pull request.
 
-For each pull request, the sync reads the pull request, its commits, reviews and files, and the check runs of its last 5 commits. That is about 10 requests for each pull request, so a sync makes at most about 330 baseline requests for each repository. Code survival and the checks after the merge add requests for merged pull requests, as for agent pull requests. A GitHub token allows 5,000 requests an hour.
+For each pull request, the sync reads the pull request, its commits, reviews and files, and the check runs of its last 5 commits. That is about 10 requests for each pull request, so a sync makes at most about 330 baseline requests for each repository. Human pull requests that were open at the last read are read again, under the same cap of 30. A merged pull request is not read again after Geared has its signals.
+
+Code survival adds requests for merged pull requests of both groups: 1 file list and 1 blame request for each changed file, at each age (0, 7, 30 and 90 days). Geared does not measure survival for a pull request that changes more than 100 files, so one measure costs at most 101 requests. The checks on the merge commit add 1 request for each merged pull request, and the revert search reads at most 10 pages of commits for each repository. A GitHub token allows 5,000 requests an hour.
 
 The baseline has the same numbers for both groups: merge rate, time to merge, commits after open, reviews, time to first review, changes requested, reverts, merge check failures and code survival at each measured age. The Slip answer adds the revert shares of both groups when both are known. The numbers show what happened, not why.
 

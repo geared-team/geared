@@ -120,9 +120,10 @@ defmodule Geared.OutcomesTest do
       assert %PullRequest{author_kind: "human", ci_failed: true} = Repo.one!(PullRequest)
     end
 
-    test "a pull request without reviews, files or check runs has no rubber stamp and no CI result" do
+    test "a pull request without reviews or readable check runs has no rubber stamp and no CI result" do
       pr = fixture("lv_pr_3335.json")
-      responses = %{pr: pr, commits: [], reviews: [], files: [], check_runs: []}
+      # check_runs is nil when the token cannot read check runs.
+      responses = %{pr: pr, commits: [], reviews: [], files: [], check_runs: nil}
 
       attrs =
         Outcomes.pull_request_attrs(
@@ -242,25 +243,52 @@ defmodule Geared.OutcomesTest do
     test "picks human pull requests of the window, without bots, linked or merged ones, under a cap" do
       listed = fixture("nx_pulls.json") ++ [fixture("phoenix_pr_6893.json")]
       linked = MapSet.new(["#{@nx}/1904"])
-      known = %{"#{@nx}/1905" => "merged", "#{@nx}/1908" => "open"}
-      since = ~U[2026-11-01 00:00:00Z]
+
+      stored = fn number, state, tests ->
+        {"#{@nx}/#{number}",
+         %{
+           state: state,
+           test_files: tests,
+           repo: "elixir-nx/nx",
+           number: number,
+           author_kind: "human"
+         }}
+      end
+
+      known =
+        Map.new([
+          # Merged and read with the signals: done.
+          stored.(1905, "merged", true),
+          # Merged, but read before Geared kept the signals.
+          stored.(1906, "merged", nil),
+          stored.(1908, "open", false),
+          # Opened before the window, open at the last read, or closed.
+          stored.(1898, "open", false),
+          stored.(1893, "closed", false)
+        ])
+
+      since = ~U[2026-11-10 00:00:00Z]
 
       {targets, cut?} =
         Outcomes.baseline_targets("elixir-nx/nx", listed, linked, known, since, 30)
 
-      numbers = Enum.map(targets, & &1["number"])
-
-      # 11 pull requests opened since November 1, without nx#1904 (linked)
-      # and nx#1905 (merged). The Dependabot pull request is a bot.
-      assert length(numbers) == 9
+      # 8 pull requests opened since November 10, without nx#1904 (linked)
+      # and nx#1905 (done), and with nx#1898 (open at the last read). The
+      # Dependabot pull request is a bot. Pull requests that Geared never
+      # read come first.
+      assert Enum.map(targets, & &1["number"]) == [1909, 1903, 1902, 1901, 1908, 1906, 1898]
       refute cut?
-      refute 1904 in numbers or 1905 in numbers or 6893 in numbers
-      # Geared read nx#1908 before, so it comes last.
-      assert List.last(numbers) == 1908
       assert Enum.all?(targets, &(&1["kind"] == "human"))
 
-      assert {[_, _, _], true} =
+      assert {[%{"number" => 1909}, _, _], true} =
                Outcomes.baseline_targets("elixir-nx/nx", listed, linked, known, since, 3)
+    end
+
+    test "a merged pull request is read again only when it has no signals yet" do
+      assert Outcomes.done?(%{state: "merged", test_files: false})
+      refute Outcomes.done?(%{state: "merged", test_files: nil})
+      refute Outcomes.done?(%{state: "closed", test_files: true})
+      refute Outcomes.done?(nil)
     end
 
     test "a stored human pull request becomes an agent one when a session links it later" do
@@ -347,6 +375,16 @@ defmodule Geared.OutcomesTest do
       assert %{prs: 3, merged: 2} = o.agent
       assert %{prs: 3, merged: 2, merge_rate: 1.0} = o.human
       assert o.human.median_hours_to_merge > 0
+    end
+
+    test "the Slip baseline counts pull requests merged in the window, as Slip does" do
+      assert %{agent: %{merged: 2}, human: %{merged: 2, reverted: +0.0}} =
+               Analytics.baseline(@all)
+
+      # nx#1906 merged on November 22. nx#1904, nx#1903 and nx#1905 merged
+      # on November 20.
+      late = %{@all | since: ~U[2026-11-21 00:00:00Z]}
+      assert %{agent: %{merged: 1}, human: %{merged: 0, reverted: nil}} = Analytics.baseline(late)
     end
 
     test "spend by issue splits each session across the keys of its pull requests" do

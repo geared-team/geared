@@ -75,8 +75,31 @@ defmodule Geared.Analytics.Outcomes do
     })
   end
 
-  @doc "The agent and human numbers of `outcomes/1`, for the Slip answer."
-  def baseline(filters), do: filters |> outcomes() |> Map.take([:agent, :human])
+  @doc """
+  The agent and human numbers for the Slip answer. Slip counts pull
+  requests merged in the window, so both sides here count pull requests
+  by `merged_at`, not by the time they opened. The human side has the
+  repositories of the agent side. The person of a link comes from its
+  session, as in the overview.
+  """
+  def baseline(filters) do
+    urls =
+      from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
+      |> access(Map.delete(filters, :person))
+      |> person_sessions(filters)
+
+    merged = fn query ->
+      query
+      |> where([p], p.merged_at >= ^filters.since and p.merged_at < ^filters.until)
+      |> Repo.all()
+    end
+
+    agent = merged.(from(p in PullRequest, where: p.url in subquery(urls)))
+    repos = agent |> Enum.map(& &1.repo) |> Enum.uniq()
+    human = merged.(from(p in PullRequest, where: p.author_kind == "human" and p.repo in ^repos))
+
+    %{agent: metrics(agent), human: metrics(human)}
+  end
 
   defp human_prs(_filters, []), do: []
 
