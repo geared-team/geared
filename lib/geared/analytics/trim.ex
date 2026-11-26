@@ -20,23 +20,27 @@ defmodule Geared.Analytics.Trim do
   import Geared.Analytics.Query
   alias Geared.{Analytics, Repo}
   alias Geared.Activity.Event
-  alias Geared.Analytics.{Delivery, Permissions, Savings}
+  alias Geared.Analytics.{Permissions, Savings}
 
   @long_session_hours 4
 
-  def findings(filters) do
-    coverage = Delivery.hook_coverage(filters)
+  @doc """
+  The findings for the filters. `overview` is `Geared.Analytics.overview/1`
+  for the same filters, when the caller has it already.
+  """
+  def findings(filters, overview \\ nil) do
+    overview = overview || Analytics.overview(filters)
+    coverage = overview.coverage
     hooks_ok? = coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
-    summary = Analytics.summary(filters)
     savings = Map.new(Savings.estimates(filters).rules, &{&1.id, saving(&1, filters)})
 
     [
       hook_coverage(coverage),
       permission_prompts(filters),
-      tool_failures(summary.tool_results),
-      context(summary.tokens, savings.long),
+      tool_failures(Analytics.tool_results(filters)),
+      context(Analytics.tokens(filters), savings.long),
       hooks_ok? && long_sessions(filters),
-      hooks_ok? && spend_without_commit(filters),
+      hooks_ok? && spend_without_commit(overview.total),
       model_choice(savings.model),
       skills(savings.skills),
       large_outputs(savings.outputs)
@@ -207,9 +211,7 @@ defmodule Geared.Analytics.Trim do
   end
 
   # At least 40% of the spend in sessions without a commit or a pull request.
-  defp spend_without_commit(filters) do
-    total = Analytics.overview(filters).total
-
+  defp spend_without_commit(total) do
     if total.idle_share != nil and total.idle_share >= 0.4 and total.spend >= 10 do
       finding(
         "spend-without-commit",

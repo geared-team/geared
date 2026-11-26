@@ -17,7 +17,7 @@ defmodule GearedWeb.Leverage do
 
     %{
       answers: Answers.answers(period.overview.total, period.previous, period.context),
-      findings: Analytics.findings(filters),
+      findings: Analytics.findings(filters, period.overview),
       trails: trails(filters),
       attention: Analytics.attention(filters),
       work_types: Analytics.work_types(filters),

@@ -34,7 +34,7 @@ defmodule Geared.Notify.Digest do
       answers: for({key, label} <- @answers, do: Map.put(answers[key], :label, label)),
       findings:
         filters
-        |> Analytics.findings()
+        |> Analytics.findings(period.overview)
         |> Enum.take(3)
         |> Enum.map(&Map.put(&1, :url, base <> &1.link)),
       url:

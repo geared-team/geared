@@ -126,7 +126,7 @@ defmodule Geared.Analytics do
   defdelegate leverage_trail(filters), to: Overview
   defdelegate spend_flow(filters), to: Overview
   defdelegate total_spend(filters), to: Overview
-  defdelegate findings(filters), to: Trim
+  defdelegate findings(filters, overview \\ nil), to: Trim
   defdelegate attention(filters), to: Attention
   defdelegate work_types(filters), to: Attention
   defdelegate mode_split(filters, total), to: Modes, as: :split
@@ -214,7 +214,8 @@ defmodule Geared.Analytics do
     from(s in subquery(union(events, ^points)), select: count(s.id, :distinct)) |> Repo.one()
   end
 
-  defp tokens(filters) do
+  @doc "Tokens of each type of the requests in the filters."
+  def tokens(filters) do
     requests(filters)
     |> select([e], %{
       "input_tokens" => sum(fragment("(?->>'input_tokens')::bigint", e.data)),
@@ -265,7 +266,8 @@ defmodule Geared.Analytics do
     from(e in Event, where: e.kind == ^kind, select: count(e.id)) |> scope(filters) |> Repo.one()
   end
 
-  defp tool_results(filters) do
+  @doc "Calls and failures of each tool in the filters."
+  def tool_results(filters) do
     from(e in Event,
       where: e.kind == "tool_result",
       group_by: selected_as(:tool),
