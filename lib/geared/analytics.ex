@@ -117,6 +117,7 @@ defmodule Geared.Analytics do
   defdelegate person_pull_requests(person), to: People, as: :pull_requests
   defdelegate leverage_trail(filters), to: Overview
   defdelegate spend_flow(filters), to: Overview
+  defdelegate total_spend(filters), to: Overview
   defdelegate findings(filters), to: Trim
   defdelegate attention(filters), to: Attention
   defdelegate work_types(filters), to: Attention
@@ -125,6 +126,28 @@ defmodule Geared.Analytics do
   defdelegate cost_by_age(filters), to: Context
   defdelegate context_by_tool(filters), to: Context
   defdelegate skills(filters), to: Context
+
+  @doc """
+  The overview of a window, with what `GearedWeb.Answers.answers/3` needs:
+  the total of the previous window of the same length, and the context.
+  The previous total is nil when the data does not cover the whole previous
+  window, so a change is never computed from part of a window.
+  """
+  def period(filters) do
+    overview = overview(filters)
+    first = first_time()
+    previous_since = DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since))
+
+    previous =
+      if first && DateTime.compare(first, previous_since) != :gt,
+        do: overview(%{filters | since: previous_since, until: filters.since}).total
+
+    %{
+      overview: overview,
+      previous: previous,
+      context: %{github: Geared.Outcomes.status(), coverage: overview.coverage}
+    }
+  end
 
   @doc "Distinct team names, from events and metric points."
   def teams do

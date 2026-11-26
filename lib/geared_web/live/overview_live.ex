@@ -6,7 +6,7 @@ defmodule GearedWeb.OverviewLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Activity, Analytics, Outcomes}
+  alias Geared.{Activity, Analytics}
   alias GearedWeb.{Answers, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
@@ -38,23 +38,11 @@ defmodule GearedWeb.OverviewLive do
         else: first || DateTime.add(now, -30 * 86_400)
 
     filters = %{since: since, until: now, team: socket.assigns.team, agent: nil}
-    overview = Analytics.overview(filters)
-
-    # A change needs data for the whole previous period.
-    previous =
-      if days && first && DateTime.compare(first, DateTime.add(since, -days * 86_400)) != :gt,
-        do:
-          Analytics.overview(%{
-            filters
-            | since: DateTime.add(since, -days * 86_400),
-              until: since
-          }).total
-
-    context = %{github: Outcomes.status(), coverage: overview.coverage}
+    period = Analytics.period(filters)
 
     assign(socket,
-      overview: overview,
-      answers: Answers.answers(overview.total, previous, context),
+      overview: period.overview,
+      answers: Answers.answers(period.overview.total, period.previous, period.context),
       findings: Analytics.findings(filters),
       trails: Analytics.leverage_trail(filters),
       attention: Analytics.attention(filters),

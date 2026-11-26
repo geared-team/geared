@@ -210,6 +210,9 @@ defmodule Geared.Analytics.Overview do
     |> Enum.map(fn {team, values} -> {team, Enum.sum(values)} end)
   end
 
+  @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
+  def total_spend(filters), do: filters |> spend() |> by_team() |> Map.values() |> Enum.sum()
+
   defp spend(filters) do
     from(e in requests(filters),
       group_by: selected_as(:team),
