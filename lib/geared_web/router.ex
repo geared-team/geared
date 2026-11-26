@@ -16,6 +16,7 @@ defmodule GearedWeb.Router do
     live "/", OverviewLive
     live "/usage", DashboardLive
     live "/people", PeopleLive
+    live "/people/:person", PersonLive
     live "/setup", SetupLive
     live "/sessions/:id", SessionLive
     live "/permissions", PermissionsLive

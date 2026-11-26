@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures leverage by team: Ratio, Friction and Slip are team numbers. The people page shows adoption for each person (sessions, active days and agents), in name order, with the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. Geared has no login yet, so everyone who can open it sees these emails.
+Geared measures leverage by team, and also for each person. The people page shows adoption for each person in name order, and each person has a page with their own Ratio, Friction and Slip, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. Geared has no login yet, so everyone who can open it sees these emails.
 
 ## Run Geared
 
@@ -107,6 +107,17 @@ Rules of the metrics:
 - A merged pull request is not read again. A closed pull request is read again, because it can be reopened.
 - Code survival is the share of added lines of merged pull requests that git blame still gives to the pull request in the default branch. The commits of the pull request and its merge commit count, so squash merges work. Rebase merges with more than one commit, moved lines and reformatted lines count as removed. Each sync checks a merged pull request at most once a day.
 
+## Demo data
+
+`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. Use a separate database:
+
+```sh
+GEARED_DEV_DB=geared_demo mix ecto.create
+GEARED_DEV_DB=geared_demo mix ecto.migrate
+GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
+GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused PORT=4001 mix phx.server
+```
+
 ## What Geared stores
 
 Geared removes these attributes before it stores anything: `prompt`, `prompt_text`, `response`, `output`, `arguments`, `tool_parameters` and `tool_input`. Change the list with `config :geared, :attribute_denylist`.
@@ -120,8 +131,9 @@ The OTLP and hook endpoints have no authentication. Do not expose them to the in
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Ratio: merged agent changes per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the numbers by team, and "trim" findings that point at something to change.
-- **People (`/people`):** active people per week, adoption by team and one row for each person.
+- **Overview (`/`):** three answers for the period. Ratio: merged agent changes per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the leverage map (each team at its human hours and merged changes for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
+- **People (`/people`):** active people per week, the session loom of the last 7 days, adoption by team and one row for each person.
+- **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their session loom, their recent sessions and their agent pull requests.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival.

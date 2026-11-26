@@ -13,17 +13,6 @@ defmodule Geared.Analytics.People do
   alias Geared.Repo
   alias Geared.Activity.Event
 
-  defmacrop person_sql(attrs) do
-    quote do
-      fragment(
-        "coalesce(?->>'user.email', ?->>'user.account_id', ?->>'user.id')",
-        unquote(attrs),
-        unquote(attrs),
-        unquote(attrs)
-      )
-    end
-  end
-
   def people(filters) do
     tz = Geared.Analytics.timezone()
 
@@ -95,5 +84,66 @@ defmodule Geared.Analytics.People do
       week = NaiveDateTime.truncate(week, :second)
       {week, Map.get(counts, week, 0)}
     end)
+  end
+
+  @doc """
+  The sessions of each person in the window, with start, end and agent, and
+  the times of their commits and of the links to pull requests that merged.
+  For the session loom.
+  """
+  def loom(filters) do
+    sessions =
+      from(e in Event,
+        where: e.source == "otel" and not is_nil(e.session_id),
+        group_by: [e.session_id, selected_as(:person)],
+        select: %{
+          id: e.session_id,
+          person: selected_as(person_sql(e.attributes), :person),
+          agent: max(e.agent),
+          start: min(e.time),
+          finish: max(e.time)
+        }
+      )
+      |> scope(filters)
+      |> Repo.all()
+
+    ids = Enum.map(sessions, & &1.id)
+
+    marks =
+      from(e in Event,
+        left_join: p in Geared.Outcomes.PullRequest,
+        on: e.kind == "pull_request" and p.url == fragment("?->>'url'", e.data),
+        where:
+          e.session_id in ^ids and
+            (e.kind == "commit" or (e.kind == "pull_request" and p.state == "merged")),
+        select: {e.session_id, e.kind, e.time}
+      )
+      |> Repo.all()
+      |> Enum.group_by(&elem(&1, 0), fn {_, kind, time} -> {kind, time} end)
+
+    sessions
+    |> Enum.map(&Map.put(&1, :marks, Map.get(marks, &1.id, [])))
+    |> Enum.group_by(& &1.person)
+  end
+
+  @doc "The agent pull requests from the sessions of one person, newest first."
+  def pull_requests(person) do
+    sessions =
+      from(e in Event,
+        where: e.source == "otel" and person_sql(e.attributes) == ^person,
+        distinct: true,
+        select: e.session_id
+      )
+
+    from(p in Geared.Outcomes.PullRequest,
+      join: e in Event,
+      on: e.kind == "pull_request" and fragment("?->>'url'", e.data) == p.url,
+      where: e.session_id in subquery(sessions),
+      distinct: p.id,
+      order_by: [p.id, desc: p.opened_at],
+      select: p
+    )
+    |> Repo.all()
+    |> Enum.sort_by(& &1.opened_at, {:desc, DateTime})
   end
 end

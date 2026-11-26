@@ -4,7 +4,7 @@ defmodule GearedWeb.PeopleLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.Charts
+  alias GearedWeb.{Charts, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
 
@@ -36,12 +36,20 @@ defmodule GearedWeb.PeopleLive do
     }
 
     p = Analytics.people(filters)
+    week = %{filters | since: DateTime.add(now, -7 * 86_400)}
+    loom = Analytics.loom(week)
 
     assign(socket,
       p: p,
       teams: Analytics.teams(),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
-      weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end)
+      weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
+      loom_rows:
+        loom
+        |> Enum.sort_by(fn {person, _} -> {is_nil(person), person} end)
+        |> Enum.map(fn {person, sessions} -> {short(person), sessions} end),
+      loom_since: week.since,
+      loom_until: now
     )
   end
 
@@ -99,6 +107,13 @@ defmodule GearedWeb.PeopleLive do
         </.card>
       </div>
 
+      <.card id="loom" title="Session loom: last 7 days">
+        <Viz.loom id="session-loom" rows={@loom_rows} since={@loom_since} until={@loom_until} />
+        <p class="mt-2 text-xs text-muted-foreground">
+          Each thread is a session, stacked when a person runs sessions in parallel. Orange is Claude Code, cyan is Codex. Ticks are commits, diamonds are links to pull requests that merged.
+        </p>
+      </.card>
+
       <.card id="by-team" title="By team">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
@@ -140,7 +155,16 @@ defmodule GearedWeb.PeopleLive do
             </thead>
             <tbody>
               <tr :for={person <- @p.people} class="border-t border-border">
-                <td class="py-2.5 pr-4">{person.person || "unknown (no email in the data)"}</td>
+                <td class="py-2.5 pr-4">
+                  <.link
+                    :if={person.person}
+                    navigate={~p"/people/#{person.person}"}
+                    class="hover:text-accent-ink"
+                  >
+                    {person.person}
+                  </.link>
+                  <span :if={!person.person}>unknown (no email in the data)</span>
+                </td>
                 <td class="py-2.5 pr-4">{person.team || "–"}</td>
                 <td class="py-2.5 pr-4">{Enum.map_join(person.agents, ", ", &agent_label/1)}</td>
                 <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
@@ -164,6 +188,9 @@ defmodule GearedWeb.PeopleLive do
     </Layouts.app>
     """
   end
+
+  defp short(nil), do: "unknown"
+  defp short(person), do: person |> String.split("@") |> hd()
 
   defp params(range, team),
     do: %{range: range, team: team} |> Map.reject(fn {_, v} -> is_nil(v) end)

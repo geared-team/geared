@@ -1,4 +1,4 @@
-# Synthetic demo data: 3 teams, 10 people and 28 days of Claude Code and
+# Synthetic demo data: 4 teams, 22 people and 28 days of Claude Code and
 # Codex sessions, sent through the same ingest paths as real data
 # (OpenTelemetry and agent hooks), plus GitHub pull request rows.
 #
@@ -14,15 +14,19 @@ alias Geared.Outcomes.PullRequest
 :rand.seed(:exsss, {7, 11, 2026})
 
 teams = %{
-  "platform" => {["ana", "bruno", "chen", "dara"], ["acme/api", "acme/infra"]},
-  "data" => {["eli", "fatima", "gus"], ["acme/pipelines"]},
-  "mobile" => {["hana", "ivo", "jun"], ["acme/app"]}
+  "platform" => {~w(ana bruno chen dara emma felix), ["acme/api", "acme/infra"]},
+  "data" => {~w(eli fatima gus hugo iris), ["acme/pipelines", "acme/warehouse"]},
+  "mobile" => {~w(hana ivo jun kai lena), ["acme/app"]},
+  "growth" => {~w(marco nina omar priya quinn rui), ["acme/web", "acme/experiments"]}
 }
 
-# How often each person starts a session on a weekday: some daily, some rare.
+# How often each person starts a session on a weekday: some daily, some
+# rare, and a few who barely started.
 usage = %{
-  "ana" => 0.9, "bruno" => 0.7, "chen" => 0.5, "dara" => 0.2, "eli" => 0.8,
-  "fatima" => 0.6, "gus" => 0.3, "hana" => 0.85, "ivo" => 0.4, "jun" => 0.15
+  "ana" => 0.9, "bruno" => 0.7, "chen" => 0.5, "dara" => 0.2, "emma" => 0.8, "felix" => 0.1,
+  "eli" => 0.8, "fatima" => 0.6, "gus" => 0.3, "hugo" => 0.65, "iris" => 0.05,
+  "hana" => 0.85, "ivo" => 0.4, "jun" => 0.15, "kai" => 0.7, "lena" => 0.5,
+  "marco" => 0.95, "nina" => 0.6, "omar" => 0.35, "priya" => 0.75, "quinn" => 0.25, "rui" => 0.55
 }
 
 attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => to_string(v)}} end

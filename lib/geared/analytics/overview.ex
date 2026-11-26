@@ -100,9 +100,11 @@ defmodule Geared.Analytics.Overview do
   # come without a team, so the team always comes from here.
   defp session_teams do
     from(e in Event,
-      where: not is_nil(e.session_id) and not is_nil(fragment("?->>'team.name'", e.attributes)),
+      where: e.source == "otel" and not is_nil(e.session_id),
       group_by: e.session_id,
-      select: {e.session_id, max(team_sql(e.attributes))}
+      select:
+        {e.session_id,
+         %{team: max(team_sql(e.attributes)), person: max(person_sql(e.attributes))}}
     )
     |> Repo.all()
     |> Map.new()
@@ -115,10 +117,14 @@ defmodule Geared.Analytics.Overview do
   # Merged or closed pull requests that were resolved in the window.
   defp resolved(filters, teams), do: with_team(linked_prs(filters, :resolved_at), filters, teams)
 
-  defp with_team(prs, filters, teams) do
+  defp with_team(prs, filters, owners) do
     prs
-    |> Enum.map(&Map.put(&1, :team, teams[&1.session_id]))
+    |> Enum.map(fn pr ->
+      owner = owners[pr.session_id] || %{}
+      Map.merge(pr, %{team: owner[:team], person: owner[:person]})
+    end)
     |> Enum.filter(&(is_nil(filters[:team]) or &1.team == filters[:team]))
+    |> Enum.filter(&(is_nil(filters[:person]) or &1.person == filters[:person]))
   end
 
   defp linked_prs(filters, time_field) do
@@ -205,4 +211,97 @@ defmodule Geared.Analytics.Overview do
   end
 
   defp by_team(rows), do: Map.new(rows, fn {team, v} -> {team, v || 0.0} end)
+
+  @doc """
+  Human hours and deliveries of each team for each of the last `weeks`
+  weeks, oldest first, for the leverage map.
+  """
+  def leverage_trail(filters, weeks \\ 4) do
+    for k <- (weeks - 1)..0//-1 do
+      until = DateTime.add(filters.until, -k * 7 * 86_400)
+      window = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
+      {until, overview(window).teams}
+    end
+    |> Enum.flat_map(fn {until, teams} ->
+      for t <- teams,
+          do: %{team: t.team, until: until, hours: t.human_hours, deliveries: t.deliveries}
+    end)
+    |> Enum.group_by(& &1.team)
+  end
+
+  @doc """
+  Where the spend of the window went, in dollars: sessions with or without a
+  commit, then pull requests by state, then the merged code that survives.
+  The cost of a session is split evenly across its pull requests.
+  """
+  def spend_flow(filters) do
+    costs =
+      from(e in requests(filters),
+        where: not is_nil(e.session_id),
+        group_by: e.session_id,
+        select: {e.session_id, sum(cost_sql(e.data))}
+      )
+      |> Repo.all()
+      |> Map.new(fn {id, c} -> {id, c || 0.0} end)
+
+    ids = Map.keys(costs)
+
+    committed =
+      from(e in Event,
+        where: e.kind in ["commit", "pull_request"] and e.session_id in ^ids,
+        distinct: true,
+        select: e.session_id
+      )
+      |> Repo.all()
+      |> MapSet.new()
+
+    pairs =
+      from(e in Event,
+        where: e.kind == "pull_request" and e.session_id in ^ids,
+        distinct: true,
+        select: {e.session_id, fragment("?->>'url'", e.data)}
+      )
+      |> Repo.all()
+
+    prs =
+      from(p in PullRequest, where: p.url in ^Enum.map(pairs, &elem(&1, 1)))
+      |> Repo.all()
+      |> Map.new(&{&1.url, &1})
+
+    by_url = split_cost(pairs, costs)
+
+    state_cost = fn state ->
+      by_url
+      |> Enum.filter(fn {url, _} -> (prs[url] && prs[url].state) == state end)
+      |> Enum.sum_by(&(elem(&1, 1) || 0.0))
+    end
+
+    merged = state_cost.("merged")
+    merged_prs = for {url, %{state: "merged"}} <- prs, Map.has_key?(by_url, url), do: prs[url]
+    checked = Enum.filter(merged_prs, &(&1.surviving_lines && &1.additions && &1.additions > 0))
+
+    survival =
+      if checked != [],
+        do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
+
+    total = costs |> Map.values() |> Enum.sum()
+
+    with_commit =
+      costs |> Enum.filter(&MapSet.member?(committed, elem(&1, 0))) |> Enum.sum_by(&elem(&1, 1))
+
+    in_pr = by_url |> Map.values() |> Enum.reject(&is_nil/1) |> Enum.sum()
+
+    %{
+      total: total,
+      with_commit: with_commit,
+      without_commit: total - with_commit,
+      in_pr: in_pr,
+      commit_no_pr: max(with_commit - in_pr, 0.0),
+      merged: merged,
+      closed: state_cost.("closed"),
+      open: max(in_pr - merged - state_cost.("closed"), 0.0),
+      surviving: if(survival, do: merged * survival),
+      churned: if(survival, do: merged * (1 - survival))
+    }
+  end
 end

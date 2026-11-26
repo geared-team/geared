@@ -30,10 +30,25 @@ defmodule Geared.Analytics.Query do
   defmacro cost_sql(data), do: quote(do: fragment("(?->>'cost_usd')::float", unquote(data)))
   defmacro team_sql(attrs), do: quote(do: fragment("?->>'team.name'", unquote(attrs)))
 
+  @doc """
+  The person of a row: `user.email`, else the account ID. Both agents send
+  them in OpenTelemetry.
+  """
+  defmacro person_sql(attrs) do
+    quote do
+      fragment(
+        "coalesce(?->>'user.email', ?->>'user.account_id', ?->>'user.id')",
+        unquote(attrs),
+        unquote(attrs),
+        unquote(attrs)
+      )
+    end
+  end
+
   @doc "Model request events inside the filters."
   def requests(filters), do: from(e in Event, where: e.kind == "request") |> scope(filters)
 
-  @doc "Restricts a query to the filters: `since`, `until`, `team` and `agent` (nil for all)."
+  @doc "Restricts a query to the filters: `since`, `until`, `team`, `agent` and `person` (nil for all)."
   def scope(query, filters) do
     query
     |> where([r], r.time >= ^filters.since and r.time < ^filters.until)
@@ -41,6 +56,9 @@ defmodule Geared.Analytics.Query do
       if filters[:team], do: where(q, [r], team_sql(r.attributes) == ^filters.team), else: q
     end)
     |> then(fn q -> if filters[:agent], do: where(q, [r], r.agent == ^filters.agent), else: q end)
+    |> then(fn q ->
+      if filters[:person], do: where(q, [r], person_sql(r.attributes) == ^filters.person), else: q
+    end)
   end
 
   @doc "Postgres returns sums of integers as decimals."

@@ -1,0 +1,55 @@
+defmodule GearedWeb.OverviewLiveTest do
+  use GearedWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+
+  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
+
+  setup do
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", "s1"),
+                    attr("user.email", "ana@acme.dev"),
+                    attr("request_id", "r1"),
+                    attr("cost_usd", "2.5")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    :ok
+  end
+
+  test "the overview answers the three questions and draws the maps", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#ratio")
+    assert has_element?(view, "#friction", "$2.50")
+    assert has_element?(view, "#slip")
+    assert has_element?(view, "#leverage-map")
+    assert has_element?(view, "#spend-flow")
+  end
+
+  test "people link to a page for each person with their loom", %{conn: conn} do
+    {:ok, people, _html} = live(conn, ~p"/people")
+    assert has_element?(people, "#session-loom")
+    assert has_element?(people, ~s(a[href^="/people/ana"]))
+
+    {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev")
+    assert has_element?(person, "#person-loom")
+    assert has_element?(person, "#friction", "$2.50")
+  end
+end

@@ -94,6 +94,10 @@ defmodule Geared.Analytics do
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters), to: Overview
   defdelegate people(filters), to: People
+  defdelegate loom(filters), to: People
+  defdelegate person_pull_requests(person), to: People, as: :pull_requests
+  defdelegate leverage_trail(filters), to: Overview
+  defdelegate spend_flow(filters), to: Overview
   defdelegate findings(filters), to: Trim
 
   @doc "Distinct team names, from events and metric points."

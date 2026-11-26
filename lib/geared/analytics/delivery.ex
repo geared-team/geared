@@ -164,9 +164,10 @@ defmodule Geared.Analytics.Delivery do
   is for Claude Code only.
   """
   def hook_coverage(filters) do
+    # Hook rows carry no person, so the session ties a commit to its person.
     committed =
       from(e in Event, where: e.kind == "commit", distinct: true, select: e.session_id)
-      |> scope(filters)
+      |> scope(Map.delete(filters, :person))
       |> Repo.all()
       |> MapSet.new()
 

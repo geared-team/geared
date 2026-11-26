@@ -7,7 +7,7 @@ defmodule GearedWeb.OverviewLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics, Outcomes}
-  alias GearedWeb.Answers
+  alias GearedWeb.{Answers, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
 
@@ -56,6 +56,8 @@ defmodule GearedWeb.OverviewLive do
       overview: overview,
       answers: Answers.answers(overview.total, previous, context),
       findings: Analytics.findings(filters),
+      trails: Analytics.leverage_trail(filters),
+      flow: Analytics.spend_flow(filters),
       teams: Analytics.teams()
     )
   end
@@ -113,6 +115,21 @@ defmodule GearedWeb.OverviewLive do
           answer={@answers.slip}
         />
       </section>
+
+      <div class="grid gap-3 xl:grid-cols-2">
+        <.card id="leverage" title="Leverage map: last 4 weeks">
+          <Viz.leverage_map id="leverage-map" trails={@trails} />
+          <p class="mt-2 text-xs text-muted-foreground">
+            Each dot is a team in one week: human hours across, merged changes up. The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
+          </p>
+        </.card>
+        <.card id="flow" title="Where the money went">
+          <Viz.spend_flow id="spend-flow" flow={@flow} />
+          <p class="mt-2 text-xs text-muted-foreground">
+            All agent spend of the period, followed to the code that is still in the default branch. The cost of a session is split evenly across its pull requests.
+          </p>
+        </.card>
+      </div>
 
       <.card id="trim" title="Trim: what to change">
         <ul :if={@findings != []} class="divide-y divide-border">
