@@ -95,7 +95,18 @@ pages = [
   {"/delivery", fn f -> Analytics.delivery(f) end},
   {"/outcomes", fn f ->
      Analytics.survival_curve(access)
-     Analytics.outcomes(f)
+     f |> Analytics.outcomes() |> Map.fetch!(:rows) |> Geared.Analytics.SlipFlow.flows()
+   end},
+  {"/attention", fn f ->
+     Analytics.overview(f)
+     Geared.Analytics.AttentionFlow.flow(f)
+   end},
+  # The page always shows the last 14 days of one person and 90 days of labels.
+  {"/labels", fn f ->
+     f = %{f | since: DateTime.add(f.until, -90 * 86_400)}
+     Geared.Analytics.Privacy.withheld?(f)
+     Geared.Analytics.TurnLabels.agreement(f)
+     Geared.Analytics.TurnLabels.recent(person)
    end},
   {"/context", fn f ->
      Geared.Analytics.Savings.estimates(f)

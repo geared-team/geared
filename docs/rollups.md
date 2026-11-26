@@ -1,6 +1,6 @@
 # Rollups: design
 
-This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups. Section 12 adds the day rows and the first links of pull requests.
+This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups. Section 12 adds the day rows and the first links of pull requests. Section 14 has the timings of the flow charts, the attention page and the labels page.
 
 ## 1. Measured timings
 
@@ -293,3 +293,27 @@ Measured on the scale data (old builder and new builder, same database):
 
 - One backfill day (2026-11-20, 4,297 turns): 4.2 to 5.1 s with the old builder, 3.5 s with the new builder. The two builders give the same timing columns for all 4,297 turns (`EXCEPT ALL` in both directions is empty).
 - The class mix of the people page over the stored turns (330,022 turns in 100 days): 140 ms at 30 days and 390 ms at 90 days. The scale data has no prompt features, so it has few feature groups. Real data has more groups, but the cost of the query comes mostly from the number of turns.
+
+
+## 14. Flow charts, attention and labels
+
+The cost flow, the slip flow, the attention page and the labels page read the rollups. The scale data is a copy of `geared_scale` with all migrations (`geared_scale_phasec`). It has 97,220 turns in 30 days and 292,803 turns in 90 days, and no prompt features, so all turns are unclassified. Each window ends now. Median of 3 runs after a warm-up run, from `priv/repo/scale_bench.exs` and from single calls of each function. The laptop had a load average of 5 to 7 from other work during the runs, so the numbers vary by about 20%.
+
+| Work | 30 days | 90 days |
+|---|---|---|
+| `CostFlow.rows/1` and `CostFlow.team_rows/2` (on `/`) | 0.25 s | 0.60 s |
+| `/` (all teams, all cards) | 2.3 s | 9.1 s |
+| `outcomes/1` alone | 0.43 s | 1.4 s |
+| `outcomes/1` and `SlipFlow.flows/1` | 0.55 to 0.78 s | 1.5 to 1.6 s |
+| `/outcomes` | 0.78 s | 1.9 s |
+| `AttentionFlow.flow/1` | 0.75 s | 3.1 s |
+| `/attention` (`overview/1` and the flow) | 0.99 s | 3.5 s |
+| `/labels` (no labels in the data) | 0.09 s | 0.08 s |
+
+Notes:
+
+- `/` at 90 days takes 9.1 s on this database, not 3.6 s as in section 12. The cost flow is 0.6 s of it. The slowest queries are the hour rows of the other cards (3.5 s for 16 queries), the pull request rows of the Slip baseline (2.1 s), the savings (0.8 s) and the tools (0.6 s). This change did not change these queries.
+- The attention flow needs every interactive turn of the window, because the priority rule compares the turns of one person in time. The first version swept the time in SQL with 16 running sums: 2.4 s at 30 days and 9 s at 90 days. The sums were `numeric`, because Postgres sums a `bigint` as `numeric`. Casts to `int` made it 1.4 s at 30 days.
+- The flow now reads the turns in one scan. One query gives the distinct feature tuples (as JSON, with a 64-bit hash as the key), the autonomous seconds and the approvals, and one row for each session with the arrays of its turn times. Elixir classifies each tuple once and sweeps the time of each person. One row for each session, not for each turn, cut the transfer time: the turns query takes 0.32 s at 30 days and 1.0 s at 90 days. The sweep takes about 0.16 s at 30 days and 0.6 s at 90 days.
+- The deliveries of the sessions read the link events from the first time of the sessions on (as `Query.of_sessions/2` does): 0.12 s at 30 days, before 0.26 s without the time bound.
+- The attention page does not meet the targets of 0.5 s at 30 days and 1.5 s at 90 days. The next step is a rollup of the human segments of each person, with the rank of each wait from the class of the next prompt. Classes come from the rules at read time, so such a rollup must store the feature key, not the class.
