@@ -30,6 +30,8 @@ defmodule GearedWeb.OutcomesLiveTest do
     assert has_element?(view, "#pull-requests", "not synced")
     assert has_element?(view, "#stat-merge-rate", "–")
     assert has_element?(view, "#baseline", "No human pull requests")
+    assert has_element?(view, "#slip-sankey-count")
+    assert has_element?(view, "#slip-escapes", "0 merged")
   end
 
   test "shows agent next to human pull requests, the signals and the spend by issue", %{

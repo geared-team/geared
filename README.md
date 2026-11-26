@@ -446,6 +446,41 @@ Privacy rules:
 - The page shows no total over the teams, so a hidden team cannot come from a subtraction.
 - The page shows no class mix of a person and no order by a class. A member sees only their own turns, so their team cells show no numbers.
 
+## Flow charts
+
+Geared draws three flows as Sankey charts (`GearedWeb.Viz.sankey/1`). Each chart has columns of nodes. Every flow goes through every column, so each column adds up to the total. A flow that ends early goes on through a light "carry" node, for example "Not merged". Waste nodes are orange. Each chart has a table view with the values.
+
+### Cost flow
+
+The overview and the person page follow all spend of the period in dollars (`Geared.Analytics.CostFlow`):
+
+1. All spend: the cost of all model requests.
+2. A breakdown that you select: work type (code, research, operations, reading or chat), team, agent or thread (main thread, subagents, overhead).
+3. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
+4. After the merge: still in the default branch, rewritten within 30 days, reverted, or not measured yet.
+
+Waste needs the intent to write code:
+
+- A code session with no commit. A session is code when it committed or edited files.
+- A pull request closed without a merge.
+- A reverted pull request. A revert wins over the survival check.
+- The share of added lines that are no longer in the default branch at the last survival check of at most 30 days after the merge. A pull request with only a later check is "not measured yet".
+
+A research, operations, reading or chat session without a commit is not waste. A line above the chart gives the waste in dollars and as a share of all spend. Each waste node links to the page `/waste`, which lists the sessions of that node for the same period and filters, the largest first.
+
+### Slip flow
+
+The outcomes page follows the agent pull requests of the period (`Geared.Analytics.SlipFlow`). A pull request counts when one of its links is in the period. Direct pushes are not in this chart.
+
+1. Agent pull requests.
+2. First pass (no commit after the pull request opened), follow-up commits, or not known.
+3. Merged, closed, or open (also not synced).
+4. The checks on the merge commit: passed, failed or none.
+5. Reached production or not yet, for a repository with a successful production deployment. Other repositories have no deployment data.
+6. Held, reverted or rolled back (also a failed deployment), by the escape rule of the repository (see "Escape rate").
+
+Failed checks, reverts and rollbacks are orange. Under the merge rule, failed checks are an escape, so the line above the chart counts them as escapes. A toggle changes the width from a count of pull requests to their cost, with the session cost split evenly across its pull requests.
+
 ## Changes: before and after
 
 The changes page answers the question "did the change help?". Examples: "we switched the default model to Opus 5.5 on the 3rd", "we rolled out CLAUDE.md v2", "team Platform started using the review skill".
@@ -649,7 +684,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change. The team numbers and the total follow the minimum group (see "Minimum group").
+- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the cost flow (all spend followed to the code that is still in the default branch, with the waste in orange, see "Flow charts"), the numbers by team, and "trim" findings that point at something to change. The team numbers and the total follow the minimum group (see "Minimum group").
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
 - **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
@@ -657,8 +692,9 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
+- **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
-- **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
+- **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.

@@ -5,8 +5,8 @@ defmodule GearedWeb.Viz do
 
   - `leverage_map/1`: each team at its human hours and deliveries, with rays
     for gear ratios (changes per hour) and a trail of the last weeks.
-  - `spend_flow/1`: where the money went, from all spend to code that is
-    still in the default branch.
+  - `sankey/1`: flows in columns of nodes (`Geared.Analytics.Sankey`),
+    with waste nodes in orange and a table view.
   - `loom/1`: the sessions of each person on a time axis. Parallel sessions
     stack. Ticks are commits, diamonds are links to merged pull requests.
   """
@@ -189,134 +189,249 @@ defmodule GearedWeb.Viz do
   end
 
   attr :id, :string, required: true
-  attr :flow, :map, required: true
+  attr :chart, :map, required: true, doc: "a chart of `Geared.Analytics.Sankey.build/3`"
+  attr :label, :string, required: true, doc: "the name of the chart for screen readers"
+  attr :format, :any, required: true, doc: "a function that formats a value"
+  attr :height, :integer, default: 280
 
-  def spend_flow(assigns) do
-    f = assigns.flow
-    {w, h, gap} = {760, 300, 12}
-    good = "var(--chart-2)"
-    loss = "var(--muted-foreground)"
-
-    columns = [
-      [{:total, "All spend", f.total}],
-      [
-        {:with_commit, "Sessions with a commit", f.with_commit},
-        {:without_commit, "No commit", f.without_commit}
-      ],
-      [
-        {:in_pr, "In a pull request", f.in_pr},
-        {:commit_no_pr, "No pull request", f.commit_no_pr}
-      ],
-      [
-        {:merged, "Merged", f.merged},
-        {:closed, "Closed", f.closed},
-        {:open, "Open or not synced", f.open}
-      ],
-      if(f.surviving,
-        do: [
-          {:surviving, "Still in the code", f.surviving},
-          {:churned, "Changed or removed", f.churned}
-        ],
-        else: []
-      )
-    ]
-
-    links = [
-      {:total, :with_commit, good},
-      {:total, :without_commit, loss},
-      {:with_commit, :in_pr, good},
-      {:with_commit, :commit_no_pr, loss},
-      {:in_pr, :merged, good},
-      {:in_pr, :closed, loss},
-      {:in_pr, :open, loss},
-      {:merged, :surviving, good},
-      {:merged, :churned, loss}
-    ]
-
-    scale = if f.total > 0, do: (h - 3 * gap) / f.total, else: 0
-    col_x = fn i -> 8 + i * 150 end
+  def sankey(assigns) do
+    %{columns: columns, links: links, total: total} = assigns.chart
+    {w, h, node_w, gap, label_w} = {760, assigns.height, 8, 10, 150}
+    count = length(columns)
+    tallest = columns |> Enum.map(&length(&1.nodes)) |> Enum.max(fn -> 1 end)
+    scale = if total > 0, do: (h - gap * max(tallest - 1, 0)) / total, else: 0
+    step = (w - node_w - label_w) / max(count - 1, 1)
 
     nodes =
-      columns
-      |> Enum.with_index()
-      |> Enum.flat_map(fn {col, i} ->
-        {nodes, _} =
-          col
-          |> Enum.filter(fn {_, _, v} -> v && v > 0 end)
-          |> Enum.map_reduce(0.0, fn {key, label, v}, y ->
-            height = max(v * scale, 1.5)
+      for {col, i} <- Enum.with_index(columns),
+          {n, y} <- stack(col.nodes, scale, gap),
+          into: %{} do
+        {n.id,
+         Map.merge(n, %{
+           x: i * step,
+           y: y,
+           h: max(n.value * scale, 2),
+           share: if(total > 0, do: n.value / total, else: 0),
+           column: col.name
+         })}
+      end
 
-            {{key,
-              %{
-                label: label,
-                value: v,
-                x: col_x.(i),
-                y: y,
-                h: height,
-                share: v / max(f.total, 0.01)
-              }}, y + height + gap}
-          end)
+    bands = bands(links, nodes, scale, node_w)
 
-        nodes
+    labels =
+      nodes
+      |> Map.values()
+      |> Enum.group_by(& &1.x)
+      |> Enum.flat_map(fn {_, ns} -> spread_labels(ns) end)
+
+    bottom = labels |> Enum.map(&(&1.ly + 16)) |> Enum.max(fn -> h end) |> max(h)
+
+    assigns =
+      assign(assigns,
+        w: w,
+        h: bottom + 4,
+        node_w: node_w,
+        nodes: Map.values(nodes),
+        bands: bands,
+        labels: labels,
+        rows:
+          for(
+            col <- columns,
+            n <- col.nodes,
+            do: %{column: col.name, node: nodes[n.id]}
+          )
+      )
+
+    ~H"""
+    <figure id={@id} class="space-y-3">
+      <svg
+        viewBox={"0 0 #{@w} #{@h}"}
+        class="h-auto w-full"
+        role="img"
+        aria-label={"#{@label}. The table view below has the values."}
+      >
+        <path
+          :for={band <- @bands}
+          d={band.path}
+          style={"fill: #{band.color}; opacity: 0.3"}
+          class="transition-opacity hover:opacity-60"
+        >
+          <title>{band.from} to {band.to}: {@format.(band.value)}</title>
+        </path>
+        <rect
+          :for={n <- @nodes}
+          x={n.x}
+          y={n.y}
+          width={@node_w}
+          height={n.h}
+          rx="2"
+          style={"fill: #{node_color(n.tone)}"}
+        >
+          <title>{n.label}: {@format.(n.value)}, {round(n.share * 100)}%</title>
+        </rect>
+        <g :for={l <- @labels}>
+          <path
+            :if={abs(l.ly - l.anchor) > 3}
+            d={"M#{l.x + @node_w + 1},#{l.anchor} L#{l.x + @node_w + 5},#{l.ly}"}
+            class="stroke-border"
+            fill="none"
+          />
+          <a :if={l.href} href={l.href} class="group">
+            <.sankey_label l={l} node_w={@node_w} format={@format} />
+          </a>
+          <.sankey_label :if={!l.href} l={l} node_w={@node_w} format={@format} />
+        </g>
+      </svg>
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>
+          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-warning" />Waste
+        </span>
+        <span>
+          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Other
+        </span>
+        <span :if={Enum.any?(@nodes, &(&1.tone == :carry))}>
+          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-border" />Goes on, for the columns to add up
+        </span>
+      </div>
+      <details id={"#{@id}-table"} class="text-xs">
+        <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
+          Table view
+        </summary>
+        <table class="mt-2 w-full">
+          <thead>
+            <tr class="text-left text-muted-foreground">
+              <th class="py-1 pr-3 font-medium">Column</th>
+              <th class="py-1 pr-3 font-medium">Node</th>
+              <th class="py-1 pr-3 text-right font-medium">Value</th>
+              <th class="py-1 text-right font-medium">Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={r <- @rows} class="border-t border-border">
+              <td class="py-1 pr-3 text-muted-foreground">{r.column}</td>
+              <td class="py-1 pr-3">
+                <a :if={r.node.href} href={r.node.href} class="underline hover:text-accent-ink">
+                  {r.node.label}
+                </a>
+                <span :if={!r.node.href}>{r.node.label}</span>
+                <span :if={r.node.tone == :waste} class="text-muted-foreground">(waste)</span>
+              </td>
+              <td class="py-1 pr-3 text-right tabular-nums">{@format.(r.node.value)}</td>
+              <td class="py-1 text-right tabular-nums">{round(r.node.share * 100)}%</td>
+            </tr>
+          </tbody>
+        </table>
+      </details>
+    </figure>
+    """
+  end
+
+  attr :l, :map, required: true
+  attr :node_w, :integer, required: true
+  attr :format, :any, required: true
+
+  defp sankey_label(assigns) do
+    ~H"""
+    <text
+      x={@l.x + @node_w + 6}
+      y={@l.ly - 2}
+      font-size="11"
+      paint-order="stroke"
+      stroke-width="3"
+      stroke-linejoin="round"
+      class={["fill-foreground stroke-card font-medium", @l.href && "underline"]}
+    >
+      {@l.label}
+    </text>
+    <text
+      x={@l.x + @node_w + 6}
+      y={@l.ly + 11}
+      font-size="10"
+      paint-order="stroke"
+      stroke-width="3"
+      stroke-linejoin="round"
+      class="fill-muted-foreground stroke-card"
+    >
+      {@format.(@l.value)} · {round(@l.share * 100)}%{if @l.tone == :waste, do: " · waste"}
+    </text>
+    """
+  end
+
+  defp node_color(:waste), do: "var(--warning)"
+  defp node_color(:carry), do: "var(--border)"
+  defp node_color(_), do: "var(--muted-foreground)"
+
+  # A band is orange when it leads into or out of waste, else it has the
+  # first chart color.
+  defp band_color(a, c) do
+    if :waste in [a.tone, c.tone], do: "var(--warning)", else: "var(--chart-1)"
+  end
+
+  defp stack(nodes, scale, gap) do
+    {placed, _} =
+      Enum.map_reduce(nodes, 0.0, fn n, y -> {{n, y}, y + max(n.value * scale, 2) + gap} end)
+
+    placed
+  end
+
+  # Each node sends its bands out from the top down in the order of their
+  # targets, and takes them in from the top down in the order of their
+  # sources, so bands cross as little as possible.
+  defp bands(links, nodes, scale, node_w) do
+    links = for l <- links, nodes[l.from] && nodes[l.to], do: l
+
+    out =
+      links
+      |> Enum.group_by(& &1.from)
+      |> Enum.flat_map(fn {from, ls} ->
+        ls |> Enum.sort_by(&nodes[&1.to].y) |> offsets(nodes[from].y, scale)
       end)
       |> Map.new()
 
-    # Each parent sends its links out from the top down, and each child
-    # takes them in from the top down.
-    {bands, _, _} =
-      Enum.reduce(links, {[], %{}, %{}}, fn {from, to, color}, {acc, out, inn} ->
-        with %{} = a <- nodes[from], %{} = c <- nodes[to] do
-          thick = c.value * scale
-          y0 = a.y + Map.get(out, from, 0.0)
-          y1 = c.y + Map.get(inn, to, 0.0)
-          x0 = a.x + 6
-          x1 = c.x
-          mid = (x0 + x1) / 2
+    inn =
+      links
+      |> Enum.group_by(& &1.to)
+      |> Enum.flat_map(fn {to, ls} ->
+        ls |> Enum.sort_by(&nodes[&1.from].y) |> offsets(nodes[to].y, scale)
+      end)
+      |> Map.new()
 
-          path =
-            "M#{x0},#{y0} C#{mid},#{y0} #{mid},#{y1} #{x1},#{y1} L#{x1},#{y1 + thick} C#{mid},#{y1 + thick} #{mid},#{y0 + thick} #{x0},#{y0 + thick} Z"
+    for l <- links do
+      {a, c} = {nodes[l.from], nodes[l.to]}
+      thick = l.value * scale
+      {y0, y1} = {out[l], inn[l]}
+      {x0, x1} = {a.x + node_w, c.x}
+      mid = (x0 + x1) / 2
 
-          {[%{path: path, color: color, title: "#{a.label} → #{c.label}"} | acc],
-           Map.update(out, from, thick, &(&1 + thick)), Map.update(inn, to, thick, &(&1 + thick))}
-        else
-          _ -> {acc, out, inn}
-        end
+      %{
+        path:
+          "M#{x0},#{y0} C#{mid},#{y0} #{mid},#{y1} #{x1},#{y1} L#{x1},#{y1 + thick} C#{mid},#{y1 + thick} #{mid},#{y0 + thick} #{x0},#{y0 + thick} Z",
+        color: band_color(a, c),
+        from: a.label,
+        to: c.label,
+        value: l.value
+      }
+    end
+  end
+
+  defp offsets(links, top, scale) do
+    {pairs, _} = Enum.map_reduce(links, top, fn l, y -> {{l, y}, y + l.value * scale} end)
+    pairs
+  end
+
+  # Each label sits at the middle of its node. A label that would overlap
+  # the one above it moves down, and a line joins it to its node.
+  defp spread_labels(nodes) do
+    {labels, _} =
+      nodes
+      |> Enum.sort_by(& &1.y)
+      |> Enum.map_reduce(-100, fn n, last ->
+        anchor = n.y + n.h / 2
+        ly = Enum.max([anchor, last + 28, 12])
+        {Map.merge(n, %{anchor: anchor, ly: ly}), ly}
       end)
 
-    assigns = assign(assigns, w: w, h: h, nodes: Map.values(nodes), bands: Enum.reverse(bands))
-
-    ~H"""
-    <svg
-      id={@id}
-      viewBox={"0 0 #{@w} #{@h + 30}"}
-      class="h-auto w-full"
-      role="img"
-      aria-label="Spend flow"
-    >
-      <path :for={band <- @bands} d={band.path} style={"fill: #{band.color}; opacity: 0.35"}>
-        <title>{band.title}</title>
-      </path>
-      <g :for={node <- @nodes}>
-        <rect x={node.x} y={node.y} width="6" height={node.h} rx="1" class="fill-foreground" />
-        <text
-          x={node.x + 12}
-          y={node.y + min(node.h / 2, 14) + 4}
-          font-size="11"
-          class="fill-foreground font-medium"
-        >
-          {node.label}
-        </text>
-        <text
-          x={node.x + 12}
-          y={node.y + min(node.h / 2, 14) + 18}
-          font-size="10"
-          class="fill-muted-foreground"
-        >
-          ${round(node.value)} · {round(node.share * 100)}%
-        </text>
-      </g>
-    </svg>
-    """
+    labels
   end
 
   attr :id, :string, required: true

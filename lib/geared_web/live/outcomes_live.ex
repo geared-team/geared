@@ -4,7 +4,7 @@ defmodule GearedWeb.OutcomesLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.Charts
+  alias GearedWeb.{Charts, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
 
@@ -50,13 +50,15 @@ defmodule GearedWeb.OutcomesLive do
     since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
     curve = Analytics.survival_curve(socket.assigns.access)
     filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    o = Analytics.outcomes(filters)
 
     assign(socket,
       withheld: Geared.Analytics.Privacy.withheld?(filters),
       curve: curve,
       curve_ages: Enum.map(curve, & &1.age),
       curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
-      o: Analytics.outcomes(filters)
+      o: o,
+      slip: Analytics.SlipFlow.flows(o.rows)
     )
   end
 
@@ -130,6 +132,10 @@ defmodule GearedWeb.OutcomesLive do
           hint={survival_hint(@o)}
         />
       </section>
+
+      <.card id="slip-flow" title="Where the pull requests went">
+        <.slip_flow flows={@slip} />
+      </.card>
 
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="review-load" title="Review load">
@@ -435,4 +441,65 @@ defmodule GearedWeb.OutcomesLive do
   defp sync_errors([]), do: ""
   defp sync_errors([{_url, :no_token} | _]), do: "No GitHub token. Set GEARED_GITHUB_TOKEN."
   defp sync_errors(errors), do: "#{length(errors)} pull requests could not be read."
+
+  attr :flows, :list, required: true
+
+  defp slip_flow(assigns) do
+    merged = Enum.count(assigns.flows, & &1.merged)
+    escaped = Enum.count(assigns.flows, & &1.escaped)
+
+    charts =
+      for {m, format} <- [count: &Integer.to_string(round(&1)), cost: &usd/1],
+          do: {m, format, Analytics.SlipFlow.chart(assigns.flows, m)}
+
+    assigns = assign(assigns, merged: merged, escaped: escaped, charts: charts)
+
+    ~H"""
+    <%= if @flows == [] do %>
+      <.empty>No agent pull requests in this range.</.empty>
+    <% else %>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p id="slip-escapes" class="text-sm">
+          Escaped: <span class="font-semibold tabular-nums">{@escaped}</span>
+          of {@merged} merged pull requests{if @merged > 0,
+            do: ", #{round(@escaped / @merged * 100)}%"}, by the escape rule of each repository.
+        </p>
+        <.pill_group>
+          <button
+            :for={{m, label} <- [count: "Count", cost: "Dollars"]}
+            id={"slip-by-#{m}"}
+            type="button"
+            aria-pressed={to_string(m == :count)}
+            class="slip-measure rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-primary"
+            phx-click={
+              JS.set_attribute({"aria-pressed", "false"}, to: ".slip-measure")
+              |> JS.hide(to: ".slip-chart")
+              |> JS.show(to: "#slip-flow-#{m}")
+              |> JS.set_attribute({"aria-pressed", "true"})
+            }
+          >
+            {label}
+          </button>
+        </.pill_group>
+      </div>
+      <div
+        :for={{m, format, chart} <- @charts}
+        id={"slip-flow-#{m}"}
+        class={["slip-chart mt-3", m != :count && "hidden"]}
+      >
+        <Viz.sankey
+          :if={chart.total > 0}
+          id={"slip-sankey-#{m}"}
+          chart={chart}
+          label={"Agent pull requests by #{if m == :count, do: "count", else: "cost"}"}
+          format={format}
+        />
+        <.empty :if={chart.total == 0}>No cost for these pull requests.</.empty>
+      </div>
+    <% end %>
+    <p class="mt-2 text-xs text-muted-foreground">
+      The agent pull requests with a link in this range, from the first commit to the end. Direct pushes are not here. First pass: no commit after the pull request opened. Production: only for repositories with a successful production deployment. The end follows the escape rule of each repository. Under the merge rule, failed checks on the merge commit are an escape, so they are orange. Dollars: the session cost split evenly across its pull requests.
+    </p>
+    """
+  end
 end

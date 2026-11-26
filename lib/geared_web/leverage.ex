@@ -1,6 +1,6 @@
 defmodule GearedWeb.Leverage do
   @moduledoc """
-  The leverage report: the three answers, the leverage map, the spend flow,
+  The leverage report: the three answers, the leverage map, the cost flow,
   human attention, work types and trim findings. The home page shows it for
   everyone or one team, and the person page shows it for one person, from
   the same functions, so the two never disagree.
@@ -32,7 +32,36 @@ defmodule GearedWeb.Leverage do
       attention: Analytics.attention(filters),
       work_types: Analytics.work_types(filters),
       modes: Analytics.mode_split(filters, period.overview.total),
-      flow: Analytics.spend_flow(filters)
+      cost: cost_data(filters)
+    }
+  end
+
+  # The cost flow at its finest grain, and the link of each waste node to
+  # the list of its sessions, for the same window and filters.
+  defp cost_data(filters) do
+    rows = Analytics.CostFlow.rows(filters)
+
+    team =
+      case filters.teams do
+        [one] -> one
+        _ -> nil
+      end
+
+    query = %{
+      from: DateTime.to_unix(filters.since),
+      # The link has whole seconds, so it ends one second later to keep the last rows.
+      to: DateTime.to_unix(filters.until) + 1,
+      team: team,
+      person: filters[:person]
+    }
+
+    %{
+      rows: rows,
+      total: Enum.sum_by(rows, & &1.cost),
+      waste: Analytics.CostFlow.waste(rows),
+      href: fn kind ->
+        ~p"/waste?#{query |> Map.put(:kind, kind) |> Map.reject(fn {_, v} -> is_nil(v) end)}"
+      end
     }
   end
 
@@ -119,10 +148,7 @@ defmodule GearedWeb.Leverage do
         </p>
       </.card>
       <.card id="flow" title="Where the money went">
-        <Viz.spend_flow id="spend-flow" flow={@report.flow} />
-        <p class="mt-2 text-xs text-muted-foreground">
-          All agent spend of the period, followed to the code that is still in the default branch. The cost of a session is split evenly across its pull requests.
-        </p>
+        <.cost_flow cost={@report.cost} />
       </.card>
     </div>
 
@@ -190,6 +216,63 @@ defmodule GearedWeb.Leverage do
       </ul>
       <.empty :if={@report.findings == []}>Nothing to trim in this period.</.empty>
     </.card>
+    """
+  end
+
+  @dims [type: "Work type", team: "Team", agent: "Agent", thread: "Thread"]
+
+  attr :cost, :map, required: true
+
+  defp cost_flow(assigns) do
+    assigns = assign(assigns, dims: @dims)
+
+    ~H"""
+    <p id="cost-waste" class="text-sm">
+      <%= if @cost.total > 0 do %>
+        Waste: <span class="font-semibold tabular-nums">{usd(@cost.waste)}</span>
+        of {usd(@cost.total)}, {round(@cost.waste / @cost.total * 100)}% of the spend.
+      <% else %>
+        No spend in this period.
+      <% end %>
+    </p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+      <span class="text-muted-foreground">Second column:</span>
+      <.pill_group>
+        <button
+          :for={{dim, label} <- @dims}
+          id={"cost-by-#{dim}"}
+          type="button"
+          aria-pressed={to_string(dim == :type)}
+          class="cost-dim rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-primary"
+          phx-click={
+            Enum.reduce(@dims, JS.set_attribute({"aria-pressed", "false"}, to: ".cost-dim"), fn {d, _},
+                                                                                                js ->
+              if d == dim,
+                do: JS.show(js, to: "#cost-flow-#{d}"),
+                else: JS.hide(js, to: "#cost-flow-#{d}")
+            end)
+            |> JS.set_attribute({"aria-pressed", "true"})
+          }
+        >
+          {label}
+        </button>
+      </.pill_group>
+    </div>
+    <div
+      :for={{dim, label} <- @dims}
+      id={"cost-flow-#{dim}"}
+      class={["mt-3", dim != :type && "hidden"]}
+    >
+      <Viz.sankey
+        id={"cost-sankey-#{dim}"}
+        chart={Geared.Analytics.CostFlow.chart(@cost.rows, dim, @cost.href)}
+        label={"Cost flow by #{String.downcase(label)}"}
+        format={&usd/1}
+      />
+    </div>
+    <p class="mt-2 text-xs text-muted-foreground">
+      All agent spend of the period, followed to the code that is still in the default branch. The cost of a session is split evenly across its pull requests. Waste needs the intent to write code: a code session with no commit, a closed pull request, a revert, and the lines that are no longer in the default branch at the last check in the first 30 days after the merge. A research, operations, reading or chat session without a commit is not waste. Select a waste node to see its sessions.
+    </p>
     """
   end
 

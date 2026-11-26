@@ -113,7 +113,6 @@ defmodule Geared.Analytics do
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate leverage_trail(filters), to: Overview
-  defdelegate spend_flow(filters), to: Overview
   defdelegate total_spend(filters), to: Overview
   defdelegate findings(filters, overview \\ nil), to: Trim
   defdelegate attention(filters), to: Attention

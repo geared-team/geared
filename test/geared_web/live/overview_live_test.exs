@@ -40,8 +40,47 @@ defmodule GearedWeb.OverviewLiveTest do
     assert has_element?(view, "#friction", "$2.50")
     assert has_element?(view, "#slip")
     assert has_element?(view, "#leverage-map")
-    assert has_element?(view, "#spend-flow")
+    assert has_element?(view, "#cost-sankey-type")
     refute has_element?(view, "#connect-first")
+  end
+
+  test "a waste node of the cost flow links to its sessions", %{conn: conn} do
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.tool_result"},
+                  "attributes" => [
+                    attr("session.id", "s1"),
+                    attr("tool_name", "Edit"),
+                    attr("success", "true"),
+                    attr("tool_use_id", "t1")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, "#cost-waste", "$2.50")
+
+    href =
+      view
+      |> element(~s(#cost-sankey-type-table a[href^="/waste?"]))
+      |> render()
+      |> then(&Regex.run(~r/href="([^"]+)"/, &1))
+      |> List.last()
+
+    {:ok, waste, _html} = live(conn, String.replace(href, "&amp;", "&"))
+    assert has_element?(waste, "#waste-s1", "$2.50")
   end
 
   test "without agent data, the overview points to the setup page", %{conn: conn} do

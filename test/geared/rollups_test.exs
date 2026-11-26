@@ -258,13 +258,17 @@ defmodule Geared.RollupsTest do
   # Every page function, for one set of filters.
   defp pages(f) do
     period = Analytics.period(f)
+    cost_flow = Geared.Analytics.CostFlow.rows(f)
+
+    # The cost flow keeps all spend, also the spend of subagent threads.
+    assert_in_delta Enum.sum_by(cost_flow, & &1.cost), Analytics.total_spend(f), 1.0e-6
 
     %{
       summary: Analytics.summary(f),
       series: {Analytics.series(f, "hour"), Analytics.series(f, "day")},
       overview: period,
       trail: Analytics.leverage_trail(f),
-      flow: Analytics.spend_flow(f),
+      cost_flow: cost_flow,
       findings: Analytics.findings(f, period.overview),
       attention: Analytics.attention(f),
       work_types: Analytics.work_types(f),

@@ -30,6 +30,7 @@ defmodule GearedWeb.Router do
       live "/outcomes", OutcomesLive
       live "/delivery", DeliveryLive
       live "/changes", ChangesLive
+      live "/waste", WasteLive
     end
 
     live_session :admin, on_mount: [{GearedWeb.UserAuth, :require_admin}] do
