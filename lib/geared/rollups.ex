@@ -447,28 +447,30 @@ defmodule Geared.Rollups do
   Returns the number of sessions.
   """
   def run do
-    {:ok, count} =
+    locked(fn ->
+      # The delete returns the rows that it removes, so a queue row that
+      # commits later stays for the next run.
+      %{rows: rows} = Repo.query!("DELETE FROM rollup_queue RETURNING session_id")
+      ids = rows |> Enum.map(&hd/1) |> Enum.uniq()
+      refresh(ids)
+      length(ids)
+    end) || 0
+  end
+
+  # Runs `fun` in a transaction that holds the rollup lock, so only one
+  # process writes rollup rows, also with more than one node. Returns nil
+  # when another process holds the lock.
+  defp locked(fun) do
+    {:ok, result} =
       Repo.transaction(
         fn ->
-          # One refresh at a time, also with more than one node.
           %{rows: [[locked]]} = Repo.query!("SELECT pg_try_advisory_xact_lock(4242001)")
-
-          with true <- locked,
-               %{rows: [[max]]} when max != nil <- Repo.query!("SELECT max(id) FROM rollup_queue") do
-            %{rows: rows} =
-              Repo.query!("SELECT DISTINCT session_id FROM rollup_queue WHERE id <= $1", [max])
-
-            refresh(Enum.map(rows, &hd/1))
-            Repo.query!("DELETE FROM rollup_queue WHERE id <= $1", [max])
-            length(rows)
-          else
-            _ -> 0
-          end
+          if locked, do: fun.()
         end,
         timeout: :infinity
       )
 
-    count
+    result
   end
 
   @doc "Adds sessions to the queue. `Geared.Activity.insert/3` calls it in its transaction."
@@ -498,9 +500,14 @@ defmodule Geared.Rollups do
   @doc """
   Refreshes the sessions with a raw row in the day before
   `backfill_before`, and moves it one day back. Returns `:done` when no
-  older row exists, else `:more`.
+  older row exists, `:busy` when another process holds the rollup lock,
+  else `:more`.
   """
   def backfill(step \\ 86_400) do
+    locked(fn -> backfill_day(step) end) || :busy
+  end
+
+  defp backfill_day(step) do
     case backfill_before() do
       nil ->
         :done
@@ -515,7 +522,12 @@ defmodule Geared.Rollups do
             timeout: :infinity
           )
 
-        refresh(Enum.map(rows, &hd/1))
+        ids = Enum.map(rows, &hd/1)
+
+        # Facts that rows of an older release wrote during the deploy lack
+        # the newer columns.
+        SessionFacts.refresh(ids)
+        refresh(ids)
 
         %{rows: [[older]]} =
           Repo.query!(

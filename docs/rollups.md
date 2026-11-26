@@ -82,6 +82,8 @@ Changes to the planned design:
 - A Codex subagent thread is part of its main session on every page: in the session counts, the spend flow, the spend without a commit, the session costs of delivery, outcomes and configurations, the work types and the mode split. The link of a thread is a session fact for all time, not only for one day around the window. This fixes the known gap of the thread work.
 - People, the loom and the seats count the rows with a kind from all sources, not only OpenTelemetry rows. Rows without a kind are in no rollup.
 - The hook sizes rule of the context page (`hooked`) is a fact of the session for all time, not for the window.
+- The savings estimate of a request comes from its whole session, also the requests after the end of the window. Before, a session ended at the end of the window.
+- Pages load their data once on the first visit, when the socket connects. The first HTML shows that the data loads.
 
 ## 6. Equal to raw
 
@@ -118,6 +120,14 @@ These rules from `Geared.Analytics.Timing` are in the turn builder. Changes:
 - The job builds the history in day batches, from now back to the oldest row, between the refreshes of the queue. A batch builds again all sessions with a row in its day, so ingest goes on during the backfill.
 - Until the backfill is done, a page reads the hours before `backfill_before` from raw rows, so it is correct but slow for old windows.
 - `Geared.Retention.run/1` deletes nothing while the backfill runs, because a rollup row cannot come back after its raw rows are gone.
+- The job and the backfill hold the same advisory lock. The job deletes the queue rows first (`DELETE ... RETURNING`) and builds exactly those sessions, so a queue row that commits later stays for the next run.
+- Each backfill batch also builds the session facts of its sessions again, so facts that an older release wrote during the deploy get the new columns.
+
+Known limits:
+
+- During a rolling deploy, nodes of the older release add rows but do not queue their sessions. If such a row has a time after `backfill_before`, no batch builds it. After such a deploy, set `backfill_before` to the current hour again, and the job builds the history again.
+- While a session is in the queue, a page builds it from raw rows, so its hours before the retention limit are missing until the job runs (at most a few seconds).
+- The price list, the tool categories and the timing limits are in the stored rows. After a change of one of them, set `backfill_before` to the current hour, so the job builds all rows again.
 
 ## 10. Slower cells: causes and fixes
 

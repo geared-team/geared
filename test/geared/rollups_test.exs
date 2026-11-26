@@ -1,5 +1,7 @@
 defmodule Geared.RollupsTest do
-  use Geared.DataCase, async: true
+  # The job holds a lock for all rollup writes until the end of the test
+  # transaction, so tests that run the job do not run at the same time.
+  use Geared.DataCase, async: false
 
   alias Geared.{Analytics, Ingest, Repo, Rollups}
   alias Geared.Analytics.{Savings, Supervision}

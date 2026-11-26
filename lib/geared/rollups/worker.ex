@@ -35,10 +35,7 @@ defmodule Geared.Rollups.Worker do
       try do
         Rollups.run()
 
-        case Rollups.backfill() do
-          :more -> 0
-          :done -> interval
-        end
+        if Rollups.backfill() == :more, do: 0, else: interval
       rescue
         e ->
           Logger.error("Geared.Rollups failed: #{Exception.message(e)}")
