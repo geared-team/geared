@@ -6,18 +6,69 @@ Geared measures leverage by team, and also for each person. The people page show
 
 ## Run Geared
 
+### Try Geared on your laptop
+
+You need Docker or Podman with Compose. Three commands show your own Claude Code session on the Geared overview. You do not need the source code, an account or a token.
+
+1. Download the Compose file and start Geared:
+
+   ```sh
+   curl -fsSL https://geared.team/compose.yaml -o compose.yaml
+   GEARED_MIN_GROUP_SIZE=1 docker compose up -d
+   ```
+
+2. Open http://localhost:4000/setup.
+3. Copy the Claude Code command from step 2 of the setup page into a terminal. Then give Claude Code a prompt. On this machine, the command is:
+
+   ```sh
+   CLAUDE_CODE_ENABLE_TELEMETRY=1 \
+   OTEL_METRICS_EXPORTER=otlp \
+   OTEL_LOGS_EXPORTER=otlp \
+   OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4000 \
+   claude
+   ```
+
+4. Open http://localhost:4000. The overview shows your session about 5 s after the first prompt.
+
+With Podman, write `podman compose` in place of `docker compose`.
+
+- `GEARED_MIN_GROUP_SIZE=1` lets the overview show the numbers of a team with one person. Without it, the overview shows "Fewer than 5 people" in place of your numbers, and only the session page shows your session (see "Minimum group"). To keep the setting for each `docker compose up -d`, put the line `GEARED_MIN_GROUP_SIZE=1` in a file `.env` next to `compose.yaml`.
+- Nobody logs in, because Geared runs open until the first person exists. The port listens only on 127.0.0.1, so other machines cannot open Geared. To add a login, see "Add the first admin".
+- OpenTelemetry alone shows the session, its cost, tokens, prompts, tool calls and human attention. The Geared client adds commits and pull request links, so Leverage, Cost per change and Slip get numbers (see "What the Geared client adds").
+- To see full pages before your own data arrives, click "Load sample data" on the setup page (see "Sample data").
+- To stop Geared, run `docker compose down`. To also delete all data, run `docker compose down -v`.
+
+The times of this path on a Mac, with Podman 4.8 in a QEMU machine with 4 CPUs and Compose v2.23, in three runs from empty volumes:
+
+| Step | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| `curl` downloads `compose.yaml` | 0.1 s | 0.0 s | 0.1 s |
+| `docker compose up -d` returns | 3.5 s | 3.1 s | 3.0 s |
+| The first page answers | 2.2 s | 2.1 s | 1.9 s |
+| The agent sends its first session | 0.6 s | 0.5 s | 0.4 s |
+| The overview shows the session | 0.3 s | 0.2 s | 0.3 s |
+| Total | 6.5 s | 6.0 s | 5.7 s |
+
+- The images were already on the machine. The pull is about 210 MB: Geared is 51 MB and PostgreSQL 17 is 161 MB, compressed. At 100 Mbit/s, the pull adds about 17 s.
+- `curl` read `compose.yaml` from the disk, because https://geared.team/compose.yaml does not exist yet.
+- The agent step sent a real Claude Code capture (`test/support/fixtures/claude_interactive_*.json`) with new times and a new session ID, in place of a live Claude Code session. Claude Code sends its events about 5 s after each prompt, and its metrics every 60 s.
+- The check for the overview read the page through the LiveView socket, as a browser does, and looked for "Sessions 1".
+- The times do not include the time that a person needs to read and type.
+
 ### With Docker Compose
 
-1. Run `docker compose up -d`.
-2. Open http://localhost:4000. The overview links to the setup page.
-3. On the setup page, make a token, run the command for your agent, and wait for the first event (see "Connect an agent").
+1. Download `compose.yaml` (see "Try Geared on your laptop"), or use the file in this folder.
+2. Run `docker compose up -d`.
+3. Open http://localhost:4000. The overview links to the setup page.
+4. On the setup page, make a token, run the command for your agent, and wait for the first event (see "Connect an agent").
 
-Compose pulls the image in `GEARED_IMAGE`. The default is `ghcr.io/geared/geared:latest`, which is not published yet. When the pull fails, Compose builds the image from this folder. The build took 70 s on 4 CPUs.
+Compose pulls the image in `GEARED_IMAGE`. The default is `ghcr.io/geared-team/geared:latest`. The "Image" workflow builds it for linux/amd64 and linux/arm64 at each version tag (`v1.2.3`), and pushes the tags `1.2.3`, `1.2` and `latest`. A manual run of the workflow pushes `edge` and the commit SHA. To use your own build, run `docker build -t ghcr.io/geared-team/geared .` in this folder before `docker compose up -d`. The build took 94 s on 4 CPUs.
 
 At the first start, Geared makes a random secret key and keeps it in the `data` volume. The key signs the login cookies, so keep the volume. To use your own key, set `SECRET_KEY_BASE`.
 
 Set these variables before `docker compose up -d` when you need them:
 
+- `GEARED_BIND`: the host address of the port. The default is `127.0.0.1`, so only this machine can open Geared. On a team server, set `GEARED_BIND=0.0.0.0`, so the agents on other machines can send. Before other people can reach Geared, add the first admin and make an ingest token.
 - `GEARED_PORT`: the port on the host. The default is 4000.
 - `PHX_HOST`, `PHX_URL_PORT` and `PHX_URL_SCHEME`: the public URL in the login emails. The setup page shows the address that your browser used.
   - Without `PHX_HOST`, the pages work by name and by IP address over plain HTTP.
@@ -28,8 +79,6 @@ Set these variables before `docker compose up -d` when you need them:
 - `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS`, `GEARED_MIN_GROUP_SIZE` and the SMTP variables: see the sections below.
 
 To change a variable later, set it and run `docker compose up -d` again. Compose starts Geared again with the new value in about 15 s.
-
-On a Mac with Podman and Compose v2.23, `docker compose up -d` with a built image showed the first page after 6 to 7 s. The first agent session showed on the overview 40 s to 61 s after `docker compose up -d`, in three runs from empty volumes. The pull of the image is not in these times.
 
 ### With Elixir
 
@@ -48,6 +97,22 @@ Geared runs open until the first person exists. Everyone who can open it sees al
 People log in with a magic link. A person enters their email on the login page, and Geared sends a link that works once, for 15 minutes. There is no registration: an admin invites each person by email.
 
 ### Add the first admin
+
+While no person exists, Geared writes a link with a setup code to its log at each start. The link opens the page "Create the first admin". This way needs no email:
+
+1. Run `docker compose logs geared | grep first-admin`. Without Docker, read the log of `mix phx.server`.
+2. Open the link, for example `http://localhost:4000/first-admin/<code>`.
+3. Enter your email and click "Create the admin and log in".
+
+The page adds you as an admin and logs you in. After the first person exists, the page gives 404, also with the right code.
+
+The rules of the page:
+
+- The code comes from the secret key: 128 bits. It stays the same after a restart and on every machine of the instance. A wrong code gives 404.
+- Only a person who can read the log gets the code. The magic links of a server without `SMTP_HOST` also go to the log, so the log already needs this protection.
+- The page does not trust the address of the request. In a container, a request from the host comes from the container network, not from 127.0.0.1. Behind a proxy on the same machine, every request from the internet comes from 127.0.0.1. Geared ignores `X-Forwarded-For`, which a client can forge.
+
+You can also use `GEARED_ADMIN_EMAIL`:
 
 1. Set `GEARED_ADMIN_EMAIL` to your email, for example `GEARED_ADMIN_EMAIL=ana@acme.com mix phx.server`. With Docker Compose, export the variable before `docker compose up`.
 2. Start Geared. At each start, Geared adds this person as an admin, or makes the existing person an admin.
@@ -86,11 +151,29 @@ Open http://localhost:4000/setup. The page has three steps:
 2. Copy the command for Claude Code or Codex into a terminal. The command sets the variables only for that process, so it changes no file.
 3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview. With fewer than 5 people, the overview shows a notice instead of numbers. A person alone who logs in with the email that the agent sends sees the numbers (see "Minimum group").
 
-The commands use the address that your browser used to open Geared. Open Geared with the address that the machines of the agents can reach.
+The commands use the address that your browser used to open Geared. Open Geared with the address that the machines of the agents can reach. When the browser opened `localhost`, the commands use `127.0.0.1`: an agent can try the IPv6 address `::1` first, and Compose publishes the port only on `127.0.0.1`.
 
 Below the three steps, the page shows the configuration that keeps telemetry on for every session, the managed settings for a company, the hooks that link pull requests, and the other agents. It also shows when Geared received the last event from each agent.
 
 Geared accepts OTLP over HTTP with protobuf or JSON, on `POST /v1/metrics` and `POST /v1/logs`. It also accepts bodies compressed with gzip. Agent hooks send JSON to `POST /v1/hooks`.
+
+### What the Geared client adds
+
+OpenTelemetry alone is enough to see a Claude Code session on the overview. A test from empty volumes with only the OpenTelemetry variables showed:
+
+- On the overview: 1 interactive session, its spend, 3 prompts, the share of short prompts, the time that the agent waited for a person, human hours and the work type of the session.
+- On the session page: the duration, the cost, the requests, the tokens and a timeline of prompts and model requests.
+- Leverage, Cost per change and Slip had no numbers, because Geared knew no commit and no pull request of the session.
+
+Human hours come from the OpenTelemetry prompts when a session has no hook prompts (see "Habit, seats and supervision load").
+
+The hooks and the Geared client add these facts:
+
+- The SHA of each `git commit` and the URL of each `gh pr create`. With `GEARED_GITHUB_TOKEN`, Geared then finds the merged pull requests and the direct pushes, and Leverage, Cost per change and Slip get numbers.
+- The end of each turn (Stop), so the turns, the waits and the human hours are exact.
+- The features of each prompt for the turn classes, the subagents, the permission prompts, the interrupts and the configuration fingerprints.
+
+The client is a Rust program in the `client` folder. There is no download yet. To get it, build it from the source with `cargo install --path client`, then add the `hooks` block from the setup page (see "The Geared client").
 
 ### Ingest tokens
 
@@ -575,6 +658,22 @@ GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused PORT=4001 mix phx.server
 ```
 
+### Sample data
+
+An admin can load the same data into a new instance, to see full pages before their own data arrives:
+
+1. Open the setup page.
+2. Click "Load sample data". The button shows only while Geared has no data. The load took 16 s in the container.
+3. To remove the data, click "Remove sample data" in the bar at the top of each page. The removal took 0.1 s.
+
+The rules:
+
+- `Geared.SampleData` runs `priv/repo/demo_seeds.exs` in one transaction. The transaction locks the data tables, so no other row arrives during the load, and every row in them at the end is sample data. A load that fails leaves nothing.
+- Geared keeps the keys of the sample rows in the `sample_data` table: the session IDs, the IDs of the rows in the tables without a `session_id` column, and the seat counts.
+- The removal deletes the rows of the sample sessions in each table with a `session_id` column, rollup rows included, and the rows with the kept IDs in the other tables. Rows that arrived after the load stay. A seat stays when an admin changed its count.
+- While the sample data is loaded, each page shows a bar that says so. The setup page does not count the sample sessions as the first event of an agent.
+- The weekly digest and the budget alerts do not mark the sample data. Remove it before you turn them on.
+
 ## Scale
 
 `priv/repo/scale_seeds.exs` makes the data of a large company: 200 people in 15 teams, 180 days, and 3 to 8 sessions for each person on each working day. OpenTelemetry goes through the ingest path. The hook rows come from the same functions as the hook endpoint. Use a separate database:
@@ -729,9 +828,10 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Labels (`/labels`):** the opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
 - **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
-- **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
+- **Setup (`/setup`):** the first token, the command for each agent, the first event, the "Load sample data" button, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.
+- **First admin (`/first-admin/<code>`):** adds the first admin with the setup code from the log. It gives 404 after the first person exists.
 
 ## Metric labels
 
