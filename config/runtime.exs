@@ -21,6 +21,13 @@ if config_env() != :test do
   config :geared, :github, token: System.get_env("GEARED_GITHUB_TOKEN")
 end
 
+# GitHub deployment environments that count as production, separated by
+# commas, for example "production,github-pages". The default is "production".
+if names = env.("GEARED_PRODUCTION_ENVIRONMENTS") do
+  config :geared,
+    production_environments: names |> String.split(",", trim: true) |> Enum.map(&String.trim/1)
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

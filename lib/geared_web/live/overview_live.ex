@@ -121,7 +121,7 @@ defmodule GearedWeb.OverviewLive do
           <.empty :if={@overview.teams == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is an agent pull request merged in the period. Human hours are Claude Code active time. Spend per change divides all agent spend by the merged changes, so work that did not ship counts too.
+          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Human hours are Claude Code active time. Spend per change divides all agent spend by the deliveries, so work that did not ship counts too.
         </p>
       </.card>
     </Layouts.app>

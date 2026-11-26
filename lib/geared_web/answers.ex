@@ -41,7 +41,7 @@ defmodule GearedWeb.Answers do
     answer("–", "Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged.")
   end
 
-  defp ratio(_now, _previous, %{github: :no_links}) do
+  defp ratio(%{deliveries: 0}, _previous, %{github: :no_links}) do
     answer(
       "–",
       "No agent pull request is linked yet. Install the hook from the setup page on each machine."
@@ -49,13 +49,16 @@ defmodule GearedWeb.Answers do
   end
 
   defp ratio(%{deliveries: 0}, _previous, _context) do
-    answer("–", "No agent pull request merged in this period.")
+    answer(
+      "–",
+      "No agent change was merged or pushed to a default branch in this period."
+    )
   end
 
-  defp ratio(%{deliveries: n, autonomous_deliveries: n}, _previous, _context) do
+  defp ratio(%{deliveries: n, autonomous_deliveries: n} = now, _previous, _context) do
     answer(
-      "#{n} merged",
-      "#{changes(n)} merged, all from autonomous sessions, so there is no ratio. An autonomous session has no person in it."
+      "#{n} delivered",
+      "#{changes(n)} delivered, all from autonomous sessions, so there is no ratio. An autonomous session has no person in it.#{direct(now)}#{production(now)}"
     )
   end
 
@@ -63,8 +66,8 @@ defmodule GearedWeb.Answers do
     interactive = now.deliveries - now.autonomous_deliveries
 
     answer(
-      "#{interactive} merged",
-      "#{changes(interactive)} merged, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it.#{autonomous(now)}"
+      "#{interactive} delivered",
+      "#{changes(interactive)} delivered, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it.#{autonomous(now)}#{direct(now)}#{production(now)}"
     )
   end
 
@@ -72,7 +75,7 @@ defmodule GearedWeb.Answers do
     %{
       value: "#{number(now.ratio)} / h",
       sentence:
-        "#{changes(now.deliveries - now.autonomous_deliveries)} merged for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.#{autonomous(now)}",
+        "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.#{autonomous(now)}#{direct(now)}#{production(now)}",
       delta: delta(now.ratio, previous && previous.ratio, :up)
     }
   end
@@ -80,7 +83,38 @@ defmodule GearedWeb.Answers do
   defp autonomous(%{autonomous_deliveries: 0}), do: ""
 
   defp autonomous(%{autonomous_deliveries: n}),
-    do: " Autonomous sessions merged #{changes(n)} more. The ratio does not count them."
+    do: " Autonomous sessions delivered #{changes(n)} more. The ratio does not count them."
+
+  defp direct(%{direct: 1}),
+    do: " 1 delivery reached the default branch without a pull request."
+
+  defp direct(%{direct: n}) when n > 0,
+    do: " #{n} deliveries reached the default branch without a pull request."
+
+  defp direct(_now), do: ""
+
+  # Only repositories that report deployments to GitHub can show what
+  # reached production, so the sentence names them.
+  defp production(%{production: %{repos: [], deliveries: 0}}),
+    do:
+      " No repository of these changes reports production deployments to GitHub, so Geared cannot see which changes reached production."
+
+  defp production(%{production: p}) do
+    others =
+      case length(p.repos_without) do
+        0 -> ""
+        1 -> " 1 other repository has no deployment data."
+        n -> " #{n} other repositories have no deployment data."
+      end
+
+    " #{p.reached} of #{p.deliveries} changes in #{repos(p.repos)} reached production.#{others}"
+  end
+
+  defp production(_now), do: ""
+
+  defp repos([repo]), do: repo
+  defp repos(list) when length(list) <= 3, do: Enum.join(list, ", ")
+  defp repos(list), do: "#{length(list)} repositories with deployment data"
 
   defp friction(%{spend: spend}, _previous) when spend == 0 do
     answer(
@@ -90,7 +124,7 @@ defmodule GearedWeb.Answers do
   end
 
   defp friction(%{deliveries: 0} = now, _previous) do
-    answer(usd(now.spend), "Agents spent #{usd(now.spend)} and no agent pull request merged.")
+    answer(usd(now.spend), "Agents spent #{usd(now.spend)} and delivered no agent change.")
   end
 
   defp friction(now, previous) do
@@ -103,7 +137,7 @@ defmodule GearedWeb.Answers do
     %{
       value: usd(now.spend_per_delivery),
       sentence:
-        "Agents spent #{usd(now.spend)} for #{changes(now.deliveries)}: #{usd(now.spend_per_delivery)} per change.#{idle}",
+        "Agents spent #{usd(now.spend)} for #{changes(now.deliveries)}: #{usd(now.spend_per_delivery)} per change.#{idle}#{production(now)}",
       delta: delta(now.spend_per_delivery, previous && previous.spend_per_delivery, :down)
     }
   end
@@ -127,7 +161,7 @@ defmodule GearedWeb.Answers do
           "#{percent(now.rework)} of the pull requests needed more commits after they opened",
         now.rejected && "#{percent(now.rejected)} were closed without a merge",
         Map.get(now, :escape) &&
-          "#{percent(now.escape)} escaped: reverted, or failed the checks on the merge commit"
+          "#{percent(now.escape)} of the deliveries escaped: #{escape_rule(now[:escape_rules])}"
       ]
       |> Enum.reject(&(&1 in [nil, false]))
 
@@ -145,6 +179,15 @@ defmodule GearedWeb.Answers do
         )
     }
   end
+
+  defp escape_rule(%{production: p, merge: 0}) when p > 0,
+    do: "reverted after they reached production, or in a failed or rolled back deployment"
+
+  defp escape_rule(%{production: p, merge: m}) when p > 0,
+    do:
+      "for the #{p} in repositories with production deployments, reverted after production or in a failed or rolled back deployment. For the other #{m}, reverted or failed the checks on the merge commit"
+
+  defp escape_rule(_rules), do: "reverted, or failed the checks on the merge commit"
 
   defp answer(value, sentence), do: %{value: value, sentence: sentence, delta: nil}
 

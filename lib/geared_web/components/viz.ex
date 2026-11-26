@@ -129,7 +129,7 @@ defmodule GearedWeb.Viz do
         font-size="10"
         class="fill-muted-foreground font-mono"
       >
-        merged changes per week
+        delivered changes per week
       </text>
       <g :for={ray <- @rays}>
         <line

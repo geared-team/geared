@@ -18,13 +18,18 @@ defmodule Geared.Analytics.Delivery do
     worked in (`Geared.Analytics.Query.split_cost/2`).
   - Codex cost is estimated from tokens and list prices. A model without a
     price has no cost: nil, never zero.
+  - A delivery is a merged pull request or a direct push of the sessions
+    (`Geared.Outcomes.Deployments`). Production numbers exist only for
+    repositories with a successful production deployment. Lead time to
+    production starts at the first agent commit of the delivery: the
+    first hook commit of a pull request, or the pushed commit.
   """
 
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.Repo
   alias Geared.Activity.{Event, MetricPoint}
-  alias Geared.Outcomes.PullRequest
+  alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   def delivery(filters) do
     sessions = sessions(filters)
@@ -41,6 +46,8 @@ defmodule Geared.Analytics.Delivery do
     merged =
       for l <- links, MapSet.member?(merged_urls, l.url), into: MapSet.new(), do: l.session_id
 
+    deliveries = deliveries(prs, ids)
+
     %{
       funnel: [
         stage("Sessions", ids, costs),
@@ -50,7 +57,9 @@ defmodule Geared.Analytics.Delivery do
       ],
       repos: repos(commits, links, prs, costs),
       agents: agents(sessions, committed, links, prs, costs),
-      lead_times: lead_times(sessions, commits, prs),
+      lead_times:
+        sessions |> lead_times(commits, prs) |> Map.put(:to_production, to_production(deliveries)),
+      production: production(deliveries),
       coverage: coverage(filters, committed)
     }
   end
@@ -142,6 +151,97 @@ defmodule Geared.Analytics.Delivery do
       commit_to_pr: median(to_pr),
       pr_to_merge: median(to_merge)
     }
+  end
+
+  # Merged pull requests and direct pushes, with their production result
+  # and the time of their first agent commit.
+  defp deliveries(prs, ids) do
+    merged_prs = for {_url, %{state: "merged"} = pr} <- prs, do: pr
+    times = commit_times(Enum.flat_map(merged_prs, & &1.commit_shas))
+
+    merged =
+      for pr <- merged_prs do
+        %{
+          repo: pr.repo,
+          sha: pr.merge_commit_sha,
+          direct: false,
+          reverted_at: pr.reverted_at,
+          checks: pr.merge_checks,
+          first_commit:
+            pr.commit_shas
+            |> Enum.flat_map(&List.wrap(times[&1]))
+            |> Enum.min(DateTime, fn -> nil end)
+        }
+      end
+
+    direct =
+      from(d in DirectDelivery,
+        where: d.session_id in ^ids,
+        select: %{
+          repo: d.repo,
+          sha: d.sha,
+          direct: true,
+          reverted_at: d.reverted_at,
+          checks: d.checks,
+          first_commit: d.committed_at
+        }
+      )
+      |> Repo.all()
+
+    all = merged ++ direct
+
+    production =
+      from(p in "delivery_production",
+        where: p.sha in ^for(d <- all, d.sha, do: d.sha),
+        select:
+          {{p.repo, p.sha}, %{reached_at: type(p.reached_at, :utc_datetime), escape: p.escape}}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    Enum.map(
+      all,
+      &Map.merge(&1, production[{&1.repo, &1.sha}] || %{reached_at: nil, escape: nil})
+    )
+  end
+
+  # The time of the first hook row of each commit SHA.
+  defp commit_times(shas) do
+    from(e in Event,
+      where: e.kind == "commit" and fragment("?->>'sha'", e.data) in ^Enum.uniq(shas),
+      group_by: fragment("?->>'sha'", e.data),
+      select: {fragment("?->>'sha'", e.data), min(e.time)}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp to_production(deliveries) do
+    median(
+      for %{reached_at: %DateTime{} = r, first_commit: %DateTime{} = f} <- deliveries,
+          do: hours(f, r)
+    )
+  end
+
+  # Deliveries by repository, with the rule that decides escape there.
+  defp production(deliveries) do
+    deploy_repos = Deployments.deploy_repos()
+
+    deliveries
+    |> Enum.group_by(& &1.repo)
+    |> Enum.map(fn {repo, list} ->
+      deployed = MapSet.member?(deploy_repos, repo)
+
+      %{
+        repo: repo,
+        deliveries: length(list),
+        direct: Enum.count(list, & &1.direct),
+        deployed: deployed,
+        reached: if(deployed, do: Enum.count(list, & &1.reached_at)),
+        escaped: Enum.count(list, &Deployments.escaped?(&1, deploy_repos))
+      }
+    end)
+    |> Enum.sort_by(&{not &1.deployed, -&1.deliveries})
   end
 
   defp min_time(rows), do: rows |> Enum.map(& &1.time) |> Enum.min(DateTime)
