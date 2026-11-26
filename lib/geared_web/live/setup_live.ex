@@ -1,5 +1,9 @@
 defmodule GearedWeb.SetupLive do
-  @moduledoc "Shows the configuration that sends Claude Code and Codex telemetry to this server."
+  @moduledoc """
+  Leads a person from nothing to the first agent session: an ingest token,
+  one command, and the first event. Then it shows the configuration that
+  keeps telemetry on, links pull requests and connects the other agents.
+  """
 
   use GearedWeb, :live_view
 
@@ -15,11 +19,21 @@ defmodule GearedWeb.SetupLive do
 
     {:ok,
      socket
-     |> assign(url: GearedWeb.Endpoint.url())
      |> assign(form: to_form(%{"team" => "", "token" => ""}))
-     |> assign(cfg: %{url: GearedWeb.Endpoint.url(), team: "", token: ""})
+     |> assign(token_form: to_form(%{"team" => ""}, as: :new_token), new_token: nil)
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
      |> load_seen()}
+  end
+
+  # The agents use the address that this browser used to open Geared, so
+  # the commands work by name, by IP address and behind a proxy.
+  @impl true
+  def handle_params(_params, uri, socket) do
+    url =
+      uri |> URI.parse() |> Map.merge(%{path: nil, query: nil, fragment: nil}) |> URI.to_string()
+
+    cfg = Map.merge(%{team: "", token: ""}, socket.assigns[:cfg] || %{})
+    {:noreply, assign(socket, url: url, cfg: Map.put(cfg, :url, url))}
   end
 
   @impl true
@@ -34,6 +48,26 @@ defmodule GearedWeb.SetupLive do
      )}
   end
 
+  def handle_event("make_token", %{"new_token" => %{"team" => team}}, socket) do
+    if socket.assigns.current_scope.role == "admin" do
+      case Accounts.create_team_token(team, %{name: "setup"}) do
+        {:ok, token, record} ->
+          {:noreply,
+           assign(socket,
+             new_token: {record.team.name, token},
+             tokens?: true,
+             cfg: %{socket.assigns.cfg | team: "", token: token},
+             form: to_form(%{"team" => "", "token" => token})
+           )}
+
+        {:error, changeset} ->
+          {:noreply, assign(socket, token_form: to_form(changeset, as: :new_token))}
+      end
+    else
+      {:noreply, put_flash(socket, :error, "Only an admin can make a token.")}
+    end
+  end
+
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load_seen(socket)}
 
@@ -46,75 +80,167 @@ defmodule GearedWeb.SetupLive do
       <.page_header eyebrow="Setup">
         Connect an agent
         <:subtitle>
-          Geared receives OpenTelemetry over HTTP, with protobuf or JSON. The agents send nothing until you turn telemetry on.
+          Three steps: make a token, run one command, see the first event. The agents send nothing until you turn telemetry on.
         </:subtitle>
       </.page_header>
 
-      <div class="grid gap-3 md:grid-cols-2">
-        <.card id="seen" title="Data received">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Agent</.th>
-                <.th>OpenTelemetry</.th>
-                <.th>Hook</.th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                :for={agent <- ~w(claude_code codex gemini_cli cursor opencode)}
-                class="border-t border-border"
-              >
-                <td class="py-2 pr-4 font-medium">{agent_label(agent)}</td>
-                <td class="py-2 pr-4"><.seen at={@seen[{agent, "otel"}]} /></td>
-                <td class="py-2"><.seen at={@seen[{agent, "hook"}]} /></td>
-              </tr>
-            </tbody>
-          </table>
-        </.card>
+      <.card id="step-token" title="1. Make an ingest token">
+        <p class="text-sm text-muted-foreground">
+          The token decides the team of the data. After the first token, Geared refuses data without a valid token. Make one before other people can reach Geared. A single developer on one machine can skip this step.
+        </p>
 
-        <.card id="how" title="What Geared receives">
-          <ul class="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
-            <li>
-              OpenTelemetry: sessions, tokens, cost, tool results, permission decisions and active time.
-            </li>
-            <li>
-              The hook: the pull request URL of <code>gh pr create</code>
-              and the commit SHA and repository of <code>git commit</code>.
-            </li>
-            <li>GitHub: the state, size and code survival of the linked pull requests.</li>
-          </ul>
-        </.card>
-      </div>
+        <div
+          :if={@new_token}
+          id="new-token"
+          class="mt-3 rounded-xl border border-primary/40 bg-primary/5 p-4 text-sm"
+        >
+          <p>
+            The token for the team <strong>{elem(@new_token, 0)}</strong>. The commands below contain it. Copy it now: Geared shows it only once.
+          </p>
+          <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{elem(@new_token, 1)}</code></pre>
+        </div>
 
-      <.form
-        for={@form}
-        id="team-form"
-        phx-change="change"
-        class="grid max-w-2xl gap-3 sm:grid-cols-2"
+        <.form
+          :if={!@new_token and @current_scope.role == "admin"}
+          for={@token_form}
+          id="token-form"
+          phx-submit="make_token"
+          class="mt-3 flex flex-wrap items-end gap-3"
+        >
+          <.input field={@token_form[:team]} label="Team name" placeholder="platform" />
+          <.button variant="primary" class="mb-2">Make a token</.button>
+        </.form>
+
+        <.form
+          for={@form}
+          id="team-form"
+          phx-change="change"
+          class="mt-3 grid max-w-2xl gap-3 sm:grid-cols-2"
+        >
+          <.input
+            field={@form[:token]}
+            label={if @tokens?, do: "Paste a token (required)", else: "Or paste a token (optional)"}
+            placeholder="gt_..."
+            autocomplete="off"
+            phx-debounce="200"
+          />
+          <.input
+            field={@form[:team]}
+            label="Team name, without a token"
+            placeholder="platform"
+            phx-debounce="200"
+          />
+        </.form>
+        <p class="text-sm text-muted-foreground">
+          <%= if @tokens? do %>
+            This server has tokens, so it refuses data without a valid token. Paste a token to put it into the commands. An admin makes more tokens on the admin page.
+          <% else %>
+            This server has no tokens yet, so it accepts data without a token. The team name is only for a server without tokens.
+          <% end %>
+        </p>
+      </.card>
+
+      <.snippet
+        id="claude-session"
+        title="2. Start Claude Code with telemetry"
+        code={claude_env(@cfg)}
       >
-        <.input
-          field={@form[:token]}
-          label={if @tokens?, do: "Ingest token (required)", else: "Ingest token (optional)"}
-          placeholder="gt_..."
-          autocomplete="off"
-          phx-debounce="200"
-        />
-        <.input
-          field={@form[:team]}
-          label="Team name, without a token"
-          placeholder="platform"
-          phx-debounce="200"
-        />
-      </.form>
-      <p class="max-w-2xl text-sm text-muted-foreground">
-        An admin makes ingest tokens on the admin page. The token decides the team, so the team name is only for a server without tokens.
-        <%= if @tokens? do %>
-          This server has tokens, so it refuses data without a valid token.
+        <:help>
+          Paste this into a terminal and give Claude Code a prompt. The command changes no file, and only this session sends data. The agent sends to {@url}, the address of this page.
+        </:help>
+      </.snippet>
+
+      <.snippet id="codex-session" title="Or start Codex with telemetry" code={codex_flags(@cfg)}>
+        <:help>Codex reads the configuration from flags, so only this run sends data.</:help>
+      </.snippet>
+
+      <.card id="first-event" title="3. See the first event">
+        <%= if @seen == %{} do %>
+          <p id="waiting" class="flex items-center gap-2 text-sm">
+            <span class="inline-block size-2 animate-pulse rounded-full bg-primary" />
+            Waiting for the first event. Claude Code sends events about 5 seconds after each prompt.
+          </p>
+          <p class="mt-2 text-sm text-muted-foreground">
+            Nothing after a minute? Make sure that the machine of the agent can open {@url}. When this server has tokens, make sure that the command has the token.
+          </p>
         <% else %>
-          This server has no tokens yet, so it accepts data without a token.
+          <p id="received" class="flex items-center gap-2 text-sm">
+            <span class="inline-block size-2 rounded-full bg-success glow" /> Geared received data.
+            <.link navigate={~p"/"} class="font-medium underline">Open the overview</.link>
+            to see the session.
+          </p>
         <% end %>
-      </p>
+
+        <table class="mt-3 w-full text-sm">
+          <thead>
+            <tr>
+              <.th>Agent</.th>
+              <.th>OpenTelemetry</.th>
+              <.th>Hook</.th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              :for={agent <- ~w(claude_code codex gemini_cli cursor opencode)}
+              class="border-t border-border"
+            >
+              <td class="py-2 pr-4 font-medium">{agent_label(agent)}</td>
+              <td class="py-2 pr-4"><.seen at={@seen[{agent, "otel"}]} /></td>
+              <td class="py-2"><.seen at={@seen[{agent, "hook"}]} /></td>
+            </tr>
+          </tbody>
+        </table>
+      </.card>
+
+      <h2 class="mt-4 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+        Keep telemetry on
+      </h2>
+
+      <.snippet
+        id="claude-settings"
+        title="Claude Code: every session on this machine"
+        code={claude_settings(@cfg)}
+      >
+        <:help>
+          Add the <code>env</code>
+          block to <code>~/.claude/settings.json</code>. Merge it with an <code>env</code>
+          block that the file already has. This change applies to every new session.
+        </:help>
+      </.snippet>
+
+      <.snippet
+        id="claude-managed"
+        title="Claude Code: every machine in a company"
+        code={claude_managed(@cfg)}
+      >
+        <:help>
+          IT deploys the <code>env</code>
+          and <code>hooks</code>
+          blocks in <code>managed-settings.json</code>:
+          <code>/Library/Application Support/ClaudeCode/</code>
+          on macOS, <code>/etc/claude-code/</code>
+          on Linux, <code>C:\Program Files\ClaudeCode\</code>
+          on Windows. A user cannot override managed settings from their own settings files. The hooks need the Geared client on each machine (see below).
+        </:help>
+      </.snippet>
+
+      <.snippet
+        id="codex-config"
+        title="Codex: every run on this machine"
+        code={codex_toml(@cfg)}
+      >
+        <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
+      </.snippet>
+
+      <h2 class="mt-4 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+        Link pull requests
+      </h2>
+
+      <.snippet id="github" title="GitHub access" code={github_env()}>
+        <:help>
+          Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Set the variable before <code>docker compose up -d</code>, which starts Geared again with it.
+        </:help>
+      </.snippet>
 
       <.snippet id="client" title="The Geared client" code={client_install()}>
         <:help>
@@ -127,61 +253,20 @@ defmodule GearedWeb.SetupLive do
         </:help>
         <:help>
           Build it from the <code>client</code>
-          folder of the Geared repository and put it on the PATH. Run <code>geared status</code>
+          folder of the Geared repository with Rust, and put it on the PATH. Run
+          <code>geared status</code>
           to see the queue.
         </:help>
       </.snippet>
 
-      <.snippet id="claude-session" title="Claude Code: one session" code={claude_env(@cfg)}>
+      <.snippet id="claude-hooks" title="Claude Code: the hook" code={claude_hooks(@cfg)}>
         <:help>
-          Run this in a terminal. Only this session sends data. This test sends OpenTelemetry only. The hook that links pull requests is in the settings below.
-        </:help>
-      </.snippet>
-
-      <.snippet
-        id="claude-settings"
-        title="Claude Code: every session on this machine"
-        code={claude_settings(@cfg)}
-      >
-        <:help>
-          Add the <code>env</code>
-          and <code>hooks</code>
-          blocks to <code>~/.claude/settings.json</code>. This change applies to every new session.
-        </:help>
-        <:help>
-          The <code>env</code>
-          block turns on OpenTelemetry. The hook runs after each Bash command and sends the result to Geared, with the repository and the commit. Geared keeps only the pull request URL of
+          Add the <code>hooks</code>
+          block to <code>~/.claude/settings.json</code>
+          after you install the client. Merge it with the hooks that the file already has. The hook runs after each tool call and sends the result to Geared, with the repository and the commit. Geared keeps only the pull request URL of
           <code>gh pr create</code>
           and the SHA of <code>git commit</code>. It drops the command output.
         </:help>
-      </.snippet>
-
-      <.snippet
-        id="claude-managed"
-        title="Claude Code: every machine in a company"
-        code={claude_settings(@cfg)}
-      >
-        <:help>
-          IT deploys the same <code>env</code>
-          and <code>hooks</code>
-          blocks in <code>managed-settings.json</code>:
-          <code>/Library/Application Support/ClaudeCode/</code>
-          on macOS, <code>/etc/claude-code/</code>
-          on Linux, <code>C:\Program Files\ClaudeCode\</code>
-          on Windows. A user cannot override managed settings from their own settings files.
-        </:help>
-      </.snippet>
-
-      <.snippet id="codex-session" title="Codex: one run" code={codex_flags(@cfg)}>
-        <:help>Codex reads the configuration from flags, so only this run sends data.</:help>
-      </.snippet>
-
-      <.snippet
-        id="codex-config"
-        title="Codex: every run on this machine"
-        code={codex_toml(@cfg)}
-      >
-        <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
       </.snippet>
 
       <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@cfg)}>
@@ -194,6 +279,10 @@ defmodule GearedWeb.SetupLive do
           in Codex once and trust the Geared hook.
         </:help>
       </.snippet>
+
+      <h2 class="mt-4 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+        Other agents
+      </h2>
 
       <.snippet id="gemini" title="Gemini CLI" code={gemini_settings(@cfg)}>
         <:help>
@@ -213,12 +302,6 @@ defmodule GearedWeb.SetupLive do
           and set <code>GEARED_SERVER</code>
           to {@url}, and <code>GEARED_TOKEN</code>
           to the ingest token. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. The plugin follows the OpenCode documentation and is not tested yet.
-        </:help>
-      </.snippet>
-
-      <.snippet id="github" title="Pull requests: GitHub access" code={github_env()}>
-        <:help>
-          Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Without a token, Geared uses the login of the GitHub CLI (<code>gh auth token</code>) on the machine that runs Geared.
         </:help>
       </.snippet>
 
@@ -317,7 +400,12 @@ defmodule GearedWeb.SetupLive do
     Enum.join(vars ++ ["claude"], "\n")
   end
 
-  defp claude_settings(c) do
+  defp claude_settings(c),
+    do: Jason.encode!(%{"env" => Jason.OrderedObject.new(claude_vars(c))}, pretty: true)
+
+  defp claude_hooks(c), do: Jason.encode!(%{"hooks" => hooks("claude_code", c)}, pretty: true)
+
+  defp claude_managed(c) do
     Jason.encode!(
       Jason.OrderedObject.new([
         {"env", Jason.OrderedObject.new(claude_vars(c))},

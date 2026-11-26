@@ -41,6 +41,13 @@ defmodule GearedWeb.OverviewLiveTest do
     assert has_element?(view, "#slip")
     assert has_element?(view, "#leverage-map")
     assert has_element?(view, "#spend-flow")
+    refute has_element?(view, "#connect-first")
+  end
+
+  test "without agent data, the overview points to the setup page", %{conn: conn} do
+    Geared.Repo.delete_all(Geared.Activity.Event)
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, ~s(#connect-first a[href="/setup"]))
   end
 
   test "people link to a page for each person with their loom", %{conn: conn} do

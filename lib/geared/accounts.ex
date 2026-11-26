@@ -139,6 +139,20 @@ defmodule Geared.Accounts do
     end
   end
 
+  @doc """
+  Adds a token for the team named `team_name`, and adds the team first when
+  it does not exist. Returns the same as `create_ingest_token/2`.
+  """
+  def create_team_token(team_name, attrs) do
+    case Repo.get_by(Team, name: String.trim(team_name)) do
+      nil ->
+        with {:ok, team} <- create_team(%{name: team_name}), do: create_ingest_token(team, attrs)
+
+      team ->
+        create_ingest_token(team, attrs)
+    end
+  end
+
   @doc "Whether an ingest token was ever made. Revoked tokens count."
   def ingest_tokens?, do: Repo.exists?(IngestToken)
 

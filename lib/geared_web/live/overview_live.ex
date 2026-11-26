@@ -41,6 +41,7 @@ defmodule GearedWeb.OverviewLive do
     period = Analytics.period(filters)
 
     assign(socket,
+      no_data?: is_nil(first),
       overview: period.overview,
       report: Leverage.report_data(filters, period),
       teams: Analytics.teams(socket.assigns.current_scope.teams)
@@ -59,6 +60,13 @@ defmodule GearedWeb.OverviewLive do
           What the agents delivered for the human attention and the money they took, and whether it lasted.
         </:subtitle>
       </.page_header>
+
+      <.card :if={@no_data?} id="connect-first" title="No agent data yet">
+        <p class="text-sm">
+          Connect an agent to see its first session here. It takes one command.
+          <.link navigate={~p"/setup"} class="font-medium underline">Open the setup page</.link>
+        </p>
+      </.card>
 
       <div id="filters" class="flex flex-wrap items-center gap-2">
         <.pill_group>
