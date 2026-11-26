@@ -21,6 +21,14 @@ defmodule GearedWeb.SettingsLiveTest do
     view |> element("#{row} button", "Edit") |> render_click()
     refute render(view) =~ "B000/secret"
     assert has_element?(view, ~s(#setting-form input[placeholder*="Leave blank to keep it"]))
+
+    # A failed save builds the form from the stored row, so check that path too.
+    view
+    |> form("#setting-form", setting: %{team: "", budget_usd: "-5", slack_webhook: ""})
+    |> render_submit()
+
+    assert has_element?(view, "#setting-form", "must be greater than 0")
+    refute render(view) =~ "B000/secret"
   end
 
   test "the test digest shows the digest and sends it to the webhook", %{conn: conn} do

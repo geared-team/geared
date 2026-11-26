@@ -241,8 +241,10 @@ defmodule Geared.NotifyTest do
     end
 
     tick.(start_supervised!({Scheduler, enabled: true, first_run: 60_000}))
-    # The digest, then the 80% and the 100% alert.
-    for _ <- 1..3, do: assert_received({:slack, "/services/T000/B000/secret", _})
+    # The digest, then the 80% and the 100% alert, each with Block Kit blocks.
+    for _ <- 1..3 do
+      assert_received {:slack, "/services/T000/B000/secret", %{"text" => _, "blocks" => [_ | _]}}
+    end
 
     stop_supervised!(Scheduler)
     tick.(start_supervised!({Scheduler, enabled: true, first_run: 60_000}))
