@@ -1,0 +1,169 @@
+defmodule GearedWeb.PeopleLive do
+  @moduledoc "Adoption: who uses the agents, how often and with which agent."
+
+  use GearedWeb, :live_view
+
+  alias Geared.{Activity, Analytics}
+  alias GearedWeb.Charts
+
+  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
+
+  @impl true
+  def mount(_params, _session, socket) do
+    if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
+    {:ok, assign(socket, ranges: @ranges)}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    team = if params["team"] in [nil, ""], do: nil, else: params["team"]
+    {:noreply, socket |> assign(range: range, team: team) |> load()}
+  end
+
+  @impl true
+  def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
+
+  defp load(socket) do
+    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
+    now = DateTime.utc_now()
+
+    filters = %{
+      since: DateTime.add(now, -days * 86_400),
+      until: now,
+      team: socket.assigns.team,
+      agent: nil
+    }
+
+    p = Analytics.people(filters)
+
+    assign(socket,
+      p: p,
+      teams: Analytics.teams(),
+      weeks: Enum.map(p.weekly, &elem(&1, 0)),
+      weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end)
+    )
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash}>
+      <.page_header eyebrow="People">
+        Who uses the agents
+        <:subtitle>
+          Adoption by person and team: sessions, active days and agents. Ratio, Friction and Slip stay at team level on the overview.
+        </:subtitle>
+      </.page_header>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <.pill_group>
+          <.pill
+            :for={{key, label, _} <- @ranges}
+            id={"range-#{key}"}
+            active={key == @range}
+            patch={~p"/people?#{params(key, @team)}"}
+          >
+            {label}
+          </.pill>
+        </.pill_group>
+        <.pill_group :if={@teams != []}>
+          <.pill
+            :for={team <- [nil | @teams]}
+            active={team == @team}
+            patch={~p"/people?#{params(@range, team)}"}
+          >
+            {team || "All teams"}
+          </.pill>
+        </.pill_group>
+      </div>
+
+      <div class="grid gap-3 lg:grid-cols-3">
+        <.stat
+          id="stat-active"
+          label="Active people"
+          value={"#{@p.active}"}
+          hint="people with at least one session in the period"
+        />
+        <.card id="weekly" title="Active people per week" class="lg:col-span-2">
+          <Charts.stacked_columns
+            id="chart-weekly"
+            buckets={@weeks}
+            series={[{"people", "People", "var(--chart-2)"}]}
+            values={@weekly}
+            format={&int/1}
+            integer
+            bucket_label={&Calendar.strftime(&1, "%b %-d")}
+          />
+        </.card>
+      </div>
+
+      <.card id="by-team" title="By team">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Team</.th>
+                <.th numeric>People</.th>
+                <.th numeric>Sessions</.th>
+                <.th numeric>Sessions per person</.th>
+              </tr>
+            </thead>
+            <tbody class="font-mono text-xs">
+              <tr :for={t <- @p.teams} class="border-t border-border">
+                <td class="py-2.5 pr-4 font-sans text-sm">{t.team || "no team.name"}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
+                <td class="py-2.5 text-right tabular-nums">
+                  {Float.round(t.sessions / t.people, 1)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <.empty :if={@p.teams == []} />
+        </div>
+      </.card>
+
+      <.card id="people" title="People">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Person</.th>
+                <.th>Team</.th>
+                <.th>Agents</.th>
+                <.th numeric>Sessions</.th>
+                <.th numeric>Active days</.th>
+                <.th>Last active</.th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={person <- @p.people} class="border-t border-border">
+                <td class="py-2.5 pr-4">{person.person || "unknown (no email in the data)"}</td>
+                <td class="py-2.5 pr-4">{person.team || "–"}</td>
+                <td class="py-2.5 pr-4">{Enum.map_join(person.agents, ", ", &agent_label/1)}</td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                  {person.sessions}
+                </td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                  {person.active_days}
+                </td>
+                <td class="py-2.5 font-mono text-xs text-muted-foreground">
+                  {ago(person.last_active)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <.empty :if={@p.people == []} />
+        </div>
+        <p class="mt-3 text-xs text-muted-foreground">
+          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order.
+        </p>
+      </.card>
+    </Layouts.app>
+    """
+  end
+
+  defp params(range, team),
+    do: %{range: range, team: team} |> Map.reject(fn {_, v} -> is_nil(v) end)
+end

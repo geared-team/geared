@@ -126,6 +126,18 @@ defmodule Geared.Outcomes do
     |> Enum.sum_by(&(&1["endingLine"] - &1["startingLine"] + 1))
   end
 
+  @doc """
+  What the outcome numbers can show: `:no_token` without a GitHub token,
+  `:no_links` when no agent pull request is linked yet, else `:ok`.
+  """
+  def status do
+    cond do
+      is_nil(Application.get_env(:geared, :github, [])[:token]) -> :no_token
+      not Repo.exists?(from e in Event, where: e.kind == "pull_request") -> :no_links
+      true -> :ok
+    end
+  end
+
   @doc "The linked pull requests: url, repo and number."
   def linked do
     from(e in Event,
@@ -172,8 +184,22 @@ defmodule Geared.Outcomes do
       changed_files: pr["changed_files"],
       merge_commit_sha: pr["merge_commit_sha"],
       commit_shas: Enum.map(commits, & &1["sha"]),
+      commits_after_open: commits_after_open(commits, time(pr["created_at"])),
       synced_at: DateTime.utc_now(:second)
     }
+  end
+
+  # A commit after the pull request was opened is a round of rework. The
+  # committer date is when the commit was made in its current form.
+  defp commits_after_open(_commits, nil), do: nil
+
+  defp commits_after_open(commits, opened) do
+    Enum.count(commits, fn c ->
+      case time(get_in(c, ["commit", "committer", "date"])) do
+        nil -> false
+        date -> DateTime.compare(date, opened) == :gt
+      end
+    end)
   end
 
   defp upsert(rows) do

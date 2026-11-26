@@ -49,9 +49,11 @@ defmodule GearedWeb.Layouts do
           <.link
             :for={
               {label, path} <- [
-                {"Dashboard", "/"},
+                {"Overview", "/"},
+                {"People", "/people"},
                 {"Delivery", "/delivery"},
                 {"Outcomes", "/outcomes"},
+                {"Usage", "/usage"},
                 {"Permissions", "/permissions"},
                 {"Setup", "/setup"}
               ]

@@ -158,8 +158,21 @@ defmodule Geared.Analytics.Delivery do
       else: (Enum.at(sorted, mid - 1) + Enum.at(sorted, mid)) / 2
   end
 
-  # Claude Code reports a commit count in OpenTelemetry. Codex does not, so
-  # coverage is for Claude Code only.
+  @doc """
+  Claude Code sessions with an OpenTelemetry commit count, and how many of
+  them also sent a hook commit. Codex reports no commit count, so coverage
+  is for Claude Code only.
+  """
+  def hook_coverage(filters) do
+    committed =
+      from(e in Event, where: e.kind == "commit", distinct: true, select: e.session_id)
+      |> scope(filters)
+      |> Repo.all()
+      |> MapSet.new()
+
+    coverage(filters, committed)
+  end
+
   defp coverage(filters, committed) do
     with_otel_commits =
       from(p in MetricPoint,

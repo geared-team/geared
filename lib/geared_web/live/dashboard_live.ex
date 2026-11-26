@@ -85,7 +85,7 @@ defmodule GearedWeb.DashboardLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <.page_header eyebrow="Coding agent analytics">
+      <.page_header eyebrow="Usage">
         Agent activity
         <:subtitle>
           Sessions, tokens, cost and output from Claude Code and Codex, grouped by team and agent.
@@ -110,7 +110,7 @@ defmodule GearedWeb.DashboardLive do
             :for={{key, label, _, _} <- @ranges}
             id={"range-#{key}"}
             active={key == @range}
-            patch={~p"/?#{params(key, @agent, @team)}"}
+            patch={~p"/usage?#{params(key, @agent, @team)}"}
           >
             {label}
           </.pill>
@@ -120,7 +120,7 @@ defmodule GearedWeb.DashboardLive do
             :for={agent <- [nil | @agents]}
             id={"agent-#{agent || "all"}"}
             active={agent == @agent}
-            patch={~p"/?#{params(@range, agent, @team)}"}
+            patch={~p"/usage?#{params(@range, agent, @team)}"}
           >
             {if agent, do: agent_label(agent), else: "All agents"}
           </.pill>
@@ -129,7 +129,7 @@ defmodule GearedWeb.DashboardLive do
           <.pill
             :for={team <- [nil | @teams]}
             active={team == @team}
-            patch={~p"/?#{params(@range, @agent, team)}"}
+            patch={~p"/usage?#{params(@range, @agent, team)}"}
           >
             {team || "All teams"}
           </.pill>

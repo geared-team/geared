@@ -13,7 +13,9 @@ defmodule GearedWeb.Router do
   scope "/", GearedWeb do
     pipe_through :browser
 
-    live "/", DashboardLive
+    live "/", OverviewLive
+    live "/usage", DashboardLive
+    live "/people", PeopleLive
     live "/setup", SetupLive
     live "/sessions/:id", SessionLive
     live "/permissions", PermissionsLive

@@ -107,6 +107,20 @@ defmodule Geared.Ingest.HookTest do
              Hook.rows(body, %{@headers | "x-geared-agent" => "codex"})
   end
 
+  test "keeps the time of the event that the client sends, when it is plausible" do
+    commit = claude_call("git commit -m x", "[main a07bb86] x")
+    two_hours_ago = DateTime.add(DateTime.utc_now(), -7200) |> DateTime.to_unix()
+
+    assert [%{time: time}] =
+             Hook.rows(commit, Map.put(@headers, "x-geared-time", "#{two_hours_ago}"))
+
+    assert DateTime.to_unix(time) == two_hours_ago
+
+    future = DateTime.add(DateTime.utc_now(), 86_400) |> DateTime.to_unix()
+    assert [%{time: time}] = Hook.rows(commit, Map.put(@headers, "x-geared-time", "#{future}"))
+    assert abs(DateTime.diff(time, DateTime.utc_now())) < 5
+  end
+
   test "github_repo reads SSH and HTTPS remotes" do
     assert Hook.github_repo("https://github.com/acme/shop.git") == "acme/shop"
     assert Hook.github_repo("ssh://git@github.com/acme/shop") == "acme/shop"

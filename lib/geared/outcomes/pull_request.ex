@@ -17,6 +17,7 @@ defmodule Geared.Outcomes.PullRequest do
     field :changed_files, :integer
     field :merge_commit_sha, :string
     field :commit_shas, {:array, :string}, default: []
+    field :commits_after_open, :integer
     field :surviving_lines, :integer
     field :survival_checked_at, :utc_datetime
     field :synced_at, :utc_datetime

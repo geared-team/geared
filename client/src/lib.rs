@@ -93,7 +93,12 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
             .unwrap_or_else(|_| ".".into())
     });
 
-    let mut headers = json!({ "x-geared-agent": opts.agent });
+    // The time of the event, so an event that waits in the queue keeps it.
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut headers = json!({ "x-geared-agent": opts.agent, "x-geared-time": secs.to_string() });
     if let Some(team) = &opts.team {
         headers["x-geared-team"] = json!(team);
     }

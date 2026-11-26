@@ -19,8 +19,12 @@ defmodule Geared.OutcomesTest do
         "/repos/acme/shop/pulls/7" ->
           Req.Test.json(conn, pr(7, merged_at: "2026-11-21T10:00:00Z"))
 
+        # One commit before the pull request was opened, one after.
         "/repos/acme/shop/pulls/7/commits" ->
-          Req.Test.json(conn, [%{"sha" => "a1", "commit" => %{"message" => "x"}}])
+          Req.Test.json(conn, [
+            %{"sha" => "a1", "commit" => %{"committer" => %{"date" => "2026-11-20T09:00:00Z"}}},
+            %{"sha" => "a2", "commit" => %{"committer" => %{"date" => "2026-11-20T15:00:00Z"}}}
+          ])
 
         "/repos/acme/shop/pulls/7/files" ->
           Req.Test.json(conn, [
@@ -44,7 +48,15 @@ defmodule Geared.OutcomesTest do
     end)
 
     assert %{fetched: 1, errors: []} = Outcomes.sync()
-    assert %{state: "merged", commit_shas: ["a1"], surviving_lines: 7} = Repo.one!(PullRequest)
+
+    assert %{
+             state: "merged",
+             commit_shas: ["a1", "a2"],
+             commits_after_open: 1,
+             surviving_lines: 7
+           } =
+             Repo.one!(PullRequest)
+
     assert_received {:github, "/graphql"}
     assert_received {:github, "/repos/acme/shop/pulls/7"}
 

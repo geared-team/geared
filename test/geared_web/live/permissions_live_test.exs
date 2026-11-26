@@ -2,7 +2,6 @@ defmodule GearedWeb.PermissionsLiveTest do
   use GearedWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
-  alias GearedWeb.PermissionsLive
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
@@ -19,20 +18,25 @@ defmodule GearedWeb.PermissionsLiveTest do
   test "suggests a rule only for a Claude Code tool with a known scope" do
     row = %{agent: "claude_code", by_user: 3}
 
-    assert PermissionsLive.suggestion(Map.merge(row, %{tool: "Bash", command: "git status"})) ==
+    assert Geared.Analytics.Permissions.suggestion(
+             Map.merge(row, %{tool: "Bash", command: "git status"})
+           ) ==
              "Bash(git status *)"
 
-    assert PermissionsLive.suggestion(Map.merge(row, %{tool: "Bash", command: nil})) == nil
+    assert Geared.Analytics.Permissions.suggestion(Map.merge(row, %{tool: "Bash", command: nil})) ==
+             nil
 
-    assert PermissionsLive.suggestion(Map.merge(row, %{tool: "WebFetch", command: nil})) ==
+    assert Geared.Analytics.Permissions.suggestion(
+             Map.merge(row, %{tool: "WebFetch", command: nil})
+           ) ==
              "WebFetch"
 
-    assert PermissionsLive.suggestion(
+    assert Geared.Analytics.Permissions.suggestion(
              %{row | by_user: 0}
              |> Map.merge(%{tool: "Edit", command: nil})
            ) == nil
 
-    assert PermissionsLive.suggestion(%{
+    assert Geared.Analytics.Permissions.suggestion(%{
              agent: "codex",
              by_user: 3,
              tool: "exec_command",

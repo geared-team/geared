@@ -51,4 +51,17 @@ defmodule Geared.Analytics.Permissions do
     |> scope(filters)
     |> Repo.all()
   end
+
+  @doc """
+  An allow rule for Claude Code `permissions.allow`, or nil. Geared never
+  suggests a rule for all Bash commands: a Bash rule needs a command prefix.
+  """
+  def suggestion(%{agent: "claude_code", by_user: n}) when n == 0, do: nil
+  def suggestion(%{agent: "claude_code", tool: "Bash", command: nil}), do: nil
+
+  def suggestion(%{agent: "claude_code", tool: "Bash", command: command}),
+    do: "Bash(#{command} *)"
+
+  def suggestion(%{agent: "claude_code", tool: tool}) when is_binary(tool), do: tool
+  def suggestion(_row), do: nil
 end

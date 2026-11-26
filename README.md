@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures teams, not people. The dashboard groups data by team, agent and session. It does not rank people. The stored rows keep the attributes that the agents send, including `user.email` and account IDs.
+Geared measures leverage by team: Ratio, Friction and Slip are team numbers. The people page shows adoption for each person (sessions, active days and agents), in name order, with the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. Geared has no login yet, so everyone who can open it sees these emails.
 
 ## Run Geared
 
@@ -120,7 +120,9 @@ The OTLP and hook endpoints have no authentication. Do not expose them to the in
 
 ## Pages
 
-- **Dashboard (`/`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
+- **Overview (`/`):** three answers for the period. Ratio: merged agent changes per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the numbers by team, and "trim" findings that point at something to change.
+- **People (`/people`):** active people per week, adoption by team and one row for each person.
+- **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.

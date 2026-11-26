@@ -16,6 +16,8 @@ defmodule Geared.Ingest.Hook do
   - `x-geared-head`: the SHA of `HEAD` after the command.
   - `x-geared-team`: the team, the same as `team.name` in the OpenTelemetry
     resource attributes.
+  - `x-geared-time`: the time of the event in Unix seconds. The client sets
+    it when it queues the event, so a late event keeps its time.
 
   Codex sends the root session ID in `session_id`. In a subagent,
   `agent_id` is the thread ID, which is the session ID of the OpenTelemetry
@@ -37,7 +39,7 @@ defmodule Geared.Ingest.Hook do
     base = %{
       agent: agent,
       session_id: session,
-      time: DateTime.utc_now(),
+      time: event_time(headers["x-geared-time"]),
       attributes: team(headers["x-geared-team"])
     }
 
@@ -125,6 +127,20 @@ defmodule Geared.Ingest.Hook do
 
   defp session("codex", _root, thread) when is_binary(thread) and thread != "", do: thread
   defp session(_agent, root, _thread), do: root
+
+  # A time more than 30 days old or in the future is not trusted.
+  defp event_time(value) do
+    now = DateTime.utc_now()
+
+    with true <- is_binary(value),
+         {secs, ""} <- Integer.parse(value),
+         {:ok, time} <- DateTime.from_unix(secs),
+         true <- DateTime.diff(now, time) in -300..(30 * 86_400) do
+      DateTime.add(time, 0, :microsecond)
+    else
+      _ -> now
+    end
+  end
 
   defp team(team) when is_binary(team) and team != "", do: %{"team.name" => team}
   defp team(_team), do: %{}

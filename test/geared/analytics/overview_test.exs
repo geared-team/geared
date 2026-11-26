@@ -1,0 +1,144 @@
+defmodule Geared.Analytics.OverviewTest do
+  use Geared.DataCase, async: true
+
+  alias Geared.{Analytics, Ingest}
+  alias Geared.Outcomes.PullRequest
+
+  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
+  defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
+
+  # One Claude Code session through OpenTelemetry: a priced request, human
+  # active time, and the team and person in the resource.
+  defp session(id, team, email, cost, human_seconds, at) do
+    resource = %{"attributes" => [attr("team.name", team)]}
+    common = [attr("session.id", id), attr("user.email", email)]
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => resource,
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(at),
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" =>
+                    common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", "#{cost}")]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    Ingest.ingest("metrics", %{
+      "resourceMetrics" => [
+        %{
+          "resource" => resource,
+          "scopeMetrics" => [
+            %{
+              "metrics" => [
+                %{
+                  "name" => "claude_code.active_time.total",
+                  "sum" => %{
+                    "aggregationTemporality" => 1,
+                    "dataPoints" => [
+                      %{
+                        "timeUnixNano" => nanos(at),
+                        "asDouble" => human_seconds,
+                        "attributes" => common ++ [attr("type", "user")]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  defp opened(session, number) do
+    Ingest.hook(
+      %{
+        "session_id" => session,
+        "tool_use_id" => "t-#{session}-#{number}",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => "https://github.com/acme/api/pull/#{number}"}
+      },
+      %{"x-geared-agent" => "claude_code"}
+    )
+  end
+
+  defp pr(number, state, attrs) do
+    now = DateTime.utc_now(:second)
+
+    Repo.insert!(
+      struct(
+        PullRequest,
+        Map.merge(
+          %{
+            url: "https://github.com/acme/api/pull/#{number}",
+            repo: "acme/api",
+            number: number,
+            state: state,
+            opened_at: DateTime.add(now, -86_400),
+            merged_at: if(state == "merged", do: DateTime.add(now, -3600)),
+            closed_at: DateTime.add(now, -3600),
+            synced_at: now
+          },
+          attrs
+        )
+      )
+    )
+  end
+
+  setup do
+    at = DateTime.add(DateTime.utc_now(), -2 * 3600)
+    # Platform: 2 h of human time, $30, two merged pull requests.
+    session("p1", "platform", "ana@acme.com", 30.0, 7200.0, at)
+    # Data: 1 h of human time, $10, one closed pull request.
+    session("d1", "data", "bo@acme.com", 10.0, 3600.0, at)
+    opened("p1", 1)
+    opened("p1", 2)
+    opened("d1", 3)
+    pr(1, "merged", %{additions: 10, surviving_lines: 9, commits_after_open: 0})
+    pr(2, "merged", %{additions: 10, surviving_lines: 7, commits_after_open: 2})
+    pr(3, "closed", %{})
+    %{filters: %{since: DateTime.add(at, -60), until: DateTime.utc_now(), team: nil, agent: nil}}
+  end
+
+  test "computes ratio, spend per change and slip in total and by team", %{filters: filters} do
+    o = Analytics.overview(filters)
+
+    assert %{deliveries: 2, spend: 40.0} = o.total
+    assert_in_delta o.total.human_hours, 3.0, 0.001
+    assert_in_delta o.total.ratio, 2 / 3, 0.001
+    assert o.total.spend_per_delivery == 20.0
+    assert o.total.survival == 0.8
+    assert o.total.rework == 0.5
+    assert_in_delta o.total.rejected, 1 / 3, 0.001
+
+    platform = Enum.find(o.teams, &(&1.team == "platform"))
+    data = Enum.find(o.teams, &(&1.team == "data"))
+    assert %{deliveries: 2, spend_per_delivery: 15.0} = platform
+    assert %{deliveries: 0, ratio: nil, spend_per_delivery: nil, rejected: 1.0} = data
+
+    # The team filter keeps only the deliveries of that team.
+    assert %{deliveries: 0} = Analytics.overview(%{filters | team: "data"}).total
+  end
+
+  test "people lists each person with sessions, in name order", %{filters: filters} do
+    p = Analytics.people(filters)
+
+    assert p.active == 2
+
+    assert [%{person: "ana@acme.com", sessions: 1, team: "platform"}, %{person: "bo@acme.com"}] =
+             p.people
+
+    assert Enum.sum_by(p.weekly, &elem(&1, 1)) >= 2
+  end
+end

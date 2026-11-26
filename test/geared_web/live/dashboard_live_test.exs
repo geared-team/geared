@@ -5,7 +5,7 @@ defmodule GearedWeb.DashboardLiveTest do
   import Geared.Fixtures
 
   test "shows new telemetry without a reload", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/?range=all")
+    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
     assert has_element?(view, "#empty")
 
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
@@ -19,7 +19,7 @@ defmodule GearedWeb.DashboardLiveTest do
   test "shows a change only when data covers the previous period", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
-    {:ok, view, _html} = live(conn, ~p"/?range=30d")
+    {:ok, view, _html} = live(conn, ~p"/usage?range=30d")
     refute has_element?(view, "#stat-cost", "new")
   end
 
@@ -27,7 +27,7 @@ defmodule GearedWeb.DashboardLiveTest do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
     Geared.Ingest.ingest("logs", otlp("codex_logs"))
 
-    {:ok, view, _html} = live(conn, ~p"/?range=all")
+    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
     assert has_element?(view, "#models", "Codex")
 
     view |> element("#agent-claude_code") |> render_click()
