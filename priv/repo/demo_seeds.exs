@@ -1,6 +1,12 @@
-# Synthetic demo data: 4 teams, 22 people and 28 days of Claude Code and
-# Codex sessions, sent through the same ingest paths as real data
-# (OpenTelemetry and agent hooks), plus GitHub pull request rows.
+# Synthetic demo data: 4 teams, 22 people and 28 days of Claude Code,
+# Codex and Cursor sessions, sent through the same ingest paths as real data
+# (OpenTelemetry and agent hooks), plus GitHub pull request rows and paid
+# seats.
+#
+# About 15% of the sessions are autonomous (claude -p, codex exec). ana runs
+# 4 to 6 sessions in parallel. marco often works in the evening and on
+# weekends. felix, iris and jun stopped two weeks ago, so their seats show
+# as idle.
 #
 # Every number here is made up. Use a separate database:
 #
@@ -8,7 +14,7 @@
 #     GEARED_DEV_DB=geared_demo mix ecto.migrate
 #     GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 
-alias Geared.{Ingest, Repo}
+alias Geared.{Ingest, Repo, Seats}
 alias Geared.Outcomes.PullRequest
 
 :rand.seed(:exsss, {7, 11, 2026})
@@ -68,21 +74,66 @@ end
 
 now = DateTime.utc_now()
 pr_number = :counters.new(1, [])
+stopped = ~w(felix iris jun omar)
+
+{:ok, _} = Seats.save(%{"claude_code" => "20", "codex" => "22", "cursor" => "4"})
+
+# Cursor sends hooks only, with the person on each row.
+for {person, team} <- [{"lena", "mobile"}, {"omar", "growth"}, {"nina", "growth"}],
+    day <- 28..1//-1,
+    Date.day_of_week(Date.add(DateTime.to_date(now), -day)) <= 5,
+    not (person in stopped and day <= 14),
+    :rand.uniform() < 0.5 do
+  start = DateTime.new!(Date.add(DateTime.to_date(now), -day), ~T[10:00:00]) |> DateTime.add(trunc(uniform.(0, 6) * 3600))
+  id = uuid.()
+  headers = %{"x-geared-agent" => "cursor", "x-geared-team" => team}
+
+  for {event, offset} <- [{"beforeSubmitPrompt", 0}, {"stop", 900}, {"beforeSubmitPrompt", 1200}, {"stop", 2400}] do
+    Ingest.hook(
+      %{"conversation_id" => id, "hook_event_name" => event, "user_email" => "#{person}@acme.dev", "prompt_length" => 60},
+      Map.put(headers, "x-geared-time", "#{DateTime.to_unix(start) + offset}")
+    )
+  end
+end
 
 for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
-  date = DateTime.add(now, -day * 86_400)
-  weekday = Date.day_of_week(DateTime.to_date(date))
+  date = Date.add(DateTime.to_date(now), -day)
+  weekday = Date.day_of_week(date)
+  # marco also works on weekends.
+  workday = weekday <= 5 or (person == "marco" and :rand.uniform() < 0.5)
 
-  if weekday <= 5 and :rand.uniform() < usage[person] do
-    for _ <- 1..Enum.random([1, 1, 2, 3]) do
+  if workday and :rand.uniform() < usage[person] and not (person in stopped and day <= 14) do
+    sessions = if person == "ana", do: Enum.random(4..6), else: Enum.random([1, 1, 2, 3])
+
+    for _ <- 1..sessions do
       id = uuid.()
       agent = if :rand.uniform() < 0.8, do: "claude_code", else: "codex"
+      autonomous = :rand.uniform() < 0.15
       email = "#{person}@acme.dev"
-      start = date |> DateTime.add(-(trunc(uniform.(0, 9)) * 3600)) |> DateTime.truncate(:second)
       hours = uniform.(0.3, 6.0)
+
+      # Sessions start in working hours, and end by 18:00 in most cases.
+      # marco starts some sessions in the evening.
+      start_hour =
+        if person == "marco" and :rand.uniform() < 0.3,
+          do: uniform.(19.5, 22.0),
+          else: uniform.(8.5, max(8.5, 18 - hours))
+
+      start = DateTime.new!(date, ~T[00:00:00]) |> DateTime.add(trunc(start_hour * 3600))
       finish = DateTime.add(start, trunc(hours * 3600))
       human = hours * uniform.(0.08, 0.35)
       session_key = if agent == "codex", do: "conversation.id", else: "session.id"
+
+      # The mode markers of the real captures: claude -p sends query_source
+      # sdk, and codex exec sends originator codex_exec.
+      mode =
+        cond do
+          agent == "claude_code" and autonomous -> attr.("query_source", "sdk")
+          agent == "claude_code" -> attr.("query_source", "repl_main_thread")
+          autonomous -> attr.("originator", "codex_exec")
+          true -> attr.("originator", "codex-tui")
+        end
+
       ids = [attr.(session_key, id), attr.("user.email", email)]
 
       requests =
@@ -96,6 +147,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               "attributes" =>
                 ids ++
                   [
+                    mode,
                     attr.("request_id", "#{id}-#{i}"),
                     attr.("model", Enum.random(["claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"])),
                     attr.("cost_usd", Float.round(uniform.(0.05, 0.9) * (1 + hours / 3), 4)),
@@ -112,6 +164,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               "attributes" =>
                 ids ++
                   [
+                    mode,
                     attr.("event.kind", "response.completed"),
                     attr.("model", "gpt-5.6-terra"),
                     attr.("input_token_count", trunc(uniform.(20_000, 120_000))),
@@ -163,7 +216,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
 
       # People approve `mix test` by hand in some Claude Code sessions.
       prompts =
-        for i <- 1..3, agent == "claude_code", :rand.uniform() < 0.3 do
+        for i <- 1..3, agent == "claude_code", not autonomous, :rand.uniform() < 0.3 do
           %{
             "timeUnixNano" => nanos.(DateTime.add(start, i * 300)),
             "body" => %{"stringValue" => "claude_code.tool_decision"},
@@ -175,6 +228,18 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                   attr.("decision", "accept"),
                   attr.("source", "user_temporary")
                 ]
+          }
+        end
+
+      # People type prompts in interactive sessions. Some are short pushes
+      # such as "continue".
+      typed =
+        for i <- 1..max(1, trunc(hours * 3)), not autonomous do
+          %{
+            "timeUnixNano" => nanos.(DateTime.add(start, trunc(i / (hours * 3 + 1) * hours * 3600))),
+            "body" => %{"stringValue" => "#{agent}.user_prompt"},
+            "attributes" =>
+              ids ++ [attr.("prompt_length", if(:rand.uniform() < 0.25, do: 8, else: trunc(uniform.(40, 600))))]
           }
         end
 
@@ -198,10 +263,10 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           }
         end
 
-      logs.(team, requests ++ tools ++ prompts ++ skills)
+      logs.(team, requests ++ tools ++ prompts ++ typed ++ skills)
 
       # Codex reports no human time, so its turns come from the hook.
-      if agent == "codex" do
+      if agent == "codex" and not autonomous do
         for turn <- 1..max(1, trunc(hours * 2)) do
           ended = DateTime.add(start, trunc(turn / (hours * 2 + 1) * hours * 3600))
           headers = %{"x-geared-agent" => "codex", "x-geared-team" => team}
@@ -215,8 +280,10 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
         end
       end
 
+      if agent == "claude_code" and not autonomous,
+        do: metric.(team, "claude_code.active_time.total", finish, human * 3600, ids ++ [attr.("type", "user")])
+
       if agent == "claude_code" do
-        metric.(team, "claude_code.active_time.total", finish, human * 3600, ids ++ [attr.("type", "user")])
         metric.(team, "claude_code.active_time.total", finish, hours * 3600, ids ++ [attr.("type", "cli")])
       end
 

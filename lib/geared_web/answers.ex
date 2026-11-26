@@ -67,7 +67,7 @@ defmodule GearedWeb.Answers do
   defp autonomous(%{autonomous_deliveries: 0}), do: ""
 
   defp autonomous(%{autonomous_deliveries: n}),
-    do: " Autonomous sessions merged #{changes(n)} more, which are not in the ratio."
+    do: " Autonomous sessions merged #{changes(n)} more. The ratio does not count them."
 
   defp friction(%{spend: spend}, _previous) when spend == 0 do
     answer(
