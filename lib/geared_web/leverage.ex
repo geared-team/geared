@@ -84,7 +84,9 @@ defmodule GearedWeb.Leverage do
       </p>
     </.card>
     <.card id="leverage" title="Leverage map: last 4 weeks">
-      <Viz.leverage_map id="leverage-map" trails={@report.trails} />
+      <div class="mx-auto max-w-3xl">
+        <Viz.leverage_map id="leverage-map" trails={@report.trails} />
+      </div>
       <p class="mt-2 text-xs text-muted-foreground">
         Each dot is a team in one week. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in a week has no dot.
       </p>
@@ -141,17 +143,18 @@ defmodule GearedWeb.Leverage do
       </p>
     </.card>
 
-    <div class="grid gap-3 xl:grid-cols-2">
-      <.card id="leverage" title="Leverage map: last 4 weeks">
+    <.card id="leverage" title="Leverage map: last 4 weeks">
+      <div class="mx-auto max-w-3xl">
         <Viz.leverage_map id="leverage-map" trails={@report.trails} />
-        <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in a week has no dot.
-        </p>
-      </.card>
-      <.card id="flow" title="Where the money went">
-        <.cost_flow cost={@report.cost} />
-      </.card>
-    </div>
+      </div>
+      <p class="mt-2 text-xs text-muted-foreground">
+        Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in a week has no dot.
+      </p>
+    </.card>
+
+    <.card id="flow" title="Where the money went">
+      <.cost_flow cost={@report.cost} />
+    </.card>
 
     <div class="grid gap-3 lg:grid-cols-2">
       <.card id="attention" title="Human attention">

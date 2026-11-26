@@ -37,6 +37,7 @@ defmodule GearedWeb.LabelsLive do
          {:ok, _} <- TurnLabels.label(person, session_id, started_at, label) do
       {:noreply, load(socket)}
     else
+      {:error, :unknown_class} -> {:noreply, put_flash(socket, :error, "Choose a class.")}
       _ -> {:noreply, put_flash(socket, :error, "You can label only your own recent turns.")}
     end
   end
@@ -126,6 +127,7 @@ defmodule GearedWeb.LabelsLive do
                         aria-label="Your class for this turn"
                         class="rounded-lg border border-input bg-card px-2 py-1 text-xs"
                       >
+                        <option value="" selected>Choose a class</option>
                         <option :for={{class, label, group} <- @classes} value={class}>
                           {label} ({group})
                         </option>
