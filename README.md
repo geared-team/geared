@@ -149,6 +149,26 @@ Geared writes nothing into commits or repositories. A commit that a person rewri
 
 Claude Code does not pass `OTEL_*` variables to hooks, so the hook command has the token as `--token`. On a server without tokens, it has the team as `--team`. Without both, the team of a hook row comes from the OpenTelemetry rows of the same session.
 
+### Human baseline
+
+The outcomes page shows agent pull requests next to human pull requests in the same repositories and the same range. A human pull request is a pull request that no agent session is linked to. Geared does not keep pull requests that bots open, for example Dependabot. A pull request from a machine without the agent hook counts as human.
+
+The sync reads the pull request list of each repository that has agent pull requests. Each sync reads at most 3 list pages (300 pull requests) for each repository, and at most 30 human pull requests that were opened in the last 30 days. When a sync links a pull request to an agent session later, the pull request becomes an agent pull request.
+
+For each pull request, the sync reads the pull request, its commits, reviews and files, and the check runs of its last 5 commits. That is about 10 requests for each pull request, so a sync makes at most about 330 baseline requests for each repository. Code survival and the checks after the merge add requests for merged pull requests, as for agent pull requests. A GitHub token allows 5,000 requests an hour.
+
+The baseline has the same numbers for both groups: merge rate, time to merge, commits after open, reviews, time to first review, changes requested, reverts, merge check failures and code survival at each measured age. The Slip answer adds the revert shares of both groups when both are known. The numbers show what happened, not why.
+
+### Verification signals
+
+- Test files: the share of pull requests that change a path with `test/`, `tests/`, `spec/`, `__tests__`, `_test.`, `.test.` or `_spec.`.
+- CI failures: the share of pull requests with check runs where a run failed or timed out before the merge, on one of the last 5 commits. A cancelled run does not count, because a new push cancels the runs of the earlier commit.
+- Rubber stamps: the share of approved pull requests with an approval and no review comments (no inline comments and no review text), or an approval at most 5 minutes after the last commit before it.
+
+### Issue keys
+
+Geared reads issue keys from the title, the body and the head branch of each pull request: Linear and Jira keys such as `ENG-123`, and GitHub references such as `#123`, `fixes #123` and `owner/repo#123`. A key in a branch can use small letters (`eng-123-fix`). A bare `#123` gets the repository of the pull request. The "Spend by issue" card shows the pull requests, the merged pull requests and the spend for each key. The cost of a session is split evenly across the keys of its pull requests.
+
 ### The Geared client
 
 The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
@@ -207,7 +227,7 @@ Geared removes these attributes before it stores anything: `prompt`, `prompt_tex
 
 - `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
 - `events`: one row for each log event, with a common `kind` for both agents: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error`, `session_start`, `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
-- `pull_requests`: one row for each linked pull request, with the title, state, times, line counts and commit SHAs from GitHub.
+- `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
 
 The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared.
@@ -221,7 +241,7 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 - **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their session loom, their recent sessions and their agent pull requests.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
-- **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival.
+- **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the agent configuration with the ingest token, the hook and the data that Geared received from each agent.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month and a button that sends a test digest. Only an admin can open it.
@@ -234,6 +254,10 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 - Lines of code are volume, not value.
 - Edit accept rate is a signal of tool quality, not of productivity.
 - Claude Code reports human and agent time. Codex reports agent turn time only.
+
+## Tests
+
+Run `mix test`. The GitHub tests use responses that were recorded from the public GitHub API, in `test/support/fixtures/github`. The tests tagged `external` call the public GitHub API without a token. `mix test` does not run them. Run them with `mix test --only external`. GitHub allows 60 anonymous requests an hour, and one run makes 8.
 
 ## Prototype scripts
 
