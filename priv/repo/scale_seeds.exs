@@ -1,9 +1,11 @@
 # Synthetic data at company scale, to measure the pages: by default 200
 # people in 15 teams, 180 days, 3 to 8 sessions for each person on each
 # working day. The sessions have the shape of the demo sessions
-# (`demo_seeds.exs`), plus the hook rows that an installed Geared client
-# sends: a configuration fingerprint at the start of each session, the
-# sizes of each tool call, and the end and the next prompt of each turn.
+# (`demo_seeds.exs`), with 15% autonomous sessions, plus the hook rows that
+# an installed Geared client sends: a configuration fingerprint at the
+# start of each session, the sizes of each tool call, and the end and the
+# next prompt of each turn of an interactive session. The seed also saves
+# paid seats and three changes for the changes page.
 #
 # OpenTelemetry goes through `Geared.Ingest.ingest/2`, the same path as
 # real data. Hook rows come from `Geared.Ingest.Hook.rows/2`, but the seed
@@ -19,7 +21,7 @@
 # Change the size with GEARED_SEED_PEOPLE, GEARED_SEED_TEAMS and
 # GEARED_SEED_DAYS.
 
-alias Geared.{Activity, Ingest, Repo}
+alias Geared.{Activity, Ingest, Repo, Seats}
 alias Geared.Activity.Event
 alias Geared.Ingest.Hook
 alias Geared.Outcomes.PullRequest
@@ -165,6 +167,17 @@ end
 session = fn person, team, repos, date, day ->
   id = uuid.()
   agent = if :rand.uniform() < 0.8, do: "claude_code", else: "codex"
+  autonomous = :rand.uniform() < 0.15
+
+  # The mode markers of the real captures, as in the demo.
+  mode =
+    cond do
+      agent == "claude_code" and autonomous -> attr.("query_source", "sdk")
+      agent == "claude_code" -> attr.("query_source", "repl_main_thread")
+      autonomous -> attr.("originator", "codex_exec")
+      true -> attr.("originator", "codex-tui")
+    end
+
   email = "#{person}@acme.dev"
   start = date |> DateTime.add(-(trunc(uniform.(0, 9)) * 3600)) |> DateTime.truncate(:second)
   hours = uniform.(0.3, 6.0)
@@ -185,6 +198,7 @@ session = fn person, team, repos, date, day ->
           "attributes" =>
             ids ++
               [
+                mode,
                 attr.("request_id", "#{id}-#{i}"),
                 attr.("model", Enum.random(["claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"])),
                 attr.("cost_usd", Float.round(uniform.(0.05, 0.9) * (1 + hours / 3), 4)),
@@ -201,6 +215,7 @@ session = fn person, team, repos, date, day ->
           "attributes" =>
             ids ++
               [
+                mode,
                 attr.("event.kind", "response.completed"),
                 attr.("model", "gpt-5.6-terra"),
                 attr.("input_token_count", trunc(uniform.(20_000, 120_000))),
@@ -255,7 +270,7 @@ session = fn person, team, repos, date, day ->
     end
 
   decisions =
-    for i <- 1..3, agent == "claude_code", :rand.uniform() < 0.3 do
+    for i <- 1..3, agent == "claude_code", not autonomous, :rand.uniform() < 0.3 do
       %{
         "timeUnixNano" => nanos.(DateTime.add(start, i * 300)),
         "body" => %{"stringValue" => "claude_code.tool_decision"},
@@ -291,7 +306,7 @@ session = fn person, team, repos, date, day ->
 
   # Each turn ends with a Stop hook, and the person sends the next prompt.
   turns =
-    for turn <- 1..max(1, trunc(hours * 2)) do
+    for turn <- 1..max(1, trunc(hours * 2)), not autonomous do
       ended = DateTime.add(start, trunc(turn / (hours * 2 + 1) * hours * 3600))
       {ended, DateTime.add(ended, trunc(uniform.(20, 600))), Enum.random([8, 12, 40, 120, 400, 900])}
     end
@@ -307,8 +322,10 @@ session = fn person, team, repos, date, day ->
 
   logs.(team, requests ++ tools ++ decisions ++ skills ++ prompts)
 
+  if agent == "claude_code" and not autonomous,
+    do: metric.(team, "claude_code.active_time.total", finish, human * 3600, ids ++ [attr.("type", "user")])
+
   if agent == "claude_code" do
-    metric.(team, "claude_code.active_time.total", finish, human * 3600, ids ++ [attr.("type", "user")])
     metric.(team, "claude_code.active_time.total", finish, hours * 3600, ids ++ [attr.("type", "cli")])
   end
 
@@ -437,6 +454,13 @@ end
 
 started = System.monotonic_time(:second)
 
+{:ok, _} = Seats.save(%{"claude_code" => "180", "codex" => "120"})
+
+for {days_ago, title, team} <- [{60, "Default model is Sonnet 5.5", "platform"}, {30, "New CI runners", nil}, {10, "Review skill for all teams", nil}] do
+  at = now |> DateTime.add(-days_ago * 86_400) |> DateTime.truncate(:second)
+  Repo.insert!(%Geared.Annotations.Annotation{at: at, title: title, team: team})
+end
+
 sessions =
   people
   |> Task.async_stream(
@@ -472,7 +496,8 @@ for {team, repos} <- teams, repo <- repos, day <- days..1//-1 do
   team_people = for {_, p, ^team, _} <- people, do: p
 
   for _ <- List.duplicate(nil, Enum.random([0, 0, 1, 1, 2])),
-      Date.day_of_week(DateTime.to_date(date)) <= 5 do
+      Date.day_of_week(DateTime.to_date(date)) <= 5,
+      team_people != [] do
     :counters.add(human_number, 1, 1)
     number = 500_000 + :counters.get(human_number, 1)
     opened = date |> DateTime.add(trunc(uniform.(8, 18) * 3600)) |> DateTime.truncate(:second)
@@ -515,3 +540,14 @@ for {team, repos} <- teams, repo <- repos, day <- days..1//-1 do
 end
 
 IO.puts("Seeded synthetic scale data in #{System.monotonic_time(:second) - started} s.")
+
+# Real ingest writes rows in time order. The seed writes them for each
+# person in parallel, so it puts the tables in time order, as real data is.
+for table <- ["events", "metric_points"] do
+  Repo.query!("CREATE INDEX scale_seed_time ON #{table} (time)", [], timeout: :infinity)
+  Repo.query!("CLUSTER #{table} USING scale_seed_time", [], timeout: :infinity)
+  Repo.query!("DROP INDEX scale_seed_time", [], timeout: :infinity)
+end
+
+Repo.query!("VACUUM ANALYZE", [], timeout: :infinity)
+IO.puts("Sorted the tables by time in #{System.monotonic_time(:second) - started} s.")

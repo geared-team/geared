@@ -2,21 +2,35 @@
 # same Analytics calls as the `load` function of each LiveView, for windows
 # of 7, 30, 90 and 180 days. Run it on the data of `scale_seeds.exs`:
 #
-#     GEARED_DEV_DB=geared_scale mix run priv/repo/scale_bench.exs
+#     GEARED_DEV_DB=geared_scale mix run --no-start priv/repo/scale_bench.exs
 #
 # GEARED_BENCH_DAYS sets the windows (default "7,30,90,180"),
 # GEARED_BENCH_RUNS the runs for each cell (default 3, the table shows the
-# median), and GEARED_BENCH_ONLY a comma-separated list of pages.
+# median), GEARED_BENCH_WARMUP=0 skips the first run that warms the cache,
+# and GEARED_BENCH_ONLY a comma-separated list of pages.
 # GEARED_BENCH_QUERIES=1 prints the slowest queries of each cell.
+# GEARED_BENCH_NO_TIMEOUT=1 removes the 15 s query timeout of the repo, to
+# measure pages that fail in the app.
 
 alias Geared.Analytics
 alias GearedWeb.Leverage
 
 Logger.configure(level: :warning)
 
+if System.get_env("GEARED_BENCH_NO_TIMEOUT") do
+  repo = Application.get_env(:geared, Geared.Repo)
+  Application.put_env(:geared, Geared.Repo, Keyword.put(repo, :timeout, :infinity))
+end
+
+# The schedulers would query the database during the measures.
+Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
+Application.put_env(:geared, Geared.Retention, enabled: false)
+{:ok, _} = Application.ensure_all_started(:geared)
+
 env = fn name, default -> System.get_env(name, default) end
 windows = env.("GEARED_BENCH_DAYS", "7,30,90,180") |> String.split(",") |> Enum.map(&String.to_integer/1)
 runs = env.("GEARED_BENCH_RUNS", "3") |> String.to_integer()
+warmup? = env.("GEARED_BENCH_WARMUP", "1") != "0"
 only = env.("GEARED_BENCH_ONLY", "") |> String.split(",", trim: true)
 
 access = %{teams: :all, person: nil, agent: nil}
@@ -27,6 +41,8 @@ person =
   ).rows
   |> List.first()
   |> List.first()
+
+team = "platform"
 
 # The session with the most events in the last 7 days.
 session_id =
@@ -43,9 +59,17 @@ pages = [
      Leverage.report_data(f, period)
      Analytics.teams(:all)
    end},
+  # The home page of a lead, who sees one team.
+  {"/ (one team)", fn f ->
+     f = %{f | teams: [team]}
+     period = Analytics.period(f)
+     Leverage.report_data(f, period)
+   end},
   {"/people", fn f ->
      Analytics.people(f)
+     f |> Analytics.supervision() |> Analytics.supervision_teams()
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
+     Analytics.seats(f, Geared.Seats.counts(), f.until)
      Analytics.teams(:all)
    end},
   {"/people/:person", fn f ->
@@ -54,6 +78,8 @@ pages = [
      Analytics.summary(f)
      Analytics.loom(f)
      Leverage.report_data(f, period)
+     Analytics.supervision_trend(f)
+     Analytics.supervision(f)
      Analytics.person_pull_requests(f)
    end},
   {"/delivery", fn f -> Analytics.delivery(f) end},
@@ -62,6 +88,7 @@ pages = [
      Analytics.outcomes(f)
    end},
   {"/context", fn f ->
+     Geared.Analytics.Savings.estimates(f)
      Analytics.cost_by_type(f)
      Analytics.cost_by_age(f)
      Analytics.context_by_tool(f)
@@ -77,6 +104,12 @@ pages = [
      Analytics.agents()
      Analytics.teams(:all)
    end},
+  # The changes page compares windows of 7, 14 or 28 days around a change.
+  {"/changes", fn f ->
+     days = min(DateTime.diff(f.until, f.since, :day), 28)
+     at = DateTime.add(f.until, -days * 86_400)
+     Geared.Annotations.Comparison.compare(%Geared.Annotations.Annotation{at: at}, access, days, f.until)
+   end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
   {"/sessions/:id", fn _f -> Analytics.session(session_id, access, 500, 0) end},
@@ -85,9 +118,14 @@ pages = [
 
 pages = if only == [], do: pages, else: Enum.filter(pages, &(elem(&1, 0) in only))
 
+# A query over the 15 s timeout of the repo fails the page, as in the app.
 time = fn fun ->
-  {us, _} = :timer.tc(fun)
-  div(us, 1000)
+  try do
+    {us, _} = :timer.tc(fun)
+    div(us, 1000)
+  rescue
+    e in DBConnection.ConnectionError -> {:fail, Exception.message(e)}
+  end
 end
 
 queries? = env.("GEARED_BENCH_QUERIES", "") != ""
@@ -103,7 +141,12 @@ table = :ets.new(:bench_queries, [:public, :bag])
   nil
 )
 
-median = fn values -> values |> Enum.sort() |> Enum.at(div(length(values), 2)) end
+median = fn values ->
+  case Enum.filter(values, &is_tuple/1) do
+    [] -> values |> Enum.sort() |> Enum.at(div(length(values), 2))
+    _ -> :fail
+  end
+end
 
 IO.puts("| Page | " <> Enum.map_join(windows, " | ", &"#{&1} d") <> " |")
 IO.puts("|---|" <> String.duplicate("---|", length(windows)))
@@ -113,7 +156,7 @@ for {page, fun} <- pages do
     for days <- windows do
       now = DateTime.utc_now()
       filters = Map.merge(access, %{since: DateTime.add(now, -days * 86_400), until: now})
-      fun.(filters)
+      if warmup?, do: time.(fn -> fun.(filters) end)
       :ets.delete_all_objects(table)
       result = median.(for _ <- 1..runs, do: time.(fn -> fun.(filters) end))
 
@@ -126,5 +169,5 @@ for {page, fun} <- pages do
       result
     end
 
-  IO.puts("| #{page} | " <> Enum.map_join(cells, " | ", &"#{&1} ms") <> " |")
+  IO.puts("| #{page} | " <> Enum.map_join(cells, " | ", &if(&1 == :fail, do: "fails", else: "#{&1} ms")) <> " |")
 end
