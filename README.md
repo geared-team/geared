@@ -213,9 +213,26 @@ Open http://localhost:4000/settings to set a monthly budget in USD and a Slack i
 
 Geared accepts only webhook URLs that start with `https://hooks.slack.com/`. The page shows only the last 4 characters of a stored webhook. Geared stores the webhooks in Postgres without encryption and keeps them out of the logs. The settings page has no login yet, so everyone who can open Geared can change the budgets and the webhooks. Email delivery is not available yet. It comes with login.
 
+## Savings estimates
+
+The context page estimates in dollars what four changes would have saved in the period. Each estimate shows its rule, its assumptions and the sessions behind it. A trim finding shows "about $X in this period" when an estimate applies, with a link to the rule on the context page.
+
+Geared prices tokens at the list prices in `config :geared, :model_prices`, scaled by the cost that the agent reported for each request. A request on a model without a list price gets no estimate.
+
+- **Small work on expensive models:** a session is small when it has at most 20,000 output tokens and 15 tool calls, and lasts at most 20 minutes. Geared prices the same tokens on the cheaper model in `config :geared, :cheaper_models`, for example `claude-opus-5-5` to `claude-sonnet-5-5`. A model without an entry has no cheaper alternative. The cheaper model can need more turns, so the estimate is an upper bound.
+- **A new session after a long context:** when the context of a request passes 200,000 tokens, Geared assumes that the person starts a new session after that request. The new session has 50,000 tokens: 45,000 for the system prompt, tools and project files, and a 5,000-token summary. Each later request reads less context again, at the cache read price. The cost to write the new context and the summary comes off. Geared counts one new session only, so the estimate is low for very long sessions.
+- **Skills that stay in the context:** Geared cannot tell if a session used a skill. So this estimate is the cost to carry each loaded skill through the later requests of its session. Claude Code reports the size of the Skill tool result, which can be smaller than the skill text, so this estimate can be low.
+- **Large tool outputs:** an output of 40 KB (10,000 tokens) or more is large. Geared assumes that a subagent reads the output and returns a 2,000-token answer. The estimate is the cost to carry the rest through the later requests of the session.
+
+A skill or a tool output stays in the context for each later request that has at least the context of the first request after it. A request with a smaller context is a subagent or a session after compaction. No request carries more tokens than its cache reads.
+
+The rules overlap: a request in a long session can also carry a skill. Do not add the estimates of the rules. The total on the context page counts each request once, at its largest estimate.
+
+The thresholds come from local Claude Code transcripts: the median session has 2,500 output tokens and 7 tool calls, and the median first request has 48,000 tokens of context.
+
 ## Demo data
 
-`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. Use a separate database:
+`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -238,7 +255,7 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 ## Pages
 
 - **Overview (`/`):** three answers for the period. Ratio: merged agent changes per hour of human attention. Friction: agent spend per merged change, and the share of spend in sessions without a commit. Slip: code survival, rework and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and merged changes for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
-- **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), and the skills that the agents loaded with their size.
+- **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
 - **People (`/people`):** active people per week, the session loom of the last 7 days, adoption by team and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their session loom, their recent sessions and their agent pull requests.
