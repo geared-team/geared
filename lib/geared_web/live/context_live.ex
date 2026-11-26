@@ -170,7 +170,7 @@ defmodule GearedWeb.ContextLive do
           <div
             :for={rule <- @savings.rules}
             id={"savings-#{rule.id}"}
-            class="flex min-w-0 scroll-mt-6 flex-col rounded-xl border border-border p-4 target:border-accent-ink"
+            class="flex min-w-0 scroll-mt-24 flex-col rounded-xl border border-border p-4 target:border-accent-ink"
           >
             <div class="flex items-baseline justify-between gap-3">
               <h3 class="font-medium">{rule_title(rule.id)}</h3>
@@ -275,17 +275,20 @@ defmodule GearedWeb.ContextLive do
     """
   end
 
-  defp rule_title(:model), do: "Small sessions on a cheaper model"
+  # A whole number with thousands separators: 200000 is "200,000".
+  defp n(int), do: int |> Integer.to_string() |> String.replace(~r/\B(?=(\d{3})+$)/, ",")
+
+  defp rule_title(:model), do: "Small work on expensive models"
   defp rule_title(:long), do: "A new session after a long context"
   defp rule_title(:skills), do: "Skills that stay in the context"
   defp rule_title(:outputs), do: "Large tool outputs"
 
   defp assumptions(:model, t) do
-    "A session is small when it has at most #{compact(t.small_output_tokens)} output tokens and #{t.small_tool_calls} tool calls, and lasts at most #{t.small_minutes} minutes. Geared prices the same tokens at the list price of a cheaper model of the same vendor. The cheaper model can need more turns, so this is an upper bound."
+    "A session is small when it has at most #{n(t.small_output_tokens)} output tokens and #{t.small_tool_calls} tool calls, and lasts at most #{t.small_minutes} minutes. Geared prices the same tokens at the list price of a cheaper model of the same vendor. The cheaper model can need more turns, so this is an upper bound."
   end
 
   defp assumptions(:long, t) do
-    "When the context of a request passes #{compact(t.long_context)} tokens, Geared assumes that the person starts a new session. The new session has #{compact(t.start_tokens + t.summary_tokens)} tokens: #{compact(t.start_tokens)} for the system prompt, tools and project files, and a #{compact(t.summary_tokens)} summary. Each later request reads less context again. The cost to write the summary and the new context comes off. Geared counts one new session only, so the estimate is low for very long sessions."
+    "When the context of a request passes #{n(t.long_context)} tokens, Geared assumes that the person starts a new session. The new session has #{n(t.start_tokens + t.summary_tokens)} tokens: #{n(t.start_tokens)} for the system prompt, tools and project files, and a #{n(t.summary_tokens)}-token summary. Each later request reads less context again. The cost to write the summary and the new context comes off. Geared counts one new session only, so the estimate is low for very long sessions."
   end
 
   defp assumptions(:skills, _t) do
@@ -293,7 +296,7 @@ defmodule GearedWeb.ContextLive do
   end
 
   defp assumptions(:outputs, t) do
-    "A tool output is large at #{div(t.large_output_bytes, 1000)} KB (#{compact(div(t.large_output_bytes, Context.bytes_per_token()))} tokens) or more. Geared assumes that a subagent reads the output and returns a #{compact(t.kept_tokens)} answer. Each later request reads the rest again, until a request has a smaller context."
+    "A tool output is large at #{div(t.large_output_bytes, 1000)} KB (#{n(div(t.large_output_bytes, Context.bytes_per_token()))} tokens) or more. Geared assumes that a subagent reads the output and returns a #{n(t.kept_tokens)}-token answer. Each later request reads the rest again, until a request has a smaller context."
   end
 
   defp params(range, team, person),
