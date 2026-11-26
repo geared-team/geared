@@ -309,7 +309,7 @@ The sync button on the outcomes page and `mix geared.outcomes` read the deliveri
 Open http://localhost:4000/settings to set a monthly budget in USD and a Slack incoming webhook for each team, and for all teams.
 
 - **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Leverage, Cost and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview. A digest that would point at a team with fewer than 5 people has no numbers (see "Minimum group").
-- **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert.
+- **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert. The webhook for all teams follows the minimum group of the month (see "Minimum group").
 - **No double sends:** a process checks every 5 minutes for a digest or alert that is due. Geared keeps each sent message in the `notify_sent` table, so a restart does not send a message again. If Geared was stopped on Monday at 09:00, it sends the digest of that week when it starts again. A failed Slack post is tried again 5 minutes later.
 - **Slack errors:** Slack can refuse a webhook for good, for example with 404 `no_service` or 410 `channel_is_archived`. Geared then sends nothing more to that webhook, also no alerts of teams that use it. The settings page shows the error. Save a new webhook to send again. After a 429, Geared waits for the time in the `Retry-After` header. Other errors, such as a 5xx, are tried again 5 minutes later.
 - **Test digest:** the "Send a test digest" button builds the digest and shows it on the page. It sends the digest to Slack only when the setting has a webhook, also after a Slack error. A test digest does not replace the weekly digest.
@@ -330,7 +330,7 @@ Older versions stored the webhooks as plain URLs. Geared still reads a plain URL
 1. Run `mix geared.encrypt_webhooks`.
 2. In a release, run `bin/geared rpc "Geared.Notify.encrypt_webhooks()"` while the server runs.
 
-The task prints the number of webhooks that it encrypted. A second run encrypts nothing. The settings page has no login yet, so everyone who can open Geared can change the budgets and the webhooks. Email delivery is not available yet. It comes with login.
+The task prints the number of webhooks that it encrypted. A second run encrypts nothing. Only an admin can open the settings page. On an install without people, everyone who can open Geared is an admin, so everyone can change the budgets and the webhooks.
 
 ## Interactive and autonomous sessions
 
@@ -569,6 +569,8 @@ Where the rules apply:
 - **People page:** the rows by team and the team rows of the supervision load follow rule 1. The count of active people and the chart of active people per week are a total over the teams of the view. They show "Fewer than 5 people" when rule 2 or rule 4 hides that total. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them.
 - **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.
 - **Changes:** the comparison shows a notice when the before or the after window is hidden.
+- **Budget alerts:** an alert of a team goes to the webhook of that team with its spend, also for a small team, because the team sees its own spend. The webhook for all teams is a view of all teams, and rule 2 applies to it for the current month. So an alert of a small team never goes to the webhook for all teams, and the alert for all teams waits while a small team is alone. A small team without its own webhook gets no alert. Early in a month, when few people have sessions, the alerts on the webhook for all teams can wait until enough people have sessions.
+- **Settings page:** the spend of each team in this month shows only to admins, because only an admin can open the page. The role rules let an admin see all data.
 
 Known limits:
 

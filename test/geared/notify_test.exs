@@ -146,6 +146,44 @@ defmodule Geared.NotifyTest do
       assert Enum.all?(alerts, &(&1.webhook == @webhook and &1.setting.id == global.id))
     end
 
+    test "an alert of a small team goes only to its own webhook" do
+      Geared.DataCase.min_group_size(3)
+      now = ~U[2026-11-20 12:00:00Z]
+      setting(%{"team" => "", "budget_usd" => "20", "slack_webhook" => @webhook})
+      setting(%{"team" => "data", "budget_usd" => "10"})
+      setting(%{"team" => "ops", "budget_usd" => "10", "slack_webhook" => @webhook <> "ops"})
+      session("d1", "data", 11.0, ~U[2026-11-20 10:00:00Z])
+      session("o1", "ops", 11.0, ~U[2026-11-20 10:00:00Z])
+
+      # The team sees its own spend. The webhook for all teams gets nothing,
+      # because each total would give the spend of one person.
+      alerts = alerts(Notify.due(now))
+      assert Enum.all?(alerts, &(&1.team == "ops" and &1.webhook == @webhook <> "ops"))
+      assert length(alerts) == 2
+
+      # With enough people, the webhook for all teams gets the alerts.
+      for id <- ~w(d2 d3), do: session(id, "data", 0.0, ~U[2026-11-20 10:00:00Z])
+      for id <- ~w(o2 o3), do: session(id, "ops", 0.0, ~U[2026-11-20 10:00:00Z])
+      alerts = alerts(Notify.due(now))
+      assert Enum.count(alerts, &(&1.team == "data" and &1.webhook == @webhook)) == 2
+      assert Enum.count(alerts, &(is_nil(&1.team) and &1.webhook == @webhook)) == 2
+    end
+
+    test "only an admin opens the settings page with the spend of each team", %{conn: conn} do
+      Geared.DataCase.min_group_size(3)
+      setting(%{"team" => "data", "budget_usd" => "10"})
+      session("d1", "data", 4.0, DateTime.add(DateTime.utc_now(), -60))
+
+      for role <- ~w(lead member) do
+        user = Geared.AccountsFixtures.user_fixture(%{role: role, teams: ["data"]})
+        assert {:error, {:redirect, %{to: "/"}}} = live(log_in_user(conn, user), ~p"/settings")
+      end
+
+      admin = Geared.AccountsFixtures.user_fixture(%{role: "admin"})
+      {:ok, view, _} = live(log_in_user(conn, admin), ~p"/settings")
+      assert has_element?(view, "#settings", "$4.00")
+    end
+
     test "a failed send is due again, and Retry-After delays the webhook" do
       setting(%{"team" => "platform", "budget_usd" => "10", "slack_webhook" => @webhook})
       session("a", "platform", 9.0, ~U[2026-11-20 10:00:00Z])
