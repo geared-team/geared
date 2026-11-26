@@ -80,6 +80,22 @@ defmodule GearedWeb.SetupLive do
         />
       </.form>
 
+      <.snippet id="client" title="The Geared client" code={client_install()}>
+        <:help>
+          The agent hooks call the <code>geared</code>
+          client. It queues each event on the machine and sends it to Geared in the background. When Geared is down, the events wait in
+          <code>~/.geared/queue</code>
+          and go out with the next sync, so nothing is lost. It sends only the events of
+          <code>git commit</code>
+          and <code>gh pr create</code>.
+        </:help>
+        <:help>
+          Build it from the <code>client</code>
+          folder of the Geared repository and put it on the PATH. Run <code>geared status</code>
+          to see the queue.
+        </:help>
+      </.snippet>
+
       <.snippet id="claude-session" title="Claude Code: one session" code={claude_env(@url, @team)}>
         <:help>
           Run this in a terminal. Only this session sends data. This test sends OpenTelemetry only. The hook that links pull requests is in the settings below.
@@ -184,6 +200,13 @@ defmodule GearedWeb.SetupLive do
     """
   end
 
+  defp client_install do
+    """
+    cargo install --path client
+    geared status\
+    """
+  end
+
   defp github_env do
     """
     GEARED_GITHUB_TOKEN=<a token that can read pull requests>\
@@ -223,20 +246,13 @@ defmodule GearedWeb.SetupLive do
     }
   end
 
-  # The hook command for both agents. It sends the hook JSON from stdin with
-  # the repository, HEAD and the team. The team is part of the command,
-  # because Claude Code does not pass OTEL_* variables to hooks. The command
-  # never fails the tool call, and it waits at most 3 seconds.
+  # The hook command for both agents. The Geared client queues the event on
+  # the machine and sends it in the background, with retries. It always
+  # exits 0, so it never fails the tool call.
   @doc false
   def hook_command(agent, url, team) do
-    team_header = if team == "", do: "", else: ~s(-H 'x-geared-team: #{team}' )
-
-    ~s(curl -sS --connect-timeout 1 -m 3 -o /dev/null -H 'content-type: application/json' ) <>
-      ~s(-H 'x-geared-agent: #{agent}' ) <>
-      team_header <>
-      ~s(-H "x-geared-repo: $\(git remote get-url origin 2>/dev/null\)" ) <>
-      ~s(-H "x-geared-head: $\(git rev-parse HEAD 2>/dev/null\)" ) <>
-      ~s(--data-binary @- #{url}/v1/hooks || true)
+    team_flag = if team == "", do: "", else: " --team #{team}"
+    "geared hook --agent #{agent} --server #{url}#{team_flag}"
   end
 
   defp claude_vars(url, team) do

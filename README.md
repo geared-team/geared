@@ -75,12 +75,24 @@ The outcomes page shows what happened to the pull requests that agents opened: m
 
 Geared links a session to a pull request in these ways:
 
-- An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex sends the hook JSON to `POST /v1/hooks`, with the repository, `HEAD` and `OTEL_RESOURCE_ATTRIBUTES` in headers. Geared keeps the pull request URL from the output of `gh pr create`, and the commit SHA and repository after `git commit`. It drops the rest of the JSON, the command output included. The setup page shows the hook next to the OpenTelemetry settings.
+- An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex calls the Geared client (`geared hook`). The client sends the event to `POST /v1/hooks` with the repository, `HEAD` and the team in headers. Geared keeps the pull request URL from the output of `gh pr create`, and the commit SHA and repository after `git commit`. It drops the rest of the JSON, the command output included. The setup page shows the hook next to the OpenTelemetry settings.
 - The sync asks GitHub which pull requests contain each agent commit. This finds pull requests that a person opened from agent commits, also after a squash merge.
 
 Geared writes nothing into commits or repositories. A commit that a person rewrites before the push, for example with a rebase, loses its link.
 
-Claude Code does not pass `OTEL_RESOURCE_ATTRIBUTES` to hooks. The team of a hook row then comes from the OpenTelemetry rows of the same session.
+Claude Code does not pass `OTEL_*` variables to hooks, so the hook command has the team as `--team`. Without it, the team of a hook row comes from the OpenTelemetry rows of the same session.
+
+### The Geared client
+
+The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
+
+1. `geared hook` reads the hook event on stdin. It keeps only the events of `git commit` and `gh pr create`, and writes each one to a file in `~/.geared/queue`. It always exits 0.
+2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
+3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
+4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
+5. Only one sync runs at a time. Geared ignores an event that it already has, so a second send is safe.
+
+Build it with `cargo install --path client`. Run `geared status` to see the queued and failed events and the last error.
 
 To read the pull requests from GitHub:
 

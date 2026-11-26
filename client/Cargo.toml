@@ -1,0 +1,15 @@
+[package]
+name = "geared"
+version = "0.1.0"
+edition = "2021"
+description = "Sends Claude Code and Codex hook events to a Geared server, with a local queue and retries."
+license = "MIT"
+
+[dependencies]
+serde_json = "1"
+ureq = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

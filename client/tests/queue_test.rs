@@ -1,0 +1,179 @@
+use geared::{queue_event, queued, status, sync, HookOptions, SyncOptions};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+fn temp_home(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("geared-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// An HTTP server that answers each request with the next status in
+/// `statuses` and reports the request head and body.
+fn server(statuses: Vec<u16>) -> (String, mpsc::Receiver<(String, String)>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for status in statuses {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.to_lowercase().starts_with("content-length:") {
+                    length = line[15..].trim().parse().unwrap();
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            tx.send((head, String::from_utf8(body).unwrap())).unwrap();
+            let mut stream = stream;
+            write!(
+                stream,
+                "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+            )
+            .unwrap();
+        }
+    });
+    (url, rx)
+}
+
+fn fast() -> SyncOptions {
+    SyncOptions {
+        budget: Duration::from_millis(300),
+        first_wait: Duration::from_millis(20),
+        max_wait: Duration::from_millis(40),
+        timeout: Duration::from_secs(2),
+    }
+}
+
+fn event(command: &str) -> String {
+    serde_json::json!({
+        "session_id": "s1",
+        "tool_use_id": "toolu_1",
+        "cwd": std::env::temp_dir(),
+        "tool_input": { "command": command },
+        "tool_response": { "stdout": "[main a07bb86] x" }
+    })
+    .to_string()
+}
+
+fn opts(server: &str) -> HookOptions {
+    HookOptions {
+        agent: "claude_code".into(),
+        server: server.into(),
+        team: Some("platform".into()),
+    }
+}
+
+#[test]
+fn queues_only_commits_and_pull_requests() {
+    let home = temp_home("filter");
+    assert!(queue_event(&home, &event("ls -la"), &opts("http://x"))
+        .unwrap()
+        .is_none());
+    assert!(
+        queue_event(&home, &event("gh pr view 7"), &opts("http://x"))
+            .unwrap()
+            .is_none()
+    );
+    assert!(queue_event(&home, "not json", &opts("http://x"))
+        .unwrap()
+        .is_none());
+    assert!(
+        queue_event(&home, &event("git commit -m x"), &opts("http://x"))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        queue_event(&home, &event("gh pr create --fill"), &opts("http://x"))
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(queued(&home).len(), 2);
+}
+
+#[test]
+fn keeps_an_event_through_server_errors_and_sends_it_with_its_headers() {
+    let home = temp_home("retry");
+    let (url, rx) = server(vec![503, 503, 200]);
+    queue_event(&home, &event("git commit -m x"), &opts(&url)).unwrap();
+
+    let result = sync(
+        &home,
+        &SyncOptions {
+            budget: Duration::from_secs(5),
+            ..fast()
+        },
+    )
+    .unwrap();
+
+    assert_eq!((result.sent, result.left), (1, 0));
+    let (head, body) = rx.recv().unwrap();
+    assert!(head.starts_with("POST /v1/hooks"));
+    assert!(head.to_lowercase().contains("x-geared-agent: claude_code"));
+    assert!(head.to_lowercase().contains("x-geared-team: platform"));
+    assert!(body.contains("\"tool_use_id\":\"toolu_1\""));
+    assert_eq!(rx.iter().count(), 2);
+    // The error of the failed tries is gone after the send.
+    assert_eq!(geared::status(&home).2, None);
+}
+
+#[test]
+fn leaves_events_in_the_queue_when_the_server_is_down() {
+    let home = temp_home("down");
+    // Nothing listens on this port.
+    let url = {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    };
+    queue_event(&home, &event("git commit -m x"), &opts(&url)).unwrap();
+
+    let result = sync(&home, &fast()).unwrap();
+
+    assert_eq!((result.sent, result.left), (0, 1));
+    assert!(status(&home).2.is_some());
+}
+
+#[test]
+fn moves_a_rejected_event_out_of_the_way_and_sends_the_next_one() {
+    let home = temp_home("reject");
+    let (url, _rx) = server(vec![400, 200]);
+    queue_event(&home, &event("git commit -m a"), &opts(&url)).unwrap();
+    queue_event(&home, &event("git commit -m b"), &opts(&url)).unwrap();
+
+    let result = sync(&home, &fast()).unwrap();
+
+    assert_eq!((result.sent, result.rejected, result.left), (1, 1, 0));
+    assert_eq!(status(&home).1, 1);
+}
+
+#[test]
+fn a_second_sync_waits_for_the_first() {
+    let home = temp_home("lock");
+    std::fs::write(home.join("sync.lock"), "1").unwrap();
+    queue_event(
+        &home,
+        &event("git commit -m x"),
+        &opts("http://127.0.0.1:9"),
+    )
+    .unwrap();
+
+    let result = sync(&home, &fast()).unwrap();
+
+    assert_eq!((result.sent, result.left), (0, 1));
+    // The lock of the other sync stays.
+    assert!(home.join("sync.lock").exists());
+}

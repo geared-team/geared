@@ -1,0 +1,318 @@
+//! The Geared client. Agent hooks call `geared hook`, which writes the event
+//! to a local queue and starts `geared sync` in the background. `geared sync`
+//! sends the queued events to the Geared server and removes each one only
+//! after the server accepted it. A failed send stays in the queue for the
+//! next sync, so an event is lost only when its file is deleted.
+//!
+//! The server ignores an event that it already has, so sending an event two
+//! times is safe.
+
+use serde_json::{json, Value};
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread::sleep;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// The folder of the client: `GEARED_HOME`, or `~/.geared`.
+pub fn home() -> PathBuf {
+    if let Ok(dir) = std::env::var("GEARED_HOME") {
+        return PathBuf::from(dir);
+    }
+    let base = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".into());
+    PathBuf::from(base).join(".geared")
+}
+
+fn queue_dir(home: &Path) -> PathBuf {
+    home.join("queue")
+}
+
+fn failed_dir(home: &Path) -> PathBuf {
+    home.join("failed")
+}
+
+/// The server keeps facts only from these commands, so the client queues
+/// nothing else. The server checks the command again.
+pub fn relevant(command: &str) -> bool {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let has = |a: &str, b: &str| words.windows(2).any(|w| w[0].ends_with(a) && w[1] == b);
+    let commit = words.contains(&"commit") && words.iter().any(|w| w.ends_with("git"));
+    let pr = has("gh", "pr") && words.contains(&"create");
+    commit || pr
+}
+
+fn command_of(event: &Value) -> String {
+    match &event["tool_input"]["command"] {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(|p| p.as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => String::new(),
+    }
+}
+
+fn git(cwd: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(cwd)
+        .args(args)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+pub struct HookOptions {
+    pub agent: String,
+    pub server: String,
+    pub team: Option<String>,
+}
+
+/// Queues one hook event. Returns the path of the queued file, or None when
+/// the event has nothing that Geared keeps.
+pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<Option<PathBuf>> {
+    let event: Value = match serde_json::from_str(input) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    if !relevant(&command_of(&event)) {
+        return Ok(None);
+    }
+
+    let cwd = event["cwd"].as_str().map(String::from).unwrap_or_else(|| {
+        std::env::current_dir()
+            .map(|d| d.display().to_string())
+            .unwrap_or_else(|_| ".".into())
+    });
+
+    let mut headers = json!({ "x-geared-agent": opts.agent });
+    if let Some(team) = &opts.team {
+        headers["x-geared-team"] = json!(team);
+    }
+    if let Some(repo) = git(&cwd, &["remote", "get-url", "origin"]) {
+        headers["x-geared-repo"] = json!(repo);
+    }
+    if let Some(head) = git(&cwd, &["rev-parse", "HEAD"]) {
+        headers["x-geared-head"] = json!(head);
+    }
+
+    let entry = json!({ "server": opts.server, "headers": headers, "body": event });
+    let dir = queue_dir(home);
+    fs::create_dir_all(&dir)?;
+
+    // Write to a temporary name, then rename, so sync never reads half a file.
+    let name = format!("{}-{}", now_nanos(), std::process::id());
+    let tmp = dir.join(format!("{name}.tmp"));
+    let path = dir.join(format!("{name}.json"));
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(entry.to_string().as_bytes())?;
+    file.sync_all()?;
+    fs::rename(&tmp, &path)?;
+    Ok(Some(path))
+}
+
+fn now_nanos() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+/// The queued files, oldest first.
+pub fn queued(home: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(queue_dir(home))
+        .map(|rd| {
+            rd.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files
+}
+
+pub enum Sent {
+    /// The server accepted the event.
+    Accepted,
+    /// The server will never accept the event, for example a 400.
+    Rejected(String),
+    /// Try again later: a network error or a 5xx.
+    Retry(String),
+}
+
+pub fn send(path: &Path, timeout: Duration) -> Sent {
+    let entry: Value = match fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+    {
+        Some(v) => v,
+        None => return Sent::Rejected("the queued file is not JSON".into()),
+    };
+    let server = entry["server"].as_str().unwrap_or("").trim_end_matches('/');
+    let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+    let mut req = agent
+        .post(&format!("{server}/v1/hooks"))
+        .set("content-type", "application/json");
+    if let Some(headers) = entry["headers"].as_object() {
+        for (k, v) in headers {
+            if let Some(v) = v.as_str() {
+                req = req.set(k, v);
+            }
+        }
+    }
+    match req.send_string(&entry["body"].to_string()) {
+        Ok(_) => Sent::Accepted,
+        Err(ureq::Error::Status(code, _)) if code >= 500 || code == 429 => {
+            Sent::Retry(format!("HTTP {code}"))
+        }
+        Err(ureq::Error::Status(code, _)) => Sent::Rejected(format!("HTTP {code}")),
+        Err(e) => Sent::Retry(e.to_string()),
+    }
+}
+
+pub struct SyncOptions {
+    /// How long one sync may run before it leaves the rest for the next one.
+    pub budget: Duration,
+    /// The first wait after a failure. Each failure doubles it, up to `max_wait`.
+    pub first_wait: Duration,
+    pub max_wait: Duration,
+    pub timeout: Duration,
+}
+
+impl Default for SyncOptions {
+    fn default() -> Self {
+        SyncOptions {
+            budget: Duration::from_secs(300),
+            first_wait: Duration::from_secs(1),
+            max_wait: Duration::from_secs(60),
+            timeout: Duration::from_secs(10),
+        }
+    }
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct SyncResult {
+    pub sent: usize,
+    pub rejected: usize,
+    pub left: usize,
+}
+
+/// Sends the queue in order. Only one sync runs at a time. A rejected event
+/// moves to `failed/`, so it cannot block the queue.
+pub fn sync(home: &Path, opts: &SyncOptions) -> io::Result<SyncResult> {
+    let _lock = match Lock::take(home)? {
+        Some(lock) => lock,
+        None => {
+            return Ok(SyncResult {
+                left: queued(home).len(),
+                ..Default::default()
+            })
+        }
+    };
+    let started = std::time::Instant::now();
+    let mut result = SyncResult::default();
+    let mut wait = opts.first_wait;
+
+    'outer: loop {
+        let files = queued(home);
+        if files.is_empty() {
+            break;
+        }
+        for path in files {
+            loop {
+                match send(&path, opts.timeout) {
+                    Sent::Accepted => {
+                        let _ = fs::remove_file(&path);
+                        let _ = fs::remove_file(home.join("last_error"));
+                        result.sent += 1;
+                        wait = opts.first_wait;
+                        break;
+                    }
+                    Sent::Rejected(reason) => {
+                        fs::create_dir_all(failed_dir(home))?;
+                        let _ = fs::rename(&path, failed_dir(home).join(path.file_name().unwrap()));
+                        note_error(home, &reason);
+                        result.rejected += 1;
+                        break;
+                    }
+                    Sent::Retry(reason) => {
+                        note_error(home, &reason);
+                        if started.elapsed() + wait > opts.budget {
+                            break 'outer;
+                        }
+                        sleep(wait);
+                        wait = (wait * 2).min(opts.max_wait);
+                    }
+                }
+            }
+        }
+    }
+
+    result.left = queued(home).len();
+    Ok(result)
+}
+
+fn note_error(home: &Path, reason: &str) {
+    let _ = fs::write(
+        home.join("last_error"),
+        format!("{} {reason}\n", now_nanos() / 1_000_000_000),
+    );
+}
+
+/// A lock file that one sync holds. A lock older than 10 minutes belongs to
+/// a sync that died, so the next sync takes it over.
+struct Lock(PathBuf);
+
+impl Lock {
+    fn take(home: &Path) -> io::Result<Option<Lock>> {
+        fs::create_dir_all(home)?;
+        let path = home.join("sync.lock");
+        if let Ok(meta) = fs::metadata(&path) {
+            let stale = meta
+                .modified()
+                .ok()
+                .and_then(|m| m.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_secs(600));
+            if stale {
+                let _ = fs::remove_file(&path);
+            }
+        }
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                let _ = write!(f, "{}", std::process::id());
+                Ok(Some(Lock(path)))
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// The number of queued and failed events, and the last error.
+pub fn status(home: &Path) -> (usize, usize, Option<String>) {
+    let failed = fs::read_dir(failed_dir(home))
+        .map(|rd| rd.count())
+        .unwrap_or(0);
+    let last = fs::read_to_string(home.join("last_error"))
+        .ok()
+        .map(|s| s.trim().to_string());
+    (queued(home).len(), failed, last)
+}
