@@ -217,15 +217,14 @@ defmodule Geared.Ingest.Normalize do
      })}
   end
 
+  # Only the status code: the error message is free text.
   defp event_kind("claude_code.api_error", a) do
-    {"api_error",
-     compact(%{"model" => a["model"], "status_code" => a["status_code"], "error" => a["error"]})}
+    {"api_error", compact(%{"model" => a["model"], "status_code" => a["status_code"]})}
   end
 
   defp event_kind("codex.api_request", %{"success" => success} = a)
        when success in [false, "false"] do
-    {"api_error",
-     compact(%{"status_code" => a["http.response.status_code"], "error" => a["error.message"]})}
+    {"api_error", compact(%{"status_code" => a["http.response.status_code"]})}
   end
 
   defp event_kind("codex.conversation_starts", a) do

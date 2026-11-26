@@ -60,22 +60,21 @@ defmodule Geared.Activity do
 
   @doc """
   Inserts rows into `schema` and returns the number of inserted rows.
-  Denylisted attributes are removed. A row with a known `source_key` is
+  Only the attributes on the allowlist stay (`Geared.Ingest.Attributes`).
+  A row with a known `source_key` is
   skipped, so a second insert of the same rows inserts nothing. The facts
   of the sessions of the rows (`Geared.Activity.SessionFacts`) follow, and
   the sessions go to the rollup queue (`Geared.Rollups`), in the same
   transaction.
   """
   def insert(schema, rows, payload_id \\ nil) do
-    denylist = Application.fetch_env!(:geared, :attribute_denylist)
-
     {:ok, count} =
       Repo.transaction(fn ->
         count =
           rows
           |> Enum.map(fn row ->
             row
-            |> Map.update!(:attributes, &Map.drop(&1, denylist))
+            |> Map.update!(:attributes, &Geared.Ingest.Attributes.take/1)
             |> Map.put(:payload_id, payload_id)
           end)
           |> Enum.chunk_every(1000)

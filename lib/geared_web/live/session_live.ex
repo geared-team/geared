@@ -232,7 +232,7 @@ defmodule GearedWeb.SessionLive do
     do: "#{d["tool"]} · #{d["decision"]} by #{d["decided_by"]}"
 
   defp details(%{kind: "prompt", data: d}), do: "#{d["prompt_length"]} characters"
-  defp details(%{kind: "api_error", data: d}), do: "#{d["status_code"]} #{d["error"]}"
+  defp details(%{kind: "api_error", data: d}), do: "#{d["status_code"]}"
 
   defp details(%{data: d}),
     do:

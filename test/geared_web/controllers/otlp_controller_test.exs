@@ -55,7 +55,7 @@ defmodule GearedWeb.OtlpControllerTest do
     assert Repo.aggregate(Event, :count) == 12
   end
 
-  test "removes denylisted attributes before it stores anything", %{conn: conn} do
+  test "stores only the attributes on the allowlist", %{conn: conn} do
     post_json(conn, "/v1/logs", otlp("codex_logs"))
 
     stored = Repo.one!(Payload).body |> Jason.encode!()

@@ -84,7 +84,8 @@ defmodule Geared.Ingest.Otlp do
     Enum.find([body, event_name, attrs["event.name"]], "log", &name?/1)
   end
 
-  defp name?(v), do: is_binary(v) and v =~ ~r/^[A-Za-z0-9_.:-]{1,200}$/
+  @doc "Whether a value is an event name and not free text."
+  def name?(v), do: is_binary(v) and v =~ ~r/^[A-Za-z0-9_.:-]{1,200}$/
 
   @doc "Reads a number that OTLP/JSON may send as a number or as a string."
   def number(v) when is_number(v), do: v

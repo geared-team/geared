@@ -1,0 +1,132 @@
+defmodule Geared.Ingest.Attributes do
+  @moduledoc """
+  The OpenTelemetry attributes that Geared stores: a closed list of the
+  keys that the code reads. Geared drops every other attribute before it
+  writes a payload (`Geared.Ingest.scrub/1`) or a row
+  (`Geared.Activity.insert/3`), for example the host name, the operating
+  system, the terminal type, organization and account UUIDs, and error
+  messages.
+
+  The rows come from the request body before the drop. So a value that
+  Geared derives from an attribute outside the list, such as the command
+  prefix from `arguments`, is in `data`, but the attribute is not stored.
+
+  Each key has a comment that names the code that reads it. Add a key here
+  only together with the code that reads it.
+  """
+
+  @keys [
+    # Team and person of a row: Geared.Analytics.Query.team_sql/1 and
+    # person_sql/1, Geared.Activity.SessionFacts, Geared.Activity.session_team/1,
+    # Geared.Analytics.Sessions.
+    # The team of the ingest token replaces team.name (Geared.Ingest).
+    "team.name",
+    "user.email",
+    # The person when the agent sends no email (person_sql/1, SessionFacts).
+    "user.account_id",
+    "user.id",
+
+    # Autonomous sessions (SessionFacts @headless, Geared.Analytics.Modes),
+    # the agent of a row (Normalize.agent/2) and the thread
+    # (Normalize.thread/1).
+    "service.name",
+    "originator",
+    "query_source",
+
+    # Session list: project and branch (Geared.Analytics.Sessions,
+    # Geared.Rollups "project").
+    "project",
+    "git.branch",
+
+    # Session and event name of a row (Geared.Ingest.Otlp).
+    "session.id",
+    "conversation.id",
+    "event.name",
+
+    # Codex response events (Normalize.event_kind/2 "codex.sse_event").
+    "event.kind",
+
+    # Subagent threads (Normalize.thread/1).
+    "agent_id",
+    "agent.name",
+    "agent_type",
+
+    # Model requests (Normalize.event_kind/2): Claude Code api_request.
+    "model",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_creation_tokens",
+    "cost_usd",
+    "duration_ms",
+    "ttft_ms",
+    "request_id",
+    # Codex response.completed, and Gemini CLI api_response (input and output).
+    "input_token_count",
+    "output_token_count",
+    "reasoning_token_count",
+    "cached_token_count",
+    "cache_write_token_count",
+    # Gemini CLI api_response and tool_call.
+    "cached_content_token_count",
+    "thoughts_token_count",
+    "function_name",
+
+    # The turn of a request, tool call, decision or prompt (Normalize, prompt_id).
+    "prompt.id",
+
+    # Tool calls (Normalize.event_kind/2 tool_result): the tool, the result,
+    # the error type (for example ShellError) and the sizes in bytes.
+    "tool_name",
+    "success",
+    "error_type",
+    "tool_input_size_bytes",
+    "tool_result_size_bytes",
+    "mcp_server",
+    "tool_use_id",
+    "call_id",
+
+    # Permission decisions (Normalize.event_kind/2 tool_decision), and the
+    # edit decisions of the metric claude_code.code_edit_tool.decision
+    # (Normalize.measure/2).
+    "decision",
+    "source",
+    "permission_mode",
+
+    # The measure of a metric point: lines_of_code and active_time
+    # (Normalize.measure/2).
+    "type",
+
+    # Prompts (Normalize.event_kind/2 user_prompt): the length, never the text.
+    "prompt_length",
+    "command_name",
+    "command_source",
+
+    # Permission mode changes (Normalize.event_kind/2 permission_mode_changed).
+    "from_mode",
+    "to_mode",
+    "trigger",
+
+    # API errors (Normalize.event_kind/2 api_error): only the status code.
+    # Claude Code sends status_code, Codex http.response.status_code.
+    "status_code",
+    "http.response.status_code",
+
+    # Codex session start (Normalize.event_kind/2 conversation_starts, and
+    # the session page).
+    "sandbox_policy",
+    "approval_policy",
+    "reasoning_effort"
+  ]
+
+  @set MapSet.new(@keys)
+
+  @doc "The attribute keys that Geared stores."
+  def keys, do: @keys
+
+  @doc "Whether Geared stores the attribute `key`."
+  def keep?(key), do: MapSet.member?(@set, key)
+
+  @doc "The attributes of a row, without the keys that Geared does not store."
+  def take(attributes), do: Map.take(attributes, @keys)
+end

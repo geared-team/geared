@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures leverage by team, and also for each person. The people page shows adoption, paid seats and the supervision load for each person in name order, and each person has a page with their own Leverage, Cost and Slip, their supervision load, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
+Geared measures leverage by team, and also for each person. The people page shows adoption, paid seats and the supervision load for each person in name order, and each person has a page with their own Leverage, Cost and Slip, their supervision load, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
 
 ## Run Geared
 
@@ -547,7 +547,19 @@ A team view must not point at one person. Two settings in `config/config.exs` se
 
 ## What Geared stores
 
-Geared removes these attributes before it stores anything: `prompt`, `prompt_text`, `response`, `output`, `arguments`, `tool_parameters` and `tool_input`. Change the list with `config :geared, :attribute_denylist`.
+Geared stores only the OpenTelemetry attributes that it reads. The list is in `Geared.Ingest.Attributes`, with a comment for each key that names the code that reads it. Geared removes every other attribute before it writes a payload or a row, in resource, scope, log, metric point and exemplar attributes. Examples of removed attributes are `prompt`, `prompt_text`, `response`, `arguments`, `tool_parameters`, `host.name`, `os.type`, `terminal.type`, `user.account_uuid` and `organization.id`.
+
+- The list keeps the person and the team: `user.email`, `user.account_id`, `user.id` and `team.name`. Geared uses `user.account_id` and `user.id` as the person when the agent sends no email.
+- For an API error, Geared keeps only the status code (`status_code`, `http.response.status_code`). It removes the error message, because the message is free text. For a tool call, it keeps the error type, for example `ShellError`.
+- A log body stays only when it is an event name, such as `claude_code.api_request`. Codex sends some log lines with free text as the body, and Geared removes that text.
+- Geared reads the command prefix and the skill name from `arguments` and `tool_parameters` before it removes them. Only the result is stored (see "Claude Code").
+
+Older versions of Geared stored all attributes except 7. Those rows keep the extra attributes until you remove them:
+
+1. Run `mix geared.prune_attributes`. In a release, run `bin/geared rpc "Geared.Ingest.prune_stored()"`.
+2. The task removes the attributes that are not on the list from `events`, `metric_points` and `otlp_payloads`, and the error message from `api_error` rows. It changes 10,000 rows at a time and prints the number of changed rows. A second run changes nothing.
+3. The task rewrites most OpenTelemetry rows. Run it when the load is low, and run `VACUUM` on the three tables after it.
+
 
 - `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
 - `events`: one row for each log event or hook call, with a common `kind` for all agents.
