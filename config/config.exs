@@ -16,6 +16,11 @@ config :geared,
   production_environments: ["production"],
   generators: [timestamp_type: :utc_datetime]
 
+# The pages group and sort many rows. With the default work_mem of 4 MB,
+# Postgres writes those sorts to disk. At 200 people and 30 days, 64 MB made
+# the home page about 30% faster (docs/rollups.md).
+config :geared, Geared.Repo, parameters: [work_mem: "64MB"]
+
 # Configure the endpoint
 config :geared, GearedWeb.Endpoint,
   url: [host: "localhost"],

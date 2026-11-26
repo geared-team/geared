@@ -22,6 +22,13 @@ if System.get_env("GEARED_BENCH_NO_TIMEOUT") do
   Application.put_env(:geared, Geared.Repo, Keyword.put(repo, :timeout, :infinity))
 end
 
+# For example GEARED_BENCH_PG="work_mem=64MB,jit=off", to try Postgres settings.
+if (settings = System.get_env("GEARED_BENCH_PG")) not in [nil, ""] do
+  parameters = for pair <- String.split(settings, ","), [k, v] = String.split(pair, "="), do: {String.to_atom(k), v}
+  repo = Application.get_env(:geared, Geared.Repo)
+  Application.put_env(:geared, Geared.Repo, Keyword.put(repo, :parameters, parameters))
+end
+
 # The schedulers would query the database during the measures.
 Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
 Application.put_env(:geared, Geared.Retention, enabled: false)
@@ -165,12 +172,14 @@ for {page, fun} <- pages do
           table
           |> :ets.tab2list()
           |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
-          |> Enum.map(fn {sql, times} -> {Enum.sum(times), length(times), sql} end)
+          |> Enum.map(fn {sql, times} -> {Enum.sum(times), length(times), Enum.max(times), sql} end)
           |> Enum.sort(:desc)
           |> Enum.take(10)
 
         IO.puts("    #{page} #{days} d: #{inspect(result)} ms")
-        for {ms, n, sql} <- top, do: IO.puts("      #{ms} ms x#{n}  #{sql}")
+
+        for {ms, n, max, sql} <- top,
+            do: IO.puts("      #{ms} ms x#{n} (max #{max} ms)  #{sql}")
       end
 
       result
