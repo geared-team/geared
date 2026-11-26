@@ -79,11 +79,16 @@ pub struct HookOptions {
 /// Queues one hook event. Returns the path of the queued file, or None when
 /// the event has nothing that Geared keeps.
 pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<Option<PathBuf>> {
-    let event: Value = match serde_json::from_str(input) {
+    let mut event: Value = match serde_json::from_str(input) {
         Ok(v) => v,
         Err(_) => return Ok(None),
     };
-    if !relevant(&command_of(&event)) {
+    let hook = event["hook_event_name"].as_str().unwrap_or("").to_string();
+    let keep = match hook.as_str() {
+        "Stop" | "SessionStart" => true,
+        _ => relevant(&command_of(&event)),
+    };
+    if !keep {
         return Ok(None);
     }
 
@@ -109,6 +114,10 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
         headers["x-geared-head"] = json!(head);
     }
 
+    if hook == "SessionStart" {
+        event["geared_config"] = config_fingerprint(Path::new(&cwd));
+    }
+
     let entry = json!({ "server": opts.server, "headers": headers, "body": event });
     let dir = queue_dir(home);
     fs::create_dir_all(&dir)?;
@@ -122,6 +131,51 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
     file.sync_all()?;
     fs::rename(&tmp, &path)?;
     Ok(Some(path))
+}
+
+/// Hashes of the files that shape how an agent works, so Geared can compare
+/// sessions with different configurations. Only the hashes leave the
+/// machine, never the content. A missing file has no entry.
+pub fn config_fingerprint(cwd: &Path) -> Value {
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let files = [
+        ("CLAUDE.md", cwd.join("CLAUDE.md")),
+        ("AGENTS.md", cwd.join("AGENTS.md")),
+        ("user CLAUDE.md", home.join(".claude/CLAUDE.md")),
+        ("user AGENTS.md", home.join(".codex/AGENTS.md")),
+    ];
+    let mut parts = serde_json::Map::new();
+    for (name, path) in files {
+        if let Ok(bytes) = fs::read(&path) {
+            parts.insert(name.into(), json!(format!("{:016x}", fnv1a(&bytes))));
+        }
+    }
+    let mut skills: Vec<String> = [cwd.join(".claude/skills"), home.join(".claude/skills")]
+        .iter()
+        .filter_map(|dir| fs::read_dir(dir).ok())
+        .flat_map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+        })
+        .collect();
+    skills.sort();
+    if !skills.is_empty() {
+        parts.insert(
+            "skills".into(),
+            json!(format!("{:016x}", fnv1a(skills.join("\n").as_bytes()))),
+        );
+    }
+    Value::Object(parts)
+}
+
+/// FNV-1a, 64 bits: small and stable across versions. Not for security.
+pub fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, b| {
+        (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn now_nanos() -> u128 {

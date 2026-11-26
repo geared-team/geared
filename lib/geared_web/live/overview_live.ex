@@ -57,6 +57,8 @@ defmodule GearedWeb.OverviewLive do
       answers: Answers.answers(overview.total, previous, context),
       findings: Analytics.findings(filters),
       trails: Analytics.leverage_trail(filters),
+      attention: Analytics.attention(filters),
+      work_types: Analytics.work_types(filters),
       flow: Analytics.spend_flow(filters),
       teams: Analytics.teams()
     )
@@ -127,6 +129,41 @@ defmodule GearedWeb.OverviewLive do
           <Viz.spend_flow id="spend-flow" flow={@flow} />
           <p class="mt-2 text-xs text-muted-foreground">
             All agent spend of the period, followed to the code that is still in the default branch. The cost of a session is split evenly across its pull requests.
+          </p>
+        </.card>
+      </div>
+
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="attention" title="Human attention">
+          <.rows rows={[
+            {"Prompts", "#{@attention.prompts}", nil, nil},
+            {"Short prompts (under #{Geared.Analytics.Attention.short_threshold()} characters)",
+             "#{@attention.short_prompts}", share_label(@attention.short_prompts, @attention.prompts),
+             nil},
+            {"Approvals by hand", "#{@attention.approvals}",
+             if(@attention.approvals_per_session,
+               do: "#{Float.round(@attention.approvals_per_session, 1)} / session"
+             ), nil},
+            {"Agents waiting for a person",
+             if(@attention.waits > 0, do: "#{Float.round(@attention.wait_hours, 1)} h", else: "–"),
+             if(@attention.median_wait_seconds,
+               do: "median #{duration(@attention.median_wait_seconds)}"
+             ), nil}
+          ]} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next prompt, from the Stop hook, up to 15 minutes each.
+          </p>
+        </.card>
+        <.card id="work-types" title="What the sessions did">
+          <.rows rows={
+            for w <- @work_types do
+              {String.capitalize(w.type), "#{w.sessions} sessions",
+               if(w.spend, do: usd(w.spend), else: "–"), nil}
+            end
+          } />
+          <.empty :if={@work_types == []} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            From the tool calls of each session: code edits or commits, web reads (research), shell commands (operations), file reads only (reading), or no tools (chat).
           </p>
         </.card>
       </div>

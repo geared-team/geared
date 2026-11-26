@@ -106,6 +106,33 @@ fn queues_only_commits_and_pull_requests() {
 }
 
 #[test]
+fn queues_turn_ends_and_session_starts_with_a_config_fingerprint() {
+    let home = temp_home("lifecycle");
+    let project = temp_home("project");
+    std::fs::write(project.join("CLAUDE.md"), "Use mix test.").unwrap();
+
+    let stop = serde_json::json!({ "session_id": "s1", "hook_event_name": "Stop" }).to_string();
+    assert!(queue_event(&home, &stop, &opts("http://x"))
+        .unwrap()
+        .is_some());
+
+    let start = serde_json::json!({
+        "session_id": "s1",
+        "hook_event_name": "SessionStart",
+        "cwd": project
+    })
+    .to_string();
+    let path = queue_event(&home, &start, &opts("http://x"))
+        .unwrap()
+        .unwrap();
+    let entry: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let hash = format!("{:016x}", geared::fnv1a(b"Use mix test."));
+    assert_eq!(entry["body"]["geared_config"]["CLAUDE.md"], hash);
+    assert!(!entry.to_string().contains("Use mix test."));
+}
+
+#[test]
 fn keeps_an_event_through_server_errors_and_sends_it_with_its_headers() {
     let home = temp_home("retry");
     let (url, rx) = server(vec![503, 503, 200]);

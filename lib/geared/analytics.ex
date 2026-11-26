@@ -9,7 +9,19 @@ defmodule Geared.Analytics do
 
   import Ecto.Query
   import Geared.Analytics.Query
-  alias Geared.Analytics.{Delivery, Outcomes, Overview, People, Permissions, Sessions, Trim}
+
+  alias Geared.Analytics.{
+    Attention,
+    Configs,
+    Delivery,
+    Outcomes,
+    Overview,
+    People,
+    Permissions,
+    Sessions,
+    Trim
+  }
+
   alias Geared.Repo
   alias Geared.Activity.{Event, MetricPoint}
 
@@ -99,6 +111,9 @@ defmodule Geared.Analytics do
   defdelegate leverage_trail(filters), to: Overview
   defdelegate spend_flow(filters), to: Overview
   defdelegate findings(filters), to: Trim
+  defdelegate attention(filters), to: Attention
+  defdelegate work_types(filters), to: Attention
+  defdelegate configs(filters), to: Configs
 
   @doc "Distinct team names, from events and metric points."
   def teams do

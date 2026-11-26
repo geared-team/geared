@@ -121,6 +121,23 @@ defmodule Geared.Ingest.HookTest do
     assert abs(DateTime.diff(time, DateTime.utc_now())) < 5
   end
 
+  test "a Stop event is a turn end, and SessionStart keeps only valid config hashes" do
+    stop = %{"session_id" => "s1", "hook_event_name" => "Stop"}
+    assert [%{kind: "turn_end", session_id: "s1"}] = Hook.rows(stop, @headers)
+
+    start = %{
+      "session_id" => "s1",
+      "hook_event_name" => "SessionStart",
+      "geared_config" => %{"CLAUDE.md" => "0123456789abcdef", "skills" => "not a hash"}
+    }
+
+    assert [%{kind: "session_config", data: %{"parts" => parts, "fingerprint" => fp}}] =
+             Hook.rows(start, @headers)
+
+    assert parts == %{"CLAUDE.md" => "0123456789abcdef"}
+    assert byte_size(fp) == 12
+  end
+
   test "github_repo reads SSH and HTTPS remotes" do
     assert Hook.github_repo("https://github.com/acme/shop.git") == "acme/shop"
     assert Hook.github_repo("ssh://git@github.com/acme/shop") == "acme/shop"

@@ -19,6 +19,12 @@ defmodule Geared.Ingest.Hook do
   - `x-geared-time`: the time of the event in Unix seconds. The client sets
     it when it queues the event, so a late event keeps its time.
 
+  Two lifecycle events also count:
+
+  - `Stop`: the end of a turn, for the time that agents wait for a person.
+  - `SessionStart`: hashes of the configuration files that the client sends
+    in `geared_config`, for comparing configurations.
+
   Codex sends the root session ID in `session_id`. In a subagent,
   `agent_id` is the thread ID, which is the session ID of the OpenTelemetry
   rows of that thread.
@@ -43,10 +49,51 @@ defmodule Geared.Ingest.Hook do
       attributes: team(headers["x-geared-team"])
     }
 
-    pr_rows(base, call, command, output) ++ commit_rows(base, command, output, headers)
+    case body["hook_event_name"] do
+      "Stop" ->
+        [
+          row(
+            base,
+            "turn_end",
+            "#{agent}:turn_end:#{session}:#{DateTime.to_unix(base.time, :millisecond)}",
+            %{}
+          )
+        ]
+
+      "SessionStart" ->
+        config_rows(base, body["geared_config"])
+
+      _ ->
+        pr_rows(base, call, command, output) ++ commit_rows(base, command, output, headers)
+    end
   end
 
   def rows(_body, _headers), do: []
+
+  # The client sends hashes of the configuration files, never their content.
+  defp config_rows(base, %{} = parts) when map_size(parts) > 0 do
+    parts =
+      Map.filter(parts, fn {k, v} ->
+        is_binary(k) and is_binary(v) and v =~ ~r/\A[0-9a-f]{16}\z/
+      end)
+
+    fingerprint =
+      parts
+      |> Enum.sort()
+      |> Enum.map_join(";", fn {k, v} -> "#{k}=#{v}" end)
+      |> then(&:crypto.hash(:sha256, &1))
+      |> Base.encode16(case: :lower)
+      |> binary_part(0, 12)
+
+    [
+      row(base, "session_config", "#{base.agent}:config:#{base.session_id}:#{fingerprint}", %{
+        "fingerprint" => fingerprint,
+        "parts" => parts
+      })
+    ]
+  end
+
+  defp config_rows(_base, _parts), do: []
 
   defp pr_rows(base, call, command, output) do
     if Command.pr_create?(command) do

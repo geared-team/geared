@@ -55,6 +55,7 @@ defmodule GearedWeb.Layouts do
                 {"Outcomes", "/outcomes"},
                 {"Usage", "/usage"},
                 {"Permissions", "/permissions"},
+                {"Configs", "/configs"},
                 {"Setup", "/setup"}
               ]
             }
