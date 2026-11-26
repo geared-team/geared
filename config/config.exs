@@ -88,7 +88,13 @@ config :geared, :model_prices, %{
 }
 
 # Hook calls carry the command and its output. Keep them out of the logs.
-config :phoenix, :filter_parameters, ["password", "secret", "tool_input", "tool_response"]
+config :phoenix, :filter_parameters, [
+  "password",
+  "secret",
+  "webhook",
+  "tool_input",
+  "tool_response"
+]
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.

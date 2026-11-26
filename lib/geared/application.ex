@@ -13,6 +13,7 @@ defmodule Geared.Application do
       {DNSCluster, query: Application.get_env(:geared, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Geared.PubSub},
       {Task.Supervisor, name: Geared.TaskSupervisor},
+      Geared.Notify.Scheduler,
       GearedWeb.Endpoint
     ]
 

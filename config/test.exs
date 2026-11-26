@@ -38,3 +38,8 @@ config :phoenix,
 config :geared, :github,
   token: "test-token",
   req_options: [plug: {Req.Test, Geared.Outcomes.GitHub}, retry: false]
+
+# Tests stub Slack, so no message leaves the machine. The scheduler runs
+# only in the tests that start it.
+config :geared, Geared.Notify.Slack, req_options: [plug: {Req.Test, Geared.Notify.Slack}]
+config :geared, Geared.Notify.Scheduler, enabled: false
