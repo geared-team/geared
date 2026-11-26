@@ -124,7 +124,26 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
 
       tools =
         for i <- 1..trunc(hours * 12) do
-          {tool, fail} = Enum.random([{"Bash", 0.04}, {"Read", 0.01}, {"Edit", 0.03}, {"WebFetch", 0.14}, {"Grep", 0.0}])
+          {tool, fail} =
+            Enum.random([
+              {"Bash", 0.04},
+              {"Read", 0.01},
+              {"Read", 0.01},
+              {"Edit", 0.03},
+              {"WebFetch", 0.14},
+              {"Grep", 0.0},
+              {"mcp__claude-in-chrome__browser_batch", 0.02}
+            ])
+
+          bytes =
+            case tool do
+              "Read" -> trunc(uniform.(4_000, 60_000))
+              "Bash" -> trunc(uniform.(200, 8_000))
+              "WebFetch" -> trunc(uniform.(6_000, 40_000))
+              "mcp__claude-in-chrome__browser_batch" -> trunc(uniform.(20_000, 90_000))
+              "Grep" -> trunc(uniform.(300, 5_000))
+              _ -> trunc(uniform.(100, 1_500))
+            end
           command = Enum.random(["mix test", "git status", "mix format", "npm test", "ls"])
 
           %{
@@ -136,6 +155,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                   attr.("tool_name", tool),
                   attr.("tool_use_id", "#{id}-t#{i}"),
                   attr.("success", :rand.uniform() > fail),
+                  attr.("tool_result_size_bytes", bytes),
                   attr.("tool_parameters", Jason.encode!(%{"full_command" => command}))
                 ]
           }
@@ -158,7 +178,42 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           }
         end
 
-      logs.(team, requests ++ tools ++ prompts)
+      # Some Claude Code sessions load a skill.
+      skills =
+        for {name, size} <- [{"elixir", 9_000}, {"phoenix", 14_000}, {"ecto", 11_000}, {"humanizer", 6_000}],
+            agent == "claude_code",
+            :rand.uniform() < 0.15 do
+          %{
+            "timeUnixNano" => nanos.(DateTime.add(start, 120)),
+            "body" => %{"stringValue" => "claude_code.tool_result"},
+            "attributes" =>
+              ids ++
+                [
+                  attr.("tool_name", "Skill"),
+                  attr.("tool_use_id", "#{id}-skill-#{name}"),
+                  attr.("success", true),
+                  attr.("tool_result_size_bytes", trunc(size * uniform.(0.9, 1.1))),
+                  attr.("tool_parameters", Jason.encode!(%{"skill" => name}))
+                ]
+          }
+        end
+
+      logs.(team, requests ++ tools ++ prompts ++ skills)
+
+      # Codex reports no human time, so its turns come from the hook.
+      if agent == "codex" do
+        for turn <- 1..max(1, trunc(hours * 2)) do
+          ended = DateTime.add(start, trunc(turn / (hours * 2 + 1) * hours * 3600))
+          headers = %{"x-geared-agent" => "codex", "x-geared-team" => team}
+
+          Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, Map.put(headers, "x-geared-time", "#{DateTime.to_unix(ended)}"))
+
+          Ingest.hook(
+            %{"session_id" => id, "hook_event_name" => "UserPromptSubmit", "prompt_length" => 30},
+            Map.put(headers, "x-geared-time", "#{DateTime.to_unix(ended) + trunc(uniform.(20, 600))}")
+          )
+        end
+      end
 
       if agent == "claude_code" do
         metric.(team, "claude_code.active_time.total", finish, human * 3600, ids ++ [attr.("type", "user")])
