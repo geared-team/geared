@@ -62,7 +62,7 @@ defmodule GearedWeb.Leverage do
       <.card id="leverage" title="Leverage map: last 4 weeks">
         <Viz.leverage_map id="leverage-map" trails={@report.trails} />
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is a team in one week: human hours across, merged changes up. The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
+          Each dot is a team in one week: human hours across, delivered changes up. The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
         </p>
       </.card>
       <.card id="flow" title="Where the money went">
