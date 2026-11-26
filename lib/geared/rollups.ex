@@ -576,11 +576,11 @@ defmodule Geared.Rollups do
     """
     SELECT #{cols} FROM #{table} s
     WHERE s.hour >= $3 AND s.hour < $4
-      AND NOT EXISTS (SELECT 1 FROM rollup_queue q WHERE q.session_id = s.session_id)
+      AND s.session_id NOT IN (#{queued()})
     UNION ALL
     SELECT #{cols} FROM (#{build(table, "(time >= $1 AND time < $3) OR (time >= $4 AND time < $2)")}) b(#{cols})
     UNION ALL
-    SELECT #{cols} FROM (#{build(table, "session_id IN (SELECT session_id FROM rollup_queue) AND time >= $3 AND time < $4")}) q(#{cols})
+    SELECT #{cols} FROM (#{build(table, "session_id IN (#{queued()}) AND time >= $3 AND time < $4")}) q(#{cols})
     """
   end
 
@@ -618,7 +618,7 @@ defmodule Geared.Rollups do
   def session_costs(ids) do
     raw =
       if backfilled?(),
-        do: "SELECT session_id FROM rollup_queue",
+        do: queued(),
         else: "SELECT unnest($1::text[])"
 
     Repo.query!(
@@ -647,10 +647,16 @@ defmodule Geared.Rollups do
   `$1` and `$8`.
   """
   def unbuilt do
-    "SELECT session_id FROM rollup_queue UNION SELECT session_id FROM events WHERE time >= $1 AND time < $8"
+    "#{queued()} UNION SELECT session_id FROM events WHERE time >= $1 AND time < $8"
   end
 
   # Postgres sums integers as numeric. A whole numeric becomes an integer.
+  # The queued sessions and their subagent threads, whose rows carry facts
+  # of the main session.
+  defp queued do
+    "SELECT session_id FROM rollup_queue UNION SELECT session_id FROM session_facts WHERE root IN (SELECT session_id FROM rollup_queue)"
+  end
+
   defp maps(%{columns: columns, rows: rows}) do
     keys = Enum.map(columns, &String.to_atom/1)
     Enum.map(rows, fn row -> keys |> Enum.zip(Enum.map(row, &number/1)) |> Map.new() end)

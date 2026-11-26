@@ -1,0 +1,437 @@
+defmodule Geared.RollupsTest do
+  use Geared.DataCase, async: true
+
+  alias Geared.{Analytics, Ingest, Repo, Rollups}
+  alias Geared.Analytics.{Savings, Supervision}
+  alias Geared.Outcomes.PullRequest
+
+  @sha "b07bb86e93222e276ea5f7b40607a5ed925b2f97"
+
+  defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
+  defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
+
+  defp log(name, session, at, team, attrs) do
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(at),
+                  "body" => %{"stringValue" => name},
+                  "attributes" => [
+                    attr(
+                      if(String.starts_with?(name, "codex"),
+                        do: "conversation.id",
+                        else: "session.id"
+                      ),
+                      session
+                    )
+                    | Enum.map(attrs, fn {k, v} -> attr(k, v) end)
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  defp metric(name, session, at, team, value, attrs) do
+    Ingest.ingest("metrics", %{
+      "resourceMetrics" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeMetrics" => [
+            %{
+              "metrics" => [
+                %{
+                  "name" => name,
+                  "sum" => %{
+                    "aggregationTemporality" => 1,
+                    "dataPoints" => [
+                      %{
+                        "timeUnixNano" => nanos(at),
+                        "asDouble" => value,
+                        "attributes" => [
+                          attr("session.id", session)
+                          | Enum.map(attrs, fn {k, v} -> attr(k, v) end)
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  defp hook(agent, body, at, headers \\ %{}) do
+    Ingest.hook(
+      body,
+      Map.merge(
+        %{"x-geared-agent" => agent, "x-geared-time" => "#{DateTime.to_unix(at)}"},
+        headers
+      )
+    )
+  end
+
+  # A Claude Code session of `email` with turns, requests, tools, a skill,
+  # a permission prompt and a commit.
+  defp claude(id, email, team, start, opts \\ []) do
+    at = fn s -> DateTime.add(start, s) end
+    who = ["user.email": email]
+    source = if opts[:headless], do: [query_source: "sdk"], else: []
+
+    for {s, i} <- Enum.with_index([0, 1500, 2400]) do
+      log("claude_code.user_prompt", id, at.(s), team, who ++ [prompt_length: 10 + i * 30])
+      hook("claude_code", %{"session_id" => id, "hook_event_name" => "Stop"}, at.(s + 600))
+
+      log(
+        "claude_code.api_request",
+        id,
+        at.(s + 300),
+        team,
+        who ++
+          source ++
+          [
+            request_id: "#{id}-r#{i}",
+            model: Enum.at(["claude-opus-5-5", "claude-sonnet-5-5"], rem(i, 2)),
+            cost_usd: 0.25 + i,
+            input_tokens: 100,
+            output_tokens: 2_000,
+            cache_read_tokens: 150_000 + i * 60_000,
+            cache_creation_tokens: 3_000
+          ]
+      )
+
+      log(
+        "claude_code.tool_result",
+        id,
+        at.(s + 200),
+        team,
+        who ++
+          [
+            tool_name: Enum.at(["Bash", "Read", "WebFetch"], i),
+            tool_use_id: "#{id}-t#{i}",
+            success: i != 2,
+            tool_result_size_bytes: 45_000 * i,
+            tool_parameters: Jason.encode!(%{"full_command" => "mix test"})
+          ]
+      )
+
+      hook(
+        "claude_code",
+        %{
+          "session_id" => id,
+          "hook_event_name" => "PostToolUse",
+          "tool_use_id" => "#{id}-t#{i}",
+          "tool_name" => Enum.at(["Bash", "Read", "WebFetch"], i),
+          "tool_result_bytes" => 41_000 * i
+        },
+        at.(s + 200)
+      )
+    end
+
+    log(
+      "claude_code.tool_result",
+      id,
+      at.(100),
+      team,
+      who ++
+        [
+          tool_name: "Skill",
+          tool_use_id: "#{id}-skill",
+          success: true,
+          tool_result_size_bytes: 12_000,
+          tool_parameters: Jason.encode!(%{"skill" => "phoenix"})
+        ]
+    )
+
+    log(
+      "claude_code.tool_decision",
+      id,
+      at.(150),
+      team,
+      who ++
+        [tool_name: "Bash", decision: "accept", source: "user_temporary", tool_use_id: "#{id}-t0"]
+    )
+
+    metric("claude_code.active_time.total", id, at.(2500), team, 300.0, who ++ [type: "user"])
+
+    if opts[:commit] do
+      metric("claude_code.commit.count", id, at.(1000), team, 1.0, who)
+
+      hook(
+        "claude_code",
+        %{
+          "session_id" => id,
+          "tool_use_id" => "#{id}-commit",
+          "tool_input" => %{"command" => "git commit -m x"},
+          "tool_response" => %{"stdout" => "[main b07bb86] x"}
+        },
+        at.(1000),
+        %{"x-geared-repo" => "git@github.com:acme/api.git", "x-geared-head" => @sha}
+      )
+
+      hook(
+        "claude_code",
+        %{
+          "session_id" => id,
+          "tool_use_id" => "#{id}-pr",
+          "tool_input" => %{"command" => "gh pr create --fill"},
+          "tool_response" => %{"stdout" => "https://github.com/acme/api/pull/#{opts[:commit]}"}
+        },
+        at.(1100),
+        %{"x-geared-repo" => "git@github.com:acme/api.git", "x-geared-head" => @sha}
+      )
+    end
+  end
+
+  # A Codex session with a subagent thread that has its own session ID.
+  defp codex(id, email, team, start) do
+    at = fn s -> DateTime.add(start, s) end
+    who = ["user.email": email]
+    log("codex.user_prompt", id, at.(0), team, who ++ [prompt_length: 50])
+
+    for {session, s} <- [{id, 120}, {"#{id}-thread", 240}] do
+      log(
+        "codex.sse_event",
+        session,
+        at.(s),
+        team,
+        who ++
+          [
+            "event.kind": "response.completed",
+            model: "gpt-5.6-terra",
+            input_token_count: 30_000,
+            cached_token_count: 20_000,
+            output_token_count: 800
+          ]
+      )
+    end
+  end
+
+  defp link(id, at) do
+    hook(
+      "codex",
+      %{
+        "session_id" => id,
+        "hook_event_name" => "SubagentStop",
+        "agent_id" => "#{id}-thread",
+        "agent_type" => "worker"
+      },
+      at
+    )
+  end
+
+  # Every page function, for one set of filters.
+  defp pages(f) do
+    period = Analytics.period(f)
+
+    %{
+      summary: Analytics.summary(f),
+      series: {Analytics.series(f, "hour"), Analytics.series(f, "day")},
+      overview: period,
+      trail: Analytics.leverage_trail(f),
+      flow: Analytics.spend_flow(f),
+      findings: Analytics.findings(f, period.overview),
+      attention: Analytics.attention(f),
+      work_types: Analytics.work_types(f),
+      modes: Analytics.mode_split(f, period.overview.total),
+      supervision: Analytics.supervision(f),
+      trend: Analytics.supervision_trend(f),
+      people: Analytics.people(f),
+      loom: Analytics.loom(f),
+      seats: Analytics.seats(f, %{"claude_code" => 3, "codex" => 1}, f.until),
+      by_type: Analytics.cost_by_type(f),
+      by_thread: Analytics.cost_by_thread(f),
+      by_age: Analytics.cost_by_age(f),
+      tools: Analytics.context_by_tool(f),
+      skills: Analytics.skills(f),
+      savings: Savings.estimates(f),
+      permissions: Analytics.permissions(f),
+      delivery: Analytics.delivery(f),
+      outcomes: Analytics.outcomes(f),
+      configs: Analytics.configs(f),
+      costs: Geared.Analytics.Query.session_costs(["c1", "c2", "c3", "x1", "x1-thread"])
+    }
+  end
+
+  # Sums in another order differ in the last digits, and rows with equal
+  # sort keys can come in another order.
+  defp norm(f) when is_float(f), do: Float.round(f, 6)
+  defp norm(%DateTime{} = t), do: t
+  defp norm(%NaiveDateTime{} = t), do: t
+  defp norm(%Date{} = d), do: d
+  defp norm(%MapSet{} = s), do: s
+  defp norm(%{__struct__: _} = s), do: s
+  defp norm(%{} = m), do: Map.new(m, fn {k, v} -> {k, norm(v)} end)
+  defp norm(list) when is_list(list), do: list |> Enum.map(&norm/1) |> Enum.sort()
+  defp norm({a, b}), do: {norm(a), norm(b)}
+  defp norm(v), do: v
+
+  defp windows(base) do
+    all = %{teams: :all, agent: nil, person: nil}
+    hour = fn h, m -> DateTime.add(base, h * 3600 + m * 60) end
+
+    [
+      # Starts and ends inside an hour, with whole hours between.
+      Map.merge(all, %{since: hour.(1, 20), until: hour.(9, 40)}),
+      # Inside one hour.
+      Map.merge(all, %{since: hour.(2, 10), until: hour.(2, 50)}),
+      # On the hours.
+      Map.merge(all, %{since: hour.(0, 0), until: hour.(10, 0)}),
+      Map.merge(all, %{since: hour.(1, 20), until: hour.(9, 40), teams: ["data"]}),
+      Map.merge(all, %{since: hour.(1, 20), until: hour.(9, 40), person: "ana@acme.dev"}),
+      Map.merge(all, %{since: hour.(1, 20), until: hour.(9, 40), agent: "codex"})
+    ]
+  end
+
+  defp assert_same(expected, base) do
+    for {f, before} <- Enum.zip(windows(base), expected) do
+      now = pages(f)
+
+      for {key, value} <- before do
+        assert norm(now[key]) == norm(value),
+               "#{key} differs for #{inspect(Map.take(f, [:since, :until, :teams, :person, :agent]))}"
+      end
+    end
+  end
+
+  defp stored(table),
+    do: Repo.query!("SELECT count(*) FROM #{table}").rows |> hd() |> hd()
+
+  test "pages give the same result from rollups and from raw rows" do
+    base = DateTime.utc_now() |> DateTime.add(-30 * 3600) |> Rollups.floor_hour()
+    at = fn h, m -> DateTime.add(base, h * 3600 + m * 60) end
+
+    # c1 starts before every window and crosses the hour edges. c2 has rows
+    # on both sides of the 3:00 edge. c3 is a claude -p run of another team.
+    claude("c1", "ana@acme.dev", "platform", at.(0, 40), commit: 7)
+    claude("c2", "ana@acme.dev", "platform", at.(2, 35))
+    claude("c3", "bo@acme.dev", "data", at.(4, 59), headless: true)
+    codex("x1", "bo@acme.dev", "data", at.(6, 5))
+
+    # A batch that arrives twice.
+    claude("c2", "ana@acme.dev", "platform", at.(2, 35))
+
+    hook(
+      "claude_code",
+      %{
+        "session_id" => "c1",
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{"CLAUDE.md" => "abc"}
+      },
+      at.(0, 40)
+    )
+
+    Repo.insert!(%PullRequest{
+      url: "https://github.com/acme/api/pull/7",
+      repo: "acme/api",
+      number: 7,
+      state: "merged",
+      additions: 10,
+      surviving_lines: 8,
+      opened_at: DateTime.truncate(at.(1, 30), :second),
+      merged_at: DateTime.truncate(at.(3, 0), :second),
+      commit_shas: [@sha],
+      synced_at: DateTime.utc_now(:second)
+    })
+
+    # Before the job, every session is in the queue, so pages read raw rows.
+    raw = Enum.map(windows(base), &pages/1)
+    assert stored("session_hours") == 0
+
+    assert Rollups.run() == 5
+    assert stored("rollup_queue") == 0
+    assert stored("session_hours") > 0 and stored("session_turns") > 0
+    assert stored("session_savings") > 0 and stored("session_hour_decisions") > 0
+
+    assert_same(raw, base)
+
+    # The numbers are not empty, so the comparison can fail.
+    [first | _] = raw
+    assert first.summary.headline.cost > 1
+    assert first.overview.overview.total.human_hours > 0
+    assert first.savings.combined > 0
+    assert [_ | _] = first.permissions
+    assert first.overview.overview.total.deliveries == 1
+
+    # Late rows: an older prompt and a turn end of c2, and the link of the
+    # Codex thread to its main session.
+    log("claude_code.user_prompt", "c2", at.(2, 59), "platform",
+      "user.email": "ana@acme.dev",
+      prompt_length: 5
+    )
+
+    hook("claude_code", %{"session_id" => "c2", "hook_event_name" => "Stop"}, at.(3, 1))
+    link("x1", at.(6, 30))
+
+    late = Enum.map(windows(base), &pages/1)
+    refute late == raw
+    assert Rollups.run() == 3
+    assert_same(late, base)
+
+    # The thread is part of its main session now.
+    assert %{"x1" => _} = Geared.Analytics.Query.session_costs(["x1"])
+
+    # A commit of the main session changes the rows of its thread too.
+    hook(
+      "codex",
+      %{
+        "session_id" => "x1",
+        "tool_use_id" => "x1-commit",
+        "tool_input" => %{"command" => "git commit -m y"},
+        "tool_response" => %{"stdout" => "[main b07bb86] y"}
+      },
+      at.(6, 40),
+      %{"x-geared-repo" => "git@github.com:acme/api.git", "x-geared-head" => @sha}
+    )
+
+    committed = Enum.map(windows(base), &pages/1)
+    refute committed == late
+    assert Rollups.run() == 1
+    assert_same(committed, base)
+    late = committed
+
+    # A backfill builds the same rows again, in day batches.
+    for t <-
+          ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_turns session_savings),
+        do: Repo.query!("DELETE FROM #{t}")
+
+    Repo.query!("UPDATE rollup_state SET backfill_before = $1 WHERE id = 1", [DateTime.utc_now()])
+    refute Rollups.backfilled?()
+    assert_same(late, base)
+
+    assert Stream.repeatedly(&Rollups.backfill/0) |> Enum.find(&(&1 == :done))
+    assert Rollups.backfilled?()
+    assert stored("session_hours") > 0
+    assert_same(late, base)
+  end
+
+  test "supervision follows the turns that cross the window start" do
+    base = DateTime.utc_now() |> DateTime.add(-30 * 3600) |> Rollups.floor_hour()
+    claude("c1", "ana@acme.dev", "platform", DateTime.add(base, 50 * 60))
+
+    f = %{
+      since: DateTime.add(base, 3600),
+      until: DateTime.add(base, 3 * 3600),
+      teams: :all,
+      agent: nil,
+      person: nil
+    }
+
+    # The turn from 0:50 to 1:00 is cut at 1:00: the window keeps the turns
+    # from 1:15 to 1:25 and from 1:30 to 1:40, and the waits between them.
+    [ana] = Supervision.load(f)
+    assert_in_delta ana.agent_hours * 60, 20, 0.01
+    assert Analytics.attention(f).prompts == 2
+  end
+end
