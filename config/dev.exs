@@ -5,7 +5,7 @@ config :geared, Geared.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
-  database: "geared_dev",
+  database: System.get_env("GEARED_DEV_DB", "geared_dev"),
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 10

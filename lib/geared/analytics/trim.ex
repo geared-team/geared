@@ -128,8 +128,8 @@ defmodule Geared.Analytics.Trim do
       if long_spend - long_delivered >= 0.2 do
         finding(
           "long-sessions",
-          "Sessions over #{@long_session_hours} h cost more than they deliver",
-          "#{length(long)} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests.",
+          "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
+          "#{length(long)} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
           "/delivery"
         )
       end

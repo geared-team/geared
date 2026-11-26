@@ -6,7 +6,6 @@ defmodule GearedWeb.Charts do
 
   use Phoenix.Component
 
-  @width 360
   @height 170
   @left 40
   @right 8
@@ -28,10 +27,15 @@ defmodule GearedWeb.Charts do
   attr :bucket_label, :any, required: true
   attr :integer, :boolean, default: false, doc: "counts: axis steps of at least 1"
 
+  attr :width, :integer,
+    default: 360,
+    doc: "the drawing width; a wider card needs more, so text keeps its size"
+
   def stacked_columns(assigns) do
     totals = Enum.map(assigns.buckets, fn b -> total(assigns.values, b, assigns.series) end)
     {max, ticks} = scale(Enum.max([0 | totals]), assigns.integer)
-    plot_w = @width - @left - @right
+    width = assigns.width
+    plot_w = width - @left - @right
     plot_h = @height - @top - @bottom
     n = max(length(assigns.buckets), 1)
     slot = plot_w / n
@@ -49,7 +53,7 @@ defmodule GearedWeb.Charts do
 
     assigns =
       assign(assigns,
-        width: @width,
+        width: width,
         height: @height,
         columns: columns,
         bar: bar,
@@ -57,7 +61,7 @@ defmodule GearedWeb.Charts do
         label_every: label_every,
         ticks: Enum.map(ticks, &{&1, y(&1, max, plot_h)}),
         plot_left: @left,
-        plot_right: @width - @right,
+        plot_right: width - @right,
         baseline: @top + plot_h
       )
 

@@ -78,7 +78,7 @@ defmodule GearedWeb.PeopleLive do
         </.pill_group>
       </div>
 
-      <div class="grid gap-3 lg:grid-cols-3">
+      <div class="grid items-start gap-3 lg:grid-cols-3">
         <.stat
           id="stat-active"
           label="Active people"
@@ -93,6 +93,7 @@ defmodule GearedWeb.PeopleLive do
             values={@weekly}
             format={&int/1}
             integer
+            width={760}
             bucket_label={&Calendar.strftime(&1, "%b %-d")}
           />
         </.card>

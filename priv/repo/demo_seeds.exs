@@ -1,0 +1,248 @@
+# Synthetic demo data: 3 teams, 10 people and 28 days of Claude Code and
+# Codex sessions, sent through the same ingest paths as real data
+# (OpenTelemetry and agent hooks), plus GitHub pull request rows.
+#
+# Every number here is made up. Use a separate database:
+#
+#     GEARED_DEV_DB=geared_demo mix ecto.create
+#     GEARED_DEV_DB=geared_demo mix ecto.migrate
+#     GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
+
+alias Geared.{Ingest, Repo}
+alias Geared.Outcomes.PullRequest
+
+:rand.seed(:exsss, {7, 11, 2026})
+
+teams = %{
+  "platform" => {["ana", "bruno", "chen", "dara"], ["acme/api", "acme/infra"]},
+  "data" => {["eli", "fatima", "gus"], ["acme/pipelines"]},
+  "mobile" => {["hana", "ivo", "jun"], ["acme/app"]}
+}
+
+# How often each person starts a session on a weekday: some daily, some rare.
+usage = %{
+  "ana" => 0.9, "bruno" => 0.7, "chen" => 0.5, "dara" => 0.2, "eli" => 0.8,
+  "fatima" => 0.6, "gus" => 0.3, "hana" => 0.85, "ivo" => 0.4, "jun" => 0.15
+}
+
+attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => to_string(v)}} end
+nanos = fn t -> "#{DateTime.to_unix(t, :nanosecond)}" end
+uniform = fn a, b -> a + :rand.uniform() * (b - a) end
+hex = fn n -> for(_ <- 1..n, into: "", do: Integer.to_string(:rand.uniform(16) - 1, 16)) |> String.downcase() end
+uuid = fn -> "#{hex.(8)}-#{hex.(4)}-4#{hex.(3)}-8#{hex.(3)}-#{hex.(12)}" end
+
+logs = fn team, records ->
+  Ingest.ingest("logs", %{
+    "resourceLogs" => [
+      %{"resource" => %{"attributes" => [attr.("team.name", team)]}, "scopeLogs" => [%{"logRecords" => records}]}
+    ]
+  })
+end
+
+metric = fn team, name, at, value, attrs ->
+  Ingest.ingest("metrics", %{
+    "resourceMetrics" => [
+      %{
+        "resource" => %{"attributes" => [attr.("team.name", team)]},
+        "scopeMetrics" => [
+          %{
+            "metrics" => [
+              %{
+                "name" => name,
+                "sum" => %{
+                  "aggregationTemporality" => 1,
+                  "dataPoints" => [%{"timeUnixNano" => nanos.(at), "asDouble" => value, "attributes" => attrs}]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  })
+end
+
+now = DateTime.utc_now()
+pr_number = :counters.new(1, [])
+
+for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
+  date = DateTime.add(now, -day * 86_400)
+  weekday = Date.day_of_week(DateTime.to_date(date))
+
+  if weekday <= 5 and :rand.uniform() < usage[person] do
+    for _ <- 1..Enum.random([1, 1, 2, 3]) do
+      id = uuid.()
+      agent = if :rand.uniform() < 0.8, do: "claude_code", else: "codex"
+      email = "#{person}@acme.dev"
+      start = date |> DateTime.add(-(trunc(uniform.(0, 9)) * 3600)) |> DateTime.truncate(:second)
+      hours = uniform.(0.3, 6.0)
+      finish = DateTime.add(start, trunc(hours * 3600))
+      human = hours * uniform.(0.08, 0.35)
+      session_key = if agent == "codex", do: "conversation.id", else: "session.id"
+      ids = [attr.(session_key, id), attr.("user.email", email)]
+
+      requests =
+        for i <- 1..max(2, trunc(hours * 6)) do
+          at = DateTime.add(start, trunc(i / max(2, hours * 6) * hours * 3600))
+
+          if agent == "claude_code" do
+            %{
+              "timeUnixNano" => nanos.(at),
+              "body" => %{"stringValue" => "claude_code.api_request"},
+              "attributes" =>
+                ids ++
+                  [
+                    attr.("request_id", "#{id}-#{i}"),
+                    attr.("model", Enum.random(["claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"])),
+                    attr.("cost_usd", Float.round(uniform.(0.05, 0.9) * (1 + hours / 3), 4)),
+                    attr.("input_tokens", trunc(uniform.(10, 400))),
+                    attr.("output_tokens", trunc(uniform.(200, 3000))),
+                    attr.("cache_read_tokens", trunc(uniform.(20_000, 180_000) * (1 + hours / 2))),
+                    attr.("cache_creation_tokens", trunc(uniform.(500, 6000)))
+                  ]
+            }
+          else
+            %{
+              "timeUnixNano" => nanos.(at),
+              "body" => %{"stringValue" => "codex.sse_event"},
+              "attributes" =>
+                ids ++
+                  [
+                    attr.("event.kind", "response.completed"),
+                    attr.("model", "gpt-5.6-terra"),
+                    attr.("input_token_count", trunc(uniform.(20_000, 120_000))),
+                    attr.("cached_token_count", trunc(uniform.(15_000, 100_000))),
+                    attr.("output_token_count", trunc(uniform.(300, 4000)))
+                  ]
+            }
+          end
+        end
+
+      tools =
+        for i <- 1..trunc(hours * 12) do
+          {tool, fail} = Enum.random([{"Bash", 0.04}, {"Read", 0.01}, {"Edit", 0.03}, {"WebFetch", 0.14}, {"Grep", 0.0}])
+          command = Enum.random(["mix test", "git status", "mix format", "npm test", "ls"])
+
+          %{
+            "timeUnixNano" => nanos.(DateTime.add(start, i * 300)),
+            "body" => %{"stringValue" => "#{agent}.tool_result"},
+            "attributes" =>
+              ids ++
+                [
+                  attr.("tool_name", tool),
+                  attr.("tool_use_id", "#{id}-t#{i}"),
+                  attr.("success", :rand.uniform() > fail),
+                  attr.("tool_parameters", Jason.encode!(%{"full_command" => command}))
+                ]
+          }
+        end
+
+      # People approve `mix test` by hand in some Claude Code sessions.
+      prompts =
+        for i <- 1..3, agent == "claude_code", :rand.uniform() < 0.3 do
+          %{
+            "timeUnixNano" => nanos.(DateTime.add(start, i * 300)),
+            "body" => %{"stringValue" => "claude_code.tool_decision"},
+            "attributes" =>
+              ids ++
+                [
+                  attr.("tool_name", "Bash"),
+                  attr.("tool_use_id", "#{id}-t#{i}"),
+                  attr.("decision", "accept"),
+                  attr.("source", "user_temporary")
+                ]
+          }
+        end
+
+      logs.(team, requests ++ tools ++ prompts)
+
+      if agent == "claude_code" do
+        metric.(team, "claude_code.active_time.total", finish, human * 3600, ids ++ [attr.("type", "user")])
+        metric.(team, "claude_code.active_time.total", finish, hours * 3600, ids ++ [attr.("type", "cli")])
+      end
+
+      # Commits and pull requests arrive through the hook.
+      if :rand.uniform() < 0.6 do
+        repo = Enum.random(repos)
+        commits = Enum.random(1..4)
+
+        shas =
+          for c <- 1..commits do
+            sha = hex.(40)
+            at = DateTime.add(start, trunc(c / (commits + 1) * hours * 3600))
+
+            if agent == "claude_code",
+              do: metric.(team, "claude_code.commit.count", at, 1.0, ids)
+
+            Ingest.hook(
+              %{
+                "session_id" => id,
+                "tool_use_id" => "#{id}-c#{c}",
+                "tool_input" => %{"command" => "git commit -m change"},
+                "tool_response" => %{"stdout" => "[main #{String.slice(sha, 0, 7)}] change"}
+              },
+              %{
+                "x-geared-agent" => agent,
+                "x-geared-repo" => "git@github.com:#{repo}.git",
+                "x-geared-head" => sha,
+                "x-geared-team" => team,
+                "x-geared-time" => "#{DateTime.to_unix(at)}"
+              }
+            )
+
+            sha
+          end
+
+        if :rand.uniform() < 0.55 do
+          :counters.add(pr_number, 1, 1)
+          number = 100 + :counters.get(pr_number, 1)
+          url = "https://github.com/#{repo}/pull/#{number}"
+
+          Ingest.hook(
+            %{
+              "session_id" => id,
+              "tool_use_id" => "#{id}-pr",
+              "tool_input" => %{"command" => "gh pr create --fill"},
+              "tool_response" => %{"stdout" => url}
+            },
+            %{"x-geared-agent" => agent, "x-geared-team" => team, "x-geared-time" => "#{DateTime.to_unix(finish)}"}
+          )
+
+          roll = :rand.uniform()
+          state = cond do
+            roll < 0.74 -> "merged"
+            roll < 0.84 -> "closed"
+            true -> "open"
+          end
+
+          merged_at = DateTime.add(finish, trunc(uniform.(2, 80) * 3600))
+          additions = trunc(uniform.(15, 420))
+
+          if state == "open" or DateTime.compare(merged_at, now) == :lt do
+            Repo.insert!(%PullRequest{
+              url: url,
+              repo: repo,
+              number: number,
+              title: "Synthetic change #{number}",
+              state: state,
+              author: person,
+              opened_at: finish,
+              merged_at: if(state == "merged", do: merged_at),
+              closed_at: if(state != "open", do: merged_at),
+              additions: additions,
+              deletions: trunc(additions * uniform.(0.05, 0.5)),
+              changed_files: Enum.random(1..9),
+              commit_shas: shas,
+              commits_after_open: Enum.random([0, 0, 0, 1, 1, 2, 3]),
+              surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.6, 1.0))),
+              survival_checked_at: if(state == "merged", do: DateTime.truncate(now, :second)),
+              synced_at: DateTime.truncate(now, :second)
+            })
+          end
+        end
+      end
+    end
+  end
+end
+
+IO.puts("Seeded synthetic demo data.")
