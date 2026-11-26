@@ -29,12 +29,19 @@ defmodule GearedWeb.DeliveryLive do
     {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
     since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
-    d = Analytics.delivery(Map.merge(socket.assigns.access, %{since: since, until: now}))
-    assign(socket, d: d, top: d.funnel |> hd() |> Map.fetch!(:sessions))
+    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    d = Analytics.delivery(filters)
+
+    assign(socket,
+      d: d,
+      top: d.funnel |> hd() |> Map.fetch!(:sessions),
+      withheld: Geared.Analytics.Privacy.withheld?(filters)
+    )
   end
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns)
 
   def render(assigns) do
     ~H"""

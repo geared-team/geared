@@ -56,11 +56,24 @@ defmodule Geared.Analytics.People do
       teams:
         known
         |> Enum.group_by(& &1.team)
-        |> Enum.map(fn {team, ps} ->
-          %{team: team, people: length(ps), sessions: Enum.sum_by(ps, & &1.sessions)}
-        end)
+        |> Enum.map(fn {team, ps} -> team_row(team, ps) end)
         |> Enum.sort_by(&(&1.team || "~"))
+        |> team_min_group(known, filters)
     }
+  end
+
+  defp team_row(team, ps),
+    do: %{team: team, people: length(ps), sessions: Enum.sum_by(ps, & &1.sessions)}
+
+  # A small team shows no numbers (`Geared.Analytics.Privacy`). A member
+  # sees only their own row, so the person filter shows it.
+  defp team_min_group(rows, _known, %{person: person}) when is_binary(person), do: rows
+
+  defp team_min_group(rows, known, _filters) do
+    people = known |> Enum.group_by(& &1.team, & &1.person)
+    other = fn small -> team_row(nil, Enum.filter(known, &(&1.team in small))) end
+    {rows, _total_shown?} = Privacy.breakdown(rows, people, other)
+    rows
   end
 
   defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")

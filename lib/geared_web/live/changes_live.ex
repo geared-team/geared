@@ -229,6 +229,10 @@ defmodule GearedWeb.ChangesLive do
                 Geared has no data for the whole before window. It compares only full windows.
               </.notice>
 
+              <.notice :if={@comparison.status == :withheld} id="withheld">
+                {Geared.Analytics.Privacy.too_few()}: a team in this comparison has fewer than {Geared.Analytics.Privacy.min_group_size()} people in a window, so Geared shows no numbers.
+              </.notice>
+
               <div :if={@comparison.status == :ok} class="overflow-x-auto">
                 <table id="metrics" class="w-full text-sm">
                   <thead>

@@ -58,3 +58,7 @@ config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Test
 # Pages give the same result without the rollup job. Tests call
 # Geared.Rollups.run/0 when they need stored rollup rows.
 config :geared, Geared.Rollups.Worker, enabled: false
+
+# Most tests have one or two people, so the minimum group is off. The tests
+# of the minimum group set it with Geared.DataCase.min_group_size/1.
+config :geared, :min_group_size, 0

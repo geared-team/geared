@@ -35,13 +35,16 @@ defmodule Geared.Analytics.Overview do
     work that did not ship counts too.
   - A number that Geared cannot know is nil, never zero. `Geared.Analytics.Answers`
     turns nil into a sentence that says why.
+  - The team rows follow the minimum group (`Geared.Analytics.Privacy`).
+    `withheld` is true when the total must not show, because it would give
+    the numbers of a small team by subtraction.
   """
 
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.{Delivery, Timing}
+  alias Geared.Analytics.{Delivery, Privacy, Timing}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   @doc "The numbers for one window: `total` and a list of `teams`."
@@ -61,18 +64,22 @@ defmodule Geared.Analytics.Overview do
       |> Enum.uniq()
       |> Enum.sort_by(&(&1 || "~"))
 
-    team_rows =
-      for team <- names do
-        numbers(
-          team,
-          Enum.filter(deliveries, &(&1.team == team)),
-          Map.get(human.teams, team, 0.0),
-          spend |> Map.get(team, %{}) |> Map.get(:spend, 0.0),
-          spend |> Map.get(team, %{}) |> Map.get(:idle, 0.0),
-          Enum.filter(resolved, &(&1.team == team)),
-          deploy_repos
-        )
-      end
+    team_numbers = fn label, teams ->
+      numbers(
+        label,
+        Enum.filter(deliveries, &(&1.team in teams)),
+        Enum.sum_by(teams, &Map.get(human.teams, &1, 0.0)),
+        Enum.sum_by(teams, &(spend |> Map.get(&1, %{}) |> Map.get(:spend, 0.0))),
+        Enum.sum_by(teams, &(spend |> Map.get(&1, %{}) |> Map.get(:idle, 0.0))),
+        Enum.filter(resolved, &(&1.team in teams)),
+        deploy_repos
+      )
+    end
+
+    {team_rows, total_shown?} =
+      names
+      |> Enum.map(&team_numbers.(&1, [&1]))
+      |> min_group(filters, &team_numbers.(Privacy.other(), &1))
 
     total =
       numbers(
@@ -85,8 +92,20 @@ defmodule Geared.Analytics.Overview do
         deploy_repos
       )
 
-    %{total: total, teams: team_rows, coverage: Delivery.hook_coverage(filters)}
+    %{
+      total: total,
+      teams: team_rows,
+      withheld: not total_shown?,
+      coverage: Delivery.hook_coverage(filters)
+    }
   end
+
+  # The minimum group of a breakdown by team. A view for one person shows
+  # all rows: the role rules decide who may see it.
+  defp min_group(rows, %{person: person}, _other) when is_binary(person), do: {rows, true}
+
+  defp min_group(rows, filters, other),
+    do: Privacy.breakdown(rows, Privacy.team_people(filters), other)
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
     count = length(deliveries)
@@ -263,13 +282,27 @@ defmodule Geared.Analytics.Overview do
     for k <- (weeks - 1)..0//-1 do
       until = DateTime.add(filters.until, -k * 7 * 86_400)
       window = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
-      {until, trail_teams(window)}
+      {until, window |> trail_teams() |> trail_min_group(window)}
     end
     |> Enum.flat_map(fn {until, teams} ->
       for {team, hours, deliveries} <- teams,
           do: %{team: team, until: until, hours: hours, deliveries: deliveries}
     end)
     |> Enum.group_by(& &1.team)
+  end
+
+  # The minimum group of the teams of one week: a small team has no dot,
+  # and the small teams together get one when they are large enough.
+  defp trail_min_group(teams, window) do
+    rows = for {team, hours, deliveries} <- teams, do: %{team: team, h: hours, d: deliveries}
+
+    other = fn small ->
+      rows = Enum.filter(rows, &(&1.team in small))
+      %{h: Enum.sum_by(rows, & &1.h), d: Enum.sum_by(rows, & &1.d)}
+    end
+
+    {rows, _total_shown?} = min_group(rows, window, other)
+    for %{h: hours, d: deliveries} = row <- rows, do: {row.team, hours, deliveries}
   end
 
   # The teams of `overview/1` for one window, with only the human hours and

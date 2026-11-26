@@ -42,7 +42,7 @@ defmodule GearedWeb.Supervision do
               <.link :if={link} navigate={link} class="hover:text-accent-ink">{label}</.link>
               <span :if={!link}>{label}</span>
             </td>
-            <%= if r do %>
+            <%= if r && !r[:withheld] do %>
               <td class="py-2.5 pr-4 text-right tabular-nums">
                 {r.median_peak || "–"} / {r.max_peak || "–"}
               </td>
@@ -61,7 +61,9 @@ defmodule GearedWeb.Supervision do
                 {r.long_days} of {r.days}
               </td>
             <% else %>
-              <td colspan="9" class="py-2.5 text-right text-muted-foreground">no sessions</td>
+              <td colspan="9" class="py-2.5 text-right text-muted-foreground">
+                {if r, do: Geared.Analytics.Privacy.too_few(), else: "no sessions"}
+              </td>
             <% end %>
           </tr>
         </tbody>

@@ -308,7 +308,7 @@ The sync button on the outcomes page and `mix geared.outcomes` read the deliveri
 
 Open http://localhost:4000/settings to set a monthly budget in USD and a Slack incoming webhook for each team, and for all teams.
 
-- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Leverage, Cost and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview.
+- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Leverage, Cost and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview. A digest that would point at a team with fewer than 5 people has no numbers (see "Minimum group").
 - **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert.
 - **No double sends:** a process checks every 5 minutes for a digest or alert that is due. Geared keeps each sent message in the `notify_sent` table, so a restart does not send a message again. If Geared was stopped on Monday at 09:00, it sends the digest of that week when it starts again. A failed Slack post is tried again 5 minutes later.
 - **Slack errors:** Slack can refuse a webhook for good, for example with 404 `no_service` or 410 `channel_is_archived`. Geared then sends nothing more to that webhook, also no alerts of teams that use it. The settings page shows the error. Save a new webhook to send again. After a 429, Geared waits for the time in the `Retry-After` header. Other errors, such as a 5xx, are tried again 5 minutes later.
@@ -540,10 +540,30 @@ Geared sets `work_mem` to 64 MB in the startup packet when it connects. PgBounce
 
 A team view must not point at one person. Two settings in `config/config.exs` set the minimums:
 
-- `config :geared, :min_group_size`: the minimum number of distinct people in a team cell. The default is 5. A cell with fewer people shows "Fewer than 5 people" instead of numbers.
+- `config :geared, :min_group_size`: the minimum number of distinct people in a team cell. The default is 5. A cell with fewer people shows "Fewer than 5 people" instead of numbers. The text uses the configured number.
 - `config :geared, :min_group_turns`: the minimum number of human turns for a share of turn classes. The default is 50. A cell with fewer turns shows "Fewer than 50 turns".
 
-`Geared.Analytics.Privacy.large_enough?/1` applies the people minimum, and `Geared.Analytics.Privacy.withheld/2` applies both minimums. The habit by team and the turn classes by team on the people page use them. The pages that existed before it do not, and leads keep the person pages of their teams.
+The people of a team are the distinct people (`user.email`, else the account ID) with a session of the team in the period of the view, after its agent filter. A session without a person adds no one, so a team with only such sessions has 0 people.
+
+The rules, in `Geared.Analytics.Privacy`:
+
+1. A breakdown by team shows "Fewer than 5 people" for each team with fewer people. When these small teams have 5 or more distinct people together, one more row, "Other teams", shows their combined numbers. A person in two small teams counts once.
+2. No differencing. A total over teams shows only when no team is small, or when the small teams together have 5 or more people. Else the total minus the teams that show would give the numbers of the small teams, so Geared hides the total.
+3. The team filter, the digest of a team and the comparison of a change for a team show a total over their teams. Rule 2 applies to them. So a small team shows no numbers on its own, and the view of all teams shows no total while one small team is alone.
+4. A view for one person shows as before: the person page for leads and admins, and the own data of a member. The role rules decide who sees it.
+
+Where the rules apply:
+
+- **Overview:** the rows by team, with "Other teams". When the total is hidden, the page shows a notice and the leverage map instead of the three answers, the modes, the attention, the work types, the spend flow and the findings. The change from the previous period shows only when the previous total is not hidden.
+- **Leverage map:** each week on its own. A team with fewer than 5 people in a week has no dot, and the small teams together get an "Other teams" dot when they are large enough.
+- **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 hides its total. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
+- **People page:** the rows by team and the team rows of the supervision load follow rule 1. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them.
+- **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.
+- **Changes:** the comparison shows a notice when the before or the after window is hidden.
+
+Rule 2 compares the teams inside one view, after the agent filter of the view. It does not compare two views. For example, the view of all agents minus the view of one agent can give the numbers of a small group that uses the other agent. Two views of different periods have the same limit. The budget alerts and the spend on the settings page show the spend of each team to the admin who set the budget, without the minimum group.
+
+A single developer, or a team of fewer than 5 people, sees the notice on most pages. To see the numbers on such an install, set `config :geared, :min_group_size` to a lower number. Then the promise of 5 people does not hold.
 
 ## What Geared stores
 
@@ -606,7 +626,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
+- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change. The team numbers and the total follow the minimum group (see "Minimum group").
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
 - **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. A member sees only their own row.

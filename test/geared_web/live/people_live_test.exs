@@ -1,9 +1,11 @@
 defmodule GearedWeb.PeopleLiveTest do
-  use GearedWeb.ConnCase, async: true
+  # The tests set the minimum group, a global setting.
+  use GearedWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
 
   setup do
+    Geared.DataCase.min_group_size(5)
     {:ok, _} = Geared.Seats.save(%{"claude_code" => "3"})
 
     # The real captures of an interactive Claude Code session and of claude -p.

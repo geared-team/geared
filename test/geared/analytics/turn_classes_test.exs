@@ -3,6 +3,8 @@ defmodule Geared.Analytics.TurnClassesTest do
   # test transaction, so they do not run at the same time as other job tests.
   use Geared.DataCase, async: false
 
+  setup do: min_group_size(5)
+
   alias Geared.{Ingest, Rollups}
   alias Geared.Analytics.TurnClasses
 

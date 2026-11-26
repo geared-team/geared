@@ -173,30 +173,40 @@ defmodule Geared.Analytics.Supervision do
 
   @doc """
   The rows of `load/1` summed for each team, in team order. The parallel
-  sessions of a team are the highest of its people.
+  sessions of a team are the highest of its people. A small team shows no
+  numbers, and the small teams together get one row when they are large
+  enough (`Geared.Analytics.Privacy.breakdown/3`).
   """
   def teams(rows) do
-    rows
-    |> Enum.group_by(& &1.team)
-    |> Enum.map(fn {team, people} ->
-      sum = fn key -> Enum.sum_by(people, &Map.fetch!(&1, key)) end
+    teams =
+      rows
+      |> Enum.group_by(& &1.team)
+      |> Enum.map(fn {team, people} -> team_row(team, people) end)
+      |> Enum.sort_by(&(&1.team || "~"))
 
-      %{
-        team: team,
-        people: length(people),
-        median_peak: people |> Enum.map(& &1.median_peak) |> Enum.reject(&is_nil/1) |> median(),
-        max_peak:
-          people |> Enum.map(& &1.max_peak) |> Enum.reject(&is_nil/1) |> Enum.max(fn -> nil end)
-      }
-      |> Map.merge(
-        Map.new(
-          ~w(sessions autonomous agent_hours human_hours keyboard_hours wait_hours short_prompts approvals after_hours long_days days)a,
-          &{&1, sum.(&1)}
-        )
+    people = Enum.group_by(rows, & &1.team, & &1.person)
+    other = fn small -> team_row(nil, Enum.filter(rows, &(&1.team in small))) end
+    {teams, _total_shown?} = Geared.Analytics.Privacy.breakdown(teams, people, other)
+    teams
+  end
+
+  defp team_row(team, people) do
+    sum = fn key -> Enum.sum_by(people, &Map.fetch!(&1, key)) end
+
+    %{
+      team: team,
+      people: length(people),
+      median_peak: people |> Enum.map(& &1.median_peak) |> Enum.reject(&is_nil/1) |> median(),
+      max_peak:
+        people |> Enum.map(& &1.max_peak) |> Enum.reject(&is_nil/1) |> Enum.max(fn -> nil end)
+    }
+    |> Map.merge(
+      Map.new(
+        ~w(sessions autonomous agent_hours human_hours keyboard_hours wait_hours short_prompts approvals after_hours long_days days)a,
+        &{&1, sum.(&1)}
       )
-      |> with_rates()
-    end)
-    |> Enum.sort_by(&(&1.team || "~"))
+    )
+    |> with_rates()
   end
 
   @doc """

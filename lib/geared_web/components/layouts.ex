@@ -147,6 +147,24 @@ defmodule GearedWeb.Layouts do
   end
 
   @doc """
+  The page of a view that shows no numbers, because it would point at a
+  team with too few people (`Geared.Analytics.Privacy.withheld?/1`).
+  """
+  def withheld(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
+      <.card id="withheld" title={Geared.Analytics.Privacy.too_few()}>
+        <p class="text-sm">
+          This view has a team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period. Geared shows no numbers, because they could point at one person, also as the total minus the other teams.
+          <.link navigate={~p"/"} class="font-medium underline">Open the overview</.link>
+          to choose a larger team.
+        </p>
+      </.card>
+    </Layouts.app>
+    """
+  end
+
+  @doc """
   Shows the flash group with standard titles and content.
 
   ## Examples

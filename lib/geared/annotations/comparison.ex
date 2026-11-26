@@ -109,8 +109,9 @@ defmodule Geared.Annotations.Comparison do
   the scope of the annotation (`teams`, `person`, `agent`).
 
   `status` is `:not_started` when the after window has no time yet,
-  `:no_before` when the data does not cover the before window, else `:ok`
-  with the metric rows.
+  `:no_before` when the data does not cover the before window, `:withheld`
+  when a window would point at a team with too few people
+  (`Geared.Analytics.Privacy`), else `:ok` with the metric rows.
   """
   def compare(annotation, filters, days, now \\ DateTime.utc_now()) do
     w = windows(annotation.at, days, now)
@@ -124,13 +125,16 @@ defmodule Geared.Annotations.Comparison do
       before_f = window.(w.before)
       period = Analytics.period(after_f)
 
-      case period.previous do
-        nil ->
+      cond do
+        period.overview.withheld or Geared.Analytics.Privacy.withheld?(before_f) ->
+          Map.put(result, :status, :withheld)
+
+        is_nil(period.previous) ->
           Map.put(result, :status, :no_before)
 
-        before_total ->
+        true ->
           sides = %{
-            total: {before_total, period.overview.total},
+            total: {period.previous, period.overview.total},
             headline: {Analytics.headline(before_f), Analytics.headline(after_f)},
             people: {Analytics.people(before_f).active, Analytics.people(after_f).active},
             baseline: {Analytics.baseline(before_f), period.context.baseline},

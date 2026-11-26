@@ -23,9 +23,11 @@ defmodule GearedWeb.PermissionsLive do
     {_, _, days} = List.keyfind(@ranges, range, 0)
     now = DateTime.utc_now()
     since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
-    rows = Analytics.permissions(Map.merge(socket.assigns.access, %{since: since, until: now}))
+    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    rows = Analytics.permissions(filters)
 
     assign(socket,
+      withheld: Geared.Analytics.Privacy.withheld?(filters),
       range: range,
       rows: Enum.map(rows, &Map.put(&1, :suggestion, Analytics.Permissions.suggestion(&1))),
       totals: totals(rows),
@@ -44,6 +46,7 @@ defmodule GearedWeb.PermissionsLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns)
 
   def render(assigns) do
     ~H"""

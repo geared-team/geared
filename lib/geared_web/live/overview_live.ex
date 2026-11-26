@@ -108,30 +108,45 @@ defmodule GearedWeb.OverviewLive do
               </tr>
             </thead>
             <tbody class="text-xs">
-              <tr :for={t <- @overview.teams} class="border-t border-border">
+              <tr
+                :for={t <- @overview.teams}
+                id={"by-team-#{t.team || "none"}"}
+                class="border-t border-border"
+              >
                 <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{t.deliveries}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
+                <td
+                  :if={t[:withheld]}
+                  colspan="7"
+                  class="py-2.5 text-right text-muted-foreground"
+                >
+                  {Geared.Analytics.Privacy.too_few()}
+                </td>
+                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">
+                  {t.deliveries}
+                </td>
+                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">
                   {dash(t.human_hours > 0 && Float.round(t.human_hours, 1))}
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
+                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">
                   {dash(t.ratio && Float.round(t.ratio, 1))}
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
+                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">
                   {if t.spend > 0, do: usd(t.spend), else: "–"}
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
+                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">
                   {if t.spend_per_delivery, do: usd(t.spend_per_delivery), else: "–"}
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{pct(t.survival)}</td>
-                <td class="py-2.5 text-right tabular-nums">{pct(t.rework)}</td>
+                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">
+                  {pct(t.survival)}
+                </td>
+                <td :if={!t[:withheld]} class="py-2.5 text-right tabular-nums">{pct(t.rework)}</td>
               </tr>
             </tbody>
           </table>
           <.empty :if={@overview.teams == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Human hours are the time from each human prompt through the turn and the wait after it, merged over the parallel sessions of each person. A wait of more than 15 minutes is time away. Spend per change divides all agent spend by the deliveries, so work that did not ship counts too.
+          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Human hours are the time from each human prompt through the turn and the wait after it, merged over the parallel sessions of each person. A wait of more than 15 minutes is time away. Spend per change divides all agent spend by the deliveries, so work that did not ship counts too. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period shows no numbers. "Other teams" combines these teams when they have enough people together.
         </p>
       </.card>
     </Layouts.app>

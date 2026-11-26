@@ -1,5 +1,8 @@
 defmodule Geared.Analytics.AdoptionTest do
-  use Geared.DataCase, async: true
+  # The tests set the minimum group, a global setting.
+  use Geared.DataCase, async: false
+
+  setup do: min_group_size(5)
 
   import Geared.AccountsFixtures
 

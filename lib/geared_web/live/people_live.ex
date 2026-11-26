@@ -197,11 +197,18 @@ defmodule GearedWeb.PeopleLive do
               </tr>
             </thead>
             <tbody class="text-xs">
-              <tr :for={t <- @p.teams} class="border-t border-border">
+              <tr
+                :for={t <- @p.teams}
+                id={"by-team-#{t.team || "none"}"}
+                class="border-t border-border"
+              >
                 <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
-                <td class="py-2.5 text-right tabular-nums">
+                <td :if={t[:withheld]} colspan="3" class="py-2.5 text-right text-muted-foreground">
+                  {too_few()}
+                </td>
+                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
+                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
+                <td :if={!t[:withheld]} class="py-2.5 text-right tabular-nums">
                   {Float.round(t.sessions / t.people, 1)}
                 </td>
               </tr>

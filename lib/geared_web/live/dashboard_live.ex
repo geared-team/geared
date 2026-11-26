@@ -65,6 +65,7 @@ defmodule GearedWeb.DashboardLive do
     agents = Analytics.agents()
 
     assign(socket,
+      withheld: Geared.Analytics.Privacy.withheld?(filters),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       agents: agents,
       s: s,
@@ -88,6 +89,7 @@ defmodule GearedWeb.DashboardLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns)
 
   def render(assigns) do
     ~H"""
@@ -247,8 +249,11 @@ defmodule GearedWeb.DashboardLive do
 
         <.card id="cost-by-team" title="Cost by team">
           <.rows rows={
-            for {team, cost} <- @s.cost_by_team,
-                do: {team || "no team.name", usd(cost), share_label(cost, @s.headline.cost), nil}
+            for {team, cost} <- @s.cost_by_team do
+              if cost == :withheld,
+                do: {team || "no team.name", Geared.Analytics.Privacy.too_few(), nil, nil},
+                else: {team || "no team.name", usd(cost), share_label(cost, @s.headline.cost), nil}
+            end
           } />
           <.empty :if={@s.cost_by_team == []} />
         </.card>

@@ -14,8 +14,18 @@ defmodule GearedWeb.Leverage do
   @doc "The data of the report for the filters. `period` is `Geared.Analytics.period/1`."
   def report_data(filters, period \\ nil) do
     period = period || Analytics.period(filters)
+    data(filters, period)
+  end
 
+  # The total of the period would point at a small team
+  # (`Geared.Analytics.Privacy`), so only the leverage map shows, without
+  # the small teams.
+  defp data(filters, %{overview: %{withheld: true}}),
+    do: %{withheld: true, trails: trails(filters)}
+
+  defp data(filters, period) do
     %{
+      withheld: false,
       answers: Answers.answers(period.overview.total, period.previous, period.context),
       findings: Analytics.findings(filters, period.overview),
       trails: trails(filters),
@@ -35,6 +45,22 @@ defmodule GearedWeb.Leverage do
   defp trails(filters), do: Analytics.leverage_trail(filters)
 
   attr :report, :map, required: true
+
+  def report(%{report: %{withheld: true}} = assigns) do
+    ~H"""
+    <.card id="withheld" title={Geared.Analytics.Privacy.too_few()}>
+      <p class="text-sm">
+        This view has a team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period. Geared shows no total, because the total could give the numbers of that team. Choose a larger team or a longer period.
+      </p>
+    </.card>
+    <.card id="leverage" title="Leverage map: last 4 weeks">
+      <Viz.leverage_map id="leverage-map" trails={@report.trails} />
+      <p class="mt-2 text-xs text-muted-foreground">
+        Each dot is a team in one week. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in a week has no dot.
+      </p>
+    </.card>
+    """
+  end
 
   def report(assigns) do
     ~H"""
@@ -89,7 +115,7 @@ defmodule GearedWeb.Leverage do
       <.card id="leverage" title="Leverage map: last 4 weeks">
         <Viz.leverage_map id="leverage-map" trails={@report.trails} />
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
+          Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in a week has no dot.
         </p>
       </.card>
       <.card id="flow" title="Where the money went">

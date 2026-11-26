@@ -41,6 +41,16 @@ defmodule Geared.DataCase do
   end
 
   @doc """
+  Sets the minimum group (`Geared.Analytics.Privacy`) for one test. The
+  test config turns it off. It is a global setting, so only a test module
+  with `async: false` may call it.
+  """
+  def min_group_size(size) do
+    Application.put_env(:geared, :min_group_size, size)
+    on_exit(fn -> Application.put_env(:geared, :min_group_size, 0) end)
+  end
+
+  @doc """
   A helper that transforms changeset errors into a map of messages.
 
       assert {:error, changeset} = Accounts.create_user(%{password: "short"})

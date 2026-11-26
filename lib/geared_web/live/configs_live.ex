@@ -30,6 +30,7 @@ defmodule GearedWeb.ConfigsLive do
       Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
 
     assign(socket,
+      withheld: Geared.Analytics.Privacy.withheld?(filters),
       configs: Analytics.configs(filters),
       min: Geared.Analytics.Configs.min_sessions()
     )
@@ -37,6 +38,7 @@ defmodule GearedWeb.ConfigsLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns)
 
   def render(assigns) do
     ~H"""
