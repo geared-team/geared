@@ -741,9 +741,6 @@ defmodule Geared.Rollups do
   The rows of `session_hours` have no `hour` column: the whole UTC days of
   the window come from `session_days`, which has about 4 times fewer rows.
   A query that needs the hour passes `hours: true` in `opts`.
-
-  `with: [table]` in `opts` also gives `sql` the rows of other hour tables
-  in the same window and filters, as `<table>_rows`.
   """
   def all(table, filters, sql, params \\ [], opts \\ []) do
     {h1, h2, built, d1, d2} = bounds(filters)
@@ -754,19 +751,14 @@ defmodule Geared.Rollups do
         do: {days_source(length(params) + 9), [d1, d2]},
         else: {source(table), []}
 
-    others =
-      for other <- Keyword.get(opts, :with, []), other in @hour_tables do
-        ", #{other}_rows AS (SELECT * FROM (#{source(other)}) o WHERE #{filter_sql()})"
-      end
-
     query = """
     WITH src AS (#{source}),
     rows AS (
       SELECT * FROM src
-      WHERE #{filter_sql()}
+      WHERE ($5::text[] IS NULL OR team = ANY($5)) AND ($6::text IS NULL OR person = $6)
+        AND ($7::text IS NULL OR agent = $7)
         AND ($1::timestamp, $2::timestamp, $3::timestamp, $4::timestamp, $8::timestamp) IS NOT NULL
     )
-    #{Enum.join(others)}
     #{sql}
     """
 
@@ -784,10 +776,6 @@ defmodule Geared.Rollups do
       ]
     )
     |> maps()
-  end
-
-  defp filter_sql do
-    "($5::text[] IS NULL OR team = ANY($5)) AND ($6::text IS NULL OR person = $6) AND ($7::text IS NULL OR agent = $7)"
   end
 
   # The rows of a window in three parts: the whole UTC days from

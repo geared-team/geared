@@ -219,7 +219,7 @@ defmodule GearedWeb.Leverage do
     """
   end
 
-  @dims [type: "Work type", team: "Team", agent: "Agent", thread: "Thread"]
+  @dims [type: "Work type", team: "Team", agent: "Agent"]
 
   attr :cost, :map, required: true
 

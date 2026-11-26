@@ -169,7 +169,6 @@ defmodule Geared.Analytics.CostFlowTest do
       assert_in_delta chart.total, 28.0, 1.0e-9
     end
 
-    assert column(CostFlow.chart(rows, :thread), 1) == %{"main" => 28.0}
     assert column(CostFlow.chart(rows, :team), 1) == %{"platform" => 28.0}
   end
 

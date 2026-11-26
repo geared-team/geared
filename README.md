@@ -455,7 +455,7 @@ Geared draws three flows as Sankey charts (`GearedWeb.Viz.sankey/1`). Each chart
 The overview and the person page follow all spend of the period in dollars (`Geared.Analytics.CostFlow`):
 
 1. All spend: the cost of all model requests.
-2. A breakdown that you select: work type (code, research, operations, reading or chat), team, agent or thread (main thread, subagents, overhead).
+2. A breakdown that you select: work type (code, research, operations, reading or chat), team or agent. A breakdown by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
 3. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
 4. After the merge: still in the default branch, rewritten within 30 days, reverted, or not measured yet.
 

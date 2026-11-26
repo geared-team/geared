@@ -6,7 +6,9 @@ defmodule Geared.Analytics.CostFlow do
 
   1. All spend: the cost of all model requests in the window.
   2. A breakdown of the spend: work type (`Geared.Analytics.Attention.work_types/1`),
-     team, agent or thread (main, subagent, overhead).
+     team or agent. A breakdown by thread (main, subagent, overhead) needs
+     `session_hour_models`, which has no day rows: it made this query about
+     twice as slow on the scale data, so it is not here.
   3. The outcome of the main session: a pull request (merged, open or not
      synced, closed), a commit without a pull request, or no commit. The
      cost of a session is split evenly across its pull requests. A session
@@ -26,7 +28,7 @@ defmodule Geared.Analytics.CostFlow do
   alias Geared.Rollups
   alias Geared.Analytics.Sankey
 
-  @dims ~w(type team agent thread)a
+  @dims ~w(type team agent)a
   @waste ~w(no_commit_code closed rewritten reverted)
 
   @doc "The breakdowns of the second column."
@@ -37,7 +39,7 @@ defmodule Geared.Analytics.CostFlow do
 
   @doc """
   The spend of the window at its finest grain: one row for each work type,
-  team, agent, thread, outcome and after-merge state, with its cost.
+  team, agent, outcome and after-merge state, with its cost.
   `chart/2` builds the Sankey of one breakdown from these rows.
   """
   def rows(filters) do
@@ -46,12 +48,10 @@ defmodule Geared.Analytics.CostFlow do
       filters,
       """
       #{ctes()}
-      SELECT s.type, d.team, d.agent, d.thread, o.outcome, o.after, sum(d.cost * o.share) AS cost
+      SELECT s.type, d.team, d.agent, o.outcome, o.after, sum(d.cost * o.share) AS cost
       FROM d JOIN s USING (root) JOIN o USING (root)
-      GROUP BY 1, 2, 3, 4, 5, 6
-      """,
-      [],
-      with: ["session_hour_models"]
+      GROUP BY 1, 2, 3, 4, 5
+      """
     )
   end
 
@@ -75,13 +75,12 @@ defmodule Geared.Analytics.CostFlow do
       ORDER BY 5 DESC, 1
       LIMIT $10
       """,
-      [waste, limit],
-      with: ["session_hour_models"]
+      [waste, limit]
     )
   end
 
   # `s`: the work type and the commit of each main session in the window.
-  # `d`: the cost by main session, team, agent and thread. `o`: the share
+  # `d`: the cost by main session, team and agent. `o`: the share
   # of each main session in each outcome and after-merge state.
   defp ctes do
     """
@@ -97,9 +96,9 @@ defmodule Geared.Analytics.CostFlow do
         END AS type
       FROM rows GROUP BY root HAVING sum(events) > 0
     ), d AS (
-      SELECT root, team, agent, thread, sum(cost) AS cost
-      FROM session_hour_models_rows WHERE cost > 0
-      GROUP BY 1, 2, 3, 4
+      SELECT root, team, agent, sum(cost) AS cost
+      FROM rows WHERE cost > 0
+      GROUP BY 1, 2, 3
     ), l AS (
       SELECT DISTINCT session_id AS root, data->>'url' AS url FROM events
       WHERE kind = 'pull_request' AND session_id IN (SELECT root FROM d)
@@ -153,8 +152,6 @@ defmodule Geared.Analytics.CostFlow do
     {"not_merged", "Not merged", :carry}
   ]
 
-  @threads %{"main" => "Main thread", "subagent" => "Subagents", "overhead" => "Overhead"}
-
   @doc """
   The Sankey of `rows/1` with `dim` in the second column. `href` makes the
   link of a waste node from its key, or is nil.
@@ -180,7 +177,9 @@ defmodule Geared.Analytics.CostFlow do
 
   defp fixed(list, key, href) do
     {i, {_, label, tone}} =
-      list |> Enum.with_index() |> Enum.find_value(fn {{k, _, _} = n, i} -> k == key && {i, n} end)
+      list
+      |> Enum.with_index()
+      |> Enum.find_value(fn {{k, _, _} = n, i} -> k == key && {i, n} end)
 
     %{label: label, tone: tone, rank: i, href: if(tone == :waste and href, do: href.(key))}
   end
@@ -188,11 +187,9 @@ defmodule Geared.Analytics.CostFlow do
   defp dim_name(:type), do: "Work type"
   defp dim_name(:team), do: "Team"
   defp dim_name(:agent), do: "Agent"
-  defp dim_name(:thread), do: "Thread"
 
   defp dim_label(:type, key), do: String.capitalize(key)
   defp dim_label(:team, nil), do: "No team"
   defp dim_label(:team, key), do: key
   defp dim_label(:agent, key), do: GearedWeb.Format.agent_label(key)
-  defp dim_label(:thread, key), do: Map.get(@threads, key, key)
 end
