@@ -28,25 +28,16 @@
    Fontsource 5.3.0 under the SIL Open Font License, with a Latin and a
    Latin Extended file split by unicode-range. The license files are in
    priv/static/fonts.
-   - Sofia Sans Extra Condensed: page titles and large section headings.
+   - Arvo 700: page titles and large section headings, in sentence case.
    - Golos Text: all other text, labels, tables and numbers.
    - Azeret Mono: code, commands and identifiers only. */
 @font-face {
-  font-family: "Sofia Sans Extra Condensed";
+  font-family: "Arvo";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("/fonts/sofia-sans-extra-condensed-latin.woff2") format("woff2-variations");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: "Sofia Sans Extra Condensed";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url("/fonts/sofia-sans-extra-condensed-latin-ext.woff2") format("woff2-variations");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  /* One bold file. The range stops the browser from making a fake bold. */
+  font-weight: 100 1000;
+  src: url("/fonts/arvo-latin-700.woff2") format("woff2");
 }
 
 @font-face {
@@ -193,7 +184,7 @@
   --color-author-agent: var(--author-agent);
   --color-author-human: var(--author-human);
   --font-sans: "Golos Text", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Sofia Sans Extra Condensed", "Arial Narrow", ui-sans-serif, sans-serif;
+  --font-display: "Arvo", Rockwell, Georgia, serif;
   --font-mono: "Azeret Mono", ui-monospace, monospace;
 }
 
