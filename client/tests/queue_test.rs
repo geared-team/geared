@@ -56,14 +56,56 @@ fn entry(path: &PathBuf) -> Value {
 }
 
 #[test]
-fn keeps_commits_whole_and_other_tool_calls_as_sizes_only() {
+fn commits_and_pull_requests_keep_only_the_sha_and_the_urls() {
     assert_eq!(keep("not json"), None);
 
-    // A commit keeps its output, so the server can read the SHA. The folder
-    // stays on the machine.
-    let commit = keep(&event("git commit -m x")).unwrap();
-    assert!(commit.to_string().contains("a07bb86"));
-    assert!(commit.get("cwd").is_none());
+    // A root commit of Claude Code: the command, the message and the file
+    // list stay on the machine.
+    assert_eq!(
+        keep(&fixture("PostToolUse", 0)).unwrap(),
+        json!({
+            "session_id": "s1", "hook_event_name": "PostToolUse", "prompt_id": "p15",
+            "permission_mode": "default", "tool_use_id": "toolu_16", "tool_name": "Bash",
+            "commit_sha": "a07bb86"
+        })
+    );
+    assert_eq!(
+        keep(&fixture("PostToolUse", 1)).unwrap(),
+        json!({
+            "session_id": "s1", "hook_event_name": "PostToolUse", "prompt_id": "p15",
+            "permission_mode": "default", "tool_use_id": "toolu_17", "tool_name": "Bash",
+            "pr_urls": ["https://github.com/acme/shop/pull/7"]
+        })
+    );
+
+    // Codex sends the command as a list, with `git -C <folder>`.
+    let codex = keep(&fixture_of("codex", "PostToolUse", 0)).unwrap();
+    assert_eq!(codex["commit_sha"], "b07bb86e9");
+    assert_eq!(codex["tool_use_id"], "call_3");
+
+    // Cursor sends the command and the output at the top level, and a
+    // generation ID in place of a tool call ID.
+    let cursor = keep(&fixture_of("cursor", "afterShellExecution", 0)).unwrap();
+    assert_eq!(
+        cursor["pr_urls"],
+        json!(["https://github.com/acme/shop/pull/8"])
+    );
+    assert_eq!(cursor["generation_id"], "g2");
+    assert!(cursor.get("output").is_none() && cursor.get("command").is_none());
+
+    // A commit that failed has no SHA line, so only the IDs go.
+    let failed = json!({ "session_id": "s1", "hook_event_name": "PostToolUse", "tool_use_id": "t9", "tool_input": { "command": "git commit -m x" }, "tool_response": { "stdout": "nothing to commit, working tree clean" } });
+    assert_eq!(
+        keep(&failed.to_string()).unwrap(),
+        json!({ "session_id": "s1", "hook_event_name": "PostToolUse", "tool_use_id": "t9" })
+    );
+
+    // A SHA in the output of a command that is not a commit is not kept,
+    // and a URL counts only after gh pr create.
+    let log = keep(&event("git log --grep commit")).unwrap();
+    assert!(log.get("commit_sha").is_none());
+    let view = json!({ "session_id": "s1", "hook_event_name": "PostToolUse", "tool_input": { "command": "gh pr view 7" }, "tool_response": "https://github.com/acme/shop/pull/7" });
+    assert!(keep(&view.to_string()).unwrap().get("pr_urls").is_none());
 
     // Any other command keeps only the tool name and sizes.
     let mut cat: Value = serde_json::from_str(&event("cat secrets.txt")).unwrap();
@@ -78,16 +120,40 @@ fn keeps_commits_whole_and_other_tool_calls_as_sizes_only() {
     assert!(!other.to_string().contains("secrets"));
     assert!(!other.to_string().contains("a07bb86"));
 
-    // Cursor sends the command and the output at the top level.
-    let cursor = json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "git commit -m x", "output": "[main a07bb86] x" });
-    assert!(keep(&cursor.to_string())
-        .unwrap()
-        .to_string()
-        .contains("a07bb86"));
     let ls = json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "ls", "output": "secret" });
     let kept = keep(&ls.to_string()).unwrap();
     assert_eq!(kept["tool_result_bytes"], 6);
     assert!(!kept.to_string().contains("secret"));
+}
+
+#[test]
+fn commit_and_pull_request_rules_match_the_server() {
+    use geared::{commit_command, commit_sha, pr_command, pr_urls};
+
+    assert!(commit_command("/usr/bin/git commit -m x"));
+    assert!(commit_command("cd a && git -C ../b commit"));
+    assert!(!commit_command("legit commit"));
+    assert!(!commit_command("git commitment"));
+    assert!(!commit_command("git log --grep commit"));
+    assert!(pr_command("gh pr create --fill"));
+    assert!(!pr_command("gh pr view 7"));
+    assert!(!pr_command("gh pr created"));
+
+    assert_eq!(commit_sha("[main a07bb86] x"), Some("a07bb86".into()));
+    assert_eq!(
+        commit_sha("x\n[detached HEAD 0123456789abcdef] y"),
+        Some("0123456789abcdef".into())
+    );
+    // 6 digits, capitals or a SHA that is not the last word are no SHA.
+    assert_eq!(commit_sha("[main a07bb8] x"), None);
+    assert_eq!(commit_sha("[main A07BB86] x"), None);
+    assert_eq!(commit_sha("[a07bb86 main] x"), None);
+    assert_eq!(commit_sha(" [main a07bb86] x"), None);
+
+    assert_eq!(
+        pr_urls("https://github.com/a-b/c.d/pull/12).\nhttps://github.com/a-b/c.d/pull/12 https://github.com/x/y/pulls"),
+        ["https://github.com/a-b/c.d/pull/12"]
+    );
 }
 
 /// Hook events of each agent, with neutral IDs, paths and text. The first 10

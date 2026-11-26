@@ -168,7 +168,7 @@ The outcomes page shows what happened to the pull requests that agents opened: m
 
 Geared links a session to a pull request in these ways:
 
-- An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex calls the Geared client (`geared hook`). The client sends the event to `POST /v1/hooks` with the repository, `HEAD` and the team in headers. Geared keeps the pull request URL from the output of `gh pr create`, and the commit SHA and repository after `git commit`. It drops the rest of the JSON, the command output included. The setup page shows the hook next to the OpenTelemetry settings.
+- An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex calls the Geared client (`geared hook`). The client sends the event to `POST /v1/hooks` with the repository, `HEAD` and the team in headers. The client sends only the pull request URL of `gh pr create` and the commit SHA of `git commit`. The command and its output stay on the machine. Geared keeps the URL, and the commit SHA with the repository. It drops the rest of the JSON. The setup page shows the hook next to the OpenTelemetry settings.
 - The sync asks GitHub which pull requests contain each agent commit. This finds pull requests that a person opened from agent commits, also after a squash merge.
 
 Geared writes nothing into commits or repositories. A commit that a person rewrites before the push, for example with a rebase, loses its link.
@@ -201,7 +201,8 @@ Geared reads issue keys from the title, the body and the head branch of each pul
 
 The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
 
-1. `geared hook` reads the hook event on stdin. It keeps tool calls (`git commit` and `gh pr create` with their command and output, the others as sizes), prompts (as lengths and features), and the IDs and fixed values of other events. It writes each one to a file in `~/.geared/queue`. It always exits 0.
+1. `geared hook` reads the hook event on stdin. It keeps tool calls (the SHA of `git commit` and the URLs of `gh pr create`, the others as sizes), prompts (as lengths and features), and the IDs and fixed values of other events. It writes each one to a file in `~/.geared/queue`. It always exits 0.
+   - For `git commit`, it sends only the short SHA from the output, as `commit_sha`. For `gh pr create`, it sends only the pull request URLs from the output, as `pr_urls`. The client finds these commands and values with the same rules as the server. The command, the commit message and the rest of the output never leave the machine.
    - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. The content never leaves the machine.
    - For a prompt, it sends only the length, the origin and the features in the table below. Only the client sees the text.
    - For any other event, it sends only the fields in the table below. The last assistant message, the notification text, the tool input of a permission request, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
@@ -210,6 +211,8 @@ The `client` folder has the Geared client, a small Rust program. It works like t
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
 4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
 5. Only one sync runs at a time. Geared ignores an event that it already has, so a second send is safe.
+
+Older clients sent the command and the output of `git commit` and `gh pr create`. Geared still accepts that shape, reads the SHA and the URL from it with the same rules, and stores nothing else.
 
 The fields that the client sends. A field with a fixed list of values sends `other` for a value that is not in the list, so it never carries free text.
 
@@ -224,6 +227,8 @@ The fields that the client sends. A field with a fixed list of values sends `oth
 | Prompt | `paste_estimated` | `true` when the prompt has no `<pasted_content>` marker. The ratio is then `high` for 10 lines or more, else `none`. Only Claude Code marks pastes. |
 | Prompt | `structure` | A list of `code_block`, `stack_trace`, `diff`, `url`, `file_path`, from fixed rules on the whole prompt. An empty list when none applies. |
 | Prompt | `ack` | `continue`, `approve`, `retry` or `none`. The own text, in lowercase and without punctuation and words such as "please", must match a fixed phrase list exactly. The list has English, German, French, Spanish and Portuguese phrases. |
+| Commit (`git commit`) | `tool_use_id`, `tool_name`, `commit_sha` | The call ID, the tool name and the short SHA: 7 to 40 hex digits |
+| Pull request (`gh pr create`) | `tool_use_id`, `tool_name`, `pr_urls` | The call ID, the tool name and a list of `https://github.com/<owner>/<name>/pull/<number>` URLs |
 | Prompt, Cursor `stop` and `afterAgentResponse` | `generation_id` | The Cursor ID of the message |
 | Turn end (`Stop`, `AfterAgent`) and Cursor `afterAgentResponse` | `ended_with_question` | `true` when the last response ends with a question mark, after trailing Markdown. Only when the event has the response text. Codex `Stop` does not. |
 | Any other event with the lists | `background_tasks`, `session_crons` | The number of items in each list |

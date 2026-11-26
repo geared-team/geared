@@ -55,6 +55,76 @@ defmodule Geared.Ingest.HookTest do
              Hook.rows(body, @headers)
   end
 
+  test "reads the SHA and the URL that a new client sends, and the output of an old client" do
+    # What the client sends for the commit and the pull request lines of
+    # client/tests/fixtures/claude_code_hooks.jsonl, and what an older
+    # client sent for the same commands. A pull request row has the tool
+    # call ID in its key, so the old calls have other IDs.
+    sent = %{
+      "hook_event_name" => "PostToolUse",
+      "prompt_id" => "p15",
+      "permission_mode" => "default",
+      "tool_name" => "Bash"
+    }
+
+    new = [
+      Map.merge(sent, %{
+        "session_id" => "new",
+        "tool_use_id" => "toolu_16",
+        "commit_sha" => "a07bb86"
+      }),
+      Map.merge(sent, %{
+        "session_id" => "new",
+        "tool_use_id" => "toolu_17",
+        "pr_urls" => ["https://github.com/acme/shop/pull/7"]
+      })
+    ]
+
+    old = [
+      %{
+        claude_call(~s(git commit -m "Add a"), "[main (root-commit) a07bb86] Add a\n")
+        | "session_id" => "old",
+          "tool_use_id" => "toolu_26"
+      },
+      %{
+        claude_call("gh pr create --fill", "https://github.com/acme/shop/pull/7\n")
+        | "session_id" => "old",
+          "tool_use_id" => "toolu_27"
+      }
+    ]
+
+    old = Enum.map(old, &Map.merge(&1, Map.take(sent, ["prompt_id", "permission_mode"])))
+    assert Enum.map(new ++ old, &Ingest.hook(&1, @headers)) == [1, 1, 1, 1]
+
+    rows =
+      from(e in Event, order_by: [e.kind, e.id], select: {e.session_id, e.kind, e.data})
+      |> Repo.all()
+      |> Enum.group_by(&elem(&1, 0), &Tuple.delete_at(&1, 0))
+
+    assert rows["new"] == rows["old"]
+
+    assert [
+             {"commit",
+              %{"sha" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96", "repo" => "acme/shop"}},
+             {"pull_request",
+              %{
+                "url" => "https://github.com/acme/shop/pull/7",
+                "repo" => "acme/shop",
+                "number" => 7
+              }}
+           ] = rows["new"]
+
+    # A value outside the shape of its field gives no row.
+    odd =
+      Map.merge(sent, %{
+        "session_id" => "odd",
+        "commit_sha" => "a07bb86 secret",
+        "pr_urls" => ["https://example.com/acme/shop/pull/7", 7]
+      })
+
+    assert Ingest.hook(odd, @headers) == 0
+  end
+
   test "keeps nothing from other commands, and nothing without a GitHub remote" do
     assert Hook.rows(claude_call("gh pr view 7", "https://github.com/acme/shop/pull/7"), @headers) ==
              []
