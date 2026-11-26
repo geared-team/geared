@@ -56,7 +56,7 @@ Indexes and query fixes cannot remove these scans. The pages need values that Ge
 | Overview: work types, long sessions, mode split | `session_hours`: tool calls by category, first and last time, mode |
 | Usage | `session_hours`, `session_hour_models`, `session_hour_tools`. The measures stay on the raw metric points. |
 | Context and cost | `session_hour_models` (cost by token type, by thread, by session age), `session_hour_tools` (bytes by tool, skills), `session_savings` |
-| People, person | `session_hours` (sessions, active days, agents, seats), `session_turns` (agent hours, peaks, waits), `session_spans` (human hours) |
+| People, person | `session_hours` (sessions, agents, seats), `session_turns` (active days from human prompts, agent hours, peaks, waits), `session_hour_decisions` (active days from decisions by hand), `session_spans` (human hours) |
 | Delivery, outcomes, configurations | `session_hours`: the sessions of the window and the cost of each session. The pull request tables stay as they are. |
 | Permission prompts | `session_hour_decisions`: tool, command, decisions by person and by configuration |
 | Session page | none: it reads the rows of one session through the `session_id` index |

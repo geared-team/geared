@@ -39,6 +39,7 @@ defmodule GearedWeb.PeopleLive do
     assign(socket,
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
+      adoption: Analytics.adoption(filters, now),
       load_rows: load_rows(load),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
@@ -61,7 +62,7 @@ defmodule GearedWeb.PeopleLive do
       <.page_header eyebrow="People">
         Who uses the agents
         <:subtitle>
-          Adoption by person and team: sessions, active days, agents, seats and supervision load. Each person page has their Leverage, Cost and Slip.
+          Adoption by person and team: sessions, active days, habit, agents, seats and supervision load. Each person page has their Leverage, Cost and Slip.
         </:subtitle>
       </.page_header>
 
@@ -201,6 +202,57 @@ defmodule GearedWeb.PeopleLive do
         </div>
       </.card>
 
+      <.card id="habit" title="Habit by team: last 28 days">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Team</.th>
+                <.th :for={band <- Geared.Analytics.People.bands()} numeric>
+                  {String.capitalize(band)}
+                </.th>
+                <.th numeric>Coverage</.th>
+              </tr>
+            </thead>
+            <tbody class="font-mono text-xs">
+              <tr
+                :for={t <- @adoption}
+                id={"habit-#{t.team || "none"}"}
+                class="border-t border-border"
+              >
+                <td class="py-2.5 pr-4 font-sans text-sm">{t.team || "no team.name"}</td>
+                <%= if t.bands do %>
+                  <td
+                    :for={band <- Geared.Analytics.People.bands()}
+                    class="py-2.5 pr-4 text-right tabular-nums"
+                  >
+                    {t.bands[band]}
+                  </td>
+                <% else %>
+                  <td colspan="4" class="py-2.5 pr-4 text-right font-sans text-muted-foreground">
+                    {too_few()}
+                  </td>
+                <% end %>
+                <td class="py-2.5 text-right tabular-nums">
+                  <%= case t.coverage do %>
+                    <% {covered, roster} -> %>
+                      {covered} of {roster}, {round(covered / roster * 100)}%
+                    <% :too_few -> %>
+                      <span class="font-sans text-muted-foreground">{too_few()}</span>
+                    <% :no_roster -> %>
+                      <span class="font-sans text-muted-foreground">No roster</span>
+                  <% end %>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <.empty :if={@adoption == []} />
+        </div>
+        <p class="mt-3 text-xs text-muted-foreground">
+          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The bands count the active days of each person in the last 28 days: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Coverage: the people on the team roster in the regular or daily band, divided by the roster. An admin sets the roster on the admin page. A cell with fewer than {Geared.Analytics.Privacy.min_group_size()} people shows no numbers.
+        </p>
+      </.card>
+
       <.card id="supervision" title="Supervision load">
         <Supervision.table id="supervision-table" first="Team and person" rows={@load_rows} />
         <.empty :if={@load_rows == []} />
@@ -249,7 +301,7 @@ defmodule GearedWeb.PeopleLive do
           <.empty :if={@p.people == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order.
+          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order. An active day has a human prompt in an interactive session or a permission prompt answered by hand.
         </p>
       </.card>
     </Layouts.app>
@@ -268,6 +320,8 @@ defmodule GearedWeb.PeopleLive do
             do: {r.person || "unknown", r.person && ~p"/people/#{r.person}", false, r}
     end)
   end
+
+  defp too_few, do: "Fewer than #{Geared.Analytics.Privacy.min_group_size()} people"
 
   defp short(nil), do: "unknown"
   defp short(person), do: person |> String.split("@") |> hd()

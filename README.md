@@ -303,7 +303,22 @@ Human attention counts only interactive sessions: the prompts, the short prompts
 
 Leverage counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make Leverage too high. The Leverage sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the spend and the merged changes of each mode.
 
-## Seats and supervision load
+## Habit, seats and supervision load
+
+### Active days and habit
+
+An active day is a local date with at least one human prompt in an interactive session or one permission prompt that the person answered by hand. A human prompt follows the rules of human time: a hook prompt with the origin `human`, or the OpenTelemetry prompts of a session without hook prompt IDs. Agent work alone does not count, for example a model request, a Stop while a background task runs, a task notification or an autonomous session. The "Active days" column of the people page uses this rule.
+
+The people page shows the habit of each team in the 28 local days that end today. 28 days have 20 weekdays. Each person gets a band from their active days in these 28 days:
+
+- Tried: 1 day.
+- Occasional: 2 to 7 days.
+- Regular: 8 to 15 days.
+- Daily: 16 days or more, 80% of the weekdays.
+
+For each team, the page shows how many people are in each band, and the coverage: the people on the team roster in the regular or daily band, divided by the people on the roster. The roster is the members of the team on the admin page. A team without members shows "No roster". The band of a person counts all their active days that the page shows: with a team filter, or for a lead, only the days in those teams. A person counts for each team that they worked for.
+
+A team cell needs at least 5 people (see "Minimum group"). The bands count the people with an active day for the team. The coverage counts the roster. A cell with fewer people shows "Fewer than 5 people". A member sees only their own data, so their team cells show no numbers.
 
 ### Seats
 
@@ -430,7 +445,7 @@ A team view must not point at one person. Two settings in `config/config.exs` se
 - `config :geared, :min_group_size`: the minimum number of distinct people in a team cell. The default is 5. A cell with fewer people shows "Fewer than 5 people" instead of numbers.
 - `config :geared, :min_group_turns`: the minimum number of human turns for a share of interaction classes. The default is 50. No page shows these shares yet.
 
-`Geared.Analytics.Privacy.large_enough?/1` applies the people minimum. New team views use it. The pages that existed before it do not, and leads keep the person pages of their teams.
+`Geared.Analytics.Privacy.large_enough?/1` applies the people minimum. The habit by team on the people page uses it. The pages that existed before it do not, and leads keep the person pages of their teams.
 
 ## What Geared stores
 
@@ -484,7 +499,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
+- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the supervision load of each team and person, and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.

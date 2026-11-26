@@ -37,6 +37,10 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#seats-claude_code", "3")
     assert has_element?(view, "#supervision-table", "probe")
     assert has_element?(view, "#supervision-table a", "redacted-user.email")
+
+    # One person is too few for the habit of a team, and a session without a team has no roster.
+    assert has_element?(view, "#habit-none", "Fewer than 5 people")
+    assert has_element?(view, "#habit-none", "No roster")
   end
 
   test "the person page shows the period and each of the last 8 weeks", %{conn: conn} do
