@@ -4,8 +4,8 @@ defmodule Geared.Analytics.People do
   is `user.email` from OpenTelemetry, or the account ID when the email is
   missing. Sessions without either count as `nil` (unknown).
 
-  This module shows adoption only: sessions, active days and agents. Ratio,
-  Friction and Slip stay at team level.
+  This module shows adoption (sessions, active days and agents) and seat
+  use. `Geared.Analytics.Supervision` has the supervision load.
   """
 
   import Ecto.Query
