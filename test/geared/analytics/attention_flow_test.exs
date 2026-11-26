@@ -161,6 +161,14 @@ defmodule Geared.Analytics.AttentionFlowTest do
       # b has two steering turns and no relay turn.
       assert [%{band: "low", withheld: nil, deliveries: 2, escape: 0.5}] = bands
     end
+
+    # 3 turns show the flow, but the band of b has only 2 turns.
+    min_group_turns(3)
+
+    assert %{withheld: nil, bands: [%{band: "low", withheld: :turns} = band]} =
+             AttentionFlow.flow(f)
+
+    assert {band.deliveries, band.escape} == {nil, nil}
   end
 
   test "a tie at the top splits evenly, and a wait before a relay prompt is relaying" do

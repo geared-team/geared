@@ -85,7 +85,10 @@ defmodule GearedWeb.AttentionLive do
             </span>
           </p>
           <p id="attention-autonomous" class="mt-1 text-sm text-muted-foreground">
-            Not in this flow: autonomous sessions, with {hours(@flow.autonomous_hours)} of agent time and {@autonomous_deliveries} deliveries. They use no human hours.
+            Not in this flow: autonomous sessions, with {@autonomous_deliveries} deliveries{if @flow.autonomous_hours >
+                                                                                                 0,
+                                                                                               do:
+                                                                                                 " and #{hours(@flow.autonomous_hours)} of agent time in their turns"}. They use no human hours.
           </p>
           <div class="mt-3">
             <Viz.sankey
