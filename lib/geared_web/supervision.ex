@@ -75,7 +75,7 @@ defmodule GearedWeb.Supervision do
   def note(assigns) do
     ~H"""
     <p class="mt-3 text-xs text-muted-foreground">
-      These are signals to talk about with the person, not a score. Only interactive sessions count. Parallel: the highest number of sessions at the same time on each day. Agent hours: time with at least one session active, split at gaps of more than 15 minutes. Human hours: measured by Claude Code, else estimated from the wait after each turn. Agents waiting: the time from the end of a turn to the next prompt, up to 15 minutes each. Short prompts and approvals by hand are per agent hour. After hours: sessions that started before 8:00 or from 19:00 ({Geared.Analytics.timezone()}), or on a weekend. Long days: more than 10 hours from the first to the last agent activity.
+      These are signals to talk about with the person, not a score. Only interactive sessions count. Parallel: the highest number of sessions at the same time for at least one minute on each day. Agent hours: time with at least one session active, split at gaps of more than 15 minutes. Human hours: measured by Claude Code, else estimated from the wait after each turn. Agents waiting: the time from the end of a turn to the next prompt, up to 15 minutes each. Short prompts and approvals by hand are per agent hour. After hours: sessions that started before 8:00 or from 19:00 ({Geared.Analytics.timezone()}), or on a weekend. Long days: days with more than 10 agent hours.
     </p>
     """
   end

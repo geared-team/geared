@@ -77,8 +77,8 @@ defmodule GearedWeb.Leverage do
         />
       </div>
       <p class="mt-3 text-xs text-muted-foreground">
-        <span class="mr-1 inline-block size-2.5 rounded-sm bg-chart-2" />Interactive: a person works in the session.
-        <span class="ml-3 mr-1 inline-block size-2.5 rounded-sm bg-chart-3" />Autonomous: the agent runs alone, for example <code>claude -p</code>,
+        <span class="mr-1 inline-block size-2.5 rounded-sm bg-accent-ink" />Interactive: a person works in the session.
+        <span class="ml-3 mr-1 inline-block size-2.5 rounded-sm bg-muted-foreground/50" />Autonomous: the agent runs alone, for example <code>claude -p</code>,
         <code>codex exec</code>
         or a CI job.
         Ratio counts only the merged changes of interactive sessions. Geared calls a session autonomous only when the agent says so and no person acted in it.
@@ -174,14 +174,14 @@ defmodule GearedWeb.Leverage do
       <div class="flex items-baseline justify-between gap-2 text-sm">
         <span>{@label}</span>
         <span class="font-mono text-xs tabular-nums">
-          <span class="text-chart-2">{@format.(@interactive)}</span>
+          <span class="text-accent-ink">{@format.(@interactive)}</span>
           <span class="text-muted-foreground">·</span>
-          <span class="text-chart-3">{@format.(@autonomous)}</span>
+          <span class="text-muted-foreground">{@format.(@autonomous)}</span>
         </span>
       </div>
       <div class="mt-1 flex h-2 overflow-hidden rounded-full bg-muted">
-        <div :if={@share} class="bg-chart-2" style={"width: #{@share}%"} />
-        <div :if={@share} class="flex-1 bg-chart-3" />
+        <div :if={@share} class="bg-accent-ink" style={"width: #{@share}%"} />
+        <div :if={@share} class="flex-1 bg-muted-foreground/50" />
       </div>
     </div>
     """

@@ -227,15 +227,17 @@ Geared does not know who holds a seat. A person who used an agent counts as a ho
 
 The supervision load shows how much agent work each person watches over. These are signals to talk about with the person, not a score. Only interactive sessions count, so a nightly CI run does not flag a person. Days and hours are in the dashboard time zone.
 
-- **Parallel sessions:** for each day, the highest number of sessions with activity at the same time. Geared shows the median and the highest of these daily peaks.
+- **Parallel sessions:** for each day, the highest number of sessions with activity at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
 - **Agent hours:** the time that at least one session of the person was active. Geared splits a session where two events are more than 15 minutes apart, and cuts it at midnight.
 - **Human hours:** the human active time that Claude Code measures. For other sessions, the estimate from the wait after each turn.
 - **Agents waiting:** the time from the end of a turn (the Stop hook) to the next prompt, up to 15 minutes each.
 - **Short prompts and approvals by hand:** for each agent hour.
 - **After hours:** sessions that started before 8:00 or from 19:00, or on a Saturday or Sunday.
-- **Long days:** days where the first and the last agent activity are more than 10 hours apart.
+- **Long days:** days with more than 10 agent hours.
 
-The people page has one row for each person, under a total row for each team. The person page shows the period and each of the last 8 weeks.
+The people page has one row for each person, under a total row for each team. The person page shows the period and each of the last 8 weeks. A week ends at local midnight.
+
+The Codex terminal UI starts an internal thread with its own conversation ID and no marker. That thread counts as one more interactive session in the session and after-hours counts.
 
 ## Demo data
 

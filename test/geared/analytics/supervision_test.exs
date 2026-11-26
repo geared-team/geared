@@ -74,6 +74,18 @@ defmodule Geared.Analytics.SupervisionTest do
                [{~D[2026-11-18], ~N[2026-11-18 22:00:00], ~N[2026-11-19 00:00:00]}]
     end
 
+    test "intervals must overlap for a minute to count as parallel" do
+      assert Supervision.peak([
+               {~N[2026-11-18 09:00:00], ~N[2026-11-18 10:00:00]},
+               {~N[2026-11-18 09:59:30], ~N[2026-11-18 10:30:00]}
+             ]) == 1
+
+      assert Supervision.peak([
+               {~N[2026-11-18 09:00:00], ~N[2026-11-18 10:00:00]},
+               {~N[2026-11-18 09:59:00], ~N[2026-11-18 10:30:00]}
+             ]) == 2
+    end
+
     test "intervals that only touch do not overlap" do
       assert Supervision.peak([]) == 0
       assert Supervision.peak([{~N[2026-11-18 09:00:00], ~N[2026-11-18 09:00:00]}]) == 1
@@ -113,6 +125,46 @@ defmodule Geared.Analytics.SupervisionTest do
     end
   end
 
+  test "the weekly trend ends at local midnight, so no day is cut in two" do
+    today = Date.utc_today()
+    day = DateTime.new!(Date.add(today, -9), ~T[00:00:00])
+
+    for {h, r} <- [{9, "w1"}, {15, "w2"}] do
+      log("claude_code.api_request", "w", "ana@acme.com", "platform", DateTime.add(day, h * 3600),
+        request_id: r
+      )
+    end
+
+    filters = %{
+      since: day,
+      until: DateTime.add(day, 7 * 86_400 + 14 * 3600),
+      teams: :all,
+      agent: nil,
+      person: nil
+    }
+
+    trend = Supervision.trend(filters, 2)
+
+    assert [{first_last_day, %{days: 1, sessions: 1}}, {last_day, nil}] = trend
+    assert first_last_day == DateTime.to_date(day)
+    assert last_day == Date.add(DateTime.to_date(day), 7)
+  end
+
+  test "the internal thread of the Codex terminal UI is not a parallel session" do
+    # The real capture has the session and an internal thread with its own ID.
+    Ingest.ingest("logs", Geared.Fixtures.otlp("codex_tui_logs"))
+
+    filters = %{
+      since: ~U[2026-11-26 00:00:00Z],
+      until: ~U[2026-11-27 00:00:00Z],
+      teams: :all,
+      agent: nil,
+      person: nil
+    }
+
+    assert [%{sessions: 2, max_peak: 1}] = Supervision.load(filters)
+  end
+
   describe "load/1" do
     setup do
       # A Wednesday 7 to 13 days ago, at midnight UTC (the test time zone).
@@ -122,7 +174,8 @@ defmodule Geared.Analytics.SupervisionTest do
       at = fn h, m -> DateTime.add(day, h * 3600 + m * 60) end
       saturday = DateTime.add(day, 3 * 86_400 + 10 * 3600)
 
-      # s1: 09:00 to 09:20, and again at 21:00, so the day is 12 hours long.
+      # s1: 09:00 to 09:20, and again at 21:00. The day has 12 hours from the
+      # first to the last activity, but not 10 agent hours, so it is not long.
       log("claude_code.user_prompt", "s1", "ana@acme.com", "platform", at.(9, 0),
         prompt_length: 60
       )
@@ -208,7 +261,7 @@ defmodule Geared.Analytics.SupervisionTest do
                short_prompts: 1,
                approvals: 1,
                after_hours: 1,
-               long_days: 1,
+               long_days: 0,
                days: 1
              } = ana
 

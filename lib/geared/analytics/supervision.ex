@@ -11,8 +11,10 @@ defmodule Geared.Analytics.Supervision do
     than 15 minutes apart. A session that a person resumes the next day has
     two spans, not one long one. A span is cut at midnight.
   - Parallel sessions: for each day, the highest number of sessions with an
-    active span at the same time (`peak/1`). The summary is the median and
-    the highest of these daily peaks.
+    active span at the same time for at least one minute (`peak/1`). The
+    summary is the median and the highest of these daily peaks. The minute
+    keeps out short internal threads, such as the one that the Codex
+    terminal UI starts next to each session.
   - Agent hours: the time that at least one session of the person was in an
     active span.
   - Human hours: the measured human active time (Claude Code), else the
@@ -23,8 +25,11 @@ defmodule Geared.Analytics.Supervision do
     hours.
   - After hours: sessions that started before 8:00 or from 19:00, or on a
     Saturday or Sunday (`after_hours?/1`).
-  - Long days: days where the first and the last agent activity are more
-    than 10 hours apart (`long_day?/1`).
+  - Long days: days with more than 10 agent hours (`long_day?/1`).
+
+  Limit: the internal thread of the Codex terminal UI has its own
+  conversation ID and no marker, so it counts as one more interactive
+  session in the session and after-hours counts.
   """
 
   import Ecto.Query
@@ -35,6 +40,7 @@ defmodule Geared.Analytics.Supervision do
 
   @gap_minutes 15
   @long_day 10 * 3600
+  @together 60
 
   @doc "One row for each person with a session in the filters, in name order."
   def load(filters) do
@@ -81,7 +87,7 @@ defmodule Geared.Analytics.Supervision do
         short_prompts: Enum.sum_by(ids, &elem(counts[&1] || {0, 0}, 0)),
         approvals: Enum.sum_by(ids, &elem(counts[&1] || {0, 0}, 1)),
         after_hours: Enum.count(own_starts, &after_hours?/1),
-        long_days: Enum.count(daily, &long_day?(&1.span)),
+        long_days: Enum.count(daily, &long_day?(&1.active)),
         days: length(daily)
       }
       |> with_rates()
@@ -118,23 +124,34 @@ defmodule Geared.Analytics.Supervision do
   end
 
   @doc """
-  `load/1` for each of the last `weeks` weeks of 7 days that end at
-  `filters.until`, oldest first, as `{until, row}`. The row is nil for a
-  week without sessions.
+  `load/1` for each of the last `weeks` weeks of 7 local days, oldest
+  first, as `{last_day, row}`. The last week ends at the local midnight
+  after `filters.until`, so no day is cut in two. The row is nil for a week
+  without sessions.
   """
   def trend(filters, weeks \\ 8) do
-    for k <- (weeks - 1)..0//-1 do
-      until = DateTime.add(filters.until, -k * 7 * 86_400)
-      week = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
-      {until, week |> load() |> List.first()}
-    end
+    Repo.query!(
+      """
+      SELECT d::date - 1, d AT TIME ZONE $2
+      FROM generate_series(
+        date_trunc('day', $1::timestamptz AT TIME ZONE $2) + interval '1 day' - $3 * interval '7 days',
+        date_trunc('day', $1::timestamptz AT TIME ZONE $2) + interval '1 day',
+        interval '7 days'
+      ) AS d
+      """,
+      [filters.until, Geared.Analytics.timezone(), weeks]
+    ).rows
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [[_, since], [last_day, until]] ->
+      week = %{filters | since: since, until: until}
+      {last_day, week |> load() |> List.first()}
+    end)
   end
 
   defp with_rates(row) do
     Map.merge(row, %{
       short_per_hour: rate(row.short_prompts, row.agent_hours),
-      approvals_per_hour: rate(row.approvals, row.agent_hours),
-      after_hours_share: if(row.sessions > 0, do: row.after_hours / row.sessions)
+      approvals_per_hour: rate(row.approvals, row.agent_hours)
     })
   end
 
@@ -187,8 +204,8 @@ defmodule Geared.Analytics.Supervision do
     end
   end
 
-  # For each local day: the peak of parallel sessions, the active seconds
-  # (the union of the pieces) and the span from the first to the last piece.
+  # For each local day: the peak of parallel sessions and the active seconds
+  # (the union of the pieces).
   defp daily(pieces) do
     pieces
     |> Enum.group_by(fn {_id, {date, _, _}} -> date end, fn {_id, {_, s, f}} -> {s, f} end)
@@ -196,12 +213,7 @@ defmodule Geared.Analytics.Supervision do
       %{
         date: date,
         peak: peak(intervals),
-        active: union_seconds(intervals),
-        span:
-          NaiveDateTime.diff(
-            intervals |> Enum.map(&elem(&1, 1)) |> Enum.max(NaiveDateTime),
-            intervals |> Enum.map(&elem(&1, 0)) |> Enum.min(NaiveDateTime)
-          )
+        active: union_seconds(intervals)
       }
     end)
   end
@@ -257,8 +269,9 @@ defmodule Geared.Analytics.Supervision do
   end
 
   @doc """
-  The highest number of intervals that overlap at one time. Intervals that
-  only touch (one ends when the next starts) do not overlap.
+  The highest number of intervals that overlap for at least one minute. A
+  day with activity has a peak of at least 1. Intervals that only touch (one
+  ends when the next starts) do not overlap.
   """
   def peak([]), do: 0
 
@@ -272,9 +285,12 @@ defmodule Geared.Analytics.Supervision do
         order -> order == :lt
       end
     end)
-    |> Enum.scan(0, fn {_t, delta}, n -> n + delta end)
-    |> Enum.max()
-    |> max(1)
+    # Before each change, `n` intervals were open since `since`.
+    |> Enum.reduce({0, nil, 1}, fn {t, delta}, {n, since, best} ->
+      held = since != nil and NaiveDateTime.diff(t, since) >= @together
+      {n + delta, t, if(held, do: max(best, n), else: best)}
+    end)
+    |> elem(2)
   end
 
   @doc "The seconds that at least one interval covers."
@@ -307,8 +323,8 @@ defmodule Geared.Analytics.Supervision do
       Time.compare(time, ~T[19:00:00]) != :lt
   end
 
-  @doc "Whether a day with this span, in seconds, is longer than 10 hours."
-  def long_day?(span_seconds), do: span_seconds > @long_day
+  @doc "Whether a day with these agent seconds has more than 10 agent hours."
+  def long_day?(agent_seconds), do: agent_seconds > @long_day
 
   defp median([]), do: nil
 

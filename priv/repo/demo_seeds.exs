@@ -5,8 +5,8 @@
 #
 # About 15% of the sessions are autonomous (claude -p, codex exec). ana runs
 # 4 to 6 sessions in parallel. marco often works in the evening and on
-# weekends. felix, iris and jun stopped two weeks ago, so their seats show
-# as idle.
+# weekends, and has some days with more than 10 agent hours. felix, iris,
+# jun and omar stopped two weeks ago, so their seats show as idle.
 #
 # Every number here is made up. Use a separate database:
 #
@@ -110,14 +110,18 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
       agent = if :rand.uniform() < 0.8, do: "claude_code", else: "codex"
       autonomous = :rand.uniform() < 0.15
       email = "#{person}@acme.dev"
-      hours = uniform.(0.3, 6.0)
+      # marco has some sessions of more than 10 hours, from 8:00.
+      long = person == "marco" and :rand.uniform() < 0.15
+      hours = if long, do: uniform.(10.5, 11.5), else: uniform.(0.3, 6.0)
 
       # Sessions start in working hours, and end by 18:00 in most cases.
       # marco starts some sessions in the evening.
       start_hour =
-        if person == "marco" and :rand.uniform() < 0.3,
-          do: uniform.(19.5, 22.0),
-          else: uniform.(8.5, max(8.5, 18 - hours))
+        cond do
+          long -> 8.0
+          person == "marco" and :rand.uniform() < 0.3 -> uniform.(19.5, 22.0)
+          true -> uniform.(8.5, max(8.5, 18 - hours))
+        end
 
       start = DateTime.new!(date, ~T[00:00:00]) |> DateTime.add(trunc(start_hour * 3600))
       finish = DateTime.add(start, trunc(hours * 3600))
