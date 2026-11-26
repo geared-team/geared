@@ -35,6 +35,7 @@ defmodule Geared.Analytics.Modes do
   """
 
   import Ecto.Query
+  import Geared.Analytics.Query
   alias Geared.Repo
   alias Geared.Activity.{Event, MetricPoint}
 
@@ -98,5 +99,44 @@ defmodule Geared.Analytics.Modes do
          human_seconds: Map.get(human, id, 0)
        })}
     end)
+  end
+
+  @doc """
+  The sessions, the spend and the merged changes of each mode in the
+  filters. `total` is the `total` of `Geared.Analytics.Overview.overview/1`,
+  which counts the deliveries of each mode.
+  """
+  def split(filters, total) do
+    ids =
+      from(e in Event,
+        where: not is_nil(e.kind) and not is_nil(e.session_id),
+        distinct: true,
+        select: e.session_id
+      )
+      |> scope(filters)
+      |> Repo.all()
+
+    modes = of(ids)
+
+    spend =
+      from(e in requests(filters),
+        where: not is_nil(e.session_id),
+        group_by: e.session_id,
+        select: {e.session_id, sum(cost_sql(e.data))}
+      )
+      |> Repo.all()
+
+    for mode <- [:interactive, :autonomous], into: %{} do
+      {mode,
+       %{
+         sessions: Enum.count(modes, &(elem(&1, 1) == mode)),
+         spend: for({id, c} <- spend, modes[id] == mode, c, do: c) |> Enum.sum(),
+         deliveries:
+           if(mode == :autonomous,
+             do: total.autonomous_deliveries,
+             else: total.deliveries - total.autonomous_deliveries
+           )
+       }}
+    end
   end
 end

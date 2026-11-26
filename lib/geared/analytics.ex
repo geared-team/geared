@@ -15,6 +15,7 @@ defmodule Geared.Analytics do
     Configs,
     Context,
     Delivery,
+    Modes,
     Outcomes,
     Overview,
     People,
@@ -122,6 +123,7 @@ defmodule Geared.Analytics do
   defdelegate findings(filters), to: Trim
   defdelegate attention(filters), to: Attention
   defdelegate work_types(filters), to: Attention
+  defdelegate mode_split(filters, total), to: Modes, as: :split
   defdelegate configs(filters), to: Configs
   defdelegate cost_by_type(filters), to: Context
   defdelegate cost_by_age(filters), to: Context
