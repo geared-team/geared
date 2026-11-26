@@ -193,6 +193,7 @@ defmodule GearedWeb.Viz do
   attr :label, :string, required: true, doc: "the name of the chart for screen readers"
   attr :format, :any, required: true, doc: "a function that formats a value"
   attr :height, :integer, default: 280
+  attr :waste, :string, default: "Waste", doc: "the name of the orange nodes"
 
   def sankey(assigns) do
     %{columns: columns, links: links, total: total} = assigns.chart
@@ -277,14 +278,14 @@ defmodule GearedWeb.Viz do
             fill="none"
           />
           <a :if={l.href} href={l.href} class="group">
-            <.sankey_label l={l} node_w={@node_w} format={@format} />
+            <.sankey_label l={l} node_w={@node_w} format={@format} waste={@waste} />
           </a>
-          <.sankey_label :if={!l.href} l={l} node_w={@node_w} format={@format} />
+          <.sankey_label :if={!l.href} l={l} node_w={@node_w} format={@format} waste={@waste} />
         </g>
       </svg>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>
-          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-warning" />Waste
+          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-warning" />{@waste}
         </span>
         <span>
           <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Other
@@ -314,7 +315,9 @@ defmodule GearedWeb.Viz do
                   {r.node.label}
                 </a>
                 <span :if={!r.node.href}>{r.node.label}</span>
-                <span :if={r.node.tone == :waste} class="text-muted-foreground">(waste)</span>
+                <span :if={r.node.tone == :waste} class="text-muted-foreground">
+                  ({String.downcase(@waste)})
+                </span>
               </td>
               <td class="py-1 pr-3 text-right tabular-nums">{@format.(r.node.value)}</td>
               <td class="py-1 text-right tabular-nums">{round(r.node.share * 100)}%</td>
@@ -329,6 +332,7 @@ defmodule GearedWeb.Viz do
   attr :l, :map, required: true
   attr :node_w, :integer, required: true
   attr :format, :any, required: true
+  attr :waste, :string, required: true
 
   defp sankey_label(assigns) do
     ~H"""
@@ -352,7 +356,8 @@ defmodule GearedWeb.Viz do
       stroke-linejoin="round"
       class="fill-muted-foreground stroke-card"
     >
-      {@format.(@l.value)} · {round(@l.share * 100)}%{if @l.tone == :waste, do: " · waste"}
+      {@format.(@l.value)} · {round(@l.share * 100)}%{if @l.tone == :waste,
+        do: " · #{String.downcase(@waste)}"}
     </text>
     """
   end

@@ -1,5 +1,7 @@
 defmodule Geared.Analytics.CostFlowTest do
-  use Geared.DataCase, async: true
+  # The minimum group is application config, so these tests do not run at
+  # the same time as others.
+  use Geared.DataCase, async: false
 
   import Geared.SankeyAssertions
 
@@ -10,11 +12,11 @@ defmodule Geared.Analytics.CostFlowTest do
 
   defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
 
-  defp log(name, session, at, attrs) do
+  defp log(name, session, at, attrs, team \\ "platform", person \\ "ana@acme.com") do
     Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
-          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "resource" => %{"attributes" => [attr("team.name", team)]},
           "scopeLogs" => [
             %{
               "logRecords" => [
@@ -23,7 +25,7 @@ defmodule Geared.Analytics.CostFlowTest do
                   "body" => %{"stringValue" => name},
                   "attributes" => [
                     attr("session.id", session),
-                    attr("user.email", "ana@acme.com")
+                    attr("user.email", person)
                     | Enum.map(attrs, fn {k, v} -> attr(k, v) end)
                   ]
                 }
@@ -135,6 +137,7 @@ defmodule Geared.Analytics.CostFlowTest do
     chart = CostFlow.chart(rows, :type)
 
     assert_in_delta chart.total, 28.0, 1.0e-9
+    assert_in_delta chart.total, Geared.Analytics.total_spend(f), 1.0e-9
     assert column(chart, 1) == %{"code" => 26.0, "research" => 2.0}
 
     outcomes = column(chart, 2)
@@ -186,5 +189,31 @@ defmodule Geared.Analytics.CostFlowTest do
     assert [%{session_id: "c3", type: "code", cost: 3.0}] = CostFlow.sessions(f, "no_commit_code")
     assert [%{session_id: "c4", cost: 3.0}] = CostFlow.sessions(f, "closed")
     assert nodes["kept"].href == nil
+  end
+
+  test "the team column follows the minimum group", %{filters: f} do
+    min_group_size(2)
+    rows = CostFlow.rows(f)
+
+    # One small team alone: the team column would show it.
+    assert CostFlow.team_rows(rows, f) == nil
+    assert CostFlow.team_rows(rows, %{f | person: "ana@acme.com"}) == rows
+
+    # Two small teams with 2 people together: one row "Other teams".
+    at = DateTime.add(DateTime.utc_now(), -1800)
+
+    log(
+      "claude_code.api_request",
+      "g1",
+      at,
+      [request_id: "r-g1", cost_usd: 5.0],
+      "growth",
+      "bo@acme.com"
+    )
+
+    rows = CostFlow.rows(f)
+    chart = CostFlow.chart(CostFlow.team_rows(rows, f), :team)
+    assert_conserved(chart)
+    assert column(chart, 1) == %{Geared.Analytics.Privacy.other() => 33.0}
   end
 end

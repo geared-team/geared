@@ -56,5 +56,4 @@ defmodule Geared.Analytics.Sankey do
 
     %{total: Enum.sum_by(paths, &elem(&1, 1)), columns: columns, links: links}
   end
-
 end

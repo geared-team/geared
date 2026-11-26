@@ -26,7 +26,7 @@ defmodule Geared.Analytics.CostFlow do
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.Sankey
+  alias Geared.Analytics.{Privacy, Sankey}
 
   @dims ~w(type team agent)a
   @waste ~w(no_commit_code closed rewritten reverted)
@@ -53,6 +53,28 @@ defmodule Geared.Analytics.CostFlow do
       GROUP BY 1, 2, 3, 4, 5
       """
     )
+  end
+
+  @doc """
+  The rows of `rows/1` for the breakdown by team, under the minimum group
+  (`Geared.Analytics.Privacy.breakdown/3`): the rows of a small team go
+  to the team `Privacy.other/0`. Returns nil when the small teams together
+  are too small, because then the team column would show them. A view for
+  one person keeps its rows.
+  """
+  def team_rows(rows, %{person: person}) when is_binary(person), do: rows
+
+  def team_rows(rows, filters) do
+    teams = rows |> Enum.map(& &1.team) |> Enum.uniq() |> Enum.map(&%{team: &1})
+
+    {teams, total_shown?} =
+      Privacy.breakdown(teams, Privacy.team_people(filters), fn _ -> %{} end)
+
+    small = for %{withheld: _, team: team} <- teams, do: team
+
+    if total_shown? do
+      Enum.map(rows, fn r -> if r.team in small, do: %{r | team: Privacy.other()}, else: r end)
+    end
   end
 
   @doc """

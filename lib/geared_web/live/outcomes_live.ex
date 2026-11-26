@@ -493,12 +493,13 @@ defmodule GearedWeb.OutcomesLive do
           chart={chart}
           label={"Agent pull requests by #{if m == :count, do: "count", else: "cost"}"}
           format={format}
+          waste="Escape"
         />
         <.empty :if={chart.total == 0}>No cost for these pull requests.</.empty>
       </div>
     <% end %>
     <p class="mt-2 text-xs text-muted-foreground">
-      The agent pull requests with a link in this range, from the first commit to the end. Direct pushes are not here. First pass: no commit after the pull request opened. Production: only for repositories with a successful production deployment. The end follows the escape rule of each repository. Under the merge rule, failed checks on the merge commit are an escape, so they are orange. Dollars: the session cost split evenly across its pull requests.
+      The agent pull requests with a link in this range, from the first commit to the end. Direct pushes are not here. First pass: no commit after the pull request opened. Production: only for repositories with a successful production deployment. The end follows the escape rule of each repository, and the end nodes of an escape are orange. Under the merge rule, failed checks on the merge commit are an escape. Under the production rule, they are not. Dollars: the session cost split evenly across its pull requests.
     </p>
     """
   end

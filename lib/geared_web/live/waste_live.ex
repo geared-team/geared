@@ -36,6 +36,7 @@ defmodule GearedWeb.WasteLive do
       {title, detail} = @kinds[kind]
 
       assign(socket,
+        withheld: Geared.Analytics.Privacy.withheld?(filters),
         kind: kind,
         title: title,
         detail: detail,
@@ -60,6 +61,7 @@ defmodule GearedWeb.WasteLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/waste")
 
   def render(assigns) do
     ~H"""

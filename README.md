@@ -455,7 +455,7 @@ Geared draws three flows as Sankey charts (`GearedWeb.Viz.sankey/1`). Each chart
 The overview and the person page follow all spend of the period in dollars (`Geared.Analytics.CostFlow`):
 
 1. All spend: the cost of all model requests.
-2. A breakdown that you select: work type (code, research, operations, reading or chat), team or agent. A breakdown by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
+2. A breakdown that you select: work type (code, research, operations, reading or chat), team or agent. The team breakdown follows the minimum group: the spend of the small teams goes to "Other teams", and without a large enough "Other teams" the team breakdown is not there (see "Minimum group"). A breakdown by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
 3. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
 4. After the merge: still in the default branch, rewritten within 30 days, reverted, or not measured yet.
 
@@ -466,7 +466,7 @@ Waste needs the intent to write code:
 - A reverted pull request. A revert wins over the survival check.
 - The share of added lines that are no longer in the default branch at the last survival check of at most 30 days after the merge. A pull request with only a later check is "not measured yet".
 
-A research, operations, reading or chat session without a commit is not waste. A line above the chart gives the waste in dollars and as a share of all spend. Each waste node links to the page `/waste`, which lists the sessions of that node for the same period and filters, the largest first.
+A research, operations, reading or chat session without a commit is not waste. A line above the chart gives the waste in dollars and as a share of all spend. Each waste node links to the page `/waste`, which lists the sessions of that node for the same period and filters, the largest first. The `/waste` page follows the minimum group as the other pages do.
 
 ### Slip flow
 
@@ -477,9 +477,9 @@ The outcomes page follows the agent pull requests of the period (`Geared.Analyti
 3. Merged, closed, or open (also not synced).
 4. The checks on the merge commit: passed, failed or none.
 5. Reached production or not yet, for a repository with a successful production deployment. Other repositories have no deployment data.
-6. Held, reverted or rolled back (also a failed deployment), by the escape rule of the repository (see "Escape rate").
+6. Held, reverted, rolled back (also a failed deployment) or escaped by failed checks, by the escape rule of the repository (see "Escape rate"). Failed checks on the merge commit are an escape only under the merge rule.
 
-Failed checks, reverts and rollbacks are orange. Under the merge rule, failed checks are an escape, so the line above the chart counts them as escapes. A toggle changes the width from a count of pull requests to their cost, with the session cost split evenly across its pull requests.
+The end nodes of an escape are orange, so they add up to the escapes in the line above the chart. A toggle changes the width from a count of pull requests to their cost, with the session cost split evenly across its pull requests.
 
 ## Changes: before and after
 

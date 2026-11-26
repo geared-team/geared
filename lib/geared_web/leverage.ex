@@ -57,6 +57,7 @@ defmodule GearedWeb.Leverage do
 
     %{
       rows: rows,
+      team_rows: Analytics.CostFlow.team_rows(rows, filters),
       total: Enum.sum_by(rows, & &1.cost),
       waste: Analytics.CostFlow.waste(rows),
       href: fn kind ->
@@ -224,7 +225,13 @@ defmodule GearedWeb.Leverage do
   attr :cost, :map, required: true
 
   defp cost_flow(assigns) do
-    assigns = assign(assigns, dims: @dims)
+    charts =
+      for {dim, label} <- @dims,
+          rows = if(dim == :team, do: assigns.cost.team_rows, else: assigns.cost.rows),
+          rows != nil,
+          do: {dim, label, Geared.Analytics.CostFlow.chart(rows, dim, assigns.cost.href)}
+
+    assigns = assign(assigns, dims: for({d, l, _} <- charts, do: {d, l}), charts: charts)
 
     ~H"""
     <p id="cost-waste" class="text-sm">
@@ -259,13 +266,13 @@ defmodule GearedWeb.Leverage do
       </.pill_group>
     </div>
     <div
-      :for={{dim, label} <- @dims}
+      :for={{dim, label, chart} <- @charts}
       id={"cost-flow-#{dim}"}
       class={["mt-3", dim != :type && "hidden"]}
     >
       <Viz.sankey
         id={"cost-sankey-#{dim}"}
-        chart={Geared.Analytics.CostFlow.chart(@cost.rows, dim, @cost.href)}
+        chart={chart}
         label={"Cost flow by #{String.downcase(label)}"}
         format={&usd/1}
       />

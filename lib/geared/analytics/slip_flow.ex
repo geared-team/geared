@@ -16,12 +16,14 @@ defmodule Geared.Analytics.SlipFlow do
      deployment: reached production or not yet. Other repositories have no
      deployment data.
   6. The end, by the escape rule of the repository
-     (`Geared.Outcomes.Deployments.escaped?/2`): held, reverted, or rolled
-     back (also a failed deployment).
+     (`Geared.Outcomes.Deployments.escaped?/2`): held, reverted, rolled
+     back (also a failed deployment), or failed checks (only under the
+     merge rule, where failed checks on the merge commit are an escape).
 
-  A pull request that did not merge goes on through "Not merged". Failed
-  checks are orange: under the merge rule they are an escape. The width is
-  a count of pull requests or their cost (`:count` or `:cost`).
+  A pull request that did not merge goes on through "Not merged". The end
+  nodes of an escape are orange, so they add up to the escaped pull
+  requests. The width is a count of pull requests or their cost (`:count`
+  or `:cost`).
   """
 
   import Ecto.Query
@@ -101,11 +103,16 @@ defmodule Geared.Analytics.SlipFlow do
 
   defp ending(d, deploy_repos) do
     escape =
-      if MapSet.member?(deploy_repos, d.repo), do: d.escape, else: d.reverted_at && "reverted"
+      cond do
+        MapSet.member?(deploy_repos, d.repo) -> d.escape
+        d.reverted_at -> "reverted"
+        d.checks == "failure" -> "failed_checks"
+        true -> nil
+      end
 
     case escape do
       nil -> "held"
-      "reverted" -> "reverted"
+      e when e in ["reverted", "failed_checks"] -> e
       _ -> "rolled_back"
     end
   end
@@ -120,17 +127,18 @@ defmodule Geared.Analytics.SlipFlow do
     "closed" => {"Closed", :neutral},
     "checks_passed" => {"Checks passed", :neutral},
     "no_checks" => {"No checks", :neutral},
-    "checks_failed" => {"Checks failed", :waste},
+    "checks_failed" => {"Checks failed", :neutral},
     "production" => {"Reached production", :neutral},
     "not_deployed" => {"Not in production yet", :neutral},
     "no_deploy_data" => {"No deployment data", :neutral},
     "held" => {"Held", :neutral},
     "reverted" => {"Reverted", :waste},
     "rolled_back" => {"Rolled back", :waste},
+    "failed_checks" => {"Escaped by failed checks", :waste},
     "not_merged" => {"Not merged", :carry}
   }
 
-  @order ~w(opened first_pass follow_up unknown merged open closed checks_passed no_checks checks_failed production not_deployed no_deploy_data held reverted rolled_back not_merged)
+  @order ~w(opened first_pass follow_up unknown merged open closed checks_passed no_checks checks_failed production not_deployed no_deploy_data held reverted rolled_back failed_checks not_merged)
 
   @doc "The Sankey of `flows/1`, with the width from `:count` or `:cost`."
   def chart(flows, measure) when measure in [:count, :cost] do
