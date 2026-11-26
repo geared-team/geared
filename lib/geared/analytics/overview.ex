@@ -2,12 +2,12 @@ defmodule Geared.Analytics.Overview do
   @moduledoc """
   The three numbers of the home page, for one window, in total and by team.
 
-  - Ratio: deliveries per hour of human attention.
-  - Friction: agent spend per delivery, and the share of spend in sessions
+  - Leverage: deliveries per hour of human attention.
+  - Cost: agent spend per delivery, and the share of spend in sessions
     without a commit.
-  - Slip: how much of the delivered code survives, how many pull requests
-    needed rework, how many were closed without a merge, and the escape
-    rate of the deliveries.
+  - Slip: the escape rate of the deliveries, then how much of the delivered
+    code survives, how many pull requests needed follow-up commits, and how
+    many were closed without a merge.
 
   Definitions:
 
@@ -16,7 +16,7 @@ defmodule Geared.Analytics.Overview do
     branch in the window without a pull request
     (`Geared.Outcomes.Deployments`). The team of a delivery is the team of
     its first linked session, or of the session of the commit.
-  - Ratio counts only the deliveries of interactive sessions. A delivery
+  - Leverage counts only the deliveries of interactive sessions. A delivery
     from an autonomous session (`Geared.Analytics.Modes`), a direct push
     included, had no person in its session, so it is in
     `autonomous_deliveries` and not in the ratio.
