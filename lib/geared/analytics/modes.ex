@@ -37,7 +37,7 @@ defmodule Geared.Analytics.Modes do
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.Repo
-  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.Activity.{Event, MetricPoint, SessionFacts}
 
   @doc """
   The mode from the signals of one session: `headless` (a marker from rule
@@ -56,26 +56,23 @@ defmodule Geared.Analytics.Modes do
   def of(ids) do
     ids = ids |> Enum.reject(&is_nil/1) |> Enum.uniq()
 
-    events =
+    # The marker of rule 2 is a fact of the session (`SessionFacts`).
+    headless =
+      from(f in SessionFacts,
+        where: f.session_id in ^ids,
+        group_by: f.session_id,
+        select: {f.session_id, fragment("bool_or(?)", f.headless)}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    hand =
       from(e in Event,
-        where: e.source == "otel" and e.session_id in ^ids,
+        where:
+          e.kind == "tool_decision" and e.source == "otel" and e.session_id in ^ids and
+            fragment("?->>'decided_by' = 'user'", e.data),
         group_by: e.session_id,
-        select:
-          {e.session_id,
-           %{
-             headless:
-               fragment(
-                 "bool_or(?->>'query_source' = 'sdk' OR ?->>'originator' = 'codex_exec' OR ?->>'service.name' = 'codex_exec')",
-                 e.attributes,
-                 e.attributes,
-                 e.attributes
-               ),
-             hand_decisions:
-               filter(
-                 count(e.id),
-                 e.kind == "tool_decision" and fragment("?->>'decided_by' = 'user'", e.data)
-               )
-           }}
+        select: {e.session_id, count(e.id)}
       )
       |> Repo.all()
       |> Map.new()
@@ -90,12 +87,10 @@ defmodule Geared.Analytics.Modes do
       |> Map.new()
 
     Map.new(ids, fn id ->
-      signals = Map.get(events, id, %{headless: false, hand_decisions: 0})
-
       {id,
        classify(%{
-         headless: signals.headless || false,
-         hand_decisions: signals.hand_decisions,
+         headless: Map.get(headless, id) || false,
+         hand_decisions: Map.get(hand, id, 0),
          human_seconds: Map.get(human, id, 0)
        })}
     end)

@@ -13,6 +13,8 @@ defmodule Geared.Activity.SessionFacts do
   - `otel_team` and `otel_person`: the largest value over the OpenTelemetry
     events, because hook rows can come without a team or a person.
   - `first_at`: the first event with a `kind`.
+  - `headless`: an OpenTelemetry event says that the agent runs without its
+    terminal UI (`Geared.Analytics.Modes`).
 
   The table only grows: a refresh adds a row when the facts of a session
   change, and `merged/0` combines the rows of each session by max and min.
@@ -34,6 +36,7 @@ defmodule Geared.Activity.SessionFacts do
     field :otel_team, :string
     field :otel_person, :string
     field :first_at, :utc_datetime_usec
+    field :headless, :boolean
   end
 
   @doc "One row for each session: the stored rows combined by max and min."
@@ -46,39 +49,42 @@ defmodule Geared.Activity.SessionFacts do
         team: max(f.team),
         otel_team: max(f.otel_team),
         otel_person: max(f.otel_person),
-        first_at: min(f.first_at)
+        first_at: min(f.first_at),
+        headless: fragment("bool_or(?)", f.headless)
       }
     )
   end
 
+  @headless "(attributes->>'query_source' = 'sdk' OR attributes->>'originator' = 'codex_exec' OR attributes->>'service.name' = 'codex_exec')"
   @person "coalesce(attributes->>'user.email', attributes->>'user.account_id', attributes->>'user.id')"
 
   # Adds the facts of the sessions whose raw rows match `filter`, when they
   # change the stored facts.
   defp add(filter) do
     """
-    INSERT INTO session_facts (session_id, agent, team, otel_team, otel_person, first_at)
+    INSERT INTO session_facts (session_id, agent, team, otel_team, otel_person, first_at, headless)
     SELECT n.session_id, greatest(n.agent, o.agent), greatest(n.team, o.team),
       greatest(n.otel_team, o.otel_team), greatest(n.otel_person, o.otel_person),
-      least(n.first_at, o.first_at)
+      least(n.first_at, o.first_at), greatest(n.headless, o.headless)
     FROM (
       SELECT session_id, max(agent) AS agent, max(team) AS team, max(otel_team) AS otel_team,
-        max(otel_person) AS otel_person, min(first_at) AS first_at
+        max(otel_person) AS otel_person, min(first_at) AS first_at, bool_or(headless) AS headless
       FROM (
         SELECT session_id, agent, attributes->>'team.name' AS team,
           CASE WHEN source = 'otel' THEN attributes->>'team.name' END AS otel_team,
           CASE WHEN source = 'otel' THEN #{@person} END AS otel_person,
-          CASE WHEN kind IS NOT NULL THEN time END AS first_at
+          CASE WHEN kind IS NOT NULL THEN time END AS first_at,
+          CASE WHEN source = 'otel' THEN #{@headless} END AS headless
         FROM events WHERE session_id IS NOT NULL AND #{filter}
         UNION ALL
-        SELECT session_id, agent, attributes->>'team.name', NULL, NULL, NULL
+        SELECT session_id, agent, attributes->>'team.name', NULL, NULL, NULL, NULL
         FROM metric_points WHERE session_id IS NOT NULL AND #{filter}
       ) raw
       GROUP BY session_id
     ) n
     LEFT JOIN (
       SELECT session_id, max(agent) AS agent, max(team) AS team, max(otel_team) AS otel_team,
-        max(otel_person) AS otel_person, min(first_at) AS first_at
+        max(otel_person) AS otel_person, min(first_at) AS first_at, bool_or(headless) AS headless
       FROM session_facts WHERE #{filter}
       GROUP BY session_id
     ) o ON o.session_id = n.session_id
@@ -88,6 +94,7 @@ defmodule Geared.Activity.SessionFacts do
       OR greatest(n.otel_team, o.otel_team) IS DISTINCT FROM o.otel_team
       OR greatest(n.otel_person, o.otel_person) IS DISTINCT FROM o.otel_person
       OR least(n.first_at, o.first_at) IS DISTINCT FROM o.first_at
+      OR greatest(n.headless, o.headless) IS DISTINCT FROM o.headless
     """
   end
 

@@ -27,7 +27,17 @@ defmodule Geared.Activity.SessionFactsTest do
             ),
             e.source == "otel"
           ),
-        first_at: filter(min(e.time), not is_nil(e.kind))
+        first_at: filter(min(e.time), not is_nil(e.kind)),
+        headless:
+          filter(
+            fragment(
+              "bool_or(?->>'query_source' = 'sdk' OR ?->>'originator' = 'codex_exec' OR ?->>'service.name' = 'codex_exec')",
+              e.attributes,
+              e.attributes,
+              e.attributes
+            ),
+            e.source == "otel"
+          )
       }
     )
     |> Repo.all()

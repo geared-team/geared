@@ -11,6 +11,7 @@ defmodule Geared.Repo.Migrations.CreateSessionFacts do
       add :otel_team, :text
       add :otel_person, :text
       add :first_at, :utc_datetime_usec
+      add :headless, :boolean
     end
 
     create index(:session_facts, [:session_id])
