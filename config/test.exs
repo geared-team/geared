@@ -42,6 +42,9 @@ config :geared, :github, token: "test-token"
 # tests tagged :external send to Slack.
 config :geared, Geared.Notify.Scheduler, enabled: false
 
+# Open pages hear about each ingest at once.
+config :geared, :broadcast_interval_ms, 0
+
 # Retention deletes rows only when a test calls it.
 config :geared, Geared.Retention, enabled: false
 

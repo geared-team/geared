@@ -16,8 +16,32 @@ defmodule Geared.Activity do
 
   def topic, do: @topic
 
-  @doc "Tells open pages that new rows arrived from `source`."
-  def broadcast(source), do: Phoenix.PubSub.broadcast(Geared.PubSub, @topic, {:ingested, source})
+  @doc """
+  Tells open pages that new rows arrived from `source`. Each open page
+  loads its data again, so Geared tells them at most once in
+  `config :geared, :broadcast_interval_ms` (10 s by default). Agents send
+  data every few seconds, so the next batch tells the pages about a batch
+  that came inside the interval.
+  """
+  def broadcast(source) do
+    interval = Application.get_env(:geared, :broadcast_interval_ms, 10_000)
+    last = last_broadcast()
+    previous = :atomics.get(last, 1)
+    now = System.monotonic_time(:millisecond)
+
+    if now - previous >= interval and :atomics.compare_exchange(last, 1, previous, now) == :ok,
+      do: Phoenix.PubSub.broadcast(Geared.PubSub, @topic, {:ingested, source}),
+      else: :ok
+  end
+
+  defp last_broadcast do
+    with nil <- :persistent_term.get(__MODULE__, nil) do
+      last = :atomics.new(1, [])
+      :atomics.put(last, 1, System.monotonic_time(:millisecond) - 1_000_000_000)
+      :persistent_term.put(__MODULE__, last)
+      last
+    end
+  end
 
   @doc """
   Inserts rows into `schema` and returns the number of inserted rows.
