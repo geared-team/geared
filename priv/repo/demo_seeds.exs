@@ -417,6 +417,73 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
         )
       end
 
+      # The Claude Code hook sends the fixed features of each typed prompt
+      # and a Stop after each turn (see "Turn classes" in the README). The
+      # share of relay prompts differs from person to person, from 0% to 50%.
+      if agent == "claude_code" and not autonomous do
+        headers = %{"x-geared-agent" => "claude_code", "x-geared-team" => team}
+        relay = :erlang.phash2(person, 100) / 200
+        step = hours * 3600 / (hours * 3 + 1)
+
+        Enum.reduce(1..max(1, trunc(hours * 3)), false, fn i, question ->
+          at = DateTime.add(start, trunc(i * step))
+          r = :rand.uniform()
+
+          features =
+            cond do
+              question ->
+                %{"own_length" => "1-19", "ack" => "approve", "prompt_length" => 6}
+
+              r < relay ->
+                Enum.random([
+                  %{"own_length" => "1-19", "ack" => "continue", "prompt_length" => 8},
+                  %{"own_length" => "1-19", "ack" => "continue", "prompt_length" => 8},
+                  %{"own_length" => "1-19", "ack" => "retry", "prompt_length" => 9},
+                  %{"own_length" => "1-19", "ack" => "none", "paste_ratio" => "high", "structure" => ["stack_trace"], "prompt_length" => 1400}
+                ])
+
+              r < relay + 0.08 ->
+                %{"permission_mode" => "plan", "own_length" => "100-499", "ack" => "none", "prompt_length" => 300}
+
+              true ->
+                %{"own_length" => Enum.random(["20-99", "20-99", "100-499", "500-1999"]), "ack" => "none", "prompt_length" => 120}
+            end
+
+          Ingest.hook(
+            Map.merge(
+              %{
+                "session_id" => id,
+                "hook_event_name" => "UserPromptSubmit",
+                "prompt_id" => "#{id}-p#{i}",
+                "prompt_origin" => "human",
+                "permission_mode" => "default",
+                "paste_ratio" => "none",
+                "paste_estimated" => false,
+                "structure" => []
+              },
+              features
+            ),
+            Map.put(headers, "x-geared-time", "#{DateTime.to_unix(at)}")
+          )
+
+          asks = :rand.uniform() < 0.12
+
+          Ingest.hook(
+            %{
+              "session_id" => id,
+              "hook_event_name" => "Stop",
+              "permission_mode" => "default",
+              "background_tasks" => 0,
+              "session_crons" => 0,
+              "ended_with_question" => asks
+            },
+            Map.put(headers, "x-geared-time", "#{DateTime.to_unix(at) + trunc(step * uniform.(0.3, 0.8))}")
+          )
+
+          asks
+        end)
+      end
+
       # Codex reports no human time, so its turns come from the hook.
       if agent == "codex" and not autonomous do
         for turn <- 1..max(1, trunc(hours * 2)) do
