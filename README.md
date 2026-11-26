@@ -185,7 +185,8 @@ Open http://localhost:4000/settings to set a monthly budget in USD and a Slack i
 - **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Ratio, Friction and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview.
 - **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert.
 - **No double sends:** a process checks every 5 minutes for a digest or alert that is due. Geared keeps each sent message in the `notify_sent` table, so a restart does not send a message again. If Geared was stopped on Monday at 09:00, it sends the digest of that week when it starts again. A failed Slack post is tried again 5 minutes later.
-- **Test digest:** the "Send a test digest" button builds the digest and shows it on the page. It sends the digest to Slack only when the setting has a webhook. A test digest does not replace the weekly digest.
+- **Slack errors:** Slack can refuse a webhook for good, for example with 404 `no_service` or 410 `channel_is_archived`. Geared then sends nothing more to that webhook, also no alerts of teams that use it. The settings page shows the error. Save a new webhook to send again. After a 429, Geared waits for the time in the `Retry-After` header. Other errors, such as a 5xx, are tried again 5 minutes later.
+- **Test digest:** the "Send a test digest" button builds the digest and shows it on the page. It sends the digest to Slack only when the setting has a webhook, also after a Slack error. A test digest does not replace the weekly digest.
 - **Plain text:** `mix geared.digest [--team NAME]` prints the digest. It sends nothing.
 
 Geared accepts only webhook URLs that start with `https://hooks.slack.com/`. The page shows only the last 4 characters of a stored webhook. Geared stores the webhooks in Postgres without encryption and keeps them out of the logs. The settings page has no login yet, so everyone who can open Geared can change the budgets and the webhooks. Email delivery is not available yet. It comes with login.
@@ -234,6 +235,18 @@ The OTLP and hook endpoints need an ingest token after the first token exists. B
 - Lines of code are volume, not value.
 - Edit accept rate is a signal of tool quality, not of productivity.
 - Claude Code reports human and agent time. Codex reports agent turn time only.
+
+## Tests
+
+The tests use no stubs, fakes or mocks. The decisions are in functions that the tests call with real data: rows in Postgres, real files and real Slack response shapes. Only a thin network layer talks to Slack or to the Geared server, and the external tests below cover it.
+
+- **Server:** run `mix test`. No test sends a message to Slack.
+- **Client:** run `cargo test` in `client/`. The tests use a temporary queue folder and a closed port for a server that is down.
+
+The external tests send real requests. They do not run by default.
+
+- **Slack:** make an incoming webhook for a test channel. Then run `GEARED_SLACK_TEST_WEBHOOK=<webhook URL> mix test --include external`. The channel gets two digests. Without the variable, the test is skipped.
+- **Client and server:** start a Geared server. Then run `GEARED_TEST_SERVER=http://localhost:4000 cargo test -- --ignored` in `client/`. If the server has ingest tokens, also set `GEARED_TEST_TOKEN`. The test sends one turn end in the session `geared-client-test`.
 
 ## Prototype scripts
 
