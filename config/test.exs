@@ -11,7 +11,10 @@ config :geared, Geared.Repo,
   hostname: "localhost",
   database: "geared_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  pool_size: System.schedulers_online() * 2
+  pool_size: System.schedulers_online() * 2,
+  # Async LiveView tests share one PubSub topic, so a page can reload while
+  # its test holds the sandbox connection.
+  queue_target: 5_000
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
