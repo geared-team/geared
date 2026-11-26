@@ -16,13 +16,13 @@ Each cell is "before → after", in seconds. Before is the code of `hooks` at 34
 | `/` (one team) | 116 → 4.4 | 130 → 8.9 | fails → 18 | 256 → 69 |
 | `/people` | 28 → 2.7 | fails → 8.4 | 65 → 26 | fails → 100* |
 | `/people/:person` | 256 → 3.9 | 286 → 6.1 | 365 → 9.1 | 386 → 25 |
-| `/delivery` | 4.9 → 0.59 | 5.8 → 1.8 | 12 → 14 | 20 → 28 |
+| `/delivery` | 4.9 → 0.60 | 5.8 → 1.7 | 12 → 11 | 20 → 30 |
 | `/outcomes` | 0.64 → 0.38 | 1.7 → 0.74 | 4.7 → 1.8 | 5.4 → 5.5 |
 | `/context` | 24 → 2.3 | 42 → 11 | fails → 72* | fails → 358* |
 | `/usage` | 24 → 1.6 | 31 → 7.6 | 80 → 27 | fails → 90* |
 | `/changes` (28-day windows at 90 and 180 days) | 59 → 3.9 | fails → 13 | fails → 16 | 91 → 14 |
-| `/permissions` | 7.3 → 0.01 | 7.2 → 0.06 | 7.5 → 0.23 | 9.3 → 0.44 |
-| `/configs` (at most 90 days on the page) | 0.81 → 0.17 | 1.1 → 0.66 | 5.0 → 7.6 | 7.6 → 18 |
+| `/permissions` | 7.3 → 0.01 | 7.2 → 0.07 | 7.5 → 0.21 | 9.3 → 0.41 |
+| `/configs` (at most 90 days on the page) | 0.81 → 0.16 | 1.1 → 0.68 | 5.0 → 7.2 | 7.6 → 17 |
 | `/sessions/:id` | 0.04 → 0.01 | 0.01 → 0.00 | 0.00 → 0.00 | 0.00 → 0.00 |
 | Digest (always 7 days) | 68 → 3.6 | 67 → 3.7 | 71 → 3.9 | 65 → 3.8 |
 
@@ -110,8 +110,8 @@ Intervals and waits have exact times, so a window clips them at `since` and `unt
 
 After step 0, three pages were slower: `/configs` (always 90 days), `/delivery` at 90 and 180 days, and `/permissions` at 180 days. EXPLAIN (ANALYZE, BUFFERS) on the scale data showed three causes.
 
-- **Generic plans for list parameters.** Ecto uses named prepared statements. After 5 runs of a statement on a connection, Postgres can change to a generic plan. A generic plan does not know the length of a list parameter and expects about 10 items. For the costs of 59,000 sessions at 90 days, the generic plan read the requests one session at a time through the `(kind, session_id, time)` index: 1.05 M buffers, against 510,000 for the custom plan. For the times of 35,000 commit SHAs, it searched the list for each row without a hash: 29 s, against 0.7 s. This is why one query took 11 s in one run and 136 s in another. Fix: `prepare: :unnamed` for `Geared.Repo`, so Postgres plans each query with its parameters. The planning takes 3 to 30 ms for each query.
-- **No time bound for a session list.** The session costs, the commits, the pull request links and the merged pull requests of the configurations read every row of their kind since the start of the data, also for a 7-day page. At 90 days, the cost query read 2.2 M requests to use 1.1 M. Fix: `Geared.Analytics.Query.of_sessions/2` adds `time >= min(first_at)` of the sessions, from `session_facts`. No row of a session is older than its `first_at`, so the results do not change. At 90 days, the commit query went from 5.3 s to 0.12 s, and the cost query from 12 s to between 2 s and 6 s.
+- **Generic plans for list parameters.** Ecto uses named prepared statements. After 5 runs of a statement on a connection, Postgres can change to a generic plan. A generic plan does not know the length of a list parameter and expects about 10 items. For the costs of 59,000 sessions at 90 days, the generic plan read the requests one session at a time through the `(kind, session_id, time)` index: 1.05 M buffers, against 510,000 for the custom plan. For the times of 35,000 commit SHAs, it searched the list for each row without a hash: 29 s, against 0.7 s. In a test with 8 runs on one connection, the commit times query took 0.3 s in runs 2 to 5 and 25 s in runs 6 to 8. With unnamed statements, all 8 runs took 0.3 s. This is why one query took 11 s in one run and 136 s in another in the bench. Fix: `prepare: :unnamed` for `Geared.Repo`, so Postgres plans each query with its parameters. The planning takes 3 to 30 ms for each query.
+- **No time bound for a session list.** The session costs, the commits, the pull request links and the merged pull requests of the configurations read every row of their kind since the start of the data, also for a 7-day page. At 90 days, the cost query read 2.2 M requests to use 1.1 M. Fix: `Geared.Analytics.Query.of_sessions/2` adds `time >= min(first_at)` of the sessions, from `session_facts`. No row of a session is older than its `first_at`, so the results do not change. The time is a parameter: with a subquery, the planner did not know the size of the range, and at 180 days it read every event through the time index (865,000 buffers). At 90 days, the cost query now reads 422,000 buffers instead of 510,000, and the commit query reads 35,000 instead of 70,700 (5.3 s to 0.12 s). At 180 days, both read the same buffers as before.
 - **Permission commands for every tool call.** The commands query grouped every tool result of the sessions with a decision, 4.5 M rows into 2 M groups, and sorted them on disk (530 MB), to join 73,000 decisions. The list of 53,000 sessions did not help: at 180 days the plan read all tool results. Fix: each decision reads only the tool results with its call ID (a lateral join), through a new index on `data->>'call_id'` for tool results (285 MB). Postgres ignores the statistics of a partial index, so it expected 22,000 rows for one call ID and did not use the index. The migration also adds expression statistics on the call ID and runs `ANALYZE events`.
 
 The configurations page now has the range control of the other pages: 7, 30 and 90 days, 30 days by default.
@@ -120,9 +120,9 @@ Timings on the same database, in seconds, median of 3 runs after a warm-up run, 
 
 | Page | 7 days | 30 days | 90 days | 180 days |
 |---|---|---|---|---|
-| `/delivery` | 0.57 → 0.59 | 1.9 → 1.8 | 23 → 14 | 28 → 28 |
-| `/permissions` | 0.10 → 0.01 | 0.53 → 0.06 | 7.0 → 0.23 | 17 → 0.44 |
-| `/configs` | 0.14 → 0.17 | 0.84 → 0.66 | 13 → 7.6 | 88 → 18 |
+| `/delivery` | 0.57 → 0.60 | 1.9 → 1.7 | 23 → 11 | 28 → 30 |
+| `/permissions` | 0.10 → 0.01 | 0.53 → 0.07 | 7.0 → 0.21 | 17 → 0.41 |
+| `/configs` | 0.14 → 0.16 | 0.84 → 0.68 | 13 → 7.2 | 88 → 17 |
 
 The functions `delivery/1`, `permissions/1`, `configs/1` and `outcomes/1` return the same results before and after, for 30, 90 and 180 days, with all teams, one team and one person. Only the last digits of some float sums differ, because Postgres adds the rows in another order.
 
@@ -130,8 +130,8 @@ The code of `/delivery` did not change since 34220b8. The 34220b8 numbers in sec
 
 Not fixed yet:
 
-- `/delivery` at 180 days ("All time" on this data) takes 28 s, and `/configs` at 90 days takes 7.6 s. The session costs must read every request of the sessions. At 180 days, that is 2.2 M requests in 510,000 buffers (12 s). The sessions of the delivery page read every event of the range: 5 s at 90 days. Only `session_hours` removes these scans.
-- At 90 days, the commit times of `/delivery` take 4.7 s in the bench and 0.3 s alone. The query reads the pages of all 180,000 commits, and the queries before it push those pages out of the cache. The database is 10 GB and the laptop has 16 GB of memory, so all timings vary from run to run.
+- `/delivery` at 180 days ("All time" on this data) takes 30 s, and `/configs` at 90 days takes 7.2 s. The session costs must read every request of the sessions. At 180 days, that is 2.2 M requests in 510,000 buffers (11 s in EXPLAIN). The change from 28 s to 30 s is noise: the plans read the same buffers. The sessions of the delivery page read every event of the range: 5 s at 90 days. Only `session_hours` removes these scans.
+- At 90 days, the commit times of `/delivery` take 4.3 s in the bench and 0.3 s alone. The query reads the pages of all 180,000 commits (70,700 buffers). The probable cause, not verified: the old commit query read all these pages just before, and the new one reads only half of them, so the commit times read the other half from disk. The database is 10 GB and the laptop has 16 GB of memory, so all timings vary from run to run.
 - `overview.ex`, `attention.ex`, `modes.ex`, `savings.ex` and `people.ex` also read rows for a session list without a time bound. They can use `of_sessions/2`. This change did not edit them, but they get the fix for generic plans.
 
 Other:
