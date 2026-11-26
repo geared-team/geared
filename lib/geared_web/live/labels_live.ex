@@ -1,0 +1,224 @@
+defmodule GearedWeb.LabelsLive do
+  @moduledoc """
+  Opt-in labels of the turn classes (`Geared.Analytics.TurnLabels`): a
+  person labels their own recent turns, and the page compares the labels
+  with the rules for the teams, in aggregate only.
+  """
+
+  use GearedWeb, :live_view
+
+  alias Geared.Analytics.{Privacy, TurnClasses, TurnLabels}
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    authorize(socket, params, :team, &load/1)
+  end
+
+  defp load(socket) do
+    now = DateTime.utc_now()
+
+    filters =
+      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -90 * 86_400), until: now})
+
+    withheld = Privacy.withheld?(filters)
+
+    assign(socket,
+      turns: if(person = own(socket), do: TurnLabels.recent(person), else: []),
+      withheld: withheld,
+      agreement: if(withheld, do: [], else: TurnLabels.agreement(filters))
+    )
+  end
+
+  @impl true
+  def handle_event("label", %{"turn" => turn, "label" => label}, socket) do
+    with person when is_binary(person) <- own(socket),
+         [session_id, at] <- String.split(turn, "|", parts: 2),
+         {:ok, started_at} <- NaiveDateTime.from_iso8601(at),
+         {:ok, _} <- TurnLabels.label(person, session_id, started_at, label) do
+      {:noreply, load(socket)}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "You can label only your own recent turns.")}
+    end
+  end
+
+  def handle_event("delete", _params, socket) do
+    count = if person = own(socket), do: TurnLabels.delete_all(person), else: 0
+    {:noreply, socket |> put_flash(:info, "Deleted #{count} labels.") |> load()}
+  end
+
+  # The person of the login. Before the first person exists, Geared runs
+  # open and has no login, so nobody can label.
+  defp own(socket) do
+    case socket.assigns.current_scope.user do
+      %{email: email} -> email
+      nil -> nil
+    end
+  end
+
+  @impl true
+  def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+
+  def render(assigns) do
+    assigns = assign(assigns, classes: TurnClasses.classes(), version: TurnClasses.version())
+
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
+      <.page_header eyebrow="Labels">
+        Label your turns
+        <:subtitle>
+          Fixed rules (version {@version}) give each human turn one class. No study checks these rules yet. You can tell Geared which class you meant for some of your own turns of the last {TurnLabels.days()} days. This is optional. Nobody else sees your labels, and the teams see only the agreement of all labels in each class.
+        </:subtitle>
+      </.page_header>
+
+      <.card id="own-turns" title="Your recent turns">
+        <.empty :if={@turns == []}>
+          No turns of yours in the last {TurnLabels.days()} days. Geared finds your turns by the email of your login.
+        </.empty>
+        <div :if={@turns != []} class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Time</.th>
+                <.th>Session</.th>
+                <.th>What Geared knows</.th>
+                <.th>Your class</.th>
+              </tr>
+            </thead>
+            <tbody class="text-xs">
+              <tr
+                :for={{t, i} <- Enum.with_index(@turns)}
+                id={"turn-#{i}"}
+                class="border-t border-border align-top"
+              >
+                <td class="whitespace-nowrap py-2.5 pr-4 tabular-nums">
+                  {Calendar.strftime(t.local, "%b %-d %H:%M")}
+                </td>
+                <td class="py-2.5 pr-4">
+                  <.link
+                    navigate={~p"/sessions/#{t.session_id}"}
+                    class="font-mono hover:text-accent-ink"
+                  >
+                    {String.slice(t.session_id, 0, 8)}
+                  </.link>
+                </td>
+                <td class="py-2.5 pr-4 text-muted-foreground">{Enum.join(describe(t), ". ")}.</td>
+                <td class="py-2.5">
+                  <%= if t.label do %>
+                    <p id={"turn-#{i}-result"}>
+                      You: <span class="font-semibold">{name(t.label)}</span>.
+                      Rules: <span class="font-semibold">{name(t.rule_class)}</span>.
+                      <span class={
+                        if(t.label == t.rule_class, do: "text-success", else: "text-warning")
+                      }>
+                        {if t.label == t.rule_class, do: "Same", else: "Different"}
+                      </span>
+                    </p>
+                  <% else %>
+                    <.form
+                      for={%{}}
+                      id={"turn-#{i}-form"}
+                      phx-submit="label"
+                      class="flex items-center gap-2"
+                    >
+                      <input type="hidden" name="turn" value={"#{t.session_id}|#{t.started_at}"} />
+                      <select
+                        name="label"
+                        aria-label="Your class for this turn"
+                        class="rounded-lg border border-input bg-card px-2 py-1 text-xs"
+                      >
+                        <option :for={{class, label, group} <- @classes} value={class}>
+                          {label} ({group})
+                        </option>
+                      </select>
+                      <.button type="submit" variant="ghost">Save</.button>
+                    </.form>
+                  <% end %>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p class="text-xs text-muted-foreground">
+            Geared shows the class of the rules only after you save your class, so the rules do not change your answer. Geared stores your class, the class of the rules and the version of the rules with each turn.
+          </p>
+          <.button
+            id="delete-labels"
+            phx-click="delete"
+            data-confirm="Delete all your labels?"
+            variant="ghost"
+          >
+            Delete my labels
+          </.button>
+        </div>
+      </.card>
+
+      <.card id="agreement" title={"Rules and labels: version #{@version}"}>
+        <%= cond do %>
+          <% @withheld -> %>
+            <p id="agreement-withheld" class="text-sm">
+              This view has a team with fewer than {Privacy.min_group_size()} people. Choose a larger team.
+            </p>
+          <% @agreement == [] -> %>
+            <.empty>No labels of the last 90 days yet.</.empty>
+          <% true -> %>
+            <table class="w-full text-sm">
+              <thead>
+                <tr>
+                  <.th>Class of the rules</.th>
+                  <.th numeric>Labels</.th>
+                  <.th numeric>Same class</.th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={a <- @agreement} id={"agreement-#{a.class}"} class="border-t border-border">
+                  <td class="py-2 pr-4">{a.name}</td>
+                  <td :if={a.withheld} colspan="2" class="py-2 text-right text-muted-foreground">
+                    {too_few(a.withheld)}
+                  </td>
+                  <td :if={!a.withheld} class="py-2 pr-4 text-right tabular-nums">{a.labels}</td>
+                  <td :if={!a.withheld} class="py-2 text-right tabular-nums">
+                    {round(a.agreement * 100)}%
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+        <% end %>
+        <p class="mt-3 text-xs text-muted-foreground">
+          For each class of the rules: the labels of the turns in the last 90 days, and the share where the person gave the same class. Only labels of version {@version} count. A class needs {Privacy.min_group_size()} people and {Privacy.min_group_turns()} labels. The page shows no total and no person.
+        </p>
+      </.card>
+    </Layouts.app>
+    """
+  end
+
+  defp name(class),
+    do: Enum.find_value(TurnClasses.classes(), fn {c, n, _} -> c == class && n end)
+
+  defp too_few(:people), do: Privacy.too_few()
+  defp too_few(:turns), do: "Fewer than #{Privacy.min_group_turns()} labels"
+
+  # The features of the turn in words, without its text, which Geared
+  # never has.
+  defp describe(t) do
+    [
+      t.own_length && "Own text: #{t.own_length} characters",
+      t.paste_ratio not in [nil, "none"] && "Paste: #{t.paste_ratio}",
+      t.ack not in [nil, "none"] && "Short reply: #{t.ack}",
+      (t.structure || []) != [] &&
+        "Has: #{Enum.map_join(t.structure, ", ", &String.replace(&1, "_", " "))}",
+      t.command_name && "Command: /#{t.command_name}",
+      t.permission_mode == "plan" && "Plan mode",
+      t.origin not in [nil, "human"] && "Started by: #{t.origin}",
+      t.after_question && "After a question of the agent",
+      t.previous_status == "interrupted" && "After an interrupt",
+      t.after_rejection && "After a rejection",
+      t.after_plan && "After a plan"
+    ]
+    |> Enum.filter(& &1)
+    |> case do
+      [] -> ["No features"]
+      words -> words
+    end
+  end
+end

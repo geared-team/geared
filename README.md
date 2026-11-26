@@ -410,7 +410,7 @@ The client computes fixed features of each prompt on the machine and sends no te
 - Decisions by hand, also plan decisions.
 - Interrupts, the permission mode and permission waits.
 
-Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The page shows the version of the rules. This is version 1. The first rule that matches gives the class:
+Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The page shows the version of the rules. This is version 2. Version 2 has the same rules as version 1 and adds the labels (see "Labels"). `TurnClasses.classify/2` keeps the rules of each version, so version 1 gives the same classes when a later version changes a rule. The first rule that matches gives the class:
 
 1. **Agent-started** (excluded): an agent started the prompt (origin `agent`, `cross_session` or `task`), or the turn before ended with a session cron.
 2. **Housekeeping** (neutral): a built-in slash command such as `compact`, `clear`, `context`, `model` or `exit`.
@@ -436,7 +436,7 @@ Limits:
 - A prompt of 10 lines or more without paste markers has an estimated paste. Its own length is then the whole prompt, and its paste ratio is a guess. So it is never a Failure report or an Instruct, and it is often unclassified. This applies to all agents, also to a long typed prompt in Claude Code.
 - Codex sends no last message on `Stop`, so a Codex "yes" is never a Continue.
 - Cursor and Gemini CLI send no permission mode. Their acknowledgements are never a Continue, and their plan turns count as Instruct.
-- Echo (a paste of the agent output) needs a similarity to the agent output, which the client does not compute yet. Version 1 has no Echo class, so a paste of a stack trace that the agent showed counts as a failure report.
+- Echo (a paste of the agent output) needs a similarity to the agent output, which the client does not compute yet. The report planned Echo for version 2, but versions 1 and 2 have no Echo class, so a paste of a stack trace that the agent showed counts as a failure report.
 - Geared has no capture of a plan approval decision (`ExitPlanMode`), of a cron that starts a prompt, or of `permission_mode_changed`. These rules follow the agent documentation.
 - A hand-back of a subagent or a task notification is not a turn. The page counts these prompts apart, as agent-started prompts inside turns.
 
@@ -445,6 +445,16 @@ Privacy rules:
 - A team cell needs at least 5 people and 50 human turns (see "Minimum group"). Else it shows "Fewer than 5 people" or "Fewer than 50 turns". A cell of only the viewer also needs 5 people here.
 - The page shows no total over the teams, so a hidden team cannot come from a subtraction.
 - The page shows no class mix of a person and no order by a class. A member sees only their own turns, so their team cells show no numbers.
+
+### Labels
+
+No study validates the rules, so a person can label some of their own turns on the page `/labels`. This is optional.
+
+- The page lists the last 40 turns of the person in the last 14 days, with what Geared knows of each turn: the own text length, the paste ratio, the short reply, the structure flags, the command, the plan mode and the turn before. Geared has no text of a prompt.
+- The person selects the class that they meant and saves it. Only then does the page show the class of the rules, so the rules do not steer the label.
+- A person can label only their own turns. Geared finds them in `session_turns` by the email of the login, also when the person sends a forged session or time. A session whose person is an account ID and not an email cannot get labels.
+- `turn_labels` stores the session, the start of the turn, the person, the label, the class of the rules and the version of the rules. A second label of a turn replaces the first. "Delete my labels" deletes all labels of the person.
+- The page compares the labels of version 2 with the rules for the teams of the viewer, for the turns of the last 90 days. It shows each class of the rules with the number of labels and the share with the same class. A class needs 5 people and 50 labels (see "Minimum group"). The page shows no total and no person.
 
 ## Flow charts
 
@@ -670,6 +680,7 @@ Older versions of Geared stored all attributes except 7. Those rows keep the ext
 - `direct_deliveries`: one row for each agent commit that reached the default branch without a pull request.
 - `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.
 - `delivery_production`: the first successful deployment that contains each delivery, and the escape of the delivery.
+- `turn_labels`: the opt-in labels of the turn classes (see "Labels").
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
 - `session_facts`: the agent, the team, the person and the first time of each session, from its raw rows. Each insert of raw rows adds the facts of its sessions. The pages read the team and the person of a session from here, also after retention deleted its raw rows.
 
@@ -715,6 +726,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Attention (`/attention`):** the attention flow and the escape rate by relay share (see "Attention flow").
+- **Labels (`/labels`):** the opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
 - **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.

@@ -49,6 +49,11 @@ defmodule GearedWeb.AttentionLive do
         <:subtitle>
           Each hour of human attention, from the kind of turn to the session and its delivery. The classes of the turns describe how people work with agents. They are not a score.
         </:subtitle>
+        <:actions>
+          <.button id="labels-link" navigate={~p"/labels"} variant="ghost">
+            <.icon name="hero-tag-micro" class="size-4" /> Label your turns
+          </.button>
+        </:actions>
       </.page_header>
 
       <div>

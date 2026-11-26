@@ -38,14 +38,26 @@ defmodule Geared.Analytics.TurnClasses do
   is never a Failure report or an Instruct. Echo (a paste of agent output) needs a similarity to the
   agent output, which the client does not compute yet, so version 1 has no
   Echo class: an echo of a stack trace is a Failure report.
+
+  Version 2 adds the opt-in labels of `Geared.Analytics.TurnLabels`: a
+  person can label their own turns, and each label keeps the version of
+  the rules. The report planned Echo for version 2, but the client still
+  sends no similarity to the agent output, so version 2 has the same rule
+  table as version 1. `classify/2` keeps the rules of each version, so a
+  later version can change a rule and version 1 gives the same classes as
+  before.
   """
 
   alias Geared.Rollups
   alias Geared.Analytics.Privacy
 
-  @version 1
+  @version 2
 
   @order ~w(agent_started housekeeping plan correction answer failure_report continue retry instruct)
+
+  # The rules of each version, in order. A later version that changes a
+  # rule gives it a new name here and a new clause of `rule?/2`.
+  @rules %{1 => @order, 2 => @order}
 
   @classes [
     {"plan", "Plan", "steering"},
@@ -70,8 +82,11 @@ defmodule Geared.Analytics.TurnClasses do
   @little ~w(0 1-19 20-99)
   @some ~w(none low)
 
-  @doc "The version of the rules."
+  @doc "The current version of the rules."
   def version, do: @version
+
+  @doc "All versions that `classify/2` knows."
+  def versions, do: @rules |> Map.keys() |> Enum.sort()
 
   @doc "The classes as `{class, label, group}`, by group."
   def classes, do: @classes
@@ -82,9 +97,12 @@ defmodule Geared.Analytics.TurnClasses do
   @doc "The feature columns of `session_turns` that the rules read."
   def features, do: Enum.map(@features, &String.to_atom/1)
 
-  @doc "The class of one turn: a map with the feature columns of `session_turns`."
-  def classify(turn) do
-    Enum.find(@order, "unclassified", &rule?(&1, turn))
+  @doc """
+  The class of one turn by the rules of `version` (the current version by
+  default): a map with the feature columns of `session_turns`.
+  """
+  def classify(turn, version \\ @version) do
+    @rules |> Map.fetch!(version) |> Enum.find("unclassified", &rule?(&1, turn))
   end
 
   defp rule?("agent_started", t),
