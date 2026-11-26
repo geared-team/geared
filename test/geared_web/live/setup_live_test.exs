@@ -47,10 +47,21 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#received")
   end
 
-  test "only an admin sees the button that makes a token", %{conn: conn} do
+  test "a team name that is not valid shows why and makes no token", %{conn: conn} do
+    {:ok, lv, _html} = live(conn, ~p"/setup")
+    lv |> form("#token-form", %{"new_token" => %{"team" => "Platform Team"}}) |> render_submit()
+
+    assert has_element?(lv, "#token-form", "use letters, digits")
+    refute Geared.Accounts.ingest_tokens?()
+  end
+
+  test "only an admin can make a token", %{conn: conn} do
     conn = log_in_user(conn, user_fixture(%{role: "member", teams: ["platform"]}))
     {:ok, lv, _html} = live(conn, ~p"/setup")
     refute has_element?(lv, "#token-form")
+
+    render_submit(lv, "make_token", %{"new_token" => %{"team" => "platform"}})
+    refute Geared.Accounts.ingest_tokens?()
   end
 
   defp post_logs(token) do

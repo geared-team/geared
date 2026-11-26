@@ -105,7 +105,14 @@ if config_env() == :prod do
         raise "Set SECRET_KEY_BASE (openssl rand -base64 48), or set GEARED_DATA_DIR to a folder that Geared can write."
       end
 
-  host = System.get_env("PHX_HOST") || "example.com"
+  host = env.("PHX_HOST") || "localhost"
+
+  # The live socket accepts pages from PHX_HOST, with any scheme and port, so
+  # a TLS proxy in front of Geared works. Without PHX_HOST, it accepts pages
+  # from the host, scheme and port of the request, so Geared works by name and
+  # by IP address. Both refuse pages of other sites.
+  config :geared, GearedWeb.Endpoint,
+    check_origin: if(env.("PHX_HOST"), do: ["//" <> host], else: :conn)
 
   config :geared, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
@@ -135,7 +142,7 @@ if config_env() == :prod do
   end
 
   config :geared, GearedWeb.Endpoint,
-    # The public URL. The setup page shows it in the agent configuration.
+    # The public URL in the login emails.
     url: [
       host: host,
       port: String.to_integer(System.get_env("PHX_URL_PORT", "443")),

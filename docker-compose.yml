@@ -29,7 +29,7 @@ services:
     environment:
       DATABASE_URL: ecto://geared:geared@db/geared
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:-}
-      PHX_HOST: ${PHX_HOST:-localhost}
+      PHX_HOST: ${PHX_HOST:-}
       PHX_URL_PORT: ${PHX_URL_PORT:-${GEARED_PORT:-4000}}
       PHX_URL_SCHEME: ${PHX_URL_SCHEME:-http}
       GEARED_TIMEZONE: ${GEARED_TIMEZONE:-Etc/UTC}

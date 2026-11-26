@@ -20,6 +20,8 @@ Set these variables before `docker compose up -d` when you need them:
 
 - `GEARED_PORT`: the port on the host. The default is 4000.
 - `PHX_HOST`, `PHX_URL_PORT` and `PHX_URL_SCHEME`: the public URL in the login emails. The setup page shows the address that your browser used.
+  - Without `PHX_HOST`, the pages work by name and by IP address over plain HTTP.
+  - Behind a TLS proxy, set `PHX_HOST` to the public host name. The pages then work only on that host.
 - `GEARED_ADMIN_EMAIL`: the first admin (see "Add the first admin").
 - `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes.
 - `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS` and the SMTP variables: see the sections below.
@@ -430,7 +432,7 @@ Geared removes these attributes before it stores anything: `prompt`, `prompt_tex
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
 - `session_facts`: the agent, the team, the person and the first time of each session, from its raw rows. Each insert of raw rows adds the facts of its sessions. The pages read the team and the person of a session from here, also after retention deleted its raw rows.
 
-The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared.
+The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared, and set `PHX_HOST` to the public host name.
 
 ## Retention
 

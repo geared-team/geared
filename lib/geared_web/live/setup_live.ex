@@ -60,8 +60,12 @@ defmodule GearedWeb.SetupLive do
              form: to_form(%{"team" => "", "token" => token})
            )}
 
+        # The team name is the only input, so every error belongs to it.
         {:error, changeset} ->
-          {:noreply, assign(socket, token_form: to_form(changeset, as: :new_token))}
+          errors = for {_field, error} <- changeset.errors, do: {:team, error}
+
+          {:noreply,
+           assign(socket, token_form: to_form(%{"team" => team}, as: :new_token, errors: errors))}
       end
     else
       {:noreply, put_flash(socket, :error, "Only an admin can make a token.")}
