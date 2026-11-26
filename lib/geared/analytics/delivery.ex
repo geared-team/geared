@@ -312,7 +312,7 @@ defmodule Geared.Analytics.Delivery do
 
   defp commits(ids) do
     from(e in Event,
-      where: e.kind == "commit" and e.session_id in ^ids,
+      where: e.kind == "commit",
       select: %{
         session_id: e.session_id,
         time: e.time,
@@ -320,12 +320,13 @@ defmodule Geared.Analytics.Delivery do
         repo: fragment("?->>'repo'", e.data)
       }
     )
+    |> of_sessions(ids)
     |> Repo.all()
   end
 
   defp links(ids) do
     from(e in Event,
-      where: e.kind == "pull_request" and e.session_id in ^ids,
+      where: e.kind == "pull_request",
       distinct: true,
       select: %{
         session_id: e.session_id,
@@ -333,6 +334,7 @@ defmodule Geared.Analytics.Delivery do
         repo: fragment("?->>'repo'", e.data)
       }
     )
+    |> of_sessions(ids)
     |> Repo.all()
   end
 

@@ -10,7 +10,7 @@ defmodule Geared.Analytics.Query do
   """
 
   import Ecto.Query
-  alias Geared.Activity.Event
+  alias Geared.Activity.{Event, SessionFacts}
 
   @doc "The OTLP delta temporality, as a literal for queries."
   defmacro delta, do: 1
@@ -103,6 +103,30 @@ defmodule Geared.Analytics.Query do
   def to_number(%Decimal{} = d), do: Decimal.to_integer(d)
   def to_number(nil), do: 0
   def to_number(n), do: n
+
+  @doc """
+  Restricts a query of events to the sessions `ids`, at any time. No row of
+  a session is older than the first time of the session in
+  `Geared.Activity.SessionFacts`, so Postgres reads the rows of the kind
+  from the first time of these sessions on, not from the start of the data.
+
+  The time is a parameter, not a subquery, so the planner knows the size of
+  the range. Without facts it is nil, and no row matches.
+  """
+  def of_sessions(query, ids) do
+    ids = Enum.uniq(ids)
+
+    first =
+      Geared.Repo.one(
+        from(f in SessionFacts, where: f.session_id in ^ids, select: min(f.first_at))
+      )
+
+    where(
+      query,
+      [r],
+      r.session_id in ^ids and fragment("? >= ?", r.time, type(^first, :utc_datetime_usec))
+    )
+  end
 
   @doc """
   The cost of each session, with its subagent threads, from the rollups,

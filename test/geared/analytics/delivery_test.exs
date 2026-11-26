@@ -130,4 +130,45 @@ defmodule Geared.Analytics.DeliveryTest do
     assert_in_delta d.lead_times.commit_to_pr, 1.0, 0.05
     assert_in_delta d.lead_times.pr_to_merge, 2.0, 0.01
   end
+
+  # A model request of `session` with a team and a person.
+  defp request(session, id, cost, at, team, email) do
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(at),
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", session),
+                    attr("request_id", id),
+                    attr("user.email", email),
+                    attr("model", "claude-sonnet-5-5"),
+                    attr("cost_usd", "#{cost}")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  test "counts the whole cost of a session, also the requests before the window" do
+    now = DateTime.utc_now()
+    request("s1", "r1", 2.0, DateTime.add(now, -3 * 86_400), "platform", "ana@acme.dev")
+    request("s1", "r2", 1.0, DateTime.add(now, -3600), "platform", "ana@acme.dev")
+    request("s2", "r3", 4.0, DateTime.add(now, -3600), "growth", "bo@acme.dev")
+
+    window = %{@all | since: DateTime.add(now, -86_400), until: now}
+
+    for filters <- [%{window | teams: ["platform"]}, Map.put(window, :person, "ana@acme.dev")] do
+      assert [%{sessions: 1, cost: 3.0} | _] = Analytics.delivery(filters).funnel
+    end
+  end
 end

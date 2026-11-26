@@ -70,9 +70,10 @@ defmodule Geared.Analytics.Configs do
     from(e in Event,
       join: p in PullRequest,
       on: p.url == fragment("?->>'url'", e.data),
-      where: e.kind == "pull_request" and e.session_id in ^ids and p.state == "merged",
+      where: e.kind == "pull_request" and p.state == "merged",
       select: {e.session_id, p}
     )
+    |> of_sessions(ids)
     |> Repo.all()
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end

@@ -5,26 +5,32 @@ defmodule GearedWeb.ConfigsLive do
 
   alias Geared.{Activity, Analytics}
 
+  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, socket}
+    {:ok, assign(socket, ranges: @ranges)}
   end
 
   @impl true
-  def handle_params(params, _uri, socket), do: authorize(socket, params, :team, &load/1)
+  def handle_params(params, _uri, socket) do
+    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    authorize(socket, params, :team, &(&1 |> assign(range: range) |> load()))
+  end
 
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
+    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
 
+    filters =
+      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
+
     assign(socket,
-      configs:
-        Analytics.configs(
-          Map.merge(socket.assigns.access, %{since: DateTime.add(now, -90 * 86_400), until: now})
-        ),
+      configs: Analytics.configs(filters),
       min: Geared.Analytics.Configs.min_sessions()
     )
   end
@@ -40,7 +46,20 @@ defmodule GearedWeb.ConfigsLive do
         </:subtitle>
       </.page_header>
 
-      <.card id="configs" title="Configurations, last 90 days">
+      <div>
+        <.pill_group>
+          <.pill
+            :for={{key, label, _} <- @ranges}
+            id={"range-#{key}"}
+            active={key == @range}
+            patch={~p"/configs?#{%{range: key}}"}
+          >
+            {label}
+          </.pill>
+        </.pill_group>
+      </div>
+
+      <.card id="configs" title="Configurations">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>

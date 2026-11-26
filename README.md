@@ -385,11 +385,13 @@ The seed makes these rows. On a laptop with 10 cores, it took 4 min, and 6 min m
 - 320,000 metric points and 440,000 payloads.
 - 39,000 agent pull requests, 3,000 human pull requests, 10,500 direct pushes and 3,900 deployments.
 
-The database is 8.8 GB, and 10.4 GB with the indexes and the session facts of this branch. The events table is 8 GB of it.
+The database is 8.8 GB, and 10.5 GB with the indexes and the session facts. The events table is 8 GB of it.
 
 `priv/repo/scale_bench.exs` times the data loading of each page. The timings and a design for faster pages are in `docs/rollups.md`. At this size, most pages take seconds, and some pages pass the 15 s query timeout at 90 and 180 days.
 
 Geared sets `work_mem` to 64 MB for its database connections, so Postgres keeps the sorts of the pages in memory. Each connection can use this amount for each sort, so make sure that the database server has the memory for the pool size (10 connections by default).
+
+Geared sets `work_mem` to 64 MB in the startup packet when it connects. PgBouncer refuses a startup parameter that it does not know, so set `ignore_startup_parameters = work_mem` in `pgbouncer.ini`. PgBouncer then ignores the value, so also set it on the database role: `ALTER ROLE geared SET work_mem = '64MB'`.
 
 ## What Geared stores
 
