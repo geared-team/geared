@@ -99,18 +99,21 @@ defmodule Geared.Analytics.Savings do
   it is still carried in it. Only requests in the period get an estimate.
   """
   def sessions(filters) do
+    # A list, not a subquery, so Postgres reads the rows of these sessions
+    # through the (kind, session_id, time) index.
     ids =
       from(e in requests(filters),
         where: not is_nil(e.session_id),
         distinct: true,
         select: e.session_id
       )
+      |> Repo.all()
 
     until = filters.until
 
     requests =
       from(e in Event,
-        where: e.kind == "request" and e.session_id in subquery(ids) and e.time < ^until,
+        where: e.kind == "request" and e.session_id in ^ids and e.time < ^until,
         select: %{key: e.id, session: e.session_id, time: e.time, data: e.data}
       )
       |> access(filters)
@@ -119,10 +122,10 @@ defmodule Geared.Analytics.Savings do
     calls =
       from(e in Event,
         where:
-          e.kind in ["tool_result", "tool_size"] and e.session_id in subquery(ids) and
+          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and
             e.time < ^until,
         group_by: [e.session_id, e.kind],
-        select: {e.session_id, e.kind, count(e.id)}
+        select: {e.session_id, e.kind, count()}
       )
       |> Repo.all()
 
@@ -131,7 +134,7 @@ defmodule Geared.Analytics.Savings do
     items =
       from(e in Event,
         where:
-          e.kind in ["tool_result", "tool_size"] and e.session_id in subquery(ids) and
+          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and
             e.time < ^until and
             (fragment("?->>'tool'", e.data) == "Skill" or
                fragment("(?->>'result_bytes')::bigint", e.data) >= ^@large_output_bytes),
