@@ -28,6 +28,7 @@ defmodule Geared.Analytics.Privacy do
   """
 
   alias Geared.Rollups
+  alias Geared.Analytics.Overview
 
   @other "Other teams"
 
@@ -52,22 +53,49 @@ defmodule Geared.Analytics.Privacy do
   The distinct people of each team in the filters, as a map from the team
   (nil for rows without `team.name`) to a list of people. It reads the
   session rollups, so it follows the window and the team, agent and person
-  filters of the view. A team in the team filter without sessions in the
-  window has no people, because its pull requests can still count.
+  filters of the view.
+
+  A team without sessions in the window has no people, but it is in the
+  map when the view can count its data: a team in the team filter, and a
+  team with a delivery or a resolved pull request in the window
+  (`Geared.Analytics.Overview.delivery_teams/1`). So every view counts a
+  team the same way as the overview.
   """
   def team_people(filters) do
     named = if is_list(filters.teams), do: Map.new(filters.teams, &{&1, []}), else: %{}
+    agent = filters[:agent]
 
-    Rollups.all(
-      "session_hours",
-      filters,
-      """
-      SELECT team, coalesce(array_agg(DISTINCT person) FILTER (WHERE person IS NOT NULL), '{}') AS people
-      FROM rows GROUP BY team
-      """
-    )
-    |> Map.new(&{&1.team, &1.people})
+    filters
+    |> cells()
+    |> people_where(&(is_nil(agent) or &1 == agent))
     |> then(&Map.merge(named, &1))
+  end
+
+  # The distinct people of each team and agent in the filters, for all
+  # agents, as a map from `{team, agent}` to people. A delivery without a
+  # session in the window adds its team and agent without people.
+  defp cells(filters) do
+    filters = Map.put(filters, :agent, nil)
+
+    sessions =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT team, agent, coalesce(array_agg(DISTINCT person) FILTER (WHERE person IS NOT NULL), '{}') AS people
+        FROM rows GROUP BY team, agent
+        """
+      )
+      |> Map.new(&{{&1.team, &1.agent}, &1.people})
+
+    filters |> Overview.delivery_teams() |> Map.new(&{&1, []}) |> Map.merge(sessions)
+  end
+
+  # The people of each team over the agents for which `agent?` is true.
+  defp people_where(cells, agent?) do
+    for {{team, agent}, people} <- cells, agent?.(agent), reduce: %{} do
+      acc -> Map.update(acc, team, people, &Enum.uniq(&1 ++ people))
+    end
   end
 
   @doc """

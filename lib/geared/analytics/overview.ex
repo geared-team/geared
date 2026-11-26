@@ -107,6 +107,18 @@ defmodule Geared.Analytics.Overview do
   defp min_group(rows, filters, other),
     do: Privacy.breakdown(rows, Privacy.team_people(filters), other)
 
+  @doc """
+  The team and the agent of each delivery and each resolved pull request
+  in the filters, as in `overview/1`, without duplicates. The minimum group
+  counts these teams also without a session in the window
+  (`Geared.Analytics.Privacy.team_people/1`).
+  """
+  def delivery_teams(filters) do
+    prs = merged_prs(filters) ++ direct_deliveries(filters) ++ linked_prs(filters, :resolved_at)
+    owners = session_teams(Enum.map(prs, & &1.session_id))
+    prs |> with_team(filters, owners) |> Enum.map(&{&1.team, &1.agent}) |> Enum.uniq()
+  end
+
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
     count = length(deliveries)
     autonomous = Enum.count(deliveries, &(&1.mode == :autonomous))

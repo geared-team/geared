@@ -38,6 +38,34 @@ defmodule Geared.Analytics.PrivacyTest do
         }
       ]
     })
+
+    id
+  end
+
+  # A merged pull request of the session `id`, linked at `linked_at`.
+  defp merged_pr(id, number, merged_at, linked_at) do
+    url = "https://github.com/acme/api/pull/#{number}"
+
+    Ingest.hook(
+      %{
+        "session_id" => id,
+        "tool_use_id" => "t-#{id}",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url}
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(linked_at)}"}
+    )
+
+    Geared.Fixtures.pull_request!(%{
+      url: url,
+      repo: "acme/api",
+      number: number,
+      state: "merged",
+      opened_at: DateTime.truncate(linked_at, :second),
+      merged_at: DateTime.truncate(merged_at, :second),
+      closed_at: DateTime.truncate(merged_at, :second),
+      synced_at: DateTime.utc_now(:second)
+    })
   end
 
   defp filters(teams \\ :all, person \\ nil) do
@@ -134,6 +162,27 @@ defmodule Geared.Analytics.PrivacyTest do
     assert overview.total.spend == 12.0
 
     assert {"Other teams", 9.0} in Analytics.summary(filters()).cost_by_team
+  end
+
+  test "a team with a delivery but no session in the window is small on every page", %{
+    conn: conn
+  } do
+    for p <- ~w(ana ben cai), do: session("big", p, 1.0)
+    old = DateTime.add(DateTime.utc_now(), -20 * 86_400)
+
+    "ghost"
+    |> session("dan", 1.0, old)
+    |> merged_pr(1, DateTime.add(DateTime.utc_now(), -3600), old)
+
+    assert by_team(Analytics.overview(filters()))["ghost"] == %{team: "ghost", withheld: :people}
+    assert Privacy.team_people(filters())["ghost"] == []
+    assert Privacy.withheld?(filters())
+
+    {:ok, view, _} = live(conn, ~p"/usage")
+    assert has_element?(view, "#withheld")
+
+    {:ok, view, _} = live(conn, ~p"/usage?team=big")
+    refute has_element?(view, "#withheld")
   end
 
   test "the pages and the digest show a notice instead of numbers", %{conn: conn} do
