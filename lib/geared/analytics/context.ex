@@ -25,39 +25,96 @@ defmodule Geared.Analytics.Context do
   alias Geared.Activity.{Event, Prices, SessionFacts}
 
   @bytes_per_token 4
+  @unit_tokens %{
+    "input_tokens" => 1,
+    "cache_read_tokens" => 1,
+    "cache_creation_tokens" => 1,
+    "output_tokens" => 1
+  }
 
   def bytes_per_token, do: @bytes_per_token
 
+  # A part of the requests with a list price, scaled by the reported cost.
+  defmacrop split_sum(r, part) do
+    quote do
+      coalesce(
+        sum(
+          fragment(
+            "CASE WHEN ? AND ? > 0 THEN ? * coalesce(? / ?, 1.0) END",
+            unquote(r).priced,
+            unquote(r).estimate,
+            unquote(part),
+            unquote(r).cost,
+            unquote(r).estimate
+          )
+        ),
+        0.0
+      )
+    end
+  end
+
   def cost_by_type(filters) do
-    requests(filters)
-    |> select([e], %{model: fragment("?->>'model'", e.data), data: e.data})
-    |> Repo.all()
-    |> Enum.reduce(
-      %{
-        "input" => 0.0,
-        "cache_read" => 0.0,
-        "cache_write" => 0.0,
-        "output" => 0.0,
-        "unpriced" => 0.0
-      },
-      fn r, acc ->
-        reported = r.data["cost_usd"]
-        parts = Prices.split(r.model, r.data)
-        estimate = parts && parts |> Map.values() |> Enum.sum()
+    # The list prices go to Postgres as a table, so the split runs there,
+    # with the rule of `Geared.Activity.Prices.split/2` for each request.
+    prices =
+      for {model, _} <- Application.get_env(:geared, :model_prices, %{}),
+          p = Prices.split(model, @unit_tokens),
+          do: {model, p["input"], p["cache_read"], p["cache_write"], p["output"]}
 
-        cond do
-          parts && estimate > 0 ->
-            scale = if is_number(reported), do: reported / estimate, else: 1.0
-            Enum.reduce(parts, acc, fn {k, v}, a -> Map.update!(a, k, &(&1 + v * scale)) end)
+    columns = for i <- 0..4, do: Enum.map(prices, &elem(&1, i))
 
-          is_number(reported) ->
-            Map.update!(acc, "unpriced", &(&1 + reported))
+    parts =
+      from(e in requests(filters),
+        left_join:
+          p in fragment(
+            "SELECT * FROM unnest(?::text[], ?::float8[], ?::float8[], ?::float8[], ?::float8[]) AS p(model, input, cache_read, cache_write, output)",
+            ^Enum.at(columns, 0),
+            ^Enum.at(columns, 1),
+            ^Enum.at(columns, 2),
+            ^Enum.at(columns, 3),
+            ^Enum.at(columns, 4)
+          ),
+        on: p.model == fragment("?->>'model'", e.data),
+        select: %{
+          cost: cost_sql(e.data),
+          priced: not is_nil(p.model),
+          input: fragment("coalesce((?->>'input_tokens')::float8, 0) * ?", e.data, p.input),
+          cache_read:
+            fragment("coalesce((?->>'cache_read_tokens')::float8, 0) * ?", e.data, p.cache_read),
+          cache_write:
+            fragment(
+              "coalesce((?->>'cache_creation_tokens')::float8, 0) * ?",
+              e.data,
+              p.cache_write
+            ),
+          output: fragment("coalesce((?->>'output_tokens')::float8, 0) * ?", e.data, p.output)
+        }
+      )
 
-          true ->
-            acc
-        end
-      end
+    from(r in subquery(parts),
+      select: %{
+        estimate: fragment("? + ? + ? + ?", r.input, r.cache_read, r.cache_write, r.output),
+        cost: r.cost,
+        priced: r.priced,
+        input: r.input,
+        cache_read: r.cache_read,
+        cache_write: r.cache_write,
+        output: r.output
+      }
     )
+    |> subquery()
+    |> select([r], %{
+      "input" => split_sum(r, r.input),
+      "cache_read" => split_sum(r, r.cache_read),
+      "cache_write" => split_sum(r, r.cache_write),
+      "output" => split_sum(r, r.output),
+      "unpriced" =>
+        coalesce(
+          sum(fragment("CASE WHEN NOT ? OR ? <= 0 THEN ? END", r.priced, r.estimate, r.cost)),
+          0.0
+        )
+    })
+    |> Repo.one()
   end
 
   @ages [
@@ -69,30 +126,42 @@ defmodule Geared.Analytics.Context do
   ]
 
   def cost_by_age(filters) do
+    bounds = for {_label, from, _to} <- @ages, do: from * 1.0
+
     rows =
       from(e in requests(filters),
         join: s in subquery(SessionFacts.merged()),
         on: s.session_id == e.session_id,
+        group_by: selected_as(:bucket),
         select: %{
-          hours: fragment("extract(epoch from ? - ?) / 3600", e.time, s.first_at),
-          cost: cost_sql(e.data),
-          read: fragment("coalesce((?->>'cache_read_tokens')::bigint, 0)", e.data)
+          bucket:
+            selected_as(
+              fragment(
+                "width_bucket(extract(epoch from ? - ?)::float8 / 3600, ?::float8[])",
+                e.time,
+                s.first_at,
+                ^bounds
+              ),
+              :bucket
+            ),
+          requests: count(),
+          priced: count(cost_sql(e.data)),
+          cost: sum(cost_sql(e.data)),
+          read: sum(fragment("coalesce((?->>'cache_read_tokens')::bigint, 0)", e.data))
         }
       )
       |> Repo.all()
-      |> Enum.map(&%{&1 | hours: to_float(&1.hours)})
+      |> Map.new(&{&1.bucket, &1})
 
-    for {label, from, to} <- @ages do
-      bucket = Enum.filter(rows, &(&1.hours >= from and (is_nil(to) or &1.hours < to)))
-      priced = for r <- bucket, r.cost, do: r.cost
+    for {{label, _from, _to}, i} <- Enum.with_index(@ages, 1) do
+      b = rows[i] || %{requests: 0, priced: 0, cost: nil, read: 0}
 
       %{
         label: label,
-        requests: length(bucket),
-        cost: Enum.sum(priced),
-        cost_per_request: if(priced != [], do: Enum.sum(priced) / length(priced)),
-        context_per_request:
-          if(bucket != [], do: Enum.sum_by(bucket, &to_number(&1.read)) / length(bucket))
+        requests: b.requests,
+        cost: b.cost || 0,
+        cost_per_request: if(b.priced > 0, do: b.cost / b.priced),
+        context_per_request: if(b.requests > 0, do: to_number(b.read) / b.requests)
       }
     end
   end
@@ -157,8 +226,4 @@ defmodule Geared.Analytics.Context do
     end)
     |> Enum.sort_by(&(-&1.bytes))
   end
-
-  defp to_float(%Decimal{} = d), do: Decimal.to_float(d)
-  defp to_float(nil), do: 0.0
-  defp to_float(n), do: n * 1.0
 end

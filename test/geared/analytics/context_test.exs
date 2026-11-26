@@ -60,12 +60,21 @@ defmodule Geared.Analytics.ContextTest do
       cost_usd: 0.007
     )
 
+    # A model without a list price keeps its reported cost as unpriced.
+    log("claude_code.api_request", "s1", t0,
+      request_id: "r2",
+      model: "claude-unknown-1",
+      output_tokens: 100,
+      cost_usd: 0.03
+    )
+
     split = Analytics.cost_by_type(f)
 
     # The reported cost is twice the list price, so each part doubles.
     assert_in_delta split["output"], 0.002, 1.0e-9
     assert_in_delta split["cache_read"], 0.005, 1.0e-9
-    assert_in_delta split |> Map.values() |> Enum.sum(), 0.007, 1.0e-9
+    assert_in_delta split["unpriced"], 0.03, 1.0e-9
+    assert_in_delta split |> Map.values() |> Enum.sum(), 0.037, 1.0e-9
   end
 
   test "groups request cost by session age", %{t0: t0, filters: f} do
