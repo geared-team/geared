@@ -9,7 +9,7 @@ defmodule Geared.Activity do
   """
 
   import Ecto.Query
-  alias Geared.Repo
+  alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, SessionFacts}
 
   @topic "telemetry"
@@ -62,28 +62,46 @@ defmodule Geared.Activity do
   Inserts rows into `schema` and returns the number of inserted rows.
   Denylisted attributes are removed. A row with a known `source_key` is
   skipped, so a second insert of the same rows inserts nothing. The facts
-  of the sessions of the rows (`Geared.Activity.SessionFacts`) follow.
+  of the sessions of the rows (`Geared.Activity.SessionFacts`) follow, and
+  the sessions go to the rollup queue (`Geared.Rollups`), in the same
+  transaction.
   """
   def insert(schema, rows, payload_id \\ nil) do
     denylist = Application.fetch_env!(:geared, :attribute_denylist)
 
-    count =
-      rows
-      |> Enum.map(fn row ->
-        row
-        |> Map.update!(:attributes, &Map.drop(&1, denylist))
-        |> Map.put(:payload_id, payload_id)
-      end)
-      |> Enum.chunk_every(1000)
-      |> Enum.reduce(0, fn chunk, total ->
-        {count, _} = Repo.insert_all(schema, chunk, on_conflict: :nothing)
-        total + count
-      end)
+    {:ok, count} =
+      Repo.transaction(fn ->
+        count =
+          rows
+          |> Enum.map(fn row ->
+            row
+            |> Map.update!(:attributes, &Map.drop(&1, denylist))
+            |> Map.put(:payload_id, payload_id)
+          end)
+          |> Enum.chunk_every(1000)
+          |> Enum.reduce(0, fn chunk, total ->
+            {count, _} = Repo.insert_all(schema, chunk, on_conflict: :nothing)
+            total + count
+          end)
 
-    if count > 0,
-      do: rows |> Enum.map(& &1[:session_id]) |> Enum.reject(&is_nil/1) |> SessionFacts.refresh()
+        if count > 0 do
+          sessions = rows |> Enum.map(& &1[:session_id]) |> Enum.reject(&is_nil/1)
+          SessionFacts.refresh(sessions)
+          Rollups.enqueue(sessions ++ threads(rows))
+        end
+
+        count
+      end)
 
     count
+  end
+
+  # A link row of a Codex subagent thread changes the main session of the
+  # thread, so the rollup rows of the thread change too.
+  defp threads(rows) do
+    for %{kind: kind, data: %{"own_session" => _, "agent_id" => id}} <- rows,
+        kind in ["subagent_start", "subagent_stop"] and is_binary(id),
+        do: id
   end
 
   @doc "The team of a session, from any of its rows, or nil."

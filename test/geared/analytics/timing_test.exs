@@ -145,7 +145,6 @@ defmodule Geared.Analytics.TimingTest do
     # 180 s to answer.
     prompt("s1", at.(1300))
 
-    assert [%{human: [_, _], turns: [_, _, _]}] = Timing.load(f)
     assert_in_delta human_seconds(f), 60 + 240, 0.01
 
     a = Analytics.attention(f)
@@ -184,8 +183,7 @@ defmodule Geared.Analytics.TimingTest do
     hook("s1", "Stop", at.(100), %{"background_tasks" => 0})
     both("s1", at.(200), "p2", "human")
 
-    assert [%{turns: [{t, finish}, _]}] = Timing.load(f)
-    assert NaiveDateTime.diff(finish, t) == 100
+    # The turn ends at 100 s, so the wait is 100 s.
     assert Analytics.attention(f).median_wait_seconds == 100.0
   end
 
@@ -235,23 +233,7 @@ defmodule Geared.Analytics.TimingTest do
     prompt("a1", at.(0), query_source: "sdk")
     request("a1", at.(60), "r1", query_source: "sdk")
 
-    assert [%{mode: :autonomous, turns: [_], human: []}] = Timing.load(f)
+    assert %{prompts: 1, waits: 0} = Timing.prompts(f)
     assert human_seconds(f) == 0
-  end
-
-  describe "merge/1" do
-    test "touching and overlapping intervals merge, a gap starts a new group" do
-      assert Timing.merge([
-               {~N[2026-11-18 10:00:00], ~N[2026-11-18 10:05:00]},
-               {~N[2026-11-18 09:00:00], ~N[2026-11-18 09:20:00]},
-               {~N[2026-11-18 09:20:00], ~N[2026-11-18 09:30:00]},
-               {~N[2026-11-18 09:10:00], ~N[2026-11-18 09:15:00]}
-             ]) == [
-               {~N[2026-11-18 09:00:00], ~N[2026-11-18 09:30:00]},
-               {~N[2026-11-18 10:00:00], ~N[2026-11-18 10:05:00]}
-             ]
-
-      assert Timing.seconds([]) == 0
-    end
   end
 end

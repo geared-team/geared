@@ -64,51 +64,67 @@ defmodule Geared.Analytics.SupervisionTest do
   end
 
   describe "the rules" do
-    test "a span is cut at each local midnight" do
-      assert Supervision.split_at_midnight(~N[2026-11-18 23:50:00], ~N[2026-11-19 00:20:00]) == [
-               {~D[2026-11-18], ~N[2026-11-18 23:50:00], ~N[2026-11-19 00:00:00]},
-               {~D[2026-11-19], ~N[2026-11-19 00:00:00], ~N[2026-11-19 00:20:00]}
-             ]
+    # Each turn is a session of its own: a prompt at `from` and a request at
+    # `to`, in the same hour so the window edges do not matter.
+    defp turn(session, email, from, to) do
+      log("claude_code.user_prompt", session, email, "platform", from, prompt_length: 40)
 
-      assert Supervision.split_at_midnight(~N[2026-11-18 22:00:00], ~N[2026-11-19 00:00:00]) ==
-               [{~D[2026-11-18], ~N[2026-11-18 22:00:00], ~N[2026-11-19 00:00:00]}]
+      log("claude_code.api_request", session, email, "platform", to,
+        request_id: "rules-#{session}"
+      )
     end
 
-    test "intervals must overlap for a minute to count as parallel" do
-      assert Supervision.peak([
-               {~N[2026-11-18 09:00:00], ~N[2026-11-18 10:00:00]},
-               {~N[2026-11-18 09:59:30], ~N[2026-11-18 10:30:00]}
-             ]) == 1
-
-      assert Supervision.peak([
-               {~N[2026-11-18 09:00:00], ~N[2026-11-18 10:00:00]},
-               {~N[2026-11-18 09:59:00], ~N[2026-11-18 10:30:00]}
-             ]) == 2
-    end
-
-    test "intervals that only touch do not overlap" do
-      assert Supervision.peak([]) == 0
-      assert Supervision.peak([{~N[2026-11-18 09:00:00], ~N[2026-11-18 09:00:00]}]) == 1
-
-      assert Supervision.peak([
-               {~N[2026-11-18 09:00:00], ~N[2026-11-18 10:00:00]},
-               {~N[2026-11-18 10:00:00], ~N[2026-11-18 11:00:00]}
-             ]) == 1
-
-      assert Supervision.peak([
-               {~N[2026-11-18 09:00:00], ~N[2026-11-18 10:00:00]},
-               {~N[2026-11-18 09:30:00], ~N[2026-11-18 11:00:00]},
-               {~N[2026-11-18 09:45:00], ~N[2026-11-18 09:50:00]}
-             ]) == 3
-    end
-
-    test "working hours are 8:00 to 19:00 from Monday to Friday" do
+    test "days, parallel sessions and working hours" do
       # 2026-11-18 is a Wednesday, 2026-11-21 a Saturday.
-      assert Supervision.after_hours?(~N[2026-11-18 07:59:59])
-      refute Supervision.after_hours?(~N[2026-11-18 08:00:00])
-      refute Supervision.after_hours?(~N[2026-11-18 18:59:59])
-      assert Supervision.after_hours?(~N[2026-11-18 19:00:00])
-      assert Supervision.after_hours?(~N[2026-11-21 12:00:00])
+      at = fn naive -> DateTime.from_naive!(naive, "Etc/UTC") end
+
+      # A turn is cut at local midnight.
+      turn("m1", "cut@acme.com", at.(~N[2026-11-18 23:50:00]), at.(~N[2026-11-19 00:20:00]))
+      turn("m2", "edge@acme.com", at.(~N[2026-11-18 22:00:00]), at.(~N[2026-11-19 00:00:00]))
+
+      # Turns must overlap for a minute, and turns that only touch do not
+      # overlap. Three turns can overlap.
+      turn("o1", "short@acme.com", at.(~N[2026-11-18 09:00:00]), at.(~N[2026-11-18 10:00:00]))
+      turn("o2", "short@acme.com", at.(~N[2026-11-18 09:59:30]), at.(~N[2026-11-18 10:30:00]))
+      turn("o3", "minute@acme.com", at.(~N[2026-11-18 09:00:00]), at.(~N[2026-11-18 10:00:00]))
+      turn("o4", "minute@acme.com", at.(~N[2026-11-18 09:59:00]), at.(~N[2026-11-18 10:30:00]))
+      turn("t1", "touch@acme.com", at.(~N[2026-11-18 09:00:00]), at.(~N[2026-11-18 10:00:00]))
+      turn("t2", "touch@acme.com", at.(~N[2026-11-18 10:00:00]), at.(~N[2026-11-18 11:00:00]))
+      turn("t3", "three@acme.com", at.(~N[2026-11-18 09:00:00]), at.(~N[2026-11-18 10:00:00]))
+      turn("t4", "three@acme.com", at.(~N[2026-11-18 09:30:00]), at.(~N[2026-11-18 11:00:00]))
+      turn("t5", "three@acme.com", at.(~N[2026-11-18 09:45:00]), at.(~N[2026-11-18 09:50:00]))
+      turn("z1", "zero@acme.com", at.(~N[2026-11-18 09:00:00]), at.(~N[2026-11-18 09:00:00]))
+
+      # Working hours are 8:00 to 19:00 from Monday to Friday.
+      for {naive, i} <-
+            Enum.with_index([
+              ~N[2026-11-18 07:59:59],
+              ~N[2026-11-18 08:00:00],
+              ~N[2026-11-18 18:59:59],
+              ~N[2026-11-18 19:00:00],
+              ~N[2026-11-21 12:00:00]
+            ]),
+          do: turn("w#{i}", "hours@acme.com", at.(naive), at.(naive))
+
+      filters = %{
+        since: ~U[2026-11-18 00:00:00Z],
+        until: ~U[2026-11-22 00:00:00Z],
+        teams: :all,
+        agent: nil,
+        person: nil
+      }
+
+      rows = filters |> Supervision.load() |> Map.new(&{&1.person, &1})
+
+      assert %{days: 2, max_peak: 1} = rows["cut@acme.com"]
+      assert_in_delta rows["cut@acme.com"].agent_hours, 0.5, 0.001
+      assert %{days: 1} = rows["edge@acme.com"]
+      assert %{max_peak: 1} = rows["short@acme.com"]
+      assert %{max_peak: 2} = rows["minute@acme.com"]
+      assert %{max_peak: 1} = rows["touch@acme.com"]
+      assert %{max_peak: 3} = rows["three@acme.com"]
+      assert %{days: 1, max_peak: 1} = rows["zero@acme.com"]
+      assert %{after_hours: 3, sessions: 5} = rows["hours@acme.com"]
     end
 
     test "a long day is more than 10 hours" do

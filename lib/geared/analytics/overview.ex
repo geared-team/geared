@@ -39,7 +39,7 @@ defmodule Geared.Analytics.Overview do
 
   import Ecto.Query
   import Geared.Analytics.Query
-  alias Geared.Repo
+  alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, SessionFacts}
   alias Geared.Analytics.{Delivery, Timing}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
@@ -51,19 +51,12 @@ defmodule Geared.Analytics.Overview do
     resolved = linked_prs(filters, :resolved_at)
     teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
     deliveries = deliveries(delivered, filters, teams)
-    sessions = Timing.load(filters)
-
-    human =
-      sessions
-      |> Enum.group_by(& &1.team)
-      |> Map.new(fn {t, s} -> {t, Timing.people_seconds(s)} end)
-
-    spend = by_team(spend(filters))
-    idle = by_team(spend_without_commit(filters))
+    human = Timing.human_seconds(filters)
+    spend = spend(filters)
     resolved = with_team(resolved, filters, teams)
 
     names =
-      [Map.keys(human), Map.keys(spend), Enum.map(deliveries, & &1.team)]
+      [Map.keys(human.teams), Map.keys(spend), Enum.map(deliveries, & &1.team)]
       |> Enum.concat()
       |> Enum.uniq()
       |> Enum.sort_by(&(&1 || "~"))
@@ -73,9 +66,9 @@ defmodule Geared.Analytics.Overview do
         numbers(
           team,
           Enum.filter(deliveries, &(&1.team == team)),
-          Map.get(human, team, 0.0),
-          Map.get(spend, team, 0.0),
-          Map.get(idle, team, 0.0),
+          Map.get(human.teams, team, 0.0),
+          spend |> Map.get(team, %{}) |> Map.get(:spend, 0.0),
+          spend |> Map.get(team, %{}) |> Map.get(:idle, 0.0),
           Enum.filter(resolved, &(&1.team == team)),
           deploy_repos
         )
@@ -85,9 +78,9 @@ defmodule Geared.Analytics.Overview do
       numbers(
         :total,
         deliveries,
-        Timing.people_seconds(sessions),
-        spend |> Map.values() |> Enum.sum(),
-        idle |> Map.values() |> Enum.sum(),
+        human.total,
+        spend |> Map.values() |> Enum.sum_by(& &1.spend),
+        spend |> Map.values() |> Enum.sum_by(& &1.idle),
         resolved,
         deploy_repos
       )
@@ -253,36 +246,24 @@ defmodule Geared.Analytics.Overview do
   end
 
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
-  def total_spend(filters), do: filters |> spend() |> by_team() |> Map.values() |> Enum.sum()
+  def total_spend(filters), do: filters |> spend() |> Map.values() |> Enum.sum_by(& &1.spend)
 
+  # The spend of each team, and the spend of sessions without a commit and
+  # without a pull request link (`idle`). A research or operations session
+  # is one of them, so idle spend is not waste by itself. A subagent thread
+  # counts with the commits of its main session.
   defp spend(filters) do
-    from(e in requests(filters),
-      group_by: selected_as(:team),
-      select: {selected_as(team_sql(e.attributes), :team), sum(cost_sql(e.data))}
+    Rollups.all(
+      "session_hours",
+      filters,
+      """
+      SELECT team, coalesce(sum(cost), 0) AS spend,
+        coalesce(sum(cost) FILTER (WHERE NOT delivered), 0) AS idle
+      FROM rows WHERE requests > 0 GROUP BY team
+      """
     )
-    |> Repo.all()
+    |> Map.new(&{&1.team, &1})
   end
-
-  # Spend of sessions in the window that have no commit and no pull request
-  # link. A research or operations session is one of them, so this is not
-  # waste by itself.
-  defp spend_without_commit(filters) do
-    delivered =
-      from(e in Event,
-        where: e.kind in ["commit", "pull_request"],
-        distinct: true,
-        select: e.session_id
-      )
-
-    from(e in requests(filters),
-      where: e.session_id not in subquery(delivered),
-      group_by: selected_as(:team),
-      select: {selected_as(team_sql(e.attributes), :team), sum(cost_sql(e.data))}
-    )
-    |> Repo.all()
-  end
-
-  defp by_team(rows), do: Map.new(rows, fn {team, v} -> {team, v || 0.0} end)
 
   @doc """
   Human hours and deliveries of each team for each of the last `weeks`
@@ -312,71 +293,52 @@ defmodule Geared.Analytics.Overview do
   The cost of a session is split evenly across its pull requests.
   """
   def spend_flow(filters) do
-    costs =
-      from(e in requests(filters),
-        where: not is_nil(e.session_id),
-        group_by: e.session_id,
-        select: {e.session_id, sum(cost_sql(e.data))}
+    [f] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        , c AS (
+          SELECT root, coalesce(sum(cost), 0) AS cost, bool_or(delivered) AS delivered
+          FROM rows WHERE requests > 0 GROUP BY root
+        ), l AS (
+          SELECT DISTINCT session_id, data->>'url' AS url FROM events
+          WHERE kind = 'pull_request' AND session_id IN (SELECT root FROM c)
+        ), u AS (
+          SELECT l.url, sum(c.cost / n.links) AS cost
+          FROM l JOIN c ON c.root = l.session_id
+          JOIN (SELECT session_id, count(*) AS links FROM l GROUP BY 1) n ON n.session_id = l.session_id
+          GROUP BY l.url
+        ), p AS (
+          SELECT u.cost, pr.state, pr.surviving_lines, pr.additions
+          FROM u JOIN pull_requests pr ON pr.url = u.url
+        ), checked AS (
+          SELECT * FROM p
+          WHERE state = 'merged' AND surviving_lines IS NOT NULL AND additions > 0
+        )
+        SELECT
+          (SELECT coalesce(sum(cost), 0) FROM c) AS total,
+          (SELECT coalesce(sum(cost), 0) FROM c WHERE delivered) AS with_commit,
+          (SELECT coalesce(sum(cost), 0) FROM u) AS in_pr,
+          (SELECT coalesce(sum(cost), 0) FROM p WHERE state = 'merged') AS merged,
+          (SELECT coalesce(sum(cost), 0) FROM p WHERE state = 'closed') AS closed,
+          (SELECT sum(surviving_lines) FROM checked) AS surviving_lines,
+          (SELECT sum(additions) FROM checked) AS additions
+        """
       )
-      |> Repo.all()
-      |> Map.new(fn {id, c} -> {id, c || 0.0} end)
 
-    ids = Map.keys(costs)
-
-    committed =
-      from(e in Event,
-        where: e.kind in ["commit", "pull_request"] and e.session_id in ^ids,
-        distinct: true,
-        select: e.session_id
-      )
-      |> Repo.all()
-      |> MapSet.new()
-
-    pairs =
-      from(e in Event,
-        where: e.kind == "pull_request" and e.session_id in ^ids,
-        distinct: true,
-        select: {e.session_id, fragment("?->>'url'", e.data)}
-      )
-      |> Repo.all()
-
-    prs =
-      from(p in PullRequest, where: p.url in ^Enum.map(pairs, &elem(&1, 1)))
-      |> Repo.all()
-      |> Map.new(&{&1.url, &1})
-
-    by_url = split_cost(pairs, costs)
-
-    state_cost = fn state ->
-      by_url
-      |> Enum.filter(fn {url, _} -> (prs[url] && prs[url].state) == state end)
-      |> Enum.sum_by(&(elem(&1, 1) || 0.0))
-    end
-
-    merged = state_cost.("merged")
-    merged_prs = for {url, %{state: "merged"}} <- prs, Map.has_key?(by_url, url), do: prs[url]
-    checked = Enum.filter(merged_prs, &(&1.surviving_lines && &1.additions && &1.additions > 0))
-
-    survival =
-      if checked != [],
-        do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
-
-    total = costs |> Map.values() |> Enum.sum()
-
-    with_commit =
-      costs |> Enum.filter(&MapSet.member?(committed, elem(&1, 0))) |> Enum.sum_by(&elem(&1, 1))
-
-    in_pr = by_url |> Map.values() |> Enum.reject(&is_nil/1) |> Enum.sum()
+    survival = if f.additions, do: to_number(f.surviving_lines) / to_number(f.additions)
+    merged = f.merged
 
     %{
-      total: total,
-      with_commit: with_commit,
-      without_commit: total - with_commit,
-      in_pr: in_pr,
-      commit_no_pr: max(with_commit - in_pr, 0.0),
+      total: f.total,
+      with_commit: f.with_commit,
+      without_commit: f.total - f.with_commit,
+      in_pr: f.in_pr,
+      commit_no_pr: max(f.with_commit - f.in_pr, 0.0),
       merged: merged,
-      closed: state_cost.("closed"),
-      open: max(in_pr - merged - state_cost.("closed"), 0.0),
+      closed: f.closed,
+      open: max(f.in_pr - merged - f.closed, 0.0),
       surviving: if(survival, do: merged * survival),
       churned: if(survival, do: merged * (1 - survival))
     }

@@ -1,0 +1,631 @@
+defmodule Geared.Rollups do
+  @moduledoc """
+  Values that Geared computes once from the raw rows, so pages do not scan
+  every event of a range (docs/rollups.md).
+
+  Each rollup row belongs to one session. One SQL builder for each table
+  makes the rows of a table from the raw rows that match a filter:
+
+  - `refresh/1` builds the rows of whole sessions again: it deletes their
+    stored rows and inserts new rows in one transaction.
+  - `run/0` refreshes the sessions in `rollup_queue`. `Geared.Activity.insert/3`
+    adds the sessions of each insert to the queue, in the insert
+    transaction. The insert adds rows only, so it locks no rollup row.
+  - `backfill/0` refreshes the sessions of one day of history, from now
+    back to the oldest row. `rollup_state.backfill_before` is the time
+    before which the history is not built yet.
+  - Pages read the stored rows of the whole hours of a window, and build
+    the rows of the two parts outside whole hours, of the queued sessions
+    and of the history that the backfill did not build yet from the raw
+    rows (`source/2`). So a page gives the same result before and after
+    the job.
+
+  Only one process refreshes at a time (`Geared.Rollups.Worker`), so two
+  refreshes of one session never meet.
+
+  The team, person and agent of a rollup row are those of its session
+  (`Geared.Activity.SessionFacts`): the OpenTelemetry team and person when
+  the session has them. A Codex subagent thread keeps its own session ID
+  and has its main session in `root`. The mode and the commits are those of
+  the main session.
+  """
+
+  alias Geared.Repo
+  alias Geared.Activity.SessionFacts
+  alias Geared.Analytics.{Attention, Savings}
+
+  @session ~w(session_id root agent team person)
+  @measures ~w(commits pull_requests lines_added lines_removed edits_accepted edits_rejected human_seconds agent_seconds)
+  @hour_tables ~w(session_hours session_hour_models session_hour_tools session_hour_decisions)
+
+  @cost "(data->>'cost_usd')::float8"
+
+  # {column, SQL over the events of one session hour, value without events}
+  defp event_sums do
+    {edit, shell, web, web_prefix} = Attention.categories()
+
+    [
+      {"project", "max(attributes->>'project') FILTER (WHERE kind = 'request')", nil},
+      {"events", "count(*)", 0},
+      {"first", "min(time)", nil},
+      {"last", "max(time)", nil},
+      {"requests", "count(*) FILTER (WHERE kind = 'request')", 0},
+      {"priced", "count(#{@cost}) FILTER (WHERE kind = 'request')", 0},
+      {"cost", "sum(#{@cost}) FILTER (WHERE kind = 'request')", nil},
+      {"estimated_cost",
+       "sum(#{@cost}) FILTER (WHERE kind = 'request' AND (data->>'cost_estimated')::boolean)",
+       nil}
+    ] ++
+      for(
+        t <- ~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens),
+        do: {t, "coalesce(sum((data->>'#{t}')::bigint) FILTER (WHERE kind = 'request'), 0)", 0}
+      ) ++
+      [
+        {"api_errors", "count(*) FILTER (WHERE kind = 'api_error')", 0},
+        {"tool_calls", "count(*) FILTER (WHERE kind = 'tool_result')", 0},
+        {"tool_failures",
+         "count(*) FILTER (WHERE kind = 'tool_result' AND (data->>'success')::boolean = false)",
+         0},
+        {"edit_calls", tool_count(edit), 0},
+        {"shell_calls", tool_count(shell), 0},
+        {"web_calls",
+         "count(*) FILTER (WHERE kind = 'tool_result' AND (data->>'tool' IN (#{quote_list(web)}) OR data->>'tool' LIKE '#{web_prefix}%'))",
+         0},
+        {"approvals",
+         "count(*) FILTER (WHERE kind = 'tool_decision' AND data->>'decided_by' = 'user' AND data->>'decision' = 'accept')",
+         0},
+        {"commits", "count(*) FILTER (WHERE kind = 'commit')", 0}
+      ]
+  end
+
+  defp tool_count(tools),
+    do: "count(*) FILTER (WHERE kind = 'tool_result' AND data->>'tool' IN (#{quote_list(tools)}))"
+
+  defp quote_list(values), do: Enum.map_join(values, ", ", &quote_text/1)
+  defp quote_text(nil), do: "NULL"
+  defp quote_text(v), do: "'" <> String.replace(v, "'", "''") <> "'"
+
+  defp point_sums do
+    [{"points", "count(*)", 0}] ++
+      for m <- @measures,
+          do:
+            {"m_#{m}",
+             "coalesce(sum(value) FILTER (WHERE measure = '#{m}' AND temporality = 1), 0)", 0}
+  end
+
+  @doc "The columns of a rollup table, in the order of its builder."
+  def columns("session_hours"),
+    do:
+      @session ++
+        ~w(hour interactive committed delivered) ++
+        Enum.map(event_sums(), &elem(&1, 0)) ++ Enum.map(point_sums(), &elem(&1, 0))
+
+  def columns("session_hour_models"),
+    do:
+      @session ++
+        ~w(hour model thread agent_type age requests priced cost input_tokens output_tokens cache_read_tokens cache_creation_tokens split_input split_cache_read split_cache_write split_output unpriced)
+
+  def columns("session_hour_tools"),
+    do:
+      @session ++
+        ~w(hour hooked tool skill calls failures result_calls result_bytes size_calls size_bytes)
+
+  def columns("session_hour_decisions"),
+    do: @session ++ ~w(hour tool command decisions by_user rejected automatic)
+
+  def columns("session_turns"),
+    do: @session ++ ~w(interactive started_at ended_at next_at human_end short)
+
+  def columns("session_savings"), do: @session ++ ~w(hour rule label usd entries)
+
+  # The session columns of a row of session `s`, with the own facts `f`.
+  defp session_select(s) do
+    "#{s}.session_id, coalesce(f.root, #{s}.session_id) AS root, f.agent, " <>
+      "coalesce(f.otel_team, f.team) AS team, coalesce(f.otel_person, f.person) AS person"
+  end
+
+  # The facts `f` of the sessions in `ids`, and `r` of their main sessions.
+  defp facts(ids) do
+    """
+    f AS (#{SessionFacts.merged_sql(ids)}),
+    r AS (#{SessionFacts.merged_sql("SELECT coalesce(root, session_id) FROM f")})
+    """
+  end
+
+  defp facts_join(s),
+    do:
+      "LEFT JOIN f ON f.session_id = #{s}.session_id LEFT JOIN r ON r.session_id = coalesce(f.root, #{s}.session_id)"
+
+  defp events(filter, kinds \\ nil) do
+    kinds = if kinds, do: "kind IN (#{quote_list(kinds)})", else: "kind IS NOT NULL"
+
+    """
+    e AS MATERIALIZED (
+      SELECT id, session_id, time, kind, data, attributes FROM events
+      WHERE #{kinds} AND session_id IS NOT NULL AND (#{filter})
+    )
+    """
+  end
+
+  @doc """
+  The SQL that builds the rows of `table` from the raw rows that match
+  `filter`, a condition on `time` and `session_id` of events and metric
+  points. The rows come in the order of `columns/1`.
+  """
+  def build("session_hours", filter) do
+    sums = event_sums()
+    points = point_sums()
+
+    """
+    WITH #{events(filter)},
+    p AS MATERIALIZED (
+      SELECT session_id, time, measure, value, temporality FROM metric_points
+      WHERE measure IS NOT NULL AND session_id IS NOT NULL AND (#{filter})
+    ),
+    ge AS (
+      SELECT session_id, date_trunc('hour', time) AS hour,
+        #{Enum.map_join(sums, ",\n    ", fn {c, sql, _} -> "#{sql} AS #{c}" end)}
+      FROM e GROUP BY 1, 2
+    ),
+    gp AS (
+      SELECT session_id, date_trunc('hour', time) AS hour,
+        #{Enum.map_join(points, ",\n    ", fn {c, sql, _} -> "#{sql} AS #{c}" end)}
+      FROM p GROUP BY 1, 2
+    ),
+    g AS (SELECT * FROM ge FULL JOIN gp USING (session_id, hour)),
+    #{facts("SELECT session_id FROM g")}
+    SELECT #{session_select("g")}, g.hour,
+      coalesce(r.acted, false) OR NOT coalesce(r.headless, false),
+      coalesce(r.committed, false), coalesce(r.delivered, false),
+      #{Enum.map_join(sums ++ points, ", ", fn
+      {c, _, nil} -> "g.#{c}"
+      {c, _, d} -> "coalesce(g.#{c}, #{d})"
+    end)}
+    FROM g #{facts_join("g")}
+    """
+  end
+
+  def build("session_hour_models", filter) do
+    parts = ~w(input cache_read cache_write output)
+
+    tokens = %{
+      "input" => "input_tokens",
+      "cache_read" => "cache_read_tokens",
+      "cache_write" => "cache_creation_tokens",
+      "output" => "output_tokens"
+    }
+
+    """
+    WITH #{events(filter, ["request"])},
+    #{facts("SELECT DISTINCT session_id FROM e")},
+    p AS (#{prices_sql()}),
+    x AS (
+      SELECT #{session_select("e")}, date_trunc('hour', e.time) AS hour, e.data->>'model' AS model,
+        CASE WHEN f.root IS NOT NULL THEN 'subagent' ELSE coalesce(e.data->>'thread', 'main') END AS thread,
+        coalesce(e.data->>'agent_type', f.thread_type) AS agent_type,
+        width_bucket(extract(epoch FROM e.time - f.first_at)::float8 / 3600, ARRAY[0, 1, 2, 4, 8]::float8[]) AS age,
+        (e.data->>'cost_usd')::float8 AS cost, p.model IS NOT NULL AS listed,
+        #{Enum.map_join(Map.values(tokens), ", ", &"(e.data->>'#{&1}')::bigint AS #{&1}")},
+        #{Enum.map_join(parts, ", ", &"coalesce((e.data->>'#{tokens[&1]}')::float8, 0) * p.#{&1} AS p_#{&1}")}
+      FROM e #{facts_join("e")} LEFT JOIN p ON p.model = e.data->>'model'
+    ),
+    y AS (SELECT x.*, #{Enum.map_join(parts, " + ", &"p_#{&1}")} AS estimate FROM x)
+    SELECT session_id, root, agent, team, person, hour, model, thread, agent_type, age,
+      count(*), count(cost), sum(cost),
+      #{Enum.map_join(~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens), ", ", &"coalesce(sum(#{&1}), 0)")},
+      #{Enum.map_join(parts, ", ", &"coalesce(sum(CASE WHEN listed AND estimate > 0 THEN p_#{&1} * coalesce(cost / estimate, 1.0) END), 0)")},
+      coalesce(sum(CASE WHEN NOT listed OR estimate <= 0 THEN cost END), 0)
+    FROM y
+    GROUP BY session_id, root, agent, team, person, hour, model, thread, agent_type, age
+    """
+  end
+
+  def build("session_hour_tools", filter) do
+    """
+    WITH #{events(filter, ["tool_result", "tool_size"])},
+    #{facts("SELECT DISTINCT session_id FROM e")}
+    SELECT #{session_select("e")}, date_trunc('hour', e.time) AS hour,
+      coalesce(f.hooked, false), e.data->>'tool' AS tool, e.data->>'skill' AS skill,
+      count(*) FILTER (WHERE kind = 'tool_result'),
+      count(*) FILTER (WHERE kind = 'tool_result' AND (e.data->>'success')::boolean = false),
+      count(*) FILTER (WHERE kind = 'tool_result' AND e.data->>'result_bytes' IS NOT NULL),
+      coalesce(sum((e.data->>'result_bytes')::bigint) FILTER (WHERE kind = 'tool_result'), 0),
+      count(*) FILTER (WHERE kind = 'tool_size'),
+      coalesce(sum((e.data->>'result_bytes')::bigint) FILTER (WHERE kind = 'tool_size'), 0)
+    FROM e #{facts_join("e")}
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+    """
+  end
+
+  # The command of a decision comes from the tool result with the same
+  # call ID, at any time in the session.
+  def build("session_hour_decisions", filter) do
+    """
+    WITH #{events(filter, ["tool_decision"])},
+    #{facts("SELECT DISTINCT session_id FROM e")}
+    SELECT #{session_select("e")}, date_trunc('hour', e.time) AS hour, e.data->>'tool' AS tool,
+      coalesce(e.data->>'command', c.command) AS command,
+      count(*),
+      count(*) FILTER (WHERE e.data->>'decided_by' = 'user' AND e.data->>'decision' = 'accept'),
+      count(*) FILTER (WHERE e.data->>'decision' = 'reject'),
+      count(*) FILTER (WHERE e.data->>'decided_by' = 'config')
+    FROM e #{facts_join("e")}
+    LEFT JOIN LATERAL (
+      SELECT max(t.data->>'command') AS command FROM events t
+      WHERE t.kind = 'tool_result' AND t.session_id = e.session_id
+        AND t.data->>'call_id' = e.data->>'call_id'
+    ) c ON true
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+    """
+  end
+
+  # One row for each turn of a main session (`Geared.Analytics.Timing`),
+  # from all its rows that match `filter`. The filter must take whole
+  # sessions. A turn end and a prompt in the same second keep that order,
+  # because hook times have whole seconds.
+  def build("session_turns", filter) do
+    """
+    WITH #{events(filter)},
+    #{facts("SELECT DISTINCT session_id FROM e")},
+    c AS (
+      SELECT session_id, cycle, min(time) FILTER (WHERE human) AS prompt,
+        min(time) FILTER (WHERE stop) AS stop, max(time) AS last, bool_or(human AND short) AS short
+      FROM (
+        SELECT session_id, time, short, human, stop,
+          count(*) FILTER (WHERE human)
+            OVER (PARTITION BY session_id ORDER BY time, stop DESC, human DESC ROWS UNBOUNDED PRECEDING)
+            AS cycle
+        FROM (
+          SELECT session_id, time,
+            (data->>'prompt_length')::int < #{Geared.Analytics.Timing.short_threshold()} AS short,
+            kind = 'turn_end' AND coalesce((data->>'background_tasks')::int, 0) = 0 AS stop,
+            CASE
+              WHEN bool_or(kind = 'turn_start' AND data->>'prompt_id' IS NOT NULL) OVER w
+                THEN kind = 'turn_start' AND coalesce(data->>'prompt_origin', 'human') = 'human'
+              WHEN bool_or(kind = 'prompt') OVER w THEN kind = 'prompt'
+              ELSE kind = 'turn_start'
+            END AS human
+          FROM e
+          WINDOW w AS (PARTITION BY session_id)
+        ) h
+      ) n
+      GROUP BY session_id, cycle
+    ),
+    t AS (
+      SELECT session_id, prompt, coalesce(stop, last) AS finish,
+        lead(prompt) OVER (PARTITION BY session_id ORDER BY cycle) AS next, coalesce(short, false) AS short
+      FROM c WHERE cycle > 0
+    )
+    SELECT #{session_select("t")}, coalesce(f.acted, false) OR NOT coalesce(f.headless, false),
+      t.prompt, t.finish, t.next,
+      CASE WHEN t.next - t.finish <= interval '#{Geared.Analytics.Timing.away()} seconds' THEN t.next ELSE t.finish END,
+      t.short
+    FROM t #{facts_join("t")}
+    WHERE f.root IS NULL
+    """
+  end
+
+  # The list prices of the models, for the split of the cost by token type
+  # (`Geared.Analytics.Context`). A price change applies to rows that the
+  # job builds after it.
+  defp prices_sql do
+    unit = %{
+      "input_tokens" => 1,
+      "cache_read_tokens" => 1,
+      "cache_creation_tokens" => 1,
+      "output_tokens" => 1
+    }
+
+    rows =
+      for {model, _} <- Application.get_env(:geared, :model_prices, %{}),
+          p = Geared.Activity.Prices.split(model, unit) do
+        "(#{quote_text(model)}, " <>
+          Enum.map_join(~w(input cache_read cache_write output), ", ", &"#{p[&1] * 1.0}::float8") <>
+          ")"
+      end
+
+    case rows do
+      [] ->
+        "SELECT NULL::text AS model, 0::float8 AS input, 0::float8 AS cache_read, 0::float8 AS cache_write, 0::float8 AS output WHERE false"
+
+      rows ->
+        "SELECT * FROM (VALUES #{Enum.join(rows, ", ")}) AS v(model, input, cache_read, cache_write, output)"
+    end
+  end
+
+  ## Refresh
+
+  @doc """
+  Builds the rows of these sessions again in every table, with the subagent
+  threads of these sessions, from their raw rows. Rows older than the
+  retention limit stay as they are, because their raw rows are gone.
+  """
+  def refresh([]), do: :ok
+
+  def refresh(session_ids) do
+    limit = retention_limit()
+
+    Repo.transaction(
+      fn ->
+        %{rows: rows} =
+          Repo.query!(
+            "SELECT DISTINCT unnest($1::text[]) UNION SELECT session_id FROM session_facts WHERE root = ANY($1)",
+            [Enum.uniq(session_ids)]
+          )
+
+        ids = Enum.map(rows, &hd/1)
+        filter = "session_id = ANY($1) AND time >= $2"
+
+        for table <- @hour_tables do
+          Repo.query!("DELETE FROM #{table} WHERE session_id = ANY($1) AND hour >= $2", [
+            ids,
+            limit
+          ])
+
+          insert(table, filter, [ids, limit])
+        end
+
+        Repo.query!("DELETE FROM session_turns WHERE session_id = ANY($1) AND started_at >= $2", [
+          ids,
+          limit
+        ])
+
+        insert("session_turns", filter, [ids, limit])
+
+        Repo.query!("DELETE FROM session_savings WHERE session_id = ANY($1) AND hour >= $2", [
+          ids,
+          limit
+        ])
+
+        insert_savings(Savings.rows(ids, limit))
+      end,
+      timeout: :infinity
+    )
+
+    :ok
+  end
+
+  defp insert(table, filter, params) do
+    Repo.query!(
+      "INSERT INTO #{table} (#{Enum.join(columns(table), ", ")}) #{build(table, filter)}",
+      params,
+      timeout: :infinity
+    )
+  end
+
+  defp insert_savings(rows) do
+    rows
+    |> Enum.chunk_every(2000)
+    |> Enum.each(&Repo.insert_all("session_savings", &1))
+  end
+
+  @doc """
+  The hour from which raw rows are complete: the retention limit, rounded
+  up to an hour.
+  """
+  def retention_limit do
+    case Geared.Retention.raw_days() do
+      nil ->
+        ~U[1970-01-01 00:00:00.000000Z]
+
+      days ->
+        DateTime.utc_now() |> DateTime.add(-days * 86_400) |> ceil_hour()
+    end
+  end
+
+  @doc """
+  Refreshes the queued sessions and removes the queue rows that it saw.
+  Returns the number of sessions.
+  """
+  def run do
+    {:ok, count} =
+      Repo.transaction(
+        fn ->
+          # One refresh at a time, also with more than one node.
+          %{rows: [[locked]]} = Repo.query!("SELECT pg_try_advisory_xact_lock(4242001)")
+
+          with true <- locked,
+               %{rows: [[max]]} when max != nil <- Repo.query!("SELECT max(id) FROM rollup_queue") do
+            %{rows: rows} =
+              Repo.query!("SELECT DISTINCT session_id FROM rollup_queue WHERE id <= $1", [max])
+
+            refresh(Enum.map(rows, &hd/1))
+            Repo.query!("DELETE FROM rollup_queue WHERE id <= $1", [max])
+            length(rows)
+          else
+            _ -> 0
+          end
+        end,
+        timeout: :infinity
+      )
+
+    count
+  end
+
+  @doc "Adds sessions to the queue. `Geared.Activity.insert/3` calls it in its transaction."
+  def enqueue([]), do: :ok
+
+  def enqueue(session_ids) do
+    Repo.query!("INSERT INTO rollup_queue (session_id) SELECT DISTINCT unnest($1::text[])", [
+      Enum.uniq(session_ids)
+    ])
+
+    :ok
+  end
+
+  ## Backfill
+
+  @doc "The time before which the backfill did not build the history yet, or nil when it is done."
+  def backfill_before do
+    case Repo.query!("SELECT backfill_before FROM rollup_state WHERE id = 1").rows do
+      [[%NaiveDateTime{} = t]] -> DateTime.from_naive!(t, "Etc/UTC")
+      [[%DateTime{} = t]] -> t
+      _ -> nil
+    end
+  end
+
+  def backfilled?, do: backfill_before() == nil
+
+  @doc """
+  Refreshes the sessions with a raw row in the day before
+  `backfill_before`, and moves it one day back. Returns `:done` when no
+  older row exists, else `:more`.
+  """
+  def backfill(step \\ 86_400) do
+    case backfill_before() do
+      nil ->
+        :done
+
+      before ->
+        since = DateTime.add(before, -step)
+
+        %{rows: rows} =
+          Repo.query!(
+            "SELECT session_id FROM events WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL UNION SELECT session_id FROM metric_points WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL",
+            [since, before],
+            timeout: :infinity
+          )
+
+        refresh(Enum.map(rows, &hd/1))
+
+        %{rows: [[older]]} =
+          Repo.query!(
+            "SELECT EXISTS (SELECT 1 FROM events WHERE time < $1) OR EXISTS (SELECT 1 FROM metric_points WHERE time < $1)",
+            [since]
+          )
+
+        next = if older, do: since
+        Repo.query!("UPDATE rollup_state SET backfill_before = $1 WHERE id = 1", [next])
+        if older, do: :more, else: :done
+    end
+  end
+
+  ## Reading
+
+  @doc """
+  The hours `{h1, h2}` of a window that the stored rows cover: the whole
+  hours inside it that the backfill built. The parts `[since, h1)` and
+  `[h2, until)` come from raw rows.
+  """
+  def split(filters), do: filters |> bounds() |> Tuple.delete_at(2)
+
+  # `{h1, h2, built}`: the stored hours, and the time from which the
+  # backfill built the sessions (`since` when it is done).
+  defp bounds(%{since: since, until: until}) do
+    backfill = backfill_before()
+    h1 = min_time(ceil_hour(since), until)
+    h1 = if backfill, do: min_time(max_time(h1, backfill), until), else: h1
+    h2 = max_time(floor_hour(until), h1)
+    built = if backfill, do: min_time(max_time(backfill, since), until), else: since
+    {h1, h2, built}
+  end
+
+  defp max_time(a, b), do: Enum.max([a, b], DateTime)
+  defp min_time(a, b), do: Enum.min([a, b], DateTime)
+
+  def floor_hour(%DateTime{} = t), do: %{t | minute: 0, second: 0, microsecond: {0, 6}}
+
+  def ceil_hour(%DateTime{} = t) do
+    floor = floor_hour(t)
+    if DateTime.compare(floor, t) == :eq, do: floor, else: DateTime.add(floor, 3600)
+  end
+
+  @doc """
+  Runs `sql` over the rows of `table` in the filters, which `sql` reads as
+  `rows`. `$1` to `$7` are the window, the hours of `split/1` and the team,
+  person and agent filters, `$8` is the time from which the backfill built
+  the sessions, and `params` follow from `$9`. Returns maps
+  with the column names as keys.
+  """
+  def all(table, filters, sql, params \\ []) do
+    {h1, h2, built} = bounds(filters)
+    teams = if filters.teams == :all, do: nil, else: filters.teams
+
+    query = """
+    WITH src AS (#{source(table)}),
+    rows AS (
+      SELECT * FROM src
+      WHERE ($5::text[] IS NULL OR team = ANY($5)) AND ($6::text IS NULL OR person = $6)
+        AND ($7::text IS NULL OR agent = $7)
+        AND ($1::timestamp, $2::timestamp, $3::timestamp, $4::timestamp, $8::timestamp) IS NOT NULL
+    )
+    #{sql}
+    """
+
+    Repo.query!(
+      query,
+      [
+        filters.since,
+        filters.until,
+        h1,
+        h2,
+        teams,
+        filters[:person],
+        filters[:agent],
+        built | params
+      ]
+    )
+    |> maps()
+  end
+
+  # The stored rows of the whole hours, and the rows that the builder makes
+  # from the raw rows of the edges and of the queued sessions.
+  defp source(table) when table in @hour_tables do
+    cols = Enum.join(columns(table), ", ")
+
+    """
+    SELECT #{cols} FROM #{table} s
+    WHERE s.hour >= $3 AND s.hour < $4
+      AND NOT EXISTS (SELECT 1 FROM rollup_queue q WHERE q.session_id = s.session_id)
+    UNION ALL
+    SELECT #{cols} FROM (#{build(table, "(time >= $1 AND time < $3) OR (time >= $4 AND time < $2)")}) b(#{cols})
+    UNION ALL
+    SELECT #{cols} FROM (#{build(table, "session_id IN (SELECT session_id FROM rollup_queue) AND time >= $3 AND time < $4")}) q(#{cols})
+    """
+  end
+
+  # Turns of the sessions that the job did not build come from their raw
+  # rows: the queued sessions, and during the backfill, the sessions with
+  # a row before `backfill_before` in the window.
+  defp source("session_turns") do
+    cols = Enum.join(columns("session_turns"), ", ")
+
+    """
+    SELECT #{cols} FROM session_turns s
+    WHERE s.human_end >= $1 AND s.started_at < $2
+      AND NOT EXISTS (SELECT 1 FROM (#{unbuilt()}) u WHERE u.session_id = s.session_id)
+    UNION ALL
+    SELECT #{cols} FROM (#{build("session_turns", "session_id IN (#{unbuilt()})")}) b(#{cols})
+    WHERE b.human_end >= $1 AND b.started_at < $2
+    """
+  end
+
+  defp source("session_savings") do
+    """
+    SELECT #{Enum.join(columns("session_savings"), ", ")} FROM session_savings s
+    WHERE s.hour >= $3 AND s.hour < $4
+      AND NOT EXISTS (SELECT 1 FROM (#{unbuilt()}) u WHERE u.session_id = s.session_id)
+    """
+  end
+
+  @doc """
+  SQL for the sessions whose rows the job did not build: the queued
+  sessions, and during the backfill, the sessions with a raw row between
+  `$1` and `$8`.
+  """
+  def unbuilt do
+    "SELECT session_id FROM rollup_queue UNION SELECT session_id FROM events WHERE time >= $1 AND time < $8"
+  end
+
+  # Postgres sums integers as numeric. A whole numeric becomes an integer.
+  defp maps(%{columns: columns, rows: rows}) do
+    keys = Enum.map(columns, &String.to_atom/1)
+    Enum.map(rows, fn row -> keys |> Enum.zip(Enum.map(row, &number/1)) |> Map.new() end)
+  end
+
+  defp number(%Decimal{} = d) do
+    if Decimal.integer?(d), do: Decimal.to_integer(d), else: Decimal.to_float(d)
+  end
+
+  defp number(v), do: v
+end

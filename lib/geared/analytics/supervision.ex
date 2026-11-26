@@ -36,10 +36,7 @@ defmodule Geared.Analytics.Supervision do
   session in the session and after-hours counts.
   """
 
-  import Ecto.Query
-  import Geared.Analytics.Query
-  alias Geared.Repo
-  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.{Repo, Rollups}
   alias Geared.Analytics.Timing
 
   @long_day 10 * 3600
@@ -47,46 +44,122 @@ defmodule Geared.Analytics.Supervision do
 
   @doc "One row for each person with a session in the filters, in name order."
   def load(filters) do
-    keyboard = keyboard_seconds(filters)
-    approvals = approvals(filters)
+    tz = Geared.Analytics.timezone()
+    days = filters |> days(tz) |> Enum.group_by(& &1.person)
+    turns = filters |> turns() |> Map.new(&{&1.person, &1})
 
-    filters
-    |> Timing.load()
-    |> Enum.filter(& &1.person)
-    |> Enum.group_by(& &1.person)
-    |> Enum.map(fn {person, sessions} ->
-      own = Enum.filter(sessions, &(&1.mode == :interactive))
-      ids = Enum.map(sessions, & &1.session_id)
-
-      daily =
-        daily(
-          for s <- own, {start, finish} <- s.turns, p <- split_at_midnight(start, finish), do: p
-        )
-
+    for s <- sessions(filters, tz) do
+      daily = Map.get(days, s.person, [])
+      t = Map.get(turns, s.person, %{human: 0.0, wait: 0.0, short: 0})
       peaks = Enum.map(daily, & &1.peak)
-      agent_seconds = Enum.sum_by(daily, & &1.active)
+      agent_seconds = Enum.sum_by(daily, &Timing.float(&1.active))
 
       %{
-        person: person,
-        team:
-          sessions |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> Enum.max(fn -> nil end),
-        sessions: length(own),
-        autonomous: length(sessions) - length(own),
+        person: s.person,
+        team: s.team,
+        sessions: s.sessions,
+        autonomous: s.autonomous,
         median_peak: median(peaks),
         max_peak: Enum.max(peaks, fn -> nil end),
         agent_hours: agent_seconds / 3600,
-        human_hours: own |> Enum.flat_map(& &1.human) |> Timing.seconds() |> Kernel./(3600),
-        keyboard_hours: Enum.sum_by(ids, &(keyboard[&1] || 0)) / 3600,
-        wait_hours: own |> Enum.flat_map(& &1.waits) |> Enum.sum() |> Kernel./(3600),
-        short_prompts: Enum.sum_by(sessions, & &1.short_prompts),
-        approvals: Enum.sum_by(ids, &(approvals[&1] || 0)),
-        after_hours: Enum.count(own, &after_hours?(&1.first)),
-        long_days: Enum.count(daily, &long_day?(&1.active)),
+        human_hours: t.human / 3600,
+        keyboard_hours: Timing.float(s.keyboard) / 3600,
+        wait_hours: t.wait / 3600,
+        short_prompts: t.short,
+        approvals: s.approvals,
+        after_hours: s.after_hours,
+        long_days: Enum.count(daily, &long_day?(Timing.float(&1.active))),
         days: length(daily)
       }
       |> with_rates()
-    end)
-    |> Enum.sort_by(& &1.person)
+    end
+  end
+
+  # The sessions of each person with a row in the filters. A session is
+  # after hours when it started before 8:00 or from 19:00, or on a Saturday
+  # or Sunday.
+  defp sessions(filters, tz) do
+    Rollups.all(
+      "session_hours",
+      filters,
+      """
+      SELECT person, max(team) AS team, count(*) FILTER (WHERE interactive) AS sessions,
+        count(*) FILTER (WHERE NOT interactive) AS autonomous,
+        coalesce(sum(approvals), 0) AS approvals, coalesce(sum(keyboard), 0) AS keyboard,
+        count(*) FILTER (WHERE interactive AND (extract(isodow FROM local) IN (6, 7)
+          OR local::time < '08:00' OR local::time >= '19:00')) AS after_hours
+      FROM (
+        SELECT root, max(person) AS person, max(team) AS team, bool_or(interactive) AS interactive,
+          (min(first) AT TIME ZONE 'UTC') AT TIME ZONE $9 AS local,
+          sum(approvals) AS approvals, sum(m_human_seconds) AS keyboard
+        FROM rows GROUP BY root HAVING sum(events) > 0
+      ) s
+      WHERE person IS NOT NULL
+      GROUP BY person ORDER BY person
+      """,
+      [tz]
+    )
+  end
+
+  # The human seconds, the wait seconds and the short prompts of each
+  # person.
+  defp turns(filters) do
+    Rollups.all(
+      "session_turns",
+      filters,
+      """
+      , h AS (#{Timing.human_sql()} AND person IS NOT NULL)
+      SELECT a.person, a.wait, a.short, coalesce(h.seconds, 0) AS human FROM (
+        SELECT person,
+          coalesce(sum(extract(epoch FROM next_at - ended_at)) FILTER (WHERE interactive
+            AND next_at >= $1 AND next_at < $2 AND next_at - ended_at <= interval '#{Timing.away()} seconds'), 0) AS wait,
+          count(*) FILTER (WHERE short AND started_at >= $1 AND started_at < $2) AS short
+        FROM rows WHERE person IS NOT NULL GROUP BY person
+      ) a
+      LEFT JOIN (#{Timing.union_seconds("SELECT * FROM h", ["person"])}) h ON h.person = a.person
+      """
+    )
+    |> Enum.map(&%{&1 | wait: Timing.float(&1.wait), human: Timing.float(&1.human)})
+  end
+
+  # For each person and local day: the agent seconds (the union of the
+  # turns, cut at each local midnight) and the peak of parallel sessions:
+  # the highest number of turns that overlap for at least one minute. A day
+  # with a turn has a peak of at least 1. Turns that only touch do not
+  # overlap.
+  defp days(filters, tz) do
+    Rollups.all(
+      "session_turns",
+      filters,
+      """
+      , t AS (
+        SELECT person, (greatest(started_at, $1) AT TIME ZONE 'UTC') AT TIME ZONE $9 AS s,
+          (least(ended_at, $2) AT TIME ZONE 'UTC') AT TIME ZONE $9 AS f
+        FROM rows WHERE interactive AND person IS NOT NULL AND ended_at >= $1
+      ), d AS (
+        SELECT person, s, f, generate_series(date_trunc('day', s),
+          date_trunc('day', CASE WHEN f > s THEN f - interval '1 microsecond' ELSE s END),
+          interval '1 day') AS day
+        FROM t
+      ), p AS (
+        SELECT person, day::date AS date, greatest(s, day) AS s, least(f, day + interval '1 day') AS f
+        FROM d
+      ), ev AS (
+        SELECT person, date, s AS t, 1 AS d FROM p UNION ALL SELECT person, date, f, -1 FROM p
+      ), run AS (
+        SELECT person, date, t, sum(d) OVER w AS n, lead(t) OVER w AS next FROM ev
+        WINDOW w AS (PARTITION BY person, date ORDER BY t, d ROWS UNBOUNDED PRECEDING)
+      ), peaks AS (
+        SELECT person, date,
+          greatest(1, max(n) FILTER (WHERE next - t >= interval '#{@together} seconds')) AS peak
+        FROM run GROUP BY person, date
+      )
+      SELECT a.person, a.date, a.seconds AS active, peaks.peak
+      FROM (#{Timing.union_seconds("SELECT person, date, s, f FROM p", ["person", "date"])}) a
+      JOIN peaks ON peaks.person = a.person AND peaks.date = a.date
+      """,
+      [tz]
+    )
   end
 
   @doc """
@@ -151,94 +224,6 @@ defmodule Geared.Analytics.Supervision do
 
   defp rate(_count, hours) when hours == 0, do: nil
   defp rate(count, hours), do: count / hours
-
-  # For each local day: the peak of parallel sessions and the active seconds
-  # (the union of the pieces).
-  defp daily(pieces) do
-    pieces
-    |> Enum.group_by(fn {date, _, _} -> date end, fn {_, s, f} -> {s, f} end)
-    |> Enum.map(fn {date, intervals} ->
-      %{date: date, peak: peak(intervals), active: Timing.seconds(intervals)}
-    end)
-  end
-
-  # The keyboard time that Claude Code measures, for each session.
-  defp keyboard_seconds(filters) do
-    from(p in MetricPoint,
-      where: p.measure == "human_seconds" and p.temporality == delta(),
-      group_by: p.session_id,
-      select: {p.session_id, sum(p.value)}
-    )
-    |> scope(filters)
-    |> Repo.all()
-    |> Map.new()
-  end
-
-  # Approvals by hand of each session, as in `Geared.Analytics.Attention`.
-  defp approvals(filters) do
-    from(e in Event,
-      where:
-        e.kind == "tool_decision" and not is_nil(e.session_id) and
-          fragment("?->>'decided_by' = 'user'", e.data) and
-          fragment("?->>'decision' = 'accept'", e.data),
-      group_by: e.session_id,
-      select: {e.session_id, count(e.id)}
-    )
-    |> scope(filters)
-    |> Repo.all()
-    |> Map.new()
-  end
-
-  @doc """
-  Cuts a span at each local midnight. Returns `{date, start, finish}`
-  pieces, one for each day that the span touches.
-  """
-  def split_at_midnight(%NaiveDateTime{} = start, %NaiveDateTime{} = finish) do
-    date = NaiveDateTime.to_date(start)
-    midnight = NaiveDateTime.new!(Date.add(date, 1), ~T[00:00:00])
-
-    if NaiveDateTime.compare(finish, midnight) == :gt do
-      [{date, start, midnight} | split_at_midnight(midnight, finish)]
-    else
-      [{date, start, finish}]
-    end
-  end
-
-  @doc """
-  The highest number of intervals that overlap for at least one minute. A
-  day with activity has a peak of at least 1. Intervals that only touch (one
-  ends when the next starts) do not overlap.
-  """
-  def peak([]), do: 0
-
-  def peak(intervals) do
-    intervals
-    |> Enum.flat_map(fn {s, f} -> [{s, 1}, {f, -1}] end)
-    # At the same time, an end comes before a start.
-    |> Enum.sort(fn {t1, d1}, {t2, d2} ->
-      case NaiveDateTime.compare(t1, t2) do
-        :eq -> d1 <= d2
-        order -> order == :lt
-      end
-    end)
-    # Before each change, `n` intervals were open since `since`.
-    |> Enum.reduce({0, nil, 1}, fn {t, delta}, {n, since, best} ->
-      held = since != nil and NaiveDateTime.diff(t, since) >= @together
-      {n + delta, t, if(held, do: max(best, n), else: best)}
-    end)
-    |> elem(2)
-  end
-
-  @doc """
-  Whether a local time is outside working hours: before 8:00, from 19:00,
-  or on a Saturday or Sunday.
-  """
-  def after_hours?(%NaiveDateTime{} = local) do
-    time = NaiveDateTime.to_time(local)
-
-    Date.day_of_week(local) in [6, 7] or Time.compare(time, ~T[08:00:00]) == :lt or
-      Time.compare(time, ~T[19:00:00]) != :lt
-  end
 
   @doc "Whether a day with these agent seconds has more than 10 agent hours."
   def long_day?(agent_seconds), do: agent_seconds > @long_day

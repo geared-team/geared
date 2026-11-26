@@ -35,9 +35,8 @@ defmodule Geared.Analytics.Modes do
   """
 
   import Ecto.Query
-  import Geared.Analytics.Query
-  alias Geared.Repo
-  alias Geared.Activity.{Event, MetricPoint, SessionFacts}
+  alias Geared.{Repo, Rollups}
+  alias Geared.Activity.SessionFacts
 
   @doc """
   The mode from the signals of one session: `headless` (a marker from rule
@@ -52,46 +51,33 @@ defmodule Geared.Analytics.Modes do
     end
   end
 
-  @doc "The mode of each session in `ids`, as a map. Every ID is in the map."
+  @doc """
+  The mode of each session in `ids`, as a map. Every ID is in the map. The
+  signals are facts of the session (`Geared.Activity.SessionFacts`).
+  """
   def of(ids) do
     ids = ids |> Enum.reject(&is_nil/1) |> Enum.uniq()
 
-    # The marker of rule 2 is a fact of the session (`SessionFacts`).
-    headless =
+    facts =
       from(f in SessionFacts,
         where: f.session_id in ^ids,
         group_by: f.session_id,
-        select: {f.session_id, fragment("bool_or(?)", f.headless)}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    hand =
-      from(e in Event,
-        where:
-          e.kind == "tool_decision" and e.source == "otel" and e.session_id in ^ids and
-            fragment("?->>'decided_by' = 'user'", e.data),
-        group_by: e.session_id,
-        select: {e.session_id, count(e.id)}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    human =
-      from(p in MetricPoint,
-        where: p.session_id in ^ids and p.measure == "human_seconds",
-        group_by: p.session_id,
-        select: {p.session_id, sum(p.value)}
+        select:
+          {f.session_id,
+           %{acted: fragment("bool_or(?)", f.acted), headless: fragment("bool_or(?)", f.headless)}}
       )
       |> Repo.all()
       |> Map.new()
 
     Map.new(ids, fn id ->
+      f = Map.get(facts, id, %{})
+      acted = f[:acted] || false
+
       {id,
        classify(%{
-         headless: Map.get(headless, id) || false,
-         hand_decisions: Map.get(hand, id, 0),
-         human_seconds: Map.get(human, id, 0)
+         headless: f[:headless] || false,
+         hand_decisions: if(acted, do: 1, else: 0),
+         human_seconds: 0
        })}
     end)
   end
@@ -99,33 +85,30 @@ defmodule Geared.Analytics.Modes do
   @doc """
   The sessions, the spend and the merged changes of each mode in the
   filters. `total` is the `total` of `Geared.Analytics.Overview.overview/1`,
-  which counts the deliveries of each mode.
+  which counts the deliveries of each mode. A subagent thread is part of
+  its main session.
   """
   def split(filters, total) do
-    ids =
-      from(e in Event,
-        where: not is_nil(e.kind) and not is_nil(e.session_id),
-        distinct: true,
-        select: e.session_id
+    rows =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT interactive, count(*) AS sessions, coalesce(sum(cost), 0) AS spend FROM (
+          SELECT root, bool_or(interactive) AS interactive, sum(cost) AS cost
+          FROM rows GROUP BY root HAVING sum(events) > 0
+        ) s GROUP BY interactive
+        """
       )
-      |> scope(filters)
-      |> Repo.all()
-
-    modes = of(ids)
-
-    spend =
-      from(e in requests(filters),
-        where: not is_nil(e.session_id),
-        group_by: e.session_id,
-        select: {e.session_id, sum(cost_sql(e.data))}
-      )
-      |> Repo.all()
+      |> Map.new(&{if(&1.interactive, do: :interactive, else: :autonomous), &1})
 
     for mode <- [:interactive, :autonomous], into: %{} do
+      r = rows[mode] || %{sessions: 0, spend: 0}
+
       {mode,
        %{
-         sessions: Enum.count(modes, &(elem(&1, 1) == mode)),
-         spend: for({id, c} <- spend, modes[id] == mode, c, do: c) |> Enum.sum(),
+         sessions: r.sessions,
+         spend: r.spend,
          deliveries:
            if(mode == :autonomous,
              do: total.autonomous_deliveries,

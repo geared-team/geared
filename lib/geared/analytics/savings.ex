@@ -35,9 +35,9 @@ defmodule Geared.Analytics.Savings do
   """
 
   import Ecto.Query
-  import Geared.Analytics.Query
   alias Geared.Repo
-  alias Geared.Activity.{Event, Prices}
+  alias Geared.Rollups
+  alias Geared.Activity.{Event, Prices, SessionFacts}
   alias Geared.Analytics.Context
 
   # Model choice: a small session. Local Claude Code sessions have a median
@@ -74,56 +74,192 @@ defmodule Geared.Analytics.Savings do
 
   @doc """
   The estimate of each rule for the filters, and the combined total
-  without overlap.
+  without overlap. Each request gets its estimates from its whole session,
+  and counts in the window of its time. The whole hours come from
+  `session_savings`. The requests outside whole hours and the sessions that
+  the job did not build get their estimates here, from their raw rows.
   """
   def estimates(filters) do
-    sessions = sessions(filters)
+    {h1, h2} = Rollups.split(filters)
 
-    entries = %{
+    # The sessions with a request outside the stored hours.
+    outside =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT DISTINCT session_id, session_id IN (#{Rollups.unbuilt()}) AS unbuilt FROM rows
+        WHERE requests > 0 AND (hour < $3 OR hour >= $4 OR session_id IN (#{Rollups.unbuilt()}))
+        """
+      )
+
+    ids = Enum.map(outside, & &1.session_id)
+    unbuilt = for(%{unbuilt: true, session_id: id} <- outside, into: MapSet.new(), do: id)
+
+    edge =
+      ids
+      |> load(filters.since, filters.until)
+      |> rows()
+      |> Enum.filter(fn r ->
+        MapSet.member?(unbuilt, r.session_id) or DateTime.compare(r.hour_at, h1) == :lt or
+          DateTime.compare(r.hour_at, h2) != :lt
+      end)
+
+    columns =
+      for k <- ~w(session_id rule label usd entries)a, do: Enum.map(edge, &Map.fetch!(&1, k))
+
+    rules =
+      Rollups.all(
+        "session_savings",
+        filters,
+        """
+        , x AS (
+          SELECT session_id, rule, label, usd, entries FROM rows
+          UNION ALL
+          SELECT * FROM unnest($9::text[], $10::text[], $11::text[], $12::float8[], $13::int[])
+        ), s AS (
+          SELECT rule, session_id, sum(usd) AS usd FROM x WHERE entries > 0 GROUP BY 1, 2
+        ), l AS (
+          SELECT rule, label, sum(usd) AS usd FROM x WHERE label IS NOT NULL GROUP BY 1, 2
+        )
+        SELECT rule, sum(usd) AS usd, count(*) AS sessions,
+          (SELECT array_agg(t.session_id ORDER BY t.usd DESC, t.session_id)
+            FROM (SELECT * FROM s s2 WHERE s2.rule = s.rule ORDER BY usd DESC, session_id LIMIT 5) t) AS top_keys,
+          (SELECT array_agg(t.usd ORDER BY t.usd DESC, t.session_id)
+            FROM (SELECT * FROM s s2 WHERE s2.rule = s.rule ORDER BY usd DESC, session_id LIMIT 5) t) AS top_usd,
+          (SELECT array_agg(t.label ORDER BY t.usd DESC, t.label)
+            FROM (SELECT * FROM l WHERE l.rule = s.rule ORDER BY usd DESC, label LIMIT 3) t) AS label_keys,
+          (SELECT array_agg(t.usd ORDER BY t.usd DESC, t.label)
+            FROM (SELECT * FROM l WHERE l.rule = s.rule ORDER BY usd DESC, label LIMIT 3) t) AS label_usd
+        FROM s GROUP BY rule
+        """,
+        columns
+      )
+      |> Map.new(&{&1.rule, &1})
+
+    %{
+      rules:
+        for id <- @rules do
+          r = rules[Atom.to_string(id)] || %{usd: 0, sessions: 0}
+
+          %{
+            id: id,
+            usd: r.usd,
+            sessions: r.sessions,
+            top: pairs(r[:top_keys], r[:top_usd]),
+            labels: pairs(r[:label_keys], r[:label_usd])
+          }
+        end,
+      combined: (rules["combined"] || %{usd: 0}).usd
+    }
+  end
+
+  defp pairs(nil, _), do: []
+  defp pairs(keys, usd), do: Enum.zip(keys, usd)
+
+  @doc """
+  The rows of `session_savings` for whole sessions, from their raw rows
+  since `limit`: the estimate of each rule and label for each hour, and
+  the combined estimate (rule "combined") for each hour.
+  """
+  def rows(ids, limit),
+    do: ids |> load(limit, nil, limit) |> rows() |> Enum.map(&Map.delete(&1, :hour_at))
+
+  defp rows(sessions) do
+    entries = entries(sessions)
+    owners = owners(Enum.map(sessions, & &1.id))
+    hour = fn e -> Rollups.floor_hour(e.time) end
+
+    by_rule =
+      for {rule, list} <- entries,
+          {{session, at, label}, group} <- Enum.group_by(list, &{&1.session, hour.(&1), &1.label}) do
+        {session, at, Atom.to_string(rule), label, Enum.sum_by(group, & &1.usd), length(group)}
+      end
+
+    combined =
+      entries
+      |> Map.values()
+      |> Enum.flat_map(fn list ->
+        list
+        |> Enum.group_by(&{&1.session, &1.request, hour.(&1)})
+        |> Enum.map(fn {key, group} -> {key, Enum.sum_by(group, & &1.usd)} end)
+      end)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.group_by(fn {{session, _request, at}, _} -> {session, at} end, fn {_, usd} ->
+        Enum.max(usd)
+      end)
+      |> Enum.map(fn {{session, at}, usd} ->
+        {session, at, "combined", nil, Enum.sum(usd), length(usd)}
+      end)
+
+    for {session, at, rule, label, usd, n} <- by_rule ++ combined do
+      Map.merge(owners[session], %{
+        session_id: session,
+        hour: DateTime.to_naive(at),
+        hour_at: at,
+        rule: rule,
+        label: label,
+        usd: usd,
+        entries: n
+      })
+    end
+  end
+
+  # The session columns of the rollup rows of each session (`Geared.Rollups`).
+  defp owners(ids) do
+    Repo.query!(
+      "SELECT session_id, coalesce(root, session_id), agent, coalesce(otel_team, team), coalesce(otel_person, person) FROM (#{SessionFacts.merged_sql("SELECT unnest($1::text[])")}) f",
+      [ids]
+    ).rows
+    |> Map.new(fn [id, root, agent, team, person] ->
+      {id, %{root: root, agent: agent, team: team, person: person}}
+    end)
+  end
+
+  defp entries(sessions) do
+    %{
       model: model_choice(sessions),
       long: long_sessions(sessions),
       skills: skills(sessions),
       outputs: large_outputs(sessions)
     }
-
-    %{
-      rules: for(id <- @rules, do: summary(id, entries[id])),
-      combined: combined(Map.values(entries))
-    }
   end
 
   @doc """
-  The sessions with a request in the period, with all their requests,
-  tool call counts, skill loads and large tool outputs up to the end of
-  the period. Rows before the period count, because a skill loaded before
-  it is still carried in it. Only requests in the period get an estimate.
+  The sessions with a request in the filters, with all their requests,
+  tool call counts, skill loads and large tool outputs. Only the requests
+  in the window get an estimate, but the rows of the whole session count:
+  a skill loaded before the window is still carried in it.
   """
   def sessions(filters) do
-    # A list, not a subquery, so Postgres reads the rows of these sessions
-    # through the (kind, session_id, time) index.
-    ids =
-      from(e in requests(filters),
-        where: not is_nil(e.session_id),
-        distinct: true,
-        select: e.session_id
-      )
-      |> Repo.all()
+    "session_hours"
+    |> Rollups.all(filters, "SELECT DISTINCT session_id FROM rows WHERE requests > 0")
+    |> Enum.map(& &1.session_id)
+    |> load(filters.since, filters.until)
+  end
 
-    until = filters.until
+  # Whole sessions, from their rows since `from`. A request in
+  # `[since, until)` gets an estimate, every request when `until` is nil.
+  defp load(ids, since, until, from \\ Rollups.retention_limit())
+  defp load([], _since, _until, _from), do: []
+
+  defp load(ids, since, until, from) do
+    window = fn r ->
+      DateTime.compare(r.time, since) != :lt and
+        (until == nil or DateTime.compare(r.time, until) == :lt)
+    end
 
     requests =
       from(e in Event,
-        where: e.kind == "request" and e.session_id in ^ids and e.time < ^until,
+        where: e.kind == "request" and e.session_id in ^ids and e.time >= ^from,
         select: %{key: e.id, session: e.session_id, time: e.time, data: e.data}
       )
-      |> access(filters)
       |> Repo.all()
 
     calls =
       from(e in Event,
         where:
-          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and
-            e.time < ^until,
+          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and e.time >= ^from,
         group_by: [e.session_id, e.kind],
         select: {e.session_id, e.kind, count()}
       )
@@ -134,8 +270,7 @@ defmodule Geared.Analytics.Savings do
     items =
       from(e in Event,
         where:
-          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and
-            e.time < ^until and
+          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and e.time >= ^from and
             (fragment("?->>'tool'", e.data) == "Skill" or
                fragment("(?->>'result_bytes')::bigint", e.data) >= ^@large_output_bytes),
         select: %{
@@ -162,7 +297,14 @@ defmodule Geared.Analytics.Savings do
       %{
         id: id,
         requests:
-          reqs |> Enum.map(&request(&1, filters.since)) |> Enum.sort_by(& &1.time, DateTime),
+          reqs
+          |> Enum.map(&request(&1, window.(&1)))
+          |> Enum.sort_by(&{&1.time, &1.key}, fn {t1, k1}, {t2, k2} ->
+            case DateTime.compare(t1, t2) do
+              :eq -> k1 <= k2
+              order -> order == :lt
+            end
+          end),
         tool_calls: Map.get(tool_calls, id, 0),
         skills:
           for(
@@ -180,7 +322,7 @@ defmodule Geared.Analytics.Savings do
     end)
   end
 
-  defp request(r, since) do
+  defp request(r, window) do
     d = r.data
     model = d["model"]
     read = d["cache_read_tokens"] || 0
@@ -192,7 +334,7 @@ defmodule Geared.Analytics.Savings do
       time: r.time,
       model: model,
       data: d,
-      window: DateTime.compare(r.time, since) != :lt,
+      window: window,
       read: read,
       context: (d["input_tokens"] || 0) + read + (d["cache_creation_tokens"] || 0),
       output: d["output_tokens"] || 0,
@@ -308,38 +450,6 @@ defmodule Geared.Analytics.Savings do
 
   defp read_usd(r, tokens), do: max(min(tokens, r.read), 0) * r.prices["cache_read"] * r.scale
 
-  defp entry(s, r, usd, label), do: %{session: s.id, request: r.key, usd: usd, label: label}
-
-  @doc "The total, sessions, top sessions and top labels of the entries of one rule."
-  def summary(id, entries) do
-    by_session = sum_by_key(entries, & &1.session)
-
-    %{
-      id: id,
-      usd: Enum.sum_by(entries, & &1.usd),
-      sessions: map_size(by_session),
-      top: by_session |> Enum.sort_by(&(-elem(&1, 1))) |> Enum.take(5),
-      labels:
-        entries
-        |> Enum.reject(&is_nil(&1.label))
-        |> sum_by_key(& &1.label)
-        |> Enum.sort_by(&(-elem(&1, 1)))
-        |> Enum.take(3)
-    }
-  end
-
-  @doc """
-  The combined total of several rules: each request counts once, at the
-  largest estimate of one rule.
-  """
-  def combined(entry_lists) do
-    entry_lists
-    |> Enum.flat_map(&sum_by_key(&1, fn e -> e.request end))
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Enum.sum_by(fn {_, usd} -> Enum.max(usd) end)
-  end
-
-  defp sum_by_key(entries, key) do
-    Enum.reduce(entries, %{}, fn e, acc -> Map.update(acc, key.(e), e.usd, &(&1 + e.usd)) end)
-  end
+  defp entry(s, r, usd, label),
+    do: %{session: s.id, request: r.key, time: r.time, usd: usd, label: label}
 end

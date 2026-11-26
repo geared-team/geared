@@ -1,27 +1,35 @@
 defmodule Geared.Activity.SessionFacts do
   @moduledoc """
-  The facts of each session that pages read for all time: the agent, the
-  team, the person and the first time. Pages read this table instead of
-  every raw row of every session.
+  The facts of each session that pages read for all time. Pages and the
+  rollup builders (`Geared.Rollups`) read this table instead of every raw
+  row of every session.
 
   `refresh/1` builds the facts from the raw rows of the given sessions, and
-  `Geared.Activity.insert/3` calls it after each insert. The facts follow
-  the rules of the raw queries that they replace:
+  `Geared.Activity.insert/3` calls it after each insert. The facts:
 
   - `team` and `agent`: the largest value over the events and metric
     points of the session.
   - `otel_team` and `otel_person`: the largest value over the OpenTelemetry
     events, because hook rows can come without a team or a person.
+  - `person`: the largest person over all events, also hook rows (Cursor
+    sends `user.email` in its hooks).
   - `first_at`: the first event with a `kind`.
   - `headless`: an OpenTelemetry event says that the agent runs without its
     terminal UI (`Geared.Analytics.Modes`).
+  - `acted`: a person acted in the session: a permission prompt answered by
+    hand, or keyboard time (`Geared.Analytics.Modes`).
+  - `hooked`: the hook sent the size of a tool call.
+  - `committed`: the hook sent a commit. `delivered`: a commit or a pull
+    request link.
+  - `root` and `thread_type`: for a Codex subagent thread with its own
+    session ID, the main session and the role, from the link rows of the
+    main session (`Geared.Analytics.Query.threads/1`).
 
   The table only grows: a refresh adds a row when the facts of a session
-  change, and `merged/0` combines the rows of each session by max and min.
-  So two ingests of one session never wait for each other, and a refresh
-  after retention deleted old raw rows keeps the facts of those rows. A
-  session gets a new row only when it starts, or when a fact changes, for
-  example when its first OpenTelemetry row comes after a hook row.
+  change, and `merged/0` combines the rows of each session by max, min and
+  or. So two ingests of one session never wait for each other, and a
+  refresh after retention deleted old raw rows keeps the facts of those
+  rows.
   """
 
   use Ecto.Schema
@@ -37,9 +45,16 @@ defmodule Geared.Activity.SessionFacts do
     field :otel_person, :string
     field :first_at, :utc_datetime_usec
     field :headless, :boolean
+    field :person, :string
+    field :root, :string
+    field :thread_type, :string
+    field :acted, :boolean
+    field :hooked, :boolean
+    field :committed, :boolean
+    field :delivered, :boolean
   end
 
-  @doc "One row for each session: the stored rows combined by max and min."
+  @doc "One row for each session: the stored rows combined by max, min and or."
   def merged do
     from(f in __MODULE__,
       group_by: f.session_id,
@@ -57,44 +72,65 @@ defmodule Geared.Activity.SessionFacts do
 
   @headless "(attributes->>'query_source' = 'sdk' OR attributes->>'originator' = 'codex_exec' OR attributes->>'service.name' = 'codex_exec')"
   @person "coalesce(attributes->>'user.email', attributes->>'user.account_id', attributes->>'user.id')"
+  @facts ~w(agent team otel_team otel_person first_at headless person root thread_type acted hooked committed delivered)
+  @flags ~w(headless acted hooked committed delivered)
+
+  defp combine("first_at"), do: "min"
+  defp combine(f) when f in @flags, do: "bool_or"
+  defp combine(_f), do: "max"
+
+  defp merge("first_at", a, b), do: "least(#{a}, #{b})"
+  defp merge(_f, a, b), do: "greatest(#{a}, #{b})"
+
+  @doc """
+  SQL for the merged facts of the sessions in a subquery `ids`, one row
+  for each session. The rollup builders join it.
+  """
+  def merged_sql(ids) do
+    """
+    SELECT session_id, #{Enum.map_join(@facts, ", ", &"#{combine(&1)}(#{&1}) AS #{&1}")}
+    FROM session_facts WHERE session_id IN (#{ids})
+    GROUP BY session_id
+    """
+  end
 
   # Adds the facts of the sessions whose raw rows match `filter`, when they
   # change the stored facts.
   defp add(filter) do
+    merged = fn f -> merge(f, "n.#{f}", "o.#{f}") end
+
     """
-    INSERT INTO session_facts (session_id, agent, team, otel_team, otel_person, first_at, headless)
-    SELECT n.session_id, greatest(n.agent, o.agent), greatest(n.team, o.team),
-      greatest(n.otel_team, o.otel_team), greatest(n.otel_person, o.otel_person),
-      least(n.first_at, o.first_at), greatest(n.headless, o.headless)
-    FROM (
-      SELECT session_id, max(agent) AS agent, max(team) AS team, max(otel_team) AS otel_team,
-        max(otel_person) AS otel_person, min(first_at) AS first_at, bool_or(headless) AS headless
+    WITH n AS (
+      SELECT session_id, #{Enum.map_join(@facts, ", ", &"#{combine(&1)}(#{&1}) AS #{&1}")}
       FROM (
         SELECT session_id, agent, attributes->>'team.name' AS team,
           CASE WHEN source = 'otel' THEN attributes->>'team.name' END AS otel_team,
           CASE WHEN source = 'otel' THEN #{@person} END AS otel_person,
           CASE WHEN kind IS NOT NULL THEN time END AS first_at,
-          CASE WHEN source = 'otel' THEN #{@headless} END AS headless
+          CASE WHEN source = 'otel' THEN #{@headless} END AS headless,
+          #{@person} AS person, NULL AS root, NULL AS thread_type,
+          source = 'otel' AND kind = 'tool_decision' AND data->>'decided_by' = 'user' AS acted,
+          kind = 'tool_size' AS hooked, kind = 'commit' AS committed,
+          kind IN ('commit', 'pull_request') AS delivered
         FROM events WHERE session_id IS NOT NULL AND #{filter}
         UNION ALL
-        SELECT session_id, agent, attributes->>'team.name', NULL, NULL, NULL, NULL
+        SELECT data->>'agent_id', NULL, NULL, NULL, NULL, NULL, NULL, NULL, session_id,
+          data->>'agent_type', NULL, NULL, NULL, NULL
+        FROM events
+        WHERE kind IN ('subagent_start', 'subagent_stop') AND data->>'own_session' IS NOT NULL
+          AND data->>'agent_id' IS NOT NULL AND session_id IS NOT NULL AND #{filter}
+        UNION ALL
+        SELECT session_id, agent, attributes->>'team.name', NULL, NULL, NULL, NULL, NULL, NULL,
+          NULL, measure = 'human_seconds' AND value > 0, NULL, NULL, NULL
         FROM metric_points WHERE session_id IS NOT NULL AND #{filter}
       ) raw
       GROUP BY session_id
-    ) n
-    LEFT JOIN (
-      SELECT session_id, max(agent) AS agent, max(team) AS team, max(otel_team) AS otel_team,
-        max(otel_person) AS otel_person, min(first_at) AS first_at, bool_or(headless) AS headless
-      FROM session_facts WHERE #{filter}
-      GROUP BY session_id
-    ) o ON o.session_id = n.session_id
+    ), o AS (#{merged_sql("SELECT session_id FROM n")})
+    INSERT INTO session_facts (session_id, #{Enum.join(@facts, ", ")})
+    SELECT n.session_id, #{Enum.map_join(@facts, ", ", merged)}
+    FROM n LEFT JOIN o ON o.session_id = n.session_id
     WHERE o.session_id IS NULL
-      OR greatest(n.agent, o.agent) IS DISTINCT FROM o.agent
-      OR greatest(n.team, o.team) IS DISTINCT FROM o.team
-      OR greatest(n.otel_team, o.otel_team) IS DISTINCT FROM o.otel_team
-      OR greatest(n.otel_person, o.otel_person) IS DISTINCT FROM o.otel_person
-      OR least(n.first_at, o.first_at) IS DISTINCT FROM o.first_at
-      OR greatest(n.headless, o.headless) IS DISTINCT FROM o.headless
+      OR #{Enum.map_join(@facts, "\n  OR ", &"#{merged.(&1)} IS DISTINCT FROM o.#{&1}")}
     """
   end
 

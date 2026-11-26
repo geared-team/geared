@@ -16,8 +16,8 @@ defmodule Geared.Repo.Migrations.CreateSessionFacts do
 
     create index(:session_facts, [:session_id])
 
-    flush()
-    Geared.Activity.SessionFacts.rebuild()
+    # The facts of existing rows come in 20261126104148_create_rollups,
+    # which adds the last columns.
   end
 
   def down, do: drop(table(:session_facts))

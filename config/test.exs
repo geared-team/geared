@@ -52,3 +52,7 @@ config :geared, :broadcast_interval_ms, 0
 config :geared, Geared.Retention, enabled: false
 
 config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Test
+
+# Pages give the same result without the rollup job. Tests call
+# Geared.Rollups.run/0 when they need stored rollup rows.
+config :geared, Geared.Rollups.Worker, enabled: false

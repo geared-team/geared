@@ -15,6 +15,7 @@ defmodule Geared.Application do
       {Task.Supervisor, name: Geared.TaskSupervisor},
       Geared.Notify.Scheduler,
       Geared.Retention,
+      Geared.Rollups.Worker,
       GearedWeb.Endpoint
     ]
 

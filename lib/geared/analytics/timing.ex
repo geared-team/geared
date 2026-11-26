@@ -1,13 +1,13 @@
 defmodule Geared.Analytics.Timing do
   @moduledoc """
   The timing of each session, and the human time of each person. Every page
-  that shows human time, waits or agent hours reads it from here. Geared
-  computes it from the raw rows at query time, so a change of these rules
-  also changes the history.
+  that shows human time, waits or agent hours reads it from here. The turns
+  come from `session_turns` (`Geared.Rollups`), which Geared builds from
+  all the rows of each session, so a change of these rules needs a rebuild
+  of the rollups.
 
-  For each session, from its rows in the window:
+  For each session, from all its rows:
 
-  - Wall clock: from the first to the last event.
   - Turns: a turn starts at a human prompt. It ends at the first turn end
     (a hook `Stop`) after the prompt while no background task runs. When
     there is no such turn end before the next human prompt, the turn ends
@@ -18,8 +18,11 @@ defmodule Geared.Analytics.Timing do
     and ends the human interval.
   - Human intervals: from a human prompt through its turn, and through the
     wait when the wait is 15 minutes or less. Only interactive sessions
-    (`Geared.Analytics.Modes`) have human intervals and waits. The engaged
-    spans of a session are its human intervals, merged.
+    (`Geared.Analytics.Modes`) have human intervals and waits.
+
+  A window cuts the turns and the human intervals at its start and its
+  end. A prompt counts in the window of its time, and a wait in the window
+  of the prompt that ends it.
 
   Human prompts:
 
@@ -33,169 +36,120 @@ defmodule Geared.Analytics.Timing do
     when the session has no OpenTelemetry prompt (Cursor, OpenCode).
 
   The human time of a person is the union of the human intervals of all
-  their sessions (`people_seconds/1`), so two parallel sessions count once.
-  The human time of a team is the sum over its people. A session without a
-  person counts alone. Claude Code also measures keyboard time
-  (`active_time` of type `user`). It is far smaller than the time a person
-  spends with an agent, so it is a detail, not human time.
+  their sessions, so two parallel sessions count once. The human time of a
+  team is the sum over its people. A session without a person counts
+  alone. Claude Code also measures keyboard time (`active_time` of type
+  `user`). It is far smaller than the time a person spends with an agent,
+  so it is a detail, not human time.
+
+  A subagent thread with its own session ID is part of its main session,
+  so it has no turns of its own.
   """
 
-  import Ecto.Query
-  import Geared.Analytics.Query
-  alias Geared.Repo
-  alias Geared.Activity.Event
-  alias Geared.Analytics.Modes
+  alias Geared.Rollups
 
   @away 15 * 60
   @short 20
 
   def short_threshold, do: @short
+  def away, do: @away
 
   @doc """
-  One map for each session with a row in the filters: `session_id`,
-  `person`, `team`, `mode`, `first` and `last` (wall clock), `turns` and
-  `human` (lists of `{start, finish}`), `waits` (seconds), `prompts`
-  and `short_prompts` (human prompts under #{@short} characters).
-
-  Only the rows inside the window count. Times are local, in the dashboard
-  time zone, so pages can cut them at local midnight. An interval over a
-  change to or from daylight saving time is one hour off.
+  SQL that sums the seconds that at least one interval covers, for each
+  group of `keys`, from a query `intervals` with the columns `s` and `f`
+  and the keys. Sorted by start, an interval starts a new group when it
+  starts after the end of the group, so touching intervals merge.
   """
-  def load(filters) do
-    # A subagent thread is part of its main session (`Query.threads/1`).
-    owners =
-      from(e in Event,
-        where: not is_nil(e.session_id) and not is_nil(e.kind),
-        left_join: t in subquery(threads(filters)),
-        on: t.thread == e.session_id,
-        group_by: root_sql(e.session_id, t),
-        select:
-          {root_sql(e.session_id, t),
-           %{person: max(person_sql(e.attributes)), team: max(team_sql(e.attributes))}}
-      )
-      |> scope(filters)
-      |> Repo.all()
-      |> Map.new()
+  def union_seconds(intervals, keys) do
+    partition = Enum.join(keys, ", ")
 
-    ids = Map.keys(owners)
-    modes = Modes.of(ids)
-
-    ids
-    |> cycles(filters)
-    |> Enum.group_by(&hd/1, &tl/1)
-    |> Enum.map(fn {id, rows} ->
-      owners[id]
-      |> Map.merge(%{session_id: id, mode: modes[id]})
-      |> Map.merge(session(rows, modes[id]))
-    end)
-  end
-
-  # One row for each human prompt of each session, and one row for the rows
-  # before the first human prompt (cycle 0): `[session_id, cycle, prompt,
-  # first_stop, first, last, short]`. A turn end and a prompt in the same
-  # second keep that order, because hook times have whole seconds.
-  defp cycles([], _filters), do: []
-
-  defp cycles(ids, filters) do
-    Repo.query!(
-      """
-      SELECT session_id, cycle, min(local) FILTER (WHERE human), min(local) FILTER (WHERE stop),
-        min(local), max(local), bool_or(human AND short)
-      FROM (
-        SELECT session_id, local, short, human, stop,
-          count(*) FILTER (WHERE human)
-            OVER (PARTITION BY session_id ORDER BY time, stop DESC, human DESC ROWS UNBOUNDED PRECEDING)
-            AS cycle
+    """
+    SELECT #{partition}, sum(extract(epoch FROM gf - gs)) AS seconds FROM (
+      SELECT #{partition}, grp, min(s) AS gs, max(f) AS gf FROM (
+        SELECT *, count(*) FILTER (WHERE prev IS NULL OR s > prev)
+          OVER (PARTITION BY #{partition} ORDER BY s, f ROWS UNBOUNDED PRECEDING) AS grp
         FROM (
-          SELECT session_id, time, (time AT TIME ZONE 'UTC') AT TIME ZONE $5 AS local,
-            (data->>'prompt_length')::int < $4 AS short,
-            kind = 'turn_end' AND coalesce((data->>'background_tasks')::int, 0) = 0 AS stop,
-            CASE
-              WHEN bool_or(kind = 'turn_start' AND data ? 'prompt_id') OVER w
-                THEN kind = 'turn_start' AND coalesce(data->>'prompt_origin', 'human') = 'human'
-              WHEN bool_or(kind = 'prompt') OVER w THEN kind = 'prompt'
-              ELSE kind = 'turn_start'
-            END AS human
-          FROM events
-          WHERE session_id = ANY($1) AND time >= $2 AND time < $3 AND kind IS NOT NULL
-          WINDOW w AS (PARTITION BY session_id)
-        ) e
-      ) c
-      GROUP BY session_id, cycle
-      ORDER BY session_id, cycle
-      """,
-      [ids, filters.since, filters.until, @short, Geared.Analytics.timezone()]
-    ).rows
+          SELECT *, max(f) OVER (PARTITION BY #{partition} ORDER BY s, f
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev
+          FROM (#{intervals}) i
+        ) p
+      ) g
+      GROUP BY #{partition}, grp
+    ) m
+    GROUP BY #{partition}
+    """
   end
 
-  defp session(rows, mode) do
-    first = rows |> Enum.map(&Enum.at(&1, 3)) |> Enum.min(NaiveDateTime)
-    last = rows |> Enum.map(&Enum.at(&1, 4)) |> Enum.max(NaiveDateTime)
+  @doc """
+  SQL for the human intervals of the turns in `rows`, cut at the window:
+  `s`, `f`, the `team` and `who`, the person or the session without one.
+  """
+  def human_sql do
+    """
+    SELECT team, coalesce(person, 'session:' || session_id) AS who, person,
+      greatest(started_at, $1) AS s, least(human_end, $2) AS f
+    FROM rows WHERE interactive
+    """
+  end
 
-    prompted =
-      for [cycle, prompt, stop, _first, final, short] <- rows,
-          cycle > 0,
-          do: {prompt, stop || final, short}
-
-    nexts = prompted |> Enum.drop(1) |> Enum.map(&elem(&1, 0)) |> Kernel.++([nil])
-
-    turns =
-      for {{prompt, finish, _}, next} <- Enum.zip(prompted, nexts) do
-        wait = if next, do: diff(next, finish)
-
-        if wait && wait <= @away,
-          do: {{prompt, finish}, {prompt, next}, wait},
-          else: {{prompt, finish}, {prompt, finish}, nil}
-      end
-
-    interactive = mode == :interactive
+  @doc """
+  The human seconds in the filters: `total` sums the people, and `teams`
+  sums the people of each team. A person who works for two teams counts in
+  both teams, and once in the total.
+  """
+  def human_seconds(filters) do
+    rows =
+      Rollups.all(
+        "session_turns",
+        filters,
+        """
+        , h AS (#{human_sql()})
+        SELECT false AS total, team, sum(seconds) AS seconds
+        FROM (#{union_seconds("SELECT * FROM h", ["team", "who"])}) t GROUP BY team
+        UNION ALL
+        SELECT true, NULL, sum(seconds) FROM (#{union_seconds("SELECT * FROM h", ["who"])}) t
+        """
+      )
 
     %{
-      first: first,
-      last: last,
-      turns: Enum.map(turns, &elem(&1, 0)),
-      human: if(interactive, do: turns |> Enum.map(&elem(&1, 1)) |> merge(), else: []),
-      waits: if(interactive, do: for({_, _, w} <- turns, w, do: w), else: []),
-      prompts: length(prompted),
-      short_prompts: Enum.count(prompted, &elem(&1, 2))
+      total: Enum.find_value(rows, 0.0, &(&1.total && float(&1.seconds))),
+      teams: for(%{total: false} = r <- rows, into: %{}, do: {r.team, float(r.seconds)})
     }
   end
 
   @doc """
-  The human seconds of these sessions: for each person, the union of the
-  human intervals of their sessions, summed over the people.
+  Human prompts, short prompts (under #{@short} characters) and the waits
+  in the filters: their count, their sum and their median in seconds.
   """
-  def people_seconds(sessions) do
-    sessions
-    |> Enum.group_by(&(&1.person || {:session, &1.session_id}), & &1.human)
-    |> Enum.sum_by(fn {_person, intervals} -> intervals |> Enum.concat() |> seconds() end)
+  def prompts(filters) do
+    [row] =
+      Rollups.all(
+        "session_turns",
+        filters,
+        """
+        , w AS (
+          SELECT extract(epoch FROM next_at - ended_at)::float8 AS wait FROM rows
+          WHERE interactive AND next_at >= $1 AND next_at < $2 AND next_at - ended_at <= interval '#{@away} seconds'
+        )
+        SELECT
+          (SELECT count(*) FROM rows WHERE started_at >= $1 AND started_at < $2) AS prompts,
+          (SELECT count(*) FROM rows WHERE short AND started_at >= $1 AND started_at < $2) AS short,
+          (SELECT count(*) FROM w) AS waits,
+          (SELECT coalesce(sum(wait), 0) FROM w) AS wait_seconds,
+          (SELECT (array_agg(wait ORDER BY wait))[count(*) / 2 + 1] FROM w) AS median
+        """
+      )
+
+    %{
+      prompts: row.prompts,
+      short_prompts: row.short,
+      waits: row.waits,
+      wait_seconds: float(row.wait_seconds),
+      median_wait_seconds: row.median
+    }
   end
 
-  @doc "The seconds that at least one interval covers."
-  def seconds(intervals) do
-    intervals |> merge() |> Enum.sum_by(fn {s, f} -> diff(f, s) end)
-  end
-
-  @doc """
-  Merges overlapping and touching intervals. Sorted by start, an interval
-  starts a new group when it starts after the end of the group.
-  """
-  def merge(intervals) do
-    intervals
-    |> Enum.sort_by(&elem(&1, 0), NaiveDateTime)
-    |> Enum.reduce([], fn
-      {s, f}, [{gs, gf} | rest] = groups ->
-        if NaiveDateTime.compare(s, gf) == :gt,
-          do: [{s, f} | groups],
-          else: [{gs, later(gf, f)} | rest]
-
-      interval, [] ->
-        [interval]
-    end)
-    |> Enum.reverse()
-  end
-
-  defp later(a, b), do: Enum.max([a, b], NaiveDateTime)
-
-  defp diff(a, b), do: NaiveDateTime.diff(a, b, :millisecond) / 1000
+  def float(nil), do: 0.0
+  def float(%Decimal{} = d), do: Decimal.to_float(d)
+  def float(n), do: n * 1.0
 end
