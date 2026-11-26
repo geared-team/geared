@@ -92,7 +92,8 @@ defmodule Geared.Notify.Digest do
 
     blocks =
       [
-        %{type: "header", text: %{type: "plain_text", text: digest.title}},
+        # Slack refuses a header text longer than 150 characters.
+        %{type: "header", text: %{type: "plain_text", text: String.slice(digest.title, 0, 150)}},
         %{
           type: "context",
           elements: [mrkdwn("The last 7 days, compared with the 7 days before.")]

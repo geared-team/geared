@@ -11,9 +11,18 @@ defmodule Geared.Notify do
   - A budget alert is due when the spend of the current calendar month, in
     the dashboard time zone, reaches 80% and 100% of the budget. An alert
     goes to the webhook of its team, else to the webhook for all teams.
-  - Each sent message has a row in `notify_sent`. The row and the send are
-    in one transaction, so a message is sent once, also after a restart,
-    and a failed send is tried again on the next run.
+  - `due/1` decides which messages to send, from the settings, the spend,
+    the clock and the rows in `notify_sent`. `record/3` keeps the result of
+    each send. `run/1` sends the due messages and records the results.
+  - A sent message gets a row in `notify_sent`, so it is not due again, also
+    after a restart. A failed send leaves no row, so the message is due
+    again on the next run.
+  - A webhook that Slack refuses for good (see `Geared.Notify.Slack`) gets
+    nothing more until it changes. After a 429, a webhook gets nothing until
+    the time in `Retry-After`. In one run, the first failed send to a
+    webhook stops the other sends to that webhook.
+  - Only one scheduler runs, so two runs do not overlap. A crash between a
+    send and its record sends that message again.
   """
 
   import Ecto.Query
@@ -50,7 +59,9 @@ defmodule Geared.Notify do
   end
 
   def remove_webhook(%Setting{} = setting) do
-    setting |> Ecto.Changeset.change(slack_webhook: nil) |> Repo.update(log: false)
+    setting
+    |> Ecto.Changeset.change(slack_webhook: nil, slack_error: nil, slack_retry_at: nil)
+    |> Repo.update(log: false)
   end
 
   def delete_setting(%Setting{} = setting), do: Repo.delete(setting)
@@ -64,22 +75,22 @@ defmodule Geared.Notify do
 
   @doc """
   Builds the digest of a team and sends it to the webhook of that setting,
-  if it has one. It does not count as the weekly digest. Returns the digest
-  and `:ok`, `:no_webhook` or `{:error, reason}`.
+  if it has one, also after a failed send. It does not count as the weekly
+  digest. Returns the digest and the result of
+  `Geared.Notify.Slack.classify/1`, or `:no_webhook`.
   """
-  def send_test_digest(team) do
-    digest = digest(team)
+  def send_test_digest(team, now \\ DateTime.utc_now()) do
+    digest = digest(team, now)
 
-    result =
-      case get_setting(team) do
-        %Setting{slack_webhook: webhook} when is_binary(webhook) ->
-          Slack.post(webhook, Digest.slack(digest))
+    case get_setting(team) do
+      %Setting{slack_webhook: webhook} = setting when is_binary(webhook) ->
+        result = Slack.post(webhook, Digest.slack(digest))
+        record_webhook(setting, result, now)
+        {digest, result}
 
-        _other ->
-          :no_webhook
-      end
-
-    {digest, result}
+      _other ->
+        {digest, :no_webhook}
+    end
   end
 
   @doc "The spend of a team (nil for all teams) in the calendar month of `now`."
@@ -96,67 +107,133 @@ defmodule Geared.Notify do
   end
 
   @doc """
-  Sends the digests and budget alerts that are due at `now` and were not
-  sent yet. The scheduler calls it every few minutes.
+  Sends the messages that are due at `now` and records each result. The
+  scheduler calls it every few minutes.
   """
   def run(now) do
+    results =
+      now
+      |> due()
+      |> Enum.group_by(& &1.webhook)
+      |> Enum.flat_map(fn {webhook, messages} ->
+        Enum.reduce_while(messages, [], fn message, results ->
+          result = Slack.post(webhook, message.payload)
+          record(message, result, now)
+          results = [{message, result} | results]
+          if result == :sent, do: {:cont, results}, else: {:halt, results}
+        end)
+      end)
+
+    failed = for {message, result} <- results, result != :sent, do: {message, result}
+
+    for {message, result} <- failed do
+      Logger.warning(
+        "Geared could not send the #{message.kind} for #{message.team || "all teams"}: #{inspect(result)}"
+      )
+    end
+
+    %{sent: length(results) - length(failed), failed: length(failed)}
+  end
+
+  @doc """
+  The messages that are due at `now`: the digest of each setting with a
+  webhook, and each budget alert whose threshold the spend of the month
+  reached. A message is not due when `notify_sent` has it, or when its
+  webhook may not get a message now (`Geared.Notify.Setting.sendable?/2`).
+
+  Each message has the key of `notify_sent` (`kind`, `team`, `period`,
+  `threshold`), the `setting` that owns the webhook, the `webhook` and the
+  Slack `payload`.
+  """
+  def due(now) do
     clock = clock(now)
     settings = list_settings()
     global = Enum.find(settings, &is_nil(&1.team))
 
+    sent =
+      Repo.all(
+        from s in "notify_sent",
+          where: s.period in ^[clock.week, clock.month],
+          select: {s.kind, s.team, s.period, s.threshold}
+      )
+      |> MapSet.new()
+
     digests =
       for %Setting{slack_webhook: webhook} = s <- settings, webhook do
-        once(
-          %{kind: "digest", team: s.team, period: clock.week, threshold: 0},
-          webhook,
-          now,
-          fn ->
-            s.team |> digest(now) |> Digest.slack()
-          end
-        )
+        message("digest", s.team, clock.week, 0, s, fn ->
+          s.team |> digest(now) |> Digest.slack()
+        end)
       end
 
     alerts =
       for %Setting{budget_usd: budget} = s <- settings,
           budget,
-          webhook = s.slack_webhook || (global && global.slack_webhook),
+          owner = if(s.slack_webhook, do: s, else: global),
+          owner && owner.slack_webhook,
           spend = month_spend(s.team, now),
           threshold <- @thresholds,
           spend >= budget * threshold / 100 do
-        key = %{kind: "budget", team: s.team, period: clock.month, threshold: threshold}
-        once(key, webhook, now, fn -> alert(s.team, budget, spend, threshold, clock.month) end)
+        message("budget", s.team, clock.month, threshold, owner, fn ->
+          alert(s.team, budget, spend, threshold, clock.month)
+        end)
       end
 
-    results = digests ++ alerts
-
-    for {:error, key, reason} <- results do
-      Logger.warning(
-        "Geared could not send the #{key.kind} for #{key.team || "all teams"}: #{inspect(reason)}"
-      )
+    for m <- digests ++ alerts,
+        Setting.sendable?(m.setting, now),
+        not MapSet.member?(sent, {m.kind, m.team, m.period, m.threshold}) do
+      Map.update!(m, :payload, & &1.())
     end
+  end
 
+  defp message(kind, team, period, threshold, setting, payload) do
     %{
-      sent: Enum.count(results, &(&1 == :sent)),
-      failed: Enum.count(results, &match?({:error, _, _}, &1))
+      kind: kind,
+      team: team,
+      period: period,
+      threshold: threshold,
+      setting: setting,
+      webhook: setting.slack_webhook,
+      payload: payload
     }
   end
 
-  # Claims the message in `notify_sent` and sends it in one transaction. A
-  # second claim of the same key inserts nothing, so it sends nothing. A
-  # failed send rolls the claim back.
-  defp once(key, webhook, now, payload) do
-    row = Map.put(key, :sent_at, DateTime.truncate(now, :second))
+  @doc """
+  Records the result of the send of a due message. A sent message gets its
+  row in `notify_sent`. The setting that owns the webhook keeps the result:
+  a permanent error stops the webhook, and a `Retry-After` delays it.
+  """
+  def record(message, result, now) do
+    if result == :sent do
+      row = Map.take(message, [:kind, :team, :period, :threshold])
 
-    Repo.transact(fn ->
-      case Repo.insert_all("notify_sent", [row], on_conflict: :nothing) do
-        {1, _} -> with :ok <- Slack.post(webhook, payload.()), do: {:ok, :sent}
-        {0, _} -> {:ok, :already_sent}
-      end
-    end)
-    |> case do
-      {:ok, result} -> result
-      {:error, reason} -> {:error, key, reason}
+      Repo.insert_all("notify_sent", [Map.put(row, :sent_at, DateTime.truncate(now, :second))],
+        on_conflict: :nothing
+      )
     end
+
+    record_webhook(message.setting, result, now)
+  end
+
+  # Only a sent message clears a permanent error, so a failed test digest
+  # to a refused webhook keeps the error.
+  defp record_webhook(%Setting{id: id}, result, now) do
+    changes =
+      case result do
+        :sent ->
+          [slack_error: nil, slack_retry_at: nil]
+
+        {:permanent, reason} ->
+          [slack_error: reason, slack_retry_at: nil]
+
+        {:retry, _reason, seconds} when is_integer(seconds) ->
+          [slack_retry_at: now |> DateTime.add(seconds) |> DateTime.truncate(:second)]
+
+        {:retry, _reason, nil} ->
+          [slack_retry_at: nil]
+      end
+
+    Repo.update_all(from(s in Setting, where: s.id == ^id), set: changes)
+    :ok
   end
 
   defp alert(team, budget, spend, threshold, month) do

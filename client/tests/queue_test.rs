@@ -1,53 +1,24 @@
-use geared::{queue_event, status, sync, HookOptions, SyncOptions};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use geared::{
+    keep, next_wait, outcome, queue_event, queued, request, status, sync, HookOptions, Sent,
+    SyncOptions,
+};
+use serde_json::{json, Value};
+use std::fs;
 use std::path::PathBuf;
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 fn temp_home(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("geared-test-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-/// An HTTP server that answers each request with the next status in
-/// `statuses` and reports the request head and body.
-fn server(statuses: Vec<u16>) -> (String, mpsc::Receiver<(String, String)>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        for status in statuses {
-            let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut head = String::new();
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if line.to_lowercase().starts_with("content-length:") {
-                    length = line[15..].trim().parse().unwrap();
-                }
-                if line == "\r\n" {
-                    break;
-                }
-                head.push_str(&line);
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            tx.send((head, String::from_utf8(body).unwrap())).unwrap();
-            let mut stream = stream;
-            write!(
-                stream,
-                "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
-            )
-            .unwrap();
-        }
-    });
-    (url, rx)
+/// A port with nothing on it: bind a listener, read its port, close it.
+/// A connection to it is refused, as with a server that is down.
+fn closed_port() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    format!("http://{}", listener.local_addr().unwrap())
 }
 
 fn fast() -> SyncOptions {
@@ -60,7 +31,7 @@ fn fast() -> SyncOptions {
 }
 
 fn event(command: &str) -> String {
-    serde_json::json!({
+    json!({
         "session_id": "s1",
         "hook_event_name": "PostToolUse",
         "tool_use_id": "toolu_1",
@@ -80,35 +51,22 @@ fn opts(server: &str) -> HookOptions {
     }
 }
 
-fn read(path: PathBuf) -> serde_json::Value {
-    let entry: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    entry["body"].clone()
+fn entry(path: &PathBuf) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
 #[test]
-fn sends_other_tool_calls_and_prompts_as_sizes_only() {
-    let home = temp_home("filter");
-    assert!(queue_event(&home, "not json", &opts("http://x"))
-        .unwrap()
-        .is_none());
+fn keeps_commits_whole_and_other_tool_calls_and_prompts_as_sizes_only() {
+    assert_eq!(keep("not json"), None);
 
     // A commit keeps its output, so the server can read the SHA.
-    let commit = read(
-        queue_event(&home, &event("git commit -m x"), &opts("http://x"))
-            .unwrap()
-            .unwrap(),
-    );
+    let commit = keep(&event("git commit -m x")).unwrap();
     assert!(commit.to_string().contains("a07bb86"));
 
     // Any other command keeps only the tool name and sizes.
-    let mut cat: serde_json::Value = serde_json::from_str(&event("cat secrets.txt")).unwrap();
+    let mut cat: Value = serde_json::from_str(&event("cat secrets.txt")).unwrap();
     cat["tool_name"] = "Bash".into();
-    let other = read(
-        queue_event(&home, &cat.to_string(), &opts("http://x"))
-            .unwrap()
-            .unwrap(),
-    );
+    let other = keep(&cat.to_string()).unwrap();
     assert_eq!(other["tool_name"], "Bash");
     assert_eq!(
         other["tool_result_bytes"],
@@ -118,152 +76,188 @@ fn sends_other_tool_calls_and_prompts_as_sizes_only() {
     assert!(!other.to_string().contains("a07bb86"));
 
     // A prompt keeps only its length.
-    let prompt = serde_json::json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "fix the bug" }).to_string();
-    let kept = read(
-        queue_event(&home, &prompt, &opts("http://x"))
-            .unwrap()
-            .unwrap(),
-    );
+    let prompt = json!({ "session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "fix the bug" });
+    let kept = keep(&prompt.to_string()).unwrap();
     assert_eq!(kept["prompt_length"], 11);
     assert!(!kept.to_string().contains("fix the bug"));
 
-    // Events of no interest are not queued.
-    let note =
-        serde_json::json!({ "session_id": "s1", "hook_event_name": "Notification" }).to_string();
-    assert!(queue_event(&home, &note, &opts("http://x"))
+    // Cursor sends the command and the output at the top level.
+    let cursor = json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "git commit -m x", "output": "[main a07bb86] x" });
+    assert!(keep(&cursor.to_string())
         .unwrap()
-        .is_none());
+        .to_string()
+        .contains("a07bb86"));
+    let ls = json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "ls", "output": "secret" });
+    let kept = keep(&ls.to_string()).unwrap();
+    assert_eq!(kept["tool_result_bytes"], 6);
+    assert!(!kept.to_string().contains("secret"));
+
+    // Turn ends and OpenCode usage stay whole. Other events are not kept.
+    for hook in ["Stop", "Usage"] {
+        let e = json!({ "session_id": "s1", "hook_event_name": hook, "message_id": "m1" });
+        assert_eq!(keep(&e.to_string()), Some(e));
+    }
+    let note = json!({ "session_id": "s1", "hook_event_name": "Notification" });
+    assert_eq!(keep(&note.to_string()), None);
 }
 
 #[test]
-fn queues_turn_ends_and_session_starts_with_a_config_fingerprint() {
+fn decides_from_the_answer_of_the_server() {
+    assert_eq!(outcome(Ok(200)), Sent::Accepted);
+    for code in [500, 502, 503, 429] {
+        assert_eq!(outcome(Ok(code)), Sent::Retry(format!("HTTP {code}")));
+    }
+    for code in [400, 401, 404, 422] {
+        assert_eq!(outcome(Ok(code)), Sent::Rejected(format!("HTTP {code}")));
+    }
+    let refused = "Connection refused".to_string();
+    assert_eq!(outcome(Err(refused.clone())), Sent::Retry(refused));
+}
+
+#[test]
+fn doubles_the_wait_after_each_failure_up_to_the_maximum() {
+    let max = Duration::from_secs(60);
+    let mut wait = Duration::from_secs(1);
+    let mut waits = vec![];
+    for _ in 0..8 {
+        waits.push(wait.as_secs());
+        wait = next_wait(wait, max);
+    }
+    assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60]);
+}
+
+#[test]
+fn queues_events_in_order_with_the_headers_of_the_request() {
+    let home = temp_home("order");
+    let a = queue_event(
+        &home,
+        &event("git commit -m a"),
+        &opts("http://geared:4000/"),
+    )
+    .unwrap()
+    .unwrap();
+    let b = queue_event(
+        &home,
+        &event("git commit -m b"),
+        &opts("http://geared:4000/"),
+    )
+    .unwrap()
+    .unwrap();
+    // A file that a crash left half written has the .tmp name, so sync skips it.
+    fs::write(home.join("queue").join("0-1.tmp"), "{\"half").unwrap();
+
+    assert_eq!(queued(&home), [a.clone(), b]);
+
+    let (url, headers, body) = request(&entry(&a));
+    assert_eq!(url, "http://geared:4000/v1/hooks");
+    let header = |name: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    };
+    assert_eq!(header("content-type"), Some("application/json"));
+    assert_eq!(header("x-geared-agent"), Some("claude_code"));
+    assert_eq!(header("x-geared-team"), Some("platform"));
+    assert_eq!(header("authorization"), Some("Bearer gt_abc"));
+    assert!(header("x-geared-time").unwrap().parse::<u64>().is_ok());
+    assert!(body.contains("\"tool_use_id\":\"toolu_1\""));
+}
+
+#[test]
+fn queues_session_starts_with_a_config_fingerprint() {
     let home = temp_home("lifecycle");
     let project = temp_home("project");
-    std::fs::write(project.join("CLAUDE.md"), "Use mix test.").unwrap();
+    fs::write(project.join("CLAUDE.md"), "Use mix test.").unwrap();
 
-    let stop = serde_json::json!({ "session_id": "s1", "hook_event_name": "Stop" }).to_string();
-    assert!(queue_event(&home, &stop, &opts("http://x"))
-        .unwrap()
-        .is_some());
-
-    let start = serde_json::json!({
-        "session_id": "s1",
-        "hook_event_name": "SessionStart",
-        "cwd": project
-    })
-    .to_string();
-    let path = queue_event(&home, &start, &opts("http://x"))
+    let start = json!({ "session_id": "s1", "hook_event_name": "SessionStart", "cwd": project });
+    let path = queue_event(&home, &start.to_string(), &opts("http://x"))
         .unwrap()
         .unwrap();
-    let entry: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let entry = entry(&path);
     let hash = format!("{:016x}", geared::fnv1a(b"Use mix test."));
     assert_eq!(entry["body"]["geared_config"]["CLAUDE.md"], hash);
     assert!(!entry.to_string().contains("Use mix test."));
 }
 
 #[test]
-fn queues_cursor_shell_commands_and_opencode_usage() {
-    let home = temp_home("agents");
-    let cursor = serde_json::json!({
-        "conversation_id": "c1",
-        "hook_event_name": "afterShellExecution",
-        "command": "git commit -m x",
-        "output": "[main a07bb86] x"
-    })
-    .to_string();
-    assert!(queue_event(&home, &cursor, &opts("http://x"))
-        .unwrap()
-        .is_some());
-
-    let usage =
-        serde_json::json!({ "session_id": "o1", "hook_event_name": "Usage", "message_id": "m1" })
-            .to_string();
-    assert!(queue_event(&home, &usage, &opts("http://x"))
-        .unwrap()
-        .is_some());
-
-    let other = serde_json::json!({ "conversation_id": "c1", "hook_event_name": "afterShellExecution", "command": "ls", "output": "secret" }).to_string();
-    let kept = read(
-        queue_event(&home, &other, &opts("http://x"))
-            .unwrap()
-            .unwrap(),
-    );
-    assert_eq!(kept["tool_result_bytes"], 6);
-    assert!(!kept.to_string().contains("secret"));
-}
-
-#[test]
-fn keeps_an_event_through_server_errors_and_sends_it_with_its_headers() {
-    let home = temp_home("retry");
-    let (url, rx) = server(vec![503, 503, 200]);
-    queue_event(&home, &event("git commit -m x"), &opts(&url)).unwrap();
-
-    let result = sync(
-        &home,
-        &SyncOptions {
-            budget: Duration::from_secs(5),
-            ..fast()
-        },
-    )
-    .unwrap();
-
-    assert_eq!((result.sent, result.left), (1, 0));
-    let (head, body) = rx.recv().unwrap();
-    assert!(head.starts_with("POST /v1/hooks"));
-    assert!(head.to_lowercase().contains("x-geared-agent: claude_code"));
-    assert!(head.to_lowercase().contains("x-geared-team: platform"));
-    assert!(head.to_lowercase().contains("authorization: bearer gt_abc"));
-    assert!(head.to_lowercase().contains("x-geared-time: "));
-    assert!(body.contains("\"tool_use_id\":\"toolu_1\""));
-    assert_eq!(rx.iter().count(), 2);
-    // The error of the failed tries is gone after the send.
-    assert_eq!(geared::status(&home).2, None);
-}
-
-#[test]
 fn leaves_events_in_the_queue_when_the_server_is_down() {
     let home = temp_home("down");
-    // Nothing listens on this port.
-    let url = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", l.local_addr().unwrap())
-    };
-    queue_event(&home, &event("git commit -m x"), &opts(&url)).unwrap();
+    let path = queue_event(&home, &event("git commit -m x"), &opts(&closed_port()))
+        .unwrap()
+        .unwrap();
 
     let result = sync(&home, &fast()).unwrap();
 
-    assert_eq!((result.sent, result.left), (0, 1));
-    assert!(status(&home).2.is_some());
+    assert_eq!((result.sent, result.rejected, result.left), (0, 0, 1));
+    assert!(path.exists());
+    assert!(status(&home).2.unwrap().contains("Connection refused"));
 }
 
 #[test]
-fn moves_a_rejected_event_out_of_the_way_and_sends_the_next_one() {
+fn moves_a_rejected_event_to_the_failed_folder_and_goes_on_with_the_next() {
     let home = temp_home("reject");
-    let (url, _rx) = server(vec![400, 200]);
-    queue_event(&home, &event("git commit -m a"), &opts(&url)).unwrap();
-    queue_event(&home, &event("git commit -m b"), &opts(&url)).unwrap();
+    fs::create_dir_all(home.join("queue")).unwrap();
+    // The oldest file is not JSON, so the server can never accept it.
+    fs::write(home.join("queue").join("0-1.json"), "not json").unwrap();
+    queue_event(&home, &event("git commit -m b"), &opts(&closed_port())).unwrap();
 
     let result = sync(&home, &fast()).unwrap();
 
-    assert_eq!((result.sent, result.rejected, result.left), (1, 1, 0));
+    assert_eq!((result.sent, result.rejected, result.left), (0, 1, 1));
+    assert!(home.join("failed").join("0-1.json").exists());
     assert_eq!(status(&home).1, 1);
 }
 
 #[test]
-fn a_second_sync_waits_for_the_first() {
+fn a_second_sync_waits_for_the_first_unless_its_lock_is_stale() {
     let home = temp_home("lock");
-    std::fs::write(home.join("sync.lock"), "1").unwrap();
-    queue_event(
-        &home,
-        &event("git commit -m x"),
-        &opts("http://127.0.0.1:9"),
-    )
-    .unwrap();
+    fs::write(home.join("sync.lock"), "1").unwrap();
+    queue_event(&home, &event("git commit -m x"), &opts(&closed_port())).unwrap();
 
     let result = sync(&home, &fast()).unwrap();
 
     assert_eq!((result.sent, result.left), (0, 1));
-    // The lock of the other sync stays.
     assert!(home.join("sync.lock").exists());
+    assert_eq!(status(&home).2, None);
+
+    // A lock older than 10 minutes belongs to a sync that died.
+    let eleven_minutes_ago = SystemTime::now() - Duration::from_secs(660);
+    fs::File::options()
+        .write(true)
+        .open(home.join("sync.lock"))
+        .unwrap()
+        .set_modified(eleven_minutes_ago)
+        .unwrap();
+
+    let result = sync(&home, &fast()).unwrap();
+
+    assert_eq!(result.left, 1);
+    assert!(status(&home).2.is_some());
+    assert!(!home.join("sync.lock").exists());
+}
+
+/// Sends a hook event to a real Geared server. Start one, then run
+/// `GEARED_TEST_SERVER=http://localhost:4000 cargo test -- --ignored`.
+#[test]
+#[ignore]
+fn a_real_server_accepts_a_queued_event() {
+    let server = std::env::var("GEARED_TEST_SERVER")
+        .expect("Set GEARED_TEST_SERVER to the URL of a running Geared server.");
+    let home = temp_home("server");
+    // An error from an earlier sync goes away after a send.
+    fs::write(home.join("last_error"), "1 HTTP 503\n").unwrap();
+    let options = HookOptions {
+        token: std::env::var("GEARED_TEST_TOKEN").ok(),
+        ..opts(&server)
+    };
+    // A turn end gives one row on the server, with the agent and the team
+    // of the headers, in the session `geared-client-test`.
+    let stop = json!({ "session_id": "geared-client-test", "hook_event_name": "Stop" });
+    queue_event(&home, &stop.to_string(), &options).unwrap();
+
+    let result = sync(&home, &fast()).unwrap();
+
+    assert_eq!((result.sent, result.rejected, result.left), (1, 0, 0));
+    assert_eq!(status(&home), (0, 0, None));
 }
