@@ -365,6 +365,30 @@ GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused PORT=4001 mix phx.server
 ```
 
+## Scale
+
+`priv/repo/scale_seeds.exs` makes the data of a large company: 200 people in 15 teams, 180 days, and 3 to 8 sessions for each person on each working day. OpenTelemetry goes through the ingest path. The hook rows come from the same functions as the hook endpoint. Use a separate database:
+
+```sh
+GEARED_DEV_DB=geared_scale mix ecto.create
+GEARED_DEV_DB=geared_scale mix ecto.migrate
+GEARED_DEV_DB=geared_scale mix run priv/repo/scale_seeds.exs
+GEARED_DEV_DB=geared_scale mix run --no-start priv/repo/scale_bench.exs
+```
+
+The seed takes about 10 min and makes these rows:
+
+- 119,793 sessions.
+- 13.3 M events: 4.5 M tool results, 4.5 M hook tool sizes, 2.2 M model requests, 1.2 M turn ends and prompts from the hook, 480,000 prompts, 180,000 commits, 120,000 configuration fingerprints, 73,000 permission decisions and 39,000 pull request links.
+- 320,000 metric points and 440,000 payloads.
+- 39,000 agent pull requests, 3,000 human pull requests, 10,500 direct pushes and 3,900 deployments.
+
+The database is 8.8 GB, and 10.4 GB with the indexes and the session facts of this branch. The events table is 8 GB of it.
+
+`priv/repo/scale_bench.exs` times the data loading of each page. The timings and a design for faster pages are in `docs/rollups.md`. At this size, most pages take seconds, and some pages pass the 15 s query timeout at 90 and 180 days.
+
+Geared sets `work_mem` to 64 MB for its database connections, so Postgres keeps the sorts of the pages in memory. Each connection can use this amount for each sort, so make sure that the database server has the memory for the pool size (10 connections by default).
+
 ## What Geared stores
 
 Geared removes these attributes before it stores anything: `prompt`, `prompt_text`, `response`, `output`, `arguments`, `tool_parameters` and `tool_input`. Change the list with `config :geared, :attribute_denylist`.
@@ -405,7 +429,7 @@ The pages read the raw rows. A range that starts before the limit shows only the
 - **People:** the seats read the last 30 days, and the supervision trend of a person reads the last 8 weeks.
 - **Usage, context and cost, permission prompts and session pages:** nothing.
 
-Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
+On the scale data of the next section, a limit of 90 days deleted 6.6 M events and 160,000 metric points in 77 s. Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
 
 ## Pages
 
