@@ -8,7 +8,7 @@ defmodule GearedWeb.HookController do
   use GearedWeb, :controller
 
   def create(conn, _params) do
-    Geared.Ingest.hook(conn.body_params, Map.new(conn.req_headers))
+    Geared.Ingest.hook(conn.body_params, Map.new(conn.req_headers), conn.assigns.ingest_team)
     json(conn, %{})
   end
 end

@@ -1,5 +1,5 @@
 defmodule GearedWeb.AdminLive do
-  @moduledoc "Admins invite people, set their roles and teams, and manage teams."
+  @moduledoc "Admins invite people, set their roles and teams, and manage teams and ingest tokens."
 
   use GearedWeb, :live_view
 
@@ -11,12 +11,19 @@ defmodule GearedWeb.AdminLive do
      socket
      |> assign(invite_form: to_form(Accounts.change_invite(), as: :invite))
      |> assign(team_form: to_form(Accounts.change_team(), as: :team))
+     |> assign(token_form: token_form(), new_token: nil)
      |> load()}
   end
 
   defp load(socket) do
-    assign(socket, users: Accounts.list_users(), teams: Accounts.list_teams())
+    assign(socket,
+      users: Accounts.list_users(),
+      teams: Accounts.list_teams(),
+      tokens: Accounts.list_ingest_tokens()
+    )
   end
+
+  defp token_form, do: to_form(%{"team_id" => "", "name" => ""}, as: :token)
 
   @impl true
   def handle_event("invite", %{"invite" => params}, socket) do
@@ -67,6 +74,27 @@ defmodule GearedWeb.AdminLive do
     {:noreply, load(socket)}
   end
 
+  def handle_event("create_token", %{"token" => %{"team_id" => ""}}, socket),
+    do: {:noreply, put_flash(socket, :error, "Choose a team for the token.")}
+
+  def handle_event("create_token", %{"token" => %{"team_id" => team_id} = params}, socket) do
+    case Accounts.create_ingest_token(Accounts.get_team!(team_id), params) do
+      {:ok, token, record} ->
+        {:noreply,
+         socket
+         |> assign(new_token: {record, token}, token_form: token_form())
+         |> load()}
+
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "Give the token a name.")}
+    end
+  end
+
+  def handle_event("revoke_token", %{"id" => id}, socket) do
+    Accounts.revoke_ingest_token(id)
+    {:noreply, socket |> assign(new_token: nil) |> load()}
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -115,6 +143,84 @@ defmodule GearedWeb.AdminLive do
           </div>
         </.card>
       </div>
+
+      <.card id="tokens" title="Ingest tokens">
+        <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
+          Agents send a token in <code>Authorization: Bearer &lt;token&gt;</code>. The token decides the team of the data, whatever
+          <code>team.name</code>
+          the agent sends. After the first token, Geared refuses data without a valid token, also when you revoke all tokens.
+        </p>
+
+        <div
+          :if={@new_token}
+          id="new-token"
+          class="mb-4 rounded-xl border border-ring bg-background p-4"
+        >
+          <p class="text-sm">
+            The token for <strong>{elem(@new_token, 0).team.name}</strong>. Copy it now. Geared shows it only once.
+          </p>
+          <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{elem(@new_token, 1)}</code></pre>
+        </div>
+
+        <.form
+          :if={@teams != []}
+          for={@token_form}
+          id="token-form"
+          phx-submit="create_token"
+          class="flex flex-wrap items-end gap-2"
+        >
+          <div class="w-48">
+            <.input
+              field={@token_form[:team_id]}
+              type="select"
+              label="Team"
+              options={[{"Choose a team", ""}] ++ Enum.map(@teams, &{&1.name, &1.id})}
+            />
+          </div>
+          <div class="w-64">
+            <.input field={@token_form[:name]} label="Name" placeholder="laptops" />
+          </div>
+          <.button variant="primary" class="mb-2">Make a token</.button>
+        </.form>
+        <.empty :if={@teams == []}>Add a team first.</.empty>
+
+        <div :if={@tokens != []} class="mt-4 overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Name</.th>
+                <.th>Team</.th>
+                <.th>Made</.th>
+                <.th>Status</.th>
+                <.th></.th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={t <- @tokens} id={"token-#{t.id}"} class="border-t border-border">
+                <td class="py-2.5 pr-4">{t.name}</td>
+                <td class="py-2.5 pr-4 font-mono text-xs">{t.team.name}</td>
+                <td class="py-2.5 pr-4 font-mono text-xs text-muted-foreground">
+                  {Calendar.strftime(t.inserted_at, "%Y-%m-%d")}
+                </td>
+                <td class="py-2.5 pr-4 font-mono text-xs">
+                  {if t.revoked_at, do: "revoked", else: "active"}
+                </td>
+                <td class="py-2 text-right">
+                  <.button
+                    :if={is_nil(t.revoked_at)}
+                    variant="ghost"
+                    phx-click="revoke_token"
+                    phx-value-id={t.id}
+                    data-confirm={"Revoke #{t.name}? Agents that use it stop sending data."}
+                  >
+                    Revoke
+                  </.button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </.card>
 
       <.card id="people" title="People">
         <div class="overflow-x-auto">

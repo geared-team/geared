@@ -34,4 +34,21 @@ defmodule GearedWeb.AdminLiveTest do
 
     assert %{role: "lead", teams: ["platform"]} = Accounts.scope_for(ana)
   end
+
+  test "an admin makes a token, sees it once and revokes it", %{conn: conn} do
+    team = team_fixture("platform")
+    conn = log_in_user(conn, user_fixture(role: "admin"))
+    {:ok, lv, _html} = live(conn, ~p"/admin")
+
+    html =
+      lv |> form("#token-form", token: %{team_id: team.id, name: "laptops"}) |> render_submit()
+
+    [token] = Regex.run(~r/gt_[A-Za-z0-9_-]+/, html)
+    assert Accounts.ingest_team(token) == {:ok, "platform"}
+
+    [record] = Accounts.list_ingest_tokens()
+    lv |> element("#token-#{record.id} button", "Revoke") |> render_click()
+    refute has_element?(lv, "#new-token")
+    assert Accounts.ingest_team(token) == :error
+  end
 end

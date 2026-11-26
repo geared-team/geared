@@ -10,7 +10,7 @@ defmodule Geared.Accounts do
   import Ecto.Query, warn: false
   alias Geared.Repo
 
-  alias Geared.Accounts.{Scope, Team, User, UserNotifier, UserToken}
+  alias Geared.Accounts.{IngestToken, Scope, Team, User, UserNotifier, UserToken}
 
   ## Scopes
 
@@ -119,6 +119,57 @@ defmodule Geared.Accounts do
     )
 
     :ok
+  end
+
+  ## Ingest tokens
+
+  def list_ingest_tokens do
+    Repo.all(from t in IngestToken, order_by: [desc: t.inserted_at, desc: t.id], preload: :team)
+  end
+
+  @doc """
+  Adds a token for `team`. Returns `{:ok, token, record}`: the clear text
+  token exists only in this return value.
+  """
+  def create_ingest_token(%Team{} = team, attrs) do
+    {token, changeset} = IngestToken.build(team, attrs)
+
+    with {:ok, record} <- Repo.insert(changeset) do
+      {:ok, token, Repo.preload(record, :team)}
+    end
+  end
+
+  @doc "Whether an ingest token was ever made. Revoked tokens count."
+  def ingest_tokens?, do: Repo.exists?(IngestToken)
+
+  def revoke_ingest_token(id) do
+    Repo.get!(IngestToken, id)
+    |> Ecto.Changeset.change(revoked_at: DateTime.utc_now(:second))
+    |> Repo.update!()
+  end
+
+  @doc """
+  The team for an ingest request, from its bearer token.
+
+  - A valid token gives `{:ok, team_name}`.
+  - A missing token gives `{:ok, nil}` while no token was ever made, so a
+    single developer needs no token. After the first token, also a revoked
+    one, it gives `:error`.
+  - An unknown or revoked token gives `:error`.
+  """
+  def ingest_team(nil), do: if(ingest_tokens?(), do: :error, else: {:ok, nil})
+
+  def ingest_team(token) when is_binary(token) do
+    from(t in IngestToken,
+      join: team in assoc(t, :team),
+      where: t.token_hash == ^IngestToken.hash(token) and is_nil(t.revoked_at),
+      select: team.name
+    )
+    |> Repo.one()
+    |> case do
+      nil -> :error
+      name -> {:ok, name}
+    end
   end
 
   ## Session

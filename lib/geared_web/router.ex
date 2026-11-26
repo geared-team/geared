@@ -48,7 +48,14 @@ defmodule GearedWeb.Router do
     delete "/users/log-out", UserSessionController, :delete
   end
 
+  # Agents send data with an ingest token, not a browser session.
+  pipeline :ingest do
+    plug GearedWeb.IngestAuth
+  end
+
   scope "/v1", GearedWeb do
+    pipe_through :ingest
+
     post "/metrics", OtlpController, :metrics
     post "/logs", OtlpController, :logs
     post "/hooks", HookController, :create
