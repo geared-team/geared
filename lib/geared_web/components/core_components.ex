@@ -9,7 +9,7 @@ defmodule GearedWeb.CoreComponents do
 
   Type roles:
 
-  - `font-display` (Arvo Regular): page titles and large
+  - `font-display` (Bitter Regular): page titles and large
     section headings, uppercase and heavy.
   - `font-sans` (Golos Text, the default): all other text, labels, tables
     and numbers. The body sets tabular figures.
