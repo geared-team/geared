@@ -16,12 +16,37 @@ defmodule Geared.Analytics.Sessions do
   no team or person.
   """
   def session(session_id, filters, limit \\ 500, offset \\ 0) do
+    rows = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
+
+    # A row of another team or person hides the session, so a token holder
+    # cannot open a foreign session by sending one row with its ID.
     visible? =
-      from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
-      |> access(filters)
-      |> Repo.exists?()
+      Repo.exists?(access(rows, filters)) and not Repo.exists?(foreign(rows, filters))
 
     if visible?, do: timeline(session_id, limit, offset)
+  end
+
+  defp foreign(rows, filters) do
+    team =
+      if filters.teams == :all,
+        do: dynamic(false),
+        else:
+          dynamic(
+            [e],
+            not is_nil(team_sql(e.attributes)) and team_sql(e.attributes) not in ^filters.teams
+          )
+
+    person =
+      if filters[:person],
+        do:
+          dynamic(
+            [e],
+            not is_nil(e.attributes["user.email"]) and
+              e.attributes["user.email"] != ^filters.person
+          ),
+        else: dynamic(false)
+
+    where(rows, ^dynamic(^team or ^person))
   end
 
   defp timeline(session_id, limit, offset) do

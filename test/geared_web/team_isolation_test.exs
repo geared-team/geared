@@ -80,11 +80,55 @@ defmodule GearedWeb.TeamIsolationTest do
     # Each token claims the other team in the body and in the hook header.
     send_session(web_token, "api", "websess1", "wendy@acme.com", 1)
     send_session(api_token, "web", "apisess1", "arno@acme.com", 2)
+    send_session(web_token, "web", "walsess1", "wally@acme.com", 3)
 
     %{
+      web_token: web_token,
       web_lead: user_fixture(role: "lead", teams: ["web"]),
-      api_lead: user_fixture(role: "lead", teams: ["api"])
+      api_lead: user_fixture(role: "lead", teams: ["api"]),
+      member: user_fixture(email: "wendy@acme.com", role: "member", teams: ["web"])
     }
+  end
+
+  @pages ~w(/ /usage /people /permissions /configs /context /outcomes /delivery /setup
+            /people/wendy@acme.com /sessions/websess1)
+
+  test "every page renders for a lead and a member without the data of the other team", ctx do
+    for user <- [ctx.web_lead, ctx.member], page <- @pages do
+      {:ok, view, _} = live(log_in_user(build_conn(), user), page)
+      html = render(view)
+      refute html =~ "arno", "#{user.role} sees arno on #{page}"
+      refute html =~ "apisess1", "#{user.role} sees apisess1 on #{page}"
+      refute html =~ "acme/web#2", "#{user.role} sees the api pull request on #{page}"
+    end
+  end
+
+  test "a member reads only their own person and session data", %{member: member} do
+    conn = log_in_user(build_conn(), member)
+
+    {:ok, people, _} = live(conn, ~p"/people")
+    assert has_element?(people, "#people", "wendy")
+    refute has_element?(people, "#people", "wally")
+
+    {:ok, overview, _} = live(conn, ~p"/")
+    assert has_element?(overview, "#by-team td", "web")
+
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people/wally@acme.com")
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/sessions/walsess1")
+    assert {:ok, _, _} = live(conn, ~p"/sessions/websess1")
+  end
+
+  test "one row with a foreign session ID does not open that session", ctx do
+    # The member sends a row with the session ID of a teammate. The web
+    # token also sends a row with the session ID of the api team.
+    send_session(ctx.web_token, "web", "walsess1", "wendy@acme.com", 4)
+    send_session(ctx.web_token, "web", "apisess1", "wendy@acme.com", 5)
+
+    member = log_in_user(build_conn(), ctx.member)
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(member, ~p"/sessions/walsess1")
+
+    lead = log_in_user(build_conn(), ctx.web_lead)
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(lead, ~p"/sessions/apisess1")
   end
 
   for {lead, own, other} <- [
