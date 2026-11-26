@@ -1,6 +1,6 @@
 defmodule GearedWeb.OverviewLive do
   @moduledoc """
-  The home page: three answers (Ratio, Friction, Slip) for the period, by
+  The home page: three answers (Leverage, Friction, Wear) for the period, by
   team, and the findings that point at something to change.
   """
 

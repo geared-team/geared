@@ -58,7 +58,7 @@ defmodule GearedWeb.Answers do
   defp ratio(%{deliveries: n, autonomous_deliveries: n} = now, _previous, _context) do
     answer(
       "#{n} delivered",
-      "#{changes(n)} delivered, all from autonomous sessions, so there is no ratio. An autonomous session has no person in it.#{direct(now)}#{production(now)}"
+      "#{changes(n)} delivered, all from autonomous sessions, so there is no Leverage. An autonomous session has no person in it.#{direct(now)}#{production(now)}"
     )
   end
 
@@ -67,7 +67,7 @@ defmodule GearedWeb.Answers do
 
     answer(
       "#{interactive} delivered",
-      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and no ratio.#{autonomous(now)}#{direct(now)}#{production(now)}"
+      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and no Leverage.#{autonomous(now)}#{direct(now)}#{production(now)}"
     )
   end
 
@@ -83,7 +83,7 @@ defmodule GearedWeb.Answers do
   defp autonomous(%{autonomous_deliveries: 0}), do: ""
 
   defp autonomous(%{autonomous_deliveries: n}),
-    do: " Autonomous sessions delivered #{changes(n)} more. The ratio does not count them."
+    do: " Autonomous sessions delivered #{changes(n)} more. Leverage does not count them."
 
   defp direct(%{direct: 1}),
     do: " 1 delivery reached the default branch without a pull request."
@@ -191,7 +191,7 @@ defmodule GearedWeb.Answers do
 
   defp answer(value, sentence), do: %{value: value, sentence: sentence, delta: nil}
 
-  # A hook that is missing on some machines hides deliveries, so Ratio reads
+  # A hook that is missing on some machines hides deliveries, so Leverage reads
   # low and Friction reads high.
   defp coverage_caveat(%{otel_sessions: n, with_hook: h}) when n > 0 and h < n,
     do:

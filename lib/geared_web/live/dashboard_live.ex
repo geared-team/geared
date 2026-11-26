@@ -287,7 +287,7 @@ defmodule GearedWeb.DashboardLive do
             {"Agent", duration(@s.measures["agent_seconds"]), nil, nil}
           ]} />
           <p class="mt-3 text-xs text-muted-foreground">
-            Claude Code reports both. Keyboard time is the time a person types, not the human hours of the Ratio. Codex reports agent turn time only. Imported transcripts have neither.
+            Claude Code reports both. Keyboard time is the time a person types, not the human hours of Leverage. Codex reports agent turn time only. Imported transcripts have neither.
           </p>
         </.card>
       </div>

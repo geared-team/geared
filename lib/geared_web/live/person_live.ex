@@ -1,6 +1,6 @@
 defmodule GearedWeb.PersonLive do
   @moduledoc """
-  One person: their Ratio, Friction and Slip, their supervision load with
+  One person: their Leverage, Friction and Wear, their supervision load with
   its trend, their session loom, their sessions and their agent pull
   requests.
   """

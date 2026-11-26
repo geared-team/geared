@@ -12,7 +12,7 @@ defmodule Geared.Notify.Digest do
   alias Geared.Analytics
   alias GearedWeb.Answers
 
-  @answers [ratio: "Ratio", friction: "Friction", slip: "Slip"]
+  @answers [ratio: "Leverage", friction: "Friction", slip: "Wear"]
 
   @doc "The digest as plain data."
   def build(team, now) do

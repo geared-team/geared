@@ -41,7 +41,7 @@ defmodule GearedWeb.Leverage do
     <section id="answers" class="grid gap-3 lg:grid-cols-3">
       <.answer
         id="ratio"
-        label="Ratio"
+        label="Leverage"
         question="How much do agents deliver per hour of human attention?"
         answer={@report.answers.ratio}
       />
@@ -53,7 +53,7 @@ defmodule GearedWeb.Leverage do
       />
       <.answer
         id="slip"
-        label="Slip"
+        label="Wear"
         question="Does what the agents deliver last?"
         answer={@report.answers.slip}
       />
@@ -81,7 +81,7 @@ defmodule GearedWeb.Leverage do
         <span class="ml-3 mr-1 inline-block size-2.5 rounded-sm bg-muted-foreground/50" />Autonomous: the agent runs alone, for example <code>claude -p</code>,
         <code>codex exec</code>
         or a CI job.
-        Ratio counts only the deliveries of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
+        Leverage counts only the deliveries of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
       </p>
     </.card>
 

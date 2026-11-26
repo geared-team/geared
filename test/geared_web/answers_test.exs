@@ -97,7 +97,7 @@ defmodule GearedWeb.AnswersTest do
              "escaped: reverted, or failed the checks on the merge commit"
   end
 
-  test "Slip compares the revert shares of agent and human changes only when both are known" do
+  test "Wear compares the revert shares of agent and human changes only when both are known" do
     baseline = %{agent: %{reverted: 0.04}, human: %{reverted: 0.02}}
     a = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, baseline))
 

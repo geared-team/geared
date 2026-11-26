@@ -23,7 +23,7 @@ Geared has three editions. They share one core. They differ only in the code tha
 ### Community (open source)
 
 - Ingest: OpenTelemetry (logs and metrics), agent hooks, the Rust client and the OpenCode plugin.
-- All analytics pages: overview with Ratio, Friction and Slip, people and person pages, delivery, outcomes, context and cost, usage, changes, permissions, configurations and sessions.
+- All analytics pages: overview with Leverage, Friction and Wear, people and person pages, delivery, outcomes, context and cost, usage, changes, permissions, configurations and sessions.
 - Rollups and the backfill.
 - Integrations: GitHub sync, deployments, Slack digest and budget alerts, annotations, paid seats.
 - Data controls: raw data retention, and the team-only mode that hides person pages (planned). Privacy controls are not a paid feature.

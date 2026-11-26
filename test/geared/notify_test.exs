@@ -294,7 +294,7 @@ defmodule Geared.NotifyTest do
     digest = %{
       team: "a&b",
       title: "Geared weekly digest: a&b",
-      answers: [%{label: "Ratio", value: "–", sentence: "x < y", delta: nil, caveat: nil}],
+      answers: [%{label: "Leverage", value: "–", sentence: "x < y", delta: nil, caveat: nil}],
       findings: [%{title: "Allow <tool>", detail: "d", url: "http://localhost:4002/permissions"}],
       url: "http://localhost:4002/?range=7d"
     }
@@ -302,7 +302,7 @@ defmodule Geared.NotifyTest do
     payload = Notify.Digest.slack(digest)
     texts = for %{text: %{text: t}} <- payload.blocks, do: t
 
-    assert "*Ratio*: –\nx &lt; y" in texts
+    assert "*Leverage*: –\nx &lt; y" in texts
     assert "*<http://localhost:4002/permissions|Allow &lt;tool&gt;>*\nd" in texts
     assert payload.text =~ "x < y"
   end

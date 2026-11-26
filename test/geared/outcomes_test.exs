@@ -377,7 +377,7 @@ defmodule Geared.OutcomesTest do
       assert o.human.median_hours_to_merge > 0
     end
 
-    test "the Slip baseline counts pull requests merged in the window, as Slip does" do
+    test "the Wear baseline counts pull requests merged in the window, as Wear does" do
       assert %{agent: %{merged: 2}, human: %{merged: 2, reverted: +0.0}} =
                Analytics.baseline(@all)
 

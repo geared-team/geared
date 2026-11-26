@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures leverage by team, and also for each person. The people page shows adoption, paid seats and the supervision load for each person in name order, and each person has a page with their own Ratio, Friction and Slip, their supervision load, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
+Geared measures leverage by team, and also for each person. The people page shows adoption, paid seats and the supervision load for each person in name order, and each person has a page with their own Leverage, Friction and Wear, their supervision load, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep the attributes that the agents send, including `user.email` and account IDs. After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
 
 ## Run Geared
 
@@ -185,7 +185,7 @@ For each pull request, the sync reads the pull request, its commits, reviews and
 
 Code survival adds requests for merged pull requests of both groups: 1 file list and 1 blame request for each changed file, at each age (0, 7, 30 and 90 days). Geared does not measure survival for a pull request that changes more than 100 files, so one measure costs at most 101 requests. The checks on the merge commit add 1 request for each merged pull request, and the revert search reads at most 10 pages of commits for each repository. A GitHub token allows 5,000 requests an hour.
 
-The baseline has the same numbers for both groups: merge rate, time to merge, commits after open, reviews, time to first review, changes requested, reverts, merge check failures and code survival at each measured age. The Slip answer adds the revert shares of both groups when both are known. The numbers show what happened, not why.
+The baseline has the same numbers for both groups: merge rate, time to merge, commits after open, reviews, time to first review, changes requested, reverts, merge check failures and code survival at each measured age. The Wear answer adds the revert shares of both groups when both are known. The numbers show what happened, not why.
 
 ### Verification signals
 
@@ -235,7 +235,7 @@ A delivery is an agent change that reached the default branch of its repository.
 - A merged agent pull request. Its commit is the merge commit, which is the squash commit for a squash merge.
 - An agent commit from the hook that is on the default branch and that GitHub links to no pull request. This is a direct push. Each commit is one delivery.
 
-Ratio and Friction on the overview count both kinds.
+Leverage and Friction on the overview count both kinds.
 
 ### Production
 
@@ -253,7 +253,7 @@ Each repository uses one of two rules:
 - **Production rule**, for a repository with a successful production deployment. A delivery escaped when a later successful deployment no longer contains it (a rollback to an older commit), when a failed deployment contains it and the deployment before did not, or when a revert reached the default branch after the delivery reached production. Before the first successful deployment that Geared read, a failed deployment marks nothing.
 - **Merge rule**, for the other repositories. A delivery escaped when a revert of it is on the default branch, or when the checks on its merge commit or pushed commit failed.
 
-The Slip answer and the delivery page say which rule applies.
+The Wear answer and the delivery page say which rule applies.
 
 ### GitHub requests
 
@@ -271,7 +271,7 @@ The sync button on the outcomes page and `mix geared.outcomes` read the deliveri
 
 Open http://localhost:4000/settings to set a monthly budget in USD and a Slack incoming webhook for each team, and for all teams.
 
-- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Ratio, Friction and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview.
+- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Leverage, Friction and Wear sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview.
 - **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert.
 - **No double sends:** a process checks every 5 minutes for a digest or alert that is due. Geared keeps each sent message in the `notify_sent` table, so a restart does not send a message again. If Geared was stopped on Monday at 09:00, it sends the digest of that week when it starts again. A failed Slack post is tried again 5 minutes later.
 - **Slack errors:** Slack can refuse a webhook for good, for example with 404 `no_service` or 410 `channel_is_archived`. Geared then sends nothing more to that webhook, also no alerts of teams that use it. The settings page shows the error. Save a new webhook to send again. After a 429, Geared waits for the time in the `Retry-After` header. Other errors, such as a 5xx, are tried again 5 minutes later.
@@ -299,7 +299,7 @@ Limits:
 - A person who types into an Agent SDK app, with no human active time and no approvals by hand, shows as autonomous.
 - Geared does not use the number of prompts. A Codex terminal session can start an internal thread with its own prompt, and a script can send many prompts.
 
-Ratio counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make the ratio too high. The Ratio sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the spend and the merged changes of each mode.
+Leverage counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make Leverage too high. The Leverage sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the spend and the merged changes of each mode.
 
 ## Seats and supervision load
 
@@ -347,10 +347,10 @@ Everybody sees the changes for all teams and the changes of their own teams. The
 
 Geared compares two windows of the same length: the days before the change and the days after it. Choose 7, 14 or 28 days. The default is 14 days. The numbers come from the same functions as the other pages:
 
-- Ratio, Friction and Slip (escape rate), from the overview totals.
+- Leverage, Friction and Wear (escape rate), from the overview totals.
 - Cost per session and active people.
 - Code survival of the agent pull requests that merged in each window.
-- Time to merge and commits after open, for agent and for human pull requests, as in the Slip answer.
+- Time to merge and commits after open, for agent and for human pull requests, as in the Wear answer.
 
 Each row shows the value before, the value after, the change and the sample size of each window. A share (escape rate, survival) changes in percentage points. The other numbers change in percent.
 
@@ -358,7 +358,7 @@ Rules:
 
 - **Cut at now:** the after window never goes past now. When the after window is not complete, the before window gets the same length, and the page says how many days the windows cover.
 - **Full data:** when the data does not cover the whole before window, the page shows no comparison. The home page uses the same rule.
-- **Minimum sample:** a change shows only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Ratio, Friction, Slip) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows "Sample too small".
+- **Minimum sample:** a change shows only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Leverage, Friction, Wear) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows "Sample too small".
 - **Same age for survival:** older merges had more time to lose lines. So Geared compares survival at one age after the merge: the oldest age where both windows reach the minimum sample.
 - **Escape rate:** recent merges had less time for a revert, so the escape rate of the after window can be low at first. The page says so.
 - **Overlap:** when another change falls inside the windows, the page shows a warning. Two changes overlap when one of them is for all teams, or when both are for the same team.
@@ -451,7 +451,7 @@ Geared keeps these rows at every age:
 
 The pages read the raw rows. A range that starts before the limit shows only the rows after the limit, with the label of the full range. What each page can still show for a period before the limit:
 
-- **Overview, person page and digest:** the merged changes, survival, rework, rejected pull requests and escapes, by team. Human hours, spend, attention and work types are not there, so Ratio and Friction are not correct for that period. A change from the previous period shows only when the data covers the whole previous period, so a limit of 60 days or less hides the change of the 30-day range.
+- **Overview, person page and digest:** the merged changes, survival, rework, rejected pull requests and escapes, by team. Human hours, spend, attention and work types are not there, so Leverage and Friction are not correct for that period. A change from the previous period shows only when the data covers the whole previous period, so a limit of 60 days or less hides the change of the 30-day range.
 - **Outcomes:** the pull requests, the merge rate, the review numbers and the survival. The cost of a pull request and the spend by issue key are not there.
 - **Delivery:** the pull requests, the direct pushes and production. The sessions, the cost and the hook coverage are not there.
 - **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
@@ -463,11 +463,11 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Ratio: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Friction: agent spend per delivery, and the share of spend in sessions without a commit. Slip: code survival, rework, pull requests closed without a merge and the escape rate, with the escape rule that applies. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
+- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Friction: agent spend per delivery, and the share of spend in sessions without a commit. Wear: code survival, rework, pull requests closed without a merge and the escape rate, with the escape rule that applies. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
 - **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
-- **Person (`/people/:email`):** the Ratio, Friction and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
+- **Person (`/people/:email`):** the Leverage, Friction and Wear of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
