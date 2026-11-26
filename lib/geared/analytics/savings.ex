@@ -48,6 +48,7 @@ defmodule Geared.Analytics.Savings do
 
   # Long sessions. The median first request of local Claude Code sessions
   # has 48,000 tokens of context (system prompt, tools, project files).
+  # The limit is 4 times the context of a new session.
   @long_context 200_000
   @start_tokens 45_000
   @summary_tokens 5_000

@@ -288,15 +288,15 @@ defmodule GearedWeb.ContextLive do
   end
 
   defp assumptions(:long, t) do
-    "When the context of a request passes #{n(t.long_context)} tokens, Geared assumes that the person starts a new session. The new session has #{n(t.start_tokens + t.summary_tokens)} tokens: #{n(t.start_tokens)} for the system prompt, tools and project files, and a #{n(t.summary_tokens)}-token summary. Each later request reads less context again. The cost to write the summary and the new context comes off. Geared counts one new session only, so the estimate is low for very long sessions."
+    "When the context of a request passes #{n(t.long_context)} tokens, Geared assumes that the person starts a new session. The new session has #{n(t.start_tokens + t.summary_tokens)} tokens: #{n(t.start_tokens)} for the system prompt, tools and project files, and a #{n(t.summary_tokens)}-token summary. Each later request reads less context again. The cost to write the summary and the new context comes off. Geared counts one new session only, so the estimate is low for very long sessions. On models with a context window of 1,000,000 tokens, most requests pass the limit, so the estimate is large."
   end
 
   defp assumptions(:skills, _t) do
-    "Geared cannot tell if a session used a skill, so this is the cost to carry each loaded skill. Each later request reads the skill again, until a request has a smaller context (a subagent or a compacted session). Claude Code reports the size of the Skill tool result, which can be smaller than the skill text, so the estimate can be low."
+    "Geared cannot tell if a session used a skill, so this is the cost to carry each loaded skill. Each later request reads the skill again, until a request has a smaller context (a subagent or a compacted session). Claude Code reports the size of the Skill tool result, not the size of the skill text, so on Claude Code data this estimate is almost zero."
   end
 
   defp assumptions(:outputs, t) do
-    "A tool output is large at #{div(t.large_output_bytes, 1000)} KB (#{n(div(t.large_output_bytes, Context.bytes_per_token()))} tokens) or more. Geared assumes that a subagent reads the output and returns a #{n(t.kept_tokens)}-token answer. Each later request reads the rest again, until a request has a smaller context."
+    "A tool output is large at #{div(t.large_output_bytes, 1000)} KB (#{n(div(t.large_output_bytes, Context.bytes_per_token()))} tokens) or more. Geared assumes that a subagent reads the output and returns a #{n(t.kept_tokens)}-token answer. Each later request reads the rest again, until a request has a smaller context. Claude Code sends subagent requests with the session ID of the parent, so an output that a subagent read can count for the main session too."
   end
 
   defp params(range, team, person),
