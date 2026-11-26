@@ -13,7 +13,8 @@ defmodule Geared.Activity.SessionFacts do
     events, because hook rows can come without a team or a person.
   - `person`: the largest person over all events, also hook rows (Cursor
     sends `user.email` in its hooks).
-  - `first_at`: the first event with a `kind`.
+  - `first_at`: the first event with a `kind` that is not a signal
+    (`Geared.Activity.Event.signals/0`).
   - `headless`: an OpenTelemetry event says that the agent runs without its
     terminal UI (`Geared.Analytics.Modes`).
   - `acted`: a person acted in the session: a permission prompt answered by
@@ -113,7 +114,7 @@ defmodule Geared.Activity.SessionFacts do
         SELECT session_id, agent, attributes->>'team.name' AS team,
           CASE WHEN source = 'otel' THEN attributes->>'team.name' END AS otel_team,
           CASE WHEN source = 'otel' THEN #{@person} END AS otel_person,
-          CASE WHEN kind IS NOT NULL THEN time END AS first_at,
+          CASE WHEN kind NOT IN (#{signals()}) THEN time END AS first_at,
           CASE WHEN source = 'otel' THEN #{@headless} END AS headless,
           #{@person} AS person, NULL AS root, NULL AS thread_type,
           source = 'otel' AND kind = 'tool_decision' AND data->>'decided_by' = 'user' AS acted,
@@ -140,6 +141,9 @@ defmodule Geared.Activity.SessionFacts do
       OR #{Enum.map_join(@facts, "\n  OR ", &"#{merged.(&1)} IS DISTINCT FROM o.#{&1}")}
     """
   end
+
+  defp signals,
+    do: Enum.map_join(Geared.Activity.Event.signals(), ", ", &"'#{&1}'")
 
   @doc "Adds the facts of the raw rows of `session_ids`."
   def refresh([]), do: :ok

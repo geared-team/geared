@@ -121,7 +121,7 @@ defmodule GearedWeb.TeamIsolationTest do
 
   test "the idle seat list shows only the people that the viewer may read", ctx do
     {:ok, _} = Geared.Seats.save(%{"claude_code" => "5"})
-    old = "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -20 * 86_400), :nanosecond)}"
+    old = "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -40 * 86_400), :nanosecond)}"
 
     for {team, session, email} <- [
           {"web", "wold", "wally@acme.com"},
@@ -150,7 +150,7 @@ defmodule GearedWeb.TeamIsolationTest do
       )
     end
 
-    # wally and arno last used Claude Code 20 days ago, in the old sessions only.
+    # wally and arno last used Claude Code 40 days ago, in the old sessions only.
     Repo.delete_all(
       from e in Geared.Activity.Event, where: e.session_id in ["walsess1", "apisess1"]
     )

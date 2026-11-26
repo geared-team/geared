@@ -39,7 +39,7 @@ defmodule GearedWeb.PermissionsLive do
 
   defp totals(rows) do
     sum = fn key -> Enum.sum_by(rows, &Map.fetch!(&1, key)) end
-    %{by_user: sum.(:by_user), rejected: sum.(:rejected), automatic: sum.(:automatic)}
+    Map.new(~w(by_user automatic rejected_by_user rejected_by_rule)a, &{&1, sum.(&1)})
   end
 
   @impl true
@@ -68,10 +68,19 @@ defmodule GearedWeb.PermissionsLive do
         </.pill_group>
       </div>
 
-      <section id="permission-totals" class="grid gap-3 sm:grid-cols-3">
+      <section id="permission-totals" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat id="total-by-hand" label="Approved by hand" value={"#{@totals.by_user}"} />
-        <.stat id="total-rejected" label="Rejected" value={"#{@totals.rejected}"} />
-        <.stat id="total-automatic" label="Allowed by configuration" value={"#{@totals.automatic}"} />
+        <.stat
+          id="total-rejected-by-hand"
+          label="Rejected by hand"
+          value={"#{@totals.rejected_by_user}"}
+        />
+        <.stat
+          id="total-rejected-by-rule"
+          label="Rejected by a rule"
+          value={"#{@totals.rejected_by_rule}"}
+        />
+        <.stat id="total-automatic" label="Allowed by a rule" value={"#{@totals.automatic}"} />
       </section>
 
       <.card id="permission-table" title="Decisions by command">
@@ -82,9 +91,10 @@ defmodule GearedWeb.PermissionsLive do
                 <.th>Agent</.th>
                 <.th>Tool</.th>
                 <.th>Command</.th>
-                <.th numeric>By hand</.th>
-                <.th numeric>Rejected</.th>
-                <.th numeric>Automatic</.th>
+                <.th numeric>Approved by hand</.th>
+                <.th numeric>Rejected by hand</.th>
+                <.th numeric>Rejected by a rule</.th>
+                <.th numeric>Allowed by a rule</.th>
                 <.th>Suggested allow rule</.th>
               </tr>
             </thead>
@@ -94,7 +104,12 @@ defmodule GearedWeb.PermissionsLive do
                 <td class="py-2.5 pr-4">{row.tool || "unknown tool"}</td>
                 <td class="py-2.5 pr-4 font-mono text-xs">{row.command || "–"}</td>
                 <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">{row.by_user}</td>
-                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">{row.rejected}</td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                  {row.rejected_by_user}
+                </td>
+                <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">
+                  {row.rejected_by_rule}
+                </td>
                 <td class="py-2.5 pr-4 text-right font-mono text-xs tabular-nums">{row.automatic}</td>
                 <td class="py-2.5 font-mono text-xs">
                   <code :if={row.suggestion} class="rounded-md bg-muted px-1.5 py-0.5 text-accent-ink">
@@ -110,6 +125,9 @@ defmodule GearedWeb.PermissionsLive do
       </.card>
 
       <section id="permission-notes" class="max-w-3xl space-y-2 text-sm text-muted-foreground">
+        <p>
+          By hand: a person answered the prompt, also when they stopped the tool call. By a rule: the configuration or a hook decided without a person.
+        </p>
         <p>
           Add a suggested rule to <code>permissions.allow</code>
           in <code>.claude/settings.json</code>

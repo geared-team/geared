@@ -56,7 +56,7 @@ Indexes and query fixes cannot remove these scans. The pages need values that Ge
 | Overview: work types, long sessions, mode split | `session_hours`: tool calls by category, first and last time, mode |
 | Usage | `session_hours`, `session_hour_models`, `session_hour_tools`. The measures stay on the raw metric points. |
 | Context and cost | `session_hour_models` (cost by token type, by thread, by session age), `session_hour_tools` (bytes by tool, skills), `session_savings` |
-| People, person | `session_hours` (sessions, active days, agents, seats), `session_turns` (agent hours, peaks, waits), `session_spans` (human hours) |
+| People, person | `session_hours` (sessions, agents, seats), `session_turns` (active days from human prompts, agent hours, peaks, waits), `session_hour_decisions` (active days from decisions by hand), `session_spans` (human hours) |
 | Delivery, outcomes, configurations | `session_hours`: the sessions of the window and the cost of each session. The pull request tables stay as they are. |
 | Permission prompts | `session_hour_decisions`: tool, command, decisions by person and by configuration |
 | Session page | none: it reads the rows of one session through the `session_id` index |
@@ -65,10 +65,10 @@ Indexes and query fixes cannot remove these scans. The pages need values that Ge
 
 `Geared.Rollups` owns the tables. Each row belongs to one session and has `session_id`, `root` (the main session of a Codex subagent thread, else the session), `agent`, `team` and `person`.
 
-- `session_hours`: one row for each session and hour. Events and metric points, the first and last time, requests, priced requests, cost, estimated cost, the four token types, API errors, tool calls and failures, calls of edit, shell and web tools, approvals by hand, hook commits, the project, the commit count and the keyboard seconds from OpenTelemetry, and the mode and the commits of the main session.
+- `session_hours`: one row for each session and hour. Events and metric points, the first and last time, requests, priced requests, cost, estimated cost, the four token types, API errors, tool calls and failures, calls of edit, shell and web tools, approvals by hand, hook commits, the project, the commit count, the keyboard seconds and the agent seconds from OpenTelemetry, and the mode and the commits of the main session. Codex sends its agent seconds without a session, so they are in no rollup.
 - `session_hour_models`: the same key with the model, the thread class (main, subagent, overhead), the subagent type and the session age bucket. Requests, priced requests, cost, the four token types, and the cost of each token type at list price.
 - `session_hour_tools`: the same key with the tool and the skill. Calls, failures, OpenTelemetry sizes, hook sizes, and whether the session has hook sizes.
-- `session_hour_decisions`: the same key with the tool and the command prefix. Decisions, by a person, rejected and by the configuration.
+- `session_hour_decisions`: the same key with the tool and the command prefix. Decisions, approved by a person, approved by a rule, rejected by a person and rejected by a rule. A rule is the configuration or a hook.
 - `session_turns`: one row for each turn of a main session: the prompt, the end of the turn, the next prompt, the end of the human interval, and whether the prompt is short. Waits, human intervals and prompt counts come from these rows.
 - `session_spans`: the merged human intervals (engaged spans) of each interactive main session. The human time of people and teams merges these rows, about 5 times fewer than the turns.
 - `session_savings`: one row for each session, hour, savings rule and label, with the estimate and the number of entries. The rule `combined` has the estimate without overlap.
@@ -80,7 +80,7 @@ Changes to the planned design:
 - Other tables for time. `session_intervals`, `session_waits` and the human prompts became `session_turns` (one row for each turn) and `session_spans` (the merged human intervals of each session). Measures stay on the raw metric points: they are few, and Codex sends them without a session.
 - The team, the person and the agent of a rollup row are those of its session (the OpenTelemetry team and person when the session has them), not of each raw row. So a hook row without a person counts for the person of its session, on every page. The filters work the same way on all tables.
 - A Codex subagent thread is part of its main session on every page: in the session counts, the spend flow, the spend without a commit, the session costs of delivery, outcomes and configurations, the work types and the mode split. The link of a thread is a session fact for all time, not only for one day around the window. This fixes the known gap of the thread work.
-- People, the loom and the seats count the rows with a kind from all sources, not only OpenTelemetry rows. Rows without a kind are in no rollup.
+- People, the loom and the seats count the rows with a kind from all sources, not only OpenTelemetry rows. Rows without a kind and signal rows (`Geared.Activity.Event.signals/0`, for example a notification or the end of a session) are in no rollup.
 - The hook sizes rule of the context page (`hooked`) is a fact of the session for all time, not for the window.
 - The savings estimate of a request comes from its whole session, also the requests after the end of the window. Before, a session ended at the end of the window.
 - Pages load their data once on the first visit, when the socket connects. The first HTML shows that the data loads.

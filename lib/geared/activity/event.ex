@@ -1,5 +1,21 @@
 defmodule Geared.Activity.Event do
+  @moduledoc """
+  One row for each log event or hook call, with a common `kind`
+  (`Geared.Ingest.Normalize`, `Geared.Ingest.Hook`).
+  """
+
   use Ecto.Schema
+
+  @signals ~w(permission_mode notification permission_request tool_failure session_end interrupt agent_response)
+
+  @doc """
+  The kinds of signal rows. A signal row says something about a session (a
+  change of permission mode, a notification, the end of the session), but
+  it is not agent work. Signal rows are in no rollup, so they do not move
+  the end of a turn, the first and last time of a session or the session
+  counts.
+  """
+  def signals, do: @signals
 
   schema "events" do
     field :payload_id, :id

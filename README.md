@@ -330,17 +330,36 @@ Limits:
 - A person who types into an Agent SDK app, with no human active time and no approvals by hand, shows as autonomous.
 - Geared does not use the number of prompts. A Codex terminal session can start an internal thread with its own prompt, and a script can send many prompts.
 
+Human attention counts only interactive sessions: the prompts, the short prompts, the waits, the agent hours and the human hours. A script that sends prompts to `claude -p` does not add human prompts.
+
 Leverage counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make Leverage too high. The Leverage sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the spend and the merged changes of each mode.
 
-## Seats and supervision load
+## Habit, seats and supervision load
+
+### Active days and habit
+
+An active day is a local date with at least one human prompt in an interactive session or one permission prompt that the person answered by hand. A human prompt follows the rules of human time: a hook prompt with the origin `human`, or the OpenTelemetry prompts of a session without hook prompt IDs. Agent work alone does not count, for example a model request, a Stop while a background task runs, a task notification or an autonomous session. The "Active days" column of the people page uses this rule.
+
+The people page shows the habit of each team in the 28 local days that end today. 28 days have 20 weekdays. Each person gets a band from their active days in these 28 days:
+
+- Tried: 1 day.
+- Occasional: 2 to 7 days.
+- Regular: 8 to 15 days.
+- Daily: 16 days or more, 80% of the weekdays.
+
+For each team, the page shows how many people are in each band, and the coverage: the people on the team roster in the regular or daily band, divided by the people on the roster. The roster is the members of the team on the admin page. A team without members shows "No roster". The band of a person counts all their active days that the page shows: with a team filter, or for a lead, only the days in those teams. A person counts for each team that they worked for.
+
+A team cell needs at least 5 people (see "Minimum group"). The bands count the people with an active day for the team. The coverage counts the roster. A cell with fewer people shows "Fewer than 5 people". A member sees only their own data, so their team cells show no numbers.
 
 ### Seats
 
 An admin enters the number of paid seats of each agent (Claude Code, Codex, Cursor, Gemini CLI and OpenCode) on `/settings`. The seats are for the whole organization. The people page shows for each agent with seats:
 
 - The paid seats.
-- The people who used the agent in the last 30 days. This number follows the team filter.
-- The people who used the agent in the last 90 days but not in the last 14 days, by name.
+- Active: the people who used the agent in the last 30 days. This number follows the team filter.
+- Idle: the people who last used the agent 30 to 90 days ago, by name.
+
+Both use the last session of each person, so no person is active and idle at the same time.
 
 Geared does not know who holds a seat. A person who used an agent counts as a holder. OpenCode sends no person, so OpenCode shows no active people.
 
@@ -415,7 +434,7 @@ The thresholds come from local Claude Code transcripts: the median session has 2
 
 ## Demo data
 
-`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago, so their seats show as idle. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Use a separate database:
+`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -450,12 +469,26 @@ Geared sets `work_mem` to 64 MB for its database connections, so Postgres keeps 
 
 Geared sets `work_mem` to 64 MB in the startup packet when it connects. PgBouncer refuses a startup parameter that it does not know, so set `ignore_startup_parameters = work_mem` in `pgbouncer.ini`. PgBouncer then ignores the value, so also set it on the database role: `ALTER ROLE geared SET work_mem = '64MB'`.
 
+## Minimum group
+
+A team view must not point at one person. Two settings in `config/config.exs` set the minimums:
+
+- `config :geared, :min_group_size`: the minimum number of distinct people in a team cell. The default is 5. A cell with fewer people shows "Fewer than 5 people" instead of numbers.
+- `config :geared, :min_group_turns`: the minimum number of human turns for a share of interaction classes. The default is 50. No page shows these shares yet.
+
+`Geared.Analytics.Privacy.large_enough?/1` applies the people minimum. The habit by team on the people page uses it. The pages that existed before it do not, and leads keep the person pages of their teams.
+
 ## What Geared stores
 
 Geared removes these attributes before it stores anything: `prompt`, `prompt_text`, `response`, `output`, `arguments`, `tool_parameters` and `tool_input`. Change the list with `config :geared, :attribute_denylist`.
 
 - `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
-- `events`: one row for each log event, with a common `kind` for both agents: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error`, `session_start`, `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
+- `events`: one row for each log event or hook call, with a common `kind` for all agents.
+  - From OpenTelemetry: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error` and `session_start`.
+  - From the hooks: `turn_start` (a prompt), `turn_end` (a Stop), `subagent_start`, `subagent_stop`, `session_config`, `tool_size`, `request` (OpenCode), `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
+  - Signal rows: `permission_mode` (a change of the Claude Code permission mode), `notification`, `permission_request`, `tool_failure`, `session_end`, `interrupt` and `agent_response` (Cursor). A signal row is not agent work. It is in no rollup, so it does not change turns, prompts, human time, session times or session counts.
+  - `data` keeps the common keys. Claude Code rows also keep `prompt_id` (from `prompt.id`), so a request, a tool call or a decision joins to its prompt. A decision keeps `permission_mode`. A prompt keeps `command_name` and `command_source` when it runs a slash command. A Stop keeps its `prompt_id`. Rows that arrived before these keys existed have the values only in `attributes`.
+  - A hook row keeps only fixed values: lengths, counts, flags, IDs and values from a short list, for example the permission mode, the turn ID, the paste ratio of a prompt and the type of a notification. Geared drops a value that is not in the list of its field.
 - `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
 - `direct_deliveries`: one row for each agent commit that reached the default branch without a pull request.
 - `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.
@@ -487,7 +520,7 @@ The pages read the raw rows. A range that starts before the limit shows only the
 - **Delivery:** the pull requests, the direct pushes and production. The sessions, the cost and the hook coverage are not there.
 - **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
 - **Configurations:** reads the last 90 days. A limit under 90 days shows fewer sessions.
-- **People:** the seats read the last 30 days, and the supervision trend of a person reads the last 8 weeks.
+- **People:** the seats read the last 90 days, and the supervision trend of a person reads the last 8 weeks.
 - **Usage, context and cost, permission prompts and session pages:** nothing.
 
 On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160,000 metric points in 77 s. Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
@@ -497,14 +530,14 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend flow (all spend followed to the code that is still in the default branch), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
+- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the supervision load of each team and person, and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
 - **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
 - **Outcomes (`/outcomes`):** agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
-- **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Geared never suggests a rule for all Bash commands.
+- **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.

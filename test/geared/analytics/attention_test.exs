@@ -70,6 +70,11 @@ defmodule Geared.Analytics.AttentionTest do
       tool_use_id: "t2"
     )
 
+    # A claude -p run is autonomous: its prompts are not human attention.
+    log("claude_code.api_request", "auto", t0, request_id: "r1", query_source: "sdk")
+    log("claude_code.user_prompt", "auto", DateTime.add(t0, 10), prompt_length: 5)
+    log("claude_code.user_prompt", "auto", DateTime.add(t0, 20), prompt_length: 50)
+
     a = Analytics.attention(f)
 
     assert {a.prompts, a.short_prompts} == {3, 1}

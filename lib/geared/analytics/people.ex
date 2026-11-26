@@ -4,16 +4,29 @@ defmodule Geared.Analytics.People do
   is `user.email` from OpenTelemetry, or the account ID when the email is
   missing. Sessions without either count as `nil` (unknown).
 
-  This module shows adoption (sessions, active days and agents) and seat
-  use. `Geared.Analytics.Supervision` has the supervision load.
+  This module shows adoption (sessions, active days, habit bands and
+  agents) and seat use. `Geared.Analytics.Supervision` has the supervision
+  load.
+
+  An active day is a local date with at least one human prompt in an
+  interactive session (`Geared.Analytics.Timing`) or one permission prompt
+  that the person answered by hand. Agent work alone, for example a
+  background task or an autonomous session, does not make a day active.
   """
 
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, SessionFacts}
+  alias Geared.Analytics.Privacy
 
   def people(filters) do
     tz = Geared.Analytics.timezone()
+
+    days =
+      filters
+      |> active_days(tz)
+      |> Enum.uniq_by(fn {_team, person, date} -> {person, date} end)
+      |> Enum.frequencies_by(fn {_team, person, _date} -> person end)
 
     rows =
       Rollups.all(
@@ -21,16 +34,16 @@ defmodule Geared.Analytics.People do
         filters,
         """
         SELECT person, max(team) AS team, array_agg(DISTINCT agent) AS agents,
-          count(DISTINCT root) AS sessions,
-          count(DISTINCT ((hour AT TIME ZONE 'UTC') AT TIME ZONE $9)::date) AS active_days,
-          max(last) AS last_active
+          count(DISTINCT root) AS sessions, max(last) AS last_active
         FROM rows WHERE events > 0 GROUP BY person
-        """,
-        [tz],
-        hours: true
+        """
       )
       |> Enum.map(fn row ->
-        %{row | agents: Enum.reject(row.agents, &is_nil/1), last_active: utc(row.last_active)}
+        Map.merge(row, %{
+          agents: Enum.reject(row.agents, &is_nil/1),
+          last_active: utc(row.last_active),
+          active_days: Map.get(days, row.person, 0)
+        })
       end)
       |> Enum.sort_by(&{is_nil(&1.person), &1.person})
 
@@ -52,6 +65,139 @@ defmodule Geared.Analytics.People do
 
   defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
   defp utc(t), do: t
+
+  @doc """
+  The active days in the filters, as a list of `{team, person, date}`, one
+  for each team, person and local date. A person who worked for two teams
+  on one day has the day in both teams.
+  """
+  def active_days(filters, tz) do
+    local = &"((#{&1} AT TIME ZONE 'UTC') AT TIME ZONE $9)::date"
+
+    prompts =
+      Rollups.all(
+        "session_turns",
+        filters,
+        """
+        SELECT DISTINCT team, person, #{local.("started_at")} AS date FROM rows
+        WHERE interactive AND person IS NOT NULL AND started_at >= $1 AND started_at < $2
+        """,
+        [tz]
+      )
+
+    decisions =
+      Rollups.all(
+        "session_hour_decisions",
+        filters,
+        """
+        SELECT DISTINCT team, person, #{local.("hour")} AS date FROM rows
+        WHERE person IS NOT NULL AND by_user + rejected_by_user > 0
+        """,
+        [tz]
+      )
+
+    (prompts ++ decisions) |> Enum.map(&{&1.team, &1.person, &1.date}) |> Enum.uniq()
+  end
+
+  @bands [{"daily", 16}, {"regular", 8}, {"occasional", 2}, {"tried", 1}]
+
+  @doc """
+  The habit band of a person with `days` active days in the last 28 days:
+  `tried` (1), `occasional` (2 to 7), `regular` (8 to 15) or `daily` (16
+  or more). 28 days have 20 weekdays, so `daily` is 80% of them.
+  """
+  def band(days) do
+    Enum.find_value(@bands, "none", fn {name, min} -> if days >= min, do: name end)
+  end
+
+  @doc "The names of the habit bands with active days, from the fewest days."
+  def bands, do: @bands |> Enum.map(&elem(&1, 0)) |> Enum.reverse()
+
+  @doc """
+  Adoption by team in the 28 local days that end with today, at `now`:
+
+  - `people` and `bands`: the people with an active day for the team, and
+    how many of them are in each band (`band/1`). The band of a person
+    counts all their active days. `bands` is nil when the team has too few
+    people (`Geared.Analytics.Privacy`).
+  - `coverage`: the people of the team roster (`team_members`) in the
+    `regular` or `daily` band, divided by the roster. `:no_roster` when the
+    team has no roster, and `:too_few` when the roster that the viewer may
+    read has too few people.
+  """
+  def adoption(filters, now) do
+    tz = Geared.Analytics.timezone()
+    days = active_days(Map.merge(filters, %{since: l28_start(now, tz), until: now}), tz)
+
+    bands =
+      days
+      |> Enum.uniq_by(fn {_team, person, date} -> {person, date} end)
+      |> Enum.frequencies_by(fn {_team, person, _date} -> String.downcase(person) end)
+      |> Map.new(fn {person, n} -> {person, band(n)} end)
+
+    people =
+      Enum.group_by(days, &elem(&1, 0), &String.downcase(elem(&1, 1)))
+      |> Map.new(fn {team, ps} -> {team, Enum.uniq(ps)} end)
+
+    rosters = rosters(filters)
+
+    (Map.keys(people) ++ Map.keys(rosters))
+    |> Enum.uniq()
+    |> Enum.sort_by(&{is_nil(&1), &1})
+    |> Enum.map(fn team ->
+      ps = Map.get(people, team, [])
+
+      %{
+        team: team,
+        people: length(ps),
+        bands:
+          if(Privacy.large_enough?(ps),
+            do: Map.new(bands(), fn b -> {b, Enum.count(ps, &(bands[&1] == b))} end)
+          ),
+        coverage: coverage(Map.get(rosters, team), bands)
+      }
+    end)
+  end
+
+  defp coverage(nil, _bands), do: :no_roster
+
+  defp coverage(roster, bands) do
+    if Privacy.large_enough?(roster),
+      do: {Enum.count(roster, &(bands[&1] in ["regular", "daily"])), length(roster)},
+      else: :too_few
+  end
+
+  # The local midnight 27 days before the local date of `now`, so the
+  # window has 28 local dates.
+  defp l28_start(now, tz) do
+    %{rows: [[since]]} =
+      Repo.query!(
+        "SELECT (date_trunc('day', $1::timestamptz AT TIME ZONE $2) - interval '27 days') AT TIME ZONE $2",
+        [now, tz]
+      )
+
+    since
+  end
+
+  # The emails on the roster of each team in the filters, in lower case. A
+  # viewer with a person filter may read only their own data, so their
+  # roster has only them.
+  defp rosters(filters) do
+    teams = if filters.teams == :all, do: nil, else: filters.teams
+
+    Repo.query!(
+      """
+      SELECT t.name, lower(u.email) FROM teams t
+      JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
+      WHERE $1::text[] IS NULL OR t.name = ANY($1)
+      """,
+      [teams]
+    ).rows
+    |> Enum.filter(fn [_team, email] ->
+      is_nil(filters[:person]) or email == String.downcase(filters.person)
+    end)
+    |> Enum.group_by(&hd/1, &List.last/1)
+  end
 
   # Distinct people for each week of the window, in the dashboard time zone.
   defp weekly(filters, tz) do
@@ -148,8 +294,10 @@ defmodule Geared.Analytics.People do
   Seat use, for each agent in `seats` (a map of agent to paid seats):
 
   - `active`: the people who used the agent in the 30 days before `now`.
-  - `idle`: the people who used the agent in the 90 days before `now`, but
-    not in the last 14 days, with the time of their last row, oldest first.
+  - `idle`: the people who last used the agent 30 to 90 days before `now`,
+    with the time of their last row, oldest first.
+
+  Both read the last row of each person, so no person is active and idle.
 
   Geared knows the number of seats, not who holds them, so a person who
   used an agent counts as a holder. The person of a row is `user.email`,
@@ -171,16 +319,16 @@ defmodule Geared.Analytics.People do
       |> Enum.group_by(& &1.agent)
 
     for {agent, count} <- Enum.sort(seats) do
-      people = Map.get(last, agent, [])
+      {active, idle} =
+        last
+        |> Map.get(agent, [])
+        |> Enum.split_with(&(DateTime.diff(now, &1.last) < 30 * 86_400))
 
       %{
         agent: agent,
         seats: count,
-        active: Enum.count(people, &(DateTime.diff(now, &1.last) < 30 * 86_400)),
-        idle:
-          people
-          |> Enum.filter(&(DateTime.diff(now, &1.last) >= 14 * 86_400))
-          |> Enum.sort_by(& &1.last, DateTime)
+        active: length(active),
+        idle: Enum.sort_by(idle, & &1.last, DateTime)
       }
     end
   end

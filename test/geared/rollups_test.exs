@@ -165,6 +165,7 @@ defmodule Geared.RollupsTest do
     )
 
     metric("claude_code.active_time.total", id, at.(2500), team, 300.0, who ++ [type: "user"])
+    metric("claude_code.active_time.total", id, at.(2500), team, 900.0, who ++ [type: "cli"])
 
     if opts[:commit] do
       metric("claude_code.commit.count", id, at.(1000), team, 1.0, who)
@@ -261,7 +262,13 @@ defmodule Geared.RollupsTest do
       delivery: Analytics.delivery(f),
       outcomes: Analytics.outcomes(f),
       configs: Analytics.configs(f),
-      costs: Geared.Analytics.Query.session_costs(["c1", "c2", "c3", "x1", "x1-thread"])
+      costs: Geared.Analytics.Query.session_costs(["c1", "c2", "c3", "x1", "x1-thread"]),
+      agent_seconds:
+        Rollups.all(
+          "session_hours",
+          f,
+          "SELECT person, sum(m_agent_seconds) AS seconds FROM rows GROUP BY person"
+        )
     }
   end
 
@@ -367,6 +374,7 @@ defmodule Geared.RollupsTest do
     assert first.savings.combined > 0
     assert [_ | _] = first.permissions
     assert first.overview.overview.total.deliveries == 1
+    assert Enum.any?(first.agent_seconds, &(&1.seconds > 0))
 
     # Late rows: an older prompt and a turn end of c2, and the link of the
     # Codex thread to its main session.

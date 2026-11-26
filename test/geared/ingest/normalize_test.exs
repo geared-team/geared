@@ -41,6 +41,36 @@ defmodule Geared.Ingest.NormalizeTest do
              }
   end
 
+  test "keeps the prompt ID, the permission mode and the slash command of Claude Code rows" do
+    claude = events("claude_logs")
+
+    assert [%{data: %{"permission_mode" => "acceptEdits", "prompt_id" => "redacted-prompt.id"}}] =
+             kind(claude, "tool_decision")
+
+    assert [%{data: %{"prompt_id" => "redacted-prompt.id"}}] = kind(claude, "request")
+    assert Enum.all?(kind(claude, "tool_result"), &(&1.data["prompt_id"] == "redacted-prompt.id"))
+
+    assert [%{"command_name" => "exit", "command_source" => "builtin"}] =
+             "claude_interactive_logs"
+             |> events()
+             |> kind("prompt")
+             |> Enum.map(& &1.data)
+             |> Enum.filter(&Map.has_key?(&1, "command_name"))
+
+    changed =
+      Normalize.event(%{
+        name: "claude_code.permission_mode_changed",
+        attributes: %{
+          "from_mode" => "plan",
+          "to_mode" => "default",
+          "trigger" => "exit_plan_mode"
+        }
+      })
+
+    assert %{kind: "permission_mode", data: %{"from_mode" => "plan", "to_mode" => "default"}} =
+             changed
+  end
+
   test "gives a request a dedup key only when it has a request ID" do
     request = fn id ->
       Normalize.event(%{name: "claude_code.api_request", attributes: %{"request_id" => id}})

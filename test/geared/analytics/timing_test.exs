@@ -229,11 +229,51 @@ defmodule Geared.Analytics.TimingTest do
     assert {a.prompts, a.median_wait_seconds} == {2, 60.5}
   end
 
-  test "an autonomous session has turns but no human time", %{at: at, filters: f} do
+  test "signal rows do not move the end of a turn or the times of a session", %{
+    at: at,
+    filters: f
+  } do
+    # A turn without a Stop hook ends at the last event before the next
+    # prompt. A mode change, a notification and the end of the session are
+    # not agent work.
+    prompt("g1", at.(0))
+    request("g1", at.(60), "r1")
+
+    log("claude_code.permission_mode_changed", "g1", at.(90),
+      from_mode: "default",
+      to_mode: "plan"
+    )
+
+    hook("g1", "Notification", at.(120), %{"notification_type" => "idle_prompt"})
+    hook("g1", "SessionEnd", at.(3000))
+
+    assert [%{ended_at: ended}] =
+             Geared.Rollups.all("session_turns", f, "SELECT ended_at FROM rows")
+
+    assert NaiveDateTime.compare(ended, DateTime.to_naive(at.(60))) == :eq
+
+    assert [%{last: last, events: 2}] =
+             Geared.Rollups.all(
+               "session_hours",
+               f,
+               "SELECT max(last) AS last, sum(events) AS events FROM rows"
+             )
+
+    assert NaiveDateTime.compare(last, DateTime.to_naive(at.(60))) == :eq
+    assert_in_delta human_seconds(f), 60, 0.01
+  end
+
+  test "an autonomous session has turns but no human prompts and no human time", %{
+    at: at,
+    filters: f
+  } do
     prompt("a1", at.(0), query_source: "sdk")
     request("a1", at.(60), "r1", query_source: "sdk")
 
-    assert %{prompts: 1, waits: 0} = Timing.prompts(f)
+    assert [%{interactive: false}] =
+             Geared.Rollups.all("session_turns", f, "SELECT interactive FROM rows")
+
+    assert %{prompts: 0, waits: 0} = Timing.prompts(f)
     assert human_seconds(f) == 0
   end
 end
