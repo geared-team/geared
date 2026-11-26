@@ -118,6 +118,14 @@ defmodule GearedWeb.Leverage do
           <div class="min-w-0 flex-1">
             <p class="font-medium">{f.title}</p>
             <p class="text-sm text-muted-foreground">{f.detail}</p>
+            <.link
+              :if={f[:savings]}
+              id={"finding-#{f.id}-savings"}
+              navigate={f.savings.link}
+              class="mt-1 inline-block text-sm font-medium tabular-nums text-accent-ink hover:underline"
+            >
+              About {usd(f.savings.usd)} in this period
+            </.link>
           </div>
           <.link
             navigate={f.link}
