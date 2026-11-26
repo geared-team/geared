@@ -437,7 +437,12 @@ A team view must not point at one person. Two settings in `config/config.exs` se
 Geared removes these attributes before it stores anything: `prompt`, `prompt_text`, `response`, `output`, `arguments`, `tool_parameters` and `tool_input`. Change the list with `config :geared, :attribute_denylist`.
 
 - `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
-- `events`: one row for each log event, with a common `kind` for both agents: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error`, `session_start`, `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
+- `events`: one row for each log event or hook call, with a common `kind` for all agents.
+  - From OpenTelemetry: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error` and `session_start`.
+  - From the hooks: `turn_start` (a prompt), `turn_end` (a Stop), `subagent_start`, `subagent_stop`, `session_config`, `tool_size`, `request` (OpenCode), `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
+  - Signal rows: `permission_mode` (a change of the Claude Code permission mode), `notification`, `permission_request`, `tool_failure`, `session_end`, `interrupt` and `agent_response` (Cursor). A signal row is not agent work. It is in no rollup, so it does not change turns, prompts, human time, session times or session counts.
+  - `data` keeps the common keys. Claude Code rows also keep `prompt_id` (from `prompt.id`), so a request, a tool call or a decision joins to its prompt. A decision keeps `permission_mode`. A prompt keeps `command_name` and `command_source` when it runs a slash command. A Stop keeps its `prompt_id`. Rows that arrived before these keys existed have the values only in `attributes`.
+  - A hook row keeps only fixed values: lengths, counts, flags, IDs and values from a short list, for example the permission mode, the turn ID, the paste ratio of a prompt and the type of a notification. Geared drops a value that is not in the list of its field.
 - `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
 - `direct_deliveries`: one row for each agent commit that reached the default branch without a pull request.
 - `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.

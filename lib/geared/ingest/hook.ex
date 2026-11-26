@@ -29,6 +29,15 @@ defmodule Geared.Ingest.Hook do
   - `SessionStart`: hashes of the configuration files that the client sends
     in `geared_config`, for comparing configurations.
 
+  Other lifecycle events are signal rows (`Geared.Activity.Event.signals/0`):
+  `notification`, `permission_request`, `tool_failure`, `session_end`,
+  `interrupt` and `agent_response`. They are in no rollup, so they do not
+  change turns, prompts or session times.
+
+  The client sends only fixed values: lengths, counts, flags, IDs and
+  values from a short list. Geared keeps each field only when its value is
+  in the value set of `fields/2`, and drops the rest.
+
   A subagent belongs to the session of its main thread: Claude Code and
   Codex send that session ID in `session_id`, and the subagent in
   `agent_id`. The rows of a subagent keep `agent_id` in `data`
@@ -48,6 +57,37 @@ defmodule Geared.Ingest.Hook do
   @turn_starts ["UserPromptSubmit", "BeforeAgent", "beforeSubmitPrompt"]
   @subagent_starts ["SubagentStart"]
   @subagent_stops ["SubagentStop"]
+  @session_ends ["SessionEnd", "sessionEnd"]
+  @tool_failures ["PostToolUseFailure", "postToolUseFailure"]
+
+  # The fields of each group of events, with their value sets.
+  @every [
+    permission_mode: {:in, ~w(default plan acceptEdits auto dontAsk bypassPermissions other)},
+    turn_id: :id
+  ]
+  @prompt [
+    prompt_length: :count,
+    prompt_id: :id,
+    prompt_origin: {:in, ~w(human agent cross_session task)},
+    own_length: {:in, ~w(0 1-19 20-99 100-499 500-1999 2000+)},
+    paste_ratio: {:in, ~w(none low high)},
+    paste_estimated: :boolean,
+    structure: {:subset, ~w(code_block stack_trace diff url file_path)},
+    ack: {:in, ~w(none continue approve retry)},
+    generation_id: :id
+  ]
+  @response [
+    prompt_id: :id,
+    ended_with_question: :boolean,
+    session_crons: :count,
+    status: {:in, ~w(completed aborted error other)},
+    generation_id: :id
+  ]
+  @notification [
+    notification_type:
+      {:in,
+       ~w(permission_prompt idle_prompt elicitation_dialog agent_needs_input agent_completed ToolPermission other)}
+  ]
 
   @doc "The activity rows for one hook call. `headers` is a map with lowercase names."
   # Cursor names the session `conversation_id`, and sends the command and
@@ -72,10 +112,11 @@ defmodule Geared.Ingest.Hook do
       session_id: session,
       time: time,
       attributes: Map.merge(team(headers["x-geared-team"]), person(body["user_email"])),
-      data: thread
+      data: Map.merge(thread, fields(body, @every))
     }
 
     event = body["hook_event_name"]
+    at = DateTime.to_unix(time, :millisecond)
 
     cond do
       event in @subagent_starts ->
@@ -103,35 +144,57 @@ defmodule Geared.Ingest.Hook do
           row(
             base,
             "turn_end",
-            "#{agent}:turn_end:#{session}:#{DateTime.to_unix(base.time, :millisecond)}",
-            %{"background_tasks" => count(body["background_tasks"])}
+            "#{agent}:turn_end:#{session}:#{at}",
+            Map.put(fields(body, @response), "background_tasks", count(body["background_tasks"]))
           )
         ]
+
+      event == "afterAgentResponse" ->
+        [row(base, "agent_response", "#{agent}:agent_response:#{call}", fields(body, @response))]
 
       event in @session_starts ->
         config_rows(base, body["geared_config"])
 
-      # The client keeps only the length of the prompt, its ID and its
-      # origin: human, agent, cross_session or task.
+      # The client keeps the features of the prompt, never its text.
       event in @turn_starts ->
-        prompt = body["prompt_id"] || DateTime.to_unix(base.time, :millisecond)
+        data = fields(body, @prompt)
 
         [
           row(
             base,
             "turn_start",
-            "#{agent}:turn_start:#{session}:#{prompt}",
-            Map.reject(
-              %{
-                "prompt_length" =>
-                  if(is_integer(body["prompt_length"]), do: body["prompt_length"]),
-                "prompt_id" => body["prompt_id"],
-                "prompt_origin" => body["prompt_origin"]
-              },
-              fn {_, v} -> is_nil(v) end
-            )
+            "#{agent}:turn_start:#{session}:#{data["prompt_id"] || at}",
+            data
           )
         ]
+
+      event == "Notification" ->
+        [
+          row(
+            base,
+            "notification",
+            "#{agent}:notification:#{session}:#{at}",
+            fields(body, @notification)
+          )
+        ]
+
+      event == "PermissionRequest" ->
+        [row(base, "permission_request", "#{agent}:permission_request:#{call}", tool(body))]
+
+      event in @tool_failures ->
+        data =
+          body
+          |> tool()
+          |> Map.merge(fields(body, is_interrupt: :boolean, tool_use_id: :id))
+          |> rename("tool_use_id", "call_id")
+
+        [row(base, "tool_failure", "#{agent}:tool_failure:#{call}", data)]
+
+      event in @session_ends ->
+        [row(base, "session_end", "#{agent}:session_end:#{session}:#{at}", %{})]
+
+      event == "Interrupt" ->
+        [row(base, "interrupt", "#{agent}:interrupt:#{session}:#{at}", %{})]
 
       # A tool call that the client reduced to its sizes.
       is_integer(body["tool_result_bytes"]) ->
@@ -250,6 +313,32 @@ defmodule Geared.Ingest.Hook do
       kind: kind,
       data: Map.merge(base.data, data)
     })
+  end
+
+  # The fields in `specs` whose value is in their value set, with string
+  # keys. A field with another value is dropped.
+  defp fields(body, specs) do
+    for {key, spec} <- specs,
+        {key, value} <- [{Atom.to_string(key), body[Atom.to_string(key)]}],
+        valid?(spec, value),
+        into: %{},
+        do: {key, value}
+  end
+
+  defp valid?({:in, set}, v), do: v in set
+  defp valid?({:subset, set}, v), do: is_list(v) and Enum.all?(v, &(&1 in set))
+  defp valid?(:boolean, v), do: is_boolean(v)
+  defp valid?(:count, v), do: is_integer(v) and v >= 0
+  defp valid?(:id, v), do: is_binary(v) and byte_size(v) in 1..200
+
+  # The tool name of a hook event, as `tool` like in the other rows.
+  defp tool(body), do: body |> fields(tool_name: :id) |> rename("tool_name", "tool")
+
+  defp rename(map, from, to) do
+    case Map.pop(map, from) do
+      {nil, map} -> map
+      {value, map} -> Map.put(map, to, value)
+    end
   end
 
   # The number of background tasks that still run at a turn end. Old

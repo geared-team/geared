@@ -37,7 +37,7 @@ defmodule Geared.Rollups do
   alias Geared.Analytics.{Attention, Savings}
 
   @session ~w(session_id root agent team person)
-  @measures ~w(commits human_seconds)
+  @measures ~w(commits human_seconds agent_seconds)
   @hour_tables ~w(session_hours session_hour_models session_hour_tools session_hour_decisions)
 
   @cost "(data->>'cost_usd')::float8"
@@ -146,8 +146,13 @@ defmodule Geared.Rollups do
     do:
       "LEFT JOIN f ON f.session_id = #{s}.session_id LEFT JOIN r ON r.session_id = coalesce(f.root, #{s}.session_id)"
 
+  # The rows of `kinds`, or of every kind that is not a signal
+  # (`Geared.Activity.Event.signals/0`).
   defp events(filter, kinds \\ nil) do
-    kinds = if kinds, do: "kind IN (#{quote_list(kinds)})", else: "kind IS NOT NULL"
+    kinds =
+      if kinds,
+        do: "kind IN (#{quote_list(kinds)})",
+        else: "kind NOT IN (#{quote_list(Geared.Activity.Event.signals())})"
 
     """
     e AS MATERIALIZED (

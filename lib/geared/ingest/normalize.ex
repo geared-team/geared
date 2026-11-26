@@ -9,6 +9,10 @@ defmodule Geared.Ingest.Normalize do
 
   Token counts follow one rule for all agents: `input_tokens` excludes cache
   reads and cache writes, which have their own keys.
+
+  Claude Code sends `prompt.id` on its prompts, requests, tool results and
+  decisions. It is `prompt_id` in `data`, so these rows join to their turn.
+  A row that arrived before this mapping has it only in `attributes`.
   """
 
   import Geared.Ingest.Otlp, only: [number: 1]
@@ -103,7 +107,8 @@ defmodule Geared.Ingest.Normalize do
        "cost_usd" => float(a["cost_usd"]),
        "duration_ms" => int(a["duration_ms"]),
        "ttft_ms" => int(a["ttft_ms"]),
-       "request_id" => a["request_id"]
+       "request_id" => a["request_id"],
+       "prompt_id" => a["prompt.id"]
      })}
   end
 
@@ -164,10 +169,13 @@ defmodule Geared.Ingest.Normalize do
        "skill" => skill(a),
        "mcp_server" => blank_to_nil(a["mcp_server"]),
        "call_id" => a["tool_use_id"] || a["call_id"],
-       "command" => command_prefix(a)
+       "command" => command_prefix(a),
+       "prompt_id" => a["prompt.id"]
      })}
   end
 
+  # `permission_mode` is the mode when the permission check began, for
+  # example `default`, `plan` or `acceptEdits` (Claude Code).
   defp event_kind(name, a) when name in ["claude_code.tool_decision", "codex.tool_decision"] do
     {"tool_decision",
      compact(%{
@@ -176,14 +184,37 @@ defmodule Geared.Ingest.Normalize do
        "decided_by" => decided_by(a["source"]),
        "source" => a["source"],
        "call_id" => a["tool_use_id"] || a["call_id"],
-       "command" => command_prefix(a)
+       "command" => command_prefix(a),
+       "prompt_id" => a["prompt.id"],
+       "permission_mode" => blank_to_nil(a["permission_mode"])
      })}
   end
 
+  # A prompt that runs a slash command has `command_name` (for example
+  # `compact`, or `custom` and `mcp` for the commands of a project) and
+  # `command_source` (`builtin`, `custom` or `mcp`).
   defp event_kind(name, a)
        when name in ["claude_code.user_prompt", "codex.user_prompt", "gemini_cli.user_prompt"] do
     {"prompt",
-     compact(%{"prompt_length" => int(a["prompt_length"]), "prompt_id" => a["prompt.id"]})}
+     compact(%{
+       "prompt_length" => int(a["prompt_length"]),
+       "prompt_id" => a["prompt.id"],
+       "command_name" => blank_to_nil(a["command_name"]),
+       "command_source" => blank_to_nil(a["command_source"])
+     })}
+  end
+
+  # A signal row (`Geared.Activity.Event.signals/0`): the mode before and
+  # after, and the trigger, for example `shift_tab` or `exit_plan_mode`.
+  # Geared has no capture of this event yet. The names come from the
+  # Claude Code monitoring docs.
+  defp event_kind("claude_code.permission_mode_changed", a) do
+    {"permission_mode",
+     compact(%{
+       "from_mode" => blank_to_nil(a["from_mode"]),
+       "to_mode" => blank_to_nil(a["to_mode"]),
+       "trigger" => blank_to_nil(a["trigger"])
+     })}
   end
 
   defp event_kind("claude_code.api_error", a) do

@@ -198,6 +198,81 @@ defmodule Geared.Ingest.HookTest do
     assert key_a != key_b
   end
 
+  test "keeps the fixed-value fields of each event and drops unknown values" do
+    headers = Map.put(@headers, "x-geared-time", "#{System.os_time(:second)}")
+
+    post = fn event, fields ->
+      Ingest.hook(Map.merge(%{"session_id" => "f1", "hook_event_name" => event}, fields), headers)
+    end
+
+    post.("UserPromptSubmit", %{
+      "prompt_id" => "p1",
+      "prompt_origin" => "human",
+      "prompt_length" => 12,
+      "own_length" => "1-19",
+      "paste_ratio" => "high",
+      "paste_estimated" => false,
+      "structure" => ["stack_trace", "url"],
+      "ack" => "none",
+      "permission_mode" => "plan",
+      "turn_id" => "t1"
+    })
+
+    post.("Stop", %{
+      "prompt_id" => "p1",
+      "ended_with_question" => true,
+      "session_crons" => 1,
+      "background_tasks" => 0,
+      "permission_mode" => "sideways",
+      "status" => "maybe"
+    })
+
+    post.("Notification", %{"notification_type" => "idle_prompt", "prompt" => "secret"})
+    post.("Interrupt", %{"turn_id" => "t1", "ack" => "continue"})
+
+    rows =
+      Repo.all(from e in Event, where: e.session_id == "f1", order_by: e.id)
+      |> Map.new(&{&1.kind, &1.data})
+
+    assert rows["turn_start"] == %{
+             "prompt_id" => "p1",
+             "prompt_origin" => "human",
+             "prompt_length" => 12,
+             "own_length" => "1-19",
+             "paste_ratio" => "high",
+             "paste_estimated" => false,
+             "structure" => ["stack_trace", "url"],
+             "ack" => "none",
+             "permission_mode" => "plan",
+             "turn_id" => "t1"
+           }
+
+    # An unknown permission mode and status are dropped.
+    assert rows["turn_end"] == %{
+             "prompt_id" => "p1",
+             "ended_with_question" => true,
+             "session_crons" => 1,
+             "background_tasks" => 0
+           }
+
+    assert rows["notification"] == %{"notification_type" => "idle_prompt"}
+    # A field of another event is not kept.
+    assert rows["interrupt"] == %{"turn_id" => "t1"}
+
+    # A structure list with an unknown value is dropped whole.
+    assert [%{data: data}] =
+             Hook.rows(
+               %{
+                 "session_id" => "f1",
+                 "hook_event_name" => "UserPromptSubmit",
+                 "structure" => ["diff", "prose"]
+               },
+               @headers
+             )
+
+    refute Map.has_key?(data, "structure")
+  end
+
   test "Cursor sends the conversation, the command and the person at the top level" do
     cursor = %{
       "conversation_id" => "c1",
