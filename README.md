@@ -291,10 +291,10 @@ Geared does not know who holds a seat. A person who used an agent counts as a ho
 
 The supervision load shows how much agent work each person watches over. These are signals to talk about with the person, not a score. Only interactive sessions count, so a nightly CI run does not flag a person. Days and hours are in the dashboard time zone.
 
-- **Parallel sessions:** for each day, the highest number of sessions with activity at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
-- **Agent hours:** the time that at least one session of the person was active. Geared splits a session where two events are more than 15 minutes apart, and cuts it at midnight.
-- **Human hours:** the human active time that Claude Code measures. For other sessions, the estimate from the wait after each turn.
-- **Agents waiting:** the time from the end of a turn (the Stop hook) to the next prompt, up to 15 minutes each.
+- **Parallel sessions:** for each day, the highest number of sessions in a turn at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
+- **Agent hours:** the time that at least one session of the person was in a turn. A turn starts at a human prompt and ends at the Stop hook, or at the last event before the next human prompt. Geared cuts a turn at midnight.
+- **Human hours:** each turn and the wait after it, merged over the parallel sessions of the person. A wait of more than 15 minutes is time away and adds nothing. The keyboard time that Claude Code measures is a detail next to it.
+- **Agents waiting:** the time from the end of a turn to the next human prompt, for waits of 15 minutes or less.
 - **Short prompts and approvals by hand:** for each agent hour.
 - **After hours:** sessions that started before 8:00 or from 19:00, or on a Saturday or Sunday.
 - **Long days:** days with more than 10 agent hours.

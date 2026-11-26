@@ -7,21 +7,24 @@ defmodule Geared.Analytics.Supervision do
   CI run does not flag a person. Days and hours are in the dashboard time
   zone.
 
-  - Active spans: the events of a session, split where two events are more
-    than 15 minutes apart. A session that a person resumes the next day has
-    two spans, not one long one. A span is cut at midnight.
-  - Parallel sessions: for each day, the highest number of sessions with an
-    active span at the same time for at least one minute (`peak/1`). The
-    summary is the median and the highest of these daily peaks. The minute
-    keeps out short internal threads, such as the one that the Codex
-    terminal UI starts next to each session. A subagent is part of its main
-    session, so it is never a parallel session (`Query.threads/1`).
-  - Agent hours: the time that at least one session of the person was in an
-    active span.
-  - Human hours: the measured human active time (Claude Code), else the
-    estimate from the wait after each turn (`Geared.Analytics.Attention`).
-  - Waiting: the time from the end of a turn to the next prompt, capped at
-    15 minutes each. It is the time that agents waited for this person.
+  All times come from `Geared.Analytics.Timing`.
+
+  - Turns: from a human prompt to the end of the turn. A turn is cut at
+    midnight.
+  - Parallel sessions: for each day, the highest number of sessions in a
+    turn at the same time for at least one minute (`peak/1`). The summary
+    is the median and the highest of these daily peaks. The minute keeps
+    out short internal threads, such as the one that the Codex terminal UI
+    starts next to each session. A subagent is part of its main session, so
+    it is never a parallel session (`Query.threads/1`).
+  - Agent hours: the time that at least one session of the person was in a
+    turn.
+  - Human hours: the human time of the person, the union of the human
+    intervals of their sessions. Keyboard hours: the keyboard time that
+    Claude Code measures, a detail next to the human hours.
+  - Waiting: the time from the end of a turn to the next human prompt, for
+    waits of 15 minutes or less. It is the time that agents waited for this
+    person.
   - Short prompts and approvals by hand, per agent hour. Nil without agent
     hours.
   - After hours: sessions that started before 8:00 or from 19:00, or on a
@@ -37,63 +40,53 @@ defmodule Geared.Analytics.Supervision do
   import Geared.Analytics.Query
   alias Geared.Repo
   alias Geared.Activity.{Event, MetricPoint}
-  alias Geared.Analytics.{Attention, Modes}
+  alias Geared.Analytics.Timing
 
-  @gap_minutes 15
   @long_day 10 * 3600
   @together 60
 
   @doc "One row for each person with a session in the filters, in name order."
   def load(filters) do
-    owners = owners(filters)
-    modes = Modes.of(Map.keys(owners))
-    interactive = for {id, :interactive} <- modes, do: id
+    keyboard = keyboard_seconds(filters)
+    approvals = approvals(filters)
 
-    days =
-      interactive
-      |> spans(filters)
-      |> Enum.flat_map(fn {id, start, finish} ->
-        for piece <- split_at_midnight(start, finish), do: {owners[id].person, id, piece}
-      end)
-      |> Enum.group_by(&elem(&1, 0), fn {_, id, piece} -> {id, piece} end)
-
-    starts = session_starts(days)
-    measured = measured_human(filters)
-    waits = Attention.estimated_human_seconds(filters)
-    counts = prompt_counts(filters)
-
-    owners
-    |> Enum.group_by(fn {_, o} -> o.person end, fn {id, o} -> {id, o.team} end)
+    filters
+    |> Timing.load()
+    |> Enum.filter(& &1.person)
+    |> Enum.group_by(& &1.person)
     |> Enum.map(fn {person, sessions} ->
-      ids = Enum.map(sessions, &elem(&1, 0))
-      pieces = Map.get(days, person, [])
-      daily = daily(pieces)
+      own = Enum.filter(sessions, &(&1.mode == :interactive))
+      ids = Enum.map(sessions, & &1.session_id)
+
+      daily =
+        daily(
+          for s <- own, {start, finish} <- s.turns, p <- split_at_midnight(start, finish), do: p
+        )
+
       peaks = Enum.map(daily, & &1.peak)
       agent_seconds = Enum.sum_by(daily, & &1.active)
-      human = Enum.sum_by(ids, &(measured[&1] || waits[&1] || 0))
-      own_starts = for id <- ids, start = starts[id], do: start
 
       %{
         person: person,
         team:
-          sessions |> Enum.map(&elem(&1, 1)) |> Enum.reject(&is_nil/1) |> Enum.max(fn -> nil end),
-        sessions: length(own_starts),
-        autonomous: Enum.count(ids, &(modes[&1] == :autonomous)),
+          sessions |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> Enum.max(fn -> nil end),
+        sessions: length(own),
+        autonomous: length(sessions) - length(own),
         median_peak: median(peaks),
         max_peak: Enum.max(peaks, fn -> nil end),
         agent_hours: agent_seconds / 3600,
-        human_hours: human / 3600,
-        estimated_hours: Enum.sum_by(ids, &if(measured[&1], do: 0, else: waits[&1] || 0)) / 3600,
-        wait_hours: Enum.sum_by(ids, &(waits[&1] || 0)) / 3600,
-        short_prompts: Enum.sum_by(ids, &elem(counts[&1] || {0, 0}, 0)),
-        approvals: Enum.sum_by(ids, &elem(counts[&1] || {0, 0}, 1)),
-        after_hours: Enum.count(own_starts, &after_hours?/1),
+        human_hours: own |> Enum.flat_map(& &1.human) |> Timing.seconds() |> Kernel./(3600),
+        keyboard_hours: Enum.sum_by(ids, &(keyboard[&1] || 0)) / 3600,
+        wait_hours: own |> Enum.flat_map(& &1.waits) |> Enum.sum() |> Kernel./(3600),
+        short_prompts: Enum.sum_by(sessions, & &1.short_prompts),
+        approvals: Enum.sum_by(ids, &(approvals[&1] || 0)),
+        after_hours: Enum.count(own, &after_hours?(&1.first)),
         long_days: Enum.count(daily, &long_day?(&1.active)),
         days: length(daily)
       }
       |> with_rates()
     end)
-    |> Enum.sort_by(&{is_nil(&1.person), &1.person})
+    |> Enum.sort_by(& &1.person)
   end
 
   @doc """
@@ -115,7 +108,7 @@ defmodule Geared.Analytics.Supervision do
       }
       |> Map.merge(
         Map.new(
-          ~w(sessions autonomous agent_hours human_hours estimated_hours wait_hours short_prompts approvals after_hours long_days days)a,
+          ~w(sessions autonomous agent_hours human_hours keyboard_hours wait_hours short_prompts approvals after_hours long_days days)a,
           &{&1, sum.(&1)}
         )
       )
@@ -159,70 +152,18 @@ defmodule Geared.Analytics.Supervision do
   defp rate(_count, hours) when hours == 0, do: nil
   defp rate(count, hours), do: count / hours
 
-  # The person and team of each session with a person in the filters. Hook
-  # rows of Cursor carry the person too. A subagent thread is part of its
-  # main session (`Query.threads/1`), so it is never a parallel session.
-  defp owners(filters) do
-    from(e in Event,
-      where: not is_nil(e.session_id) and not is_nil(person_sql(e.attributes)),
-      left_join: t in subquery(threads(filters)),
-      on: t.thread == e.session_id,
-      group_by: root_sql(e.session_id, t),
-      select:
-        {root_sql(e.session_id, t),
-         %{person: max(person_sql(e.attributes)), team: max(team_sql(e.attributes))}}
-    )
-    |> scope(filters)
-    |> Repo.all()
-    |> Map.new()
-  end
-
-  # The active spans of each session in the window, in local time, as
-  # `{session_id, start, finish}`.
-  defp spans([], _filters), do: []
-
-  defp spans(ids, filters) do
-    Repo.query!(
-      """
-      SELECT session_id, min(local), max(local) FROM (
-        SELECT session_id, local, sum(gap) OVER (PARTITION BY session_id ORDER BY time) AS span
-        FROM (
-          SELECT session_id, time, (time AT TIME ZONE 'UTC') AT TIME ZONE $4 AS local,
-            CASE WHEN time - lag(time) OVER (PARTITION BY session_id ORDER BY time)
-              > make_interval(mins => $5) THEN 1 ELSE 0 END AS gap
-          FROM events
-          WHERE session_id = ANY($1) AND time >= $2 AND time < $3 AND kind IS NOT NULL
-        ) g
-      ) s
-      GROUP BY session_id, span
-      """,
-      [ids, filters.since, filters.until, Geared.Analytics.timezone(), @gap_minutes]
-    ).rows
-    |> Enum.map(fn [id, start, finish] -> {id, start, finish} end)
-  end
-
-  # The local start of each session: the start of its first piece.
-  defp session_starts(days) do
-    for {_person, pieces} <- days, {id, {_date, start, _finish}} <- pieces, reduce: %{} do
-      acc -> Map.update(acc, id, start, &Enum.min([&1, start], NaiveDateTime))
-    end
-  end
-
   # For each local day: the peak of parallel sessions and the active seconds
   # (the union of the pieces).
   defp daily(pieces) do
     pieces
-    |> Enum.group_by(fn {_id, {date, _, _}} -> date end, fn {_id, {_, s, f}} -> {s, f} end)
+    |> Enum.group_by(fn {date, _, _} -> date end, fn {_, s, f} -> {s, f} end)
     |> Enum.map(fn {date, intervals} ->
-      %{
-        date: date,
-        peak: peak(intervals),
-        active: union_seconds(intervals)
-      }
+      %{date: date, peak: peak(intervals), active: Timing.seconds(intervals)}
     end)
   end
 
-  defp measured_human(filters) do
+  # The keyboard time that Claude Code measures, for each session.
+  defp keyboard_seconds(filters) do
     from(p in MetricPoint,
       where: p.measure == "human_seconds" and p.temporality == delta(),
       group_by: p.session_id,
@@ -233,24 +174,15 @@ defmodule Geared.Analytics.Supervision do
     |> Map.new()
   end
 
-  # Short prompts and approvals by hand of each session, as in
-  # `Geared.Analytics.Attention`.
-  defp prompt_counts(filters) do
+  # Approvals by hand of each session, as in `Geared.Analytics.Attention`.
+  defp approvals(filters) do
     from(e in Event,
-      where: e.kind in ["prompt", "tool_decision"] and not is_nil(e.session_id),
+      where:
+        e.kind == "tool_decision" and not is_nil(e.session_id) and
+          fragment("?->>'decided_by' = 'user'", e.data) and
+          fragment("?->>'decision' = 'accept'", e.data),
       group_by: e.session_id,
-      select:
-        {e.session_id,
-         {filter(
-            count(e.id),
-            e.kind == "prompt" and
-              fragment("(?->>'prompt_length')::int < ?", e.data, ^Attention.short_threshold())
-          ),
-          filter(
-            count(e.id),
-            e.kind == "tool_decision" and fragment("?->>'decided_by' = 'user'", e.data) and
-              fragment("?->>'decision' = 'accept'", e.data)
-          )}}
+      select: {e.session_id, count(e.id)}
     )
     |> scope(filters)
     |> Repo.all()
@@ -295,25 +227,6 @@ defmodule Geared.Analytics.Supervision do
       {n + delta, t, if(held, do: max(best, n), else: best)}
     end)
     |> elem(2)
-  end
-
-  @doc "The seconds that at least one interval covers."
-  def union_seconds(intervals) do
-    intervals
-    |> Enum.sort_by(&elem(&1, 0), NaiveDateTime)
-    |> Enum.reduce({0, nil}, fn
-      {s, f}, {total, nil} ->
-        {total, {s, f}}
-
-      {s, f}, {total, {cs, cf}} ->
-        if NaiveDateTime.compare(s, cf) == :gt,
-          do: {total + NaiveDateTime.diff(cf, cs), {s, f}},
-          else: {total, {cs, Enum.max([cf, f], NaiveDateTime)}}
-    end)
-    |> then(fn
-      {total, nil} -> total
-      {total, {cs, cf}} -> total + NaiveDateTime.diff(cf, cs)
-    end)
   end
 
   @doc """

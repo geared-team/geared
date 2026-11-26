@@ -221,23 +221,6 @@ defmodule Geared.Analytics.ContextTest do
     assert tools["Bash"].calls == 2
   end
 
-  test "estimates human time from turn ends and prompts when the agent reports none", %{
-    t0: t0,
-    filters: f
-  } do
-    log("codex.user_prompt", "c1", t0, prompt_length: 40)
-    hook("codex", "c1", %{"hook_event_name" => "Stop"}, DateTime.add(t0, 60))
-
-    hook(
-      "codex",
-      "c1",
-      %{"hook_event_name" => "UserPromptSubmit", "prompt_length" => 12},
-      DateTime.add(t0, 360)
-    )
-
-    assert Analytics.overview(f).total.human_hours == 300 / 3600
-  end
-
   test "a person filter keeps only the hook rows of that person's sessions", %{t0: t0, filters: f} do
     log("claude_code.user_prompt", "ana-1", t0, prompt_length: 30, "user.email": "ana@acme.dev")
     log("claude_code.user_prompt", "bo-1", t0, prompt_length: 30, "user.email": "bo@acme.dev")

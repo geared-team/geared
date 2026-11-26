@@ -169,6 +169,35 @@ defmodule Geared.Ingest.HookTest do
     assert byte_size(fp) == 12
   end
 
+  test "a turn end keeps the number of background tasks, also from the list of old clients" do
+    stop = %{"session_id" => "s1", "hook_event_name" => "Stop"}
+    tasks = [%{"id" => "a1", "status" => "running"}, %{"id" => "a2", "status" => "running"}]
+
+    for {value, count} <- [{3, 3}, {tasks, 2}, {nil, 0}] do
+      assert [%{data: %{"background_tasks" => ^count}}] =
+               Hook.rows(Map.put(stop, "background_tasks", value), @headers)
+    end
+  end
+
+  test "a prompt keeps its ID and origin, and two prompts in one second keep two rows" do
+    prompt = fn id, origin ->
+      %{
+        "session_id" => "s1",
+        "hook_event_name" => "UserPromptSubmit",
+        "prompt_id" => id,
+        "prompt_origin" => origin,
+        "prompt_length" => 40
+      }
+    end
+
+    assert [%{kind: "turn_start", source_key: key_a, data: data}] =
+             Hook.rows(prompt.("p-a", "human"), @headers)
+
+    assert data == %{"prompt_length" => 40, "prompt_id" => "p-a", "prompt_origin" => "human"}
+    assert [%{source_key: key_b}] = Hook.rows(prompt.("p-b", "agent"), @headers)
+    assert key_a != key_b
+  end
+
   test "Cursor sends the conversation, the command and the person at the top level" do
     cursor = %{
       "conversation_id" => "c1",

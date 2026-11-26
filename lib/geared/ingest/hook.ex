@@ -19,9 +19,13 @@ defmodule Geared.Ingest.Hook do
   - `x-geared-time`: the time of the event in Unix seconds. The client sets
     it when it queues the event, so a late event keeps its time.
 
-  Two lifecycle events also count:
+  Three lifecycle events also count:
 
   - `Stop`: the end of a turn, for the time that agents wait for a person.
+    `background_tasks` is the number of tasks that still run, so the agent
+    still works.
+  - `UserPromptSubmit`: the start of a turn, with `prompt_id` and
+    `prompt_origin` (`Geared.Analytics.Timing`).
   - `SessionStart`: hashes of the configuration files that the client sends
     in `geared_config`, for comparing configurations.
 
@@ -100,23 +104,32 @@ defmodule Geared.Ingest.Hook do
             base,
             "turn_end",
             "#{agent}:turn_end:#{session}:#{DateTime.to_unix(base.time, :millisecond)}",
-            %{}
+            %{"background_tasks" => count(body["background_tasks"])}
           )
         ]
 
       event in @session_starts ->
         config_rows(base, body["geared_config"])
 
-      # The client keeps only the length of the prompt.
+      # The client keeps only the length of the prompt, its ID and its
+      # origin: human, agent, cross_session or task.
       event in @turn_starts ->
+        prompt = body["prompt_id"] || DateTime.to_unix(base.time, :millisecond)
+
         [
           row(
             base,
             "turn_start",
-            "#{agent}:turn_start:#{session}:#{DateTime.to_unix(base.time, :millisecond)}",
-            %{
-              "prompt_length" => body["prompt_length"]
-            }
+            "#{agent}:turn_start:#{session}:#{prompt}",
+            Map.reject(
+              %{
+                "prompt_length" =>
+                  if(is_integer(body["prompt_length"]), do: body["prompt_length"]),
+                "prompt_id" => body["prompt_id"],
+                "prompt_origin" => body["prompt_origin"]
+              },
+              fn {_, v} -> is_nil(v) end
+            )
           )
         ]
 
@@ -238,6 +251,12 @@ defmodule Geared.Ingest.Hook do
       data: Map.merge(base.data, data)
     })
   end
+
+  # The number of background tasks that still run at a turn end. Old
+  # clients sent the list of tasks.
+  defp count(n) when is_integer(n), do: n
+  defp count(tasks) when is_list(tasks), do: length(tasks)
+  defp count(_value), do: 0
 
   defp command(%{"command" => cmd}) when is_binary(cmd), do: cmd
   defp command(%{"command" => cmd}) when is_list(cmd), do: Enum.join(cmd, " ")

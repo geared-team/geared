@@ -3,13 +3,13 @@ defmodule Geared.Analytics.Attention do
   Where human attention goes, and what kind of work the sessions do. All
   of it comes from OpenTelemetry, for Claude Code and Codex.
 
-  - Short prompts: prompts under #{20} characters, such as "continue". They
-    show how often a person had to push an agent. Geared has not checked
-    whether an agent also counts machine messages as prompts.
+  - Prompts and short prompts: human prompts (`Geared.Analytics.Timing`),
+    and those under 20 characters, such as "continue". They show how often
+    a person had to push an agent.
   - Approvals: permission prompts that a person answered by hand.
-  - Waiting: the time from the end of a turn (a Stop hook) to the next
-    prompt, capped at 15 minutes, because after that the person is away,
-    not waiting.
+  - Waiting: the human response time of `Geared.Analytics.Timing`, from the
+    end of a turn to the next human prompt. A wait of more than 15 minutes
+    is time away, so it is not in the waits.
   - Work type: each session gets one type from its tool calls and commits.
   """
 
@@ -17,24 +17,12 @@ defmodule Geared.Analytics.Attention do
   import Geared.Analytics.Query
   alias Geared.Repo
   alias Geared.Activity.Event
-
-  @short 20
-  @wait_cap 15 * 60
-
-  def short_threshold, do: @short
+  alias Geared.Analytics.Timing
 
   def attention(filters) do
-    prompts =
-      from(e in Event,
-        where: e.kind == "prompt",
-        select: %{
-          total: count(e.id),
-          short: filter(count(e.id), fragment("(?->>'prompt_length')::int < ?", e.data, ^@short)),
-          sessions: count(e.session_id, :distinct)
-        }
-      )
-      |> scope(filters)
-      |> Repo.one()
+    timing = Timing.load(filters)
+    prompts = Enum.sum_by(timing, & &1.prompts)
+    short = Enum.sum_by(timing, & &1.short_prompts)
 
     approvals =
       from(e in Event,
@@ -51,12 +39,12 @@ defmodule Geared.Analytics.Attention do
       |> scope(filters)
       |> Repo.one()
 
-    waits = filters |> waits() |> Enum.map(&elem(&1, 1))
+    waits = Enum.flat_map(timing, & &1.waits)
 
     %{
-      prompts: prompts.total,
-      short_prompts: prompts.short,
-      short_share: if(prompts.total > 0, do: prompts.short / prompts.total),
+      prompts: prompts,
+      short_prompts: short,
+      short_share: if(prompts > 0, do: short / prompts),
       approvals: approvals,
       sessions: sessions,
       approvals_per_session: if(sessions > 0, do: approvals / sessions),
@@ -64,45 +52,6 @@ defmodule Geared.Analytics.Attention do
       waits: length(waits),
       median_wait_seconds: median(waits)
     }
-  end
-
-  @doc """
-  The estimated human time of each session: for each turn end, the time to
-  the next prompt, capped at 15 minutes. For agents that report no human
-  time, as a map of session to seconds.
-  """
-  def estimated_human_seconds(filters) do
-    filters
-    |> waits()
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Map.new(fn {id, waits} -> {id, Enum.sum(waits)} end)
-  end
-
-  # For each turn end (a hook `turn_end` row), the time to the next prompt
-  # of the same session, capped. A prompt comes from OpenTelemetry or from a
-  # hook `turn_start` row. Returns `{session_id, seconds}` pairs.
-  defp waits(filters) do
-    ends =
-      from(e in Event, where: e.kind == "turn_end", select: {e.session_id, e.time})
-      |> scope(Map.delete(filters, :person))
-      |> person_sessions(filters)
-      |> Repo.all()
-
-    ids = ends |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
-
-    prompts =
-      from(e in Event,
-        where: e.kind in ["prompt", "turn_start"] and e.session_id in ^ids,
-        select: {e.session_id, e.time}
-      )
-      |> Repo.all()
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-      |> Map.new(fn {id, times} -> {id, Enum.sort(times, DateTime)} end)
-
-    for {id, ended} <- ends,
-        next = Enum.find(Map.get(prompts, id, []), &(DateTime.compare(&1, ended) == :gt)) do
-      {id, min(DateTime.diff(next, ended), @wait_cap)}
-    end
   end
 
   @doc """

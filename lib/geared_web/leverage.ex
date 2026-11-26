@@ -104,7 +104,7 @@ defmodule GearedWeb.Leverage do
       <.card id="attention" title="Human attention">
         <.rows rows={[
           {"Prompts", "#{@report.attention.prompts}", nil, nil},
-          {"Short prompts (under #{Geared.Analytics.Attention.short_threshold()} characters)",
+          {"Short prompts (under #{Geared.Analytics.Timing.short_threshold()} characters)",
            "#{@report.attention.short_prompts}",
            share_label(@report.attention.short_prompts, @report.attention.prompts), nil},
           {"Approvals by hand", "#{@report.attention.approvals}",
@@ -121,7 +121,7 @@ defmodule GearedWeb.Leverage do
            ), nil}
         ]} />
         <p class="mt-3 text-xs text-muted-foreground">
-          A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next prompt, from the Stop hook, up to 15 minutes each.
+          A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt. A wait of more than 15 minutes is time away, so it does not count.
         </p>
       </.card>
       <.card id="work-types" title="What the sessions did">

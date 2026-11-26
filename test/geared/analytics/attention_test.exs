@@ -52,7 +52,7 @@ defmodule Geared.Analytics.AttentionTest do
     # The turn ends 1 minute later, and the person answers 4 minutes after that.
     hook("s1", "Stop", DateTime.add(t0, 60))
     log("claude_code.user_prompt", "s1", DateTime.add(t0, 300), prompt_length: 8)
-    # A turn end with a reply after an hour counts as 15 minutes.
+    # A reply after an hour is time away, not a wait.
     hook("s1", "Stop", DateTime.add(t0, 400))
     log("claude_code.user_prompt", "s1", DateTime.add(t0, 4000), prompt_length: 30)
 
@@ -74,8 +74,8 @@ defmodule Geared.Analytics.AttentionTest do
 
     assert {a.prompts, a.short_prompts} == {3, 1}
     assert a.approvals == 1
-    assert a.waits == 2
-    assert_in_delta a.wait_hours, (240 + 900) / 3600, 0.001
+    assert a.waits == 1
+    assert_in_delta a.wait_hours, 240 / 3600, 0.001
   end
 
   test "gives each session one work type from its tools and commits", %{t0: t0, filters: f} do

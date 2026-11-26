@@ -67,7 +67,7 @@ defmodule GearedWeb.Answers do
 
     answer(
       "#{interactive} delivered",
-      "#{changes(interactive)} delivered, but no human active time arrived, so there is no ratio. Claude Code sends it from interactive sessions. Codex does not send it.#{autonomous(now)}#{direct(now)}#{production(now)}"
+      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and no ratio.#{autonomous(now)}#{direct(now)}#{production(now)}"
     )
   end
 
