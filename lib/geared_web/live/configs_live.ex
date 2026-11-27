@@ -60,17 +60,25 @@ defmodule GearedWeb.ConfigsLive do
             </thead>
             <tbody class="text-xs">
               <tr :for={c <- @configs} class="border-t border-border">
-                <td class="py-2.5 pr-4">{c.fingerprint}</td>
+                <td class="py-2.5 pr-4">
+                  {c.fingerprint}
+                  <.low_confidence
+                    :if={c.sessions < @min}
+                    id={"config-#{c.fingerprint}-low-confidence"}
+                    n={c.sessions}
+                    unit="sessions"
+                  />
+                </td>
                 <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                   {c.parts |> Map.keys() |> Enum.sort() |> Enum.join(", ")}
                 </td>
                 <td class="py-2.5 pr-4 text-muted-foreground">{ago(c.first_seen)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{c.sessions}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{money(c.spend_per_session, c)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{money(c.spend_per_session)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{c.merged}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{money(c.spend_per_change, c)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{money(c.spend_per_change)}</td>
                 <td class="py-2.5 text-right tabular-nums">
-                  {if c.survival, do: "#{round(c.survival * 100)}%", else: dash(c)}
+                  {if c.survival, do: "#{round(c.survival * 100)}%", else: "–"}
                 </td>
               </tr>
             </tbody>
@@ -80,16 +88,13 @@ defmodule GearedWeb.ConfigsLive do
           </.empty>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A group shows numbers only with at least {@min} sessions. The kind of task explains much of a difference, so compare groups of the same team and repository.
+          A group with fewer than {@min} sessions is low confidence. The kind of task explains much of a difference, so compare groups of the same team and repository.
         </p>
       </.card>
     </Layouts.app>
     """
   end
 
-  defp money(nil, c), do: dash(c)
-  defp money(v, _c), do: usd(v)
-
-  defp dash(%{enough?: false}), do: "too few"
-  defp dash(_c), do: "–"
+  defp money(nil), do: "–"
+  defp money(v), do: usd(v)
 end

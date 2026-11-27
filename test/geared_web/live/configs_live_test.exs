@@ -17,6 +17,7 @@ defmodule GearedWeb.ConfigsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/configs")
     assert has_element?(view, "#configs td", "CLAUDE.md")
+    assert has_element?(view, "#configs td", "Low confidence: 1 session")
 
     {:ok, view, _html} = live(conn, ~p"/configs?range=7d")
     refute has_element?(view, "#configs td", "CLAUDE.md")

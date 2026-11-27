@@ -103,7 +103,7 @@ defmodule Geared.Analytics.AttentionTest do
     assert types == %{"code" => 1, "research" => 1, "operations" => 1, "reading" => 1}
   end
 
-  test "groups sessions by configuration and shows numbers only with enough sessions", %{
+  test "groups sessions by configuration and shows numbers for any count of sessions", %{
     t0: t0,
     filters: f
   } do
@@ -114,9 +114,11 @@ defmodule Geared.Analytics.AttentionTest do
           })
 
     hook("b1", "SessionStart", t0, %{"geared_config" => %{"CLAUDE.md" => "bbbbbbbbbbbbbbbb"}})
+    log("claude_code.api_request", "b1", t0, request_id: "r-b1", cost_usd: "2.0")
 
     groups = Analytics.configs(f) |> Enum.sort_by(& &1.sessions)
 
-    assert [%{sessions: 1, enough?: false}, %{sessions: 5, enough?: true}] = groups
+    # One session is below the minimum and still shows its spend.
+    assert [%{sessions: 1, spend_per_session: 2.0}, %{sessions: 5}] = groups
   end
 end

@@ -5,9 +5,10 @@ defmodule Geared.Analytics.Configs do
   and AGENTS.md, and a hash of the skill names). Sessions with the same
   fingerprint form a group.
 
-  A group shows numbers only with at least #{5} sessions. The kind of task
-  explains much of a difference, so the page states what Geared observed,
-  not a cause.
+  A group shows its numbers for any count of sessions. Below
+  `min_sessions/0` sessions, the page marks the group as low confidence.
+  The kind of task explains much of a difference, so the page states what
+  Geared observed, not a cause.
   """
 
   import Ecto.Query
@@ -46,20 +47,17 @@ defmodule Geared.Analytics.Configs do
       prs = sessions |> Enum.flat_map(&Map.get(merged, &1, [])) |> Enum.uniq_by(& &1.url)
       spend = sessions |> Enum.map(&costs[&1]) |> Enum.reject(&is_nil/1)
       checked = Enum.filter(prs, &(&1.surviving_lines && &1.additions && &1.additions > 0))
-      enough? = length(sessions) >= @min_sessions
 
       %{
         fingerprint: fp,
         parts: hd(rs).parts,
         first_seen: rs |> Enum.map(& &1.time) |> Enum.min(DateTime),
         sessions: length(sessions),
-        enough?: enough?,
         merged: length(prs),
-        spend_per_session: if(enough? and spend != [], do: Enum.sum(spend) / length(spend)),
-        spend_per_change:
-          if(enough? and spend != [] and prs != [], do: Enum.sum(spend) / length(prs)),
+        spend_per_session: if(spend != [], do: Enum.sum(spend) / length(spend)),
+        spend_per_change: if(spend != [] and prs != [], do: Enum.sum(spend) / length(prs)),
         survival:
-          if(enough? and checked != [],
+          if(checked != [],
             do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
           )
       }
