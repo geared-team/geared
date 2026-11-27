@@ -60,6 +60,13 @@ person =
 
 team = "platform"
 
+roster =
+  Geared.Repo.query!(
+    "SELECT DISTINCT lower(coalesce(otel_person, person)) FROM session_facts WHERE coalesce(otel_person, person) IS NOT NULL"
+  ).rows
+  |> List.flatten()
+  |> Kernel.++(for i <- 1..20, do: "nobody#{i}@example.com")
+
 # The session with the most events in the last 7 days.
 session_id =
   Geared.Repo.query!(
@@ -88,17 +95,22 @@ pages = [
   {"/people",
    fn f ->
      human = Task.async(fn -> Geared.Analytics.People.human_seconds(f) end)
-     Analytics.people(f)
+     p = Analytics.people(f)
      human = Task.await(human, :infinity)
      numbers = Task.async(fn -> Geared.Analytics.People.numbers(f, human) end)
      f |> Analytics.supervision(human[{f.since, f.until}]) |> Analytics.supervision_teams()
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
      Analytics.seats(f, Geared.Seats.counts(), f.until)
-     Analytics.adoption(f)
+     Analytics.adoption(f, for(r <- p.people, r.person, do: {r.person, r.team}))
      Analytics.turn_mix(f)
      Analytics.teams(:all)
      Task.await(numbers, :infinity)
    end},
+  # The adoption stages without a roster, and with a roster of every
+  # person of the data and 20 people without data, so the check of an
+  # earlier active day reads the whole history.
+  {"stages", fn f -> Geared.Analytics.Stages.people(f, %{}) end},
+  {"stages (roster)", fn f -> Geared.Analytics.Stages.people(f, %{"platform" => roster}) end},
   {"/people?view=team",
    fn f ->
      bucket = if DateTime.diff(f.until, f.since) > 30 * 86_400, do: "week", else: "day"
