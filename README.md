@@ -506,14 +506,16 @@ The numbers of a person have the same definitions as the numbers of a team (see 
 
 The people of a team add up to the team for deliveries, human hours and spend. A person who works for two teams counts in each team, and once in the total. A ratio does not add up: the Leverage of a team is not the mean of the Leverage of its people. For example, 2 changes in 2 h and 1 change in 30 min give a mean of 1.5 per hour, but the team has 3 changes in 2.5 h, 1.2 per hour.
 
-### Small samples
+### Small samples and changes
 
-A count of n deliveries has a relative error of about 1/√n: about 70% for 2 deliveries, 32% for 10 deliveries and 16% for 40 deliveries. So the people pages mark a ratio from a small sample with an asterisk in the table, a ring on the map and a hollow point on the weekly charts:
+A count of n deliveries has a relative error of about 1/√n: about 70% for 2 deliveries, 32% for 10 deliveries and 16% for 40 deliveries. So a ratio from a small base gets a "low confidence" label with its count: in the answers, in the people table, as a ring on the map and as a hollow point on the weekly charts. The threshold is in `config :geared, :low_confidence`, with a version:
 
 - **Leverage:** fewer than 10 deliveries of interactive sessions, or fewer than 10 human hours.
-- **Cost and Slip:** fewer than 10 deliveries.
+- **Cost per change and escape rate:** fewer than 10 deliveries.
 
-The change from the previous period shows only when the data covers the whole previous period, and not for a ratio from a small sample in either period.
+The change from the previous period shows only when the data covers the whole previous period. A rate, such as the escape rate, changes in percentage points. Other values change in percent. The color says better (green) or worse (red), from the direction of the metric, and the text says the same word. A neutral metric, such as spend, has no color. A change is gray and says "within noise" when either period is low confidence. On the overview, the person page and the digest, a change is also within noise when its 95% interval includes 0. The interval comes from 1,000 bootstrap samples of the days of both periods, and each day keeps its deliveries, human hours and spend together. The people table uses only the count rule.
+
+`GearedWeb.Metrics` defines each shared metric once: its name, its base, its formatter, its direction and whether it is a rate. A ratio with a base of 0 shows "–".
 
 ### The people page
 
@@ -700,7 +702,7 @@ The attention page (`/attention`) follows the human hours of the period (`Geared
 2. Activity:
    - Agent running: the time inside a turn, until 15 minutes after the last human action in the turn. A person can leave the desk during a turn, so this value can still be too high. The page also shows the in-turn time without the limit, as an upper bound.
    - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
-   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Agent running, and the page shows the count of approvals by hand.
+   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Agent running, and the page shows the count of approvals by hand. Every page reads this count from the permission decisions, the same source as `/permissions`.
 3. Session: delivered (a merged agent pull request or a direct push of the session or its Codex threads, at any time), committed only, or no commit.
 4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
 
@@ -945,7 +947,7 @@ Some numbers need a minimum sample, because a ratio or a correlation from few da
 - Turn classes, the attention flow and its relay bands: 50 human turns (`config :geared, :min_turns`), for the low confidence label. The labels use the same number of labels.
 - Turn practices of a team week (plan share, relay share, prompt length): 50 human turns.
 - Skill impact: 30 sessions and 10 deliveries on each side.
-- Person numbers: a star marks a ratio from fewer than 10 deliveries, or for Leverage fewer than 10 human hours.
+- Person numbers and the answers: a low confidence label marks a ratio from fewer than 10 deliveries, or for Leverage fewer than 10 human hours (`config :geared, :low_confidence`).
 - Cost and quality chart: 10 deliveries for a full dot and its quadrant. A unit with fewer is a hollow dot.
 - Configurations: 5 sessions for each configuration, for the low confidence label.
 - Changes: the color of a change from the before window to the after window needs 10 sessions, 5 deliveries or 5 pull requests in both windows, by metric.

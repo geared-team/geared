@@ -225,7 +225,7 @@ defmodule GearedWeb.Leverage do
               navigate={f.savings.link}
               class="mt-1 inline-block text-sm font-medium tabular-nums text-accent-ink hover:underline"
             >
-              About {usd(f.savings.usd)} in this period
+              About {usd(f.savings.usd)} in this period, an estimate at list prices
             </.link>
           </div>
           <.link
