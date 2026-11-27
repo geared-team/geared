@@ -45,6 +45,13 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(view, "#impact-limit")
     assert has_element?(view, "#impact-chart-leverage-before")
     assert has_element?(view, "#impact-chart-leverage-after")
+
+    # 1 delivery before and 3 after are below the minimum of 5: the table
+    # shows the values and a gray change.
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
+    assert has_element?(view, "#metric-friction", "$6.00")
+    assert has_element?(view, "#metric-friction", "$2.00")
+    assert has_element?(view, "#metric-friction .bg-muted", "↓ 67%, too few")
   end
 
   test "a team without comparison teams and with too few weeks shows not enough data",

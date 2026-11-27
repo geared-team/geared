@@ -3,9 +3,12 @@ defmodule GearedWeb.AttentionLiveTest do
   # at the same time as others.
   use GearedWeb.ConnCase, async: false
 
+  @moduletag :pull_requests
+
   import Phoenix.LiveViewTest
 
   setup do
+    Geared.Fixtures.lock_pull_requests()
     at = DateTime.add(DateTime.utc_now(), -3600)
 
     for {event, offset, extra} <- [
@@ -52,5 +55,37 @@ defmodule GearedWeb.AttentionLiveTest do
     Geared.DataCase.min_turns(1)
     {:ok, view, _html} = live(conn, ~p"/attention")
     refute has_element?(view, "#attention-low-confidence")
+  end
+
+  test "a relay band with fewer turns than the minimum shows its values with the label", %{
+    conn: conn
+  } do
+    url = "https://github.com/acme/api/pull/1"
+    now = DateTime.utc_now(:second)
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "a",
+        "tool_use_id" => "t-1",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url}
+      },
+      %{"x-geared-agent" => "claude_code"}
+    )
+
+    Geared.Fixtures.pull_request!(%{
+      url: url,
+      repo: "acme/api",
+      number: 1,
+      state: "merged",
+      opened_at: DateTime.add(now, -1800),
+      merged_at: now,
+      closed_at: now,
+      synced_at: now
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/attention")
+    assert has_element?(view, "#band-low", "0%")
+    assert has_element?(view, "#band-low-low-confidence", "Low confidence: 1 turn")
   end
 end
