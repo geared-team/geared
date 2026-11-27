@@ -38,7 +38,6 @@ defmodule Geared.Analytics.Stages do
   @weeks 8
 
   def version, do: @config[:version]
-  def window_days, do: @window
 
   @doc "The stages with active days in the window, from the fewest days, as strings."
   def active_stages, do: @cuts |> Enum.map(&Atom.to_string(elem(&1, 0))) |> Enum.reverse()
