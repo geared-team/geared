@@ -78,7 +78,7 @@ defmodule GearedWeb.DriversLive do
             Correlation, not proof
           </span>
           <span class="text-xs text-muted-foreground">
-            {@team_weeks} team weeks with {Geared.Analytics.Privacy.min_group_size()} people or more. Select a cell to see its team weeks.
+            {@team_weeks} team weeks. Select a cell to see its team weeks.
           </span>
         </div>
         <p

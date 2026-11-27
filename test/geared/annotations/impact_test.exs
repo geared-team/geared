@@ -48,7 +48,7 @@ defmodule Geared.Annotations.ImpactTest do
              {:error, :not_started}
   end
 
-  # One session with one hour of human time, and a second session of the
+  # One session with 15 minutes of human time, and a second session of the
   # same team with `merged` agent pull requests that merge in the same week.
   # The hook keeps a time only within 30 days, so the links are in a session
   # without a prompt: their time does not change the human time.
@@ -73,7 +73,7 @@ defmodule Geared.Annotations.ImpactTest do
             %{
               "logRecords" => [
                 record.(id, "user_prompt", at, [attr("prompt_length", "40")]),
-                record.(id, "api_request", DateTime.add(at, 3600), [
+                record.(id, "api_request", DateTime.add(at, 900), [
                   attr("request_id", "r-#{id}"),
                   attr("cost_usd", "6.0")
                 ]),
@@ -120,8 +120,9 @@ defmodule Geared.Annotations.ImpactTest do
     # it, so 3 complete weeks are before and 3 after.
     anchor = TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -3 * @week - 7200))
 
-    # Per human hour: platform goes from 1 to 3 deliveries, the comparison
-    # teams from 2 to 3. The true effect on Leverage is +1 per hour.
+    # Per 15 minutes of human time: platform goes from 1 to 3 deliveries,
+    # the comparison teams from 2 to 3. The true effect on Leverage is
+    # (3 - 1) * 4 - (3 - 2) * 4 = +4 per hour.
     for week <- -4..2 do
       week_of_work("platform", week, if(week < 0, do: 1, else: 3), anchor)
       week_of_work("data", week, if(week < 0, do: 2, else: 3), anchor)
@@ -133,15 +134,15 @@ defmodule Geared.Annotations.ImpactTest do
   end
 
   test "the estimate finds the known effect against the comparison teams", %{annotation: a} do
-    result = Impact.estimate(a, %{teams: :all, viewer: nil}, [a])
+    result = Impact.estimate(a, %{teams: :all, visible: []}, [a])
 
     assert %{status: :ok, team: "platform", control: ["data", "mobile"], weeks: weeks} = result
     assert weeks == Enum.to_list(-3..2)
 
     leverage = Enum.find(result.metrics, &(&1.key == :leverage))
     assert %{status: :ok, effect: effect, low: low, high: high} = leverage
-    assert_in_delta effect, 1.0, 1.0e-9
-    assert low <= 1.0 and high >= 1.0
+    assert_in_delta effect, 4.0, 1.0e-9
+    assert low <= 4.0 and high >= 4.0
 
     assert leverage.counts == %{
              treated_before: 3,
@@ -152,8 +153,8 @@ defmodule Geared.Annotations.ImpactTest do
 
     # The comparison line, moved to the level of platform before the
     # change, shows where platform would be without the change.
-    assert %{treated: 3.0, control: 3.0, expected: expected} = List.last(leverage.series)
-    assert_in_delta expected, 2.0, 1.0e-9
+    assert %{treated: 12.0, control: 12.0, expected: expected} = List.last(leverage.series)
+    assert_in_delta expected, 8.0, 1.0e-9
 
     # Cost: $6 for 1 then 3 deliveries, against $6 for 2 then 3.
     cost = Enum.find(result.metrics, &(&1.key == :cost))
@@ -161,7 +162,7 @@ defmodule Geared.Annotations.ImpactTest do
   end
 
   test "a lead gets no comparison from teams outside their teams", %{annotation: a} do
-    result = Impact.estimate(a, %{teams: ["platform", "data"], viewer: nil}, [a])
+    result = Impact.estimate(a, %{teams: ["platform", "data"], visible: []}, [a])
 
     assert %{status: :ok, control: ["data"]} = result
     assert %{status: :small, effect: nil, control_teams: 1} = hd(result.metrics)
@@ -169,6 +170,6 @@ defmodule Geared.Annotations.ImpactTest do
 
   test "a change for all teams has no comparison group", %{annotation: a} do
     assert %{status: :all_teams} =
-             Impact.estimate(%{a | team: nil}, %{teams: :all, viewer: nil}, [])
+             Impact.estimate(%{a | team: nil}, %{teams: :all, visible: []}, [])
   end
 end

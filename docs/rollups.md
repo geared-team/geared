@@ -582,16 +582,22 @@ The weeks start at a whole UTC hour, so each hour row falls into one week. The d
 
 A test compares the outcomes of one week with `Analytics.overview/1`.
 
-Timings on `geared_scale_phasec`, from `priv/repo/scale_bench.exs`: median of 3 runs after a warm-up run, with the 15 s timeout. The laptop had a load average of 11 to 18 from other work during the runs, so the numbers are high. Under the same load, the comparison of `/changes` without the impact took 10 s at 30 days and 34 s at 90 days, against 2.4 s in section 11.
+Timings on `geared_scale_hh` (all migrations, with the rollups of the human segments, 359,379 sessions in 15 teams), from `priv/repo/scale_bench.exs`: median of 3 runs after a warm-up run, with the 15 s timeout. The laptop had a load average of 9 to 11 from other work during the runs, so all numbers are high. The rows `/people` and `/changes` are the code of `main` (0b8ca57) without the new parts, measured in the same run as the base. The other rows are the new parts, which add to these pages.
 
 | Work | 30 days | 90 days |
 |---|---|---|
-| Change impact (`Impact.estimate/4`, 10 weeks at 30 days, 12 weeks at 90 days) | 1.4 s | 1.5 s |
-| Parallel sessions on `/people` (4 and 12 weeks, with the trend) | 0.53 s | 1.5 s |
-| `/drivers` (4 and 12 weeks, the matrix) | 0.42 s | 1.3 s |
+| `/people` (main, without the chart) | 3.2 s | 9.4 s |
+| `/changes` (main, the comparison only) | 22 s | 10 s |
+| Change impact (`Impact.estimate/4`, 10 weeks at 30 days, 12 weeks at 90 days) | 1.9 s | 2.2 s |
+| Parallel sessions on `/people` (4 and 12 weeks, with the trend) | 0.71 s | 2.2 s |
+| `/drivers` (4 and 12 weeks, the matrix) | 0.62 s | 2.1 s |
 
-- `TeamWeeks.rows/4` alone took 0.21 s for 4 weeks and 1.3 s for 13 weeks in a run with a load average of 12.
+The comparison of `/changes` at 30 days varied from 10 s to 22 s between runs under this load. In section 11 it took 2.4 s on an idle laptop.
+
+An earlier run on `geared_scale_phasec` (119,793 sessions, load average 11 to 18, before the human segments) gave 1.4 s and 1.5 s for the change impact, 0.53 s and 1.5 s for the parallel sessions, and 0.42 s and 1.3 s for `/drivers`. The new parts do not meet the 90-day target of 1.5 s on `geared_scale_hh` under this load.
+
+- `TeamWeeks.rows/4` alone took 0.21 s for 4 weeks and 1.3 s for 13 weeks on `geared_scale_phasec`, with a load average of 12.
 - The change impact reads up to 12 weeks for each change, so its time does not depend on the range of the page. It adds to the comparison of `/changes`.
 - The bootstrap of the impact (3 metrics, 2,000 samples) and of the trend (200 samples of 24 fits) takes less than 0.1 s.
-- The slowest queries at 13 weeks: the hour rows of `session_hours` (1.2 s), the MCP servers (1.1 s), the turns (0.8 s) and the human time (0.5 s), at the same time.
+- The slowest queries at 13 weeks on `geared_scale_phasec`: the hour rows of `session_hours` (1.2 s), the MCP servers (1.1 s), the turns (0.8 s) and the human time (0.5 s), at the same time.
 - The demo data has 4 teams and 28 days: at most 16 team weeks, and fewer with 5 people. So the drivers page shows "Not enough data" there, and the change impact shows "Not enough data" for the platform change.

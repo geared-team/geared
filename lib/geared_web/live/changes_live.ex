@@ -313,7 +313,7 @@ defmodule GearedWeb.ChangesLive do
           @impact.weeks
         )} weeks.
         <span :if={@impact.withheld > 0}>
-          {@impact.withheld} team weeks with fewer than {Geared.Analytics.Privacy.min_group_size()} people are not in the means.
+          {@impact.withheld} team weeks are a small group, so they are not in the means.
         </span>
       </p>
       <.notice :if={@impact.overlaps != []} id="impact-overlap" tone={:warning}>

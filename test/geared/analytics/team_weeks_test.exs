@@ -117,7 +117,7 @@ defmodule Geared.Analytics.TeamWeeksTest do
 
   setup do
     anchor = TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -14 * 86_400))
-    %{anchor: anchor, filters: %{teams: :all, viewer: nil}}
+    %{anchor: anchor, filters: %{teams: :all, visible: []}}
   end
 
   test "parallel sessions: run time of the sessions over the active time of each person", %{
@@ -217,8 +217,9 @@ defmodule Geared.Analytics.TeamWeeksTest do
     refute Map.has_key?(data, :spend)
     refute Map.has_key?(later, :human_hours)
 
-    # The viewer alone is not a small group for the viewer.
-    assert [_, _, %{week: 1, withheld: false}] =
-             TeamWeeks.rows(%{filters | viewer: "ana@acme.com"}, anchor, 0, 1)
+    # A group of people that the viewer may all see is not small for the
+    # viewer.
+    assert [%{team: "data", withheld: true}, _, %{week: 1, withheld: false}] =
+             TeamWeeks.rows(%{filters | visible: ["ana@acme.com", "cy@acme.com"]}, anchor, 0, 1)
   end
 end

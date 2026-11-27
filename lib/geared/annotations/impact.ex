@@ -90,7 +90,7 @@ defmodule Geared.Annotations.Impact do
 
   @doc """
   The estimate of a change. `filters` are the analytics filters of the
-  viewer (`teams` and `viewer`). Returns a map with `status`:
+  viewer (`teams` and `visible`). Returns a map with `status`:
   `:all_teams`, `:not_started`, `:no_before`, `:no_comparison` or `:ok`.
   With `:ok`, it has the comparison teams, the weeks and one entry for
   each metric with its weekly series, its effect and its status (`:ok` or

@@ -21,9 +21,10 @@ defmodule Geared.Analytics.TeamWeeks do
   A test compares these numbers with `Geared.Analytics.overview/1` for one
   week, so the two cannot drift apart.
 
-  Parallel sessions: a session runs from a human prompt through its turn
-  and through the wait after it, up to 15 minutes (the human interval of
-  `Geared.Analytics.Timing`). A person is active while at least one of
+  Parallel sessions: a session runs during its human segments
+  (`Geared.Analytics.Timing`): from the first human action of a turn to
+  its end, for at most 15 minutes after the last action, and through a
+  wait of 15 minutes or less. A person is active while at least one of
   their sessions runs. For each team and week, `parallel` is the run time
   of all sessions of its people divided by their active time: the average
   number of sessions that run at the same time while a person is active.
@@ -44,9 +45,10 @@ defmodule Geared.Analytics.TeamWeeks do
   - The three turn practices need `Privacy.min_group_turns/0` human turns
     in the week, as the turn classes do. Else they are nil.
 
-  The minimum group applies to each team and week: a row of a team with
-  too few people in that week (`Geared.Analytics.Privacy.large_enough?/2`)
-  has only `withheld: true`. The rows count all agents.
+  The minimum group applies to each team and week: a row of a team whose
+  people in that week are a small group for the viewer
+  (`Geared.Analytics.Privacy.large_enough?/2`) has only `withheld: true`.
+  The rows count all agents.
   """
 
   import Ecto.Query
@@ -71,7 +73,7 @@ defmodule Geared.Analytics.TeamWeeks do
 
   @doc """
   The rows of the weeks `first..last` around `anchor`, for the teams of
-  `filters` (`teams` and `viewer`). Each row has `team`, `week` (the
+  `filters` (`teams` and `visible`). Each row has `team`, `week` (the
   index), `since` and `until`, and the numbers of the module doc, or
   `withheld: true`.
   """
@@ -97,7 +99,7 @@ defmodule Geared.Analytics.TeamWeeks do
       base = %{team: team, week: week, since: s, until: u}
       people = get_in(spend, [key, :people]) || []
 
-      if Privacy.large_enough?(people, filters[:viewer]) do
+      if Privacy.large_enough?(people, Privacy.visible(filters)) do
         base
         |> Map.merge(%{withheld: false, people: length(Enum.uniq(people))})
         |> Map.merge(outcomes(spend[key], human[key], deliveries[key]))

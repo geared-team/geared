@@ -778,11 +778,11 @@ The calendar follows the minimum group of the page. It has no view for one perso
 
 The team view of the people page (`/people?view=team`) shows a chart: each dot is one team in one week. The x axis is the average number of sessions that run at the same time while a person is active. The y axis is Leverage. The color is the escape rate of the deliveries of the team week, in four bands of one hue. A smoothed trend with its 95% band shows from 20 team weeks with a delivery.
 
-- **Run time:** a session runs from a human prompt through its turn and through the wait after it, when the wait is 15 minutes or less. This is the human interval of "Habit, seats and supervision load".
+- **Run time:** a session runs during its human segments: from the first human action of a turn to its end, for at most 15 minutes after the last human action, and through the wait after the turn when the wait is 15 minutes or less (`Geared.Analytics.Timing`).
 - **Active time:** a person is active while at least one of their sessions runs.
 - **Parallel sessions of a team week:** the run time of all sessions of its people divided by their active time. It is 1 when each person works in one session at a time, and 2 when each person always has two sessions that run.
 - **Trend:** a local linear smoother with tricube weights over 75% of the points, and a band from 200 bootstrap samples of the team weeks.
-- **Minimum group:** a team week with fewer than 5 people has no dot. A team week without a delivery has no Leverage, so it has no dot.
+- **Minimum group:** a small team week has no dot (see "Minimum group"). A team week without a delivery has no Leverage, so it has no dot.
 
 The supervision load counts a different number: the daily peak of sessions in a turn at the same time. The internal thread of the Codex terminal UI is a session without a marker, so it adds a little run time.
 
@@ -842,7 +842,7 @@ Below the comparison, the page shows the weekly Leverage, Cost and Slip of the t
 
 - **Weeks:** 7-day weeks from the time of the change, at most 6 before and 6 after it. Only complete weeks count. A week after the change must end before now, and a week before it must start after the first data.
 - **Comparison teams:** the other teams that you may see, without the teams that have their own change in these weeks. A lead gets no numbers of a team outside their teams. A change for all teams has no comparison group, so the page shows no estimate.
-- **Team weeks:** the numbers of each team in each week come from the same rules as the overview (`Geared.Analytics.TeamWeeks`). A team week with fewer than 5 people is not in the means (see "Minimum group").
+- **Team weeks:** the numbers of each team in each week come from the same rules as the overview (`Geared.Analytics.TeamWeeks`). A small team week is not in the means (see "Minimum group").
 - **Chart:** the mean of the team with the change, and the mean of the comparison teams moved to the same level before the change. The gap after the change is the effect.
 - **Effect:** the change of the mean of the team with the change from before to after, minus the same change of the comparison teams.
 - **Band:** the 2.5% and 97.5% quantiles of the effect over 2,000 bootstrap samples. Each sample draws the team weeks of each of the four groups again, with replacement. The seed is fixed, so the band is the same at each load.
@@ -951,7 +951,7 @@ Where the rules apply:
 
 - **Overview:** the rows by team, with "Other teams". When the total is hidden, the page shows a notice and the leverage map instead of the three answers, the modes, the attention, the work types, the spend flow and the findings. The change from the previous period shows only when the previous total is not hidden.
 - **Leverage map:** each week on its own. A team with fewer than 5 people in a week has no dot, and the small teams together get an "Other teams" dot when they are large enough.
-- **Change impact, parallel sessions and drivers:** each team week on its own. A team week with fewer than 5 people has no numbers, and these views have no "Other teams" group.
+- **Change impact, parallel sessions and drivers:** each team week on its own. A small team week has no numbers, and these views have no "Other teams" group.
 - **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 or rule 4 hides its total. The notice links to the same page for each team that the viewer may choose. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
 - **People page:** the rows by team and the team rows of the supervision load follow rule 1. The count of active people and the chart of active people per week are a total over the teams of the view, and rules 2 and 4 apply to them. Only a lead or an admin opens this page, and they may see every person of the page. So these rules hide no number on this page today. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them. The table of Leverage, Cost and Slip by person and the person map follow the role rules, not the minimum group. The agent fleet is a total over the teams of the view, so rules 2 and 4 apply to it.
 - **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.

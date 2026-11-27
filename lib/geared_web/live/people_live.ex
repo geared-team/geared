@@ -206,7 +206,7 @@ defmodule GearedWeb.PeopleLive do
           )}.
         </p>
         <p class="mt-2 text-xs text-muted-foreground">
-          A session runs from a human prompt through its turn and the wait after it, up to 15 minutes. A team week with fewer than {Geared.Analytics.Privacy.min_group_size()} people has no dot. Trend: local linear smoother, band from 200 bootstrap samples.
+          A session runs during its human time: from the first human action of a turn to its end, for at most 15 minutes after the last action, so a long turn stops counting, and through a wait of 15 minutes or less. A small team week has no dot. Trend: local linear smoother, band from 200 bootstrap samples.
         </p>
       </.card>
     </Layouts.app>
