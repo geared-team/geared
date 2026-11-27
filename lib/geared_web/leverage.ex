@@ -174,7 +174,7 @@ defmodule GearedWeb.Leverage do
           {"Short prompts (under #{Geared.Analytics.Timing.short_threshold()} characters)",
            "#{@report.attention.short_prompts}",
            share_label(@report.attention.short_prompts, @report.attention.prompts), nil},
-          {"Approvals by hand", "#{@report.attention.approvals}",
+          {Metrics.name(:approvals_by_hand), "#{@report.attention.approvals}",
            if(@report.attention.approvals_per_session,
              do: "#{Float.round(@report.attention.approvals_per_session, 1)} / session"
            ), nil},

@@ -56,7 +56,11 @@ defmodule GearedWeb.PermissionsLive do
       </.page_header>
 
       <section id="permission-totals" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <.stat id="total-by-hand" label="Approved by hand" value={"#{@totals.by_user}"} />
+        <.stat
+          id="total-by-hand"
+          label={GearedWeb.Metrics.name(:approvals_by_hand)}
+          value={"#{@totals.by_user}"}
+        />
         <.stat
           id="total-rejected-by-hand"
           label="Rejected by hand"

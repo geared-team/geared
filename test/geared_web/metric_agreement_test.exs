@@ -10,11 +10,40 @@ defmodule GearedWeb.MetricAgreementTest do
 
   alias Geared.Repo
 
-  setup do
-    capture_io(fn -> :ok = Geared.SampleData.load() end)
-    # The rollup job builds the sessions, as on a running server.
-    Geared.Rollups.run()
-    :ok
+  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
+
+  # A real Claude Code shape: a prompt, then a plan that a person approves.
+  # The turn table counts a plan approval apart, and /permissions counts it.
+  defp plan_approval(at) do
+    record = fn name, time, extra ->
+      %{
+        "timeUnixNano" => "#{DateTime.to_unix(time, :nanosecond)}",
+        "body" => %{"stringValue" => "claude_code.#{name}"},
+        "attributes" =>
+          [attr("session.id", "plan-approval"), attr("user.email", "ana@acme.dev")] ++ extra
+      }
+    end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                record.("user_prompt", at, [attr("prompt_length", "120")]),
+                record.("tool_decision", DateTime.add(at, 30), [
+                  attr("tool_name", "ExitPlanMode"),
+                  attr("tool_use_id", "plan-1"),
+                  attr("decision", "accept"),
+                  attr("source", "user_temporary")
+                ])
+              ]
+            }
+          ]
+        }
+      ]
+    })
   end
 
   defp text(view, selector), do: view |> element(selector) |> render() |> strip()
@@ -32,7 +61,13 @@ defmodule GearedWeb.MetricAgreementTest do
     n |> String.replace(",", "") |> String.to_float()
   end
 
-  test "the pages show the same approvals, pull requests, spend and deliveries", %{conn: conn} do
+  test "the pages agree on the shared metrics of one seed, with labels from the registry",
+       %{conn: conn} do
+    capture_io(fn -> :ok = Geared.SampleData.load() end)
+    # The rollup job builds the sessions, as on a running server.
+    Geared.Rollups.run()
+    plan_approval(DateTime.add(DateTime.utc_now(), -3600))
+
     {:ok, overview, _} = live(conn, ~p"/?range=30d")
     {:ok, attention, _} = live(conn, ~p"/attention?range=30d")
     {:ok, permissions, _} = live(conn, ~p"/permissions?range=30d")
@@ -82,10 +117,8 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) deliveries/) ==
              autonomous
-  end
 
-  test "the overview and the person page take their labels from the registry", %{conn: conn} do
-    {:ok, overview, _} = live(conn, ~p"/?range=30d")
+    # The labels of the overview and the person page come from the registry.
     {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d")
 
     for view <- [overview, person],
@@ -104,9 +137,9 @@ defmodule GearedWeb.MetricAgreementTest do
              "#by-team-head-leverage",
              "interactive deliveries per human hour"
            )
-  end
 
-  test "the days of a period add up to its total, so the bootstrap resamples the whole period" do
+    # The days of a period add up to its total, so the bootstrap resamples
+    # the whole period.
     now = DateTime.utc_now()
 
     filters = %{
@@ -132,9 +165,8 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert {low, high} = period.context.intervals.leverage
     assert low < high
-  end
 
-  test "the demo approvals by hand are inside a turn of their session" do
+    # As in real captures, every approval by hand of the seed is inside a turn.
     %{rows: [[outside]]} =
       Repo.query!("""
       SELECT count(*) FROM events d
