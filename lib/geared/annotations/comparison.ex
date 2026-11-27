@@ -16,8 +16,12 @@ defmodule Geared.Annotations.Comparison do
     for the session numbers, 5 deliveries for Leverage, Cost and Slip,
     and 5 pull requests for survival and for each side of the agent and
     human numbers. Below these sizes, one session or pull request can
-    move a number by 10% or more, so the page shows the change as too
-    few.
+    move a number by 10% or more, so the page shows the change as within
+    noise.
+  - Total spend and spend per active person show for both windows. They
+    are neutral: a change of spend is not good or bad.
+  - The reach of the after window does not need the before data, because
+    the reach gate of the weekly impact reads it too.
   - Code survival compares both windows at the oldest age that both
     have, because older merges had more time to lose lines. The escape
     rate has the same bias (later merges had less time for a revert), and
@@ -130,17 +134,23 @@ defmodule Geared.Annotations.Comparison do
       before_f = window.(w.before)
       period = Analytics.period(after_f)
 
+      # The gate reads the after window, so its reach does not need the
+      # before data.
+      active_after = active(after_f)
+      reach_after = Reach.window(annotation, after_f, active_after)
+      result = %{result | reach: reach_after && %{before: nil, after: reach_after}}
+
       cond do
         is_nil(period.previous) ->
           Map.put(result, :status, :no_before)
 
         true ->
-          active = {active(before_f), active(after_f)}
+          active_before = active(before_f)
 
           sides = %{
             total: {period.previous, period.overview.total},
             headline: {Analytics.headline(before_f), Analytics.headline(after_f)},
-            people: pair(active, &length/1),
+            people: {length(active_before), length(active_after)},
             baseline: {Analytics.baseline(before_f), period.context.baseline},
             survival: {survival(before_f), survival(after_f)}
           }
@@ -149,12 +159,8 @@ defmodule Geared.Annotations.Comparison do
           age = survival_age(counts(before_survival), counts(after_survival))
 
           reach =
-            if annotation.rollout_kind do
-              %{
-                before: Reach.window(annotation, before_f, elem(active, 0)),
-                after: Reach.window(annotation, after_f, elem(active, 1))
-              }
-            end
+            reach_after &&
+              %{before: Reach.window(annotation, before_f, active_before), after: reach_after}
 
           Map.merge(result, %{
             status: :ok,

@@ -11,9 +11,15 @@ defmodule GearedWeb.ChangesLiveTest do
     {:ok, view, _} = live(conn, ~p"/changes")
     assert has_element?(view, "#comparison-empty")
 
-    # The form offers the models of the data.
+    # The form offers the models of the last 90 days, read once on the first load.
+    log("recent", "web", DateTime.add(DateTime.utc_now(), -86_400), "api_request", [
+      {"request_id", "r-recent"},
+      {"model", "claude-sonnet-5-5"}
+    ])
+
+    {:ok, view, _} = live(conn, ~p"/changes")
     view |> form("#annotation-form", annotation: %{rollout_kind: "model"}) |> render_change()
-    assert has_element?(view, "#rollout-values option[value='claude-haiku-5-5']")
+    assert has_element?(view, "#rollout-values option[value='claude-sonnet-5-5']")
 
     # One hour after the fixture events (13:05 UTC), so the usage chart has
     # data in the bucket of the change.
@@ -116,7 +122,9 @@ defmodule GearedWeb.ChangesLiveTest do
     refute has_element?(view, "#impact-leverage", "95% band")
 
     # The person runs the skill one day after the change.
-    skill_run("platform-0", "platform", DateTime.add(anchor, 86_400 + 7200))
+    log("platform-0", "platform", DateTime.add(anchor, 86_400 + 7200), "skill_activated", [
+      {"skill.name", "review"}
+    ])
 
     {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
     assert has_element?(view, "#reach-after", "1 of 1 people, 100%")
@@ -125,7 +133,8 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(view, "#impact-leverage", "95% band")
   end
 
-  defp skill_run(session, team, at) do
+  # One Claude Code log record of `name` with `extra` attributes.
+  defp log(session, team, at, name, extra) do
     attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
 
     Geared.Ingest.ingest("logs", %{
@@ -137,12 +146,12 @@ defmodule GearedWeb.ChangesLiveTest do
               "logRecords" => [
                 %{
                   "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
-                  "body" => %{"stringValue" => "claude_code.skill_activated"},
-                  "attributes" => [
-                    attr.("session.id", session),
-                    attr.("user.email", "#{team}@acme.com"),
-                    attr.("skill.name", "review")
-                  ]
+                  "body" => %{"stringValue" => "claude_code.#{name}"},
+                  "attributes" =>
+                    [
+                      attr.("session.id", session),
+                      attr.("user.email", "#{team}@acme.com")
+                    ] ++ Enum.map(extra, fn {k, v} -> attr.(k, v) end)
                 }
               ]
             }

@@ -353,8 +353,18 @@ defmodule Geared.AnnotationsTest do
 
     test "gives no comparison when the data does not cover the before window", ctx do
       # 28 days before the change is before the first data.
-      assert %{status: :no_before, rows: []} =
+      assert %{status: :no_before, rows: [], reach: nil} =
                Comparison.compare(ctx.annotation, ctx.filters, 28, ctx.now)
+
+      # The reach of the after window still gates the weekly impact.
+      {:ok, model} =
+        Annotations.update(@admin, ctx.annotation, %{
+          "rollout_kind" => "model",
+          "rollout_name" => "claude-opus-5-5"
+        })
+
+      assert %{status: :no_before, reach: %{before: nil, after: %{users: 0, active: 10}}} =
+               Comparison.compare(model, ctx.filters, 28, ctx.now)
     end
 
     test "gives no comparison before the after window starts", ctx do
