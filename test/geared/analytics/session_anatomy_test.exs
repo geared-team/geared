@@ -1,0 +1,177 @@
+defmodule Geared.Analytics.SessionAnatomyTest do
+  # The test runs the rollup job, so it does not run at the same time as
+  # other job tests.
+  use Geared.DataCase, async: false
+
+  alias Geared.{Ingest, Rollups}
+  alias Geared.Analytics.{SessionAnatomy, Timing}
+
+  @sha "a07bb86e93222e276ea5f7b40607a5ed925b2f96"
+
+  setup do
+    t0 = DateTime.add(DateTime.utc_now(), -4 * 3600) |> DateTime.truncate(:second)
+    %{at: &DateTime.add(t0, round(&1 * 60))}
+  end
+
+  # A hook event as the client sends it (`keep` in client/src/lib.rs).
+  defp hook(at, event, extra) do
+    Ingest.hook(
+      Map.merge(
+        %{"session_id" => "s1", "hook_event_name" => event, "user_email" => "ana@acme.com"},
+        extra
+      ),
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(at, :millisecond)}",
+        "x-geared-team" => "platform",
+        "x-geared-repo" => "git@github.com:acme/api.git",
+        "x-geared-head" => @sha
+      }
+    )
+  end
+
+  defp log(at, name, attrs) do
+    attr = &%{"key" => "#{&1}", "value" => %{"stringValue" => "#{&2}"}}
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr.("team.name", "platform")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+                  "body" => %{"stringValue" => name},
+                  "attributes" =>
+                    [attr.("session.id", "s1"), attr.("user.email", "ana@acme.com")] ++
+                      Enum.map(attrs, fn {k, v} -> attr.(k, v) end)
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  defp prompt(at, n, features \\ %{}) do
+    hook(
+      at,
+      "UserPromptSubmit",
+      Map.merge(
+        %{
+          "prompt_id" => "p#{n}",
+          "prompt_origin" => "human",
+          "prompt_length" => 60,
+          "permission_mode" => "default",
+          "own_length" => "20-99",
+          "paste_ratio" => "none",
+          "paste_estimated" => false,
+          "structure" => [],
+          "ack" => "none"
+        },
+        features
+      )
+    )
+  end
+
+  defp stop(at) do
+    hook(at, "Stop", %{
+      "permission_mode" => "default",
+      "background_tasks" => 0,
+      "session_crons" => 0,
+      "ended_with_question" => false
+    })
+  end
+
+  defp lane(anatomy, key), do: Enum.find(anatomy.lanes, &(&1.key == key))
+  defp seconds(items), do: Enum.sum_by(items, &DateTime.diff(&1.f, &1.s, :millisecond)) / 1000
+
+  test "the lanes cover the session, and the human lanes add up to its human seconds", %{at: at} do
+    # Turn 1 (0 to 10) with a tool call and a decision by hand, then a
+    # continue after 3 minutes of review (relaying).
+    prompt(at.(0), 1)
+    log(at.(4), "claude_code.tool_result", tool_name: "Bash", success: true, duration_ms: 30_000)
+
+    log(at.(5), "claude_code.tool_decision",
+      tool_name: "Bash",
+      decision: "accept",
+      source: "user_temporary",
+      tool_use_id: "d1"
+    )
+
+    stop(at.(10))
+    prompt(at.(13), 2, %{"ack" => "continue", "own_length" => "1-19"})
+
+    # Turn 2 (13 to 50) with no human action: Agent running stops at 28,
+    # and 28 to 50 is the upper bound. A subagent and a commit run inside.
+    hook(at.(15), "SubagentStart", %{"agent_id" => "a1", "agent_type" => "Explore"})
+    hook(at.(20), "SubagentStop", %{"agent_id" => "a1", "agent_type" => "Explore"})
+
+    hook(at.(40), "PostToolUse", %{
+      "tool_use_id" => "c1",
+      "tool_name" => "Bash",
+      "commit_sha" => "a07bb86"
+    })
+
+    stop(at.(50))
+
+    # A typed instruction after 5 minutes (steering), a short turn, the pull
+    # request, and the session end 4 minutes later (other).
+    prompt(at.(55), 3)
+
+    hook(at.(57), "PostToolUse", %{
+      "tool_use_id" => "pr1",
+      "tool_name" => "Bash",
+      "pr_urls" => ["https://github.com/acme/api/pull/7"]
+    })
+
+    stop(at.(58))
+    hook(at.(62), "SessionEnd", %{})
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/7",
+      repo: "acme/api",
+      number: 7,
+      state: "merged",
+      opened_at: DateTime.truncate(at.(57), :second),
+      merged_at: DateTime.add(DateTime.truncate(at.(62), :second), 3600),
+      synced_at: DateTime.utc_now(:second)
+    })
+
+    filters = %{since: at.(-1), until: DateTime.utc_now(), teams: :all, person: nil, agent: nil}
+
+    for run <- [:raw, :stored] do
+      if run == :stored, do: Rollups.run()
+      a = SessionAnatomy.build("s1")
+
+      # The span runs from the first row to the end of the last segment, and
+      # every mark is inside it.
+      assert DateTime.compare(a.start, at.(0)) == :eq
+      assert DateTime.compare(a.finish, at.(62)) == :eq
+
+      for l <- a.lanes, i <- l.items do
+        assert DateTime.compare(i.s, a.start) != :lt and DateTime.compare(i.f, a.finish) != :gt,
+               "#{l.key}: #{inspect(i)}"
+      end
+
+      human = Enum.flat_map(~w(steering relaying other running), &lane(a, &1).items)
+      assert_in_delta seconds(human), Timing.human_seconds(filters).total, 1.0e-6
+
+      assert seconds(lane(a, "relaying").items) == 180
+      assert seconds(lane(a, "steering").items) == 300
+      assert seconds(lane(a, "other").items) == 240
+      assert seconds(lane(a, "running").items) == (10 + 15 + 3) * 60
+      assert seconds(lane(a, "uncapped").items) == 22 * 60
+
+      assert [%{title: "Bash approved by hand"}] = lane(a, "approvals").items
+      assert [%{title: "Explore a1"}] = lane(a, "subagents").items
+      assert [%{s: s, f: f, title: "Bash, 30.0 s"}] = lane(a, "tool:Bash").items
+      assert DateTime.diff(f, s) == 30
+      assert [%{title: "Commit a07bb86 in acme/api"}] = lane(a, "commits").items
+      assert [%{title: "acme/api#7 opened"}] = lane(a, "pull_requests").items
+      assert [%{title: "acme/api#7 merged"}] = a.later
+    end
+  end
+end

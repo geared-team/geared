@@ -624,6 +624,19 @@ Below the chart, the page shows the escape rate of the delivered sessions in ban
 
 Privacy: the flow needs 5 people and 50 human turns in the period, as the turn classes do. Each band of the relay share needs the same. When one band is too small, the page shows no band, so no band comes from the others and the total. The page is for teams only. It has no view for one person.
 
+### Session anatomy
+
+The session page shows the whole session on one time axis (`Geared.Analytics.SessionAnatomy`). Each lane is one kind of activity:
+
+- **Steering, Relaying and Other:** the waits before the next human action, by the class of the next prompt. A wait that the end of the session closes is Other.
+- **Agent running:** the time inside a turn until 15 minutes after the last human action. The rest of the turn shows as a faint bar: the upper bound, which is not counted.
+- **Approvals:** the decisions by hand, as markers, because Geared has no time for an approval yet.
+- **Subagents:** each subagent from its start to its stop, and each Codex thread of the session.
+- **Tool calls:** one lane for each of the 6 most used tools and one for the others. A call runs from its end minus its duration to its end.
+- **Commits and pull requests:** each commit with its short SHA, and the link, the merge, the close and the revert of each pull request. A merge also gives the share of its lines that are still in the default branch at day 30. A fact after the end of the session shows below the chart with its date.
+
+The human lanes come from the same human segments as the human hours, so their sum is the human time of the session. The axis fits the whole session, and a bar is at least 2 px wide. Marks of one lane that would touch on the screen merge into one mark, and its tooltip gives the count. Every mark has a tooltip, and the table view lists every mark with its start and duration. The page follows the access rules of the session page: a member sees only their own sessions.
+
 ## Changes: before and after
 
 The changes page answers the question "did the change help?". Examples: "we switched the default model to Opus 5.5 on the 3rd", "we rolled out CLAUDE.md v2", "team Platform started using the review skill".
@@ -852,7 +865,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
 - **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
-- **Session (`/sessions/:id`):** the timeline of one session with prompts, model requests, tool calls, decisions and errors, and a running cost.
+- **Session (`/sessions/:id`):** the anatomy of the session (see "Session anatomy"), then the table of its prompts, model requests, tool calls, decisions and errors, with a running cost.
 - **Attention (`/attention`):** the attention flow and the escape rate by relay share (see "Attention flow").
 - **Labels (`/labels`):** the opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
 - **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.

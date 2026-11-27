@@ -1,5 +1,8 @@
 defmodule GearedWeb.SessionLive do
-  @moduledoc "The timeline of one session: prompts, model requests, tool calls, decisions and errors."
+  @moduledoc """
+  One session: its anatomy on one time axis (`GearedWeb.Anatomy`), and the
+  table of its prompts, model requests, tool calls, decisions and errors.
+  """
 
   use GearedWeb, :live_view
 
@@ -38,6 +41,7 @@ defmodule GearedWeb.SessionLive do
         assign(socket,
           id: id,
           session: session,
+          anatomy: Geared.Analytics.SessionAnatomy.build(id),
           page: page,
           pages: pages,
           rows: with_running_cost(session.list, before)
@@ -111,7 +115,11 @@ defmodule GearedWeb.SessionLive do
         />
       </section>
 
-      <.card id="timeline" title="Timeline">
+      <.card :if={@anatomy} id="anatomy" title="Anatomy">
+        <GearedWeb.Anatomy.anatomy id="anatomy-chart" anatomy={@anatomy} />
+      </.card>
+
+      <.card id="timeline" title="Events">
         <div :if={@pages > 1} id="pages" class="mb-3 flex items-center gap-3 text-xs">
           <span class="text-muted-foreground">
             Page {@page} of {@pages} ({@session.events} events)

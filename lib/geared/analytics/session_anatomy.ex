@@ -1,0 +1,333 @@
+defmodule Geared.Analytics.SessionAnatomy do
+  @moduledoc """
+  The anatomy of one session, for the timeline on the session page: one
+  time axis with a lane for each kind of activity.
+
+  - The human lanes come from the human segments of `Geared.Analytics.Timing`
+    (`Timing.running_end/1`, `Timing.wait_end/1`), the same SQL as the human
+    hours and the attention flow. So the human lanes of an interactive
+    session add up to its human seconds.
+    - Steering, Relaying and Other: the waits, by the group of the class of
+      the next prompt (`Geared.Analytics.TurnClasses`). A wait that the end
+      of the session closes is Other.
+    - Agent running: the Agent running segments. The rest of each turn is
+      the upper bound, the in-turn time without the cap.
+  - Approvals: the decisions by hand, as markers. Geared has no time for an
+    approval yet.
+  - Tool calls: one lane for each of the most used tools, and one for the
+    others. A call runs from its end minus its duration to its end.
+  - Subagents: each Claude Code subagent from its start to its stop, and
+    each Codex thread of the session from its first row to its last.
+  - Commits and the pull requests: commits with the short SHA, and the
+    link, the merge, the close and the revert of each pull request. Survival
+    at 30 days is a fact of the merge.
+
+  The span runs from the first row of the session to its last row or the
+  end of its last segment. A fact after the span, for example a merge on
+  the next day, stays in the `later` list, not on the axis.
+  """
+
+  import Ecto.Query
+  alias Geared.{Repo, Rollups}
+  alias Geared.Activity.Event
+  alias Geared.Analytics.{Timing, TurnClasses}
+  alias Geared.Outcomes.PullRequest
+
+  @tool_lanes 6
+
+  @doc """
+  The anatomy of a session that the viewer may see: `start` and `finish`,
+  the `lanes` in display order, and the facts after the span in `later`.
+  Each lane has a `key`, a `label`, a `kind` (`:bars` or `:markers`) and
+  its `items`, each with `s` and `f` (a marker has `s == f`) and a `title`
+  for the tooltip. Returns nil for a session without rows.
+  """
+  def build(session_id) do
+    events = events(session_id)
+
+    case events do
+      [] ->
+        nil
+
+      [first | _] ->
+        last = List.last(events).time
+        turns = turns(session_id, first.time, last)
+        human = human_lanes(turns)
+        finish = Enum.max([last | for(l <- human, i <- l.items, do: i.f)], DateTime)
+        {prs, later} = pull_requests(events, first.time, finish)
+
+        lanes =
+          human ++
+            [
+              lane("approvals", "Approvals", :markers, approvals(events)),
+              lane("subagents", "Subagents", :bars, subagents(session_id, events))
+            ] ++
+            tool_lanes(events) ++
+            [
+              lane("commits", "Commits", :markers, commits(events)),
+              lane("pull_requests", "Pull requests", :markers, prs)
+            ]
+
+        %{start: first.time, finish: finish, lanes: lanes, later: later}
+    end
+  end
+
+  defp lane(key, label, kind, items), do: %{key: key, label: label, kind: kind, items: items}
+
+  # All the rows of the session that are not empty of meaning, in time order.
+  defp events(session_id) do
+    from(e in Event,
+      where: e.session_id == ^session_id and not is_nil(e.kind),
+      order_by: [e.time, e.id],
+      select: %{time: e.time, kind: e.kind, data: e.data}
+    )
+    |> Repo.all()
+  end
+
+  # The turns of the session with their segments, from the rollup source,
+  # so the queued and the stored sessions give the same rows.
+  defp turns(session_id, first, last) do
+    filters = %{
+      since: first,
+      until: DateTime.add(last, Enum.max(Timing.band()) + 1),
+      teams: :all,
+      person: nil,
+      agent: nil
+    }
+
+    features = Enum.join(TurnClasses.features(), ", ")
+
+    Rollups.all(
+      "session_turns",
+      filters,
+      """
+      SELECT interactive, started_at, ended_at, first_action, answer_at,
+        #{Timing.running_end()} AS running_end, #{Timing.wait_end()} AS wait_end, #{features}
+      FROM rows WHERE session_id = $9 ORDER BY started_at
+      """,
+      [session_id]
+    )
+    |> Enum.map(fn t ->
+      Map.new(t, fn
+        {k, %NaiveDateTime{} = v} -> {k, DateTime.from_naive!(v, "Etc/UTC")}
+        pair -> pair
+      end)
+    end)
+  end
+
+  defp human_lanes(turns) do
+    groups = Map.new(turns, &{&1.started_at, &1 |> TurnClasses.classify() |> TurnClasses.group()})
+    interactive = Enum.any?(turns, & &1.interactive)
+
+    waits =
+      for t <- turns,
+          t.interactive and t.wait_end != nil,
+          DateTime.compare(t.wait_end, t.ended_at) == :gt do
+        group =
+          case groups[t.answer_at] do
+            "steering" -> "steering"
+            "relay" -> "relaying"
+            _ -> "other"
+          end
+
+        {group, %{s: t.ended_at, f: t.wait_end, title: wait_title(group)}}
+      end
+
+    running =
+      for t <- turns,
+          t.interactive and t.first_action,
+          DateTime.compare(t.running_end, t.first_action) == :gt,
+          do: %{
+            s: t.first_action,
+            f: t.running_end,
+            title: "Agent running, with a person present"
+          }
+
+    # The in-turn time that the cap removes, or the whole turn of an
+    # autonomous session.
+    uncapped =
+      for t <- turns,
+          {s, f} <- outside(t),
+          DateTime.compare(f, s) == :gt,
+          do: %{s: s, f: f, title: "Agent running, upper bound: nobody acted for 15 minutes"}
+
+    by = Enum.group_by(waits, &elem(&1, 0), &elem(&1, 1))
+
+    [
+      lane("steering", "Steering", :bars, Map.get(by, "steering", [])),
+      lane("relaying", "Relaying", :bars, Map.get(by, "relaying", [])),
+      lane("other", "Other", :bars, Map.get(by, "other", [])),
+      lane("running", "Agent running", :bars, running),
+      lane("uncapped", "Agent running, upper bound", :bars, uncapped)
+    ]
+    |> Enum.reject(&(not interactive and &1.key in ~w(steering relaying other)))
+  end
+
+  defp wait_title("steering"),
+    do: "Steering: the wait before a plan, correction, answer or instruction"
+
+  defp wait_title("relaying"), do: "Relaying: the wait before a continue, retry or error paste"
+  defp wait_title("other"), do: "Other: the wait before another prompt or the session end"
+
+  # The parts of a turn outside its Agent running segment.
+  defp outside(%{interactive: true, first_action: s0, running_end: f0} = t) when not is_nil(s0),
+    do: [{t.started_at, s0}, {f0, t.ended_at}]
+
+  defp outside(t), do: [{t.started_at, t.ended_at}]
+
+  defp approvals(events) do
+    for %{kind: "tool_decision", data: %{"decided_by" => "user"} = d} = e <- events do
+      %{s: e.time, f: e.time, title: "#{d["tool"]} #{verb(d["decision"])} by hand"}
+    end
+  end
+
+  defp verb("accept"), do: "approved"
+  defp verb(_), do: "rejected"
+
+  # Claude Code subagents from their start to their stop, by agent ID, and
+  # the Codex threads of the session from their first row to their last.
+  defp subagents(session_id, events) do
+    runs =
+      events
+      |> Enum.filter(&(&1.kind in ~w(subagent_start subagent_stop) and &1.data["agent_id"]))
+      |> Enum.group_by(& &1.data["agent_id"])
+      |> Enum.map(fn {id, es} ->
+        type = Enum.find_value(es, & &1.data["agent_type"]) || "subagent"
+        %{s: hd(es).time, f: List.last(es).time, title: "#{type} #{String.slice(id, 0, 8)}"}
+      end)
+
+    threads =
+      from(e in Event,
+        join: f in "session_facts",
+        on: f.session_id == e.session_id,
+        where: f.root == ^session_id and not is_nil(e.kind),
+        group_by: [e.session_id],
+        select: {e.session_id, min(e.time), max(e.time), max(f.thread_type)}
+      )
+      |> Repo.all()
+      |> Enum.map(fn {id, s, f, type} ->
+        %{s: s, f: f, title: "#{type || "thread"} #{String.slice(id, 0, 8)}"}
+      end)
+
+    Enum.sort_by(runs ++ threads, & &1.s, DateTime)
+  end
+
+  # A call ends at the time of its row, and starts its duration earlier.
+  defp tool_lanes(events) do
+    calls =
+      for %{kind: "tool_result", data: d} = e <- events do
+        ms = d["duration_ms"] || 0
+        ok = if d["success"] == false, do: ", failed", else: ""
+
+        {d["tool"] || "unknown",
+         %{
+           s: DateTime.add(e.time, -ms, :millisecond),
+           f: e.time,
+           ms: ms,
+           title: "#{d["tool"] || "unknown"}, #{duration(ms)}#{ok}"
+         }}
+      end
+
+    by_tool = Enum.group_by(calls, &elem(&1, 0), &elem(&1, 1))
+
+    {top, rest} =
+      by_tool |> Enum.sort_by(fn {t, cs} -> {-length(cs), t} end) |> Enum.split(@tool_lanes)
+
+    lanes = for {tool, items} <- top, do: lane("tool:#{tool}", tool, :bars, items)
+    others = Enum.flat_map(rest, &elem(&1, 1))
+
+    if others == [],
+      do: lanes,
+      else:
+        lanes ++
+          [lane("tool:other", "Other tools", :bars, Enum.sort_by(others, & &1.s, DateTime))]
+  end
+
+  defp commits(events) do
+    for %{kind: "commit", data: d} = e <- events do
+      %{
+        s: e.time,
+        f: e.time,
+        title: "Commit #{String.slice(d["sha"] || "", 0, 7)} in #{d["repo"]}"
+      }
+    end
+  end
+
+  # The link of each pull request, and its merge, close and revert. The
+  # facts after the span go to `later`.
+  defp pull_requests(events, start, finish) do
+    links =
+      for(%{kind: "pull_request", data: %{"url" => url}} = e <- events, do: {url, e.time})
+      |> Enum.uniq_by(&elem(&1, 0))
+
+    prs =
+      from(p in PullRequest, where: p.url in ^Enum.map(links, &elem(&1, 0)))
+      |> Repo.all()
+      |> Map.new(&{&1.url, &1})
+
+    survival = survival(Map.values(prs))
+
+    facts =
+      Enum.flat_map(links, fn {url, linked} ->
+        name = short(url)
+        pr = prs[url]
+
+        [{linked, "#{name} opened"}] ++
+          if pr do
+            [
+              pr.merged_at && {pr.merged_at, "#{name} merged#{survived(pr, survival)}"},
+              pr.state == "closed" && pr.closed_at &&
+                {pr.closed_at, "#{name} closed without a merge"},
+              pr.reverted_at && {pr.reverted_at, "#{name} reverted"}
+            ]
+            |> Enum.filter(& &1)
+          else
+            []
+          end
+      end)
+
+    {inside, after_span} =
+      Enum.split_with(facts, fn {at, _} ->
+        DateTime.compare(at, start) != :lt and DateTime.compare(at, finish) != :gt
+      end)
+
+    {for({at, title} <- inside, do: %{s: at, f: at, title: title}),
+     for(
+       {at, title} <- Enum.sort_by(after_span, &elem(&1, 0), DateTime),
+       do: %{at: at, title: title}
+     )}
+  end
+
+  defp survival([]), do: %{}
+
+  defp survival(prs) do
+    from(s in "pull_request_survival",
+      where: s.pull_request_id in ^Enum.map(prs, & &1.id) and s.age_days == 30,
+      select: {s.pull_request_id, s.surviving_lines}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp survived(%{id: id, additions: additions}, survival)
+       when is_integer(additions) and additions > 0 do
+    case survival[id] do
+      nil -> ""
+      lines -> ", #{round(lines / additions * 100)}% of its lines still there at day 30"
+    end
+  end
+
+  defp survived(_pr, _survival), do: ""
+
+  defp short(url) do
+    case Regex.run(~r{github\.com/([^/]+/[^/]+)/pull/(\d+)}, url) do
+      [_, repo, n] -> "#{repo}##{n}"
+      _ -> url
+    end
+  end
+
+  @doc "A duration in milliseconds as text."
+  def duration(ms) when ms >= 60_000, do: "#{Float.round(ms / 60_000, 1)} min"
+  def duration(ms) when ms >= 1000, do: "#{Float.round(ms / 1000, 1)} s"
+  def duration(ms), do: "#{round(ms)} ms"
+end

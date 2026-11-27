@@ -12,6 +12,10 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#timeline", "Model request")
     assert has_element?(view, "#timeline .text-destructive", "ShellError")
     assert has_element?(view, "#session-summary", "$0.01")
+
+    # The anatomy of an OpenTelemetry capture has its tool calls and a table view.
+    assert has_element?(view, "#anatomy-chart svg")
+    assert has_element?(view, "#anatomy-chart-table td", "Bash")
   end
 
   test "pages through a long session and keeps the running cost" do
