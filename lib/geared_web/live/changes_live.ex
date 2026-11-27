@@ -8,7 +8,8 @@ defmodule GearedWeb.ChangesLive do
   use GearedWeb, :live_view
 
   alias Geared.{Accounts, Analytics, Annotations}
-  alias Geared.Annotations.Comparison
+  alias Geared.Annotations.{Comparison, Impact}
+  alias GearedWeb.StatViz
 
   @impl true
   def mount(_params, _session, socket) do
@@ -37,6 +38,7 @@ defmodule GearedWeb.ChangesLive do
       annotations: annotations,
       selected: selected,
       comparison: comparison,
+      impact: selected && Impact.estimate(selected, socket.assigns.access, annotations),
       overlaps:
         if(comparison,
           do: Comparison.overlaps(selected, annotations, comparison.windows),
@@ -288,6 +290,10 @@ defmodule GearedWeb.ChangesLive do
             </div>
           </.card>
 
+          <.card :if={@impact} id="impact" title="Change impact by week">
+            <.impact impact={@impact} />
+          </.card>
+
           <.card :if={is_nil(@selected)} id="comparison-empty" title="What changed in the same period">
             <.empty>Add a change to compare the numbers before and after it.</.empty>
           </.card>
@@ -296,6 +302,90 @@ defmodule GearedWeb.ChangesLive do
     </Layouts.app>
     """
   end
+
+  attr :impact, :map, required: true
+
+  defp impact(%{impact: %{status: :ok}} = assigns) do
+    ~H"""
+    <div class="space-y-3">
+      <p id="impact-groups" class="text-sm text-muted-foreground">
+        With the change: {@impact.team}. Comparison: {Enum.join(@impact.control, ", ")}. {length(
+          @impact.weeks
+        )} weeks.
+        <span :if={@impact.withheld > 0}>
+          {@impact.withheld} team weeks with fewer than {Geared.Analytics.Privacy.min_group_size()} people are not in the means.
+        </span>
+      </p>
+      <.notice :if={@impact.overlaps != []} id="impact-overlap" tone={:warning}>
+        Other changes fall inside these weeks: {Enum.map_join(@impact.overlaps, ", ", & &1.title)}.
+      </.notice>
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span class="flex items-center gap-1.5">
+          <span class="inline-block h-0.5 w-4 rounded" style="background: var(--chart-1)" />
+          Teams with the change
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="inline-block h-0.5 w-4 rounded" style="background: var(--muted-foreground)" />
+          Comparison teams, moved to the same level before the change
+        </span>
+      </div>
+      <div class="space-y-5">
+        <div :for={m <- @impact.metrics} id={"impact-#{m.key}"} class="min-w-0 space-y-1">
+          <h3 class="text-sm font-semibold">{m.label}: {m.per}</h3>
+          <p :if={m.status == :ok} class="text-xs">
+            Effect <span class="font-semibold tabular-nums">{effect(m.unit, m.effect)}</span>
+            <span class="text-muted-foreground">
+              (95% band {effect(m.unit, m.low)} to {effect(m.unit, m.high)})
+            </span>
+          </p>
+          <p :if={m.status == :small} class="text-xs text-muted-foreground">
+            Not enough data. Team weeks with the change: {m.counts.treated_before} before, {m.counts.treated_after} after. Team weeks without it: {m.counts.control_before} before, {m.counts.control_after} after. Comparison teams with a value: {m.control_teams}.
+          </p>
+          <StatViz.impact
+            id={"impact-chart-#{m.key}"}
+            metric={m}
+            format={&value(m.unit, &1)}
+            tick={&tick(m.unit, &1)}
+            effect_format={&effect(m.unit, &1)}
+          />
+        </div>
+      </div>
+      <p class="text-xs text-muted-foreground">
+        Effect: the change of the teams with the change minus the change of the comparison teams. Band: 2.5% to 97.5% of 2,000 bootstrap samples of the team weeks. Each group needs {Impact.minimums().team_weeks} team weeks before and after, and {Impact.minimums().control_teams} comparison teams. This does not prove that the change caused the difference.
+      </p>
+    </div>
+    """
+  end
+
+  defp impact(assigns) do
+    ~H"""
+    <.notice id="impact-none">
+      {case @impact.status do
+        :all_teams -> "This change is for all teams, so no team without it can be a comparison."
+        :no_comparison -> "No team without a change in these weeks can be a comparison."
+        :not_started -> "No complete week after the change yet."
+        :no_before -> "Geared has no complete week of data before the change."
+      end}
+    </.notice>
+    """
+  end
+
+  defp tick(:ratio, v), do: :erlang.float_to_binary(v * 1.0, decimals: 2)
+  defp tick(:usd, v), do: "$#{round(v)}"
+  defp tick(:share, v), do: "#{round(v * 100)}%"
+
+  defp effect(_unit, nil), do: "–"
+
+  defp effect(:ratio, v),
+    do: "#{plus(v)}#{:erlang.float_to_binary(abs(v) * 1.0, decimals: 2)} per h"
+
+  defp effect(:usd, v), do: "#{plus(v)}$#{:erlang.float_to_binary(abs(v) * 1.0, decimals: 2)}"
+
+  defp effect(:share, v),
+    do: "#{plus(v)}#{:erlang.float_to_binary(abs(v) * 100.0, decimals: 1)} pts"
+
+  defp plus(v) when v < 0, do: "−"
+  defp plus(_v), do: "+"
 
   attr :id, :string, required: true
   attr :tone, :atom, default: :info

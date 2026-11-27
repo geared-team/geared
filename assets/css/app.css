@@ -144,6 +144,24 @@
   --author-agent: #7b2ff7;
   --author-human: #ff2e97;
   --grid-line: rgb(123 47 247 / 0.06);
+  /* Escape rate of a team week: the token ramp, more is darker. */
+  --esc-1: var(--tok-1);
+  --esc-2: var(--tok-2);
+  --esc-3: var(--tok-3);
+  --esc-4: var(--tok-4);
+  /* Correlations: blue for positive, magenta for negative, a neutral gray
+     midpoint. Each arm passes the ordinal checks of the dataviz validator,
+     and the two ends pass on all pairs. --div-ink-N is the text on step N. */
+  --div-pos-1: #84b4f0;
+  --div-pos-2: #4c8adc;
+  --div-pos-3: #2460b7;
+  --div-neg-1: #ed90b5;
+  --div-neg-2: #d0598e;
+  --div-neg-3: #a72a68;
+  --div-mid: #ebeaed;
+  --div-ink-1: #1b1030;
+  --div-ink-2: #ffffff;
+  --div-ink-3: #ffffff;
 }
 
 [data-theme="dark"] {
@@ -183,6 +201,21 @@
   --author-agent: #b47cff;
   --author-human: #ff4fae;
   --grid-line: rgb(180 124 255 / 0.07);
+  /* On the dark surface, more is lighter. */
+  --esc-1: var(--tok-4);
+  --esc-2: var(--tok-3);
+  --esc-3: var(--tok-2);
+  --esc-4: var(--tok-1);
+  --div-pos-1: #264f8b;
+  --div-pos-2: #3674c5;
+  --div-pos-3: #5f9eea;
+  --div-neg-1: #832953;
+  --div-neg-2: #b84379;
+  --div-neg-3: #dd74a0;
+  --div-mid: #272629;
+  --div-ink-1: #f2eefc;
+  --div-ink-2: #ffffff;
+  --div-ink-3: #0d0b14;
 }
 
 @media (prefers-contrast: more) {

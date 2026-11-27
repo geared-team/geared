@@ -29,6 +29,18 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(usage, "#markers-note")
   end
 
+  test "a change for all teams says that it has no comparison group", %{conn: conn} do
+    Geared.Ingest.ingest("logs", otlp("claude_logs"))
+
+    Geared.Repo.insert!(%Geared.Annotations.Annotation{
+      at: DateTime.add(DateTime.utc_now(:second), -86_400),
+      title: "New CI runners"
+    })
+
+    {:ok, view, _} = live(conn, ~p"/changes")
+    assert has_element?(view, "#impact-none", "no team without it")
+  end
+
   test "shows the errors of a change without a title", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/changes")
 

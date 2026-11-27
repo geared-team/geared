@@ -1,0 +1,224 @@
+defmodule Geared.Analytics.TeamWeeksTest do
+  use Geared.DataCase, async: false
+
+  alias Geared.{Analytics, Ingest}
+  alias Geared.Analytics.TeamWeeks
+
+  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
+  defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
+
+  defp capture_times do
+    body = Geared.Fixtures.otlp("claude_interactive_logs")
+
+    for(r <- body["resourceLogs"], s <- r["scopeLogs"], l <- s["logRecords"], do: l)
+    |> Enum.map(&String.to_integer(&1["timeUnixNano"]))
+  end
+
+  # The length of the human interval of the capture: from its first prompt
+  # to its last prompt, 16.9 s.
+  defp capture_seconds do
+    times = capture_times()
+    (Enum.max(times) - Enum.min(times)) / 1.0e9
+  end
+
+  # The real capture of an interactive Claude Code session (prompts at 0,
+  # 10.8 and 16.9 s), moved to `at`, with its own session ID, person and
+  # team.
+  defp captured(id, email, team, at) do
+    body = Geared.Fixtures.otlp("claude_interactive_logs")
+    t0 = Enum.min(capture_times())
+
+    update_in(body, ["resourceLogs", Access.all()], fn r ->
+      r
+      |> update_in(["resource", "attributes"], &[attr("team.name", team) | &1])
+      |> update_in(["scopeLogs", Access.all(), "logRecords", Access.all()], fn l ->
+        offset = String.to_integer(l["timeUnixNano"]) - t0
+
+        attributes =
+          Enum.map(l["attributes"], fn
+            %{"key" => "session.id"} -> attr("session.id", id)
+            %{"key" => "user.email"} -> attr("user.email", email)
+            a -> a
+          end)
+
+        %{
+          l
+          | "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond) + offset}",
+            "attributes" => attributes
+        }
+      end)
+    end)
+    |> then(&Ingest.ingest("logs", &1))
+  end
+
+  # A session with a human prompt, a priced request and a Stop hook
+  # `seconds` later, as in the overview test.
+  defp session(id, team, email, cost, seconds, at) do
+    common = [attr("session.id", id), attr("user.email", email)]
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(at),
+                  "body" => %{"stringValue" => "claude_code.user_prompt"},
+                  "attributes" => common ++ [attr("prompt_length", "40")]
+                },
+                %{
+                  "timeUnixNano" => nanos(DateTime.add(at, seconds)),
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" =>
+                    common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", "#{cost}")]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, %{
+      "x-geared-agent" => "claude_code",
+      "x-geared-time" => "#{DateTime.to_unix(at) + seconds}"
+    })
+  end
+
+  defp merged(session, number, merged_at, attrs \\ %{}) do
+    Ingest.hook(
+      %{
+        "session_id" => session,
+        "tool_use_id" => "t-#{session}-#{number}",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => "https://github.com/acme/api/pull/#{number}"}
+      },
+      %{"x-geared-agent" => "claude_code"}
+    )
+
+    Geared.Fixtures.pull_request!(
+      Map.merge(
+        %{
+          url: "https://github.com/acme/api/pull/#{number}",
+          repo: "acme/api",
+          number: number,
+          state: "merged",
+          opened_at: DateTime.add(merged_at, -3600),
+          merged_at: merged_at,
+          closed_at: merged_at,
+          synced_at: DateTime.utc_now(:second)
+        },
+        attrs
+      )
+    )
+  end
+
+  setup do
+    anchor = TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -14 * 86_400))
+    %{anchor: anchor, filters: %{teams: :all, viewer: nil}}
+  end
+
+  test "parallel sessions: run time of the sessions over the active time of each person", %{
+    anchor: anchor,
+    filters: filters
+  } do
+    at = DateTime.add(anchor, 86_400)
+    # Ana: two captures 5 s apart overlap (union 22 s, run time 34 s), and a
+    # third one later runs alone (17 s).
+    captured("a1", "ana@acme.com", "platform", at)
+    captured("a2", "ana@acme.com", "platform", DateTime.add(at, 5))
+    captured("a3", "ana@acme.com", "platform", DateTime.add(at, 600))
+    # Bo works in one session at a time, in the same team.
+    captured("b1", "bo@acme.com", "platform", at)
+    # The next week, Ana runs two sessions that start together.
+    captured("a4", "ana@acme.com", "platform", DateTime.add(at, 7 * 86_400))
+    captured("a5", "ana@acme.com", "platform", DateTime.add(at, 7 * 86_400))
+
+    l = capture_seconds()
+    [w0, w1] = TeamWeeks.rows(filters, anchor, 0, 1)
+
+    assert %{team: "platform", week: 0} = w0
+    # Run time: 2 l + l for Ana and l for Bo. Active time: (l + 5) + l for
+    # Ana and l for Bo.
+    assert_in_delta w0.parallel, 4 * l / (3 * l + 5), 1.0e-6
+    assert_in_delta w0.human_hours * 3600, 3 * l + 5, 1.0e-3
+    assert_in_delta w1.parallel, 2.0, 1.0e-6
+  end
+
+  test "a session over the edge of two weeks counts in each week with its own part", %{
+    anchor: anchor,
+    filters: filters
+  } do
+    edge = DateTime.add(anchor, 7 * 86_400)
+    captured("e1", "ana@acme.com", "platform", DateTime.add(edge, -7))
+    captured("e2", "ana@acme.com", "platform", DateTime.add(edge, -7))
+
+    [w0, w1] = TeamWeeks.rows(filters, anchor, 0, 1)
+    assert_in_delta w0.human_hours * 3600, 7, 1.0e-3
+    assert_in_delta w1.human_hours * 3600, capture_seconds() - 7, 1.0e-3
+    assert_in_delta w0.parallel, 2.0, 1.0e-6
+    assert_in_delta w1.parallel, 2.0, 1.0e-6
+  end
+
+  test "the outcomes of one week equal the team rows of the overview", %{
+    anchor: anchor,
+    filters: filters
+  } do
+    at = DateTime.add(anchor, 7 * 86_400 + 3600)
+    session("p1", "platform", "ana@acme.com", 30.0, 7200, at)
+    session("p2", "platform", "cy@acme.com", 12.0, 1800, DateTime.add(at, 600))
+    session("d1", "data", "bo@acme.com", 10.0, 3600, at)
+    merged("p1", 1, DateTime.add(at, 9000))
+    merged("p1", 2, DateTime.add(at, 9000), %{reverted_at: DateTime.add(at, 20_000)})
+    merged("d1", 3, DateTime.add(at, 9000), %{merge_checks: "failure"})
+    # A merge in the week before must stay out of week 1.
+    session("p0", "platform", "ana@acme.com", 5.0, 600, DateTime.add(anchor, 3600))
+    merged("p0", 4, DateTime.add(anchor, 7200))
+
+    {since, until} = TeamWeeks.window(anchor, 1)
+    overview = Analytics.overview(Map.merge(filters, %{since: since, until: until, agent: nil}))
+
+    rows = TeamWeeks.rows(filters, anchor, 1, 1)
+    assert Enum.map(rows, & &1.team) == ["data", "platform"]
+
+    for row <- rows do
+      team = Enum.find(overview.teams, &(&1.team == row.team))
+      assert row.deliveries == team.deliveries
+      assert_in_delta row.human_hours, team.human_hours, 1.0e-9
+      assert_in_delta row.spend, team.spend, 1.0e-9
+      assert row.leverage == team.ratio
+      assert row.cost == team.spend_per_delivery
+      assert row.slip == team.escape
+    end
+
+    assert %{slip: 0.5, deliveries: 2} = Enum.find(rows, &(&1.team == "platform"))
+    assert %{slip: 1.0, deliveries: 1} = Enum.find(rows, &(&1.team == "data"))
+  end
+
+  test "a team week with too few people has no numbers", %{anchor: anchor, filters: filters} do
+    Geared.DataCase.min_group_size(2)
+    at = DateTime.add(anchor, 3600)
+    session("p1", "platform", "ana@acme.com", 30.0, 600, at)
+    session("p2", "platform", "cy@acme.com", 30.0, 600, at)
+    session("d1", "data", "bo@acme.com", 10.0, 600, at)
+    # The next week, platform has one person left.
+    session("p3", "platform", "ana@acme.com", 30.0, 600, DateTime.add(at, 7 * 86_400))
+
+    rows = TeamWeeks.rows(filters, anchor, 0, 1)
+
+    assert [
+             %{team: "data", week: 0, withheld: true} = data,
+             %{team: "platform", week: 0, withheld: false, people: 2},
+             %{team: "platform", week: 1, withheld: true} = later
+           ] = rows
+
+    refute Map.has_key?(data, :spend)
+    refute Map.has_key?(later, :human_hours)
+
+    # The viewer alone is not a small group for the viewer.
+    assert [_, _, %{week: 1, withheld: false}] =
+             TeamWeeks.rows(%{filters | viewer: "ana@acme.com"}, anchor, 0, 1)
+  end
+end
