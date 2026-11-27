@@ -113,7 +113,7 @@ defmodule GearedWeb.SessionLive do
         <.fact :if={@session.subagents > 0} label="Subagent runs" value={"#{@session.subagents}"} />
         <.fact :if={@session.branch} label="Branch" value={@session.branch} />
         <.fact :if={@session.team} label="Team" value={@session.team} />
-        <.fact label="Commits" value={int(@session.measures["commits"])} />
+        <.fact label="Commits" value={int(@session.commits)} />
         <.fact
           label="Lines"
           value={"+#{int(@session.measures["lines_added"])} / -#{int(@session.measures["lines_removed"])}"}

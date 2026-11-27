@@ -138,7 +138,7 @@ defmodule GearedWeb.PersonLive do
                 <td class="py-2 pr-4 text-right tabular-nums">
                   {if s.cost, do: usd(s.cost), else: "–"}
                 </td>
-                <td class="py-2 text-right tabular-nums">{int(s.measures["commits"])}</td>
+                <td class="py-2 text-right tabular-nums">{int(s.commits)}</td>
               </tr>
             </tbody>
           </table>

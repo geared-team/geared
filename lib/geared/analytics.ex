@@ -27,6 +27,7 @@ defmodule Geared.Analytics do
 
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, MetricPoint, SessionFacts}
+  alias Geared.Outcomes.PullRequest
 
   @doc """
   Filters: `since` and `until` (DateTime), `teams` (`:all` or a list) and
@@ -55,19 +56,46 @@ defmodule Geared.Analytics do
         """
         SELECT count(DISTINCT root) AS sessions, coalesce(sum(cost), 0) AS cost,
           coalesce(sum(estimated_cost), 0) AS estimated_cost,
-          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens
+          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
+          coalesce(sum(commits), 0) AS commits
         FROM rows
         """
       )
 
     measures = measures(filters)
 
-    Map.merge(h, %{
+    h
+    |> Map.merge(pull_request_output(filters))
+    |> Map.merge(%{
       agent_seconds: measures["agent_seconds"] || 0.0,
-      human_seconds: measures["human_seconds"] || 0.0,
-      commits: measures["commits"] || 0.0,
-      pull_requests: measures["pull_requests"] || 0.0
+      human_seconds: measures["human_seconds"] || 0.0
     })
+  end
+
+  # The agent pull requests of the window, by the rule of the outcomes page
+  # (`Geared.Analytics.Outcomes`): a link in the window. The lines are the
+  # additions and deletions that the GitHub sync read, nil before a sync.
+  # The commits come from the commit events, as on the delivery page.
+  defp pull_request_output(filters) do
+    urls =
+      from(e in Event,
+        where: e.kind == "pull_request",
+        distinct: true,
+        select: %{url: fragment("?->>'url'", e.data)}
+      )
+      |> scope(Map.delete(filters, :person))
+      |> person_sessions(filters)
+
+    from(u in subquery(urls),
+      left_join: p in PullRequest,
+      on: p.url == u.url,
+      select: %{
+        pull_requests: count(u.url),
+        lines_added: sum(p.additions),
+        lines_removed: sum(p.deletions)
+      }
+    )
+    |> Repo.one()
   end
 
   @doc """
@@ -318,7 +346,8 @@ defmodule Geared.Analytics do
         """
         SELECT session_id, max(agent) AS agent, max(team) AS team, min(first) AS started,
           max(last) AS last_seen, sum(cost) AS cost,
-          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens
+          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
+          coalesce(sum(commits), 0) AS commits
         FROM rows WHERE events > 0 GROUP BY session_id
         ORDER BY max(last) DESC LIMIT 20
         """

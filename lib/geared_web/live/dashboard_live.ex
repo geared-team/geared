@@ -162,7 +162,10 @@ defmodule GearedWeb.DashboardLive do
           label="Commits / PRs"
           value={"#{int(@s.headline.commits)} / #{int(@s.headline.pull_requests)}"}
           delta={delta(@s.headline, @previous, :commits)}
-          hint={"+#{int(@s.measures["lines_added"])} / -#{int(@s.measures["lines_removed"])} lines"}
+          hint={
+            @s.headline.lines_added &&
+              "+#{int(@s.headline.lines_added)} / -#{int(@s.headline.lines_removed)} lines"
+          }
         />
       </section>
 
@@ -382,7 +385,7 @@ defmodule GearedWeb.DashboardLive do
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {int(row.measures["lines_added"])}
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{int(row.measures["commits"])}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{int(row.commits)}</td>
                 <td class="py-2.5 text-right tabular-nums text-muted-foreground">
                   {duration(row.measures["agent_seconds"])} / {duration(row.measures["human_seconds"])}
                 </td>

@@ -4,6 +4,8 @@ defmodule GearedWeb.DashboardLiveTest do
   import Phoenix.LiveViewTest
   import Geared.Fixtures
 
+  @moduletag :pull_requests
+
   test "shows new telemetry without a reload", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/usage?range=all")
     assert has_element?(view, "#empty")
@@ -23,6 +25,38 @@ defmodule GearedWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/usage?range=30d")
     refute has_element?(view, "#stat-cost", "new")
+  end
+
+  test "counts the pull requests of the hook links and their lines from GitHub", %{conn: conn} do
+    url = "https://github.com/acme/api/pull/4242"
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "s-output",
+        "tool_use_id" => "t-output",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url}
+      },
+      %{"x-geared-agent" => "claude_code"}
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
+    assert has_element?(view, "#stat-output", "0 / 1")
+    refute has_element?(view, "#stat-output", "lines")
+
+    pull_request!(%{
+      url: url,
+      repo: "acme/api",
+      number: 4242,
+      state: "open",
+      additions: 10,
+      deletions: 2,
+      opened_at: DateTime.utc_now(:second),
+      synced_at: DateTime.utc_now(:second)
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
+    assert has_element?(view, "#stat-output", "+10 / -2 lines")
   end
 
   test "filters by agent", %{conn: conn} do
