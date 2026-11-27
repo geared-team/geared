@@ -181,15 +181,24 @@ defmodule Geared.Analytics.Timing do
     pieces = Enum.zip(bounds, tl(bounds))
     naive = &DateTime.to_naive/1
 
+    # The pieces touch, so a span meets only the pieces from the piece of
+    # its start to the piece of its end (`width_bucket`). The join does not
+    # compare each span with each piece.
     rows =
       Rollups.all(
         "session_spans",
         %{filters | since: hd(bounds), until: List.last(bounds)},
         """
-        , p AS (SELECT * FROM unnest($9::timestamp[], $10::timestamp[]) AS p(ps, pf)),
+        , p AS (
+          SELECT * FROM unnest($9::timestamp[], $10::timestamp[]) WITH ORDINALITY AS p(ps, pf, i)
+        ),
         h AS (
           SELECT p.ps, x.team, x.who, x.person, greatest(x.s, p.ps) AS s, least(x.f, p.pf) AS f
-          FROM (#{human_sql()}) x JOIN p ON x.f > p.ps AND x.s < p.pf
+          FROM (#{human_sql()}) x
+          CROSS JOIN LATERAL generate_series(
+            greatest(width_bucket(x.s, $9::timestamp[]), 1), width_bucket(x.f, $9::timestamp[])
+          ) g(i)
+          JOIN p ON p.i = g.i AND x.f > p.ps AND x.s < p.pf
         )
         , u AS (#{union_seconds("SELECT * FROM h", ["ps", "team", "who"])}),
         multi AS (SELECT ps, who FROM u GROUP BY ps, who HAVING count(*) > 1),
