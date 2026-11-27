@@ -1,11 +1,16 @@
 defmodule GearedWeb.PeopleLive do
-  @moduledoc "Adoption: who uses the agents, how often and with which agent."
+  @moduledoc """
+  The people of the teams of the viewer: Leverage, Cost and Slip of each
+  person, adoption, seats, the agent fleet and the supervision load. Only
+  a lead or an admin opens it: a member goes to their own person page.
+  """
 
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics, Seats}
   alias Geared.Analytics.TurnClasses
-  alias GearedWeb.{Charts, Supervision, Viz}
+  alias Geared.Analytics.{People, Profile}
+  alias GearedWeb.{Charts, PeopleSections, PeopleViz, Supervision, Viz}
 
   @class_groups [
     {"steering", "var(--chart-2)"},
@@ -26,7 +31,16 @@ defmodule GearedWeb.PeopleLive do
   def handle_params(params, _uri, socket) do
     range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    authorize(socket, params, :person, &(&1 |> assign(range: range, team: team) |> load()))
+    sort = if params["sort"] in PeopleSections.sort_keys(), do: params["sort"], else: "leverage"
+    dir = if params["dir"] == "asc", do: "asc", else: "desc"
+
+    authorize(socket, params, :person, fn socket ->
+      case socket.assigns.access.person do
+        nil -> socket |> assign(range: range, team: team, sort: sort, dir: dir) |> load()
+        # A member sees only their own numbers, on their person page.
+        person -> push_navigate(socket, to: ~p"/people/#{person}")
+      end
+    end)
   end
 
   @impl true
@@ -40,6 +54,8 @@ defmodule GearedWeb.PeopleLive do
       Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
 
     p = Analytics.people(filters)
+    numbers = People.numbers(filters)
+    bucket = if days > 30, do: "week", else: "day"
     load = Analytics.supervision(filters)
     week = %{filters | since: DateTime.add(now, -7 * 86_400)}
     loom = Analytics.loom(week)
@@ -58,7 +74,13 @@ defmodule GearedWeb.PeopleLive do
         |> Enum.sort_by(fn {person, _} -> {is_nil(person), person} end)
         |> Enum.map(fn {person, sessions} -> {short(person), sessions} end),
       loom_since: week.since,
-      loom_until: now
+      loom_until: now,
+      numbers: numbers,
+      person_teams: Map.new(p.people, &{&1.person, &1.team}),
+      map_points: PeopleSections.map_points(numbers),
+      bucket: bucket,
+      fleet: if(!p.withheld, do: Profile.fleet(filters, bucket)),
+      fleet_counts: if(!p.withheld, do: Profile.counts(filters))
     )
   end
 
@@ -69,9 +91,9 @@ defmodule GearedWeb.PeopleLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope}>
       <.page_header eyebrow="People">
-        Who uses the agents
+        The people of your teams
         <:subtitle>
-          Adoption by person and team: sessions, active days, habit, agents, seats and supervision load. Each person page has their Leverage, Cost and Slip.
+          Leverage, Cost and Slip for each person, adoption, seats, the agent fleet and the supervision load.
         </:subtitle>
       </.page_header>
 
@@ -121,6 +143,34 @@ defmodule GearedWeb.PeopleLive do
           />
         </.card>
       </div>
+
+      <.card id="person-numbers" title="Leverage, Cost and Slip by person">
+        <PeopleSections.numbers_table
+          rows={PeopleSections.sort(@numbers, @sort, @dir)}
+          teams={@person_teams}
+          sort={@sort}
+          dir={@dir}
+          href={&~p"/people?#{Map.merge(params(@range, @team), %{sort: &1, dir: &2})}"}
+        />
+        <.empty :if={@numbers == []} />
+      </.card>
+
+      <.card id="person-map" title="Human hours and deliveries by person">
+        <div class="mx-auto max-w-3xl">
+          <PeopleViz.person_map id="person-map-chart" people={@map_points} />
+        </div>
+        <p class="mt-2 text-xs text-muted-foreground">
+          Each dot is a person in the period: human hours across, deliveries of interactive sessions up. The rays are the ratios of the leverage map: a person on a steeper ray gets more changes from each hour. The color is the escape rate. A ring is a small sample. The table above has the values.
+        </p>
+      </.card>
+
+      <.card id="fleet" title="Agent fleet">
+        <PeopleSections.fleet :if={@fleet} fleet={@fleet} counts={@fleet_counts} bucket={@bucket} />
+        <p :if={!@fleet} id="fleet-withheld" class="text-sm text-muted-foreground">
+          {too_few()}: a team in this view has fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period, so Geared shows no fleet.
+        </p>
+      </.card>
+      <%!-- The parallel sessions chart of the team view goes here. --%>
 
       <.card id="seats" title="Seats">
         <div :if={@seats != []} class="grid gap-6 lg:grid-cols-2">

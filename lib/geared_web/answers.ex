@@ -204,12 +204,15 @@ defmodule GearedWeb.Answers do
 
   defp coverage_caveat(_coverage), do: nil
 
-  # The change from the previous period. `better` says whether a rise is good.
-  defp delta(_now, nil, _better), do: nil
-  defp delta(nil, _before, _better), do: nil
-  defp delta(_now, before, _better) when before == 0, do: nil
+  @doc """
+  The change from the previous period as `{text, tone}`, or nil without a
+  previous value. `better` (`:up` or `:down`) says whether a rise is good.
+  """
+  def delta(_now, nil, _better), do: nil
+  def delta(nil, _before, _better), do: nil
+  def delta(_now, before, _better) when before == 0, do: nil
 
-  defp delta(now, before, better) do
+  def delta(now, before, better) do
     change = (now - before) / before
     arrow = if change >= 0, do: "↑ ", else: "↓ "
 

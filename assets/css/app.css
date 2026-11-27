@@ -133,6 +133,12 @@
   --heat-2: #955bff;
   --heat-3: #7933e0;
   --heat-4: #5e00b9;
+  /* Escape rate of a person: one orange ramp, low to high. Validated
+     as an ordinal ramp on the card surface (#ffffff). */
+  --escape-1: #f0986f;
+  --escape-2: #df6c32;
+  --escape-3: #c14900;
+  --escape-4: #973200;
   /* Agent and human pull requests in the baseline: the colors of the
      logo, violet for the agents and pink for the people. */
   --author-agent: #7b2ff7;
@@ -170,6 +176,10 @@
   --heat-2: #7644cd;
   --heat-3: #8c5ee8;
   --heat-4: #a37aff;
+  --escape-1: #994920;
+  --escape-2: #cd632d;
+  --escape-3: #f38651;
+  --escape-4: #ffb188;
   --author-agent: #b47cff;
   --author-human: #ff4fae;
   --grid-line: rgb(180 124 255 / 0.07);

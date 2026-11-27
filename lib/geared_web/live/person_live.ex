@@ -1,14 +1,16 @@
 defmodule GearedWeb.PersonLive do
   @moduledoc """
-  One person: their Leverage, Cost and Slip, their supervision load with
-  its trend, their session loom, their sessions and their agent pull
-  requests.
+  One person: their Leverage, Cost and Slip with the trend of each week,
+  their agent profile, their supervision load with its trend, their
+  session loom, their sessions and their agent pull requests. A member
+  opens only their own page (`Geared.Accounts.analytics_filters/3`).
   """
 
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.{Leverage, Supervision, Viz}
+  alias Geared.Analytics.{People, Profile}
+  alias GearedWeb.{Leverage, PeopleSections, Supervision, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"14d", "14 days", 14}, {"30d", "30 days", 30}]
 
@@ -46,7 +48,10 @@ defmodule GearedWeb.PersonLive do
       loom: [{person, sessions}],
       load_rows: load_rows(filters, days),
       sessions: summary.recent_sessions,
-      prs: Analytics.person_pull_requests(filters) |> Enum.take(15)
+      prs: Analytics.person_pull_requests(filters) |> Enum.take(15),
+      weeks: People.trend(filters),
+      profile: Profile.profile(filters),
+      configs: Analytics.configs(filters)
     )
   end
 
@@ -80,6 +85,17 @@ defmodule GearedWeb.PersonLive do
       </div>
 
       <Leverage.report report={@report} />
+
+      <section id="trend" class="space-y-3">
+        <h2 class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+          The last 8 weeks
+        </h2>
+        <PeopleSections.trend weeks={@weeks} />
+      </section>
+
+      <.card id="profile" title="Agent profile">
+        <PeopleSections.profile profile={@profile} configs={@configs} />
+      </.card>
 
       <p>
         <.button navigate={~p"/context?#{%{person: @person}}"} variant="outline">

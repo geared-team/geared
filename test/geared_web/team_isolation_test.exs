@@ -96,7 +96,15 @@ defmodule GearedWeb.TeamIsolationTest do
 
   test "every page renders for a lead and a member without the data of the other team", ctx do
     for user <- [ctx.web_lead, ctx.member], page <- @pages do
-      {:ok, view, _} = live(log_in_user(build_conn(), user), page)
+      conn = log_in_user(build_conn(), user)
+
+      # A member who opens /people goes to their own person page.
+      {:ok, view, _} =
+        case live(conn, page) do
+          {:error, {:live_redirect, _}} = redirect -> follow_redirect(redirect, conn)
+          opened -> opened
+        end
+
       html = render(view)
       refute html =~ "arno", "#{user.role} sees arno on #{page}"
       refute html =~ "apisess1", "#{user.role} sees apisess1 on #{page}"
@@ -107,9 +115,7 @@ defmodule GearedWeb.TeamIsolationTest do
   test "a member reads only their own person and session data", %{member: member} do
     conn = log_in_user(build_conn(), member)
 
-    {:ok, people, _} = live(conn, ~p"/people")
-    assert has_element?(people, "#people", "wendy")
-    refute has_element?(people, "#people", "wally")
+    assert {:error, {:live_redirect, %{to: "/people/wendy%40acme.com"}}} = live(conn, ~p"/people")
 
     {:ok, overview, _} = live(conn, ~p"/")
     assert has_element?(overview, "#by-team td", "web")
@@ -159,10 +165,9 @@ defmodule GearedWeb.TeamIsolationTest do
     assert has_element?(lead, "#idle-seats", "wally@acme.com")
     refute has_element?(lead, "#idle-seats", "arno")
 
-    {:ok, member, _} = live(log_in_user(build_conn(), ctx.member), ~p"/people")
-    assert has_element?(member, "#seats-claude_code")
-    refute has_element?(member, "#idle-seats", "wally")
-    refute has_element?(member, "#idle-seats", "arno")
+    # A member does not open the people page, so they see no seat list.
+    assert {:error, {:live_redirect, _}} =
+             live(log_in_user(build_conn(), ctx.member), ~p"/people")
   end
 
   test "one row with a foreign session ID does not open that session", ctx do

@@ -37,12 +37,7 @@ defmodule GearedWeb.Viz do
     sy = fn y -> h - b - y / ymax * (h - t - b) end
     colors = team_colors(Map.keys(assigns.trails))
 
-    rays =
-      for ratio <- [0.25, 0.5, 1, 2, 4] do
-        {x, y} = if ratio * xmax <= ymax, do: {xmax, ratio * xmax}, else: {ymax / ratio, ymax}
-        %{label: "#{ratio} / h", x2: sx.(x), y2: sy.(y)}
-      end
-      |> spread_ray_labels()
+    rays = rays(xmax, ymax, sx, sy)
 
     trails =
       for {team, pts} <- assigns.trails do
@@ -530,6 +525,20 @@ defmodule GearedWeb.Viz do
     """
   end
 
+  @doc """
+  The ratio rays of a plot of human hours (x, up to `xmax`) against
+  deliveries (y, up to `ymax`): 0.25, 0.5, 1, 2 and 4 changes per hour, from
+  the origin to the edge of the plot. `sx` and `sy` map a value to its
+  position. Each ray has `label`, `x2`, `y2` and `show`.
+  """
+  def rays(xmax, ymax, sx, sy) do
+    for ratio <- [0.25, 0.5, 1, 2, 4] do
+      {x, y} = if ratio * xmax <= ymax, do: {xmax, ratio * xmax}, else: {ymax / ratio, ymax}
+      %{label: "#{ratio} / h", x2: sx.(x), y2: sy.(y)}
+    end
+    |> spread_ray_labels()
+  end
+
   # A ray label closer than 36 px to a shown one is hidden.
   defp spread_ray_labels(rays) do
     {rays, _} =
@@ -579,7 +588,8 @@ defmodule GearedWeb.Viz do
     end
   end
 
-  defp ticks(max) do
+  @doc "Axis ticks from 0 to `max`, at most 5, on round steps."
+  def ticks(max) do
     raw = max / 4
     magnitude = :math.pow(10, :math.floor(:math.log10(raw)))
     step = Enum.find([1, 2, 5, 10], &(&1 * magnitude >= raw)) * magnitude

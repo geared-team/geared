@@ -1,7 +1,7 @@
 defmodule Geared.Analytics.Supervision do
   @moduledoc """
   Supervision load: how much agent work each person watches over. These are
-  signals to talk about with the person, not a score.
+  signals to talk about with the person.
 
   Only interactive sessions count (`Geared.Analytics.Modes`), so a nightly
   CI run does not flag a person. Days and hours are in the dashboard time
