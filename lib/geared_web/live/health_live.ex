@@ -36,7 +36,7 @@ defmodule GearedWeb.HealthLive do
       <.page_header eyebrow="Health">
         Which signals arrive?
         <:subtitle>
-          The agents and the Geared client send different signals. When a signal is missing for a person, the cards that need it do not count that person. A missing signal is not a zero. Set it up to complete the pages.
+          The agents and the Geared client send different signals. When a signal is missing for a person, the cards that need it do not count that person. A missing signal is not a zero. Set it up to complete the pages. This page reads at most the last 30 days of the period.
         </:subtitle>
       </.page_header>
 
@@ -175,11 +175,12 @@ defmodule GearedWeb.HealthLive do
   attr :id, :string, required: true
   attr :signal, :atom, required: true
   attr :gap, :any, required: true
+  attr :label, :string, default: nil, doc: "the name of the signal, when the card needs another"
 
   def gap(assigns) do
     ~H"""
     <p :if={match?({m, _} when m > 0, @gap)} id={@id} class="py-2 text-sm text-muted-foreground">
-      {label(@signal)} is missing for {elem(@gap, 0)} of {elem(@gap, 1)} people.
+      {@label || label(@signal)} is missing for {elem(@gap, 0)} of {elem(@gap, 1)} people.
       <.link navigate="/health" class="underline hover:text-foreground">Health</.link>
       shows who and how to set it up.
     </p>

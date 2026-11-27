@@ -41,9 +41,13 @@ defmodule Geared.Analytics.Health do
   A viewer with a person filter gets their own row.
 
   One grouped query reads the events and metric points of the window
-  once (`sessions/1`). The page shows only states, versions and times,
+  once (`sessions/1`). The window is at most the last 30 days of the
+  filters (`window/1`): setup is a state of now, and a longer window
+  reads too many rows. The page shows only states, versions and times,
   never counts of use.
   """
+
+  @max_days 30
 
   alias Geared.Repo
   alias Geared.Activity.SessionFacts
@@ -89,6 +93,7 @@ defmodule Geared.Analytics.Health do
   `%{state: :present | :missing | :unknown, at: time or nil}`.
   """
   def rows(filters) do
+    filters = window(filters)
     sessions = sessions(filters)
 
     people =
@@ -205,6 +210,10 @@ defmodule Geared.Analytics.Health do
     {present, applicable} = filters |> rows() |> summary() |> Map.fetch!(signal)
     {applicable - present, applicable}
   end
+
+  @doc "The filters with at most the last #{@max_days} days of their window."
+  def window(%{since: since, until: until} = filters),
+    do: %{filters | since: Enum.max([since, DateTime.add(until, -@max_days * 86_400)], DateTime)}
 
   @detail_tools elem(Geared.Analytics.Attention.categories(), 1)
 
