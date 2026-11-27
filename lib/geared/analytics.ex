@@ -166,19 +166,23 @@ defmodule Geared.Analytics do
   """
   def period(filters) do
     window = previous_window(filters)
+    windows = [filters | if(window, do: [window], else: [])]
+    days = Map.new(windows, &{&1, day_windows(&1)})
 
     human =
       Geared.Analytics.Timing.human_seconds_windows(
         filters,
-        [{filters.since, filters.until}] ++
-          if(window, do: [{window.since, window.until}], else: []) ++
-          Overview.trail_windows(filters)
+        Enum.map(windows, &{&1.since, &1.until}) ++
+          Overview.trail_windows(filters) ++ Enum.flat_map(Map.values(days), &Map.values/1)
       )
 
-    overview = overview(filters, human[{filters.since, filters.until}])
+    with_days = fn w ->
+      day_seconds = Map.new(days[w], fn {day, key} -> {day, human[key].total} end)
+      Map.put(human[{w.since, w.until}], :days, day_seconds)
+    end
 
-    previous =
-      if window, do: overview(window, human[{window.since, window.until}]).total
+    overview = overview(filters, with_days.(filters))
+    previous = if window, do: overview(window, with_days.(window)).total
 
     %{
       overview: overview,
@@ -187,9 +191,60 @@ defmodule Geared.Analytics do
       context: %{
         github: Geared.Outcomes.status(),
         coverage: overview.coverage,
-        baseline: baseline(filters)
+        baseline: baseline(filters),
+        intervals: intervals(overview.total, previous)
       }
     }
+  end
+
+  # The UTC days of the window, cut at its ends, as a map from the day to
+  # its window `{since, until}`.
+  defp day_windows(%{since: since, until: until}) do
+    midnights =
+      Stream.iterate(Date.add(DateTime.to_date(since), 1), &Date.add(&1, 1))
+      |> Stream.map(&DateTime.new!(&1, ~T[00:00:00], "Etc/UTC"))
+      |> Enum.take_while(&(DateTime.compare(&1, until) == :lt))
+
+    bounds = [since | midnights] ++ [until]
+
+    bounds
+    |> Enum.zip(tl(bounds))
+    |> Map.new(fn {s, _u} = key -> {DateTime.to_date(s), key} end)
+  end
+
+  @doc """
+  The 95% bootstrap interval of the change from the previous period of
+  Leverage, Cost per change and Escape rate (`GearedWeb.Metrics`), as a
+  map from the metric to `{low, high}`, or nil without a previous period.
+  Each sample draws the days of each period again with replacement, and a
+  day keeps its deliveries, hours and spend together.
+  """
+  def intervals(_now, nil), do: %{}
+
+  def intervals(now, previous) do
+    stats = [
+      leverage: fn days -> ratio(days, :interactive, :hours) end,
+      cost_per_change: fn days -> ratio(days, :spend, :deliveries) end,
+      escape_rate: fn days -> ratio(days, :escaped, :deliveries) end
+    ]
+
+    groups = %{now: now.days, before: previous.days}
+
+    Map.new(stats, fn {metric, stat} ->
+      change = fn g ->
+        with a when is_number(a) <- stat.(g.now),
+             b when is_number(b) <- stat.(g.before),
+             do: a - b
+      end
+
+      %{low: low, high: high} = Geared.Analytics.Stats.bootstrap(groups, change, 1000)
+      {metric, low && {low, high}}
+    end)
+  end
+
+  defp ratio(days, num, den) do
+    d = Enum.sum_by(days, &Map.fetch!(&1, den))
+    if d > 0, do: Enum.sum_by(days, &Map.fetch!(&1, num)) / d
   end
 
   @doc """

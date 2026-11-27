@@ -9,7 +9,7 @@ defmodule GearedWeb.Leverage do
   use GearedWeb, :html
 
   alias Geared.Analytics
-  alias GearedWeb.{Answers, CostViz, Viz}
+  alias GearedWeb.{Answers, CostViz, Metrics, Viz}
 
   @doc """
   The data of the report for the filters. `period` is
@@ -346,31 +346,29 @@ defmodule GearedWeb.Leverage do
         <span class="text-5xl font-bold leading-none tracking-tight">
           {@answer.value}
         </span>
-        <span
-          :if={@answer.delta}
-          title="Change from the previous period"
-          class={[
-            "rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
-            tone(elem(@answer.delta, 1))
-          ]}
-        >
-          {elem(@answer.delta, 0)}
-        </span>
+        <.change :if={@answer.change} id={"#{@id}-change"} change={@answer.change} />
       </div>
+      <p id={"#{@id}-metric"} class="mt-2 text-xs text-muted-foreground">
+        {Metrics.label(@answer.metric)}
+        <.low_confidence
+          :if={@answer.low_confidence}
+          id={"#{@id}-low-confidence"}
+          n={elem(@answer.low_confidence, 0)}
+          unit={elem(@answer.low_confidence, 1)}
+          class="ml-1"
+        />
+      </p>
       <p class="mt-4 text-sm">{@answer.sentence}</p>
       <div :if={@answer[:size]} id={"#{@id}-size"} class="mt-3 text-sm">
-        <span class="text-muted-foreground">Median size of a delivery:</span>
+        <span class="text-muted-foreground">{Metrics.name(:median_size)}:</span>
         <span class="font-semibold tabular-nums">{@answer.size.value}</span>
-        <span
-          :if={@answer.size.delta}
-          title="Change from the previous period"
-          class={[
-            "ml-1 rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
-            tone(elem(@answer.size.delta, 1))
-          ]}
-        >
-          {elem(@answer.size.delta, 0)}
-        </span>
+        <.change :if={@answer.size.change} change={@answer.size.change} class="ml-1" />
+        <.low_confidence
+          :if={@answer.size.low_confidence}
+          n={elem(@answer.size.low_confidence, 0)}
+          unit={elem(@answer.size.low_confidence, 1)}
+          class="ml-1"
+        />
         <p class="mt-1 text-xs text-muted-foreground">
           Lines added plus lines deleted, from {@answer.size.sample} of interactive sessions. Direct pushes have no line counts, so the median does not include them.
         </p>
@@ -388,8 +386,4 @@ defmodule GearedWeb.Leverage do
     </div>
     """
   end
-
-  defp tone(:good), do: "bg-success/15 text-success"
-  defp tone(:bad), do: "bg-warning/15 text-warning"
-  defp tone(:neutral), do: "bg-muted text-muted-foreground"
 end

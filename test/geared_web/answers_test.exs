@@ -28,14 +28,39 @@ defmodule GearedWeb.AnswersTest do
   defp context(github \\ :ok, coverage \\ @full), do: %{github: github, coverage: coverage}
 
   test "a full period gives a ratio, a cost per change and a survival, with changes" do
-    a = Answers.answers(numbers([]), numbers(ratio: 1.0, spend_per_delivery: 100.0), context())
+    now = numbers(deliveries: 20, human_hours: 10.0)
+    before = %{now | ratio: 1.0, spend_per_delivery: 100.0}
+    intervals = %{leverage: {0.5, 1.5}, cost_per_change: {-70.0, -30.0}}
+    a = Answers.answers(now, before, Map.put(context(), :intervals, intervals))
 
     assert a.ratio.value == "2.00 / h"
-    assert a.ratio.sentence =~ "8 changes delivered for 4.0 h of human attention"
-    assert a.ratio.delta == {"↑ 100%", :good}
+    assert a.ratio.sentence =~ "20 changes delivered for 10.0 h of human attention"
+    assert a.ratio.change == %{text: "↑ 100%", verdict: :better}
+    assert a.ratio.low_confidence == nil
     assert a.friction.value == "$50.00"
-    assert a.friction.delta == {"↓ 50%", :good}
+    assert a.friction.change == %{text: "↓ 50%", verdict: :better}
     assert a.slip.sentence =~ "80% of the merged agent code is still in the default branch"
+  end
+
+  test "a change is within noise when its interval includes 0 or a period has few events" do
+    now = numbers(deliveries: 20, human_hours: 10.0)
+    before = %{now | ratio: 1.0}
+
+    change = fn now, before, intervals ->
+      Answers.answers(now, before, Map.put(context(), :intervals, intervals)).ratio.change
+    end
+
+    assert change.(now, before, %{leverage: {-0.2, 1.5}}).verdict == :noise
+    assert change.(now, before, %{}).verdict == :noise
+    assert change.(now, %{before | deliveries: 9}, %{leverage: {0.5, 1.5}}).verdict == :noise
+
+    few = Answers.answers(numbers([]), nil, context())
+    assert few.ratio.low_confidence == {8, "deliveries"}
+    assert few.friction.low_confidence == {8, "deliveries"}
+
+    short = Answers.answers(numbers(deliveries: 20, human_hours: 9.5), nil, context())
+    assert short.ratio.low_confidence == {9, "human hours"}
+    assert short.friction.low_confidence == nil
   end
 
   test "the median size warns when Leverage rose and the median fell by 25% or more" do
@@ -44,13 +69,13 @@ defmodule GearedWeb.AnswersTest do
 
     at_25 = size.(numbers(median_size: 75, sized: 10), before)
     assert at_25.value == "75 lines"
-    assert at_25.delta == {"↓ 25%", :neutral}
+    assert at_25.change == %{text: "↓ 25%", verdict: :neutral}
     assert at_25.warning =~ "The median size fell by 25%"
 
     assert size.(numbers(median_size: 76, sized: 10), before).warning == nil
     assert size.(numbers(ratio: 1.0, median_size: 50, sized: 10), before).warning == nil
     assert size.(numbers(ratio: 0.5, median_size: 50, sized: 10), before).warning == nil
-    assert %{delta: nil, warning: nil} = size.(numbers(median_size: 50, sized: 10), nil)
+    assert %{change: nil, warning: nil} = size.(numbers(median_size: 50, sized: 10), nil)
     assert size.(numbers(median_size: nil, sized: 0), before) == nil
 
     # Both medians need 10 pull requests with line counts.
@@ -79,7 +104,8 @@ defmodule GearedWeb.AnswersTest do
       Answers.answers(numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil), nil, context())
 
     assert no_merge.ratio.value == "–"
-    assert no_merge.friction.sentence =~ "delivered no agent change"
+    assert no_merge.friction.value == "–"
+    assert no_merge.friction.sentence =~ "Agents spent $400.00 and delivered no agent change"
 
     no_human = Answers.answers(numbers(human_hours: 0.0, ratio: nil), nil, context())
     assert no_human.ratio.value == "8 delivered"
@@ -138,7 +164,7 @@ defmodule GearedWeb.AnswersTest do
 
     assert a.slip.value == "5%"
     assert a.slip.sentence =~ "5% of the deliveries escaped"
-    assert a.slip.delta
+    assert a.slip.change == %{text: "↓ 5.0 pts", verdict: :noise}
 
     b = Answers.answers(numbers(deliveries: 0), nil, context())
     assert b.slip.value == "–"
@@ -151,6 +177,6 @@ defmodule GearedWeb.AnswersTest do
 
     assert a.ratio.caveat =~ "Only 3 of 4"
     assert a.friction.caveat =~ "undercounted"
-    assert a.ratio.delta == nil
+    assert a.ratio.change == nil
   end
 end

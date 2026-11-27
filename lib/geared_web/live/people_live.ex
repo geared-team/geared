@@ -321,7 +321,7 @@ defmodule GearedWeb.PeopleLive do
           <PeopleViz.person_map id="person-map-chart" people={PeopleSections.map_points(@numbers)} />
         </div>
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is a person in the period: human hours across, deliveries of interactive sessions up. The rays are the ratios of the leverage map: a person on a steeper ray gets more changes from each hour. The color is the escape rate. A ring is a small sample. The table above has the values.
+          Each dot is a person in the period: human hours across, deliveries of interactive sessions up. The rays are the ratios of the leverage map: a person on a steeper ray gets more changes from each hour. The color is the escape rate. A ring is low confidence. The table above has the values.
         </p>
       </.card>
 

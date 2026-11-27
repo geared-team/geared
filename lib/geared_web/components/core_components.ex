@@ -219,14 +219,14 @@ defmodule GearedWeb.CoreComponents do
   end
 
   @doc """
-  Renders a headline number. `delta` is `{text, tone}`, where tone is
-  `:good`, `:bad` or `:neutral`.
+  Renders a headline number, with its change from the previous period
+  (`GearedWeb.Metrics.change/4`) when there is one.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true
   attr :value, :string, required: true
   attr :hint, :string, default: nil
-  attr :delta, :any, default: nil
+  attr :change, :map, default: nil
 
   def stat(assigns) do
     ~H"""
@@ -238,25 +238,12 @@ defmodule GearedWeb.CoreComponents do
         <span class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
           {@value}
         </span>
-        <span
-          :if={@delta}
-          title="Change from the previous period"
-          class={[
-            "rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
-            delta_class(elem(@delta, 1))
-          ]}
-        >
-          {elem(@delta, 0)}
-        </span>
+        <.change :if={@change} change={@change} />
       </div>
       <div :if={@hint} class="mt-2 text-xs text-muted-foreground">{@hint}</div>
     </div>
     """
   end
-
-  defp delta_class(:good), do: "bg-success/15 text-success"
-  defp delta_class(:bad), do: "bg-warning/15 text-warning"
-  defp delta_class(:neutral), do: "bg-muted text-muted-foreground"
 
   @doc "Renders label and value rows. Each row is `{label, value, extra, color}`."
   attr :rows, :list, required: true
@@ -290,19 +277,52 @@ defmodule GearedWeb.CoreComponents do
   @doc "Renders the low confidence label of a value with `n` events of its base."
   attr :id, :string, default: nil
   attr :n, :integer, required: true
-  attr :unit, :string, required: true, values: ~w(turns deliveries sessions)
+
+  attr :unit, :string,
+    required: true,
+    values: ["turns", "deliveries", "sessions", "human hours", "pull requests"]
+
+  attr :class, :string, default: nil
 
   def low_confidence(assigns) do
     ~H"""
-    <span id={@id} class="whitespace-nowrap text-[11px] font-normal text-muted-foreground">
-      Low confidence: {@n} {if @n == 1, do: singular(@unit), else: @unit}
+    <span
+      id={@id}
+      class={["whitespace-nowrap text-[11px] font-normal text-muted-foreground", @class]}
+    >
+      {GearedWeb.Metrics.low_confidence_text(@n, @unit)}
     </span>
     """
   end
 
-  defp singular("turns"), do: "turn"
-  defp singular("deliveries"), do: "delivery"
-  defp singular("sessions"), do: "session"
+  @doc """
+  Renders a change from the previous period of `GearedWeb.Metrics.change/4`
+  with its word: green for better, red for worse, gray within noise or for
+  a neutral metric.
+  """
+  attr :id, :string, default: nil
+  attr :change, :map, required: true
+  attr :class, :string, default: nil
+
+  def change(assigns) do
+    ~H"""
+    <span
+      id={@id}
+      title="Change from the previous period"
+      class={[
+        "whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
+        change_class(@change.verdict),
+        @class
+      ]}
+    >
+      {GearedWeb.Metrics.change_text(@change)}
+    </span>
+    """
+  end
+
+  defp change_class(:better), do: "bg-success/15 text-success"
+  defp change_class(:worse), do: "bg-destructive/15 text-destructive"
+  defp change_class(_verdict), do: "bg-muted text-muted-foreground"
 
   @doc "Renders a filter choice that patches the URL."
   attr :id, :string, default: nil

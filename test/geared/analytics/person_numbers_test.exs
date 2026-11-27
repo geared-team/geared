@@ -103,7 +103,7 @@ defmodule Geared.Analytics.PersonNumbersTest do
 
     for row <- rows, row.person do
       total = Analytics.overview(Map.put(filters, :person, row.person)).total
-      assert Map.delete(row, :person) == Map.delete(total, :team), row.person
+      assert Map.delete(row, :person) == Map.drop(total, [:team, :days]), row.person
     end
 
     ana = Enum.find(rows, &(&1.person == "ana@acme.com"))

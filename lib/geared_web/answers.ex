@@ -3,28 +3,73 @@ defmodule GearedWeb.Answers do
   Turns the overview numbers into one sentence each. A number that Geared
   cannot know gets a sentence that says why and what to do, never a zero.
 
-  Each answer is a map: `value` (the big number), `sentence`, `delta`
-  (`{text, tone}` or nil) and `caveat` (or nil). A Leverage answer with a
-  ratio also has `size`: the median size of a delivery, its change and a
-  `warning` when Leverage rose only because the changes became smaller.
+  Each answer is a map: `metric` (its entry in `GearedWeb.Metrics`),
+  `value` (the big number), `sentence`, `change` (of
+  `GearedWeb.Metrics.change/4`, or nil), `low_confidence` (`{count, unit}`
+  of `GearedWeb.Metrics.low_confidence/2`, or nil) and `caveat` (or nil).
+  A Leverage answer with a ratio also has `size`: the median size of a
+  delivery, its change and a `warning` when Leverage rose only because the
+  changes became smaller.
+
+  A change is within noise when either period has a low confidence base,
+  or when its bootstrap interval (`intervals` of the context) includes 0.
   """
 
   import GearedWeb.Format
+  alias GearedWeb.Metrics
 
   @doc """
   `context` has `github` (`:no_token`, `:no_links` or `:ok`), `coverage`
   (`%{otel_sessions: n, with_hook: n}`) and, when known, `baseline`: the
-  agent and human numbers of `Geared.Analytics.Outcomes.baseline/1`.
-  `previous` is nil when the data does not cover the whole previous period.
+  agent and human numbers of `Geared.Analytics.Outcomes.baseline/1`, and
+  `intervals`: the intervals of `Geared.Analytics.intervals/2`. `previous`
+  is nil when the data does not cover the whole previous period.
   """
   def answers(now, previous, context) do
     caveat = coverage_caveat(context.coverage)
+    change = &change(&1, now, previous, Map.get(context, :intervals, %{}))
 
     %{
-      ratio: ratio(now, previous, context) |> Map.put_new(:caveat, caveat),
-      friction: friction(now, previous) |> Map.put_new(:caveat, caveat),
-      slip: now |> slip(previous) |> with_baseline(Map.get(context, :baseline))
+      ratio:
+        ratio(now, previous, context)
+        |> finish(:leverage, now, change)
+        |> Map.put_new(:caveat, caveat),
+      friction:
+        now |> friction() |> finish(:cost_per_change, now, change) |> Map.put_new(:caveat, caveat),
+      slip:
+        now
+        |> slip()
+        |> finish(:escape_rate, now, change)
+        |> with_baseline(Map.get(context, :baseline))
     }
+  end
+
+  @fields %{leverage: :ratio, cost_per_change: :spend_per_delivery, escape_rate: :escape}
+
+  # The metric, its change and its low confidence label. An answer without
+  # a value ("–") has neither.
+  defp finish(%{value: "–"} = answer, metric, _now, _change),
+    do: Map.merge(answer, %{metric: metric, change: nil, low_confidence: nil})
+
+  defp finish(answer, metric, now, change) do
+    Map.merge(answer, %{
+      metric: metric,
+      change: change.(metric),
+      low_confidence: Metrics.low_confidence(metric, now)
+    })
+  end
+
+  defp change(_metric, _now, nil, _intervals), do: nil
+
+  defp change(metric, now, previous, intervals) do
+    field = @fields[metric]
+
+    Metrics.change(metric, Map.get(now, field), Map.get(previous, field),
+      interval: intervals[metric],
+      noise:
+        Metrics.low_confidence(metric, now) != nil or
+          Metrics.low_confidence(metric, previous) != nil
+    )
   end
 
   # Compares the revert shares of agent and human pull requests, when both
@@ -75,17 +120,16 @@ defmodule GearedWeb.Answers do
 
   defp ratio(now, previous, _context) do
     %{
-      value: "#{deliveries_per_hour(now.ratio)} / h",
+      value: Metrics.format(:leverage, now.ratio),
       sentence:
         "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human attention: #{deliveries_per_hour(now.ratio)} per hour.#{autonomous(now)}#{direct(now)}#{production(now)}",
-      delta: delta(now.ratio, previous && previous.ratio, :up),
       size: size(now, previous)
     }
   end
 
   # The median size of a delivery next to Leverage, or nil without merged
-  # pull requests with line counts. The change has a neutral tone, because
-  # a smaller change is not good or bad. `warning` is a sentence when
+  # pull requests with line counts. The change is neutral, because a
+  # smaller change is not good or bad. `warning` is a sentence when
   # Leverage rose and the median size fell by 25% or more from the previous
   # period, because people can raise Leverage when they split their changes.
   # Both medians need the sample of `Geared.Analytics.People.min_sample/0`.
@@ -96,10 +140,11 @@ defmodule GearedWeb.Answers do
     {min, _hours} = Geared.Analytics.People.min_sample()
 
     %{
-      value: lines(now.median_size),
+      value: Metrics.format(:median_size, now.median_size),
       sample:
         if(now.sized == 1, do: "1 merged pull request", else: "#{now.sized} merged pull requests"),
-      delta: with({text, _tone} <- delta(now.median_size, before, :up), do: {text, :neutral}),
+      change: Metrics.change(:median_size, now.median_size, before),
+      low_confidence: Metrics.low_confidence(:median_size, now),
       warning:
         if previous && previous.ratio && now.ratio > previous.ratio && before &&
              before > 0 && now.median_size <= before * 0.75 && now.sized >= min &&
@@ -108,9 +153,6 @@ defmodule GearedWeb.Answers do
         end
     }
   end
-
-  defp lines(n) when round(n) == 1, do: "1 line"
-  defp lines(n), do: "#{round(n)} lines"
 
   defp autonomous(%{autonomous_deliveries: 0}), do: ""
 
@@ -148,18 +190,23 @@ defmodule GearedWeb.Answers do
   defp repos(list) when length(list) <= 3, do: Enum.join(list, ", ")
   defp repos(list), do: "#{length(list)} repositories with deployment data"
 
-  defp friction(%{spend: spend}, _previous) when spend == 0 do
+  defp friction(%{spend: spend}) when spend == 0 do
     answer(
       "–",
       "No priced model requests in this period. A model without a list price has no cost."
     )
   end
 
-  defp friction(%{deliveries: 0} = now, _previous) do
-    answer(usd(now.spend), "Agents spent #{usd(now.spend)} and delivered no agent change.")
+  # A cost per change with no delivery is undefined, so the value is "–" and
+  # the sentence keeps the total spend.
+  defp friction(%{deliveries: 0} = now) do
+    answer(
+      "–",
+      "Agents spent #{usd(now.spend)} and delivered no agent change, so there is no cost per change."
+    )
   end
 
-  defp friction(now, previous) do
+  defp friction(now) do
     idle =
       if now.idle_share,
         do:
@@ -167,24 +214,22 @@ defmodule GearedWeb.Answers do
         else: ""
 
     %{
-      value: usd(now.spend_per_delivery),
+      value: Metrics.format(:cost_per_change, now.spend_per_delivery),
       sentence:
-        "Agents spent #{usd(now.spend)} for #{changes(now.deliveries)}: #{usd(now.spend_per_delivery)} per change.#{idle}#{production(now)}",
-      delta: delta(now.spend_per_delivery, previous && previous.spend_per_delivery, :down)
+        "Agents spent #{usd(now.spend)} for #{changes(now.deliveries)}: #{usd(now.spend_per_delivery)} per change.#{idle}#{production(now)}"
     }
   end
 
-  defp slip(%{survival: nil, rework: nil, rejected: nil} = now, _previous)
+  defp slip(%{survival: nil, rework: nil, rejected: nil} = now)
        when not is_map_key(now, :escape) or now.escape == nil do
     %{
       value: "–",
       sentence: "No agent pull request merged or closed in this period.",
-      delta: nil,
       caveat: nil
     }
   end
 
-  defp slip(now, previous) do
+  defp slip(now) do
     escape = Map.get(now, :escape)
 
     parts =
@@ -200,9 +245,8 @@ defmodule GearedWeb.Answers do
       |> Enum.reject(&(&1 in [nil, false]))
 
     %{
-      value: percent(escape),
+      value: Metrics.format(:escape_rate, escape),
       sentence: Enum.join(parts, ". ") <> ".",
-      delta: escape && delta(escape, previous && Map.get(previous, :escape), :down),
       caveat:
         cond do
           escape == nil ->
@@ -226,7 +270,7 @@ defmodule GearedWeb.Answers do
 
   defp escape_rule(_rules), do: "reverted, or failed the checks on the merge commit"
 
-  defp answer(value, sentence), do: %{value: value, sentence: sentence, delta: nil}
+  defp answer(value, sentence), do: %{value: value, sentence: sentence}
 
   # A hook that is missing on some machines hides deliveries, so Leverage reads
   # low and Cost reads high.
@@ -236,32 +280,9 @@ defmodule GearedWeb.Answers do
 
   defp coverage_caveat(_coverage), do: nil
 
-  @doc """
-  The change from the previous period as `{text, tone}`, or nil without a
-  previous value. `better` (`:up` or `:down`) says whether a rise is good.
-  """
-  def delta(_now, nil, _better), do: nil
-  def delta(nil, _before, _better), do: nil
-  def delta(_now, before, _better) when before == 0, do: nil
-
-  def delta(now, before, better) do
-    change = (now - before) / before
-    arrow = if change >= 0, do: "↑ ", else: "↓ "
-
-    tone =
-      cond do
-        abs(change) < 0.005 -> :neutral
-        change > 0 == (better == :up) -> :good
-        true -> :bad
-      end
-
-    {arrow <> "#{abs(round(change * 100))}%", tone}
-  end
-
   defp changes(1), do: "1 change"
   defp changes(n), do: "#{n} changes"
 
-  defp percent(nil), do: "–"
   defp percent(share), do: "#{round(share * 100)}%"
 
   defp hours(h) when h < 1, do: "#{round(h * 60)} min"

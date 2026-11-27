@@ -300,7 +300,7 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(page, "#profile-models", "claude-opus-5-5")
   end
 
-  test "a value shows the change from the previous period, but not a ratio from a small sample",
+  test "a value shows the change from the previous period, gray for a low confidence ratio",
        %{admin: admin} do
     day = 86_400
     # The data starts 15 days ago, so it covers the 7 days before the last 7 days.
@@ -325,9 +325,13 @@ defmodule GearedWeb.PeopleAccessTest do
       |> LazyHTML.query("#person-numbers-wendy\\@acme\\.com")
       |> Enum.to_list()
 
-    # Spend fell from $6 to $3. Cost also fell from $6 to $3, but from one
-    # delivery, so only the spend shows the change.
+    # Spend fell from $6 to $3: a neutral change, without a word. Cost also
+    # fell from $6 to $3, but from one delivery, so its change is within
+    # noise and its value has the low confidence label.
     text = LazyHTML.text(row)
-    assert length(String.split(text, "↓ 50%")) == 2
+    assert length(String.split(text, "↓ 50%")) == 3
+    assert length(String.split(text, "↓ 50%, within noise")) == 2
+    assert text =~ "Low confidence: 1 delivery"
+    refute text =~ "better"
   end
 end

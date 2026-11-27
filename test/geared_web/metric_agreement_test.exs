@@ -12,6 +12,8 @@ defmodule GearedWeb.MetricAgreementTest do
 
   setup do
     capture_io(fn -> :ok = Geared.SampleData.load() end)
+    # The rollup job builds the sessions, as on a running server.
+    Geared.Rollups.run()
     :ok
   end
 
@@ -80,6 +82,56 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) deliveries/) ==
              autonomous
+  end
+
+  test "the overview and the person page take their labels from the registry", %{conn: conn} do
+    {:ok, overview, _} = live(conn, ~p"/?range=30d")
+    {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d")
+
+    for view <- [overview, person],
+        {id, metric} <- [ratio: :leverage, friction: :cost_per_change, slip: :escape_rate] do
+      assert has_element?(view, "##{id}-metric", GearedWeb.Metrics.label(metric))
+    end
+
+    assert has_element?(
+             overview,
+             "#by-team-head-interactive_deliveries",
+             "Interactive deliveries"
+           )
+
+    assert has_element?(
+             overview,
+             "#by-team-head-leverage",
+             "interactive deliveries per human hour"
+           )
+  end
+
+  test "the days of a period add up to its total, so the bootstrap resamples the whole period" do
+    now = DateTime.utc_now()
+
+    filters = %{
+      since: DateTime.add(now, -7 * 86_400),
+      until: now,
+      teams: :all,
+      person: nil,
+      agent: nil
+    }
+
+    period = Geared.Analytics.period(filters)
+
+    for total <- [period.overview.total, period.previous] do
+      assert length(total.days) == 8
+      assert Enum.sum_by(total.days, & &1.deliveries) == total.deliveries
+
+      assert Enum.sum_by(total.days, & &1.interactive) ==
+               total.deliveries - total.autonomous_deliveries
+
+      assert_in_delta Enum.sum_by(total.days, & &1.spend), total.spend, 1.0e-6
+      assert_in_delta Enum.sum_by(total.days, & &1.hours), total.human_hours, 1.0e-6
+    end
+
+    assert {low, high} = period.context.intervals.leverage
+    assert low < high
   end
 
   test "the demo approvals by hand are inside a turn of their session" do

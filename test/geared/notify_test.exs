@@ -283,7 +283,9 @@ defmodule Geared.NotifyTest do
 
     digest = Notify.digest("platform")
     [ratio, friction, slip] = digest.answers
-    assert ratio.delta == {"↓ 50%", :bad}
+    # One delivery in each period is a low confidence base, so the fall of
+    # Leverage is within noise.
+    assert ratio.change == %{text: "↓ 50%", verdict: :noise}
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d&team=platform")
 
@@ -292,10 +294,13 @@ defmodule Geared.NotifyTest do
       assert has_element?(view, "##{id}", answer.value)
     end
 
-    assert has_element?(view, "#ratio", elem(ratio.delta, 0))
+    assert has_element?(view, "#ratio-change", "↓ 50%, within noise")
+    assert has_element?(view, "#ratio-low-confidence", "Low confidence: 1 delivery")
 
     text = Notify.Digest.text(digest)
     assert text =~ ratio.sentence
+    assert text =~ "(Low confidence: 1 delivery) (↓ 50%, within noise, from the previous 7 days)"
+    assert text =~ "Leverage (deliveries of interactive sessions per human hour): "
     assert text =~ GearedWeb.Endpoint.url() <> "/?range=7d&team=platform"
   end
 
@@ -363,7 +368,7 @@ defmodule Geared.NotifyTest do
     digest = %{
       team: "a&b",
       title: "Geared weekly digest: a&b",
-      answers: [%{label: "Leverage", value: "–", sentence: "x < y", delta: nil, caveat: nil}],
+      answers: [%{label: "Leverage", value: "–", sentence: "x < y", change: nil, caveat: nil}],
       findings: [%{title: "Allow <tool>", detail: "d", url: "http://localhost:4002/permissions"}],
       url: "http://localhost:4002/?range=7d"
     }

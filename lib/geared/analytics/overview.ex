@@ -54,6 +54,13 @@ defmodule Geared.Analytics.Overview do
   The numbers for one window: `total` and a list of `teams`. `human` is the
   result of `Geared.Analytics.Timing.human_seconds/1` for the window, when
   the caller has it already.
+
+  When `human` also has `days`, a map from each UTC day of the window to
+  its human seconds, `total.days` has one row for each of these days: the
+  deliveries, the deliveries of interactive sessions, the escaped
+  deliveries, the spend and the human hours of the day. The rows add up to
+  the total. `Geared.Analytics.period/1` resamples them for the interval
+  of a change. Without `days`, `total.days` is nil.
   """
   def overview(filters, human \\ nil) do
     deploy_repos = Deployments.deploy_repos()
@@ -62,7 +69,8 @@ defmodule Geared.Analytics.Overview do
     teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
     deliveries = deliveries(delivered, filters, teams)
     human = human || Timing.human_seconds(filters)
-    spend = spend(filters)
+    spend_rows = spend_rows(filters)
+    spend = sum_spend(spend_rows)
     resolved = with_team(resolved, filters, teams)
 
     names =
@@ -97,11 +105,35 @@ defmodule Geared.Analytics.Overview do
         deploy_repos
       )
 
+    days = human[:days] && days(human.days, deliveries, spend_rows, deploy_repos)
+
     %{
-      total: total,
+      total: Map.put(total, :days, days),
       teams: team_rows,
       coverage: Delivery.hook_coverage(filters)
     }
+  end
+
+  defp days(human_days, deliveries, spend_rows, deploy_repos) do
+    by_day = Enum.group_by(deliveries, &DateTime.to_date(&1.at))
+
+    spend =
+      Enum.reduce(spend_rows, %{}, fn r, acc ->
+        Map.update(acc, r.day, r.spend, &(&1 + r.spend))
+      end)
+
+    for {day, seconds} <- Enum.sort_by(human_days, &elem(&1, 0), Date) do
+      delivered = Map.get(by_day, day, [])
+
+      %{
+        day: day,
+        deliveries: length(delivered),
+        interactive: Enum.count(delivered, &(&1.mode != :autonomous)),
+        escaped: Enum.count(delivered, &Deployments.escaped?(&1, deploy_repos)),
+        spend: Map.get(spend, day, 0.0),
+        hours: seconds / 3600
+      }
+    end
   end
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
@@ -191,6 +223,7 @@ defmodule Geared.Analytics.Overview do
       where: d.committed_at >= ^filters.since and d.committed_at < ^filters.until,
       select: %{
         repo: d.repo,
+        at: d.committed_at,
         session_id: d.session_id,
         agent: d.agent,
         reverted_at: d.reverted_at,
@@ -230,6 +263,7 @@ defmodule Geared.Analytics.Overview do
         select: %{
           url: p.url,
           repo: p.repo,
+          at: p.merged_at,
           state: p.state,
           additions: p.additions,
           deletions: p.deletions,
@@ -266,21 +300,31 @@ defmodule Geared.Analytics.Overview do
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
   def total_spend(filters), do: filters |> spend() |> Map.values() |> Enum.sum_by(& &1.spend)
 
-  # The spend of each team, and the spend of sessions without a commit and
-  # without a pull request link (`idle`). A research or operations session
-  # is one of them, so idle spend is not waste by itself. A subagent thread
-  # counts with the commits of its main session.
-  defp spend(filters, group \\ "team") do
+  defp spend(filters, group \\ "team"), do: filters |> spend_rows(group) |> sum_spend()
+
+  # The spend of each team and UTC day, and the spend of sessions without a
+  # commit and without a pull request link (`idle`). A research or
+  # operations session is one of them, so idle spend is not waste by
+  # itself. A subagent thread counts with the commits of its main session.
+  # A row covers one hour or one UTC day, so its first event gives its day.
+  defp spend_rows(filters, group \\ "team") do
     Rollups.all(
       "session_hours",
       filters,
       """
-      SELECT #{group} AS key, coalesce(sum(cost), 0) AS spend,
+      SELECT #{group} AS key, first::date AS day, coalesce(sum(cost), 0) AS spend,
         coalesce(sum(cost) FILTER (WHERE NOT delivered), 0) AS idle
-      FROM rows WHERE requests > 0 GROUP BY #{group}
+      FROM rows WHERE requests > 0 GROUP BY 1, 2
       """
     )
-    |> Map.new(&{&1.key, &1})
+  end
+
+  defp sum_spend(rows) do
+    rows
+    |> Enum.group_by(& &1.key)
+    |> Map.new(fn {key, rs} ->
+      {key, %{spend: Enum.sum_by(rs, & &1.spend), idle: Enum.sum_by(rs, & &1.idle)}}
+    end)
   end
 
   @doc """

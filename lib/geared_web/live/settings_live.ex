@@ -341,7 +341,7 @@ defmodule GearedWeb.SettingsLive do
             <div :for={a <- @digest.answers} class="text-sm">
               <p class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">
                 {a.label} · {a.value}
-                <span :if={a.delta} class="text-muted-foreground">{elem(a.delta, 0)}</span>
+                <.change :if={a.change} change={a.change} />
               </p>
               <p class="mt-1">{a.sentence}</p>
             </div>

@@ -4,7 +4,7 @@ defmodule GearedWeb.DashboardLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.{Charts, CostViz}
+  alias GearedWeb.{Charts, CostViz, Metrics}
 
   @token_types [
     {"input_tokens", "Input", "var(--tok-1)"},
@@ -140,28 +140,28 @@ defmodule GearedWeb.DashboardLive do
       <section id="headline" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat
           id="stat-sessions"
-          label="Active sessions"
-          value={int(@s.headline.sessions)}
-          delta={delta(@s.headline, @previous, :sessions)}
+          label={Metrics.name(:sessions)}
+          value={Metrics.format(:sessions, @s.headline.sessions)}
+          change={change(@s.headline, @previous, :sessions)}
         />
         <.stat
           id="stat-cost"
-          label="Cost"
-          value={usd(@s.headline.cost)}
-          delta={delta(@s.headline, @previous, :cost)}
+          label={Metrics.name(:spend)}
+          value={Metrics.format(:spend, @s.headline.cost)}
+          change={change(@s.headline, @previous, :spend)}
           hint={cost_hint(@s.headline)}
         />
         <.stat
           id="stat-ratio"
-          label="Agent time per keyboard hour"
+          label={"#{Metrics.name(:agent_time)} per keyboard hour"}
           value={ratio(@s.headline.agent_seconds, @s.headline.human_seconds)}
-          hint={"#{duration(@s.headline.agent_seconds)} agent, #{duration(@s.headline.human_seconds)} keyboard"}
+          hint={"#{Metrics.format(:agent_time, @s.headline.agent_seconds)} agent, #{duration(@s.headline.human_seconds)} keyboard"}
         />
         <.stat
           id="stat-output"
-          label="Commits / PRs"
-          value={"#{int(@s.headline.commits)} / #{int(@s.headline.pull_requests)}"}
-          delta={delta(@s.headline, @previous, :commits)}
+          label={"#{Metrics.name(:commits)} / #{Metrics.name(:pull_requests)}"}
+          value={"#{int(@s.headline.commits)} / #{Metrics.format(:pull_requests, @s.headline.pull_requests)}"}
+          change={change(@s.headline, @previous, :commits)}
           hint={
             @s.headline.lines_added &&
               "+#{int(@s.headline.lines_added)} / -#{int(@s.headline.lines_removed)} lines"
@@ -496,37 +496,17 @@ defmodule GearedWeb.DashboardLive do
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v
 
-  # Whether a rise is good news for each headline number.
-  @rise %{sessions: :neutral, cost: :bad, commits: :good}
+  # The headline field of each metric. A count below the low confidence
+  # threshold in either window makes its change noise.
+  @fields %{sessions: :sessions, spend: :cost, commits: :commits}
 
-  defp delta(_current, nil, _key), do: nil
+  defp change(_current, nil, _metric), do: nil
 
-  defp delta(current, previous, key) do
-    {now, before} = {Map.fetch!(current, key) || 0, Map.fetch!(previous, key) || 0}
-
-    cond do
-      before == 0 and now == 0 ->
-        nil
-
-      before == 0 ->
-        {"new", :neutral}
-
-      true ->
-        {arrow(now, before) <> "#{abs(round((now - before) / before * 100))}%",
-         tone(key, now, before)}
-    end
-  end
-
-  defp arrow(now, before) when now >= before, do: "↑ "
-  defp arrow(_now, _before), do: "↓ "
-
-  defp tone(key, now, before) do
-    case {@rise[key], now >= before} do
-      {:neutral, _} -> :neutral
-      {rise, true} -> rise
-      {:good, false} -> :bad
-      {:bad, false} -> :good
-    end
+  defp change(current, previous, metric) do
+    field = @fields[metric]
+    {now, before} = {Map.fetch!(current, field) || 0, Map.fetch!(previous, field) || 0}
+    few = Metrics.thresholds().events
+    Metrics.change(metric, now, before, noise: now < few or before < few)
   end
 
   defp cost_hint(%{estimated_cost: e, cost: c, tokens: t}) when e > 0,

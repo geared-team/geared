@@ -10,9 +10,9 @@ defmodule Geared.Notify.Digest do
   """
 
   alias Geared.Analytics
-  alias GearedWeb.Answers
+  alias GearedWeb.{Answers, Metrics}
 
-  @answers [ratio: "Leverage", friction: "Cost", slip: "Slip"]
+  @answers [:ratio, :friction, :slip]
 
   @doc "The digest as plain data."
   def build(team, now) do
@@ -32,7 +32,7 @@ defmodule Geared.Notify.Digest do
     %{
       team: team,
       title: "Geared weekly digest: #{team || "all teams"}",
-      answers: for({key, label} <- @answers, do: Map.put(answers[key], :label, label)),
+      answers: for(key <- @answers, do: with_label(answers[key])),
       findings:
         filters
         |> Analytics.findings(period.overview)
@@ -44,6 +44,16 @@ defmodule Geared.Notify.Digest do
     }
   end
 
+  # The name and the base of the metric of the answer (`GearedWeb.Metrics`).
+  defp with_label(%{metric: metric} = a),
+    do: Map.put(a, :label, "#{Metrics.name(metric)} (#{Metrics.get(metric).base})")
+
+  # The value with its low confidence label.
+  defp value(%{low_confidence: {n, unit}} = a),
+    do: "#{a.value} (#{Metrics.low_confidence_text(n, unit)})"
+
+  defp value(a), do: a.value
+
   # The caveat of an answer, and the warning of the Leverage answer when
   # the deliveries became smaller (`GearedWeb.Answers`).
   defp warnings(a), do: Enum.reject([a[:caveat], a[:size] && a.size.warning], &is_nil/1)
@@ -52,7 +62,7 @@ defmodule Geared.Notify.Digest do
   def text(digest) do
     answers =
       Enum.map(digest.answers, fn a ->
-        Enum.join(["#{a.label}: #{a.value}#{delta(a)}", a.sentence | warnings(a)], "\n")
+        Enum.join(["#{a.label}: #{value(a)}#{delta(a)}", a.sentence | warnings(a)], "\n")
       end)
 
     findings =
@@ -79,7 +89,7 @@ defmodule Geared.Notify.Digest do
     answers =
       Enum.flat_map(digest.answers, fn a ->
         [
-          section("*#{a.label}*: #{escape(a.value)}#{escape(delta(a))}\n#{escape(a.sentence)}")
+          section("*#{a.label}*: #{escape(value(a))}#{escape(delta(a))}\n#{escape(a.sentence)}")
           | for(w <- warnings(a), do: %{type: "context", elements: [mrkdwn(escape(w))]})
         ]
       end)
@@ -113,8 +123,10 @@ defmodule Geared.Notify.Digest do
     %{text: text(digest), blocks: blocks}
   end
 
-  defp delta(%{delta: {change, _tone}}), do: " (#{change} from the previous 7 days)"
-  defp delta(_answer), do: ""
+  defp delta(%{change: nil}), do: ""
+
+  defp delta(%{change: change}),
+    do: " (#{Metrics.change_text(change)}, from the previous 7 days)"
 
   defp section(text), do: %{type: "section", text: mrkdwn(text)}
   defp mrkdwn(text), do: %{type: "mrkdwn", text: text}

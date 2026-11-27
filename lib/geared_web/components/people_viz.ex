@@ -5,7 +5,7 @@ defmodule GearedWeb.PeopleViz do
 
   - `person_map/1`: each person at their human hours and deliveries, with
     the ratio rays of the leverage map. The color is the escape rate, and a
-    ring marks a small sample.
+    ring marks a low confidence value.
   - `trend_line/1`: one metric of one person for each week.
   - `stacked_area/1`: the agent and model mix of a team over time.
   """
@@ -227,7 +227,7 @@ defmodule GearedWeb.PeopleViz do
               style="stroke: var(--muted-foreground)"
             />
           </svg>
-          ring: small sample
+          ring: low confidence
         </span>
       </figcaption>
     </figure>
@@ -313,7 +313,7 @@ defmodule GearedWeb.PeopleViz do
       <g :for={dot <- @dots}>
         <title>
           Week to {Calendar.strftime(dot.until, "%b %-d")}: {@format.(dot.value)}{if dot.small,
-            do: ", small sample"}
+            do: ", low confidence"}
         </title>
         <circle cx={dot.x} cy={dot.y} r="12" fill="transparent" />
         <circle
