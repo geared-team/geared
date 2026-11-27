@@ -32,6 +32,7 @@ defmodule GearedWeb.Router do
       live "/sessions/:id", SessionLive
       live "/permissions", PermissionsLive
       live "/configs", ConfigsLive
+      live "/health", HealthLive
       live "/context", ContextLive
       live "/skills", SkillsLive
       live "/outcomes", OutcomesLive

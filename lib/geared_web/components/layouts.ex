@@ -449,7 +449,8 @@ defmodule GearedWeb.Layouts do
        [{"People", "/people"}, {"Attention", "/attention"}, {"Skills", "/skills"}]},
       {"cost", "Cost", [{"Usage", "/usage"}, {"Context", "/context"}]},
       {"tooling", "Tooling",
-       [{"Permissions", "/permissions"}, {"Configs", "/configs"}] ++ drivers}
+       [{"Permissions", "/permissions"}, {"Configs", "/configs"}, {"Health", "/health"}] ++
+         drivers}
     ]
     |> Enum.map(fn {id, label, pages} ->
       %{id: id, label: label, pages: pages, current?: List.keymember?(pages, section(current), 1)}
