@@ -94,6 +94,7 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#calendar-agent svg")
     assert has_element?(view, "#calendar-human svg")
     assert has_element?(view, "#calendar-off-hours", "Overnight and weekend agent time")
+    assert has_element?(view, "#budget-months-all tbody tr", "$10.00")
   end
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}

@@ -381,6 +381,60 @@ defmodule Geared.NotifyTest do
     assert payload.text =~ "x < y"
   end
 
+  test "each past month keeps the budget that it had" do
+    {:ok, _} =
+      Notify.save_setting(
+        %{"team" => "platform", "budget_usd" => "100"},
+        ~U[2026-09-15 12:00:00Z]
+      )
+
+    {:ok, _} =
+      Notify.save_setting(
+        %{"team" => "platform", "budget_usd" => "200"},
+        ~U[2026-11-10 12:00:00Z]
+      )
+
+    # Saving the same budget again is not a change.
+    {:ok, _} =
+      Notify.save_setting(
+        %{"team" => "platform", "budget_usd" => "200"},
+        ~U[2026-11-11 12:00:00Z]
+      )
+
+    session("a", "platform", 30.0, ~U[2026-10-05 10:00:00Z])
+    session("b", "platform", 250.0, ~U[2026-11-12 10:00:00Z])
+    session("c", "data", 70.0, ~U[2026-11-12 10:00:00Z])
+
+    assert [%{team: "platform", months: months}] =
+             Notify.budget_months(:all, ~U[2026-11-20 12:00:00Z])
+
+    assert length(months) == 12
+    [nov, oct, sep, aug | _] = months
+
+    assert nov == %{
+             month: "2026-11",
+             budget: 200.0,
+             assumed: false,
+             actual: 250.0,
+             difference: 50.0
+           }
+
+    assert oct == %{
+             month: "2026-10",
+             budget: 100.0,
+             assumed: false,
+             actual: 30.0,
+             difference: -70.0
+           }
+
+    assert %{month: "2026-09", budget: 100.0, assumed: false, difference: -100.0} = sep
+    # Before the first change that Geared kept, the month takes that budget.
+    assert %{month: "2026-08", budget: 100.0, assumed: true} = aug
+
+    # A lead of another team does not see the budget of platform.
+    assert Notify.budget_months(["data"], ~U[2026-11-20 12:00:00Z]) == []
+  end
+
   test "a blank webhook keeps the stored one, and the webhook is redacted" do
     {:ok, _setting} = Notify.save_setting(%{"team" => "", "slack_webhook" => @webhook})
 

@@ -84,6 +84,7 @@ defmodule GearedWeb.DashboardLive do
     )
     # These two cards load after the others, so the page is not slower.
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
+    |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
     # Cursor sends cost only through OpenTelemetry, on the Enterprise plan.
     |> assign_async(:cursor_gap, fn ->
       cursor? = "cursor" in agents and filters[:agent] in [nil, "cursor"]
@@ -229,6 +230,13 @@ defmodule GearedWeb.DashboardLive do
         <.async_result :let={burn} assign={@burn}>
           <:loading><.loading_card /></:loading>
           <.burn_up burn={burn} agent={@agent} />
+        </.async_result>
+      </.card>
+
+      <.card id="budget-months" title="Budget and actual by month">
+        <.async_result :let={budgets} assign={@budgets}>
+          <:loading><.loading_card /></:loading>
+          <.budget_months budgets={budgets} />
         </.async_result>
       </.card>
 
@@ -474,6 +482,76 @@ defmodule GearedWeb.DashboardLive do
       </span>
     </p>
     """
+  end
+
+  attr :budgets, :list, required: true
+
+  defp budget_months(assigns) do
+    ~H"""
+    <p :if={@budgets == []} id="budget-months-none" class="text-sm text-muted-foreground">
+      No team in this view has a budget. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
+    </p>
+    <div :for={b <- @budgets} id={"budget-months-#{b.team || "all"}"} class="mb-5 last:mb-0">
+      <h3 class="mb-2 text-sm font-medium">{b.team || "All teams"}</h3>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr>
+              <.th>Month</.th>
+              <.th numeric>Budget</.th>
+              <.th numeric>Actual</.th>
+              <.th numeric>Difference</.th>
+              <.th numeric>Forecast</.th>
+            </tr>
+          </thead>
+          <tbody class="text-xs">
+            <tr
+              :for={m <- b.months}
+              id={"budget-month-#{b.team || "all"}-#{m.month}"}
+              class="border-t border-border"
+            >
+              <td class="py-2 pr-4">{m.month}</td>
+              <td class="py-2 pr-4 text-right tabular-nums">
+                {if m.budget, do: usd(m.budget), else: "–"}<span
+                  :if={m.budget && m.assumed}
+                  class="text-muted-foreground"
+                  title="Before the first budget change that Geared kept"
+                >*</span>
+              </td>
+              <td class="py-2 pr-4 text-right tabular-nums">{usd(m.actual)}</td>
+              <td class={[
+                "py-2 pr-4 text-right tabular-nums",
+                m.difference && m.difference > 0 && "text-destructive"
+              ]}>
+                {difference(m.difference)}
+              </td>
+              <td class="py-2 text-right tabular-nums">
+                {if m[:forecast], do: usd(m.forecast.end), else: "–"}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <p :if={@budgets != []} class="mt-3 text-xs text-muted-foreground">
+      Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. Geared keeps each budget change from 27 November 2026. A month before the first change that Geared kept uses that first budget, with a *.
+    </p>
+    """
+  end
+
+  defp difference(nil), do: "–"
+  defp difference(d) when d > 0, do: "#{usd(d)} over"
+  defp difference(d), do: "#{usd(-d)} under"
+
+  # The budget months of the teams of the view, with the forecast of the
+  # current month (`Analytics.Burn`) on the newest month.
+  defp budgets(filters, now) do
+    for b <- Geared.Notify.budget_months(filters.teams, now) do
+      teams = if b.team, do: [b.team], else: :all
+      forecast = Analytics.Burn.burn(%{filters | teams: teams}, now).forecast
+      [current | past] = b.months
+      %{b | months: [Map.put(current, :forecast, forecast) | past]}
+    end
   end
 
   defp outlook_rows(%{month: m, quarter: q}),
