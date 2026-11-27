@@ -67,7 +67,7 @@ Indexes and query fixes cannot remove these scans. The pages need values that Ge
 
 - `session_hours`: one row for each session and hour. Events and metric points, the first and last time, requests, priced requests, cost, estimated cost, the four token types, API errors, tool calls and failures, calls of edit, shell and web tools, approvals by hand, hook commits, the project, the commit count, the keyboard seconds and the agent seconds from OpenTelemetry, and the mode and the commits of the main session. Codex sends its agent seconds without a session, so they are in no rollup.
 - `session_hour_models`: the same key with the model, the thread class (main, subagent, overhead), the subagent type and the session age bucket. Requests, priced requests, cost, the four token types, and the cost of each token type at list price.
-- `session_hour_tools`: the same key with the tool and the skill. Calls, failures, OpenTelemetry sizes, hook sizes, and whether the session has hook sizes.
+- `session_hour_tools`: the same key with the tool and the skill. Calls, failures, OpenTelemetry sizes, hook sizes, and whether the session has hook sizes. A Claude Code `skill_activated` event adds a row of the tool `Skill` with 0 calls. A partial index on `hour` covers the `Skill` rows (section 17).
 - `session_hour_decisions`: the same key with the tool and the command prefix. Decisions, approved by a person, approved by a rule, rejected by a person and rejected by a rule. A rule is the configuration or a hook.
 - `session_turns`: one row for each turn of a main session: the prompt, the end of the turn, the next prompt, the reach of the turn (`human_end`), the facts of its human segments (section 16), and whether the prompt is short. Waits, human segments and prompt counts come from these rows. Each turn also has the features of the turn classes (section 13).
 - `session_spans`: the merged human segments (engaged spans) of each interactive main session. The human time of people and teams merges these rows. Before the cap of section 16 they were about 5 times fewer than the turns. On the scale seed they are now about as many as the turns.
@@ -435,3 +435,57 @@ Paired runs on the same laptop: `main` at dbf8e82 on `geared_scale_phasec`, then
 | `/people/:person` | 1,295 | 1,440 (+11%) | 2,071 | 1,962 (−5%) |
 
 `/` is still more than 10% slower than `main` at 30 days on this seed. The spans query of `/` takes about 530 ms against about 160 ms for the 6 queries of `main`. The next step is a rollup of the human segments of each person (section 14 defers it). It is not built, because real data has few turns that pass the cap.
+
+## 17. Skills page
+
+The skills page (`/skills`, `Geared.Analytics.Skills`) reads these rows:
+
+- The installed skills of the window from `session_skills`, joined with the session facts. The rows of each person collapse to their distinct lists before the lists open.
+- The skill runs of the last 13 weeks from the `Skill` rows of `session_hour_tools` and the slash commands of `session_turns`.
+- The active people of each week of the last 13 weeks from `session_hours`.
+- For the impact, the interactive Claude Code sessions of the window from `session_hours` and `session_spans`, and the deliveries of the window.
+
+### Storage of the installed skills
+
+At first, the skill list of a session start was in the `data` of its `session_config` event. On the scale data, the `session_config` rows of 13 weeks are 22,000 heap blocks apart in the events table, because each row sits between the other events of its time. A copy of the same rows in a narrow table, in time order, was 6,900 blocks. With a synthetic list of 20 skills for each session start, `EXPLAIN (ANALYZE, BUFFERS)` gave:
+
+| Query of the installed skills, 13 weeks | Time |
+|---|---|
+| From the `session_config` events | 3.7 s |
+| From a narrow table, lists grouped as `jsonb` | 1.5 s |
+| From a narrow table, rows grouped by a hash of the list, then the distinct lists opened | 0.73 s |
+
+So `session_skills` keeps one row for each session and list, with a 16-character hash of the list (`list`). The query groups the sessions by team, person and `list`, and opens only the distinct lists. The 0.73 s ran in `psql` with `work_mem` of 4 MB. Geared uses 64 MB.
+
+### Partial index on the Skill rows
+
+The `Skill` rows are 28,699 of the 1,106,005 rows of `session_hour_tools` in 90 days. The same query over a table of only these rows took 28 to 61 ms, against 288 to 879 ms over all rows. The migration `add_skill_tool_index` adds a partial index on `hour` for `tool = 'Skill'`. On the demo data, `EXPLAIN` with `enable_seqscan = off` shows that the predicate of the page reaches the stored rows and uses the index.
+
+### Timings
+
+The scale data has no skill lists, because `scale_seeds.exs` sends the hash form. `geared_scale_hh` is shared and read only, so the bench did not migrate it. The script `skills_shadow_bench.exs` (not in the repository) used one connection and these TEMP tables, which shadow the tables of the same name for that connection only:
+
+- `session_skills`: a synthetic list for each of the 66,504 session starts of the last 100 days, 200 distinct lists, with 6 project skills of the team and about 13 of 40 personal skills for each person.
+- `session_hour_tools`: only the `Skill` rows, in place of the partial index.
+
+Median of 3 runs after a warm-up run, all teams, as a lead (every person row). Other agents used the same database server during the runs, so the timings vary by up to 50%.
+
+| | 30 days | 90 days |
+|---|---|---|
+| `/skills`, events storage, no partial index (`geared_scale_phasec`) | 4.2 s | 6.5 s |
+| `/skills`, `session_skills`, no partial index (`geared_scale_hh`) | 3.8 s | 4.0 s |
+| `/skills`, `session_skills` and the stand-in for the partial index (`geared_scale_hh`) | 1.8 s | 3.0 s |
+| `/context` on `main`, two runs (`geared_scale_hh`) | 2.3 s, 1.9 s | 6.5 s, 5.9 s |
+| `/context` on this branch (`geared_scale_hh`) | 2.0 s | 7.2 s |
+
+The change of the tool rows adds the `skill` events to the rows that the builder reads. The scale data has no `skill` events, so `/context` reads the same rows, and its differences are noise.
+
+### Still slow
+
+`/skills` does not meet 0.5 s at 30 days or 1.5 s at 90 days. In the last row, the database time was 1.4 to 1.6 s at 30 days and 2.2 to 2.8 s at 90 days:
+
+- The installed skills: 0.3 to 0.7 s. Most of it is the merge of the session facts of about 50,000 sessions.
+- The minimum group of the window (`Privacy.withheld?/1` and `Privacy.team_people/1`): 0.3 to 0.5 s, as on the other pages.
+- The active people of each of the 13 weeks and the slash commands of 13 weeks: 0.2 to 0.4 s each. They read 13 weeks at every range.
+- The impact at 90 days: the sessions, the spans and the deliveries of the window, and the comparison of each skill in Elixir.
+
