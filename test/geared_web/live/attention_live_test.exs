@@ -38,17 +38,19 @@ defmodule GearedWeb.AttentionLiveTest do
     :ok
   end
 
-  test "the attention page draws the flow only with enough turns", %{conn: conn} do
+  test "the attention page draws the flow of one turn with the low confidence label", %{
+    conn: conn
+  } do
     {:ok, view, _html} = live(conn, ~p"/attention")
-    assert has_element?(view, "#attention-few-turns", "Fewer than 50 turns")
-    refute has_element?(view, "#attention-sankey")
-
-    Geared.DataCase.min_turns(1)
-    {:ok, view, _html} = live(conn, ~p"/attention?range=7d")
     assert has_element?(view, "#attention-total", "0.2 h")
+    assert has_element?(view, "#attention-low-confidence", "Low confidence: 1 turn")
     assert has_element?(view, "#attention-sankey-table", "Agent running")
     assert has_element?(view, "#attention-band")
     assert has_element?(view, "#attention-uncapped")
     assert has_element?(view, "#relay-slip", "No delivered sessions")
+
+    Geared.DataCase.min_turns(1)
+    {:ok, view, _html} = live(conn, ~p"/attention")
+    refute has_element?(view, "#attention-low-confidence")
   end
 end

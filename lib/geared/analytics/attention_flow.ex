@@ -2,8 +2,9 @@ defmodule Geared.Analytics.AttentionFlow do
   @moduledoc """
   Where human hours go, for the attention Sankey, and the Slip of the
   sessions that delivered, by their relay share. Both use the classes of
-  `Geared.Analytics.TurnClasses`, so both need its minimum of human turns
-  (`TurnClasses.min_turns/0`).
+  `Geared.Analytics.TurnClasses`. Both show their values for any count of
+  human turns. Below `TurnClasses.min_turns/0` turns, the page marks a
+  value as low confidence.
 
   The unit is the human hour of `Geared.Analytics.Timing`, at every stage:
 
@@ -42,8 +43,8 @@ defmodule Geared.Analytics.AttentionFlow do
   `Timing.band/0` (`Timing.band/2`), and the share of the counted waits
   with an `idle_prompt` notification.
 
-  The minimum of human turns applies to the turns of the filters, and to
-  each relay band.
+  The flow and each relay band give their count of human turns, so the
+  page can mark each one.
   """
 
   alias Geared.Rollups
@@ -53,10 +54,8 @@ defmodule Geared.Analytics.AttentionFlow do
   @ranks %{4 => "steering", 3 => "relaying", 2 => "other", 1 => "running"}
 
   @doc """
-  The attention flow of the filters: `few_turns`, true when the filters
-  have fewer than `TurnClasses.min_turns/0` human turns, and when it is
-  false, the `chart` in hours, the `approvals` by
-  hand, the agent hours of autonomous sessions, the relay `bands`, the
+  The attention flow of the filters: the classified human `turns`, the
+  `chart` in hours, the `approvals` by hand, the agent hours of autonomous sessions, the relay `bands`, the
   `uncapped_hours` of Agent running, the human hours of each threshold of
   the `band`, and the counted `waits` of Claude Code sessions with hooks
   with and without an `idle_prompt`.
@@ -71,35 +70,29 @@ defmodule Geared.Analytics.AttentionFlow do
 
     %{sessions: sessions} = read = read(filters)
     turns = Enum.sum_by(sessions, fn s -> Enum.count(s.turns, & &1.grp) end)
+    {deliveries, committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
+    seconds = sweep(sessions)
+    chart = chart(seconds, deliveries, committed)
 
-    if turns < TurnClasses.min_turns() do
-      Task.await_many(band, :infinity)
-      %{few_turns: true}
-    else
-      {deliveries, committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
-      seconds = sweep(sessions)
-      chart = chart(seconds, deliveries, committed)
+    {uncapped, band} =
+      band |> Task.await_many(:infinity) |> Enum.reduce(&Map.merge/2) |> Map.pop(:uncapped)
 
-      {uncapped, band} =
-        band |> Task.await_many(:infinity) |> Enum.reduce(&Map.merge/2) |> Map.pop(:uncapped)
+    # The waits take every instant that they cover, so the upper bound
+    # of Agent running is the union of the whole turns and the waits,
+    # without the time of the waits.
+    waits = for {{rank, _}, v} <- seconds, rank > 1, reduce: 0, do: (acc -> acc + v)
 
-      # The waits take every instant that they cover, so the upper bound
-      # of Agent running is the union of the whole turns and the waits,
-      # without the time of the waits.
-      waits = for {{rank, _}, v} <- seconds, rank > 1, reduce: 0, do: (acc -> acc + v)
-
-      %{
-        few_turns: false,
-        chart: chart,
-        approvals: read.approvals,
-        autonomous_hours: read.autonomous_seconds / 3600,
-        bands: bands(sessions, deliveries),
-        uncapped_hours: (uncapped - waits) / 3600,
-        band:
-          band |> Map.new(fn {k, v} -> {k, v / 3600} end) |> Map.put(Timing.away(), chart.total),
-        waits: read.waits
-      }
-    end
+    %{
+      turns: turns,
+      chart: chart,
+      approvals: read.approvals,
+      autonomous_hours: read.autonomous_seconds / 3600,
+      bands: bands(sessions, deliveries),
+      uncapped_hours: (uncapped - waits) / 3600,
+      band:
+        band |> Map.new(fn {k, v} -> {k, v / 3600} end) |> Map.put(Timing.away(), chart.total),
+      waits: read.waits
+    }
   end
 
   # One scan of the turns of the filters gives three kinds of rows:
@@ -401,8 +394,7 @@ defmodule Geared.Analytics.AttentionFlow do
 
   # The Slip of the sessions that delivered, by the relay share of their
   # turns in the window: relay turns over steering and relay turns. Each
-  # band has its deliveries and its escapes. When one band with sessions has
-  # fewer than `TurnClasses.min_turns/0` turns, no band shows numbers.
+  # band has its turns, its deliveries and its escape rate.
   defp bands(sessions, deliveries) do
     rows =
       sessions
@@ -424,15 +416,13 @@ defmodule Geared.Analytics.AttentionFlow do
          }}
       end)
 
-    few_turns = rows |> Map.values() |> Enum.any?(&(&1.turns < TurnClasses.min_turns()))
-
     for {key, label} <- @bands, row = rows[key] do
       %{
         band: key,
         label: label,
-        few_turns: few_turns,
-        deliveries: if(not few_turns, do: row.deliveries),
-        escape: if(not few_turns, do: row.escaped / row.deliveries)
+        turns: row.turns,
+        deliveries: row.deliveries,
+        escape: row.escaped / row.deliveries
       }
     end
   end

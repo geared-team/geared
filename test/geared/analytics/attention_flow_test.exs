@@ -154,7 +154,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
     for run <- [:raw, :stored] do
       if run == :stored, do: Rollups.run()
       flow = AttentionFlow.flow(f)
-      assert %{few_turns: false, chart: chart} = flow
+      assert %{chart: chart} = flow
       assert_conserved(chart)
       assert_in_delta chart.total * 3600, Timing.human_seconds(f).total, 1.0e-6
       assert_in_delta Timing.band(f, [900])[900] / 3600, chart.total, 1.0e-6
@@ -206,7 +206,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
       assert_in_delta minutes(outcome["clean"]), 2.75, 1.0e-6
 
       # b has two steering turns and no relay turn.
-      assert [%{band: "low", few_turns: false, deliveries: 2, escape: 0.5}] = bands
+      assert [%{band: "low", turns: 2, deliveries: 2, escape: 0.5}] = bands
 
       # At 5 minutes, a runs from 0 to 5, and b fills 5 to 12. At 30
       # minutes, a runs from 0 to 30.
@@ -214,13 +214,10 @@ defmodule Geared.Analytics.AttentionFlowTest do
       assert_in_delta minutes(flow.band[1800]), 30.0, 1.0e-6
     end)
 
-    # 3 turns show the flow, but the band of b has only 2 turns.
+    # The band of b has 2 turns, fewer than the minimum, and still shows
+    # its values.
     min_turns(3)
-
-    assert %{few_turns: false, bands: [%{band: "low", few_turns: true} = band]} =
-             AttentionFlow.flow(f)
-
-    assert {band.deliveries, band.escape} == {nil, nil}
+    assert %{bands: [%{band: "low", turns: 2, deliveries: 2, escape: 0.5}]} = AttentionFlow.flow(f)
   end
 
   test "agent running lasts until 15 minutes after the last human action", %{
@@ -329,8 +326,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
     end)
 
     # The prompt after the period is not a turn of the period.
-    min_turns(2)
-    assert AttentionFlow.flow(f) == %{few_turns: true}
+    assert AttentionFlow.flow(f).turns == 1
   end
 
   test "a session end within 15 minutes closes the last wait", %{at: at, filters: f} do
@@ -379,14 +375,17 @@ defmodule Geared.Analytics.AttentionFlowTest do
            }
   end
 
-  test "one person shows the flow, and too few turns hide it", %{at: at, filters: f} do
+  test "one person with fewer turns than the minimum shows the flow", %{at: at, filters: f} do
     prompt("a", at.(0), "ana@acme.com")
     stop("a", at.(30), "ana@acme.com")
+    min_turns(2)
 
-    assert %{few_turns: false, chart: %{total: total}} = AttentionFlow.flow(f)
+    assert %{turns: 1, chart: %{total: total}} = AttentionFlow.flow(f)
     assert total > 0
 
-    min_turns(2)
-    assert AttentionFlow.flow(f) == %{few_turns: true}
+    # A period without turns gives an empty flow.
+    empty = %{f | since: DateTime.add(f.since, -3600), until: f.since}
+    assert %{turns: 0, chart: chart, bands: []} = AttentionFlow.flow(empty)
+    assert chart.total == 0
   end
 end

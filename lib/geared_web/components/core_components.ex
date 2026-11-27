@@ -287,6 +287,23 @@ defmodule GearedWeb.CoreComponents do
     """
   end
 
+  @doc "Renders the low confidence label of a value with `n` events of its base."
+  attr :id, :string, default: nil
+  attr :n, :integer, required: true
+  attr :unit, :string, required: true, values: ~w(turns deliveries sessions)
+
+  def low_confidence(assigns) do
+    ~H"""
+    <span id={@id} class="whitespace-nowrap text-[11px] font-normal text-muted-foreground">
+      Low confidence: {@n} {if @n == 1, do: singular(@unit), else: @unit}
+    </span>
+    """
+  end
+
+  defp singular("turns"), do: "turn"
+  defp singular("deliveries"), do: "delivery"
+  defp singular("sessions"), do: "session"
+
   @doc "Renders a filter choice that patches the URL."
   attr :id, :string, default: nil
   attr :active, :boolean, required: true
