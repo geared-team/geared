@@ -93,12 +93,21 @@ defmodule Geared.Analytics.PrivacyTest do
 
   defp by_team(overview), do: Map.new(overview.teams, &{&1.team, &1})
 
+  # A member of `teams` without sessions: the minimum group protects all
+  # people of these teams from them. An install without people shows all.
+  defp member(conn, teams) do
+    user =
+      Geared.AccountsFixtures.user_fixture(%{email: "zed@acme.com", role: "member", teams: teams})
+
+    log_in_user(conn, user)
+  end
+
   describe "breakdown/3" do
     test "a breakdown without small teams stays as it is" do
       rows = [%{team: "a", n: 1}, %{team: "b", n: 2}]
       people = %{"a" => ~w(p1 p2 p3), "b" => ~w(p4 p5 p6)}
 
-      assert Privacy.breakdown(rows, people, fn _ -> flunk("no other row") end, nil) ==
+      assert Privacy.breakdown(rows, people, fn _ -> flunk("no other row") end, []) ==
                {rows, true}
     end
 
@@ -106,7 +115,7 @@ defmodule Geared.Analytics.PrivacyTest do
       rows = [%{team: "a", n: 1}, %{team: "b", n: 2}]
       people = %{"a" => ~w(p1 p2 p3), "b" => ~w(p4 p5)}
 
-      assert Privacy.breakdown(rows, people, fn _ -> flunk("no other row") end, nil) ==
+      assert Privacy.breakdown(rows, people, fn _ -> flunk("no other row") end, []) ==
                {[%{team: "a", n: 1}, %{team: "b", withheld: :people}], false}
     end
 
@@ -118,7 +127,7 @@ defmodule Geared.Analytics.PrivacyTest do
         %{n: small |> Enum.map(&Enum.find(rows, fn r -> r.team == &1 end).n) |> Enum.sum()}
       end
 
-      assert Privacy.breakdown(rows, people, other, nil) ==
+      assert Privacy.breakdown(rows, people, other, []) ==
                {[
                   %{team: "a", n: 1},
                   %{team: "b", withheld: :people},
@@ -131,7 +140,7 @@ defmodule Geared.Analytics.PrivacyTest do
       rows = [%{team: "a"}, %{team: "b"}, %{team: "c"}, %{team: "d"}]
       people = %{"a" => ~w(p1 p2 p3), "b" => ~w(p4 p5), "c" => ~w(p5)}
 
-      assert {_rows, false} = Privacy.breakdown(rows, people, fn _ -> %{} end, nil)
+      assert {_rows, false} = Privacy.breakdown(rows, people, fn _ -> %{} end, [])
     end
   end
 
@@ -194,9 +203,9 @@ defmodule Geared.Analytics.PrivacyTest do
     |> merged_pr(1, DateTime.add(DateTime.utc_now(), -3600), old)
 
     assert by_team(Analytics.overview(filters()))["ghost"] == %{team: "ghost", withheld: :people}
-    assert Privacy.team_people(filters())["ghost"] == []
     assert Privacy.withheld?(filters())
 
+    conn = member(conn, ~w(big ghost))
     {:ok, view, _} = live(conn, ~p"/usage")
     assert has_element?(view, "#withheld")
 
@@ -217,6 +226,7 @@ defmodule Geared.Analytics.PrivacyTest do
     assert Privacy.withheld?(filters(["big"], nil, "claude_code"))
     assert Analytics.overview(filters(:all, nil, "claude_code")).withheld
 
+    conn = member(conn, ~w(big solo))
     {:ok, view, _} = live(conn, ~p"/usage?agent=claude_code")
     assert has_element?(view, "#withheld")
 
@@ -236,6 +246,7 @@ defmodule Geared.Analytics.PrivacyTest do
   test "the pages and the digest show a notice instead of numbers", %{conn: conn} do
     for p <- ~w(ana ben cai), do: session("big", p, 1.0)
     session("small", "dan", 5.0)
+    conn = member(conn, ~w(big small))
 
     {:ok, view, _} = live(conn, ~p"/")
     assert has_element?(view, "#by-team-small", "Fewer than 3 people")
@@ -271,66 +282,126 @@ defmodule Geared.Analytics.PrivacyTest do
              Geared.Annotations.Comparison.compare(change, filters(["small"]), 7, now)
   end
 
-  describe "the viewer" do
+  describe "the people that the viewer may see" do
     setup do: Geared.DataCase.min_group_size(5)
 
-    defp viewer(email, role \\ "admin"),
-      do: Geared.AccountsFixtures.user_fixture(%{email: email, role: role})
+    defp user(email, role, teams),
+      do: Geared.AccountsFixtures.user_fixture(%{email: email, role: role, teams: teams})
 
-    test "a person alone sees all numbers of their own install", %{conn: conn} do
-      session("solo", "ana", 2.0)
-      conn = log_in_user(conn, viewer("ana@acme.com"))
+    # Two teams smaller than 5 people: "pair" with ana and ben, "solo" with cy.
+    defp small_teams do
+      session("pair", "ana", 1.0)
+      session("pair", "ben", 1.0)
+      session("solo", "cy", 4.0)
+    end
+
+    test "an install without people shows all team numbers, and the digest keeps 5 people",
+         %{conn: conn} do
+      small_teams()
 
       {:ok, view, _} = live(conn, ~p"/")
       assert has_element?(view, "#answers")
       refute has_element?(view, "#withheld")
-      assert has_element?(view, "#by-team-solo", "$2.00")
+      assert has_element?(view, "#by-team-pair", "$2.00")
+      assert has_element?(view, "#by-team-solo", "$4.00")
 
-      for path <- ~w(/usage /context /delivery /outcomes /configs /permissions) do
-        {:ok, view, _} = live(conn, path)
-        refute has_element?(view, "#withheld"), path
-      end
+      {:ok, view, _} = live(conn, ~p"/usage")
+      refute has_element?(view, "#withheld")
 
-      # Without the viewer, the same group is small.
+      # The digest goes to Slack and has no viewer.
+      assert [%{value: "–", sentence: sentence}] = Notify.digest("pair").answers
+      assert sentence =~ "Fewer than 5 people"
       assert Privacy.withheld?(filters())
-      refute Privacy.withheld?(Map.put(filters(), :viewer, "ana@acme.com"))
+      refute Privacy.withheld?(Map.put(filters(), :visible, :all))
     end
 
-    test "two people see the notice, also an admin without sessions", %{conn: conn} do
-      session("pair", "ana", 1.0)
-      session("pair", "ben", 1.0)
+    test "a member, a lead and an admin on the same small teams", %{conn: conn} do
+      small_teams()
 
-      for user <- [viewer("ana@acme.com", "member"), viewer("cy@acme.com")] do
-        Geared.Accounts.add_member(user, Geared.AccountsFixtures.team_fixture("pair"))
-        conn = log_in_user(conn, user)
+      # A member sees only their own person page, so the other person of
+      # their team keeps the minimum.
+      conn_member = log_in_user(conn, user("ana@acme.com", "member", ["pair"]))
+      {:ok, view, _} = live(conn_member, ~p"/")
+      assert has_element?(view, "#by-team-pair", "Fewer than 5 people")
+      assert has_element?(view, "#withheld")
+      refute has_element?(view, "#answers")
 
-        {:ok, view, _} = live(conn, ~p"/")
-        assert has_element?(view, "#withheld"), user.email
-        refute has_element?(view, "#answers")
-        assert has_element?(view, "#by-team-pair", "Fewer than 5 people")
+      {:ok, view, _} = live(conn_member, ~p"/usage")
+      assert has_element?(view, "#withheld")
 
-        {:ok, view, _} = live(conn, ~p"/usage")
-        assert has_element?(view, "#withheld"), user.email
-      end
+      # A member who is the only person of their team sees its numbers.
+      conn_alone = log_in_user(conn, user("cy@acme.com", "member", ["solo"]))
+      {:ok, view, _} = live(conn_alone, ~p"/")
+      assert has_element?(view, "#by-team-solo", "$4.00")
+      assert has_element?(view, "#answers")
+
+      # A lead sees every person of their teams on the person pages.
+      conn_lead = log_in_user(conn, user("lee@acme.com", "lead", ["pair"]))
+      {:ok, view, _} = live(conn_lead, ~p"/")
+      assert has_element?(view, "#by-team-pair", "$2.00")
+      assert has_element?(view, "#answers")
+      refute has_element?(view, "#withheld")
+      refute has_element?(view, "#by-team-solo")
+
+      {:ok, view, _} = live(conn_lead, ~p"/usage")
+      refute has_element?(view, "#withheld")
+
+      # An admin sees all people, without sessions of their own.
+      conn_admin = log_in_user(conn, user("adm@acme.com", "admin", []))
+      {:ok, view, _} = live(conn_admin, ~p"/")
+      assert has_element?(view, "#by-team-pair", "$2.00")
+      assert has_element?(view, "#by-team-solo", "$4.00")
+      assert has_element?(view, "#answers")
     end
 
-    test "the total does not give a small other team", %{conn: conn} do
+    test "the total hides when it would give a person that a member cannot see", %{conn: conn} do
       session("own", "ana", 1.0)
       session("other", "ben", 4.0)
-      conn = log_in_user(conn, viewer("ana@acme.com"))
+      conn_member = log_in_user(conn, user("ana@acme.com", "member", ["own", "other"]))
 
-      {:ok, view, _} = live(conn, ~p"/")
+      {:ok, view, _} = live(conn_member, ~p"/")
       assert has_element?(view, "#by-team-own", "$1.00")
       assert has_element?(view, "#by-team-other", "Fewer than 5 people")
       assert has_element?(view, "#withheld")
 
-      {:ok, view, _} = live(conn, ~p"/?team=own")
+      {:ok, view, _} = live(conn_member, ~p"/?team=own")
       refute has_element?(view, "#withheld")
 
-      # The viewer and the other person in one team are a group of two.
+      # A lead of the same teams may see both people, so the total shows.
+      conn_lead = log_in_user(conn, user("lee@acme.com", "lead", ["own", "other"]))
+      {:ok, view, _} = live(conn_lead, ~p"/")
+      assert has_element?(view, "#by-team-other", "$4.00")
+      assert has_element?(view, "#answers")
+      refute has_element?(view, "#withheld")
+
+      # The member and another person in one team are a group of two.
       session("own", "ben", 4.0)
-      {:ok, view, _} = live(conn, ~p"/?team=own")
+      {:ok, view, _} = live(conn_member, ~p"/?team=own")
       assert has_element?(view, "#withheld")
+
+      {:ok, view, _} = live(conn_lead, ~p"/?team=own")
+      refute has_element?(view, "#withheld")
+    end
+
+    test "the other agents of a team stay hidden from a member, not from a lead" do
+      session("mixed", "ana", 1.0)
+      codex("mixed", "ben")
+      f = filters(["mixed"], nil, "claude_code")
+
+      assert Privacy.withheld?(Map.put(f, :visible, ["ana@acme.com"]))
+      refute Privacy.withheld?(Map.put(f, :visible, :all))
+    end
+
+    test "a group without people stays small for a member" do
+      for p <- ~w(ana ben cai dan eve), do: session("big", p, 1.0)
+      old = DateTime.add(DateTime.utc_now(), -20 * 86_400)
+
+      "ghost"
+      |> session("fay", 1.0, old)
+      |> merged_pr(1, DateTime.add(DateTime.utc_now(), -3600), old)
+
+      assert Privacy.withheld?(Map.put(filters(), :visible, ["ana@acme.com"]))
+      refute Privacy.withheld?(Map.put(filters(), :visible, :all))
     end
   end
 end

@@ -68,7 +68,12 @@ defmodule Geared.Analytics.CostFlow do
     teams = rows |> Enum.map(& &1.team) |> Enum.uniq() |> Enum.map(&%{team: &1})
 
     {teams, total_shown?} =
-      Privacy.breakdown(teams, Privacy.team_people(filters), fn _ -> %{} end, filters[:viewer])
+      Privacy.breakdown(
+        teams,
+        Privacy.team_people(filters),
+        fn _ -> %{} end,
+        Privacy.visible(filters)
+      )
 
     small = for %{withheld: _, team: team} <- teams, do: team
 

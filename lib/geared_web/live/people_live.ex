@@ -49,7 +49,7 @@ defmodule GearedWeb.PeopleLive do
       seats: Analytics.seats(filters, Seats.counts(), now),
       adoption: Analytics.adoption(filters, now),
       turn_mix: Analytics.turn_mix(filters),
-      load_rows: load_rows(load, filters[:viewer]),
+      load_rows: load_rows(load, Geared.Analytics.Privacy.visible(filters)),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
@@ -388,8 +388,8 @@ defmodule GearedWeb.PeopleLive do
   end
 
   # A total row for each team, then a row for each of its people.
-  defp load_rows(load, viewer) do
-    teams = Analytics.supervision_teams(load, viewer)
+  defp load_rows(load, visible) do
+    teams = Analytics.supervision_teams(load, visible)
 
     Enum.flat_map(teams, fn t ->
       people = Enum.filter(load, &(&1.team == t.team))

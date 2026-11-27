@@ -81,7 +81,7 @@ defmodule Geared.Analytics.People do
   defp team_min_group(rows, known, filters) do
     people = known |> Enum.group_by(& &1.team, & &1.person)
     other = fn small -> team_row(nil, Enum.filter(known, &(&1.team in small))) end
-    {rows, _total_shown?} = Privacy.breakdown(rows, people, other, filters[:viewer])
+    {rows, _total_shown?} = Privacy.breakdown(rows, people, other, Privacy.visible(filters))
     rows
   end
 
@@ -162,7 +162,7 @@ defmodule Geared.Analytics.People do
       |> Map.new(fn {team, ps} -> {team, Enum.uniq(ps)} end)
 
     rosters = rosters(filters)
-    viewer = filters[:viewer] && String.downcase(filters[:viewer])
+    visible = filters |> Privacy.visible() |> downcase()
 
     (Map.keys(people) ++ Map.keys(rosters))
     |> Enum.uniq()
@@ -174,18 +174,22 @@ defmodule Geared.Analytics.People do
         team: team,
         people: length(ps),
         bands:
-          if(Privacy.large_enough?(ps, viewer),
+          if(Privacy.large_enough?(ps, visible),
             do: Map.new(bands(), fn b -> {b, Enum.count(ps, &(bands[&1] == b))} end)
           ),
-        coverage: coverage(Map.get(rosters, team), bands, viewer)
+        coverage: coverage(Map.get(rosters, team), bands, visible)
       }
     end)
   end
 
-  defp coverage(nil, _bands, _viewer), do: :no_roster
+  # The emails of the people here are in lower case.
+  defp downcase(:all), do: :all
+  defp downcase(people), do: Enum.map(people, &String.downcase/1)
 
-  defp coverage(roster, bands, viewer) do
-    if Privacy.large_enough?(roster, viewer),
+  defp coverage(nil, _bands, _visible), do: :no_roster
+
+  defp coverage(roster, bands, visible) do
+    if Privacy.large_enough?(roster, visible),
       do: {Enum.count(roster, &(bands[&1] in ["regular", "daily"])), length(roster)},
       else: :too_few
   end

@@ -50,13 +50,17 @@ defmodule Geared.Analytics.Overview do
   @doc "The numbers for one window: `total` and a list of `teams`."
   def overview(filters) do
     deploy_repos = Deployments.deploy_repos()
-    delivered = merged_prs(filters) ++ direct_deliveries(filters)
-    resolved = linked_prs(filters, :resolved_at)
+    # The minimum group needs the deliveries of all agents
+    # (`Geared.Analytics.Privacy.cells/2`), so the agent filter applies here.
+    all_agents = Map.put(filters, :agent, nil)
+    delivered = merged_prs(all_agents) ++ direct_deliveries(all_agents)
+    resolved = linked_prs(all_agents, :resolved_at)
     teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
-    deliveries = deliveries(delivered, filters, teams)
+    cells = Privacy.cells(filters, team_pairs(delivered ++ resolved, filters, teams))
+    deliveries = delivered |> Enum.filter(&agent?(filters, &1)) |> deliveries(filters, teams)
     human = Timing.human_seconds(filters)
     spend = spend(filters)
-    resolved = with_team(resolved, filters, teams)
+    resolved = resolved |> Enum.filter(&agent?(filters, &1)) |> with_team(filters, teams)
 
     names =
       [Map.keys(human.teams), Map.keys(spend), Enum.map(deliveries, & &1.team)]
@@ -79,7 +83,11 @@ defmodule Geared.Analytics.Overview do
     {team_rows, total_shown?} =
       names
       |> Enum.map(&team_numbers.(&1, [&1]))
-      |> min_group(filters, &team_numbers.(Privacy.other(), &1))
+      |> min_group(
+        filters,
+        Privacy.team_people(filters, cells),
+        &team_numbers.(Privacy.other(), &1)
+      )
 
     total =
       numbers(
@@ -95,29 +103,35 @@ defmodule Geared.Analytics.Overview do
     %{
       total: total,
       teams: team_rows,
-      withheld: not total_shown? or Privacy.withheld?(filters),
+      withheld: not total_shown? or Privacy.withheld?(filters, cells),
       coverage: Delivery.hook_coverage(filters)
     }
   end
 
   # The minimum group of a breakdown by team. A view for one person shows
   # all rows: the role rules decide who may see it.
-  defp min_group(rows, %{person: person}, _other) when is_binary(person), do: {rows, true}
+  defp min_group(rows, %{person: person}, _people, _other) when is_binary(person),
+    do: {rows, true}
 
-  defp min_group(rows, filters, other),
-    do: Privacy.breakdown(rows, Privacy.team_people(filters), other, filters[:viewer])
+  defp min_group(rows, filters, people, other),
+    do: Privacy.breakdown(rows, people, other, Privacy.visible(filters))
 
   @doc """
   The team and the agent of each delivery and each resolved pull request
-  in the filters, as in `overview/1`, without duplicates. The minimum group
-  counts these teams also without a session in the window
-  (`Geared.Analytics.Privacy.team_people/1`).
+  in the filters, for all agents, as in `overview/1`, without duplicates.
+  The minimum group counts these teams also without a session in the
+  window (`Geared.Analytics.Privacy.cells/2`).
   """
   def delivery_teams(filters) do
+    filters = Map.put(filters, :agent, nil)
     prs = merged_prs(filters) ++ direct_deliveries(filters) ++ linked_prs(filters, :resolved_at)
-    owners = session_teams(Enum.map(prs, & &1.session_id))
-    prs |> with_team(filters, owners) |> Enum.map(&{&1.team, &1.agent}) |> Enum.uniq()
+    team_pairs(prs, filters, session_teams(Enum.map(prs, & &1.session_id)))
   end
+
+  defp team_pairs(prs, filters, owners),
+    do: prs |> with_team(filters, owners) |> Enum.map(&{&1.team, &1.agent}) |> Enum.uniq()
+
+  defp agent?(filters, row), do: is_nil(filters[:agent]) or row.agent == filters[:agent]
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
     count = length(deliveries)
@@ -313,7 +327,7 @@ defmodule Geared.Analytics.Overview do
       %{h: Enum.sum_by(rows, & &1.h), d: Enum.sum_by(rows, & &1.d)}
     end
 
-    {rows, _total_shown?} = min_group(rows, window, other)
+    {rows, _total_shown?} = min_group(rows, window, Privacy.team_people(window), other)
     for %{h: hours, d: deliveries} = row <- rows, do: {row.team, hours, deliveries}
   end
 

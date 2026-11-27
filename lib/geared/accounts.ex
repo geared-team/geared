@@ -41,19 +41,22 @@ defmodule Geared.Accounts do
     param, but a member always gets their own email, and asking for
     another person gives `:error`.
   - `agent`: the `agent` param.
-  - `viewer`: the email of the person who is logged in, or nil on an install
-    without people. The minimum group does not hide a group whose people
-    are only the viewer (`Geared.Analytics.Privacy`).
+  - `visible`: the people whom the scope may see on a person page, for the
+    minimum group (`Geared.Analytics.Privacy`). A member gets their own
+    email. An admin and an install without people get `:all`. A lead may
+    see the people of their teams, and `teams` holds only those teams, so a
+    lead also gets `:all`.
   """
   def analytics_filters(%Scope{} = scope, params, level) when level in [:team, :person] do
     with {:ok, teams} <- teams_filter(scope.teams, blank(params["team"])),
          {:ok, person} <- person_filter(scope, blank(params["person"]), level) do
-      {:ok, %{teams: teams, person: person, agent: blank(params["agent"]), viewer: viewer(scope)}}
+      {:ok,
+       %{teams: teams, person: person, agent: blank(params["agent"]), visible: visible(scope)}}
     end
   end
 
-  defp viewer(%Scope{user: %User{email: email}}), do: email
-  defp viewer(%Scope{}), do: nil
+  defp visible(%Scope{role: "member", user: %User{email: email}}), do: [email]
+  defp visible(%Scope{}), do: :all
 
   defp teams_filter(allowed, nil), do: {:ok, allowed}
   defp teams_filter(:all, team), do: {:ok, [team]}
