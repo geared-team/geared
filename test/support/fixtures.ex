@@ -16,8 +16,19 @@ defmodule Geared.Fixtures do
   def protobuf(name), do: File.read!("#{@dir}/#{name}.pb")
   def protobuf_reference(name), do: "#{@dir}/#{name}.pb.json" |> File.read!() |> Jason.decode!()
 
+  @doc """
+  Takes the lock for pull request inserts until the end of the test. Async
+  tests share URLs, and a test transaction never commits. Two tests that
+  insert the same two URLs in opposite order wait on each other in the
+  unique index, and Postgres ends one with a deadlock. Call it before each
+  insert of pull requests in a test.
+  """
+  def lock_pull_requests, do: Geared.Repo.query!("SELECT pg_advisory_xact_lock(7311001)")
+
   @doc "Stores a pull request through `Geared.Outcomes.upsert/1` and returns it."
   def pull_request!(attrs) do
+    lock_pull_requests()
+
     row =
       %Geared.Outcomes.PullRequest{}
       |> struct!(attrs)

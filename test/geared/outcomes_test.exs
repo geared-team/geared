@@ -41,6 +41,8 @@ defmodule Geared.OutcomesTest do
   defp store(number, kind) do
     responses = %{pr: listed(number), commits: [], reviews: [], files: [], check_runs: []}
 
+    Geared.Fixtures.lock_pull_requests()
+
     Outcomes.upsert([
       Outcomes.pull_request_attrs("#{@nx}/#{number}", "elixir-nx/nx", kind, responses)
     ])
@@ -115,6 +117,8 @@ defmodule Geared.OutcomesTest do
                rubber_stamp: true,
                issue_keys: []
              } = attrs
+
+      Geared.Fixtures.lock_pull_requests()
 
       Outcomes.upsert([attrs])
       assert %PullRequest{author_kind: "human", ci_failed: true} = Repo.one!(PullRequest)
@@ -457,6 +461,8 @@ defmodule Geared.OutcomesTest do
 
       kafka = Enum.find(fixture("kafka_pulls.json"), &(&1["number"] == 24398))
       responses = %{pr: kafka, commits: [], reviews: [], files: [], check_runs: []}
+
+      Geared.Fixtures.lock_pull_requests()
 
       Outcomes.upsert([
         Outcomes.pull_request_attrs(kafka["html_url"], "apache/kafka", "human", responses)

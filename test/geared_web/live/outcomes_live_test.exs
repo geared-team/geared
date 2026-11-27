@@ -72,6 +72,8 @@ defmodule GearedWeb.OutcomesLiveTest do
         Geared.Outcomes.pull_request_attrs(pr["html_url"], "elixir-nx/nx", "human", empty)
       end
 
+    Geared.Fixtures.lock_pull_requests()
+
     Geared.Outcomes.upsert([agent | human])
 
     {:ok, view, _html} = live(conn, ~p"/outcomes?range=all")
