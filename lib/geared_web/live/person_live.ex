@@ -22,7 +22,7 @@ defmodule GearedWeb.PersonLive do
 
   @impl true
   def handle_params(%{"person" => person} = params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "14d"
+    range = DateRange.parse(params, @ranges, "14d")
     authorize(socket, params, :person, &(&1 |> assign(person: person, range: range) |> load()))
   end
 
@@ -30,11 +30,9 @@ defmodule GearedWeb.PersonLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-    since = DateTime.add(now, -days * 86_400)
+    range = socket.assigns.range
     person = socket.assigns.person
-    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    filters = DateRange.filters(range, socket.assigns.access)
     # The trend and the profile run next to the other sections.
     extra =
       Task.async(fn ->
@@ -53,10 +51,10 @@ defmodule GearedWeb.PersonLive do
       report: Leverage.report_data(filters, period),
       team:
         period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first(),
-      since: since,
-      until: now,
+      since: filters.since,
+      until: filters.until,
       loom: [{person, sessions}],
-      load_rows: load_rows(filters, days),
+      load_rows: load_rows(filters, period_label(range)),
       sessions: summary.recent_sessions,
       prs: Analytics.person_pull_requests(filters) |> Enum.take(15)
     )
@@ -84,11 +82,12 @@ defmodule GearedWeb.PersonLive do
           <.pill
             :for={{key, label, _} <- @ranges}
             id={"range-#{key}"}
-            active={key == @range}
+            active={key == @range.key}
             patch={~p"/people/#{@person}?#{%{range: key}}"}
           >
             {label}
           </.pill>
+          <.date_range range={@range} />
         </.pill_group>
       </div>
 
@@ -203,14 +202,17 @@ defmodule GearedWeb.PersonLive do
 
   # The period of the page in bold, then each of the last 8 weeks, newest
   # first.
-  defp load_rows(filters, days) do
+  defp period_label(%{key: "custom"} = range), do: DateRange.label(range)
+  defp period_label(%{days: days}), do: "Last #{days} days"
+
+  defp load_rows(filters, label) do
     trend =
       for {until, row} <- Analytics.supervision_trend(filters) do
         label = "Week to #{Calendar.strftime(until, "%b %-d")}"
         {label, nil, false, row}
       end
 
-    [{"Last #{days} days", nil, true, filters |> Analytics.supervision() |> List.first()}] ++
+    [{label, nil, true, filters |> Analytics.supervision() |> List.first()}] ++
       Enum.reverse(trend)
   end
 end

@@ -5,10 +5,10 @@ defmodule GearedWeb.DashboardLive do
   alias GearedWeb.{Charts, CostViz}
 
   @ranges [
-    {"24h", "24 hours", 86_400, "hour"},
-    {"7d", "7 days", 7 * 86_400, "day"},
-    {"30d", "30 days", 30 * 86_400, "day"},
-    {"all", "All time", nil, "week"}
+    {"24h", "24 hours", 1},
+    {"7d", "7 days", 7},
+    {"30d", "30 days", 30},
+    {"all", "All time", nil}
   ]
   @token_types [
     {"input_tokens", "Input", "var(--tok-1)"},
@@ -25,7 +25,7 @@ defmodule GearedWeb.DashboardLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "7d"
+    range = DateRange.parse(params, @ranges, "7d")
 
     authorize(
       socket,
@@ -41,23 +41,26 @@ defmodule GearedWeb.DashboardLive do
   def handle_info({:ingested, _signal}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {_, _, seconds, bucket} = List.keyfind(@ranges, socket.assigns.range, 0)
     now = DateTime.utc_now()
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access, now)
+    %{since: since, until: until} = filters
+    days = DateRange.days(socket.assigns.range, now)
 
-    since =
-      if seconds,
-        do: DateTime.add(now, -seconds),
-        else: Analytics.first_time() || DateTime.add(now, -30 * 86_400)
+    bucket =
+      cond do
+        days <= 2 -> "hour"
+        days <= 92 -> "day"
+        true -> "week"
+      end
 
-    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
-
-    # A comparison needs data for the whole previous window. Without it, the
-    # change would compare against a partial window and look too large.
-    previous_since = seconds && DateTime.add(since, -seconds)
+    # A comparison needs data for the whole previous window of the same
+    # length. Without it, the change would compare against a partial window
+    # and look too large. All time never has one.
+    previous_since = DateTime.add(since, -DateTime.diff(until, since))
     first = Analytics.first_time()
 
     previous =
-      if previous_since && first && DateTime.compare(first, previous_since) != :gt,
+      if first && DateTime.compare(first, previous_since) != :gt,
         do: Analytics.headline(%{filters | since: previous_since, until: since})
 
     s = Analytics.summary(filters)
@@ -123,13 +126,14 @@ defmodule GearedWeb.DashboardLive do
       <div id="filters" class="flex flex-wrap items-center gap-2">
         <.pill_group>
           <.pill
-            :for={{key, label, _, _} <- @ranges}
+            :for={{key, label, _} <- @ranges}
             id={"range-#{key}"}
-            active={key == @range}
+            active={key == @range.key}
             patch={~p"/usage?#{params(key, @agent, @team)}"}
           >
             {label}
           </.pill>
+          <.date_range range={@range} />
         </.pill_group>
         <.pill_group :if={length(@agents) > 1}>
           <.pill
@@ -457,7 +461,10 @@ defmodule GearedWeb.DashboardLive do
     do: " of the #{usd(burn.budget)} budget, #{round(burn.spent / burn.budget * 100)}%"
 
   defp params(range, agent, team) do
-    %{range: range, agent: agent, team: team} |> Map.reject(fn {_, v} -> is_nil(v) end)
+    range
+    |> DateRange.query()
+    |> Map.merge(%{agent: agent, team: team})
+    |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
 
   defp blank(v) when v in [nil, ""], do: nil

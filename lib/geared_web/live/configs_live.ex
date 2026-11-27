@@ -15,7 +15,7 @@ defmodule GearedWeb.ConfigsLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    range = DateRange.parse(params, @ranges, "30d")
     authorize(socket, params, :team, &(&1 |> assign(range: range) |> load()))
   end
 
@@ -23,11 +23,7 @@ defmodule GearedWeb.ConfigsLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     assign(socket,
       withheld: Geared.Analytics.Privacy.withheld?(filters),
@@ -55,11 +51,12 @@ defmodule GearedWeb.ConfigsLive do
           <.pill
             :for={{key, label, _} <- @ranges}
             id={"range-#{key}"}
-            active={key == @range}
+            active={key == @range.key}
             patch={~p"/configs?#{%{range: key}}"}
           >
             {label}
           </.pill>
+          <.date_range range={@range} />
         </.pill_group>
       </div>
 

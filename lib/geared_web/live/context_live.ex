@@ -29,7 +29,7 @@ defmodule GearedWeb.ContextLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    range = DateRange.parse(params, @ranges, "30d")
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     person = if params["person"] in [nil, ""], do: nil, else: params["person"]
     level = if person, do: :person, else: :team
@@ -46,15 +46,7 @@ defmodule GearedWeb.ContextLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    since =
-      if days,
-        do: DateTime.add(now, -days * 86_400),
-        else: Analytics.first_time() || DateTime.add(now, -30 * 86_400)
-
-    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     by_type = Analytics.cost_by_type(filters)
     threads = Analytics.cost_by_thread(filters)
@@ -95,11 +87,12 @@ defmodule GearedWeb.ContextLive do
           <.pill
             :for={{key, label, _} <- @ranges}
             id={"range-#{key}"}
-            active={key == @range}
+            active={key == @range.key}
             patch={~p"/context?#{params(key, @team, @person)}"}
           >
             {label}
           </.pill>
+          <.date_range range={@range} />
         </.pill_group>
         <.pill_group :if={@teams != []}>
           <.pill
@@ -345,5 +338,9 @@ defmodule GearedWeb.ContextLive do
   end
 
   defp params(range, team, person),
-    do: %{range: range, team: team, person: person} |> Map.reject(fn {_, v} -> is_nil(v) end)
+    do:
+      range
+      |> DateRange.query()
+      |> Map.merge(%{team: team, person: person})
+      |> Map.reject(fn {_, v} -> is_nil(v) end)
 end

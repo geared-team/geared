@@ -44,6 +44,22 @@ defmodule GearedWeb.OverviewLiveTest do
     refute has_element?(view, "#connect-first")
   end
 
+  test "a custom range of days shows only the data of those days", %{conn: conn} do
+    today = Date.to_iso8601(Date.utc_today())
+    yesterday = Date.utc_today() |> Date.add(-1) |> Date.to_iso8601()
+
+    {:ok, view, _html} = live(conn, ~p"/?#{%{from: yesterday, to: yesterday, team: "platform"}}")
+    refute has_element?(view, "#friction", "$2.50")
+    assert has_element?(view, ~s(#date-range[data-custom="true"]))
+    refute has_element?(view, ~s(#range-30d[aria-current]))
+
+    # The team pills keep the custom range.
+    assert has_element?(view, ~s(a[href*="from=#{yesterday}"]), "All teams")
+
+    {:ok, view, _html} = live(conn, ~p"/?#{%{from: yesterday, to: today}}")
+    assert has_element?(view, "#friction", "$2.50")
+  end
+
   test "a waste node of the cost flow links to its sessions", %{conn: conn} do
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [

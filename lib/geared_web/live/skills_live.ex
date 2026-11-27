@@ -24,7 +24,7 @@ defmodule GearedWeb.SkillsLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    range = DateRange.parse(params, @ranges, "30d")
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     authorize(socket, params, :team, &(&1 |> assign(range: range, team: team) |> load()))
   end
@@ -33,11 +33,7 @@ defmodule GearedWeb.SkillsLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     page = Skills.page(filters)
     skills = if page.aggregates, do: page.aggregates.skills, else: []
@@ -72,11 +68,12 @@ defmodule GearedWeb.SkillsLive do
           <.pill
             :for={{key, label, _} <- @ranges}
             id={"range-#{key}"}
-            active={key == @range}
+            active={key == @range.key}
             patch={~p"/skills?#{params(key, @team)}"}
           >
             {label}
           </.pill>
+          <.date_range range={@range} />
         </.pill_group>
         <.pill_group :if={@teams != []}>
           <.pill
@@ -134,8 +131,8 @@ defmodule GearedWeb.SkillsLive do
     """
   end
 
-  defp params(range, nil), do: %{range: range}
-  defp params(range, team), do: %{range: range, team: team}
+  defp params(range, nil), do: DateRange.query(range)
+  defp params(range, team), do: Map.put(DateRange.query(range), :team, team)
 
   ## Adoption grid
 

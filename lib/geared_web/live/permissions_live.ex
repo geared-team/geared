@@ -15,15 +15,12 @@ defmodule GearedWeb.PermissionsLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    range = DateRange.parse(params, @ranges, "30d", all_since: ~U[1970-01-01 00:00:00Z])
     authorize(socket, params, :team, &load(&1, range))
   end
 
   defp load(socket, range) do
-    {_, _, days} = List.keyfind(@ranges, range, 0)
-    now = DateTime.utc_now()
-    since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
-    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    filters = DateRange.filters(range, socket.assigns.access)
     rows = Analytics.permissions(filters)
 
     assign(socket,
@@ -63,11 +60,12 @@ defmodule GearedWeb.PermissionsLive do
           <.pill
             :for={{key, label, _} <- @ranges}
             id={"range-#{key}"}
-            active={key == @range}
+            active={key == @range.key}
             patch={~p"/permissions?#{%{range: key}}"}
           >
             {label}
           </.pill>
+          <.date_range range={@range} />
         </.pill_group>
       </div>
 

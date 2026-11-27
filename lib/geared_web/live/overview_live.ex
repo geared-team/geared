@@ -19,7 +19,7 @@ defmodule GearedWeb.OverviewLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    range = DateRange.parse(params, @ranges, "30d")
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     authorize(socket, params, :team, &(&1 |> assign(range: range, team: team) |> load()))
   end
@@ -28,20 +28,11 @@ defmodule GearedWeb.OverviewLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-    first = Analytics.first_time()
-
-    since =
-      if days,
-        do: DateTime.add(now, -days * 86_400),
-        else: first || DateTime.add(now, -30 * 86_400)
-
-    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
     period = Analytics.period(filters)
 
     assign(socket,
-      no_data?: is_nil(first),
+      no_data?: is_nil(Analytics.first_time()),
       overview: period.overview,
       report: Leverage.report_data(filters, period),
       teams: Analytics.teams(socket.assigns.current_scope.teams)
@@ -73,11 +64,12 @@ defmodule GearedWeb.OverviewLive do
           <.pill
             :for={{key, label, _} <- @ranges}
             id={"range-#{key}"}
-            active={key == @range}
+            active={key == @range.key}
             patch={~p"/?#{params(key, @team)}"}
           >
             {label}
           </.pill>
+          <.date_range range={@range} />
         </.pill_group>
         <.pill_group :if={@teams != []}>
           <.pill
@@ -154,7 +146,8 @@ defmodule GearedWeb.OverviewLive do
   end
 
   defp params(range, team),
-    do: %{range: range, team: team} |> Map.reject(fn {_, v} -> is_nil(v) end)
+    do:
+      range |> DateRange.query() |> Map.put(:team, team) |> Map.reject(fn {_, v} -> is_nil(v) end)
 
   defp dash(v) when v in [nil, false], do: "–"
   defp dash(v), do: v

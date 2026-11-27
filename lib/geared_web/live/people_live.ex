@@ -30,7 +30,7 @@ defmodule GearedWeb.PeopleLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
+    range = DateRange.parse(params, @ranges, "30d")
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     sort = if params["sort"] in PeopleSections.sort_keys(), do: params["sort"], else: "leverage"
     dir = if params["dir"] == "asc", do: "asc", else: "desc"
@@ -57,13 +57,8 @@ defmodule GearedWeb.PeopleLive do
   # The team view reads only the fleet: `session_hour_models` and
   # `session_hour_tools` have no day rows, so the fleet is slow over 90 days.
   defp load(%{assigns: %{view: "team"}} = socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
-
-    bucket = if days > 30, do: "week", else: "day"
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+    bucket = if DateRange.days(socket.assigns.range) > 31, do: "week", else: "day"
 
     assign(socket,
       teams: Analytics.teams(socket.assigns.current_scope.teams),
@@ -73,11 +68,10 @@ defmodule GearedWeb.PeopleLive do
   end
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+    # The cards of the current state (seats, adoption, the loom of the last
+    # 7 days) read at the end of the window.
+    now = filters.until
 
     # One read of the spans gives the human time of the window and of the
     # previous window to the per-person numbers and to the supervision load.
@@ -114,8 +108,9 @@ defmodule GearedWeb.PeopleLive do
   # Team weeks for the chart of parallel sessions of the team view. It loads
   # with the range and the team, not after each ingest.
   defp load_parallel(%{assigns: %{view: "team", access: access}} = socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    rows = Drivers.team_weeks(access, max(div(days, 7), 1))
+    range = socket.assigns.range
+    %{until: until} = DateRange.filters(range, access)
+    rows = Drivers.team_weeks(access, max(round(DateRange.days(range) / 7), 1), until)
     points = for r <- rows, r.parallel != nil and r.leverage != nil, do: r
 
     assign(socket,
@@ -585,11 +580,12 @@ defmodule GearedWeb.PeopleLive do
         <.pill
           :for={{key, label, _} <- @ranges}
           id={"range-#{key}"}
-          active={key == @range}
+          active={key == @range.key}
           patch={~p"/people?#{params(key, @team, @view)}"}
         >
           {label}
         </.pill>
+        <.date_range range={@range} />
       </.pill_group>
       <.pill_group :if={@teams != []}>
         <.pill
@@ -607,7 +603,9 @@ defmodule GearedWeb.PeopleLive do
   defp escape_bands, do: @escape_bands
 
   defp params(range, team, view) do
-    %{range: range, team: team, view: if(view == "team", do: view)}
+    range
+    |> DateRange.query()
+    |> Map.merge(%{team: team, view: if(view == "team", do: view)})
     |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
 end
