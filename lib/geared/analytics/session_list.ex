@@ -14,6 +14,10 @@ defmodule Geared.Analytics.SessionList do
   - Mode: `interactive` or `autonomous` (`Geared.Analytics.Modes`).
   - Outcome: `pull_request` with a linked pull request, else `commit` with
     a commit, else `no_commit`.
+  - `sessions`: the sessions behind a count of another page, from the
+    module that made the count (a drill link, `GearedWeb.SessionsLive`).
+    A main session is in the list when it or one of its subagent threads
+    is in the list.
   """
 
   alias Geared.Rollups
@@ -27,6 +31,7 @@ defmodule Geared.Analytics.SessionList do
   The sessions in the filters. `opts`:
 
   - `mode` and `outcome`: nil for all.
+  - `sessions`: a list of session IDs, or nil for all.
   - `sort` (a column, default `started`) and `dir` (`asc` or `desc`). A
     session without a value sorts last, and the session ID breaks ties.
   - `limit` (nil for all rows) and `offset`.
@@ -47,7 +52,9 @@ defmodule Geared.Analytics.SessionList do
             max(person) AS person, max(team) AS team, max(agent) AS agent,
             bool_or(interactive) AS interactive, sum(cost) AS cost,
             coalesce(sum(commits), 0) AS commits
-          FROM rows GROUP BY root HAVING sum(events) > 0
+          FROM rows GROUP BY root
+          HAVING sum(events) > 0
+            AND ($14::text[] IS NULL OR root = ANY($14) OR bool_or(session_id = ANY($14)))
         ), h AS MATERIALIZED (
           SELECT root AS session_id,
             sum(extract(epoch FROM least(ended_at, $2::timestamp) - greatest(started_at, $1::timestamp))) AS human
@@ -78,7 +85,8 @@ defmodule Geared.Analytics.SessionList do
           opts[:outcome],
           opts[:limit],
           opts[:offset] || 0,
-          Geared.Analytics.timezone()
+          Geared.Analytics.timezone(),
+          opts[:sessions]
         ],
         also: [spans: "session_spans"]
       )

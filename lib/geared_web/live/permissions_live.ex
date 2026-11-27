@@ -55,6 +55,8 @@ defmodule GearedWeb.PermissionsLive do
         </:subtitle>
       </.page_header>
 
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
+
       <section id="permission-totals" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat
           id="total-by-hand"
@@ -94,7 +96,23 @@ defmodule GearedWeb.PermissionsLive do
                 <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
                 <td class="py-2.5 pr-4">{row.tool || "unknown tool"}</td>
                 <td class="py-2.5 pr-4 font-mono text-xs">{row.command || "–"}</td>
-                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">{row.by_user}</td>
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                  <.link
+                    :if={row.by_user > 0 and row.tool}
+                    navigate={
+                      Filters.path(@range, @access, "/sessions",
+                        agent: row.agent,
+                        approval: row.tool,
+                        command: row.command
+                      )
+                    }
+                    title="Open the sessions with these approvals"
+                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                  >
+                    {row.by_user}
+                  </.link>
+                  <span :if={row.by_user == 0 or !row.tool}>{row.by_user}</span>
+                </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {row.rejected_by_user}
                 </td>
@@ -116,6 +134,9 @@ defmodule GearedWeb.PermissionsLive do
       </.card>
 
       <section id="permission-notes" class="max-w-3xl space-y-2 text-sm text-muted-foreground">
+        <p>
+          A count of approvals by hand opens the sessions that had them.
+        </p>
         <p>
           By hand: a person answered the prompt, also when they stopped the tool call. By a rule: the configuration or a hook decided without a person.
         </p>

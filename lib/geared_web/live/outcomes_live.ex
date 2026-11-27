@@ -1,5 +1,13 @@
 defmodule GearedWeb.OutcomesLive do
-  @moduledoc "Shows what happened to the pull requests that agents opened."
+  @moduledoc """
+  Shows what happened to the pull requests that agents opened.
+
+  The dimensions of a drill link narrow the pull request table, and only
+  the table: `slip` keeps the pull requests through one node of the Slip
+  flow, `escaped=1` the escaped ones, and `repo` one repository. They come
+  from the same flows as the chart (`Geared.Analytics.SlipFlow.flows/1`),
+  so the table has the rows of the clicked count.
+  """
 
   use GearedWeb, :live_view
 
@@ -7,7 +15,10 @@ defmodule GearedWeb.OutcomesLive do
 
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.CostQuality
+  alias Geared.Analytics.SlipFlow
   alias GearedWeb.{Charts, CostViz, Table, Viz}
+
+  @dims ~w(slip escaped repo)
 
   @doc "The columns of the pull request table and of its CSV export."
   def columns do
@@ -38,7 +49,20 @@ defmodule GearedWeb.OutcomesLive do
   @doc "All pull requests of the page for `params`, for the CSV export."
   def export(range, access, params) do
     rows = range |> filters(access) |> Analytics.outcomes() |> Map.fetch!(:rows)
+    rows = drilled(rows, SlipFlow.flows(rows), params)
     {:ok, "pull-requests", columns(), Table.sort(rows, table(params), columns())}
+  end
+
+  # The rows of the drill dimensions of `params`. `flows` has one flow for
+  # each row, in the same order.
+  defp drilled(rows, flows, params) do
+    slip = if params["slip"] in SlipFlow.node_keys(), do: params["slip"]
+
+    for {row, flow} <- Enum.zip(rows, flows),
+        is_nil(slip) or slip in flow.keys,
+        params["escaped"] != "1" or flow.escaped,
+        params["repo"] in [nil, ""] or row.repo == params["repo"],
+        do: row
   end
 
   defp table(params), do: Table.params(params, columns(), {"opened", "desc"})
@@ -60,7 +84,12 @@ defmodule GearedWeb.OutcomesLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    authorize(socket, params, :team, &(&1 |> assign(table: table(params)) |> load()))
+    authorize(
+      socket,
+      params,
+      :team,
+      &(&1 |> assign(table: table(params), drill: Map.take(params, @dims)) |> load())
+    )
   end
 
   @impl true
@@ -96,9 +125,13 @@ defmodule GearedWeb.OutcomesLive do
     filters = filters(socket.assigns.range, socket.assigns.access)
     curve = Analytics.survival_curve(filters)
     o = Analytics.outcomes(filters)
+    slip = SlipFlow.flows(o.rows)
 
     {rows, table} =
-      o.rows |> Table.sort(socket.assigns.table, columns()) |> Table.slice(socket.assigns.table)
+      o.rows
+      |> drilled(slip, socket.assigns.drill)
+      |> Table.sort(socket.assigns.table, columns())
+      |> Table.slice(socket.assigns.table)
 
     assign(socket,
       rows: rows,
@@ -109,7 +142,7 @@ defmodule GearedWeb.OutcomesLive do
       curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
       o: o,
       synced_at: Geared.Outcomes.last_synced_at(),
-      slip: Analytics.SlipFlow.flows(o.rows),
+      slip: slip,
       filters: filters
     )
     |> quadrant()
@@ -141,6 +174,8 @@ defmodule GearedWeb.OutcomesLive do
           </.button>
         </:actions>
       </.page_header>
+
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <p :if={@sync_result} id="sync-result" class="text-xs">
         Read {@sync_result.fetched} pull requests, {@sync_result.humans} of them human, in {Float.round(
@@ -182,7 +217,10 @@ defmodule GearedWeb.OutcomesLive do
       </section>
 
       <.card id="slip-flow" title="Where the pull requests went">
-        <.slip_flow flows={@slip} />
+        <.slip_flow
+          flows={@slip}
+          href={&Filters.path(@range, @access, "/outcomes#pull-requests", &1)}
+        />
       </.card>
 
       <.card id="cost-quality" title="Cost and quality">
@@ -313,10 +351,20 @@ defmodule GearedWeb.OutcomesLive do
       </div>
 
       <.card id="pull-requests" title="Pull requests">
+        <div class="mb-3">
+          <Filters.bar
+            id="pull-request-filters"
+            range={@range}
+            access={@access}
+            dims={dims()}
+            labels={labels(@range.query)}
+            page_filters={false}
+          />
+        </div>
         <p :if={@o.not_synced > 0} class="mb-3 text-sm text-muted-foreground">
           {@o.not_synced} pull requests have no GitHub data yet. Click "Sync with GitHub".
         </p>
-        <div :if={@rows != []} class="mb-3">
+        <div class="mb-3">
           <Table.tools
             for="pull-request-table"
             export="pull-requests"
@@ -376,6 +424,9 @@ defmodule GearedWeb.OutcomesLive do
               </tr>
             </tbody>
           </table>
+          <.empty :if={@o.rows != [] and @rows == []}>
+            No pull requests match these filters.
+          </.empty>
           <.empty :if={@o.rows == []}>
             No agent pull requests in this range. The agent hook on the setup page reports each
             <code>gh pr create</code>
@@ -516,7 +567,19 @@ defmodule GearedWeb.OutcomesLive do
   defp sync_errors([{_url, :no_token} | _]), do: "No GitHub token. Set GEARED_GITHUB_TOKEN."
   defp sync_errors(errors), do: "#{length(errors)} pull requests could not be read."
 
+  defp dims, do: @dims
+
+  defp labels(query) do
+    slip = query["slip"]
+
+    %{
+      {"escaped", "1"} => "yes",
+      {"slip", slip} => if(slip in SlipFlow.node_keys(), do: SlipFlow.node_label(slip))
+    }
+  end
+
   attr :flows, :list, required: true
+  attr :href, :any, required: true, doc: "the link of the dimensions of a count"
 
   defp slip_flow(assigns) do
     merged = Enum.count(assigns.flows, & &1.merged)
@@ -524,7 +587,7 @@ defmodule GearedWeb.OutcomesLive do
 
     charts =
       for {m, format} <- [count: &Integer.to_string(round(&1)), cost: &usd/1],
-          do: {m, format, Analytics.SlipFlow.chart(assigns.flows, m)}
+          do: {m, format, SlipFlow.chart(assigns.flows, m, &assigns.href.(node_dims(&1)))}
 
     assigns = assign(assigns, merged: merged, escaped: escaped, charts: charts)
 
@@ -534,8 +597,23 @@ defmodule GearedWeb.OutcomesLive do
     <% else %>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p id="slip-escapes" class="text-sm">
-          Escaped: <span class="font-semibold tabular-nums">{@escaped}</span>
-          of {@merged} merged pull requests{if @merged > 0,
+          Escaped:
+          <.link
+            id="slip-escaped-link"
+            navigate={@href.(escaped: "1")}
+            class="font-semibold tabular-nums underline decoration-border underline-offset-2 hover:text-accent-ink"
+          >
+            {@escaped}
+          </.link>
+          of
+          <.link
+            id="slip-merged-link"
+            navigate={@href.(slip: "merged")}
+            class="tabular-nums underline decoration-border underline-offset-2 hover:text-accent-ink"
+          >
+            {@merged}
+          </.link>
+          merged pull requests{if @merged > 0,
             do: ", #{round(@escaped / @merged * 100)}%"}, by the escape rule of each repository.
         </p>
         <.pill_group>
@@ -573,10 +651,14 @@ defmodule GearedWeb.OutcomesLive do
       </div>
     <% end %>
     <p class="mt-2 text-xs text-muted-foreground">
-      The agent pull requests with a link in this range, from the first commit to the end. Direct pushes are not here. First pass: no commit after the pull request opened. Production: only for repositories with a successful production deployment. The end follows the escape rule of each repository, and the end nodes of an escape are orange. Under the merge rule, failed checks on the merge commit are an escape. Under the production rule, they are not. Dollars: the session cost split evenly across its pull requests.
+      The agent pull requests with a link in this range, from the first commit to the end. Select a node to see its pull requests in the table below. Direct pushes are not here. First pass: no commit after the pull request opened. Production: only for repositories with a successful production deployment. The end follows the escape rule of each repository, and the end nodes of an escape are orange. Under the merge rule, failed checks on the merge commit are an escape. Under the production rule, they are not. Dollars: the session cost split evenly across its pull requests.
     </p>
     """
   end
+
+  # The first node holds all pull requests, so it needs no filter.
+  defp node_dims("opened"), do: []
+  defp node_dims(key), do: [slip: key]
 
   defp length_prs([]), do: 0
   defp length_prs(curve), do: curve |> Enum.map(& &1.prs) |> Enum.max()

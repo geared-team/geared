@@ -51,6 +51,8 @@ defmodule GearedWeb.DeliveryLive do
         </:subtitle>
       </.page_header>
 
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
+
       <section
         :if={@d.coverage.otel_sessions > @d.coverage.with_hook}
         id="coverage-warning"
@@ -68,8 +70,15 @@ defmodule GearedWeb.DeliveryLive do
             <div :for={stage <- @d.funnel}>
               <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
                 <span>{stage.label}</span>
-                <span class="text-xs tabular-nums">
-                  {stage.sessions}
+                <span id={"funnel-#{stage.key}"} class="text-xs tabular-nums">
+                  <.link
+                    :if={stage_dims(stage.key)}
+                    navigate={Filters.path(@range, @access, "/sessions", stage_dims(stage.key))}
+                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                  >
+                    {stage.sessions}
+                  </.link>
+                  <span :if={!stage_dims(stage.key)}>{stage.sessions}</span>
                   <span class="text-muted-foreground">
                     · {share_label(stage.sessions, @top)} · {if stage.cost,
                       do: usd(stage.cost),
@@ -225,9 +234,20 @@ defmodule GearedWeb.DeliveryLive do
               </tr>
             </thead>
             <tbody class="text-xs">
-              <tr :for={r <- @d.repos} class="border-t border-border">
+              <tr
+                :for={r <- @d.repos}
+                id={"repo-#{String.replace(r.repo, ~r/[^\w-]/, "-")}"}
+                class="border-t border-border"
+              >
                 <td class="py-2.5 pr-4">{r.repo}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{r.sessions}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">
+                  <.link
+                    navigate={Filters.path(@range, @access, "/sessions", repo: r.repo)}
+                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                  >
+                    {r.sessions}
+                  </.link>
+                </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{r.commits}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{r.prs}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{r.merged}</td>
@@ -249,6 +269,13 @@ defmodule GearedWeb.DeliveryLive do
     </Layouts.app>
     """
   end
+
+  # The sessions list has the rows of these funnel steps. The commits of
+  # the funnel come from the hook, those of the list from all rows, so the
+  # steps with a commit have no link.
+  defp stage_dims(:all), do: []
+  defp stage_dims(:pull_request), do: [outcome: "pull_request"]
+  defp stage_dims(_key), do: nil
 
   defp percent(nil), do: "–"
   defp percent(rate), do: "#{round(rate * 100)}%"

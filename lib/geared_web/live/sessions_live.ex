@@ -5,6 +5,11 @@ defmodule GearedWeb.SessionsLive do
   outcome, next to the range and the person of the URL. Each row links to
   its session, person and team. A member sees only their own sessions
   (`Geared.Accounts.analytics_filters/3`).
+
+  The dimensions of a drill link (`GearedWeb.Filters.path/4`) narrow the
+  list to the sessions behind a count of another page. Each dimension gets
+  its sessions from the module that made the count, so the list has the
+  rows of that count (`drilled/2`).
   """
 
   use GearedWeb, :live_view
@@ -12,7 +17,7 @@ defmodule GearedWeb.SessionsLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.SessionList
+  alias Geared.Analytics.{Configs, Delivery, Permissions, SessionList, Skills}
   alias GearedWeb.Table
 
   @modes [{"Interactive", "interactive"}, {"Autonomous", "autonomous"}]
@@ -21,7 +26,8 @@ defmodule GearedWeb.SessionsLive do
     {"Commit, no pull request", "commit"},
     {"No commit", "no_commit"}
   ]
-  @filters ~w(team agent mode outcome)
+  @filters ~w(agent mode outcome)
+  @dims ~w(skill config approval command tool_error model repo mode outcome)
 
   @doc "The columns of the table and of its CSV export."
   def columns do
@@ -44,18 +50,43 @@ defmodule GearedWeb.SessionsLive do
   def export(range, access, params) do
     t = table(params)
     filters = DateRange.filters(range, access)
-    page = SessionList.list(filters, options(params) ++ [sort: t.sort, dir: t.dir])
+    page = SessionList.list(filters, options(filters, params) ++ [sort: t.sort, dir: t.dir])
     {:ok, "sessions", columns(), page.rows}
   end
 
   defp table(params), do: Table.params(params, columns(), {"started", "desc"})
 
-  defp options(params) do
+  defp options(filters, params) do
     [
       mode: if(params["mode"] in SessionList.modes(), do: params["mode"]),
-      outcome: if(params["outcome"] in SessionList.outcomes(), do: params["outcome"])
+      outcome: if(params["outcome"] in SessionList.outcomes(), do: params["outcome"]),
+      sessions: drilled(filters, params)
     ]
   end
+
+  # The sessions of the drill dimensions of `params`, or nil without one.
+  # Several dimensions give the sessions in all of them.
+  defp drilled(filters, params) do
+    sources = [
+      {"skill", &Skills.session_ids(filters, &1)},
+      {"config", &Configs.session_ids(filters, &1)},
+      {"approval", &Permissions.session_ids(filters, &1, blank(params["command"]))},
+      {"tool_error", &Analytics.tool_error_sessions(filters, &1)},
+      {"model", &Analytics.model_sessions(filters, &1)},
+      {"repo", &Delivery.repo_session_ids(filters, &1)}
+    ]
+
+    sets = for {key, ids} <- sources, value = blank(params[key]), do: MapSet.new(ids.(value))
+
+    case sets do
+      [] -> nil
+      [first | rest] -> rest |> Enum.reduce(first, &MapSet.intersection/2) |> MapSet.to_list()
+    end
+  end
+
+  defp blank(value) when value in [nil, ""], do: nil
+  defp blank(value) when is_binary(value), do: value
+  defp blank(_value), do: nil
 
   defp minutes(seconds), do: Float.round(seconds / 60, 1)
 
@@ -65,7 +96,7 @@ defmodule GearedWeb.SessionsLive do
   def handle_params(params, _uri, socket) do
     authorize(socket, params, :person, fn socket ->
       filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
-      opts = options(params)
+      opts = options(filters, params)
 
       {page, table} =
         Table.fetch(table(params), fn t ->
@@ -81,10 +112,14 @@ defmodule GearedWeb.SessionsLive do
         rows: page.rows,
         cost: page.cost,
         table: table,
-        form: to_form(Map.merge(selected, Map.new(opts, fn {k, v} -> {"#{k}", v || ""} end))),
-        teams: Analytics.teams(socket.assigns.current_scope.teams),
-        agents: Analytics.agents(),
-        member?: socket.assigns.current_scope.role == "member"
+        form:
+          to_form(
+            Map.merge(
+              selected,
+              Map.new(Keyword.take(opts, [:mode, :outcome]), fn {k, v} -> {"#{k}", v || ""} end)
+            )
+          ),
+        agents: Analytics.agents()
       )
     end)
   end
@@ -116,14 +151,8 @@ defmodule GearedWeb.SessionsLive do
         for={@form}
         id="session-filters"
         phx-change="filter"
-        class="grid grid-cols-2 gap-x-3 sm:grid-cols-4"
+        class="grid grid-cols-2 gap-x-3 sm:grid-cols-3"
       >
-        <.input
-          field={@form[:team]}
-          type="select"
-          label="Team"
-          options={[{"All teams", ""} | @teams]}
-        />
         <.input
           field={@form[:agent]}
           type="select"
@@ -139,18 +168,13 @@ defmodule GearedWeb.SessionsLive do
         />
       </.form>
 
-      <p :if={@access.person && !@member?} id="person-filter" class="flex items-center gap-2 text-sm">
-        <span class="inline-flex items-center gap-1.5 rounded-lg border border-input px-2.5 py-1">
-          Person: {@access.person}
-          <.link
-            patch={Table.with_query(@range, person: nil, page: nil)}
-            aria-label="Remove the person filter"
-            class="text-muted-foreground hover:text-foreground"
-          >
-            <.icon name="hero-x-mark-micro" class="size-4" />
-          </.link>
-        </span>
-      </p>
+      <Filters.bar
+        range={@range}
+        access={@access}
+        teams={@known_teams}
+        dims={dims()}
+        labels={labels()}
+      />
 
       <.card
         id="sessions"
@@ -168,6 +192,14 @@ defmodule GearedWeb.SessionsLive do
 
   defp modes, do: @modes
   defp outcomes, do: @outcomes
+  defp dims, do: @dims
+
+  defp labels do
+    for {key, list} <- [{"mode", @modes}, {"outcome", @outcomes}],
+        {label, value} <- list,
+        into: %{},
+        do: {{key, value}, label}
+  end
 
   @doc """
   The table of sessions rows. With `table`, the headers sort the rows.

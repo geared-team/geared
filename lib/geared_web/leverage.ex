@@ -31,7 +31,27 @@ defmodule GearedWeb.Leverage do
       attention: Analytics.attention(filters),
       work_types: Analytics.work_types(filters),
       modes: Analytics.mode_split(filters, period.overview.total),
-      cost: cost_data(filters, range_query)
+      cost: cost_data(filters, range_query),
+      links: links(filters, range_query)
+    }
+  end
+
+  # The lists behind the three answers: the sessions of the spend, and the
+  # merged and the escaped pull requests. The pull request table has no
+  # person filter, so a person page has no pull request links. The answers
+  # count deliveries merged in the period, also direct pushes, and the
+  # table has the pull requests with a link in the period, so the counts
+  # can differ.
+  defp links(filters, range_query) do
+    prs = fn dims ->
+      if is_nil(filters[:person]),
+        do: GearedWeb.Filters.path(range_query, filters, "/outcomes#pull-requests", dims)
+    end
+
+    %{
+      ratio: prs.(slip: "merged"),
+      friction: GearedWeb.Filters.path(range_query, filters, "/sessions"),
+      slip: prs.(escaped: "1")
     }
   end
 
@@ -65,21 +85,11 @@ defmodule GearedWeb.Leverage do
   defp cost_data(filters, range_query) do
     rows = Analytics.CostFlow.rows(filters)
 
-    team =
-      case filters.teams do
-        [one] -> one
-        _ -> nil
-      end
-
-    query = Map.merge(range_query, %{team: team, person: filters[:person]})
-
     %{
       rows: rows,
       total: Enum.sum_by(rows, & &1.cost),
       waste: Analytics.CostFlow.waste(rows),
-      href: fn kind ->
-        ~p"/waste?#{query |> Map.put(:kind, kind) |> Map.reject(fn {_, v} -> is_nil(v) end)}"
-      end
+      href: &GearedWeb.Filters.path(range_query, filters, "/waste", kind: &1)
     }
   end
 
@@ -101,18 +111,24 @@ defmodule GearedWeb.Leverage do
         label="Leverage"
         question="How much do agents deliver per hour of human attention?"
         answer={@report.answers.ratio}
+        href={@report.links.ratio}
+        link="Open the merged pull requests"
       />
       <.answer
         id="friction"
         label="Cost"
         question="What does each delivered change cost?"
         answer={@report.answers.friction}
+        href={@report.links.friction}
+        link="Open the sessions"
       />
       <.answer
         id="slip"
         label="Slip"
         question="Does what the agents deliver last?"
         answer={@report.answers.slip}
+        href={@report.links.slip}
+        link="Open the escaped pull requests"
       />
     </section>
 
@@ -336,6 +352,8 @@ defmodule GearedWeb.Leverage do
   attr :label, :string, required: true
   attr :question, :string, required: true
   attr :answer, :map, required: true
+  attr :href, :string, default: nil, doc: "the list behind the answer"
+  attr :link, :string, default: nil
 
   defp answer(assigns) do
     ~H"""
@@ -383,6 +401,14 @@ defmodule GearedWeb.Leverage do
       <p :if={@answer[:caveat]} class="mt-3 flex gap-2 text-xs text-warning">
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.caveat}
       </p>
+      <.link
+        :if={@href}
+        id={"#{@id}-link"}
+        navigate={@href}
+        class="mt-auto pt-4 text-sm font-medium text-accent-ink hover:underline"
+      >
+        {@link} <.icon name="hero-arrow-right-micro" class="size-4" />
+      </.link>
     </div>
     """
   end

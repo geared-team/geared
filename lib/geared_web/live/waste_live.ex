@@ -98,16 +98,18 @@ defmodule GearedWeb.WasteLive do
         <:actions>
           <.button
             id="all-sessions"
-            navigate={~p"/sessions?#{Map.drop(@range.query, ~w(kind page sort dir))}"}
+            navigate={Filters.path(@range, @access, "/sessions")}
             variant="ghost"
           >
             All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
           </.button>
-          <.button navigate={~p"/"} variant="ghost">
+          <.button navigate={Filters.path(@range, @access, "/")} variant="ghost">
             <.icon name="hero-arrow-left-micro" class="size-4" /> Overview
           </.button>
         </:actions>
       </.page_header>
+
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <.card
         id="waste-sessions"

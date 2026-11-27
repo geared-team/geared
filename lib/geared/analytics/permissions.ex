@@ -24,6 +24,23 @@ defmodule Geared.Analytics.Permissions do
   end
 
   @doc """
+  The main sessions with an approval by hand of `tool` in `permissions/1`,
+  and of `command` when it is not nil.
+  """
+  def session_ids(filters, tool, command) do
+    Rollups.all(
+      "session_hour_decisions",
+      filters,
+      """
+      SELECT DISTINCT root AS id FROM rows
+      WHERE tool = $9 AND ($10::text IS NULL OR command = $10) AND by_user > 0
+      """,
+      [tool, command]
+    )
+    |> Enum.map(& &1.id)
+  end
+
+  @doc """
   Approvals by hand: the tool decisions that a person approved, of every
   tool and session in the filters. Every page shows this one count
   (`GearedWeb.Metrics`), so it is the sum of the `by_user` column of

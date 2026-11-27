@@ -85,10 +85,9 @@ defmodule GearedWeb.SessionsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/sessions?range=7d")
     assert Enum.sort(row_ids(view)) == ["session-a1", "session-w1", "session-w2"]
 
-    view
-    |> form("#session-filters", %{"team" => "web", "outcome" => "no_commit"})
-    |> render_change()
-
+    view |> element("#team-web") |> render_click()
+    assert_patch(view, ~p"/sessions?range=7d&team=web")
+    view |> form("#session-filters", %{"outcome" => "no_commit"}) |> render_change()
     assert_patch(view, ~p"/sessions?outcome=no_commit&range=7d&team=web")
     assert row_ids(view) == ["session-w2"]
 
@@ -101,7 +100,7 @@ defmodule GearedWeb.SessionsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/sessions?person=cy@acme.com")
     assert row_ids(view) == ["session-a1"]
-    assert has_element?(view, "#person-filter", "cy@acme.com")
+    assert has_element?(view, "#filters-chips", "cy@acme.com")
   end
 
   test "a member sees only their own sessions", %{conn: conn} do
@@ -111,7 +110,7 @@ defmodule GearedWeb.SessionsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/sessions")
     assert row_ids(view) == ["session-w1"]
-    refute has_element?(view, "#person-filter")
+    refute has_element?(view, "#filters-chips")
 
     assert {:error, {:live_redirect, %{to: "/"}}} =
              live(conn, ~p"/sessions?person=max@sessions.test")

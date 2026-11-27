@@ -371,6 +371,28 @@ defmodule Geared.Analytics do
     )
   end
 
+  @doc "The main sessions with requests of `model`, as in the model rows of `summary/1`."
+  def model_sessions(filters, model) do
+    Rollups.all(
+      "session_hour_models",
+      filters,
+      "SELECT DISTINCT root AS id FROM rows WHERE model = $9",
+      [model]
+    )
+    |> Enum.map(& &1.id)
+  end
+
+  @doc "The main sessions with a failed call of `tool`, as in `tool_results/1`."
+  def tool_error_sessions(filters, tool) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND failures > 0",
+      [tool]
+    )
+    |> Enum.map(& &1.id)
+  end
+
   defp cost_by_team(filters) do
     Rollups.all(
       "session_hours",

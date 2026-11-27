@@ -227,6 +227,7 @@ defmodule GearedWeb.CoreComponents do
   attr :value, :string, required: true
   attr :hint, :string, default: nil
   attr :change, :map, default: nil
+  attr :href, :string, default: nil, doc: "the list of the rows behind the value"
 
   def stat(assigns) do
     ~H"""
@@ -235,7 +236,14 @@ defmodule GearedWeb.CoreComponents do
         {@label}
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
+        <.link
+          :if={@href}
+          navigate={@href}
+          class="text-4xl font-bold leading-none tracking-tight underline decoration-border decoration-2 underline-offset-4 transition hover:text-accent-ink hover:decoration-accent-ink sm:text-5xl"
+        >
+          {@value}
+        </.link>
+        <span :if={!@href} class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
           {@value}
         </span>
         <.change :if={@change} change={@change} />
@@ -245,15 +253,33 @@ defmodule GearedWeb.CoreComponents do
     """
   end
 
-  @doc "Renders label and value rows. Each row is `{label, value, extra, color}`."
+  @doc """
+  Renders label and value rows. Each row is `{label, value, extra, color}`,
+  or `{label, value, extra, color, href}` when the label links to the rows
+  behind the value (`GearedWeb.Filters.path/4`).
+  """
   attr :rows, :list, required: true
 
   def rows(assigns) do
+    assigns =
+      assign(assigns,
+        rows:
+          Enum.map(assigns.rows, fn
+            {label, value, extra, color} -> {label, value, extra, color, nil}
+            row -> row
+          end)
+      )
+
     ~H"""
     <dl class="divide-y divide-border text-sm">
-      <div :for={{label, value, extra, color} <- @rows} class="flex items-center gap-2 py-2">
+      <div :for={{label, value, extra, color, href} <- @rows} class="flex items-center gap-2 py-2">
         <span :if={color} class="inline-block size-2.5 rounded-sm" style={"background: #{color}"} />
-        <dt class="flex-1 truncate">{label}</dt>
+        <dt class="flex-1 truncate">
+          <.link :if={href} navigate={href} class="hover:text-accent-ink hover:underline">
+            {label}
+          </.link>
+          <span :if={!href}>{label}</span>
+        </dt>
         <dd :if={extra} class="w-16 text-right text-xs tabular-nums text-muted-foreground">
           {extra}
         </dd>

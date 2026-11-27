@@ -197,6 +197,17 @@ defmodule GearedWeb.ChangesLive do
                 class="text-sm text-muted-foreground"
               >
                 {windows_text(@selected, @comparison.windows)}
+                <span id="window-sessions">
+                  Sessions:
+                  <.link
+                    :for={{side, label} <- [before: "before", after: "after"]}
+                    id={"window-sessions-#{side}"}
+                    navigate={window_sessions(@selected, @comparison.windows, side, @access)}
+                    class="mr-1 font-medium text-accent-ink hover:underline"
+                  >
+                    {label}
+                  </.link>
+                </span>
               </p>
 
               <.notice
@@ -281,7 +292,7 @@ defmodule GearedWeb.ChangesLive do
               </div>
 
               <p :if={@comparison.status == :ok} class="text-xs text-muted-foreground">
-                These numbers show what changed in the same period. They do not show that this change caused it. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says too few. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
+                These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says too few. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
                 <span :if={@selected.repo}>
                   The repository is a label. The numbers cover the whole team.
                 </span>
@@ -470,6 +481,25 @@ defmodule GearedWeb.ChangesLive do
     fmt = &Calendar.strftime(&1, "%b %-d %H:%M")
 
     "Before: #{fmt.(NaiveDateTime.add(at, -length))} to #{fmt.(at)}. After: #{fmt.(at)} to #{fmt.(NaiveDateTime.add(at, length))}."
+  end
+
+  # The sessions list of a window, for the team of the change. The list
+  # takes whole local days, so it can have more sessions than the window.
+  defp window_sessions(annotation, %{length: length}, side, access) do
+    at = annotation.local_at
+
+    {first, last} =
+      case side do
+        :before -> {NaiveDateTime.add(at, -length), NaiveDateTime.add(at, -1)}
+        :after -> {at, NaiveDateTime.add(at, length - 1)}
+      end
+
+    days = %{
+      from: first |> NaiveDateTime.to_date() |> Date.to_iso8601(),
+      to: last |> NaiveDateTime.to_date() |> Date.to_iso8601()
+    }
+
+    Filters.path(days, access, "/sessions", team: annotation.team)
   end
 
   defp days_text(seconds), do: "#{Float.round(seconds / 86_400, 1)} days"

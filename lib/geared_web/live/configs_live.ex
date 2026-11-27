@@ -43,6 +43,8 @@ defmodule GearedWeb.ConfigsLive do
         </:subtitle>
       </.page_header>
 
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
+
       <.card id="configs" title="Configurations">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
@@ -59,7 +61,7 @@ defmodule GearedWeb.ConfigsLive do
               </tr>
             </thead>
             <tbody class="text-xs">
-              <tr :for={c <- @configs} class="border-t border-border">
+              <tr :for={c <- @configs} id={"config-#{c.fingerprint}"} class="border-t border-border">
                 <td class="py-2.5 pr-4">
                   {c.fingerprint}
                   <.low_confidence
@@ -73,7 +75,15 @@ defmodule GearedWeb.ConfigsLive do
                   {c.parts |> Map.keys() |> Enum.sort() |> Enum.join(", ")}
                 </td>
                 <td class="py-2.5 pr-4 text-muted-foreground">{ago(c.first_seen)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{c.sessions}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">
+                  <.link
+                    id={"config-#{c.fingerprint}-sessions"}
+                    navigate={Filters.path(@range, @access, "/sessions", config: c.fingerprint)}
+                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                  >
+                    {c.sessions}
+                  </.link>
+                </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{money(c.spend_per_session)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{c.merged}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{money(c.spend_per_change)}</td>

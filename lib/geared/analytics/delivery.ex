@@ -50,10 +50,10 @@ defmodule Geared.Analytics.Delivery do
 
     %{
       funnel: [
-        stage("Sessions", ids, costs),
-        stage("With a commit", committed, costs),
-        stage("In a pull request", in_pr, costs),
-        stage("In a merged pull request", merged, costs)
+        stage(:all, "Sessions", ids, costs),
+        stage(:committed, "With a commit", committed, costs),
+        stage(:pull_request, "In a pull request", in_pr, costs),
+        stage(:merged, "In a merged pull request", merged, costs)
       ],
       repos: repos(commits, links, prs, costs),
       agents: agents(sessions, committed, links, prs, costs),
@@ -64,9 +64,24 @@ defmodule Geared.Analytics.Delivery do
     }
   end
 
-  defp stage(label, ids, costs) do
+  @doc """
+  The sessions of the repository row of `delivery/1`: the sessions with a
+  commit or a pull request link in `repo`.
+  """
+  def repo_session_ids(filters, repo) do
+    ids = filters |> sessions() |> Map.keys()
+    for r <- commits(ids) ++ links(ids), r.repo == repo, uniq: true, do: r.session_id
+  end
+
+  defp stage(key, label, ids, costs) do
     priced = for id <- ids, c = costs[id], do: c
-    %{label: label, sessions: Enum.count(ids), cost: if(priced != [], do: Enum.sum(priced))}
+
+    %{
+      key: key,
+      label: label,
+      sessions: Enum.count(ids),
+      cost: if(priced != [], do: Enum.sum(priced))
+    }
   end
 
   defp repos(commits, links, prs, costs) do

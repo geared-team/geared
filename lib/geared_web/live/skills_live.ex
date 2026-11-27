@@ -25,8 +25,7 @@ defmodule GearedWeb.SkillsLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    authorize(socket, params, :team, &(&1 |> assign(team: team) |> load()))
+    authorize(socket, params, :team, &load/1)
   end
 
   @impl true
@@ -41,8 +40,7 @@ defmodule GearedWeb.SkillsLive do
       page: page,
       a: page.aggregates,
       grid: Enum.take(Enum.filter(page.aggregates.skills, &(&1.used > 0)), @grid_rows),
-      member?: filters.visible != :all,
-      teams: Analytics.teams(socket.assigns.current_scope.teams)
+      member?: filters.visible != :all
     )
   end
 
@@ -59,18 +57,7 @@ defmodule GearedWeb.SkillsLive do
         </:subtitle>
       </.page_header>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <.pill_group :if={@teams != []}>
-          <.pill
-            :for={team <- [nil | @teams]}
-            id={"team-#{team || "all"}"}
-            active={team == @team}
-            patch={~p"/skills?#{params(@range, team)}"}
-          >
-            {team || "All teams"}
-          </.pill>
-        </.pill_group>
-      </div>
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <p id="skills-coverage" class="text-xs text-muted-foreground">
         {@a.reporting} of {@a.active} active people sent a list of installed skills. Only they count as installed.
@@ -85,7 +72,7 @@ defmodule GearedWeb.SkillsLive do
 
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="skills-installed" title="Installed and used">
-          <.installed skills={@a.skills} />
+          <.installed skills={@a.skills} link={sessions_link(@range, @access)} />
         </.card>
 
         <.card id="skills-lifecycle" title="Lifecycle">
@@ -94,11 +81,14 @@ defmodule GearedWeb.SkillsLive do
       </div>
 
       <.card id="skills-impact" title="Sessions with the skill against other sessions">
-        <.impact rows={Enum.filter(@a.impact, &(&1.sessions > 0))} />
+        <.impact
+          rows={Enum.filter(@a.impact, &(&1.sessions > 0))}
+          link={sessions_link(@range, @access)}
+        />
       </.card>
 
       <.card id="skills-cost" title="What each skill costs">
-        <.cost rows={@a.cost} />
+        <.cost rows={@a.cost} link={sessions_link(@range, @access)} />
       </.card>
 
       <.card id="skills-people" title={if @member?, do: "Your skills", else: "Skills of each person"}>
@@ -108,8 +98,8 @@ defmodule GearedWeb.SkillsLive do
     """
   end
 
-  defp params(range, nil), do: DateRange.query(range)
-  defp params(range, team), do: Map.put(DateRange.query(range), :team, team)
+  # The link of a skill to its sessions.
+  defp sessions_link(range, access), do: &Filters.path(range, access, "/sessions", skill: &1)
 
   ## Adoption grid
 
@@ -262,6 +252,7 @@ defmodule GearedWeb.SkillsLive do
   ## Installed and used
 
   attr :skills, :list, required: true
+  attr :link, :any, required: true
 
   defp installed(assigns) do
     assigns =
@@ -303,11 +294,19 @@ defmodule GearedWeb.SkillsLive do
           <.bar value={s.installed} max={@max} color="var(--chart-2)" label="installed" />
           <.bar value={s.used} max={@max} color="var(--chart-1)" label="used" />
         </div>
+        <.link
+          :if={s.sessions > 0}
+          id={"skill-sessions-#{s.name}"}
+          navigate={@link.(s.name)}
+          class="mt-1 inline-block text-accent-ink hover:underline"
+        >
+          {s.sessions} {if s.sessions == 1, do: "session", else: "sessions"}
+        </.link>
       </li>
     </ul>
     <.empty :if={@skills == []}>No installed skill and no skill run in this period.</.empty>
     <p class="mt-3 text-xs text-muted-foreground">
-      People who have the skill installed, and people who ran it in the period.
+      People who have the skill installed, and people who ran it in the period. The link opens the sessions that ran the skill.
     </p>
     """
   end
@@ -382,6 +381,7 @@ defmodule GearedWeb.SkillsLive do
   ]
 
   attr :rows, :list, required: true
+  attr :link, :any, required: true
 
   defp impact(assigns) do
     assigns = assign(assigns, metrics: @metrics)
@@ -401,7 +401,11 @@ defmodule GearedWeb.SkillsLive do
         </thead>
         <tbody>
           <tr :for={row <- @rows} class="border-t border-border">
-            <td class="py-2 pr-4 font-medium">{row.skill}</td>
+            <td class="py-2 pr-4 font-medium">
+              <.link navigate={@link.(row.skill)} class="hover:text-accent-ink hover:underline">
+                {row.skill}
+              </.link>
+            </td>
             <td class="py-2 pr-4 text-right tabular-nums">{row.sessions} / {row.comparable}</td>
             <td :for={{key, _label, _hint} <- @metrics} class="py-2 pr-4">
               <.dot id={"impact-#{row.skill}-#{key}"} metric={key} value={Map.get(row, key)} />
@@ -480,6 +484,7 @@ defmodule GearedWeb.SkillsLive do
   ## Cost
 
   attr :rows, :list, required: true
+  attr :link, :any, required: true
 
   defp cost(assigns) do
     ~H"""
@@ -499,7 +504,11 @@ defmodule GearedWeb.SkillsLive do
         </thead>
         <tbody>
           <tr :for={row <- @rows} id={"cost-#{row.skill}"} class="border-t border-border">
-            <td class="py-2 pr-4 font-medium">{row.skill}</td>
+            <td class="py-2 pr-4 font-medium">
+              <.link navigate={@link.(row.skill)} class="hover:text-accent-ink hover:underline">
+                {row.skill}
+              </.link>
+            </td>
             <td class="py-2 pr-4 text-right tabular-nums">
               {row.loads}
               <span

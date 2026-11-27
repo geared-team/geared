@@ -70,17 +70,8 @@ defmodule Geared.Analytics.Skills do
   (`visible` of `Geared.Accounts.analytics_filters/3`).
   """
   def page(filters) do
-    long = %{filters | since: DateTime.add(filters.until, -@weeks * @week)}
-    installed = installed(long)
-    aliases = aliases(installed)
-    listed = for i <- installed, i.name, into: MapSet.new(), do: i.name
-
-    {used, unnamed} =
-      long
-      |> used()
-      |> Enum.map(&canonical(&1, aliases))
-      |> Enum.filter(&(&1.via == "tool" or MapSet.member?(listed, &1.skill)))
-      |> split_unnamed()
+    %{long: long, installed: installed, aliases: aliases, used: used, unnamed: unnamed} =
+      runs(filters)
 
     window_used = Enum.filter(used, &in_window?(&1.last, filters))
     window_installed = Enum.filter(installed, &in_window?(&1.last, filters))
@@ -105,6 +96,33 @@ defmodule Geared.Analytics.Skills do
     }
 
     %{aggregates: aggregates, people: person_rows(window_installed, window_used, filters.visible)}
+  end
+
+  @doc """
+  The sessions of the window that used `skill`: the `sessions` of its row
+  in `page/1`.
+  """
+  def session_ids(filters, skill) do
+    %{used: used} = runs(filters)
+    for r <- used, r.skill == skill, in_window?(r.last, filters), uniq: true, do: r.session_id
+  end
+
+  # The installed skills and the named and unnamed runs of the last weeks
+  # before the end of the window.
+  defp runs(filters) do
+    long = %{filters | since: DateTime.add(filters.until, -@weeks * @week)}
+    installed = installed(long)
+    aliases = aliases(installed)
+    listed = for i <- installed, i.name, into: MapSet.new(), do: i.name
+
+    {used, unnamed} =
+      long
+      |> used()
+      |> Enum.map(&canonical(&1, aliases))
+      |> Enum.filter(&(&1.via == "tool" or MapSet.member?(listed, &1.skill)))
+      |> split_unnamed()
+
+    %{long: long, installed: installed, aliases: aliases, used: used, unnamed: unnamed}
   end
 
   defp in_window?(last, filters),

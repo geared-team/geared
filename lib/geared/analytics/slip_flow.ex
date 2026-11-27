@@ -32,8 +32,8 @@ defmodule Geared.Analytics.SlipFlow do
   alias Geared.Outcomes.Deployments
 
   @doc """
-  One flow for each row of `outcomes/1`: its path through the columns,
-  its count (1), its cost, and whether it escaped.
+  One flow for each row of `outcomes/1`, in the same order: its path
+  through the columns, its count (1), its cost, and whether it escaped.
   """
   def flows(rows) do
     deploy_repos = Deployments.deploy_repos()
@@ -140,8 +140,17 @@ defmodule Geared.Analytics.SlipFlow do
 
   @order ~w(opened first_pass follow_up unknown merged open closed checks_passed no_checks checks_failed production not_deployed no_deploy_data held reverted rolled_back failed_checks not_merged)
 
-  @doc "The Sankey of `flows/1`, with the width from `:count` or `:cost`."
-  def chart(flows, measure) when measure in [:count, :cost] do
+  @doc "The label of a node key, for example `\"Merged\"` for `merged`."
+  def node_label(key), do: @nodes |> Map.fetch!(key) |> elem(0)
+
+  @doc "The node keys of the chart."
+  def node_keys, do: @order
+
+  @doc """
+  The Sankey of `flows/1`, with the width from `:count` or `:cost`. `href`
+  makes the link of a node from its key: the list of its pull requests.
+  """
+  def chart(flows, measure, href \\ nil) when measure in [:count, :cost] do
     paths = for f <- flows, do: {f.keys, Map.fetch!(f, measure)}
 
     names = [
@@ -155,7 +164,13 @@ defmodule Geared.Analytics.SlipFlow do
 
     Sankey.build(paths, names, fn _, key ->
       {label, tone} = @nodes[key]
-      %{label: label, tone: tone, rank: Enum.find_index(@order, &(&1 == key))}
+
+      %{
+        label: label,
+        tone: tone,
+        rank: Enum.find_index(@order, &(&1 == key)),
+        href: href && href.(key)
+      }
     end)
   end
 end

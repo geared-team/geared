@@ -22,19 +22,7 @@ defmodule Geared.Analytics.Configs do
   def min_sessions, do: @min_sessions
 
   def configs(filters) do
-    rows =
-      from(e in Event,
-        where: e.kind == "session_config",
-        select: %{
-          session_id: e.session_id,
-          fingerprint: fragment("?->>'fingerprint'", e.data),
-          parts: fragment("?->'parts'", e.data),
-          time: e.time
-        }
-      )
-      |> scope(Map.delete(filters, :person))
-      |> person_sessions(filters)
-      |> Repo.all()
+    rows = rows(filters)
 
     ids = rows |> Enum.map(& &1.session_id) |> Enum.uniq()
     costs = session_costs(ids)
@@ -63,6 +51,26 @@ defmodule Geared.Analytics.Configs do
       }
     end)
     |> Enum.sort_by(& &1.first_seen, {:desc, DateTime})
+  end
+
+  @doc "The sessions of the group of `fingerprint` in `configs/1`."
+  def session_ids(filters, fingerprint) do
+    for r <- rows(filters), r.fingerprint == fingerprint, uniq: true, do: r.session_id
+  end
+
+  defp rows(filters) do
+    from(e in Event,
+      where: e.kind == "session_config",
+      select: %{
+        session_id: e.session_id,
+        fingerprint: fragment("?->>'fingerprint'", e.data),
+        parts: fragment("?->'parts'", e.data),
+        time: e.time
+      }
+    )
+    |> scope(Map.delete(filters, :person))
+    |> person_sessions(filters)
+    |> Repo.all()
   end
 
   defp merged_by_session(ids) do

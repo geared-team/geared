@@ -26,7 +26,7 @@ defmodule GearedWeb.DashboardLive do
       params,
       :team,
       &(&1
-        |> assign(team: blank(params["team"]), agent: blank(params["agent"]))
+        |> assign(agent: blank(params["agent"]))
         |> load())
     )
   end
@@ -62,7 +62,6 @@ defmodule GearedWeb.DashboardLive do
     agents = Analytics.agents()
 
     assign(socket,
-      teams: Analytics.teams(socket.assigns.current_scope.teams),
       agents: agents,
       s: s,
       previous: previous,
@@ -115,27 +114,20 @@ defmodule GearedWeb.DashboardLive do
         <.button navigate={~p"/setup"} variant="primary" class="mt-5">Connect an agent</.button>
       </div>
 
-      <div id="filters" class="flex flex-wrap items-center gap-2">
-        <.pill_group :if={length(@agents) > 1}>
+      <div :if={length(@agents) > 1} id="agent-filter" class="flex flex-wrap items-center gap-2">
+        <.pill_group>
           <.pill
             :for={agent <- [nil | @agents]}
             id={"agent-#{agent || "all"}"}
             active={agent == @agent}
-            patch={~p"/usage?#{params(@range, agent, @team)}"}
+            patch={GearedWeb.Table.with_query(@range, agent: agent)}
           >
             {if agent, do: agent_label(agent), else: "All agents"}
           </.pill>
         </.pill_group>
-        <.pill_group :if={@teams != []}>
-          <.pill
-            :for={team <- [nil | @teams]}
-            active={team == @team}
-            patch={~p"/usage?#{params(@range, @agent, team)}"}
-          >
-            {team || "All teams"}
-          </.pill>
-        </.pill_group>
       </div>
+
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <section id="headline" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat
@@ -143,6 +135,7 @@ defmodule GearedWeb.DashboardLive do
           label={Metrics.name(:sessions)}
           value={Metrics.format(:sessions, @s.headline.sessions)}
           change={change(@s.headline, @previous, :sessions)}
+          href={Filters.path(@range, @access, "/sessions")}
         />
         <.stat
           id="stat-cost"
@@ -251,7 +244,9 @@ defmodule GearedWeb.DashboardLive do
           <.rows rows={
             for m <- @s.models do
               {"#{m.model || "unknown"} · #{agent_label(m.agent)}",
-               if(m.cost, do: usd(m.cost), else: "not priced"), compact(m.tokens), nil}
+               if(m.cost, do: usd(m.cost), else: "not priced"), compact(m.tokens), nil,
+               m.model &&
+                 Filters.path(@range, @access, "/sessions", model: m.model, agent: m.agent)}
             end
           } />
           <.empty :if={@s.models == []} />
@@ -260,7 +255,8 @@ defmodule GearedWeb.DashboardLive do
         <.card id="cost-by-team" title="Cost by team">
           <.rows rows={
             for {team, cost} <- @s.cost_by_team do
-              {team || "no team.name", usd(cost), share_label(cost, @s.headline.cost), nil}
+              {team || "no team.name", usd(cost), share_label(cost, @s.headline.cost), nil,
+               team && Filters.path(@range, @access, "/sessions", team: team)}
             end
           } />
           <.empty :if={@s.cost_by_team == []} />
@@ -276,7 +272,8 @@ defmodule GearedWeb.DashboardLive do
           <.rows rows={
             for t <- Enum.take(Enum.filter(@s.tool_results, &(&1.failures > 0)), 8) do
               {t.tool || "unknown tool", "#{t.failures} / #{t.calls}",
-               share_label(t.failures, t.calls), nil}
+               share_label(t.failures, t.calls), nil,
+               t.tool && Filters.path(@range, @access, "/sessions", tool_error: t.tool)}
             end
           } />
         </.card>
@@ -335,7 +332,7 @@ defmodule GearedWeb.DashboardLive do
           <p class="text-sm text-muted-foreground">
             See which tools people approve by hand, and which allow rules would remove those prompts.
           </p>
-          <.button navigate={~p"/permissions?#{params(@range, @agent, @team)}"} class="mt-4">
+          <.button navigate={Filters.path(@range, @access, "/permissions")} class="mt-4">
             Open report <.icon name="hero-arrow-right-micro" class="size-4" />
           </.button>
         </.card>
@@ -395,7 +392,7 @@ defmodule GearedWeb.DashboardLive do
           <.empty :if={@s.recent_sessions == []} />
         </div>
         <p class="mt-3">
-          <.button id="all-sessions" navigate={~p"/sessions?#{params(@range, @agent, @team)}"}>
+          <.button id="all-sessions" navigate={Filters.path(@range, @access, "/sessions")}>
             All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
           </.button>
         </p>
@@ -485,13 +482,6 @@ defmodule GearedWeb.DashboardLive do
 
   defp budget_share(burn),
     do: " of the #{usd(burn.budget)} budget, #{round(burn.spent / burn.budget * 100)}%"
-
-  defp params(range, agent, team) do
-    range
-    |> DateRange.query()
-    |> Map.merge(%{agent: agent, team: team})
-    |> Map.reject(fn {_, v} -> is_nil(v) end)
-  end
 
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v

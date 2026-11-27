@@ -19,8 +19,7 @@ defmodule GearedWeb.OverviewLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    authorize(socket, params, :team, &(&1 |> assign(team: team) |> load()))
+    authorize(socket, params, :team, &load/1)
   end
 
   @impl true
@@ -33,8 +32,7 @@ defmodule GearedWeb.OverviewLive do
     assign(socket,
       no_data?: is_nil(Analytics.first_time()),
       overview: period.overview,
-      report: Leverage.report_data(filters, period, DateRange.query(socket.assigns.range)),
-      teams: Analytics.teams(socket.assigns.current_scope.teams)
+      report: Leverage.report_data(filters, period, DateRange.query(socket.assigns.range))
     )
   end
 
@@ -58,17 +56,7 @@ defmodule GearedWeb.OverviewLive do
         </p>
       </.card>
 
-      <div id="filters" class="flex flex-wrap items-center gap-2">
-        <.pill_group :if={@teams != []}>
-          <.pill
-            :for={team <- [nil | @teams]}
-            active={team == @team}
-            patch={~p"/?#{params(@range, team)}"}
-          >
-            {team || "All teams"}
-          </.pill>
-        </.pill_group>
-      </div>
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <Leverage.report report={@report} />
 
@@ -95,7 +83,16 @@ defmodule GearedWeb.OverviewLive do
                 id={"by-team-#{t.team || "none"}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
+                <td class="py-2.5 pr-4 text-sm">
+                  <.link
+                    :if={t.team}
+                    navigate={Filters.path(@range, @access, "/sessions", team: t.team)}
+                    class="hover:text-accent-ink"
+                  >
+                    {t.team}
+                  </.link>
+                  <span :if={!t.team}>no team.name</span>
+                </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {Metrics.format(:deliveries, t.deliveries)}
                 </td>
@@ -130,10 +127,6 @@ defmodule GearedWeb.OverviewLive do
     </Layouts.app>
     """
   end
-
-  defp params(range, team),
-    do:
-      range |> DateRange.query() |> Map.put(:team, team) |> Map.reject(fn {_, v} -> is_nil(v) end)
 
   attr :metric, :atom, required: true
 
