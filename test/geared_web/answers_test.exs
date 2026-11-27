@@ -90,6 +90,7 @@ defmodule GearedWeb.AnswersTest do
 
     all = Answers.answers(numbers(autonomous_deliveries: 8, ratio: nil), nil, context())
     assert all.ratio.value == "8 delivered"
+    assert all.ratio.low_confidence == nil
     assert all.ratio.sentence =~ "all from autonomous sessions"
   end
 

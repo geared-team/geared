@@ -173,7 +173,7 @@ defmodule GearedWeb.PeopleSections do
     change =
       previous &&
         Metrics.change(metric, value, Map.fetch!(previous, field),
-          noise: low != nil or Metrics.low_confidence(metric, previous) != nil
+          noise: Metrics.few?(metric, row) or Metrics.few?(metric, previous)
         )
 
     assigns = assign(assigns, value: value, low: low, change: change)

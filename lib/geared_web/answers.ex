@@ -51,11 +51,12 @@ defmodule GearedWeb.Answers do
   defp finish(%{value: "–"} = answer, metric, _now, _change),
     do: Map.merge(answer, %{metric: metric, change: nil, low_confidence: nil})
 
+  # A count in place of the ratio, such as "8 delivered", has no label.
   defp finish(answer, metric, now, change) do
     Map.merge(answer, %{
       metric: metric,
       change: change.(metric),
-      low_confidence: Metrics.low_confidence(metric, now)
+      low_confidence: Map.get(now, @fields[metric]) && Metrics.low_confidence(metric, now)
     })
   end
 
@@ -66,9 +67,7 @@ defmodule GearedWeb.Answers do
 
     Metrics.change(metric, Map.get(now, field), Map.get(previous, field),
       interval: intervals[metric],
-      noise:
-        Metrics.low_confidence(metric, now) != nil or
-          Metrics.low_confidence(metric, previous) != nil
+      noise: Metrics.few?(metric, now) or Metrics.few?(metric, previous)
     )
   end
 

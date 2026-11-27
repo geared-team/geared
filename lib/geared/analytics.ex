@@ -162,12 +162,15 @@ defmodule Geared.Analytics do
   `human` has the human seconds of the window, of the previous window and
   of the weeks of the leverage map, from one query
   (`Geared.Analytics.Timing.human_seconds_windows/2`), so the cards of the
-  home page do not read the spans again.
+  home page do not read the spans again. The same query reads the human
+  seconds of each UTC day of both windows, for the interval of a change
+  (`intervals/2`). Without a previous window there is no change, so it
+  reads no days.
   """
   def period(filters) do
     window = previous_window(filters)
     windows = [filters | if(window, do: [window], else: [])]
-    days = Map.new(windows, &{&1, day_windows(&1)})
+    days = if window, do: Map.new(windows, &{&1, day_windows(&1)}), else: %{}
 
     human =
       Geared.Analytics.Timing.human_seconds_windows(
@@ -177,8 +180,14 @@ defmodule Geared.Analytics do
       )
 
     with_days = fn w ->
-      day_seconds = Map.new(days[w], fn {day, key} -> {day, human[key].total} end)
-      Map.put(human[{w.since, w.until}], :days, day_seconds)
+      case days[w] do
+        nil ->
+          human[{w.since, w.until}]
+
+        keys ->
+          day_seconds = Map.new(keys, fn {day, key} -> {day, human[key].total} end)
+          Map.put(human[{w.since, w.until}], :days, day_seconds)
+      end
     end
 
     overview = overview(filters, with_days.(filters))

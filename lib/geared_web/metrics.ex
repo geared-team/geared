@@ -28,6 +28,7 @@ defmodule GearedWeb.Metrics do
       name: "Approvals by hand",
       base: "tool permission prompts that a person approved",
       short: "prompts approved by a person",
+      unit: "approvals",
       format: &Format.int/1,
       direction: :neutral,
       rate: false,
@@ -38,6 +39,7 @@ defmodule GearedWeb.Metrics do
       base:
         "agent pull requests merged and agent commits pushed to the default branch, from all sessions",
       short: "all sessions",
+      unit: "deliveries",
       format: &Format.int/1,
       direction: :up,
       rate: false,
@@ -47,6 +49,7 @@ defmodule GearedWeb.Metrics do
       name: "Interactive deliveries",
       base: "deliveries of interactive sessions, the deliveries of Leverage",
       short: "interactive sessions",
+      unit: "deliveries",
       format: &Format.int/1,
       direction: :up,
       rate: false,
@@ -56,6 +59,7 @@ defmodule GearedWeb.Metrics do
       name: "Leverage",
       base: "deliveries of interactive sessions per human hour",
       short: "interactive deliveries per human hour",
+      unit: "deliveries per hour",
       format: &__MODULE__.per_hour/1,
       direction: :up,
       rate: false,
@@ -65,6 +69,7 @@ defmodule GearedWeb.Metrics do
       name: "Cost per change",
       base: "all agent spend per delivered change",
       short: "all spend per delivery",
+      unit: "USD",
       format: &Format.usd/1,
       direction: :down,
       rate: false,
@@ -74,6 +79,7 @@ defmodule GearedWeb.Metrics do
       name: "Escape rate",
       base: "share of the delivered changes that escaped",
       short: "share of deliveries",
+      unit: "percent",
       format: &__MODULE__.percent/1,
       direction: :down,
       rate: true,
@@ -83,6 +89,7 @@ defmodule GearedWeb.Metrics do
       name: "Spend",
       base: "cost of all model requests",
       short: "all model requests",
+      unit: "USD",
       format: &Format.usd/1,
       direction: :neutral,
       rate: false,
@@ -92,6 +99,7 @@ defmodule GearedWeb.Metrics do
       name: "Agent pull requests",
       base: "pull requests linked to an agent session in the period",
       short: "linked in the period",
+      unit: "pull requests",
       format: &Format.int/1,
       direction: :neutral,
       rate: false,
@@ -101,6 +109,7 @@ defmodule GearedWeb.Metrics do
       name: "Agent time",
       base: "time that the agents report as active",
       short: "reported by the agents",
+      unit: "duration",
       format: &Format.duration/1,
       direction: :neutral,
       rate: false,
@@ -110,6 +119,7 @@ defmodule GearedWeb.Metrics do
       name: "Active sessions",
       base: "sessions with an event in the period",
       short: "with an event",
+      unit: "sessions",
       format: &Format.int/1,
       direction: :neutral,
       rate: false,
@@ -119,6 +129,7 @@ defmodule GearedWeb.Metrics do
       name: "Commits",
       base: "agent commits in the period",
       short: "agent commits",
+      unit: "commits",
       format: &Format.int/1,
       direction: :up,
       rate: false,
@@ -128,6 +139,7 @@ defmodule GearedWeb.Metrics do
       name: "Human hours",
       base: "human attention in interactive sessions, merged over parallel sessions",
       short: "interactive sessions",
+      unit: "hours",
       format: &__MODULE__.hours/1,
       direction: :neutral,
       rate: false,
@@ -138,6 +150,7 @@ defmodule GearedWeb.Metrics do
       base:
         "lines added plus lines deleted, from the merged pull requests of interactive sessions",
       short: "lines of merged pull requests",
+      unit: "lines",
       format: &__MODULE__.lines/1,
       direction: :neutral,
       rate: false,
@@ -164,9 +177,6 @@ defmodule GearedWeb.Metrics do
   def lines(n) when round(n) == 1, do: "1 line"
   def lines(n), do: "#{round(n)} lines"
 
-  @doc "The threshold of the low confidence label, with its version."
-  def thresholds, do: Map.new(@low_confidence)
-
   @small %{leverage: :leverage, cost_per_change: :cost, escape_rate: :slip, median_size: :size}
 
   @doc """
@@ -176,7 +186,8 @@ defmodule GearedWeb.Metrics do
   its deliveries, or its human hours when the deliveries are enough.
   """
   def low_confidence(metric, row) do
-    if People.small_sample(row)[@small[metric]], do: low_count(metric, row)
+    key = @small[metric]
+    if key && People.small_sample(row)[key], do: low_count(metric, row)
   end
 
   defp low_count(:leverage, row) do
@@ -189,6 +200,16 @@ defmodule GearedWeb.Metrics do
 
   defp low_count(:median_size, row), do: {row.sized, "pull requests"}
   defp low_count(_metric, row), do: {row.deliveries, "deliveries"}
+
+  @doc """
+  Whether the change of `metric` has too few base events in `row`: the
+  value is low confidence, or the base count (`count`, when `row` has it)
+  is below the threshold. A change from such a period is within noise.
+  """
+  def few?(metric, row) do
+    count = Map.get(row, get(metric).count)
+    low_confidence(metric, row) != nil or (is_number(count) and count < @low_confidence[:events])
+  end
 
   @doc "The text of the low confidence label: \"Low confidence: 1 delivery\"."
   def low_confidence_text(1, unit), do: "Low confidence: 1 #{singular(unit)}"

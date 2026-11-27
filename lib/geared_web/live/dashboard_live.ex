@@ -496,8 +496,7 @@ defmodule GearedWeb.DashboardLive do
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v
 
-  # The headline field of each metric. A count below the low confidence
-  # threshold in either window makes its change noise.
+  # The headline field of each metric.
   @fields %{sessions: :sessions, spend: :cost, commits: :commits}
 
   defp change(_current, nil, _metric), do: nil
@@ -505,8 +504,10 @@ defmodule GearedWeb.DashboardLive do
   defp change(current, previous, metric) do
     field = @fields[metric]
     {now, before} = {Map.fetch!(current, field) || 0, Map.fetch!(previous, field) || 0}
-    few = Metrics.thresholds().events
-    Metrics.change(metric, now, before, noise: now < few or before < few)
+
+    Metrics.change(metric, now, before,
+      noise: Metrics.few?(metric, current) or Metrics.few?(metric, previous)
+    )
   end
 
   defp cost_hint(%{estimated_cost: e, cost: c, tokens: t}) when e > 0,
