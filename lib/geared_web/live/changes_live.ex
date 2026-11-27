@@ -480,10 +480,10 @@ defmodule GearedWeb.ChangesLive do
     ~H"""
     <tr id="metric-reach" class="border-t border-border">
       <td class="py-2.5 pr-4 text-sm">Reach: people who {used_text(@selected)}</td>
-      <td id="reach-before" class="py-2.5 pr-4 text-right tabular-nums">
+      <td id="reach-before" class="whitespace-nowrap py-2.5 pr-4 text-right tabular-nums">
         {reach_text(@reach.before)}
       </td>
-      <td id="reach-after" class="py-2.5 pr-4 text-right tabular-nums">
+      <td id="reach-after" class="whitespace-nowrap py-2.5 pr-4 text-right tabular-nums">
         {reach_text(@reach.after)}
       </td>
       <td class="py-2.5 pr-4 text-right">
