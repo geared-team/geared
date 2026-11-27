@@ -117,7 +117,7 @@ pages = [
        end)
 
      period = Analytics.period(f)
-     Analytics.summary(f)
+     Geared.Analytics.SessionList.list(f, limit: 10)
      Analytics.loom(f)
      Leverage.report_data(f, period)
      Analytics.supervision_trend(f)
@@ -131,6 +131,18 @@ pages = [
      Analytics.survival_curve(f)
      rows = f |> Analytics.outcomes() |> Map.fetch!(:rows)
      Geared.Analytics.CostQuality.quadrant(rows, Geared.Analytics.SlipFlow.flows(rows), :agent)
+     columns = GearedWeb.OutcomesLive.columns()
+     table = GearedWeb.Table.params(%{}, columns, {"opened", "desc"})
+     rows |> GearedWeb.Table.sort(table, columns) |> GearedWeb.Table.slice(table)
+   end},
+  # The first page of the waste list and of the sessions list.
+  {"/waste", fn f -> Analytics.CostFlow.sessions(f, "no_commit_code", limit: 50) end},
+  {"/sessions", fn f -> Geared.Analytics.SessionList.list(f, limit: 50) end},
+  # The CSV export of all sessions of the window.
+  {"/export/sessions",
+   fn f ->
+     rows = Geared.Analytics.SessionList.list(f).rows
+     GearedWeb.Table.csv(GearedWeb.SessionsLive.columns(), rows)
    end},
   # The quadrant with one dot for each model, after a click on "Model".
   {"/outcomes (model dots)",
@@ -213,7 +225,8 @@ pages = [
    end},
   # The change impact reads up to 6 weeks on each side of a change. The
   # change is `days` before the end, at most 6 weeks.
-  {"/changes (impact)", fn f ->
+  {"/changes (impact)",
+   fn f ->
      days = min(DateTime.diff(f.until, f.since, :day), 42)
      at = DateTime.add(f.until, -days * 86_400)
      a = %Geared.Annotations.Annotation{id: 0, at: at, team: team}
@@ -221,14 +234,22 @@ pages = [
    end},
   # The chart of parallel sessions on the people page, and the drivers
   # page, read the whole weeks of the window.
-  {"/people (parallel)", fn f ->
+  {"/people (parallel)",
+   fn f ->
      weeks = max(div(DateTime.diff(f.until, f.since, :day), 7), 1)
      rows = Geared.Analytics.Drivers.team_weeks(access, weeks, f.until)
-     Geared.Analytics.Drivers.trend(for r <- rows, r.parallel && r.leverage, do: {r.parallel, r.leverage})
+
+     Geared.Analytics.Drivers.trend(
+       for r <- rows, r.parallel && r.leverage, do: {r.parallel, r.leverage}
+     )
    end},
-  {"/drivers", fn f ->
+  {"/drivers",
+   fn f ->
      weeks = max(div(DateTime.diff(f.until, f.since, :day), 7), 1)
-     access |> Geared.Analytics.Drivers.team_weeks(weeks, f.until) |> Geared.Analytics.Drivers.matrix()
+
+     access
+     |> Geared.Analytics.Drivers.team_weeks(weeks, f.until)
+     |> Geared.Analytics.Drivers.matrix()
    end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
