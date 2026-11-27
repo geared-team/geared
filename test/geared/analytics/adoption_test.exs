@@ -56,11 +56,6 @@ defmodule Geared.Analytics.AdoptionTest do
   defp filters(days \\ 30),
     do: %{since: ago(days), until: DateTime.utc_now(), teams: :all, agent: nil, person: nil}
 
-  test "the habit bands start at 1, 2, 8 and 16 active days" do
-    assert Enum.map([0, 1, 2, 7, 8, 15, 16, 28], &People.band/1) ==
-             ~w(none tried occasional occasional regular regular daily daily)
-  end
-
   test "an active day needs a human prompt in an interactive session or a decision by hand" do
     email = "ana@acme.dev"
 
@@ -98,7 +93,7 @@ defmodule Geared.Analytics.AdoptionTest do
     assert [%{person: ^email, active_days: 2}] = Analytics.people(filters()).people
   end
 
-  test "counts the bands of each team, also of a small team, and divides by the roster" do
+  test "counts the stages of each team, also of a small team, and divides by the roster" do
     # platform: two daily, one regular, one occasional and one tried person.
     active("d1@acme.dev", "platform", 1..16)
     active("d2@acme.dev", "platform", 1..17)
@@ -106,36 +101,55 @@ defmodule Geared.Analytics.AdoptionTest do
     active("o1@acme.dev", "platform", [1, 5])
     # 27 days ago is inside the 28 local days. 28 days ago is not.
     active("t1@acme.dev", "platform", [27, 28])
+    # Active 30 days ago and not since: lapsed.
+    active("l1@acme.dev", "platform", [30])
 
     # data: four daily people.
     for p <- ~w(a b c d), do: active("#{p}@acme.dev", "data", 1..16)
 
-    # The roster of platform has six people, one of them without data. The
-    # emails of the roster match in any case.
+    # The roster of platform has seven people. new@ has no data and old@
+    # was active 70 days ago. The emails of the roster match in any case.
+    active("old@acme.dev", "platform", [70])
     platform = team_fixture("platform")
 
-    for email <- ~w(D1@acme.dev d2@acme.dev r1@acme.dev o1@acme.dev t1@acme.dev new@acme.dev),
+    for email <-
+          ~w(D1@acme.dev d2@acme.dev r1@acme.dev o1@acme.dev t1@acme.dev new@acme.dev old@acme.dev),
         do: Accounts.add_member(unconfirmed_user_fixture(email: email), platform)
 
     ops = team_fixture("ops")
     Accounts.add_member(unconfirmed_user_fixture(email: "x@acme.dev"), ops)
 
-    rows = filters() |> Analytics.adoption(DateTime.utc_now()) |> Map.new(&{&1.team, &1})
+    %{teams: teams, persons: persons} = Analytics.adoption(filters())
+    rows = Map.new(teams, &{&1.team, &1})
 
-    assert rows["platform"].bands == %{
+    assert rows["platform"].stages == %{
+             "not_started" => 1,
              "tried" => 1,
              "occasional" => 1,
              "regular" => 1,
-             "daily" => 2
+             "daily" => 2,
+             "lapsed" => 1
            }
 
-    assert rows["platform"].coverage == {3, 6}
-    assert %{people: 4, bands: %{"daily" => 4}, coverage: :no_roster} = rows["data"]
-    assert %{people: 0, bands: %{"daily" => 0}, coverage: {0, 1}} = rows["ops"]
+    assert rows["platform"].people == 5
+
+    assert rows["platform"].names == %{
+             "lapsed" => ["l1@acme.dev"],
+             "not_started" => ["new@acme.dev"]
+           }
+
+    # old@ was active before the two windows: no stage, and not "not started".
+    assert persons["old@acme.dev"].stage == "none"
+    assert rows["platform"].coverage == {3, 7}
+    assert %{people: 4, stages: %{"daily" => 4}, coverage: :no_roster} = rows["data"]
+
+    assert %{people: 0, stages: %{"not_started" => 1}, coverage: {0, 1}} = rows["ops"]
+
+    # The sparkline counts the active days of each of the last 8 weeks.
+    assert persons["d1@acme.dev"].weekly == [0, 0, 0, 0, 0, 3, 7, 6]
 
     # A member sees only their own data.
-    assert [%{people: 1, bands: %{"daily" => 1}, coverage: {1, 1}}] =
-             %{filters() | person: "d1@acme.dev", teams: ["platform"]}
-             |> Analytics.adoption(DateTime.utc_now())
+    assert %{teams: [%{people: 1, stages: %{"daily" => 1}, coverage: {1, 1}}]} =
+             Analytics.adoption(%{filters() | person: "d1@acme.dev", teams: ["platform"]})
   end
 end

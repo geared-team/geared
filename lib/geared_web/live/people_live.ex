@@ -13,7 +13,7 @@ defmodule GearedWeb.PeopleLive do
 
   alias Geared.{Activity, Analytics, Seats}
   alias Geared.Analytics.{Drivers, Health, TurnClasses}
-  alias Geared.Analytics.{People, Profile}
+  alias Geared.Analytics.{People, Profile, Stages}
   alias GearedWeb.{Charts, PeopleSections, PeopleViz, StatViz, Supervision, Table, Viz}
 
   @class_groups [
@@ -148,7 +148,7 @@ defmodule GearedWeb.PeopleLive do
       table: table,
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
-      adoption: Analytics.adoption(filters, now),
+      adoption: Analytics.adoption(filters),
       turn_mix: turn_mix,
       load_rows: load_rows(load, DateRange.query(socket.assigns.range)),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
@@ -434,30 +434,25 @@ defmodule GearedWeb.PeopleLive do
         </div>
       </.card>
 
-      <.card id="habit" title={"Habit by team: #{DateRange.trailing(@range, "28 days")}"}>
+      <.card id="habit" title={"Adoption stages by team: #{DateRange.trailing(@range, "28 days")}"}>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
               <tr>
                 <.th>Team</.th>
-                <.th :for={band <- Geared.Analytics.People.bands()} numeric>
-                  {String.capitalize(band)}
-                </.th>
+                <.th :for={stage <- Stages.stages()} numeric>{Stages.label(stage)}</.th>
                 <.th numeric>Coverage</.th>
               </tr>
             </thead>
             <tbody class="text-xs">
               <tr
-                :for={t <- @adoption}
+                :for={t <- @adoption.teams}
                 id={"habit-#{t.team || "none"}"}
                 class="border-t border-border"
               >
                 <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <td
-                  :for={band <- Geared.Analytics.People.bands()}
-                  class="py-2.5 pr-4 text-right tabular-nums"
-                >
-                  {t.bands[band]}
+                <td :for={stage <- Stages.stages()} class="py-2.5 pr-4 text-right tabular-nums">
+                  {t.stages[stage]}
                 </td>
                 <td class="py-2.5 text-right tabular-nums">
                   <%= case t.coverage do %>
@@ -470,10 +465,37 @@ defmodule GearedWeb.PeopleLive do
               </tr>
             </tbody>
           </table>
-          <.empty :if={@adoption == []} />
+          <.empty :if={@adoption.teams == []} />
+        </div>
+        <div
+          :for={
+            {t, stage, names} <-
+              for(
+                t <- @adoption.teams,
+                {stage, names} <- Enum.sort(t.names, :desc),
+                names != [],
+                do: {t, stage, names}
+              )
+          }
+          id={"habit-names-#{t.team || "none"}-#{stage}"}
+          class="mt-4 rounded-xl bg-muted/50 p-3 text-sm"
+        >
+          <p class="font-medium">
+            {t.team || "no team.name"}, {String.downcase(Stages.label(stage))}: {length(names)}
+          </p>
+          <p class="mt-1 text-xs text-muted-foreground">{names_note(stage)}</p>
+          <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+            <.link
+              :for={name <- names}
+              navigate={~p"/people/#{name}?#{DateRange.query(@range)}"}
+              class="hover:text-accent-ink"
+            >
+              {name}
+            </.link>
+          </p>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The bands count the active days of each person in the 28 days to the end of the range: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Coverage: the people on the team roster in the regular or daily band, divided by the roster. An admin sets the roster on the admin page.
+          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the 28 days to the end of the range: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Lapsed: active in the 28 days before, not in these 28. Not started: on the team roster, with no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the 28 days. Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. The names show only to the leads of the team and to the admins. Stage rules version {Stages.version()}.
         </p>
       </.card>
 
@@ -556,6 +578,7 @@ defmodule GearedWeb.PeopleLive do
                 <.th>Agents</.th>
                 <.th numeric>Sessions</.th>
                 <.th numeric>Active days</.th>
+                <.th>Stage, 8 weeks</.th>
                 <.th>Last active</.th>
               </tr>
             </thead>
@@ -579,6 +602,16 @@ defmodule GearedWeb.PeopleLive do
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {person.active_days}
                 </td>
+                <td class="py-2.5 pr-4 text-xs">
+                  <span
+                    :if={stage = person.person && @adoption.persons[String.downcase(person.person)]}
+                    id={"stage-#{person.person}"}
+                    class="flex items-center gap-2"
+                  >
+                    <PeopleViz.sparkline id={"spark-#{person.person}"} weeks={stage.weekly} />
+                    {Stages.label(stage.stage)}
+                  </span>
+                </td>
                 <td class="py-2.5 text-xs text-muted-foreground">
                   {ago(person.last_active)}
                 </td>
@@ -588,7 +621,7 @@ defmodule GearedWeb.PeopleLive do
           <.empty :if={@p.people == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order. An active day has a human prompt in an interactive session or a permission prompt answered by hand.
+          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order. An active day has a human prompt in an interactive session or a permission prompt answered by hand. The stage uses the 28 days to the end of the range. The bars show the active days of each of the last 8 weeks.
         </p>
       </.card>
     </Layouts.app>
@@ -615,6 +648,14 @@ defmodule GearedWeb.PeopleLive do
     |> Enum.sum()
     |> share(t.turns)
   end
+
+  defp names_note("lapsed"),
+    do:
+      "Stopped using agents in the last 28 days. A change of work, a tool Geared does not see or friction can cause this."
+
+  defp names_note("not_started"),
+    do:
+      "On the team roster, with no active day in the data. Access, setup or a tool Geared does not see can cause this."
 
   defp short(nil), do: "unknown"
   defp short(person), do: person |> String.split("@") |> hd()

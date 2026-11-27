@@ -8,6 +8,8 @@ defmodule GearedWeb.PeopleViz do
     ring marks a low confidence value.
   - `trend_line/1`: one metric of one person for each week.
   - `stacked_area/1`: the agent and model mix of a team over time.
+  - `sparkline/1`: the active days of each of the last weeks.
+  - `share_dots/1`: the share of a person next to the team median.
   """
 
   use Phoenix.Component
@@ -488,4 +490,80 @@ defmodule GearedWeb.PeopleViz do
     </figure>
     """
   end
+
+  @doc "A bar for each week: its active days, from 0 to 7. Oldest first."
+  attr :id, :string, required: true
+  attr :weeks, :list, required: true
+
+  def sparkline(assigns) do
+    assigns = assign(assigns, :bars, Enum.with_index(assigns.weeks))
+
+    ~H"""
+    <svg
+      id={@id}
+      width="48"
+      height="16"
+      viewBox="0 0 48 16"
+      role="img"
+      aria-label={"Active days per week, last #{length(@weeks)} weeks: #{Enum.join(@weeks, ", ")}"}
+      class="inline-block shrink-0 align-middle"
+    >
+      <title>Active days per week, oldest first: {Enum.join(@weeks, ", ")}</title>
+      <rect
+        :for={{days, i} <- @bars}
+        x={i * 6}
+        y={16 - max(days / 7 * 16, 1)}
+        width="4"
+        height={max(days / 7 * 16, 1)}
+        rx="1"
+        fill={if(days > 0, do: "var(--chart-2)", else: "var(--border)")}
+      />
+    </svg>
+    """
+  end
+
+  @doc """
+  A track from 0% to 100% with a dot at the share of the person and a
+  tick at the team median. Either can be nil.
+  """
+  attr :id, :string, required: true
+  attr :share, :any, required: true
+  attr :median, :any, required: true
+
+  def share_dots(assigns) do
+    ~H"""
+    <svg
+      id={@id}
+      width="120"
+      height="14"
+      viewBox="0 0 120 14"
+      role="img"
+      aria-label={"Person #{pct(@share)}, team median #{pct(@median)}"}
+      class="block shrink-0"
+    >
+      <line
+        x1="4"
+        x2="116"
+        y1="7"
+        y2="7"
+        stroke="var(--border)"
+        stroke-width="2"
+        stroke-linecap="round"
+      />
+      <line
+        :if={@median}
+        x1={4 + @median * 112}
+        x2={4 + @median * 112}
+        y1="1"
+        y2="13"
+        stroke="var(--muted-foreground)"
+        stroke-width="2"
+      />
+      <circle :if={@share} cx={4 + @share * 112} cy="7" r="4" fill="var(--accent-ink)" />
+    </svg>
+    """
+  end
+
+  defp pct(nil), do: "not known"
+  defp pct(share), do: "#{round(share * 100)}%"
 end

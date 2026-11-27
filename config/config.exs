@@ -48,6 +48,14 @@ config :swoosh, :api_client, false
 # when a value changes, so a reader can tell the rules apart.
 config :geared, :low_confidence, version: 1, events: 10, human_hours: 10
 
+# The adoption stages of a person (`Geared.Analytics.Stages`): the fewest
+# active days of each stage in a window of `window_days` counted days.
+# Raise the version when a value changes.
+config :geared, :adoption_stages,
+  version: 1,
+  window_days: 28,
+  stages: [daily: 16, regular: 8, occasional: 2, tried: 1]
+
 # Configure LiveView
 config :phoenix_live_view,
   # the attribute set on all root tags. Used for Phoenix.LiveView.ColocatedCSS.
