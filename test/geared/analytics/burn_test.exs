@@ -115,23 +115,6 @@ defmodule Geared.Analytics.BurnTest do
     assert Burn.burn(%{filters | teams: ["platform", "growth"]}, now).budget == nil
   end
 
-  test "the seat cost of the month is a fixed amount in the total, the forecast and the alerts" do
-    now = DateTime.utc_now()
-    request("a1", DateTime.add(now, -1), 4.0, "platform", "ana@acme.com")
-    request("g1", DateTime.add(now, -1), 5.0, "growth", "cy@acme.com")
-    {:ok, _} = Geared.Seats.save(%{"claude_code" => "4", "claude_code_price" => "30"})
-
-    filters = %{teams: ["platform"], person: nil, agent: nil, visible: []}
-    burn = Burn.burn(filters, now)
-
-    # Platform has 1 of the 2 active people, so it gets half of the whole month.
-    month = 4 * 30.0 / 2
-    assert_in_delta burn.seats, month, 1.0e-9
-    assert_in_delta burn.spent, 4.0 + month, 1.0e-9
-    assert burn.forecast.low >= burn.spent
-    assert_in_delta burn.spent, Notify.month_spend("platform", now), 1.0e-9
-  end
-
   test "the month follows the minimum group" do
     now = DateTime.utc_now()
     request("a1", DateTime.add(now, -1), 4.0, "platform", "ana@acme.com")

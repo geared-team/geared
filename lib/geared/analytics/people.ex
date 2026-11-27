@@ -449,9 +449,17 @@ defmodule Geared.Analytics.People do
   """
   def seats(filters, seats, now) do
     last =
-      filters
-      |> Map.merge(%{since: DateTime.add(now, -90 * 86_400), until: now})
-      |> last_use(Map.keys(seats))
+      Rollups.all(
+        "session_hours",
+        Map.merge(filters, %{since: DateTime.add(now, -90 * 86_400), until: now}),
+        """
+        SELECT agent, person, max(last) AS last FROM rows
+        WHERE events > 0 AND person IS NOT NULL AND agent = ANY($9)
+        GROUP BY agent, person
+        """,
+        [Map.keys(seats)]
+      )
+      |> Enum.map(&%{&1 | last: utc(&1.last)})
       |> Enum.group_by(& &1.agent)
 
     for {agent, count} <- Enum.sort(seats) do
@@ -467,25 +475,5 @@ defmodule Geared.Analytics.People do
         idle: Enum.sort_by(idle, & &1.last, DateTime)
       }
     end
-  end
-
-  @doc """
-  The last row of each person with each agent in `agents`, in the filters,
-  as `%{agent, person, last, interactive}`. `interactive` is true when the
-  person had an interactive session of the agent (`Geared.Analytics.Modes`).
-  Rows without a person do not count.
-  """
-  def last_use(filters, agents) do
-    Rollups.all(
-      "session_hours",
-      filters,
-      """
-      SELECT agent, person, max(last) AS last, bool_or(interactive) AS interactive FROM rows
-      WHERE events > 0 AND person IS NOT NULL AND agent = ANY($9)
-      GROUP BY agent, person
-      """,
-      [agents]
-    )
-    |> Enum.map(&%{&1 | last: utc(&1.last)})
   end
 end

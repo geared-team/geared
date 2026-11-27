@@ -9,10 +9,8 @@ defmodule Geared.Notify do
     setting with its own webhook gets the digest of its team, and the
     setting without a team gets the digest of all teams.
   - A budget alert is due when the spend of the current calendar month, in
-    the dashboard time zone, reaches 80% and 100% of the budget. The spend
-    includes the seat cost of the month, as on the burn-up of the usage
-    page (`Geared.Analytics.Burn`). An alert goes to the webhook of its
-    team, else to the webhook for all teams.
+    the dashboard time zone, reaches 80% and 100% of the budget. An alert
+    goes to the webhook of its team, else to the webhook for all teams.
   - The webhook for all teams is a view for all teams, so its alerts follow
     the minimum group of the month (`Geared.Analytics.Privacy.withheld?/1`).
     An alert of a small team goes only to the webhook of that team, and the
@@ -123,14 +121,8 @@ defmodule Geared.Notify do
     end
   end
 
-  @doc """
-  The spend of a team (nil for all teams) in the calendar month of `now`,
-  with the seat cost of the month (`Geared.Analytics.Burn.month_seat_cost/2`).
-  """
-  def month_spend(team, now) do
-    filters = month_filters(team, now)
-    Analytics.total_spend(filters) + (Analytics.Burn.month_seat_cost(filters, now) || 0.0)
-  end
+  @doc "The spend of a team (nil for all teams) in the calendar month of `now`."
+  def month_spend(team, now), do: team |> month_filters(now) |> Analytics.total_spend()
 
   # The filters of a team (nil for all teams) in the calendar month of `now`.
   defp month_filters(team, now) do

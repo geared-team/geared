@@ -44,25 +44,6 @@ defmodule GearedWeb.OverviewLiveTest do
     refute has_element?(view, "#connect-first")
   end
 
-  test "the Cost answer shows the seat cost, or a link to set seat prices", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/?range=7d")
-    assert has_element?(view, ~s(#friction-no-seat-price a[href="/settings"]))
-
-    {:ok, _} = Geared.Seats.save(%{"claude_code" => "2", "claude_code_price" => "50"})
-
-    # The whole previous calendar month costs exactly the seat prices.
-    first =
-      Date.utc_today() |> Date.beginning_of_month() |> Date.add(-1) |> Date.beginning_of_month()
-
-    last = Date.end_of_month(first)
-
-    {:ok, view, _html} =
-      live(conn, ~p"/?#{%{from: Date.to_iso8601(first), to: Date.to_iso8601(last)}}")
-
-    assert has_element?(view, "#friction", "Seats cost $100.00 in this period.")
-    refute has_element?(view, "#friction-no-seat-price")
-  end
-
   # A session with a human prompt, a turn of `human_seconds` and one merged
   # pull request for each of `sizes` (lines added, 0 deleted), numbered
   # from `first`, at `at`.

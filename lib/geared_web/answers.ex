@@ -4,10 +4,7 @@ defmodule GearedWeb.Answers do
   cannot know gets a sentence that says why and what to do, never a zero.
 
   Each answer is a map: `value` (the big number), `sentence`, `delta`
-  (`{text, tone}` or nil) and `caveat` (or nil). The Cost answer also has
-  `seats`: `:no_price` when no agent has a seat price, or `{:full, text}`,
-  the cost per change with the seat cost (`Geared.Analytics.SeatCost`).
-  The value and the delta stay usage only. A Leverage answer with a
+  (`{text, tone}` or nil) and `caveat` (or nil). A Leverage answer with a
   ratio also has `size`: the median size of a delivery, its change and a
   `warning` when Leverage rose only because the changes became smaller.
   """
@@ -17,8 +14,7 @@ defmodule GearedWeb.Answers do
   @doc """
   `context` has `github` (`:no_token`, `:no_links` or `:ok`), `coverage`
   (`%{otel_sessions: n, with_hook: n}`) and, when known, `baseline`: the
-  agent and human numbers of `Geared.Analytics.Outcomes.baseline/1`, and
-  `seat_cost`: the seat cost of the period, or nil without a seat price.
+  agent and human numbers of `Geared.Analytics.Outcomes.baseline/1`.
   `previous` is nil when the data does not cover the whole previous period.
   """
   def answers(now, previous, context) do
@@ -26,10 +22,7 @@ defmodule GearedWeb.Answers do
 
     %{
       ratio: ratio(now, previous, context) |> Map.put_new(:caveat, caveat),
-      friction:
-        friction(now, previous)
-        |> with_seats(now, Map.get(context, :seat_cost))
-        |> Map.put_new(:caveat, caveat),
+      friction: friction(now, previous) |> Map.put_new(:caveat, caveat),
       slip: now |> slip(previous) |> with_baseline(Map.get(context, :baseline))
     }
   end
@@ -179,26 +172,6 @@ defmodule GearedWeb.Answers do
         "Agents spent #{usd(now.spend)} for #{changes(now.deliveries)}: #{usd(now.spend_per_delivery)} per change.#{idle}#{production(now)}",
       delta: delta(now.spend_per_delivery, previous && previous.spend_per_delivery, :down)
     }
-  end
-
-  defp with_seats(answer, _now, nil), do: Map.put(answer, :seats, :no_price)
-
-  defp with_seats(answer, %{deliveries: 0}, seats),
-    do: %{answer | sentence: answer.sentence <> " Seats cost #{usd(seats)} in this period."}
-
-  defp with_seats(answer, now, seats) do
-    full = now.spend + seats
-
-    share =
-      if full > 0, do: " Seats are #{percent(seats / full)} of the full cost.", else: ""
-
-    Map.merge(answer, %{
-      sentence:
-        answer.sentence <>
-          " Seats cost #{usd(seats)} in this period. With seats, the full cost is #{usd(full / now.deliveries)} per change." <>
-          share,
-      seats: {:full, usd(full / now.deliveries)}
-    })
   end
 
   defp slip(%{survival: nil, rework: nil, rejected: nil} = now, _previous)
