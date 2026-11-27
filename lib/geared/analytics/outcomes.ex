@@ -83,20 +83,26 @@ defmodule Geared.Analytics.Outcomes do
   session, as in the overview.
   """
   def baseline(filters) do
-    # The links of each pull request, through the index on their URL.
+    in_window = &where(&1, [p], p.merged_at >= ^filters.since and p.merged_at < ^filters.until)
+
+    # No link of a pull request is older than its first link
+    # (`Geared.Outcomes.refresh_first_links/1`), so the links start at the
+    # first link of the pull requests of the window. Without a first link,
+    # no pull request of the window has a link. The time is a parameter, so
+    # the planner knows the range.
+    first = PullRequest |> in_window.() |> select([p], min(p.first_linked_at)) |> Repo.one()
+    first = first || filters.until
+
     links =
       from(e in Event,
-        where: e.kind == "pull_request" and fragment("?->>'url'", e.data) == parent_as(:pr).url,
+        where: e.kind == "pull_request" and e.time >= ^first,
+        where: fragment("?->>'url'", e.data) == parent_as(:pr).url,
         select: 1
       )
       |> access(Map.delete(filters, :person))
       |> person_sessions(filters)
 
-    merged = fn query ->
-      query
-      |> where([p], p.merged_at >= ^filters.since and p.merged_at < ^filters.until)
-      |> Repo.all()
-    end
+    merged = &(&1 |> in_window.() |> Repo.all())
 
     agent = merged.(from(p in PullRequest, as: :pr, where: exists(subquery(links))))
     repos = agent |> Enum.map(& &1.repo) |> Enum.uniq()
