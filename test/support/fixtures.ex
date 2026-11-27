@@ -20,8 +20,10 @@ defmodule Geared.Fixtures do
   Takes the lock for pull request inserts until the end of the test. Async
   tests share URLs, and a test transaction never commits. Two tests that
   insert the same two URLs in opposite order wait on each other in the
-  unique index, and Postgres ends one with a deadlock. Call it before each
-  insert of pull requests in a test.
+  unique index, and Postgres ends one with a deadlock. A module that
+  inserts pull requests sets `@moduletag :pull_requests`, so the sandbox
+  setup takes this lock before the test writes any other row. The lock is
+  reentrant, so the calls before each insert do nothing more.
   """
   def lock_pull_requests, do: Geared.Repo.query!("SELECT pg_advisory_xact_lock(7311001)")
 

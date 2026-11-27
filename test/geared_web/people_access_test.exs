@@ -7,6 +7,8 @@ defmodule GearedWeb.PeopleAccessTest do
 
   use GearedWeb.ConnCase, async: true
 
+  @moduletag :pull_requests
+
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
   alias Geared.{Accounts, Ingest}

@@ -7,6 +7,8 @@ defmodule Geared.OutcomesTest do
 
   use Geared.DataCase, async: true
 
+  @moduletag :pull_requests
+
   alias Geared.{Analytics, Ingest, Outcomes}
   alias Geared.Activity
   alias Geared.Activity.Event

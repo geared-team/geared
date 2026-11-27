@@ -1,6 +1,8 @@
 defmodule GearedWeb.ChangesLiveTest do
   use GearedWeb.ConnCase, async: true
 
+  @moduletag :pull_requests
+
   import Phoenix.LiveViewTest
   import Geared.Fixtures
 

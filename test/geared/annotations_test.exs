@@ -2,6 +2,8 @@ defmodule Geared.AnnotationsTest do
   # One test changes the global time zone setting, so the module is not async.
   use Geared.DataCase, async: false
 
+  @moduletag :pull_requests
+
   alias Geared.{Analytics, Annotations, Ingest}
   alias Geared.Accounts.Scope
   alias Geared.Annotations.{Annotation, Comparison}

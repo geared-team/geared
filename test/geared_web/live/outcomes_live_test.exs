@@ -1,6 +1,8 @@
 defmodule GearedWeb.OutcomesLiveTest do
   use GearedWeb.ConnCase, async: true
 
+  @moduletag :pull_requests
+
   import Phoenix.LiveViewTest
   alias Geared.Activity
   alias Geared.Activity.Event

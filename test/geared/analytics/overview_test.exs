@@ -1,6 +1,8 @@
 defmodule Geared.Analytics.OverviewTest do
   use Geared.DataCase, async: true
 
+  @moduletag :pull_requests
+
   alias Geared.{Analytics, Ingest}
   alias Geared.Outcomes.PullRequest
 

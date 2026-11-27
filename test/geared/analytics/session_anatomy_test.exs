@@ -3,6 +3,8 @@ defmodule Geared.Analytics.SessionAnatomyTest do
   # other job tests.
   use Geared.DataCase, async: false
 
+  @moduletag :pull_requests
+
   alias Geared.{Ingest, Rollups}
   alias Geared.Analytics.{SessionAnatomy, Timing}
 

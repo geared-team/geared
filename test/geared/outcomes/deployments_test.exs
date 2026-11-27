@@ -6,6 +6,8 @@ defmodule Geared.Outcomes.DeploymentsTest do
   # 329bb94 is the squash commit of pull request 1862.
   use Geared.DataCase, async: true
 
+  @moduletag :pull_requests
+
   alias Geared.{Analytics, Ingest}
   alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery}
 

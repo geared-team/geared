@@ -1,6 +1,8 @@
 defmodule Geared.Analytics.CostQualityTest do
   use Geared.DataCase, async: true
 
+  @moduletag :pull_requests
+
   alias Geared.Ingest
   alias Geared.Analytics.CostQuality
 

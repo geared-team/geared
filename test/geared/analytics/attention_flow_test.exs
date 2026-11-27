@@ -3,6 +3,8 @@ defmodule Geared.Analytics.AttentionFlowTest do
   # rollup job, so they do not run at the same time as others.
   use Geared.DataCase, async: false
 
+  @moduletag :pull_requests
+
   import Geared.SankeyAssertions
 
   alias Geared.{Ingest, Rollups}

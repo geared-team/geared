@@ -1,6 +1,8 @@
 defmodule Geared.Analytics.TeamWeeksTest do
   use Geared.DataCase, async: false
 
+  @moduletag :pull_requests
+
   alias Geared.{Analytics, Ingest}
   alias Geared.Analytics.TeamWeeks
 

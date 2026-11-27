@@ -38,6 +38,10 @@ defmodule Geared.DataCase do
   def setup_sandbox(tags) do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Geared.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+
+    # A module that inserts pull requests takes their lock before any other
+    # row (see `Geared.Fixtures.lock_pull_requests/0`).
+    if tags[:pull_requests], do: Geared.Fixtures.lock_pull_requests()
   end
 
   @doc """

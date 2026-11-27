@@ -1,6 +1,8 @@
 defmodule GearedWeb.OverviewLiveTest do
   use GearedWeb.ConnCase, async: true
 
+  @moduletag :pull_requests
+
   import Phoenix.LiveViewTest
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}

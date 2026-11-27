@@ -5,6 +5,8 @@ defmodule Geared.Analytics.SlipFlowTest do
   # production.
   use Geared.DataCase, async: true
 
+  @moduletag :pull_requests
+
   import Geared.SankeyAssertions
 
   alias Geared.{Analytics, Ingest, Repo}
