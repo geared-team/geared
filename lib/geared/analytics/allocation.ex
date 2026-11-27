@@ -17,7 +17,7 @@ defmodule Geared.Analytics.Allocation do
   the rows with a key, nil when `total` is 0.
   """
   def split(rows, total, key, cost) do
-    {assigned, _none} = Enum.split_with(rows, &(key.(&1) != nil))
+    assigned = Enum.filter(rows, &(key.(&1) != nil))
     covered = Enum.sum_by(assigned, &(cost.(&1) || 0))
 
     %{
