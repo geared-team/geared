@@ -1,49 +1,124 @@
 defmodule GearedWeb.MetricAgreementTest do
-  # The demo seed locks the data tables, so this module does not run with others.
   use GearedWeb.ConnCase, async: false
 
   @moduletag :pull_requests
-  @moduletag timeout: 180_000
 
-  import ExUnit.CaptureIO
   import Phoenix.LiveViewTest
 
-  alias Geared.Repo
+  alias Geared.{Fixtures, Ingest}
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
-  # A real Claude Code shape: a prompt, then a plan that a person approves.
-  # The turn table counts a plan approval apart, and /permissions counts it.
-  defp plan_approval(at) do
-    record = fn name, time, extra ->
-      %{
-        "timeUnixNano" => "#{DateTime.to_unix(time, :nanosecond)}",
-        "body" => %{"stringValue" => "claude_code.#{name}"},
-        "attributes" =>
-          [attr("session.id", "plan-approval"), attr("user.email", "ana@acme.dev")] ++ extra
-      }
-    end
+  defp record(session, person, name, time, extra) do
+    %{
+      "timeUnixNano" => "#{DateTime.to_unix(time, :nanosecond)}",
+      "body" => %{"stringValue" => "claude_code.#{name}"},
+      "attributes" => [attr("session.id", session), attr("user.email", person)] ++ extra
+    }
+  end
 
-    Geared.Ingest.ingest("logs", %{
+  defp logs(team, records) do
+    Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
-          "resource" => %{"attributes" => [attr("team.name", "platform")]},
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                record.("user_prompt", at, [attr("prompt_length", "120")]),
-                record.("tool_decision", DateTime.add(at, 30), [
-                  attr("tool_name", "ExitPlanMode"),
-                  attr("tool_use_id", "plan-1"),
-                  attr("decision", "accept"),
-                  attr("source", "user_temporary")
-                ])
-              ]
-            }
-          ]
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [%{"logRecords" => records}]
         }
       ]
     })
+  end
+
+  defp request(session, person, time, cost, extra \\ []) do
+    record(session, person, "api_request", time, [
+      attr("request_id", "#{session}-#{DateTime.to_unix(time)}"),
+      attr("cost_usd", "#{cost}")
+      | extra
+    ])
+  end
+
+  defp prompt(session, person, time),
+    do: record(session, person, "user_prompt", time, [attr("prompt_length", "120")])
+
+  defp approval(session, person, time, tool) do
+    record(session, person, "tool_decision", time, [
+      attr("tool_name", tool),
+      attr("tool_use_id", "#{session}-#{tool}"),
+      attr("decision", "accept"),
+      attr("source", "user_temporary")
+    ])
+  end
+
+  # The session links an agent pull request that merges 2 hours later.
+  defp merged_pr(session, team, number, at) do
+    url = "https://github.com/acme/#{team}/pull/#{number}"
+
+    Ingest.hook(
+      %{
+        "session_id" => session,
+        "tool_use_id" => "#{session}-pr",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(at, 300), :millisecond)}"
+      }
+    )
+
+    Fixtures.pull_request!(%{
+      url: url,
+      repo: "acme/#{team}",
+      number: number,
+      state: "merged",
+      additions: 40,
+      deletions: 10,
+      opened_at: DateTime.add(at, 900),
+      merged_at: DateTime.add(at, 7200),
+      closed_at: DateTime.add(at, 7200),
+      synced_at: DateTime.utc_now(:second)
+    })
+  end
+
+  # Two teams with one interactive session on each of the last 15 days, so
+  # both 7-day windows of the digest have days to resample. Each session has
+  # two prompts, spend, an approval by hand inside its first turn and a
+  # merged pull request. Every third day also has an autonomous session
+  # (`claude -p`) with a merged pull request. Two approvals by hand are
+  # outside the turn count: a plan approval and an approval before the first
+  # prompt of its session. /permissions counts both, so a page that counts
+  # approvals from the turn table shows 2 fewer.
+  defp seed(now) do
+    for day <- 1..15,
+        {team, person, n} <- [{"platform", "ana@acme.dev", 0}, {"mobile", "bo@acme.dev", 1}] do
+      at = DateTime.add(now, -day * 86_400 + n * 1800)
+      id = "#{team}-#{day}"
+
+      logs(team, [
+        prompt(id, person, at),
+        request(id, person, DateTime.add(at, 60), 1.0 + day / 10),
+        approval(id, person, DateTime.add(at, 120), "Bash"),
+        prompt(id, person, DateTime.add(at, 300 + day * 60)),
+        request(id, person, DateTime.add(at, 360 + day * 60), 0.5)
+      ])
+
+      merged_pr(id, team, 100 * n + day, at)
+
+      if rem(day, 3) == 0 do
+        auto = "#{id}-auto"
+        logs(team, [request(auto, person, at, 0.75, [attr("query_source", "sdk")])])
+        merged_pr(auto, team, 1000 + 100 * n + day, at)
+      end
+    end
+
+    at = DateTime.add(now, -3600)
+
+    logs("platform", [
+      prompt("plan", "ana@acme.dev", at),
+      approval("plan", "ana@acme.dev", DateTime.add(at, 30), "ExitPlanMode"),
+      approval("early", "ana@acme.dev", at, "Bash"),
+      prompt("early", "ana@acme.dev", DateTime.add(at, 60)),
+      request("early", "ana@acme.dev", DateTime.add(at, 90), 0.25)
+    ])
   end
 
   defp text(view, selector), do: view |> element(selector) |> render() |> strip()
@@ -63,10 +138,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
   test "the pages agree on the shared metrics of one seed, with labels from the registry",
        %{conn: conn} do
-    capture_io(fn -> :ok = Geared.SampleData.load() end)
-    # The rollup job builds the sessions, as on a running server.
-    Geared.Rollups.run()
-    plan_approval(DateTime.add(DateTime.utc_now(), -3600))
+    seed(DateTime.utc_now(:second))
 
     {:ok, overview, _} = live(conn, ~p"/?range=30d")
     {:ok, attention, _} = live(conn, ~p"/attention?range=30d")
@@ -75,7 +147,7 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, outcomes, _} = live(conn, ~p"/outcomes?range=30d")
 
     approvals = number(text(permissions, "#total-by-hand"), ~r/([\d,]+)/)
-    assert approvals > 0
+    assert approvals == 32
 
     assert number(
              text(overview, "#attention"),
@@ -165,18 +237,5 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert {low, high} = period.context.intervals.leverage
     assert low < high
-
-    # As in real captures, every approval by hand of the seed is inside a turn.
-    %{rows: [[outside]]} =
-      Repo.query!("""
-      SELECT count(*) FROM events d
-      WHERE d.kind = 'tool_decision' AND d.data->>'decided_by' = 'user'
-        AND NOT EXISTS (
-          SELECT 1 FROM events p
-          WHERE p.session_id = d.session_id AND p.kind IN ('prompt', 'turn_start') AND p.time <= d.time
-        )
-      """)
-
-    assert outside == 0
   end
 end
