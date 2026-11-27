@@ -288,6 +288,85 @@ defmodule Geared.Analytics.People do
     |> Enum.group_by(& &1.person)
   end
 
+  @min_deliveries 10
+  @min_hours 10
+
+  @doc """
+  Leverage, Cost and Slip of each person in the filters, from
+  `Geared.Analytics.Overview.by_person/1`, so a person has the same
+  numbers as on the person page. Each row also has:
+
+  - `sessions`: the sessions of the person in the window.
+  - `previous`: the row of the person in the previous window of the same
+    length (`Geared.Analytics.previous_window/1`). Nil when the data does
+    not cover that window, or when the person had no row in it.
+  - `small`: for each of `:leverage`, `:cost` and `:slip`, whether the
+    ratio comes from a small sample (`small_sample/1`).
+
+  The role rules decide who may see these rows: a member gets only their
+  own row through the person filter (`Geared.Accounts.analytics_filters/3`).
+  """
+  def numbers(filters) do
+    window = Geared.Analytics.previous_window(filters)
+    before = if window, do: Map.new(person_rows(window), &{&1.person, &1}), else: %{}
+
+    for row <- person_rows(filters) do
+      Map.merge(row, %{previous: before[row.person], small: small_sample(row)})
+    end
+  end
+
+  defp person_rows(filters) do
+    sessions =
+      Rollups.all(
+        "session_hours",
+        filters,
+        "SELECT person, count(DISTINCT root) AS sessions FROM rows WHERE events > 0 GROUP BY person"
+      )
+      |> Map.new(&{&1.person, &1.sessions})
+
+    for row <- Geared.Analytics.Overview.by_person(filters),
+        do: Map.put(row, :sessions, Map.get(sessions, row.person, 0))
+  end
+
+  @doc """
+  Whether each ratio of a row of `numbers/1` comes from a small sample.
+  A count of `n` events has a relative error of about 1/√n, so a ratio
+  from fewer than #{@min_deliveries} deliveries can move by a third when one
+  delivery more or less arrives.
+
+  - `leverage`: fewer than #{@min_deliveries} deliveries of interactive
+    sessions, or fewer than #{@min_hours} human hours.
+  - `cost` and `slip`: fewer than #{@min_deliveries} deliveries.
+  """
+  def small_sample(row) do
+    few = row.deliveries < @min_deliveries
+
+    %{
+      leverage:
+        row.deliveries - row.autonomous_deliveries < @min_deliveries or
+          row.human_hours < @min_hours,
+      cost: few,
+      slip: few
+    }
+  end
+
+  @doc "The smallest sample for a stable ratio: `{deliveries, human_hours}`."
+  def min_sample, do: {@min_deliveries, @min_hours}
+
+  @doc """
+  The row of `numbers/1` of the person in the filters for each of the
+  last `weeks` weeks of 7 days, oldest first, as `{until, row}`. The row
+  is nil for a week without numbers.
+  """
+  def trend(%{person: person} = filters, weeks \\ 8) when is_binary(person) do
+    for k <- (weeks - 1)..0//-1 do
+      until = DateTime.add(filters.until, -k * 7 * 86_400)
+      week = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
+      row = week |> Geared.Analytics.Overview.by_person() |> Enum.find(&(&1.person == person))
+      {until, row && Map.put(row, :small, small_sample(row))}
+    end
+  end
+
   @doc "The agent pull requests from the sessions of one person, newest first."
   def pull_requests(%{person: person} = filters) when is_binary(person) do
     teams = if filters.teams == :all, do: nil, else: filters.teams

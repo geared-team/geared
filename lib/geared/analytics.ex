@@ -112,6 +112,7 @@ defmodule Geared.Analytics do
   defdelegate supervision_teams(rows, visible), to: Supervision, as: :teams
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
+  defdelegate person_numbers(filters), to: People, as: :numbers
   defdelegate leverage_trail(filters, human \\ %{}), to: Overview
   defdelegate total_spend(filters), to: Overview
   defdelegate findings(filters, overview \\ nil), to: Trim
@@ -139,26 +140,21 @@ defmodule Geared.Analytics do
   home page do not read the spans again.
   """
   def period(filters) do
-    previous_since = DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since))
-    first = first_time()
-    previous? = first && DateTime.compare(first, previous_since) != :gt
+    window = previous_window(filters)
 
     human =
       Geared.Analytics.Timing.human_seconds_windows(
         filters,
         [{filters.since, filters.until}] ++
-          if(previous?, do: [{previous_since, filters.since}], else: []) ++
+          if(window, do: [{window.since, window.until}], else: []) ++
           Overview.trail_windows(filters)
       )
 
     overview = overview(filters, human[{filters.since, filters.until}])
 
     previous =
-      if previous? do
-        case overview(
-               %{filters | since: previous_since, until: filters.since},
-               human[{previous_since, filters.since}]
-             ) do
+      if window do
+        case overview(window, human[{window.since, window.until}]) do
           %{withheld: false, total: total} -> total
           %{withheld: true} -> nil
         end
@@ -174,6 +170,19 @@ defmodule Geared.Analytics do
         baseline: baseline(filters)
       }
     }
+  end
+
+  @doc """
+  The filters of the window of the same length before the window of
+  `filters`, or nil when the data does not cover the whole previous window.
+  A change from the previous period compares only whole windows.
+  """
+  def previous_window(filters) do
+    first = first_time()
+    since = DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since))
+
+    if first && DateTime.compare(first, since) != :gt,
+      do: %{filters | since: since, until: filters.since}
   end
 
   @doc """

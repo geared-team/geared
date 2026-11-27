@@ -186,12 +186,16 @@ defmodule Geared.Analytics.Overview do
   end
 
   # The team of each session, from its OpenTelemetry rows. Hook rows can
-  # come without a team, so the team always comes from here.
+  # come without a team, so the team always comes from here. The person is
+  # the person of the rollups (`Geared.Rollups`): the OpenTelemetry person,
+  # else the person of the hook rows (Cursor).
   defp session_teams(ids) do
     from(f in SessionFacts,
       where: f.session_id in ^Enum.uniq(ids),
       group_by: f.session_id,
-      select: {f.session_id, %{team: max(f.otel_team), person: max(f.otel_person)}}
+      select:
+        {f.session_id,
+         %{team: max(f.otel_team), person: coalesce(max(f.otel_person), max(f.person))}}
     )
     |> Repo.all()
     |> Map.new()
@@ -291,17 +295,60 @@ defmodule Geared.Analytics.Overview do
   # without a pull request link (`idle`). A research or operations session
   # is one of them, so idle spend is not waste by itself. A subagent thread
   # counts with the commits of its main session.
-  defp spend(filters) do
+  defp spend(filters, group \\ "team") do
     Rollups.all(
       "session_hours",
       filters,
       """
-      SELECT team, coalesce(sum(cost), 0) AS spend,
+      SELECT #{group} AS key, coalesce(sum(cost), 0) AS spend,
         coalesce(sum(cost) FILTER (WHERE NOT delivered), 0) AS idle
-      FROM rows WHERE requests > 0 GROUP BY team
+      FROM rows WHERE requests > 0 GROUP BY #{group}
       """
     )
-    |> Map.new(&{&1.team, &1})
+    |> Map.new(&{&1.key, &1})
+  end
+
+  @doc """
+  The numbers of `overview/1` for each person in the filters, from the
+  same functions, with `person` in place of `team`. There is one row for
+  each person with a delivery, a resolved pull request, human time or
+  spend, and one row with `person: nil` for the sessions without a person.
+  The person of a delivery is the person of its session.
+
+  The rows add up to `overview/1` for deliveries, human hours and spend.
+  The ratios of the total are not the mean of the ratios of the people.
+  The minimum group does not apply: the role rules decide who may see the
+  rows (`Geared.Accounts.analytics_filters/3`).
+  """
+  def by_person(filters) do
+    deploy_repos = Deployments.deploy_repos()
+    delivered = merged_prs(filters) ++ direct_deliveries(filters)
+    resolved = linked_prs(filters, :resolved_at)
+    owners = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
+    deliveries = deliveries(delivered, filters, owners)
+    resolved = with_team(resolved, filters, owners)
+    human = Timing.human_seconds(filters).people
+    spend = spend(filters, "person")
+
+    [Map.keys(human), Map.keys(spend), Enum.map(deliveries ++ resolved, & &1.person)]
+    |> Enum.concat()
+    |> Enum.uniq()
+    |> Enum.map(fn person ->
+      own = &(&1.person == person)
+      cost = Map.get(spend, person, %{spend: 0.0, idle: 0.0})
+
+      person
+      |> numbers(
+        Enum.filter(deliveries, own),
+        Map.get(human, person, 0.0),
+        cost.spend,
+        cost.idle,
+        Enum.filter(resolved, own),
+        deploy_repos
+      )
+      |> Map.delete(:team)
+      |> Map.put(:person, person)
+    end)
   end
 
   @doc "The windows `{since, until}` of the leverage map: the last `weeks` weeks, oldest first."
