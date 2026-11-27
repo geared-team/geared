@@ -463,7 +463,7 @@ defmodule GearedWeb.CostViz do
     burn = assigns.burn
     f = burn.forecast
     days_in_month = burn.last_day.day
-    ymax = Enum.max([burn.budget || 0, f.high, burn.spent, 1.0]) * 1.1
+    ymax = Enum.max([burn.budget || 0, (f && f.high) || 0, burn.spent, 1.0]) * 1.1
     sx = fn day -> l + day / days_in_month * (w - l - r) end
     sy = fn v -> h - b - v / ymax * (h - t - b) end
     elapsed = burn.elapsed
@@ -484,10 +484,10 @@ defmodule GearedWeb.CostViz do
         path: path,
         area: "#{sx.(0)},#{sy.(0)} #{path} #{x_now},#{sy.(0)}",
         now: {x_now, y_now},
-        forecast: {x_end, sy.(f.end)},
-        band: "#{x_now},#{y_now} #{x_end},#{sy.(f.high)} #{x_end},#{sy.(f.low)}",
+        forecast: f && {x_end, sy.(f.end)},
+        band: f && "#{x_now},#{y_now} #{x_end},#{sy.(f.high)} #{x_end},#{sy.(f.low)}",
         budget_y: burn.budget && sy.(burn.budget),
-        forecast_label_y: label_y(sy.(f.end), burn.budget && sy.(burn.budget)),
+        forecast_label_y: f && label_y(sy.(f.end), burn.budget && sy.(burn.budget)),
         spikes:
           for(
             d <- burn.days,
@@ -535,7 +535,7 @@ defmodule GearedWeb.CostViz do
           >
             {Calendar.strftime(Date.new!(@burn.today.year, @burn.today.month, d), "%b %-d")}
           </text>
-          <polygon points={@band} style="fill: var(--chart-1); opacity: 0.12">
+          <polygon :if={@f} points={@band} style="fill: var(--chart-1); opacity: 0.12">
             <title>
               Forecast range for {Calendar.strftime(@burn.last_day, "%b %-d")}: {usd(@f.low)} to {usd(
                 @f.high
@@ -544,6 +544,7 @@ defmodule GearedWeb.CostViz do
           </polygon>
           <polygon points={@area} style="fill: var(--chart-1); opacity: 0.1" />
           <line
+            :if={@f}
             x1={elem(@now, 0)}
             y1={elem(@now, 1)}
             x2={elem(@forecast, 0)}
@@ -574,7 +575,13 @@ defmodule GearedWeb.CostViz do
               Budget {usd_short(@burn.budget)}
             </text>
           </g>
-          <text x={@right + 6} y={@forecast_label_y} font-size="11" class="fill-muted-foreground">
+          <text
+            :if={@f}
+            x={@right + 6}
+            y={@forecast_label_y}
+            font-size="11"
+            class="fill-muted-foreground"
+          >
             Forecast {usd_short(@f.end)}
           </text>
           <rect
@@ -607,10 +614,10 @@ defmodule GearedWeb.CostViz do
         <span>
           <span class="mr-1 inline-block h-0.5 w-4 align-middle bg-chart-1" />Spend this month
         </span>
-        <span>
+        <span :if={@f}>
           <span class="mr-1 inline-block w-4 border-t-2 border-dashed border-chart-1 align-middle" />Forecast
         </span>
-        <span>
+        <span :if={@f}>
           <span class="mr-1 inline-block h-2.5 w-4 rounded-sm align-middle bg-chart-1/20" />Forecast range
         </span>
         <span :if={@burn.budget}>
@@ -640,8 +647,8 @@ defmodule GearedWeb.CostViz do
               <td class="py-1 pr-3 text-right tabular-nums">{usd(d.total)}</td>
               <td class="py-1">{if d.spike, do: "Far above normal"}</td>
             </tr>
-            <tr class="border-t border-border text-muted-foreground">
-              <td class="py-1 pr-3">Forecast, {Calendar.strftime(@burn.last_day, "%b %-d")}</td>
+            <tr :if={@f} class="border-t border-border text-muted-foreground">
+              <td class="py-1 pr-3">Forecast,{Calendar.strftime(@burn.last_day, "%b %-d")}</td>
               <td />
               <td class="py-1 pr-3 text-right tabular-nums">{usd(@f.end)}</td>
               <td class="py-1">{usd(@f.low)} to {usd(@f.high)}</td>

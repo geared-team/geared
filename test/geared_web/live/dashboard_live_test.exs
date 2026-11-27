@@ -88,6 +88,9 @@ defmodule GearedWeb.DashboardLiveTest do
     render_async(view)
     assert has_element?(view, "#burn-summary", "$10.00 budget")
     assert has_element?(view, "#burn svg")
+    # The fixture spend is on one day: too little history for a forecast.
+    assert has_element?(view, "#burn-thin", "Forecast needs 2 weeks of data. It has")
+    assert has_element?(view, "#outlook-month", "needs 8 more weeks of data")
     assert has_element?(view, "#calendar-agent svg")
     assert has_element?(view, "#calendar-human svg")
     assert has_element?(view, "#calendar-off-hours", "Overnight and weekend agent time")

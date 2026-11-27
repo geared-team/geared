@@ -761,7 +761,11 @@ The outcomes page has one dot for each agent, model or repository (`Geared.Analy
 The usage page shows the spend of the current calendar month against the budget (`Geared.Analytics.Burn`). The month and its days are in the dashboard time zone, as for the budget alerts.
 
 - The budget is the setting of the one team of the view, or the setting for all teams. A view of some teams, but not all, has no budget. The budget covers all agents, so this chart ignores the agent filter.
-- Forecast: the average daily spend of the last 7 full days, for each day left in the month. The band goes from the lowest to the highest of these 7 days.
+- A week is 7 full days that end before today. The history starts on the first day with spend. With fewer than 2 full weeks of history, the card shows no forecast and the number of days it has.
+- Forecast for the month end: Geared builds the rest of the month 1,000 times from whole weeks, drawn at random from the last 8 full weeks. A part of a week at the end takes the matching days of one more drawn week. The median is the forecast, and the 10th to 90th percentiles are the band. A fixed seed gives the same forecast for the same data.
+- Public holidays: the settings page has one holiday region for the install, a country and an optional state from `dayoff`. A drawn holiday on a normal day takes the median of the normal days of its weekday. A drawn normal day on a holiday takes the median of the past holidays. Without a region, all days are normal.
+- The card says what a typical week costs: the median of the drawn weeks, from the 10th to the 90th percentile.
+- Next month and next quarter: a least squares line through the last 8 to 12 weekly totals. The band adds the 10th and the 90th percentile of the distances of the weeks from the line, once for each week of the period. The next quarter is the calendar quarter after the current one. With fewer than 8 full weeks, the card says how many more weeks it needs.
 - A day is far above normal when its spend is more than twice the median of the 14 days before it, and more than that median plus 3 times the median absolute deviation of those days. A day after 14 days with a median of zero is not marked. An orange dot marks such a day.
 
 ### Activity calendar

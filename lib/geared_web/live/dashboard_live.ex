@@ -412,22 +412,69 @@ defmodule GearedWeb.DashboardLive do
     ~H"""
     <p id="burn-summary" class="mb-3 text-sm">
       <span class="font-semibold tabular-nums">{usd(@burn.spent)}</span>
-      spent in {Calendar.strftime(@burn.today, "%B")}{budget_share(@burn)}. Forecast for {Calendar.strftime(
-        @burn.last_day,
-        "%b %-d"
-      )}: <span class="font-semibold tabular-nums">{usd(@burn.forecast.end)}</span>
-      ({usd(@burn.forecast.low)} to {usd(@burn.forecast.high)}).
+      spent in {Calendar.strftime(@burn.today, "%B")}{budget_share(@burn)}.
+      <span :if={@burn.forecast}>
+        Forecast for {Calendar.strftime(@burn.last_day, "%b %-d")}:
+        <span class="font-semibold tabular-nums">{usd(@burn.forecast.end)}</span>
+        (80% range {usd(@burn.forecast.low)} to {usd(@burn.forecast.high)}).
+      </span>
       <span :if={!@burn.budget} class="text-muted-foreground">
         No budget for this view. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
       </span>
       <span :if={@agent} class="text-muted-foreground">All agents, because the budget covers all agents.</span>
     </p>
     <CostViz.burnup id="burn" burn={@burn} />
-    <p class="mt-2 text-xs text-muted-foreground">
-      Forecast: the average day of the last {Geared.Analytics.Burn.trailing_days()} full days, in a band from the lowest to the highest of these days.
+    <p :if={@burn.forecast} id="burn-basis" class="mt-2 text-sm">
+      From the last {@burn.forecast.weeks} weeks: a typical week costs <span class="font-semibold tabular-nums">{usd(@burn.forecast.week)}</span>, from {usd(
+        @burn.forecast.week_low
+      )} to {usd(@burn.forecast.week_high)}.
+    </p>
+    <p :if={!@burn.forecast} id="burn-thin" class="mt-2 text-sm text-muted-foreground">
+      Forecast needs {Analytics.Burn.min_weeks()} weeks of data. It has {days(@burn.history_days)}.
+    </p>
+    <dl
+      id="burn-outlook"
+      class="mt-4 grid gap-y-2 border-t border-border pt-3 text-sm"
+    >
+      <div :for={{key, label} <- outlook_rows(@burn.outlook)} id={"outlook-#{key}"}>
+        <dt class="text-xs text-muted-foreground">{label}</dt>
+        <dd :if={@burn.outlook[:weeks]} class="mt-0.5">
+          <span class="font-semibold tabular-nums">{usd(@burn.outlook[key].total)}</span>
+          <span class="text-muted-foreground">
+            from {usd(@burn.outlook[key].low)} to {usd(@burn.outlook[key].high)}
+          </span>
+        </dd>
+        <dd :if={@burn.outlook[:needs]} class="mt-0.5 text-muted-foreground">
+          The forecast needs {more_weeks(@burn.outlook.needs)} of data.
+        </dd>
+      </div>
+    </dl>
+    <p class="mt-3 text-xs text-muted-foreground">
+      Geared builds the rest of this month 1,000 times from whole weeks of the last {if @burn.forecast,
+        do: @burn.forecast.weeks,
+        else: 8} weeks. The dashed line is the median, and the band holds 80% of the results. Next month and next quarter use a straight line through the last {Analytics.Burn.line_min()} to 12 weekly totals. Their band comes from the spread of the weeks around the line.
+      <span :if={@burn.region}>Public holidays of {@burn.region} count as holidays.</span>
+      <span :if={!@burn.region}>
+        Public holidays count as normal days. <.link navigate={~p"/settings"} class="underline">Set a holiday region</.link>.
+      </span>
     </p>
     """
   end
+
+  defp outlook_rows(%{month: m, quarter: q}),
+    do: [
+      month: "Next month, #{Calendar.strftime(m.first, "%B")}",
+      quarter:
+        "Next quarter, #{Calendar.strftime(q.first, "%B")} to #{Calendar.strftime(q.last, "%B %Y")}"
+    ]
+
+  defp outlook_rows(_needs), do: [month: "Next month", quarter: "Next quarter"]
+
+  defp days(1), do: "1 day"
+  defp days(n), do: "#{n} days"
+
+  defp more_weeks(1), do: "1 more week"
+  defp more_weeks(n), do: "#{n} more weeks"
 
   defp budget_share(%{budget: nil}), do: ""
 
