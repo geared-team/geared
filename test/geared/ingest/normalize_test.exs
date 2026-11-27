@@ -44,8 +44,15 @@ defmodule Geared.Ingest.NormalizeTest do
   test "keeps the prompt ID, the permission mode and the slash command of Claude Code rows" do
     claude = events("claude_logs")
 
-    assert [%{data: %{"permission_mode" => "acceptEdits", "prompt_id" => "redacted-prompt.id"}}] =
-             kind(claude, "tool_decision")
+    assert [
+             %{
+               data: %{
+                 "permission_mode" => "acceptEdits",
+                 "prompt_id" => "redacted-prompt.id",
+                 "request_id" => "redacted-request_id"
+               }
+             }
+           ] = kind(claude, "tool_decision")
 
     assert [%{data: %{"prompt_id" => "redacted-prompt.id"}}] = kind(claude, "request")
     assert Enum.all?(kind(claude, "tool_result"), &(&1.data["prompt_id"] == "redacted-prompt.id"))
@@ -242,5 +249,25 @@ defmodule Geared.Ingest.NormalizeTest do
                name: "gemini_cli.tool_call",
                attributes: %{"function_name" => "run_shell_command", "success" => "false"}
              })
+
+    # The permission and the times of a call stay. A value outside their
+    # shape does not.
+    call = fn attrs ->
+      Normalize.event(%{name: "gemini_cli.tool_call", attributes: attrs}).data
+      |> Map.take(~w(decision start_time end_time))
+    end
+
+    assert call.(%{
+             "decision" => "accept",
+             "start_time" => "1764151200000",
+             "end_time" => 1_764_151_201_500
+           }) ==
+             %{
+               "decision" => "accept",
+               "start_time" => 1_764_151_200_000,
+               "end_time" => 1_764_151_201_500
+             }
+
+    assert call.(%{"decision" => "secret", "start_time" => "2026-11-26T10:00:00Z"}) == %{}
   end
 end

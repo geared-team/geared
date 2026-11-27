@@ -322,6 +322,24 @@ defmodule Geared.Analytics.TimingTest do
     assert_in_delta Enum.sum(Map.values(people)), total, 1.0e-6
   end
 
+  test "a Cursor background agent is autonomous", %{at: at, filters: f} do
+    cursor = fn event, s, extra ->
+      Ingest.hook(Map.merge(%{"conversation_id" => "bg", "hook_event_name" => event}, extra), %{
+        "x-geared-agent" => "cursor",
+        "x-geared-time" => "#{DateTime.to_unix(at.(s))}"
+      })
+    end
+
+    cursor.("beforeSubmitPrompt", 0, %{"prompt_origin" => "human", "prompt_length" => 40})
+    cursor.("stop", 60, %{"status" => "completed"})
+    cursor.("sessionEnd", 61, %{"is_background_agent" => true})
+
+    assert [%{interactive: false}] =
+             Geared.Rollups.all("session_turns", f, "SELECT interactive FROM rows")
+
+    assert human_seconds(f) == 0
+  end
+
   test "an autonomous session has turns but no human prompts and no human time", %{
     at: at,
     filters: f

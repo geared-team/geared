@@ -300,8 +300,12 @@ fn keep_other(event: &Value, hook: &str) -> Value {
             kept[list] = json!(items.len());
         }
     }
-    if let Some(interrupt) = event["is_interrupt"].as_bool() {
-        kept["is_interrupt"] = json!(interrupt);
+    // Booleans: a tool failure by interrupt, and a Cursor background agent
+    // (`sessionStart`, `sessionEnd`).
+    for flag in ["is_interrupt", "is_background_agent"] {
+        if let Some(value) = event[flag].as_bool() {
+            kept[flag] = json!(value);
+        }
     }
     if let Some(text) = event[response].as_str() {
         kept["ended_with_question"] = json!(ends_with_question(text));

@@ -322,7 +322,8 @@ The fields that the client sends. A field with a fixed list of values sends `oth
 | `Notification` | `notification_type` | `permission_prompt`, `idle_prompt`, `elicitation_dialog`, `agent_needs_input`, `agent_completed`, `ToolPermission` (Gemini CLI), `other` |
 | `PermissionRequest` | `tool_name` | The tool name |
 | `PostToolUseFailure`, `postToolUseFailure` | `tool_use_id`, `tool_name`, `is_interrupt` | IDs, the tool name and a boolean |
-| `SessionEnd`, `sessionEnd`, Codex `Interrupt` | | Only the fields of every event |
+| Cursor `sessionStart`, `sessionEnd` | `is_background_agent` | `true` or `false` |
+| `SessionEnd`, `sessionEnd`, Codex `Interrupt` | | Only the fields of every event. The client does not send the reason, the status, the duration or the error message. |
 | OpenCode `Usage` | `message_id`, `tokens`, `cost` | Numbers from the plugin |
 
 The setup page installs these hooks:
@@ -425,6 +426,7 @@ Geared marks each session as interactive (a person works in it) or autonomous (a
 2. The agent says that it runs without its terminal UI: the session is autonomous.
    - Claude Code sends `query_source` `sdk` on each model request from `claude -p` and the Agent SDK. The terminal UI sends `repl_main_thread`.
    - Codex sends `originator` and `service.name` `codex_exec` from `codex exec`. The terminal UI sends `codex-tui` and `codex_cli_rs`.
+   - Cursor sends `is_background_agent` `true` in its session hooks for a background agent.
 3. Without a signal, the session is interactive.
 
 Geared reads the mode from the stored attributes, so the rule also works for rows that arrived earlier. The signals come from real captures of Claude Code 2.1.332 and Codex 0.171.0 in `test/support/fixtures`.
@@ -432,7 +434,7 @@ Geared reads the mode from the stored attributes, so the rule also works for row
 Limits:
 
 - `terminal.type` does not show the mode. `claude -p` sends the type of the terminal that started it.
-- Hook rows have no mode signal. A Cursor, OpenCode or Gemini CLI session is interactive, unless an OpenTelemetry marker says otherwise.
+- Hook rows have no mode signal, except the Cursor background agent. A Cursor, OpenCode or Gemini CLI session is interactive, unless an OpenTelemetry marker or the Cursor flag says otherwise.
 - A person who types into an Agent SDK app, with no human active time and no approvals by hand, shows as autonomous.
 - Geared does not use the number of prompts. A Codex terminal session can start an internal thread with its own prompt, and a script can send many prompts.
 

@@ -60,6 +60,9 @@ defmodule Geared.Ingest.Attributes do
     "cost_usd",
     "duration_ms",
     "ttft_ms",
+    # The model request of an api_request, and of a tool_decision
+    # (Normalize.event_kind/2 tool_decision), to pair a decision with its
+    # request.
     "request_id",
     # Codex response.completed, and Gemini CLI api_response (input and output).
     "input_token_count",
@@ -71,6 +74,10 @@ defmodule Geared.Ingest.Attributes do
     "cached_content_token_count",
     "thoughts_token_count",
     "function_name",
+    # Gemini CLI tool_call: the times of the call (Normalize.event_kind/2
+    # gemini_cli.tool_call). The permission of the call is in `decision`.
+    "start_time",
+    "end_time",
 
     # The turn of a request, tool call, decision or prompt (Normalize, prompt_id).
     "prompt.id",
@@ -86,9 +93,10 @@ defmodule Geared.Ingest.Attributes do
     "tool_use_id",
     "call_id",
 
-    # Permission decisions (Normalize.event_kind/2 tool_decision), and the
-    # edit decisions of the metric claude_code.code_edit_tool.decision
-    # (Normalize.measure/2).
+    # Permission decisions (Normalize.event_kind/2 tool_decision), the
+    # permission of a Gemini CLI tool_call (Normalize.event_kind/2
+    # gemini_cli.tool_call), and the edit decisions of the metric
+    # claude_code.code_edit_tool.decision (Normalize.measure/2).
     "decision",
     "source",
     "permission_mode",

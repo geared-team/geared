@@ -16,7 +16,8 @@ defmodule Geared.Activity.SessionFacts do
   - `first_at`: the first event with a `kind` that is not a signal
     (`Geared.Activity.Event.signals/0`).
   - `headless`: an OpenTelemetry event says that the agent runs without its
-    terminal UI (`Geared.Analytics.Modes`).
+    terminal UI, or a Cursor hook says that it is a background agent
+    (`is_background_agent`, `Geared.Analytics.Modes`).
   - `acted`: a person acted in the session: a permission prompt answered by
     hand, or keyboard time (`Geared.Analytics.Modes`).
   - `hooked`: the hook sent the size of a tool call.
@@ -115,7 +116,7 @@ defmodule Geared.Activity.SessionFacts do
           CASE WHEN source = 'otel' THEN attributes->>'team.name' END AS otel_team,
           CASE WHEN source = 'otel' THEN #{@person} END AS otel_person,
           CASE WHEN kind NOT IN (#{signals()}) THEN time END AS first_at,
-          CASE WHEN source = 'otel' THEN #{@headless} END AS headless,
+          CASE WHEN source = 'otel' THEN #{@headless} ELSE (data->>'is_background_agent')::boolean END AS headless,
           #{@person} AS person, NULL AS root, NULL AS thread_type,
           source = 'otel' AND kind = 'tool_decision' AND data->>'decided_by' = 'user' AS acted,
           kind = 'tool_size' AS hooked, kind = 'commit' AS committed,

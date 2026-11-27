@@ -148,12 +148,19 @@ defmodule Geared.Ingest.Normalize do
      |> with_estimated_cost()}
   end
 
+  # `decision` is how the call got its permission (`accept`, `reject`,
+  # `modify` or `auto_accept`), and `start_time` and `end_time` are the
+  # times of the call. A later rule can time the approval wait from them.
+  # No capture shows their unit yet, so Geared keeps only whole numbers.
   defp event_kind("gemini_cli.tool_call", a) do
     {"tool_result",
      compact(%{
        "tool" => a["function_name"],
        "success" => a["success"] in [true, "true"],
-       "duration_ms" => int(a["duration_ms"])
+       "duration_ms" => int(a["duration_ms"]),
+       "decision" => if(a["decision"] in ~w(accept reject modify auto_accept), do: a["decision"]),
+       "start_time" => whole(a["start_time"]),
+       "end_time" => whole(a["end_time"])
      })}
   end
 
@@ -175,7 +182,9 @@ defmodule Geared.Ingest.Normalize do
   end
 
   # `permission_mode` is the mode when the permission check began, for
-  # example `default`, `plan` or `acceptEdits` (Claude Code).
+  # example `default`, `plan` or `acceptEdits` (Claude Code). `request_id`
+  # is the model request that asked for the tool, so a later rule can pair
+  # the decision with the request.
   defp event_kind(name, a) when name in ["claude_code.tool_decision", "codex.tool_decision"] do
     {"tool_decision",
      compact(%{
@@ -186,7 +195,8 @@ defmodule Geared.Ingest.Normalize do
        "call_id" => a["tool_use_id"] || a["call_id"],
        "command" => command_prefix(a),
        "prompt_id" => a["prompt.id"],
-       "permission_mode" => blank_to_nil(a["permission_mode"])
+       "permission_mode" => blank_to_nil(a["permission_mode"]),
+       "request_id" => blank_to_nil(a["request_id"])
      })}
   end
 
@@ -292,6 +302,17 @@ defmodule Geared.Ingest.Normalize do
 
   defp nil_or_int(nil), do: nil
   defp nil_or_int(v), do: int(v)
+
+  defp whole(v) when is_integer(v), do: v
+
+  defp whole(v) when is_binary(v) do
+    case Integer.parse(v) do
+      {n, ""} -> n
+      _ -> nil
+    end
+  end
+
+  defp whole(_v), do: nil
 
   # The name of a skill that the Skill tool loaded, from the tool parameters
   # that Claude Code sends with OTEL_LOG_TOOL_DETAILS=1. Geared has not seen

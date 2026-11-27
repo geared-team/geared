@@ -15,6 +15,8 @@ defmodule Geared.Analytics.Modes do
        `repl_main_thread`.
      - Codex sends `originator` and `service.name` `codex_exec` from
        `codex exec`. The terminal UI sends `codex-tui` and `codex_cli_rs`.
+     - Cursor sends `is_background_agent` `true` in its session hooks for a
+       background agent.
   3. No signal → interactive. Geared calls a session autonomous only on
      evidence.
 
@@ -25,9 +27,9 @@ defmodule Geared.Analytics.Modes do
 
   - `terminal.type` does not show the mode. `claude -p` sends the type of
     the terminal that started it.
-  - Hook rows have no mode signal. A Cursor, OpenCode or Gemini CLI session
-    is interactive unless a person signal or an OpenTelemetry marker says
-    otherwise.
+  - Hook rows have no mode signal, except the Cursor background agent. A
+    Cursor, OpenCode or Gemini CLI session is interactive unless a person
+    signal, an OpenTelemetry marker or the Cursor flag says otherwise.
   - A person who types into an app that uses the Agent SDK, without human
     active time and without approvals by hand, shows as autonomous.
   - A prompt count is not a signal: a Codex terminal session can start an

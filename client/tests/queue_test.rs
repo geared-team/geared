@@ -390,6 +390,13 @@ fn waits_interrupts_and_session_ends_keep_fixed_values() {
         false
     );
     assert_eq!(kept("cursor", "postToolUseFailure")["is_interrupt"], true);
+    // A Cursor session end keeps the background flag, and no reason text,
+    // status or error message.
+    let end = kept("cursor", "sessionEnd");
+    assert_eq!(end["is_background_agent"], false);
+    for field in ["reason", "final_status", "error_message", "duration_ms"] {
+        assert!(end.get(field).is_none(), "{field}");
+    }
     assert_eq!(
         kept("gemini_cli", "AfterAgent")["ended_with_question"],
         true

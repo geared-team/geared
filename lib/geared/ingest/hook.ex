@@ -67,9 +67,13 @@ defmodule Geared.Ingest.Hook do
   @tool_failures ["PostToolUseFailure", "postToolUseFailure"]
 
   # The fields of each group of events, with their value sets.
+  # `is_background_agent` comes from the Cursor `sessionStart` and
+  # `sessionEnd` hooks: a background agent runs without a person
+  # (`Geared.Activity.SessionFacts`).
   @every [
     permission_mode: {:in, ~w(default plan acceptEdits auto dontAsk bypassPermissions other)},
-    turn_id: :id
+    turn_id: :id,
+    is_background_agent: :boolean
   ]
   @prompt [
     prompt_length: :count,
