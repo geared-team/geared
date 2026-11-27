@@ -89,7 +89,7 @@ defmodule GearedWeb.PeopleLiveTest do
     refute has_element?(view, "#parallel")
   end
 
-  test "the turn classes of a team with 5 people and 50 turns show as shares", %{conn: conn} do
+  test "the turn classes of a team with 50 turns show as shares", %{conn: conn} do
     at = DateTime.add(DateTime.utc_now(), -3600)
 
     for p <- 1..5, i <- 1..10 do

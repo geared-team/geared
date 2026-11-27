@@ -320,6 +320,8 @@ Notes:
 
 ## 15. Minimum group and Slip baseline on the home page
 
+Note: Geared no longer has a minimum group of people. `Geared.Analytics.Privacy` is gone, so the privacy queries in this section and in sections 17 and 18 no longer run. The measurements below are from the time before this change.
+
 On `geared_scale_phasec`, `/` took 3.7 s at 30 days and 11 s at 90 days on `main` (68cbaaf). The 1.8 s of section 12 is from `geared_scale`, so it is not a base for this database. The laptop had a load average of 5 to 7 from other work during all runs, so a cell can change by 30% or more between runs. The query counts below do not depend on the load.
 
 ### Causes

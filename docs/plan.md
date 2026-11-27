@@ -223,7 +223,7 @@ One page for one session. It shows prompts, model requests, tool calls, decision
   - Developer: their own personal view, and team aggregates.
   - Team lead: aggregates for their teams.
   - Admin: all teams, settings, tokens and budgets.
-- **Minimum group size.** A team view needs at least 5 active developers in the time range. Below that, Geared shows a notice and no numbers. The admin can change the limit.
+- **Team size.** A team view shows its numbers for teams of all sizes, also for a team of one person. The roles decide who sees which person.
 - **Team membership.** Geared maps the pseudonymous user to a team from the ingest token, a CSV upload or SCIM. It does not depend on `team.name` from the client.
 - **Scale.** Geared partitions `metric_points` and `events` by month. A background job builds daily rollups by team, agent and model. Dashboard queries read the rollups.
 - **Deployment.** A Docker image and a Docker Compose file with Postgres. A Helm chart comes later.
@@ -261,7 +261,7 @@ The dashboard shows these labels next to the values:
    - Permission prompt report and allowlist suggestions.
    - Done when a new user sees 30 days of history within 5 minutes of the first start.
 3. **Team mode**
-   - Ingest tokens, SSO, roles and minimum group size.
+   - Ingest tokens, SSO and roles.
    - Pseudonymous identity, rollups, budgets and alerts.
    - Weekly digest.
    - Done when two teams send data with separate tokens and each lead sees only their team.
