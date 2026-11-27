@@ -11,7 +11,9 @@ defmodule GearedWeb.PeopleSectionsTest do
       autonomous_deliveries: 0,
       human_hours: hours,
       spend_per_delivery: nil,
-      escape: nil
+      escape: nil,
+      median_size: nil,
+      sized: 0
     }
   end
 

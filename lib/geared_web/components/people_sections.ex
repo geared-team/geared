@@ -14,6 +14,7 @@ defmodule GearedWeb.PeopleSections do
     {"leverage", "Leverage", :ratio, :up, :leverage},
     {"cost", "Cost", :spend_per_delivery, :down, :cost},
     {"slip", "Slip", :escape, :down, :slip},
+    {"size", "Median size", :median_size, nil, :size},
     {"deliveries", "Deliveries", :deliveries, :up, nil},
     {"hours", "Human hours", :human_hours, nil, nil},
     {"spend", "Spend", :spend, nil, nil},
@@ -103,7 +104,7 @@ defmodule GearedWeb.PeopleSections do
       </table>
     </div>
     <p class="mt-3 text-xs text-muted-foreground">
-      Leverage: deliveries of interactive sessions per human hour. Cost: spend per delivery. Slip: the share of deliveries that escaped. The definitions are the same as for the team. A person row adds up to the team for deliveries, human hours and spend. A ratio of the team is not the mean of the ratios of its people. * A small sample: fewer than {@min_deliveries} deliveries, or for Leverage also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more. The arrows show the change from the previous period of the same length, and only when the data covers that period.
+      Leverage: deliveries of interactive sessions per human hour. Cost: spend per delivery. Slip: the share of deliveries that escaped. Median size: the median of the lines added plus the lines deleted in the merged pull requests of interactive sessions. Direct pushes have no line counts, so the median does not include them. The definitions are the same as for the team. A person row adds up to the team for deliveries, human hours and spend. A ratio of the team is not the mean of the ratios of its people. * A small sample: fewer than {@min_deliveries} deliveries, or for Leverage also fewer than {@min_hours} human hours, or for Median size fewer than {@min_deliveries} pull requests with line counts. Such a ratio has an error of about a third or more. The arrows show the change from the previous period of the same length, and only when the data covers that period.
     </p>
     """
   end
@@ -193,6 +194,7 @@ defmodule GearedWeb.PeopleSections do
   def format("leverage", v), do: "#{number(v)} / h"
   def format(key, v) when key in ["cost", "spend"], do: usd(v)
   def format("slip", v), do: "#{round(v * 100)}%"
+  def format("size", v), do: "#{int(v)} lines"
   def format("hours", v), do: "#{:erlang.float_to_binary(v * 1.0, decimals: 1)} h"
   def format(_key, v), do: int(v)
 

@@ -187,20 +187,25 @@ defmodule Geared.Analytics.PersonNumbersTest do
   end
 
   test "a ratio from few deliveries or few hours is a small sample" do
-    row = %{deliveries: 10, autonomous_deliveries: 0, human_hours: 10.0}
-    assert People.small_sample(row) == %{leverage: false, cost: false, slip: false}
+    row = %{deliveries: 10, autonomous_deliveries: 0, human_hours: 10.0, sized: 10}
+    assert People.small_sample(row) == %{leverage: false, cost: false, slip: false, size: false}
 
     assert People.small_sample(%{row | deliveries: 9}) == %{
              leverage: true,
              cost: true,
-             slip: true
+             slip: true,
+             size: false
            }
 
     # Autonomous deliveries count for Cost and Slip, not for Leverage.
     assert People.small_sample(%{row | deliveries: 12, autonomous_deliveries: 3}) ==
-             %{leverage: true, cost: false, slip: false}
+             %{leverage: true, cost: false, slip: false, size: false}
 
     assert People.small_sample(%{row | human_hours: 9.9}).leverage
+
+    # The median size counts only the pull requests with line counts.
+    assert People.small_sample(%{row | deliveries: 20, sized: 9}) ==
+             %{leverage: false, cost: false, slip: false, size: true}
   end
 
   test "the previous window is empty when the data does not cover it", %{filters: filters} do
