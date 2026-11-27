@@ -56,6 +56,11 @@ config :geared, :adoption_stages,
   window_days: 28,
   stages: [daily: 16, regular: 8, occasional: 2, tried: 1]
 
+# A change gives an effect and a verdict only when this percent of the
+# active people of its teams used what it rolls out in the after window
+# (`Geared.Annotations.Reach`). Raise the version when the value changes.
+config :geared, :reach_gate, version: 1, percent: 50
+
 # Configure LiveView
 config :phoenix_live_view,
   # the attribute set on all root tags. Used for Phoenix.LiveView.ColocatedCSS.
