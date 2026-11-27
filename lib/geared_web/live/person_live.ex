@@ -144,12 +144,7 @@ defmodule GearedWeb.PersonLive do
         ),
       team: team,
       total: period.overview.total,
-      stage:
-        Map.get(Analytics.adoption(filters).persons, String.downcase(person), %{
-          stage: "none",
-          days: 0,
-          weekly: List.duplicate(0, 8)
-        }),
+      stage: Analytics.adoption(filters, [{person, team}]).persons[String.downcase(person)],
       since: filters.since,
       until: filters.until,
       loom: [{person, sessions}],
@@ -162,16 +157,13 @@ defmodule GearedWeb.PersonLive do
 
   defp stage_text(%{stage: stage, days: days}) when stage in ~w(tried occasional regular daily),
     do:
-      "#{days} active #{if days == 1, do: "day", else: "days"} in the 28 days to the end of the range."
+      "#{days} active #{if days == 1, do: "day", else: "days"} in the #{Stages.window_days()} days to the end of the range."
 
   defp stage_text(%{stage: "lapsed"}),
     do:
-      "Stopped using agents in the last 28 days. A change of work, a tool Geared does not see or friction can cause this."
+      "Stopped using agents in the last #{Stages.window_days()} days. A change of work, a tool Geared does not see or friction can cause this."
 
-  defp stage_text(%{stage: "not_started"}),
-    do: "On the team roster, with no active day in the data."
-
-  defp stage_text(%{stage: "none"}), do: "No active day in the last 56 days."
+  defp stage_text(%{stage: "not_started"}), do: "No active day in the data."
 
   defp missing("plan"), do: "no turn has a permission mode."
   defp missing("subagents"), do: "the sessions send no model requests."
@@ -201,7 +193,10 @@ defmodule GearedWeb.PersonLive do
       </.page_header>
 
       <section id="coaching" class="grid items-start gap-3 lg:grid-cols-3">
-        <.card id="stage" title={"Adoption stage: #{DateRange.trailing(@range, "28 days")}"}>
+        <.card
+          id="stage"
+          title={"Adoption stage: #{DateRange.trailing(@range, "#{Stages.window_days()} days")}"}
+        >
           <div class="flex items-center gap-3">
             <span id="stage-label" class="text-3xl font-bold tracking-tight">
               {Stages.label(@stage.stage)}

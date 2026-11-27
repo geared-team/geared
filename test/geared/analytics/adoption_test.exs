@@ -108,7 +108,8 @@ defmodule Geared.Analytics.AdoptionTest do
     for p <- ~w(a b c d), do: active("#{p}@acme.dev", "data", 1..16)
 
     # The roster of platform has seven people. new@ has no data and old@
-    # was active 70 days ago. The emails of the roster match in any case.
+    # was active 70 days ago, so old@ is lapsed. The emails of the roster
+    # match in any case.
     active("old@acme.dev", "platform", [70])
     platform = team_fixture("platform")
 
@@ -128,18 +129,17 @@ defmodule Geared.Analytics.AdoptionTest do
              "occasional" => 1,
              "regular" => 1,
              "daily" => 2,
-             "lapsed" => 1
+             "lapsed" => 2
            }
 
     assert rows["platform"].people == 5
 
     assert rows["platform"].names == %{
-             "lapsed" => ["l1@acme.dev"],
+             "lapsed" => ["l1@acme.dev", "old@acme.dev"],
              "not_started" => ["new@acme.dev"]
            }
 
-    # old@ was active before the two windows: no stage, and not "not started".
-    assert persons["old@acme.dev"].stage == "none"
+    assert %{stage: "lapsed", weekly: [0, 0, 0, 0, 0, 0, 0, 0]} = persons["old@acme.dev"]
     assert rows["platform"].coverage == {3, 7}
     assert %{people: 4, stages: %{"daily" => 4}, coverage: :no_roster} = rows["data"]
 

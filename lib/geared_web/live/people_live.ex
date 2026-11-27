@@ -148,7 +148,7 @@ defmodule GearedWeb.PeopleLive do
       table: table,
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
-      adoption: Analytics.adoption(filters),
+      adoption: Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team})),
       helpers: if(Accounts.users?(), do: Accounts.helpers(filters.teams)),
       turn_mix: turn_mix,
       load_rows: load_rows(load, DateRange.query(socket.assigns.range)),
@@ -435,7 +435,10 @@ defmodule GearedWeb.PeopleLive do
         </div>
       </.card>
 
-      <.card id="habit" title={"Adoption stages by team: #{DateRange.trailing(@range, "28 days")}"}>
+      <.card
+        id="habit"
+        title={"Adoption stages by team: #{DateRange.trailing(@range, "#{Stages.window_days()} days")}"}
+      >
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
@@ -496,7 +499,7 @@ defmodule GearedWeb.PeopleLive do
           </p>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the 28 days to the end of the range: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Lapsed: active in the 28 days before, not in these 28. Not started: on the team roster, with no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the 28 days. Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. The names show only to the leads of the team and to the admins. Stage rules version {Stages.version()}.
+          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_days()} days to the end of the range: {Stages.cuts_text()}. Lapsed: active before, but not in these {Stages.window_days()} days. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_days()} days. Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. The names show only to the leads of the team and to the admins. Stage rules version {Stages.version()}.
         </p>
       </.card>
 
@@ -640,7 +643,9 @@ defmodule GearedWeb.PeopleLive do
                     class="flex items-center gap-2"
                   >
                     <PeopleViz.sparkline id={"spark-#{person.person}"} weeks={stage.weekly} />
-                    {Stages.label(stage.stage)}{if(stage.days > 0, do: ", #{stage.days} of 28 days")}
+                    {Stages.label(stage.stage)}{if(stage.days > 0,
+                      do: ", #{stage.days} of #{Stages.window_days()} days"
+                    )}
                   </span>
                 </td>
                 <td class="py-2.5 text-xs text-muted-foreground">
@@ -652,7 +657,7 @@ defmodule GearedWeb.PeopleLive do
           <.empty :if={@p.people == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order. An active day has a human prompt in an interactive session or a permission prompt answered by hand. The stage uses the 28 days to the end of the range. The bars show the active days of each of the last 8 weeks.
+          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order. An active day has a human prompt in an interactive session or a permission prompt answered by hand. The stage uses the {Stages.window_days()} days to the end of the range. The bars show the active days of each of the last 8 weeks.
         </p>
       </.card>
     </Layouts.app>
@@ -682,11 +687,10 @@ defmodule GearedWeb.PeopleLive do
 
   defp names_note("lapsed"),
     do:
-      "Stopped using agents in the last 28 days. A change of work, a tool Geared does not see or friction can cause this."
+      "Stopped using agents in the last #{Stages.window_days()} days. A change of work, a tool Geared does not see or friction can cause this."
 
   defp names_note("not_started"),
-    do:
-      "On the team roster, with no active day in the data. Access, setup or a tool Geared does not see can cause this."
+    do: "No active day in the data. Access, setup or a tool Geared does not see can cause this."
 
   defp short(nil), do: "unknown"
   defp short(person), do: person |> String.split("@") |> hd()

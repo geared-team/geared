@@ -105,7 +105,8 @@ defmodule Geared.Analytics.People do
 
   @doc """
   Adoption by team at the end of the window of the filters, from the
-  stage of each person (`Geared.Analytics.Stages.people/2`):
+  stage of each person (`Geared.Analytics.Stages.people/3`). `extra`
+  names more people as `{email, team}`, for example the rows of a table:
 
   - `stages`: how many people of the team are in each stage. A person
     counts for each team of their stage (`teams` of the stages).
@@ -119,12 +120,12 @@ defmodule Geared.Analytics.People do
     the team has no roster.
   - `persons`: the stage of each person, by lower case email.
   """
-  def adoption(filters) do
+  def adoption(filters, extra \\ []) do
     rosters = rosters(filters)
-    persons = Stages.people(filters, rosters)
+    persons = Stages.people(filters, rosters, extra)
 
     teams =
-      for {_key, p} <- persons, p.stage != "none", team <- p.teams, reduce: %{} do
+      for {_key, p} <- persons, team <- p.teams, reduce: %{} do
         acc -> Map.update(acc, team, [p], &[p | &1])
       end
 

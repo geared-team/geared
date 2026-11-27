@@ -7,22 +7,22 @@ defmodule Geared.Analytics.Stages do
 
   - `daily`: 16 or more active days in the window.
   - `regular`: 8 to 15. `occasional`: 2 to 7. `tried`: 1.
-  - `lapsed`: no active day in the window, and at least one in the
-    window before it.
-  - `not_started`: on a team roster (`team_members`) and no active day in
-    the data of the filters at any age. Raw rows can expire
+  - `lapsed`: no active day in the window, and at least one active day at
+    any time before it.
+  - `not_started`: no active day at any time, for example a person on a
+    team roster (`team_members`) without data. Raw rows can expire
     (`Geared.Retention`), so "never" means "never in the stored data".
-  - `none`: no active day in the two windows, and not "not started". For
-    example a person who was active three months ago, or a person with
-    only agent work. These people have no stage.
+
+  So every person has one stage. The people are those with an active day
+  in the last 8 weeks, the people of the rosters and the people that the
+  caller names.
 
   Holidays: when the install has a holiday region (`Geared.Holidays`), a
   public holiday without an active day of the person is not a counted
-  day. The window is the last 28 counted days, and the window before it
-  is the 28 counted days before that. So an idle holiday is not an
-  inactive day: the window goes one day further back for each one. A
+  day. The window is the last 28 counted days, so an idle holiday is not
+  an inactive day: the window goes one day further back for each one. A
   holiday with an active day is a normal active day. Without a region,
-  each window is 28 local dates.
+  the window is 28 local dates.
 
   The sparkline counts the active days of each of the last 8 blocks of 7
   local dates, oldest first, with no holiday rule: it shows what
@@ -38,43 +38,60 @@ defmodule Geared.Analytics.Stages do
   @weeks 8
 
   def version, do: @config[:version]
+  def window_days, do: @window
+
+  @doc "The fewest active days of each active stage, as `{stage, days}` from the fewest days."
+  def cuts,
+    do: @cuts |> Enum.map(fn {name, min} -> {Atom.to_string(name), min} end) |> Enum.reverse()
 
   @doc "The stages with active days in the window, from the fewest days, as strings."
-  def active_stages, do: @cuts |> Enum.map(&Atom.to_string(elem(&1, 0))) |> Enum.reverse()
+  def active_stages, do: Enum.map(cuts(), &elem(&1, 0))
+
+  @doc """
+  The active days of each active stage in words, from the config, for
+  example "tried (1), occasional (2 to 7) and daily (8 or more)".
+  """
+  def cuts_text do
+    cuts = cuts()
+    tops = cuts |> Enum.drop(1) |> Enum.map(&(elem(&1, 1) - 1))
+
+    parts =
+      Enum.zip_with(cuts, tops ++ [nil], fn
+        {name, min}, nil -> "#{name} (#{min} or more)"
+        {name, min}, min -> "#{name} (#{min})"
+        {name, min}, top -> "#{name} (#{min} to #{top})"
+      end)
+
+    Enum.join(Enum.drop(parts, -1), ", ") <> " and " <> List.last(parts)
+  end
 
   @doc "All stages in display order: not started, the active stages, lapsed."
   def stages, do: ["not_started" | active_stages()] ++ ["lapsed"]
 
   @doc "The name of a stage for the page."
   def label("not_started"), do: "Not started"
-  def label("none"), do: "–"
   def label(stage), do: String.capitalize(stage)
 
   @doc """
-  The stage from the active days in the window (`current`) and in the
-  window before it (`previous`). `never_active` is true for a person on a
-  roster with no active day in the stored data.
+  The stage from the active days in the window (`current`), and whether
+  the person had an active day at any time before the window.
   """
-  def stage(current, previous, never_active \\ false)
-
-  def stage(current, _previous, _never) when current > 0,
+  def stage(current, _before) when current > 0,
     do: Enum.find_value(@cuts, fn {name, min} -> if current >= min, do: Atom.to_string(name) end)
 
-  def stage(0, previous, _never) when previous > 0, do: "lapsed"
-  def stage(0, 0, true), do: "not_started"
-  def stage(0, 0, false), do: "none"
+  def stage(0, true), do: "lapsed"
+  def stage(0, false), do: "not_started"
 
   @doc """
-  The counted days of the two windows that end with `last`, newest first,
-  as `{current, previous}`: lists of `@window` dates each. A date in
-  `holidays` without a date in `active` is not a counted day.
+  The counted days of the window that ends with `last`, newest first: a
+  list of #{@window} dates. A date in `holidays` without a date in
+  `active` is not a counted day.
   """
-  def windows(active, holidays, last) do
+  def window(active, holidays, last) do
     last
     |> Stream.iterate(&Date.add(&1, -1))
     |> Stream.reject(&(MapSet.member?(holidays, &1) and not MapSet.member?(active, &1)))
-    |> Enum.take(2 * @window)
-    |> Enum.split(@window)
+    |> Enum.take(@window)
   end
 
   @doc "The active days in each of the last 8 blocks of 7 dates that end with `last`, oldest first."
@@ -84,11 +101,11 @@ defmodule Geared.Analytics.Stages do
     end
   end
 
-  # The first date that the windows or the sparkline can reach: the walk
-  # of `windows/3` when no holiday has an active day.
+  # The first date that the window or the sparkline can reach: the walk
+  # of `window/3` when no holiday has an active day.
   defp first_date(holidays, last) do
-    {_, previous} = windows(MapSet.new(), holidays, last)
-    Enum.min([List.last(previous), Date.add(last, -7 * @weeks + 1)], Date)
+    oldest = MapSet.new() |> window(holidays, last) |> List.last()
+    Enum.min([oldest, Date.add(last, -7 * @weeks + 1)], Date)
   end
 
   @doc """
@@ -96,20 +113,22 @@ defmodule Geared.Analytics.Stages do
   the lower case email. Each value has `person` (the email as the data
   has it, or as the roster has it), `stage`, `days` (the active days in
   the window), `weekly` (`weekly/2`) and `teams`: the teams with an
-  active day in the window, or in the window before it for a lapsed
-  person, and the teams with the person on their roster.
+  active day in the window, or in the last 8 weeks for a lapsed person,
+  and the teams with the person on their roster.
 
-  `rosters` maps each team to the lower case emails of its roster. A
-  roster person without an active day in the two windows is
-  `not_started` when the stored data has no active day of them.
+  `rosters` maps each team to the lower case emails of its roster.
+  `extra` names more people as `{email, team}`, for example the people of
+  a table with the team of their sessions. A person
+  without an active day in the last 8 weeks is `lapsed` when the stored
+  data has an active day of them before, else `not_started`.
   """
-  def people(filters, rosters) do
+  def people(filters, rosters, extra \\ []) do
     tz = Geared.Analytics.timezone()
     last = last_date(filters.until, tz)
     holidays = Holidays.dates(Date.add(last, -365), last)
-    first = first_date(holidays, last)
+    since = midnight(first_date(holidays, last), tz)
 
-    days = People.active_days(%{filters | since: midnight(first, tz)}, tz)
+    days = People.active_days(%{filters | since: since}, tz)
     by_person = Enum.group_by(days, &String.downcase(elem(&1, 1)))
 
     roster_teams =
@@ -117,27 +136,28 @@ defmodule Geared.Analytics.Stages do
         acc -> Map.update(acc, email, [team], &[team | &1])
       end
 
-    idle = Map.keys(roster_teams) -- Map.keys(by_person)
-    never = MapSet.new(idle -- ever_active(idle, filters))
+    named = Enum.group_by(extra, &String.downcase(elem(&1, 0)), &elem(&1, 1))
+    keys = Enum.uniq(Map.keys(by_person) ++ Map.keys(roster_teams) ++ Map.keys(named))
 
-    Map.new(Enum.uniq(Map.keys(by_person) ++ Map.keys(roster_teams)), fn key ->
+    before = keys |> Kernel.--(Map.keys(by_person)) |> active_before(%{filters | until: since})
+
+    Map.new(keys, fn key ->
       rows = Map.get(by_person, key, [])
       active = MapSet.new(rows, &elem(&1, 2))
-      {current_dates, previous_dates} = windows(active, holidays, last)
-      current = Enum.count(current_dates, &MapSet.member?(active, &1))
-      previous = Enum.count(previous_dates, &MapSet.member?(active, &1))
-      window = MapSet.new(if current > 0, do: current_dates, else: previous_dates)
+      window = MapSet.new(window(active, holidays, last))
+      current = Enum.count(window, &MapSet.member?(active, &1))
+      counted = if current > 0, do: window, else: active
 
       {key,
        %{
          person: display(rows, key),
-         stage: stage(current, previous, MapSet.member?(never, key)),
+         stage: stage(current, rows != [] or MapSet.member?(before, key)),
          days: current,
          weekly: weekly(active, last),
          teams:
            Enum.uniq(
-             for({team, _, date} <- rows, MapSet.member?(window, date), do: team) ++
-               Map.get(roster_teams, key, [])
+             for({team, _, date} <- rows, MapSet.member?(counted, date), do: team) ++
+               Map.get(roster_teams, key, []) ++ Map.get(named, key, [])
            )
        }}
     end)
@@ -161,12 +181,12 @@ defmodule Geared.Analytics.Stages do
     t
   end
 
-  # The lower case emails of `emails` with an active day in the filters
-  # before the end of the window, at any age: a human prompt in an
+  # The set of the lower case emails of `emails` with an active day in the
+  # filters before `until` of the filters, at any age: a human prompt in an
   # interactive session or a decision by hand.
-  defp ever_active([], _filters), do: []
+  defp active_before([], _filters), do: MapSet.new()
 
-  defp ever_active(emails, filters) do
+  defp active_before(emails, filters) do
     all = %{filters | since: ~U[2000-01-01 00:00:00Z]}
 
     prompts =
@@ -185,6 +205,6 @@ defmodule Geared.Analytics.Stages do
         [emails]
       )
 
-    Enum.map(prompts ++ decisions, & &1.p)
+    MapSet.new(prompts ++ decisions, & &1.p)
   end
 end

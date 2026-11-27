@@ -94,7 +94,7 @@ pages = [
      f |> Analytics.supervision(human[{f.since, f.until}]) |> Analytics.supervision_teams()
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
      Analytics.seats(f, Geared.Seats.counts(), f.until)
-     Analytics.adoption(f, f.until)
+     Analytics.adoption(f)
      Analytics.turn_mix(f)
      Analytics.teams(:all)
      Task.await(numbers, :infinity)
