@@ -230,7 +230,11 @@ defmodule GearedWeb.PersonLive do
               <span class="min-w-0 flex-1 text-xs text-muted-foreground">
                 <%= if row.share do %>
                   {String.capitalize(@who)}: {Metrics.percent(row.share)} of {row.known} sessions.
-                  <.low_confidence :if={row.known < 10} n={row.known} unit="sessions" />
+                  <.low_confidence
+                    :if={row.known < elem(People.min_sample(), 0)}
+                    n={row.known}
+                    unit="sessions"
+                  />
                 <% else %>
                   Not collected for {@who}: {missing(row.key)}
                 <% end %>
@@ -258,7 +262,7 @@ defmodule GearedWeb.PersonLive do
             </li>
           </ul>
           <p class="mt-3 text-xs text-muted-foreground">
-            The share of the interactive sessions{if(@team, do: " in #{@team}")} with each practice, of the sessions that send the signal. The dot is {@who}, the line is the team median. The team median is over the people with a share, so it is not a rank. Plan mode needs the Geared hook. A parallel session overlaps with another session in human time.
+            The share of the interactive sessions{if(@team, do: " in #{@team}")} with each practice, of the sessions that send the signal. The dot is {@who}, the line is the team median. The team median is over the people of the team with a share. Plan mode needs the Geared hook. A parallel session overlaps with another session in human time.
             <span :if={@own}>
               Select "Offer help" to show your name in the list of people who offer help with a practice.
             </span>
@@ -293,7 +297,7 @@ defmodule GearedWeb.PersonLive do
             <%= if @team_cost.median do %>
               The team median is {usd(@team_cost.median)} per delivered change, from {@team_cost.people} people with a delivery.
             <% else %>
-              The team has no delivery in this period, so it has no median.
+              There is no team median: the person has no team, or the team has no delivery in this period.
             <% end %>
           </p>
         </:after_answers>

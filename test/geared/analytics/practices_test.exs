@@ -43,6 +43,51 @@ defmodule Geared.Analytics.PracticesTest do
     })
   end
 
+  # A prompt through the Geared hook, with the permission mode of the turn.
+  defp hook_prompt(id, hours_ago, mode) do
+    at = DateTime.add(DateTime.utc_now(), -hours_ago * 3600)
+
+    Ingest.hook(
+      %{
+        "session_id" => id,
+        "hook_event_name" => "UserPromptSubmit",
+        "prompt_id" => "#{id}-p",
+        "prompt_origin" => "human",
+        "prompt_length" => 40,
+        "permission_mode" => mode
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+  end
+
+  # A model request of a subagent thread in session `id`.
+  defp subagent(id, hours_ago) do
+    at = DateTime.add(DateTime.utc_now(), -hours_ago * 3600 + 120)
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", id),
+                    attr("request_id", "r-#{id}-sub"),
+                    attr("agent_id", "sub-#{id}"),
+                    attr("cost_usd", "0.5")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
   @mcp "mcp__github__create_issue"
 
   test "the share of a person sits next to the median of the team, and a missing signal is not 0" do
@@ -62,6 +107,11 @@ defmodule Geared.Analytics.PracticesTest do
     session("dan@acme.dev", "web", "d1", 7, [])
     # Another team does not count.
     session("oz@acme.dev", "ops", "o1", 8, [@mcp])
+    # Ana sends the permission mode in a3 (plan) and a4 (default), and runs
+    # a subagent in a2.
+    hook_prompt("a3", 30, "plan")
+    hook_prompt("a4", 60, "default")
+    subagent("a2", 2)
 
     now = DateTime.utc_now()
 
@@ -80,13 +130,16 @@ defmodule Geared.Analytics.PracticesTest do
     # Shares of MCP: ana 1/4, bob 2/2, cat 0/1, dan not collected.
     assert %{share: 0.25, known: 4, median: 0.25, people: 3} = rows["mcp"]
     assert %{share: 0.25, median: +0.0, people: 3} = rows["skill"]
-    # No turn has a permission mode: plan mode is not collected for anyone.
-    assert %{share: nil, known: 0, median: nil, people: 0} = rows["plan"]
+    # Only Ana sends a permission mode: plan mode in 1 of 2 sessions.
+    assert %{share: 0.5, known: 2, median: 0.5, people: 1} = rows["plan"]
+    # Subagents: ana 1/4, bob, cat and dan 0.
+    assert %{share: 0.25, known: 4, median: +0.0, people: 4} = rows["subagents"]
     assert %{share: 0.5, known: 4} = rows["parallel"]
 
     # Dan has no share, and the team median stays.
     dan = Practices.compare(%{filters | person: "dan@acme.dev"}, "dan@acme.dev", "web")
     assert %{share: nil, known: 0, median: 0.25} = Enum.find(dan.rows, &(&1.key == "mcp"))
+    assert %{share: nil, known: 0, median: 0.5} = Enum.find(dan.rows, &(&1.key == "plan"))
   end
 
   test "the median of an even count is the mean of the middle two" do

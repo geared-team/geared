@@ -640,7 +640,7 @@ defmodule GearedWeb.PeopleLive do
                     class="flex items-center gap-2"
                   >
                     <PeopleViz.sparkline id={"spark-#{person.person}"} weeks={stage.weekly} />
-                    {Stages.label(stage.stage)}
+                    {Stages.label(stage.stage)}{if(stage.days > 0, do: ", #{stage.days} of 28 days")}
                   </span>
                 </td>
                 <td class="py-2.5 text-xs text-muted-foreground">

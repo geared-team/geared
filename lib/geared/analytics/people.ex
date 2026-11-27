@@ -361,12 +361,14 @@ defmodule Geared.Analytics.People do
   @doc """
   The median cost per delivered change of the people of `team` in the
   filters, over the people with a delivery, and the count of those people:
-  `%{median, people}`. The person filter goes away and the teams stay. A
-  nil team uses the teams of the filters.
+  `%{median, people}`. The person filter goes away. A person without a
+  team has no team median.
   """
+  def team_cost(_filters, nil), do: %{median: nil, people: 0}
+
   def team_cost(filters, team) do
     costs =
-      %{filters | person: nil, teams: if(team, do: [team], else: filters.teams)}
+      %{filters | person: nil, teams: [team]}
       |> Overview.by_person()
       |> Enum.map(& &1.spend_per_delivery)
       |> Enum.reject(&is_nil/1)
