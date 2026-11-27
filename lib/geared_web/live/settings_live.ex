@@ -389,7 +389,7 @@ defmodule GearedWeb.SettingsLive do
         <p id="region-state" class="mt-3 text-xs text-muted-foreground">
           {if @region,
             do: "The forecast on the usage page uses the public holidays of #{@region}.",
-            else: "No holiday region. The forecast counts public holidays as normal days."} With a region, a holiday in the past weeks counts as a normal day of the same weekday, and a holiday in the rest of the month costs as much as a past holiday. This setting is for the whole install.
+            else: "No holiday region. The forecast counts public holidays as normal days."} With a region, a past holiday counts as a normal day of the same weekday. A holiday in the rest of the month costs as much as a past holiday. This setting is for the whole install.
         </p>
       </.card>
 
