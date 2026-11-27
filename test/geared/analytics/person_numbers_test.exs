@@ -144,6 +144,14 @@ defmodule Geared.Analytics.PersonNumbersTest do
 
     assert human.total == 1550.0
 
+    # Pat works for two teams in two sessions at the same time: the union
+    # counts the 300 s of the first session inside the 400 s of the second one once.
+    at = DateTime.add(DateTime.utc_now(:second), -2 * 3600)
+    session("p1", "platform", "pat@acme.com", 1.0, 300, at)
+    session("p2", "data", "pat@acme.com", 1.0, 400, at)
+    human = Timing.human_seconds(filters)
+    assert human.people["pat@acme.com"] == 400.0
+
     # The people page gives the same human time to the supervision load.
     load = Geared.Analytics.Supervision.load(filters)
     assert Geared.Analytics.Supervision.load(filters, human) == load

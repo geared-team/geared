@@ -14,9 +14,10 @@ defmodule GearedWeb.PeopleAccessTest do
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
-  # One Claude Code session of `email` for `team`, with a priced request.
-  defp session(team, id, email, cost) do
-    at = "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3600), :nanosecond)}"
+  # One Claude Code session of `email` for `team`, with a priced request
+  # `ago` seconds before now.
+  defp session(team, id, email, cost, ago \\ 3600) do
+    at = "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -ago), :nanosecond)}"
     common = [attr("session.id", id), attr("user.email", email)]
 
     Ingest.ingest(
@@ -46,6 +47,34 @@ defmodule GearedWeb.PeopleAccessTest do
       },
       team
     )
+  end
+
+  # A merged pull request of `session`, linked through the hook, that
+  # merged `ago` seconds before now.
+  defp merged(session, number, ago) do
+    Ingest.hook(
+      %{
+        "session_id" => session,
+        "tool_use_id" => "t-#{session}-#{number}",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => "https://github.com/acme/web/pull/#{number}"}
+      },
+      %{"x-geared-agent" => "claude_code"}
+    )
+
+    now = DateTime.utc_now(:second)
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/web/pull/#{number}",
+      repo: "acme/web",
+      number: number,
+      state: "merged",
+      additions: 10,
+      opened_at: DateTime.add(now, -ago - 3600),
+      merged_at: DateTime.add(now, -ago),
+      closed_at: DateTime.add(now, -ago),
+      synced_at: now
+    })
   end
 
   defp filters(user, params \\ %{}) do
@@ -146,5 +175,36 @@ defmodule GearedWeb.PeopleAccessTest do
 
     {:ok, page, _} = live(log_in_user(build_conn(), admin), ~p"/people/arno@acme.com")
     assert has_element?(page, "#profile-models", "claude-opus-5-5")
+  end
+
+  test "a value shows the change from the previous period, but not a ratio from a small sample",
+       %{admin: admin} do
+    day = 86_400
+    # The data starts 15 days ago, so it covers the 7 days before the last 7 days.
+    session("api", "old", "arno@acme.com", 1.0, 15 * day)
+    session("web", "w0", "wendy@acme.com", 6.0, 10 * day)
+    merged("w0", 20, 10 * day)
+    merged("w1", 21, 3600)
+
+    now = DateTime.utc_now()
+    {:ok, access} = Accounts.analytics_filters(Accounts.scope_for(admin), %{}, :person)
+    f = Map.merge(access, %{since: DateTime.add(now, -7 * day), until: now})
+    wendy = Enum.find(People.numbers(f), &(&1.person == "wendy@acme.com"))
+    assert %{spend: 3.0, deliveries: 1, previous: %{spend: 6.0, deliveries: 1}} = wendy
+    assert wendy.small.cost
+
+    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/people?range=7d")
+
+    [row] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#person-numbers-wendy\\@acme\\.com")
+      |> Enum.to_list()
+
+    # Spend fell from $6 to $3. Cost also fell from $6 to $3, but from one
+    # delivery, so only the spend shows the change.
+    text = LazyHTML.text(row)
+    assert length(String.split(text, "↓ 50%")) == 2
   end
 end
