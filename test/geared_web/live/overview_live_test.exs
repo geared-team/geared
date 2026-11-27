@@ -178,6 +178,46 @@ defmodule GearedWeb.OverviewLiveTest do
     assert has_element?(person, "#ratio", "4.00 / h")
   end
 
+  test "a trim link keeps the range, the team and the person of the page", %{conn: conn} do
+    records =
+      for i <- 1..30 do
+        %{
+          "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_result"},
+          "attributes" => [
+            attr("session.id", "s1"),
+            attr("user.email", "ana@acme.dev"),
+            attr("tool_name", "WebFetch"),
+            attr("tool_use_id", "w#{i}"),
+            attr("success", if(i <= 6, do: "false", else: "true"))
+          ]
+        }
+      end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "scopeLogs" => [%{"logRecords" => records}]
+        }
+      ]
+    })
+
+    {:ok, team, _html} = live(conn, ~p"/?range=30d&team=platform")
+
+    assert has_element?(
+             team,
+             ~s(#finding-tool-WebFetch > a[href="/usage?range=30d&team=platform"])
+           )
+
+    {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev?range=30d")
+
+    assert has_element?(
+             person,
+             ~s(#finding-tool-WebFetch > a[href="/people/ana%40acme.dev?range=30d"])
+           )
+  end
+
   test "a custom range of days shows only the data of those days", %{conn: conn} do
     today = Date.to_iso8601(Date.utc_today())
     yesterday = Date.utc_today() |> Date.add(-1) |> Date.to_iso8601()

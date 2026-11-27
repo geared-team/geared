@@ -31,21 +31,30 @@ defmodule GearedWeb.Leverage do
     }
   end
 
-  # The link of a finding opens the same window as the page.
-  defp with_range(%{savings: %{link: link} = savings} = finding, range_query)
-       when range_query != %{} do
+  # The links of a finding open the same window as the page, also a custom
+  # range that `Geared.Analytics.Trim` cannot name.
+  defp with_range(finding, range_query) when range_query == %{}, do: finding
+
+  defp with_range(finding, range_query) do
+    finding
+    |> Map.update!(:link, &range_link(&1, range_query))
+    |> Map.update!(:savings, fn
+      %{link: link} = savings -> %{savings | link: range_link(link, range_query)}
+      nil -> nil
+    end)
+  end
+
+  defp range_link(link, range_query) do
     uri = URI.parse(link)
 
     query =
-      uri.query |> URI.decode_query() |> Map.drop(~w(range from to)) |> Map.merge(range_query)
+      (uri.query || "")
+      |> URI.decode_query()
+      |> Map.drop(~w(range from to))
+      |> Map.merge(range_query)
 
-    %{
-      finding
-      | savings: %{savings | link: URI.to_string(%{uri | query: URI.encode_query(query)})}
-    }
+    URI.to_string(%{uri | query: URI.encode_query(query)})
   end
-
-  defp with_range(finding, _range_query), do: finding
 
   # The cost flow at its finest grain, and the link of each waste node to
   # the list of its sessions, for the same window and filters.

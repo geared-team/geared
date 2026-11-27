@@ -14,12 +14,17 @@ defmodule Geared.Analytics.Trim do
   A finding has `savings` (the rule of `Geared.Analytics.Savings` with a
   `link`) when an estimate applies to it, else nil. The link opens the
   rule on the context page for the same period, team and person.
+
+  Every link to data opens the period, the team and the person of the
+  filters (`view/2`). Only the context page filters by person, so for a
+  person the other links open the person page.
   """
 
   alias Geared.{Analytics, Rollups}
   alias Geared.Analytics.{Permissions, Savings}
 
   @long_session_hours 4
+  @person_pages ["/context"]
 
   @doc """
   The findings for the filters. `overview` is `Geared.Analytics.overview/1`
@@ -34,10 +39,10 @@ defmodule Geared.Analytics.Trim do
     [
       hook_coverage(coverage),
       permission_prompts(filters),
-      tool_failures(Analytics.tool_results(filters)),
-      context(Analytics.tokens(filters), savings.long),
+      tool_failures(Analytics.tool_results(filters), filters),
+      context(Analytics.tokens(filters), savings.long, filters),
       hooks_ok? && long_sessions(filters),
-      hooks_ok? && spend_without_commit(overview.total),
+      hooks_ok? && spend_without_commit(overview.total, filters),
       model_choice(savings.model),
       skills(savings.skills),
       large_outputs(savings.outputs)
@@ -49,20 +54,30 @@ defmodule Geared.Analytics.Trim do
   defp finding(id, title, detail, link, savings \\ nil),
     do: %{id: id, title: title, detail: detail, link: link, savings: savings}
 
-  # The estimate of a rule with its link, or nil when it is zero.
-  defp saving(%{usd: usd} = rule, filters) when usd > 0 do
+  # The link to a page of data for the period, team and person of the
+  # filters. A page that does not filter by person becomes the person page.
+  defp view(path, filters) do
     days = round(DateTime.diff(filters.until, filters.since) / 86_400)
+    person = filters[:person]
+    person_page? = person != nil and path not in @person_pages
 
     query =
       [
         range: if(days in [7, 14, 30], do: "#{days}d", else: "all"),
         team: if(match?([_], filters.teams), do: hd(filters.teams)),
-        person: filters[:person]
+        person: if(not person_page?, do: person)
       ]
       |> Enum.reject(fn {_, v} -> is_nil(v) end)
 
-    Map.put(rule, :link, "/context?#{URI.encode_query(query)}#savings-#{rule.id}")
+    path =
+      if person_page?, do: "/people/" <> URI.encode(person, &URI.char_unreserved?/1), else: path
+
+    "#{path}?#{URI.encode_query(query)}"
   end
+
+  # The estimate of a rule with its link, or nil when it is zero.
+  defp saving(%{usd: usd} = rule, filters) when usd > 0,
+    do: Map.put(rule, :link, view("/context", filters) <> "#savings-#{rule.id}")
 
   defp saving(_rule, _filters), do: nil
 
@@ -134,13 +149,13 @@ defmodule Geared.Analytics.Trim do
         "permission-#{rule}",
         "Allow #{rule}",
         "People approved #{row.tool}#{if row.command, do: " #{row.command}"} by hand #{row.by_user} times. Each prompt stops the agent until someone answers.",
-        "/permissions"
+        view("/permissions", filters)
       )
     end)
   end
 
   # Tools with at least 20 calls that fail 10% of the time or more.
-  defp tool_failures(tool_results) do
+  defp tool_failures(tool_results, filters) do
     tool_results
     |> Enum.filter(&(&1.calls >= 20 and &1.failures / &1.calls >= 0.1))
     |> Enum.take(3)
@@ -149,13 +164,13 @@ defmodule Geared.Analytics.Trim do
         "tool-#{t.tool}",
         "#{t.tool || "A tool"} fails #{round(t.failures / t.calls * 100)}% of the time",
         "#{t.failures} of #{t.calls} calls failed. Each failure costs a model turn to recover.",
-        "/usage"
+        view("/usage", filters)
       )
     end)
   end
 
   # Cache reads are context that the model reads again on every turn.
-  defp context(tokens, savings) do
+  defp context(tokens, savings, filters) do
     total = tokens |> Map.values() |> Enum.sum()
     read = tokens["cache_read_tokens"] || 0
 
@@ -164,7 +179,7 @@ defmodule Geared.Analytics.Trim do
         "context",
         "Most tokens are context read again",
         "#{round(read / total * 100)}% of the tokens were cache reads: context that long sessions read again on each turn. Shorter sessions and handoffs keep it small.",
-        "/usage",
+        view("/usage", filters),
         savings
       )
     end
@@ -204,20 +219,20 @@ defmodule Geared.Analytics.Trim do
           "long-sessions",
           "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
           "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
-          "/delivery"
+          view("/delivery", filters)
         )
       end
     end
   end
 
   # At least 40% of the spend in sessions without a commit or a pull request.
-  defp spend_without_commit(total) do
+  defp spend_without_commit(total, filters) do
     if total.idle_share != nil and total.idle_share >= 0.4 and total.spend >= 10 do
       finding(
         "spend-without-commit",
         "#{round(total.idle_share * 100)}% of the spend made no commit",
         "Sessions without a commit or a pull request took #{round(total.idle_share * 100)}% of the spend. Research, reviews and operations count here, so check what those sessions did.",
-        "/usage"
+        view("/usage", filters)
       )
     end
   end
