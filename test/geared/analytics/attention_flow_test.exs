@@ -217,7 +217,9 @@ defmodule Geared.Analytics.AttentionFlowTest do
     # The band of b has 2 turns, fewer than the minimum, and still shows
     # its values.
     min_turns(3)
-    assert %{bands: [%{band: "low", turns: 2, deliveries: 2, escape: 0.5}]} = AttentionFlow.flow(f)
+
+    assert %{bands: [%{band: "low", turns: 2, deliveries: 2, escape: 0.5}]} =
+             AttentionFlow.flow(f)
   end
 
   test "agent running lasts until 15 minutes after the last human action", %{
