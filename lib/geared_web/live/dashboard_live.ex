@@ -153,7 +153,7 @@ defmodule GearedWeb.DashboardLive do
           value={usd(@s.headline.cost)}
           delta={delta(@s.headline, @previous, :cost)}
           hint={cost_hint(@s.headline)}
-          note={@seat_cost && "Seats: #{usd(@seat_cost)} in this range, not in the cost above"}
+          note={@seat_cost && "Plus #{usd(@seat_cost)} of seats in this range"}
         />
         <.stat
           id="stat-ratio"
