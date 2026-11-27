@@ -489,3 +489,44 @@ The change of the tool rows adds the `skill` events to the rows that the builder
 - The active people of each of the 13 weeks and the slash commands of 13 weeks: 0.2 to 0.4 s each. They read 13 weeks at every range.
 - The impact at 90 days: the sessions, the spans and the deliveries of the window, and the comparison of each skill in Elixir.
 
+## 18. Cost charts
+
+The spend waterfall (`/`), the cost and quality quadrant (`/outcomes`), the budget burn-up and the activity calendar (`/usage`) add no rollup table. The data is `geared_scale_hh` (all migrations, the human segments of section 16). Each window ends now. Other agents loaded the laptop during the runs, with a load average of 7 to 17, so the numbers vary by 20% or more from run to run.
+
+What each page reads:
+
+- `/`: the waterfall is a pure function of the rows of `CostFlow.rows/1`, which the cost flow already reads. No new query.
+- `/outcomes`: the quadrant with one dot for each agent or repository is a pure function of the rows of `outcomes/1` and `SlipFlow.flows/1`, which the page already reads. Only a click on "Model" runs one more query (`CostQuality.main_models/2`, over `session_hour_models`).
+- `/usage`: the burn-up and the calendar load with `assign_async`, after the other cards, and at the same time as each other. The burn-up reads `Privacy.withheld?/1` for the month and the spend of each local day from 14 days before the month start (`session_hours` with `hours: true`). The calendar runs two queries at the same time: the agent time over `session_hours` with `hours: true`, and the human steering time over the wait segments of `session_turns` (`Timing.segments/2` and `Timing.union_seconds/2`).
+
+The added Elixir work of the first load, median of 20 calls:
+
+| Work | 30 days | 90 days |
+|---|---|---|
+| `CostFlow.waterfall/2` (about 290 rows) | 0.08 ms | 0.13 ms |
+| `CostQuality.quadrant/4`, agents (6,401 and 19,387 pull requests) | 0.7 ms | 7.1 ms |
+| `CostQuality.quadrant/4`, repositories | 2.4 ms | 9.6 ms |
+
+So the first load of `/` and `/outcomes` gets at most 10 ms slower, less than 1%. The first load of `/usage` runs the same queries as before, so the cards that were there show as fast as before.
+
+Base and branch in one run, alternating, in ms. The median comes first, then the fastest run:
+
+| Page | 30 days, base | 30 days, branch | 90 days, base | 90 days, branch |
+|---|---|---|---|---|
+| `/` (5 runs) | 4,971 (4,524) | 5,066 (4,643) | 15,899 (12,836) | 19,971 (11,375) |
+| `/outcomes` (9 runs) | 2,736 (642) | 2,262 (852) | 2,039 (1,780) | 1,966 (1,828) |
+| `/usage` until the new cards show (5 runs) | 2,263 (1,704) | 3,356 (2,508) | 5,186 (4,332) | 8,323 (6,426) |
+
+The `/` and `/outcomes` cells are noise: the branch adds less than 10 ms of Elixir and no query. At 30 days, `/outcomes` had runs of 10 to 20 s in both columns from the load of other agents. The `/usage` row is real: the two new cards show about 1.1 s after the other cards at 30 days, and about 3 s after them at 90 days.
+
+The new cards alone, from `priv/repo/scale_bench.exs`, median of 3 runs after a warm-up run:
+
+| Work | 30 days | 90 days |
+|---|---|---|
+| Burn-up card (always the current month) | 395 ms | 369 ms |
+| Calendar card | 758 to 987 ms | 2,307 to 2,658 ms |
+| `/outcomes` with one dot for each model | 2,558 ms | 11,713 ms |
+
+The model row is the whole `/outcomes` load plus `main_models/2`, in a run at a high load. Alone, `main_models/2` took 87 ms at 30 days and 340 ms at 90 days on `geared_scale_phasec`, before the rebase onto the human segments.
+
+In the calendar card, the human steering query takes 340 to 450 ms at 30 days and 1.8 to 2.6 s at 90 days. The agent time query takes about 300 ms and 760 ms. A first version read the engaged spans of `session_spans` for the human layer: 230 ms at 30 days and 580 to 870 ms at 90 days. The spans also have the time while the agent runs, which the agent layer already shows, so the layer now reads only the waits. A rollup of the waits by person and hour would make the card faster. It is not built, because the card does not hold up the page.

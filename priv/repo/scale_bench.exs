@@ -24,7 +24,11 @@ end
 
 # For example GEARED_BENCH_PG="work_mem=64MB,jit=off", to try Postgres settings.
 if (settings = System.get_env("GEARED_BENCH_PG")) not in [nil, ""] do
-  parameters = for pair <- String.split(settings, ","), [k, v] = String.split(pair, "="), do: {String.to_atom(k), v}
+  parameters =
+    for pair <- String.split(settings, ","),
+        [k, v] = String.split(pair, "="),
+        do: {String.to_atom(k), v}
+
   repo = Application.get_env(:geared, Geared.Repo)
   Application.put_env(:geared, Geared.Repo, Keyword.put(repo, :parameters, parameters))
 end
@@ -36,7 +40,10 @@ Application.put_env(:geared, Geared.Rollups.Worker, enabled: false)
 {:ok, _} = Application.ensure_all_started(:geared)
 
 env = fn name, default -> System.get_env(name, default) end
-windows = env.("GEARED_BENCH_DAYS", "7,30,90,180") |> String.split(",") |> Enum.map(&String.to_integer/1)
+
+windows =
+  env.("GEARED_BENCH_DAYS", "7,30,90,180") |> String.split(",") |> Enum.map(&String.to_integer/1)
+
 runs = env.("GEARED_BENCH_RUNS", "3") |> String.to_integer()
 warmup? = env.("GEARED_BENCH_WARMUP", "1") != "0"
 only = env.("GEARED_BENCH_ONLY", "") |> String.split(",", trim: true)
@@ -61,19 +68,23 @@ session_id =
   |> List.first()
 
 pages = [
-  {"/", fn f ->
+  {"/",
+   fn f ->
      Analytics.first_time()
      period = Analytics.period(f)
-     Leverage.report_data(f, period)
+     report = Leverage.report_data(f, period)
+     Analytics.CostFlow.waterfall(report.cost.rows)
      Analytics.teams(:all)
    end},
   # The home page of a lead, who sees one team.
-  {"/ (one team)", fn f ->
+  {"/ (one team)",
+   fn f ->
      f = %{f | teams: [team]}
      period = Analytics.period(f)
      Leverage.report_data(f, period)
    end},
-  {"/people", fn f ->
+  {"/people",
+   fn f ->
      Analytics.people(f)
      f |> Analytics.supervision() |> Analytics.supervision_teams([])
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
@@ -82,7 +93,8 @@ pages = [
      Analytics.turn_mix(f)
      Analytics.teams(:all)
    end},
-  {"/people/:person", fn f ->
+  {"/people/:person",
+   fn f ->
      f = %{f | person: person}
      period = Analytics.period(f)
      Analytics.summary(f)
@@ -93,24 +105,37 @@ pages = [
      Analytics.person_pull_requests(f)
    end},
   {"/delivery", fn f -> Analytics.delivery(f) end},
-  {"/outcomes", fn f ->
+  {"/outcomes",
+   fn f ->
      Analytics.survival_curve(access)
-     f |> Analytics.outcomes() |> Map.fetch!(:rows) |> Geared.Analytics.SlipFlow.flows()
+     rows = f |> Analytics.outcomes() |> Map.fetch!(:rows)
+     Geared.Analytics.CostQuality.quadrant(rows, Geared.Analytics.SlipFlow.flows(rows), :agent)
+   end},
+  # The quadrant with one dot for each model, after a click on "Model".
+  {"/outcomes (model dots)",
+   fn f ->
+     rows = f |> Analytics.outcomes() |> Map.fetch!(:rows)
+     flows = Geared.Analytics.SlipFlow.flows(rows)
+     models = Geared.Analytics.CostQuality.main_models(f, rows)
+     Geared.Analytics.CostQuality.quadrant(rows, flows, :model, models)
    end},
   # The page loads the flow while the overview loads.
-  {"/attention", fn f ->
+  {"/attention",
+   fn f ->
      flow = Task.async(fn -> Geared.Analytics.AttentionFlow.flow(f) end)
      Analytics.overview(f)
      Task.await(flow, :infinity)
    end},
   # The page always shows the last 14 days of one person and 90 days of labels.
-  {"/labels", fn f ->
+  {"/labels",
+   fn f ->
      f = %{f | since: DateTime.add(f.until, -90 * 86_400)}
      Geared.Analytics.Privacy.withheld?(f)
      Geared.Analytics.TurnLabels.agreement(f)
      Geared.Analytics.TurnLabels.recent(person)
    end},
-  {"/context", fn f ->
+  {"/context",
+   fn f ->
      Geared.Analytics.Savings.estimates(f)
      Analytics.cost_by_type(f)
      Analytics.cost_by_thread(f)
@@ -119,7 +144,8 @@ pages = [
      Analytics.skills(f)
      Analytics.teams(:all)
    end},
-  {"/usage", fn f ->
+  {"/usage",
+   fn f ->
      days = DateTime.diff(f.until, f.since, :day)
      Analytics.first_time()
      Geared.Analytics.Privacy.withheld?(f)
@@ -129,11 +155,42 @@ pages = [
      Analytics.agents()
      Analytics.teams(:all)
    end},
+  # The time until the two cards of `/usage` that load after the page
+  # (`assign_async`) show too. As on the page, they start after the other
+  # cards and run at the same time.
+  {"/usage (all cards)",
+   fn f ->
+     days = DateTime.diff(f.until, f.since, :day)
+     Analytics.first_time()
+     Analytics.headline(%{f | since: DateTime.add(f.since, -days * 86_400), until: f.since})
+     Analytics.summary(f)
+     Analytics.series(f, if(days <= 30, do: "day", else: "week"))
+     Analytics.agents()
+     Analytics.teams(:all)
+
+     Task.await_many(
+       [
+         Task.async(fn -> Analytics.Burn.burn(Map.put(f, :visible, []), f.until) end),
+         Task.async(fn -> Analytics.ActivityCalendar.calendar(f) end)
+       ],
+       :infinity
+     )
+   end},
+  # The two cards of `/usage` that load after the page (`assign_async`).
+  {"/usage burn-up card", fn f -> Analytics.Burn.burn(Map.put(f, :visible, []), f.until) end},
+  {"/usage calendar card", fn f -> Analytics.ActivityCalendar.calendar(f) end},
   # The changes page compares windows of 7, 14 or 28 days around a change.
-  {"/changes", fn f ->
+  {"/changes",
+   fn f ->
      days = min(DateTime.diff(f.until, f.since, :day), 28)
      at = DateTime.add(f.until, -days * 86_400)
-     Geared.Annotations.Comparison.compare(%Geared.Annotations.Annotation{at: at}, access, days, f.until)
+
+     Geared.Annotations.Comparison.compare(
+       %Geared.Annotations.Annotation{at: at},
+       access,
+       days,
+       f.until
+     )
    end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
@@ -165,7 +222,13 @@ table = :ets.new(:bench_queries, [:public, :duplicate_bag])
   "bench-queries",
   [:geared, :repo, :query],
   fn _event, m, meta, _ ->
-    ms = System.convert_time_unit((m[:query_time] || 0) + (m[:decode_time] || 0), :native, :millisecond)
+    ms =
+      System.convert_time_unit(
+        (m[:query_time] || 0) + (m[:decode_time] || 0),
+        :native,
+        :millisecond
+      )
+
     :ets.insert(table, {ms, String.slice(meta.query, 0, 160)})
   end,
   nil
@@ -195,7 +258,9 @@ for {page, fun} <- pages do
           table
           |> :ets.tab2list()
           |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
-          |> Enum.map(fn {sql, times} -> {Enum.sum(times), length(times), Enum.max(times), sql} end)
+          |> Enum.map(fn {sql, times} ->
+            {Enum.sum(times), length(times), Enum.max(times), sql}
+          end)
           |> Enum.sort(:desc)
           |> Enum.take(10)
 
@@ -208,5 +273,8 @@ for {page, fun} <- pages do
       result
     end
 
-  IO.puts("| #{page} | " <> Enum.map_join(cells, " | ", &if(&1 == :fail, do: "fails", else: "#{&1} ms")) <> " |")
+  IO.puts(
+    "| #{page} | " <>
+      Enum.map_join(cells, " | ", &if(&1 == :fail, do: "fails", else: "#{&1} ms")) <> " |"
+  )
 end

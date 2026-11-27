@@ -9,7 +9,7 @@ defmodule GearedWeb.Leverage do
   use GearedWeb, :html
 
   alias Geared.Analytics
-  alias GearedWeb.{Answers, Viz}
+  alias GearedWeb.{Answers, CostViz, Viz}
 
   @doc "The data of the report for the filters. `period` is `Geared.Analytics.period/1`."
   def report_data(filters, period \\ nil) do
@@ -149,6 +149,18 @@ defmodule GearedWeb.Leverage do
       </div>
       <p class="mt-2 text-xs text-muted-foreground">
         Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in a week has no dot.
+      </p>
+    </.card>
+
+    <.card id="waterfall" title="From spend to lasting code">
+      <CostViz.waterfall
+        :if={@report.cost.total > 0}
+        id="spend-waterfall"
+        steps={Analytics.CostFlow.waterfall(@report.cost.rows, @report.cost.href)}
+      />
+      <.empty :if={@report.cost.total == 0}>No spend in this period.</.empty>
+      <p class="mt-2 text-xs text-muted-foreground">
+        Select an orange step to see its sessions, as in the flow below.
       </p>
     </.card>
 

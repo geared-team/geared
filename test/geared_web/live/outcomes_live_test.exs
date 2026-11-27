@@ -79,5 +79,12 @@ defmodule GearedWeb.OutcomesLiveTest do
     assert has_element?(view, "#baseline", "Human, 2")
     assert has_element?(view, "#verification", "CI failed before the merge")
     assert has_element?(view, "#issues", "No issue key")
+
+    # One merged pull request is below the minimum, so it is listed.
+    assert has_element?(view, "#quadrant-listed", "Claude Code (1)")
+    view |> element("#quadrant-by-repository") |> render_click()
+    assert has_element?(view, "#quadrant-listed", "elixir-nx/nx (1)")
+    view |> element("#quadrant-by-model") |> render_click()
+    assert has_element?(view, ~s(#quadrant-by-model[aria-pressed="true"]))
   end
 end

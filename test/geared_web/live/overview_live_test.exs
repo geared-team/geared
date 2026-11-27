@@ -81,6 +81,12 @@ defmodule GearedWeb.OverviewLiveTest do
 
     {:ok, waste, _html} = live(conn, String.replace(href, "&amp;", "&"))
     assert has_element?(waste, "#waste-s1", "$2.50")
+
+    # The waterfall step of the same waste goes to the same list.
+    assert has_element?(
+             view,
+             ~s(#spend-waterfall-no_commit_code a[href="#{String.replace(href, "&amp;", "&")}"])
+           )
   end
 
   test "without agent data, the overview points to the setup page", %{conn: conn} do

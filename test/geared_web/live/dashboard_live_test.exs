@@ -35,4 +35,18 @@ defmodule GearedWeb.DashboardLiveTest do
     view |> element("#agent-claude_code") |> render_click()
     refute has_element?(view, "#models", "Codex")
   end
+
+  test "shows the month against the budget and the activity calendar", %{conn: conn} do
+    Geared.Ingest.ingest("logs", otlp("claude_logs"))
+    {:ok, _} = Geared.Notify.save_setting(%{"budget_usd" => "10"})
+
+    {:ok, view, _html} = live(conn, ~p"/usage?range=30d")
+    # The two cards load after the page.
+    render_async(view)
+    assert has_element?(view, "#burn-summary", "$10.00 budget")
+    assert has_element?(view, "#burn svg")
+    assert has_element?(view, "#calendar-agent svg")
+    assert has_element?(view, "#calendar-human svg")
+    assert has_element?(view, "#calendar-off-hours", "Overnight and weekend agent time")
+  end
 end

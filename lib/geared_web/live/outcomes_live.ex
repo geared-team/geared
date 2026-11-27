@@ -4,14 +4,15 @@ defmodule GearedWeb.OutcomesLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.{Charts, Viz}
+  alias Geared.Analytics.CostQuality
+  alias GearedWeb.{Charts, CostViz, Viz}
 
   @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, sync: nil, sync_result: nil)}
+    {:ok, assign(socket, ranges: @ranges, sync: nil, sync_result: nil, unit: :agent)}
   end
 
   @impl true
@@ -29,6 +30,11 @@ defmodule GearedWeb.OutcomesLive do
       end)
 
     {:noreply, assign(socket, sync: task.ref, sync_result: nil)}
+  end
+
+  def handle_event("quadrant-unit", %{"unit" => unit}, socket) do
+    unit = Enum.find(CostQuality.units(), :agent, &(Atom.to_string(&1) == unit))
+    {:noreply, socket |> assign(unit: unit) |> quadrant()}
   end
 
   @impl true
@@ -58,8 +64,16 @@ defmodule GearedWeb.OutcomesLive do
       curve_ages: Enum.map(curve, & &1.age),
       curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
       o: o,
-      slip: Analytics.SlipFlow.flows(o.rows)
+      slip: Analytics.SlipFlow.flows(o.rows),
+      filters: filters
     )
+    |> quadrant()
+  end
+
+  # Only the model unit needs a query: the model of each pull request.
+  defp quadrant(%{assigns: a} = socket) do
+    models = if a.unit == :model, do: CostQuality.main_models(a.filters, a.o.rows), else: %{}
+    assign(socket, quadrant: CostQuality.quadrant(a.o.rows, a.slip, a.unit, models))
   end
 
   @impl true
@@ -135,6 +149,29 @@ defmodule GearedWeb.OutcomesLive do
 
       <.card id="slip-flow" title="Where the pull requests went">
         <.slip_flow flows={@slip} />
+      </.card>
+
+      <.card id="cost-quality" title="Cost and quality">
+        <div class="mb-3 flex flex-wrap items-center gap-2 text-xs">
+          <span class="text-muted-foreground">One dot for each:</span>
+          <.pill_group>
+            <button
+              :for={unit <- CostQuality.units()}
+              id={"quadrant-by-#{unit}"}
+              type="button"
+              phx-click="quadrant-unit"
+              phx-value-unit={unit}
+              aria-pressed={to_string(unit == @unit)}
+              class="rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-primary"
+            >
+              {unit}
+            </button>
+          </.pill_group>
+        </div>
+        <CostViz.quadrant id="quadrant" quadrant={@quadrant} unit={@unit} />
+        <p class="mt-2 text-xs text-muted-foreground">
+          A delivery is a merged pull request of this range, and the dashed lines are the medians when there are two dots or more.
+        </p>
       </.card>
 
       <div class="grid gap-3 lg:grid-cols-2">

@@ -2,7 +2,7 @@ defmodule GearedWeb.DashboardLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.Charts
+  alias GearedWeb.{Charts, CostViz}
 
   @ranges [
     {"24h", "24 hours", 86_400, "hour"},
@@ -83,6 +83,11 @@ defmodule GearedWeb.DashboardLive do
       unpriced: Enum.any?(s.models, &(is_nil(&1.cost) and &1.tokens > 0)),
       empty?: agents == []
     )
+    # These two cards load after the others, so the page is not slower.
+    |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
+    |> assign_async(:calendar, fn ->
+      {:ok, %{calendar: Analytics.ActivityCalendar.calendar(filters)}}
+    end)
   end
 
   defp values(rows, key), do: Map.new(rows, &{{&1.bucket, &1.agent}, &1[key] || 0})
@@ -221,6 +226,23 @@ defmodule GearedWeb.DashboardLive do
         <.link navigate={~p"/changes"} class="underline hover:text-foreground">Changes</.link>
         to compare the numbers before and after each one.
       </p>
+
+      <.card id="burn-up" title="Budget this month">
+        <.async_result :let={burn} assign={@burn}>
+          <:loading><.loading_card /></:loading>
+          <.burn_up burn={burn} agent={@agent} />
+        </.async_result>
+      </.card>
+
+      <.card id="activity-calendar" title="When agents and people work">
+        <.async_result :let={calendar} assign={@calendar}>
+          <:loading><.loading_card /></:loading>
+          <CostViz.calendar id="calendar" calendar={calendar} />
+        </.async_result>
+        <p class="mt-2 text-xs text-muted-foreground">
+          Hours of the range in the {Analytics.timezone()} time zone, with human steering as the waits before prompts.
+        </p>
+      </.card>
 
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <.card id="tokens" title="Tokens by type">
@@ -390,6 +412,49 @@ defmodule GearedWeb.DashboardLive do
     </Layouts.app>
     """
   end
+
+  defp loading_card(assigns) do
+    ~H"""
+    <p class="py-10 text-center text-sm text-muted-foreground">Loading the data...</p>
+    """
+  end
+
+  attr :burn, :map, required: true
+  attr :agent, :string, required: true
+
+  defp burn_up(%{burn: %{withheld: true}} = assigns) do
+    ~H"""
+    <p id="burn-withheld" class="text-sm text-muted-foreground">
+      {Geared.Analytics.Privacy.too_few()} this month. Choose a larger team.
+    </p>
+    """
+  end
+
+  defp burn_up(assigns) do
+    ~H"""
+    <p id="burn-summary" class="mb-3 text-sm">
+      <span class="font-semibold tabular-nums">{usd(@burn.spent)}</span>
+      spent in {Calendar.strftime(@burn.today, "%B")}{budget_share(@burn)}. Forecast for {Calendar.strftime(
+        @burn.last_day,
+        "%b %-d"
+      )}: <span class="font-semibold tabular-nums">{usd(@burn.forecast.end)}</span>
+      ({usd(@burn.forecast.low)} to {usd(@burn.forecast.high)}).
+      <span :if={!@burn.budget} class="text-muted-foreground">
+        No budget for this view. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
+      </span>
+      <span :if={@agent} class="text-muted-foreground">All agents, because the budget covers all agents.</span>
+    </p>
+    <CostViz.burnup id="burn" burn={@burn} />
+    <p class="mt-2 text-xs text-muted-foreground">
+      Forecast: the average day of the last {Geared.Analytics.Burn.trailing_days()} full days, in a band from the lowest to the highest of these days.
+    </p>
+    """
+  end
+
+  defp budget_share(%{budget: nil}), do: ""
+
+  defp budget_share(burn),
+    do: " of the #{usd(burn.budget)} budget, #{round(burn.spent / burn.budget * 100)}%"
 
   defp params(range, agent, team) do
     %{range: range, agent: agent, team: team} |> Map.reject(fn {_, v} -> is_nil(v) end)

@@ -680,6 +680,55 @@ The session page shows the whole session on one time axis (`Geared.Analytics.Ses
 
 The human lanes come from the same human segments as the human hours, so their sum is the human time of the session. The axis fits the whole session, and a bar is at least 2 px wide. Marks of one lane that would touch on the screen merge into one mark, and its tooltip gives the count. Every mark has a tooltip, and the table view lists every mark with its start and duration. The page follows the access rules of the session page: a member sees only their own sessions.
 
+## Cost charts
+
+Four charts answer where the money goes, what it buys and when the agents run (`GearedWeb.CostViz`). Each chart has hover tooltips and a table view.
+
+### Spend waterfall
+
+The overview and the person page show the spend of the period as steps, above the cost flow (`Geared.Analytics.CostFlow.waterfall/2`). The steps come from the same rows as the cost flow, so the two charts always agree.
+
+1. All spend.
+2. Minus the waste, in orange: code with no commit, pull requests closed, reverted, and rewritten within 30 days.
+3. Minus other work with no commit, in gray: research, operations, reading and chat. This spend is not waste.
+4. Minus the spend whose outcome is not known yet, in gray: a pull request that is open or not synced, a commit without a pull request, and a merge that Geared did not measure yet.
+5. The end: the spend still in the default branch.
+
+Each waste step links to the same `/waste` list as the waste node of the cost flow.
+
+### Cost and quality
+
+The outcomes page has one dot for each agent, model or repository (`Geared.Analytics.CostQuality`). A selector changes the unit. The page fits this chart better than the usage page: the escape rate and the cost of each pull request are already on it, so the agent and repository dots need no new query.
+
+- Across: the cost per delivery. A delivery is a merged agent pull request of the period. The cost is the cost of all pull requests of the unit (merged, closed and open, each with its share of the session cost), divided by the deliveries.
+- Up: the escape rate, by the escape rule of each repository (see "Escape rate").
+- Dot area: the deliveries.
+- A pull request counts for the model with the most spend in its sessions in the period.
+- A unit with fewer than 10 deliveries, or without cost, is listed below the chart and not plotted.
+- The dashed lines are the medians of the plotted dots, and need at least two dots. They split the chart into "cheap and safe", "costly but safe", "cheap but risky" and "costly and risky". A dot at a median is on the cheap or the safe side.
+- The pull requests are those of the slip flow, so the dots add up to its escapes. Direct pushes and spend without a pull request are not in this chart.
+
+Agents, models and repositories are not people, so a dot needs no minimum group. A team view follows the minimum group of the page.
+
+### Budget burn-up
+
+The usage page shows the spend of the current calendar month against the budget (`Geared.Analytics.Burn`). The month and its days are in the dashboard time zone, as for the budget alerts.
+
+- The budget is the setting of the one team of the view, or the setting for all teams. A view of some teams, but not all, has no budget. The budget covers all agents, so this chart ignores the agent filter.
+- Forecast: the average daily spend of the last 7 full days, for each day left in the month. The band goes from the lowest to the highest of these 7 days.
+- A day is far above normal when its spend is more than twice the median of the 14 days before it, and more than that median plus 3 times the median absolute deviation of those days. A day after 14 days with a median of zero is not marked. An orange dot marks such a day.
+- The month is a total over the teams of the view, so it follows the minimum group of the month.
+
+### Activity calendar
+
+The usage page shows agent time and human steering time by weekday and hour of day, in the dashboard time zone (`Geared.Analytics.ActivityCalendar`). A switch changes the layer. Each layer has its own color, darker for more hours.
+
+- Agent time: for each session and hour, the time from its first to its last row in that hour. All sessions count, interactive and autonomous. Parallel sessions add up.
+- Human steering: the waits before the prompts, from the end of a turn to the human action that answers it, when the wait is 15 minutes or less (the wait segments of `Geared.Analytics.Timing`). The time while the agent runs is not in this layer, because the agent layer has it. Parallel sessions of one person count once in each hour.
+- A line under the chart gives the share of agent time on Saturday, Sunday, and before 08:00 or from 20:00 on the other days.
+
+The calendar follows the minimum group of the page. It has no view for one person. The minimum group applies to the whole view, not to each cell, so one cell can hold the time of one person.
+
 ## Changes: before and after
 
 The changes page answers the question "did the change help?". Examples: "we switched the default model to Opus 5.5 on the 3rd", "we rolled out CLAUDE.md v2", "team Platform started using the review skill".
@@ -901,20 +950,20 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the cost flow (all spend followed to the code that is still in the default branch, with the waste in orange, see "Flow charts"), the numbers by team, and "trim" findings that point at something to change. The team numbers and the total follow the minimum group (see "Minimum group").
+- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend waterfall and the cost flow (all spend followed to the code that is still in the default branch, with the waste in orange, see "Cost charts" and "Flow charts"), the numbers by team, and "trim" findings that point at something to change. The team numbers and the total follow the minimum group (see "Minimum group").
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Skills (`/skills`):** adoption of each skill by team with a weekly trend, installed and used skills, the lifecycle of each skill, sessions with a skill against other sessions, and the skills of each person (see "Skills").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
 - **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
-- **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. Tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
+- **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. The spend of the month against the budget, the activity calendar (see "Cost charts"), tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
 - **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
 - **Session (`/sessions/:id`):** the anatomy of the session (see "Session anatomy"), then the table of its prompts, model requests, tool calls, decisions and errors, with a running cost.
 - **Attention (`/attention`):** the attention flow and the escape rate by relay share (see "Attention flow").
 - **Labels (`/labels`):** the opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
-- **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
+- **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), cost and quality for each agent, model or repository (see "Cost charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Setup (`/setup`):** the first token, the command for each agent, the first event, the "Load sample data" button, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
