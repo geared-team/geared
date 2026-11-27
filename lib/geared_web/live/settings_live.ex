@@ -383,6 +383,7 @@ defmodule GearedWeb.SettingsLive do
               />
               <.input
                 field={@seats_form[Seats.price_field(agent)]}
+                value={price_text(@seats_form[Seats.price_field(agent)].value)}
                 type="number"
                 min="0"
                 step="0.01"
@@ -411,6 +412,10 @@ defmodule GearedWeb.SettingsLive do
       _other -> "https://hooks.slack.com/services/…"
     end
   end
+
+  # A stored price shows with 2 decimals, as the budget. Typed text stays.
+  defp price_text(price) when is_float(price), do: :erlang.float_to_binary(price, decimals: 2)
+  defp price_text(price), do: price
 
   defp spend_tone(spend, budget) when spend >= budget, do: "text-destructive"
   defp spend_tone(spend, budget) when spend >= budget * 0.8, do: "text-warning"

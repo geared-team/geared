@@ -4,10 +4,13 @@ defmodule Geared.Analytics.SeatCost do
   that belongs to the window and to the view of the filters. One rule for
   every view, for each agent with a price:
 
-      seats × price × window days / (365.25 / 12) × share
+      seats × price × months × share
 
-  - The price is for one seat and one month. A month is 365.25 / 12 days,
-    so a window of any length gets its part of the monthly price.
+  - The price is for one seat and one calendar month, as on the invoice.
+    `months` adds, for each calendar month that the window touches, the
+    time of the window in that month divided by the length of that month.
+    Months are in the dashboard time zone. So a whole month gives exactly
+    the price, and November 1 to 15 gives half of it.
   - The active people of an agent are the people with an interactive
     session of the agent in the window (`Geared.Analytics.People.last_use/2`).
   - The share is the active people of the view divided by the active
@@ -23,9 +26,8 @@ defmodule Geared.Analytics.SeatCost do
   organization view has its seat cost.
   """
 
+  alias Geared.Repo
   alias Geared.Analytics.People
-
-  @month 365.25 / 12
 
   @doc """
   The seat cost in USD of the window and view of `filters`, from `seats`
@@ -44,12 +46,40 @@ defmodule Geared.Analytics.SeatCost do
         org =
           if org?, do: view, else: active(Map.merge(filters, %{teams: :all, person: nil}), agents)
 
-        months = DateTime.diff(filters.until, filters.since) / 86_400 / @month
+        months = months(filters.since, filters.until)
 
         Enum.sum_by(seats, fn s ->
           s.count * s.price * months * share(org?, view[s.agent] || 0, org[s.agent] || 0)
         end)
     end
+  end
+
+  @doc """
+  The calendar months from `since` to `until`: for each local month that
+  the window touches, the part of that month inside the window. Postgres
+  converts the times, so Geared needs no time zone database.
+  """
+  def months(since, until) do
+    %{rows: [[months]]} =
+      Repo.query!(
+        """
+        SELECT coalesce(sum(
+          extract(epoch FROM least($2, m_end) - greatest($1, m_start)) / extract(epoch FROM m_end - m_start)
+        ), 0)::float8
+        FROM (
+          SELECT m AT TIME ZONE $3 AS m_start, (m + interval '1 month') AT TIME ZONE $3 AS m_end
+          FROM generate_series(
+            date_trunc('month', $1::timestamptz AT TIME ZONE $3),
+            date_trunc('month', $2::timestamptz AT TIME ZONE $3),
+            interval '1 month'
+          ) m
+        ) months
+        WHERE m_end > $1 AND m_start < $2
+        """,
+        [since, until, Geared.Analytics.timezone()]
+      )
+
+    months
   end
 
   defp share(true, _view, _org), do: 1.0

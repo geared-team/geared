@@ -10,8 +10,9 @@ defmodule Geared.Analytics.Burn do
     The budget covers all agents, so the agent filter does not apply.
   - Seats: the seat cost of the whole calendar month
     (`Geared.Analytics.SeatCost`, `month_seat_cost/2`) is a fixed amount
-    from the first day. It is in the month total, the forecast and the
-    budget share. It is nil when no agent has a seat price.
+    from the first day. A whole month costs exactly the seat prices. It is
+    in the month total, the forecast and the budget share. It is nil when
+    no agent has a seat price.
   - The budget is the setting of the one team of the view, or the setting
     for all teams when the view has all teams. A view of more than one
     team, but not all, has no budget.

@@ -48,10 +48,18 @@ defmodule GearedWeb.OverviewLiveTest do
     {:ok, view, _html} = live(conn, ~p"/?range=7d")
     assert has_element?(view, ~s(#friction-no-seat-price a[href="/settings"]))
 
-    {:ok, _} = Geared.Seats.save(%{"claude_code" => "1", "claude_code_price" => "30.4375"})
-    {:ok, view, _html} = live(conn, ~p"/?range=7d")
+    {:ok, _} = Geared.Seats.save(%{"claude_code" => "2", "claude_code_price" => "50"})
 
-    assert has_element?(view, "#friction", "Seats cost $7.00 in this period.")
+    # The whole previous calendar month costs exactly the seat prices.
+    first =
+      Date.utc_today() |> Date.beginning_of_month() |> Date.add(-1) |> Date.beginning_of_month()
+
+    last = Date.end_of_month(first)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/?#{%{from: Date.to_iso8601(first), to: Date.to_iso8601(last)}}")
+
+    assert has_element?(view, "#friction", "Seats cost $100.00 in this period.")
     refute has_element?(view, "#friction-no-seat-price")
   end
 

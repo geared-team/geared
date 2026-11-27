@@ -124,8 +124,8 @@ defmodule Geared.Analytics.BurnTest do
     filters = %{teams: ["platform"], person: nil, agent: nil, visible: []}
     burn = Burn.burn(filters, now)
 
-    # Platform has 1 of the 2 active people, so it gets half of the month.
-    month = 4 * 30.0 * burn.last_day.day / (365.25 / 12) / 2
+    # Platform has 1 of the 2 active people, so it gets half of the whole month.
+    month = 4 * 30.0 / 2
     assert_in_delta burn.seats, month, 1.0e-9
     assert_in_delta burn.spent, 4.0 + month, 1.0e-9
     assert burn.forecast.low >= burn.spent
