@@ -262,8 +262,11 @@ defmodule GearedWeb.ChangesLive do
                         >
                           {change_text(row.change)}
                         </span>
-                        <span :if={row.status == :small} class="text-muted-foreground">
-                          Sample too small
+                        <span
+                          :if={row.status == :small}
+                          class="rounded-md bg-muted px-1.5 py-0.5 tabular-nums text-muted-foreground"
+                        >
+                          {change_text(row.change)}, too few
                         </span>
                         <span :if={row.status == :unknown} class="text-muted-foreground">
                           Not known
@@ -278,7 +281,7 @@ defmodule GearedWeb.ChangesLive do
               </div>
 
               <p :if={@comparison.status == :ok} class="text-xs text-muted-foreground">
-                These numbers show what changed in the same period. They do not show that this change caused it. A change shows only when both windows reach the minimum sample: {min_text()}. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
+                These numbers show what changed in the same period. They do not show that this change caused it. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says too few. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
                 <span :if={@selected.repo}>
                   The repository is a label. The numbers cover the whole team.
                 </span>

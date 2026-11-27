@@ -208,12 +208,12 @@ defmodule Geared.AnnotationsTest do
       assert rows.people.sample == {10, 10}
     end
 
-    test "shows no change for 4 deliveries and a change for 10 sessions", ctx do
+    test "4 deliveries give a small change and 10 sessions a full one", ctx do
       rows =
         Comparison.compare(ctx.annotation, ctx.filters, 7, ctx.now).rows |> Map.new(&{&1.key, &1})
 
       assert rows.ratio.status == :small
-      assert rows.friction.status == :small
+      assert %{status: :small, change: {:percent, -37.5}} = rows.friction
       assert rows.cost_per_session.status == :ok
     end
 
