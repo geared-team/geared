@@ -96,7 +96,8 @@ defmodule Geared.Notify do
 
   @doc """
   The budget against the actual spend of the last 12 calendar months, the
-  current month included, for each setting with a budget that `teams`
+  current month included, from the first month with data
+  (`Geared.Analytics.first_time/0`), for each setting with a budget that `teams`
   covers (`:all` also covers the setting for all teams). Months and spend
   are in the dashboard time zone, as for the budget alerts.
 
@@ -123,8 +124,10 @@ defmodule Geared.Notify do
         FROM generate_series(
           date_trunc('month', $1::timestamptz AT TIME ZONE $2) - interval '11 months',
           date_trunc('month', $1::timestamptz AT TIME ZONE $2), interval '1 month') m
+        WHERE m = date_trunc('month', $1::timestamptz AT TIME ZONE $2)
+          OR (m + interval '1 month') AT TIME ZONE $2 > $3::timestamptz
         """,
-        [now, Analytics.timezone()]
+        [now, Analytics.timezone(), Analytics.first_time()]
       )
 
     [[_, first, _] | _] = months

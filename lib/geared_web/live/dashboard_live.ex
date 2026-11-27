@@ -534,7 +534,7 @@ defmodule GearedWeb.DashboardLive do
       </div>
     </div>
     <p :if={@budgets != []} class="mt-3 text-xs text-muted-foreground">
-      Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. Geared keeps each budget change from 27 November 2026. A month before the first change that Geared kept uses that first budget, with a *.
+      Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. The table starts at the first month with data. Geared keeps each budget change from 27 November 2026. A month before the first change that Geared kept uses that first budget, with a *.
     </p>
     """
   end
