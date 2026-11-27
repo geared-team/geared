@@ -136,6 +136,33 @@ personal_skills = fn person ->
   for s <- ~w(elixir phoenix ecto humanizer git-hygiene sql-explain), :erlang.phash2({person, s}, 100) < 45, do: s
 end
 
+# The lengths in bytes that the Geared client sends for each installed
+# skill: the description in the front matter and the skill text after it.
+skill_lengths = %{
+  "elixir" => {180, 9_000},
+  "phoenix" => {210, 14_000},
+  "ecto" => {160, 11_000},
+  "humanizer" => {240, 6_000},
+  "git-hygiene" => {150, 3_500},
+  "sql-explain" => {170, 4_200},
+  "deploy" => {200, 7_500},
+  "incident-runbook" => {260, 18_000},
+  "terraform-plan" => {190, 8_000},
+  "legacy-release" => {230, 12_000},
+  "dbt-models" => {210, 9_500},
+  "backfill" => {180, 6_500},
+  "release-notes" => {150, 4_000},
+  "ios-build" => {200, 10_000},
+  "experiment-setup" => {220, 7_000},
+  "pr-review" => {250, 11_000},
+  "data-platform-runbook" => {300, 120_000}
+}
+
+installed_skill = fn name, scope ->
+  {description, body} = skill_lengths[name]
+  %{"name" => name, "scope" => scope, "description_bytes" => description, "body_bytes" => body}
+end
+
 # Review, verification and issue facts of a synthetic pull request. Agent
 # and human pull requests get different odds, so the baseline shows a gap.
 signals = fn kind, state, opened, merged_at, team ->
@@ -345,11 +372,14 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           }
         end
 
-      # Some Claude Code sessions load a skill.
+      # Some Claude Code sessions run a personal skill with the Skill tool.
+      # Claude Code returns a short line as the tool result, not the skill
+      # text, so the result has 20 to 40 bytes.
       skills =
-        for {name, size} <- [{"elixir", 9_000}, {"phoenix", 14_000}, {"ecto", 11_000}, {"humanizer", 6_000}],
+        for name <- ~w(elixir phoenix ecto humanizer),
             agent == "claude_code",
-            :rand.uniform() < 0.15 do
+            :rand.uniform() < 0.15,
+            name in personal_skills.(person) do
           %{
             "timeUnixNano" => nanos.(DateTime.add(start, 120)),
             "body" => %{"stringValue" => "claude_code.tool_result"},
@@ -359,7 +389,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                   attr.("tool_name", "Skill"),
                   attr.("tool_use_id", "#{id}-skill-#{name}"),
                   attr.("success", true),
-                  attr.("tool_result_size_bytes", trunc(size * uniform.(0.9, 1.1))),
+                  attr.("tool_result_size_bytes", trunc(byte_size("Launching skill: #{name}") * uniform.(0.9, 1.1))),
                   attr.("tool_parameters", Jason.encode!(%{"skill_name" => name}))
                 ]
           }
@@ -448,12 +478,12 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
 
       logs.(team, requests ++ tools ++ prompts ++ typed ++ skills ++ activations ++ subagents ++ overhead)
 
-      # The Geared client sends the names of the installed skills at the
-      # start of each Claude Code session.
+      # The Geared client sends the names and lengths of the installed
+      # skills at the start of each Claude Code session.
       if agent == "claude_code" do
         installed =
-          Enum.map(project_skills.(team, start), &%{"name" => elem(&1, 0), "scope" => "project"}) ++
-            Enum.map(personal_skills.(person), &%{"name" => &1, "scope" => "personal"})
+          Enum.map(project_skills.(team, start), &installed_skill.(elem(&1, 0), "project")) ++
+            Enum.map(personal_skills.(person), &installed_skill.(&1, "personal"))
 
         Ingest.hook(
           %{"session_id" => id, "hook_event_name" => "SessionStart", "geared_config" => %{"skills" => installed}},
@@ -724,7 +754,7 @@ for {at, title, team, repo, note} <- changes do
 end
 
 # Sessions for the savings estimates on the context page: small work on
-# Opus, very long sessions, a heavy skill and a tool with large outputs.
+# Opus, very long sessions, a large skill and a tool with large outputs.
 # The values are fixed, so the random numbers above do not change. The
 # context of each session grows at each request.
 savings_session = fn {team, person}, id, start, n, minutes, opts ->
@@ -798,8 +828,17 @@ for k <- 1..8 do
   savings_session.({"data", Enum.at(~w(eli fatima hugo), rem(k, 3))}, "demo-skill-#{k}", day_start.(k * 3, 10), 60, 90, %{
     output: 1_200,
     context: &(50_000 + &1 * 1_500),
-    tools: [{"Skill", 120_000, 2, %{"skill_name" => "data-platform-runbook"}} | reads.(10, 4_000)]
+    tools: [{"Skill", 38, 2, %{"skill_name" => "data-platform-runbook"}} | reads.(10, 4_000)]
   })
+
+  Ingest.hook(
+    %{
+      "session_id" => "demo-skill-#{k}",
+      "hook_event_name" => "SessionStart",
+      "geared_config" => %{"skills" => [installed_skill.("data-platform-runbook", "project")]}
+    },
+    %{"x-geared-agent" => "claude_code", "x-geared-team" => "data", "x-geared-time" => "#{DateTime.to_unix(day_start.(k * 3, 10))}"}
+  )
 end
 
 for k <- 1..8 do
