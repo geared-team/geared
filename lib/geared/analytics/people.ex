@@ -17,7 +17,7 @@ defmodule Geared.Analytics.People do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, SessionFacts}
-  alias Geared.Analytics.{Overview, Stages, Timing}
+  alias Geared.Analytics.{Overview, Practices, Stages, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
@@ -356,6 +356,22 @@ defmodule Geared.Analytics.People do
       timeout: :infinity
     )
     |> Enum.map(fn {:ok, week} -> week end)
+  end
+
+  @doc """
+  The median cost per delivered change of the people of `team` in the
+  filters, over the people with a delivery, and the count of those people:
+  `%{median, people}`. The person filter goes away and the teams stay. A
+  nil team uses the teams of the filters.
+  """
+  def team_cost(filters, team) do
+    costs =
+      %{filters | person: nil, teams: if(team, do: [team], else: filters.teams)}
+      |> Overview.by_person()
+      |> Enum.map(& &1.spend_per_delivery)
+      |> Enum.reject(&is_nil/1)
+
+    %{median: Practices.median(costs), people: length(costs)}
   end
 
   @doc "The agent pull requests from the sessions of one person, newest first."
