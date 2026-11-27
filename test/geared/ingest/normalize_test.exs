@@ -44,6 +44,7 @@ defmodule Geared.Ingest.NormalizeTest do
     end
 
     assert Normalize.skill_name("deploy") == "deploy"
+    assert Normalize.skill_name(String.duplicate("a", 80)) == String.duplicate("a", 64)
   end
 
   test "Claude Code requests keep the cost that Claude Code reports" do

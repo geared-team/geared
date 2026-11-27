@@ -447,9 +447,9 @@ Claude Code reports a run of a skill in three ways. Geared reads all three and c
 
 - The `skill_activated` event, with `skill.name`. Claude Code sends it for the Skill tool and for a slash command.
 - A `tool_result` of the Skill tool, with `skill_name` in `tool_parameters`. The key comes from the Claude Code monitoring documentation and from a real capture of Claude Code 2.1.332 in `test/support/fixtures/claude_skill_logs.json`.
-- A prompt with `command_source` `custom` and a `command_name`, for a slash command.
+- A prompt with `command_source` `custom` and a `command_name`, for a slash command. A command of `.claude/commands` has the same source, so a command counts only when a skill list has its name.
 
-Without `OTEL_LOG_TOOL_DETAILS=1`, the name of a skill of a person, a project or a plugin is a placeholder (`custom_skill`, `custom`). The page counts these runs as runs without a name.
+Without `OTEL_LOG_TOOL_DETAILS=1`, Claude Code sends a placeholder (`custom_skill`) instead of the name of a skill of a person, a project or a plugin. The page counts these runs as runs without a name. A slash command with the placeholder `custom` does not count, because it can be a command that is not a skill.
 
 ### The page
 

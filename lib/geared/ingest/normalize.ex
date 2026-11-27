@@ -342,12 +342,13 @@ defmodule Geared.Ingest.Normalize do
   # not a skill, so the row has no name.
   @skill_placeholders ~w(custom_skill third-party custom mcp)
 
-  @doc "The values that Claude Code sends instead of a skill or command name."
-  def skill_placeholders, do: @skill_placeholders
-
-  @doc "The name of a skill, or nil for a placeholder or an empty value."
+  @doc """
+  The name of a skill, or nil for a placeholder or an empty value. It keeps
+  at most 64 characters, as the skill lists of the client
+  (`Geared.Ingest.Hook.installed_skills/1`), so a long name still matches.
+  """
   def skill_name(name) when is_binary(name) and name not in ["" | @skill_placeholders],
-    do: name
+    do: String.slice(name, 0, 64)
 
   def skill_name(_name), do: nil
 
