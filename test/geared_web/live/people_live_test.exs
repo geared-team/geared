@@ -127,6 +127,12 @@ defmodule GearedWeb.PeopleLiveTest do
 
     assert has_element?(view, "#supervision-table", "Last 30 days")
 
+    assert has_element?(
+             view,
+             "#who-can-see",
+             "Who can see this page: everyone with access to this server."
+           )
+
     assert view
            |> render()
            |> LazyHTML.from_fragment()

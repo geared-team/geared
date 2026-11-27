@@ -54,6 +54,37 @@ defmodule Geared.Accounts do
     end
   end
 
+  @doc """
+  Who may open the person page of `email`, by the rules of
+  `analytics_filters/3`. `teams` are the teams of the data of the person
+  (`Geared.Analytics.person_teams/1`): a lead sees the rows of their own
+  teams, so the leads of these teams see the page. The admins see every
+  page.
+
+  Returns `:everyone` before the first person exists. Else `person` is
+  `email` when the person has an account (else nil, because nobody can log
+  in as them), and `leads` holds each team of `teams` that has a lead, with
+  the emails of its leads.
+  """
+  def page_viewers(email, teams) do
+    if users?() do
+      leads =
+        from(u in User,
+          join: t in assoc(u, :teams),
+          where: u.role == "lead" and t.name in ^teams,
+          order_by: [t.name, u.email],
+          select: {t.name, u.email}
+        )
+        |> Repo.all()
+        |> Enum.chunk_by(&elem(&1, 0))
+        |> Enum.map(fn [{team, _} | _] = rows -> {team, Enum.map(rows, &elem(&1, 1))} end)
+
+      %{person: if(get_user_by_email(email), do: email), leads: leads}
+    else
+      :everyone
+    end
+  end
+
   defp visible(%Scope{role: "member", user: %User{email: email}}), do: [email]
   defp visible(%Scope{}), do: :all
 

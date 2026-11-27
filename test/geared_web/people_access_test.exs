@@ -130,6 +130,46 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(own, "#profile-models", "claude-opus-5-5")
   end
 
+  test "a person page names who can see it", %{lead: lead, member: member} do
+    lead_name = lead.email |> String.split("@") |> hd()
+
+    {:ok, own, _} = live(log_in_user(build_conn(), member), ~p"/people/wendy@acme.com")
+
+    assert has_element?(
+             own,
+             "#who-can-see",
+             "Who can see this page: you, the lead of web (#{lead_name}) and the admins."
+           )
+
+    conn = log_in_user(build_conn(), lead)
+    {:ok, wendy, _} = live(conn, ~p"/people/wendy@acme.com")
+
+    assert has_element?(
+             wendy,
+             "#who-can-see",
+             "Who can see this page: wendy, the lead of web (you) and the admins."
+           )
+
+    # Pat has data in two teams and no account. The teams come from the data
+    # of Pat, not from the teams of the viewer.
+    api_lead = user_fixture(email: "ali@acme.com", role: "lead", teams: ["api"])
+    {:ok, pat, _} = live(conn, ~p"/people/pat@acme.com")
+
+    assert has_element?(
+             pat,
+             "#who-can-see",
+             "Who can see this page: the lead of api (ali), the lead of web (you) and the admins."
+           )
+
+    {:ok, pat, _} = live(log_in_user(build_conn(), api_lead), ~p"/people/pat@acme.com")
+
+    assert has_element?(
+             pat,
+             "#who-can-see",
+             "the lead of api (you), the lead of web (#{lead_name})"
+           )
+  end
+
   test "a member sees the team numbers of a team of one person, and still only their own person page" do
     session("data", "d1", "dana@acme.com", 5.0)
     mo = user_fixture(email: "mo@acme.com", role: "member", teams: ["data"])

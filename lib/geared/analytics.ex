@@ -223,6 +223,23 @@ defmodule Geared.Analytics do
     |> Repo.all()
   end
 
+  @doc """
+  The teams of the sessions of `person`, at any time and for any viewer.
+  A lead sees the rows of their own teams (`Geared.Analytics.Query`), so
+  these teams decide which leads see the person.
+  """
+  def person_teams(person) do
+    sessions = from(f in SessionFacts, where: f.person == ^person, select: f.session_id)
+
+    from(f in SessionFacts,
+      where: f.session_id in subquery(sessions) and not is_nil(f.team),
+      distinct: true,
+      select: f.team,
+      order_by: f.team
+    )
+    |> Repo.all()
+  end
+
   @doc "Distinct agents of the sessions."
   def agents do
     from(f in SessionFacts,

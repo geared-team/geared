@@ -3,14 +3,15 @@ defmodule GearedWeb.PersonLive do
   One person: their Leverage, Cost and Slip with the trend of each week,
   their agent profile, their supervision load with its trend, their
   session loom, their sessions and their agent pull requests. A member
-  opens only their own page (`Geared.Accounts.analytics_filters/3`).
+  opens only their own page (`Geared.Accounts.analytics_filters/3`). The
+  header names who can open the page (`Geared.Accounts.page_viewers/2`).
   """
 
   use GearedWeb, :live_view
 
   on_mount {GearedWeb.DateRange, "30d"}
 
-  alias Geared.{Activity, Analytics}
+  alias Geared.{Accounts, Activity, Analytics}
   alias Geared.Analytics.{People, Profile}
   alias GearedWeb.{Leverage, PeopleSections, Supervision, Viz}
 
@@ -22,7 +23,37 @@ defmodule GearedWeb.PersonLive do
 
   @impl true
   def handle_params(%{"person" => person} = params, _uri, socket) do
-    authorize(socket, params, :person, &(&1 |> assign(person: person) |> load()))
+    authorize(socket, params, :person, &(&1 |> assign_person(person) |> load()))
+  end
+
+  defp assign_person(socket, person) do
+    viewer =
+      case socket.assigns.current_scope do
+        %{user: %{email: email}} -> email
+        _ -> nil
+      end
+
+    viewers = Accounts.page_viewers(person, Analytics.person_teams(person))
+    assign(socket, person: person, who_can_see: who_can_see(viewers, viewer))
+  end
+
+  # "you" for the viewer, else the name before the @.
+  defp name(email, email), do: "you"
+  defp name(email, _viewer), do: email |> String.split("@") |> hd()
+
+  defp who_can_see(:everyone, _viewer), do: "everyone with access to this server"
+
+  defp who_can_see(%{person: person, leads: leads}, viewer) do
+    leads =
+      for {team, emails} <- leads do
+        role = if match?([_], emails), do: "lead", else: "leads"
+        "the #{role} of #{team} (#{Enum.map_join(emails, ", ", &name(&1, viewer))})"
+      end
+
+    case Enum.map(List.wrap(person), &name(&1, viewer)) ++ leads ++ ["the admins"] do
+      [one] -> one
+      parts -> Enum.join(Enum.drop(parts, -1), ", ") <> " and " <> List.last(parts)
+    end
   end
 
   @impl true
@@ -68,7 +99,13 @@ defmodule GearedWeb.PersonLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow={"Person#{if @team, do: " · #{@team}"}"}>
         {@person |> String.split("@") |> hd()}
-        <:subtitle><span class="text-xs">{@person}</span></:subtitle>
+        <:subtitle>
+          <span class="text-xs">{@person}</span>
+          <span id="who-can-see" class="mt-1 flex items-center gap-1.5 text-xs">
+            <.icon name="hero-eye-micro" class="size-3.5 shrink-0" />
+            Who can see this page: {@who_can_see}.
+          </span>
+        </:subtitle>
         <:actions>
           <.button navigate={~p"/people"} variant="ghost">
             <.icon name="hero-arrow-left-micro" class="size-4" /> People
