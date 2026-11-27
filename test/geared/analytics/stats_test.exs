@@ -42,7 +42,7 @@ defmodule Geared.Analytics.StatsTest do
   test "the difference in differences finds a known effect, and its band holds it" do
     assert_in_delta Stats.did(groups(0.0)), 0.3, 1.0e-12
 
-    %{effect: effect, low: low, high: high} = Stats.did_interval(groups(0.05))
+    %{effect: effect, low: low, high: high} = Stats.bootstrap(groups(0.05), &Stats.did/1)
     assert_in_delta effect, 0.3, 1.0e-9
     assert low < 0.3 and 0.3 < high
     assert low > 0
@@ -53,14 +53,16 @@ defmodule Geared.Analytics.StatsTest do
     shock = %{shock | treated_after: Enum.map(shock.treated_before, &(&1 + 0.4))}
     shock = %{shock | control_after: Enum.map(shock.control_before, &(&1 + 0.4))}
 
-    %{effect: effect, low: low, high: high} = Stats.did_interval(shock)
+    %{effect: effect, low: low, high: high} = Stats.bootstrap(shock, &Stats.did/1)
     assert_in_delta effect, 0.0, 1.0e-9
     assert low < 0 and high > 0
   end
 
   test "the bootstrap gives the same band at each run, and an empty group gives no effect" do
-    assert Stats.did_interval(groups(0.05)) == Stats.did_interval(groups(0.05))
-    assert %{effect: nil} = Stats.did_interval(%{groups(0.0) | control_after: []})
+    assert Stats.bootstrap(groups(0.05), &Stats.did/1) ==
+             Stats.bootstrap(groups(0.05), &Stats.did/1)
+
+    assert %{effect: nil} = Stats.bootstrap(%{groups(0.0) | control_after: []}, &Stats.did/1)
   end
 
   test "the smoother follows a straight line exactly" do

@@ -4,7 +4,9 @@ defmodule GearedWeb.StatViz do
   server, like `GearedWeb.Viz`.
 
   - `impact/1`: one metric of a change by week, the teams with the change
-    against the comparison teams, and the effect with its band.
+    against the comparison teams, and the effect with its band. With own
+    history, the mean before and the mean after the change take the place
+    of the comparison line.
   - `scatter/1`: team weeks as dots, with an optional smoothed trend and
     its band.
   - `matrix/1`: correlations of practices and outcomes on a diverging
@@ -26,10 +28,26 @@ defmodule GearedWeb.StatViz do
     {w, h, l, r, t, b} = {760, 170, 56, 12, 10, 30}
     first = series |> List.first() |> Map.fetch!(:week)
     last = series |> List.last() |> Map.fetch!(:week)
+    # With own history, the mean before and the mean after the change are
+    # flat lines over their weeks.
+    own? = assigns.metric.method == :own_history
+
+    means =
+      if own?,
+        do: [
+          {"before", assigns.metric.mean_before, first, 0},
+          {"after", assigns.metric.mean_after, 0, last + 1}
+        ],
+        else: []
+
     values = for s <- series, v <- [s.treated, s.expected], v != nil, do: v
-    {lo, hi} = domain(values)
+    {lo, hi} = domain(values ++ Enum.map(means, &elem(&1, 1)))
     sx = fn k -> l + (k - first) / max(last + 1 - first, 1) * (w - l - r) end
     sy = fn v -> h - b - (v - lo) / (hi - lo) * (h - t - b) end
+
+    levels =
+      for {id, v, k1, k2} <- means,
+          do: %{id: id, x1: sx.(k1), x2: sx.(k2), y: sy.(v), v: v, label: "Mean #{id} the change"}
 
     line = fn key ->
       for s <- series,
@@ -49,6 +67,8 @@ defmodule GearedWeb.StatViz do
         change_x: sx.(0),
         treated: line.(:treated),
         expected: line.(:expected),
+        levels: levels,
+        own?: own?,
         weeks: for(s <- series, do: %{x: sx.(s.week + 0.5), label: week_label(s.week)}),
         yticks: for(v <- ticks(lo, hi), do: {v, sy.(v)}),
         strip: strip(assigns.metric, l, w - r)
@@ -98,6 +118,19 @@ defmodule GearedWeb.StatViz do
         <text x={@change_x + 4} y={@top + 9} font-size="10" class="fill-foreground font-medium">
           Change
         </text>
+        <line
+          :for={m <- @levels}
+          id={"#{@id}-#{m.id}"}
+          x1={m.x1}
+          x2={m.x2}
+          y1={m.y}
+          y2={m.y}
+          stroke-width="2"
+          stroke-dasharray="6 4"
+          style="stroke: var(--muted-foreground)"
+        >
+          <title>{m.label}: {@format.(m.v)}</title>
+        </line>
         <polyline
           :if={length(@expected) > 1}
           points={Enum.map_join(@expected, " ", &"#{&1.x},#{&1.y}")}
@@ -198,16 +231,24 @@ defmodule GearedWeb.StatViz do
             <tr class="text-left text-muted-foreground">
               <th class="py-1 pr-3 font-medium">Week</th>
               <th class="py-1 pr-3 text-right font-medium">With the change</th>
-              <th class="py-1 pr-3 text-right font-medium">Comparison</th>
-              <th class="py-1 text-right font-medium">Comparison, moved</th>
+              <th :if={@own?} class="py-1 text-right font-medium">Mean of the period</th>
+              <th :if={!@own?} class="py-1 pr-3 text-right font-medium">Comparison</th>
+              <th :if={!@own?} class="py-1 text-right font-medium">Comparison, moved</th>
             </tr>
           </thead>
           <tbody>
             <tr :for={s <- @metric.series} class="border-t border-border tabular-nums">
               <td class="py-1 pr-3">{week_label(s.week)}</td>
               <td class="py-1 pr-3 text-right">{(s.treated && @format.(s.treated)) || "–"}</td>
-              <td class="py-1 pr-3 text-right">{(s.control && @format.(s.control)) || "–"}</td>
-              <td class="py-1 text-right">{(s.expected && @format.(s.expected)) || "–"}</td>
+              <td :if={@own?} class="py-1 text-right">
+                {@format.(if(s.week < 0, do: @metric.mean_before, else: @metric.mean_after))}
+              </td>
+              <td :if={!@own?} class="py-1 pr-3 text-right">
+                {(s.control && @format.(s.control)) || "–"}
+              </td>
+              <td :if={!@own?} class="py-1 text-right">
+                {(s.expected && @format.(s.expected)) || "–"}
+              </td>
             </tr>
           </tbody>
         </table>

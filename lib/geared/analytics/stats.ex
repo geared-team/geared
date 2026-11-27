@@ -7,6 +7,8 @@ defmodule Geared.Analytics.Stats do
     and a 95% interval from the Fisher transform with the variance
     1.06 / (n - 3) of Fieller, Hartley and Pearson (1957).
   - `did/1`: the difference in differences of four groups of values.
+  - `shift/1`: the change of the mean of one group from before to after.
+  - `bootstrap/3`: an estimate with a 95% bootstrap band.
   - `resample/3`: a bootstrap with a fixed seed, so a page shows the same
     band at each load.
   - `loess/3`: a local linear smoother with tricube weights.
@@ -119,16 +121,27 @@ defmodule Geared.Analytics.Stats do
   end
 
   @doc """
-  The difference in differences of `groups` (see `did/1`) with a 95%
+  The change of the mean from the values `before` to the values `after`.
+  Nil when a list is empty.
+  """
+  def shift(%{before: before, after: later}) do
+    case {mean(before), mean(later)} do
+      {b, a} when is_number(b) and is_number(a) -> a - b
+      _ -> nil
+    end
+  end
+
+  @doc """
+  The estimate `fun` of `groups` (`did/1` or `shift/1`) with a 95%
   bootstrap interval over the values of each group: `%{effect, low, high}`.
   """
-  def did_interval(groups, runs \\ 2000) do
-    effect = did(groups)
+  def bootstrap(groups, fun, runs \\ 2000) do
+    effect = fun.(groups)
 
     if is_nil(effect) do
       %{effect: nil, low: nil, high: nil}
     else
-      estimates = groups |> resample(runs, &did/1) |> Enum.reject(&is_nil/1)
+      estimates = groups |> resample(runs, fun) |> Enum.reject(&is_nil/1)
       %{effect: effect, low: quantile(estimates, 0.025), high: quantile(estimates, 0.975)}
     end
   end

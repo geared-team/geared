@@ -309,13 +309,30 @@ defmodule GearedWeb.ChangesLive do
     ~H"""
     <div class="space-y-3">
       <p id="impact-groups" class="text-sm text-muted-foreground">
-        With the change: {@impact.team}. Comparison: {Enum.join(@impact.control, ", ")}. {length(
-          @impact.weeks
-        )} weeks.
+        With the change: {@impact.team || "all teams"}. Comparison: {if(@impact.control == [],
+          do: "none",
+          else: Enum.join(@impact.control, ", ")
+        )}. {length(@impact.weeks)} weeks.
         <span :if={@impact.withheld > 0}>
           {@impact.withheld} team weeks are a small group, so they are not in the means.
         </span>
       </p>
+      <p
+        :for={{method, labels} <- methods(@impact.metrics)}
+        id={"impact-method-#{method}"}
+        class="text-sm"
+      >
+        {case method do
+          :comparison ->
+            "Method for #{labels}: a comparison with the teams without the change."
+
+          :own_history ->
+            "Method for #{labels}: the weeks of the same teams before the change, because fewer than #{Impact.minimums().control_teams} teams without the change have enough data."
+        end}
+      </p>
+      <.notice :if={own_history?(@impact.metrics)} id="impact-limit" tone={:warning}>
+        Without comparison teams, the effect also includes all other things that changed in the same weeks, for example the season, changes in the team or other changes. So it is weaker evidence than a comparison with other teams.
+      </.notice>
       <.notice :if={@impact.overlaps != []} id="impact-overlap" tone={:warning}>
         Other changes fall inside these weeks: {Enum.map_join(@impact.overlaps, ", ", & &1.title)}.
       </.notice>
@@ -324,9 +341,18 @@ defmodule GearedWeb.ChangesLive do
           <span class="inline-block h-0.5 w-4 rounded" style="background: var(--chart-1)" />
           Teams with the change
         </span>
-        <span class="flex items-center gap-1.5">
+        <span
+          :if={Enum.any?(@impact.metrics, &(&1.method != :own_history))}
+          class="flex items-center gap-1.5"
+        >
           <span class="inline-block h-0.5 w-4 rounded" style="background: var(--muted-foreground)" />
           Comparison teams, moved to the same level before the change
+        </span>
+        <span :if={own_history?(@impact.metrics)} class="flex items-center gap-1.5">
+          <span
+            class="inline-block w-4 border-t-2 border-dashed"
+            style="border-color: var(--muted-foreground)"
+          /> Mean before and mean after the change
         </span>
       </div>
       <div class="space-y-5">
@@ -351,7 +377,7 @@ defmodule GearedWeb.ChangesLive do
         </div>
       </div>
       <p class="text-xs text-muted-foreground">
-        Effect: the change of the teams with the change minus the change of the comparison teams. Band: 2.5% to 97.5% of 2,000 bootstrap samples of the team weeks. Each group needs {Impact.minimums().team_weeks} team weeks before and after, and {Impact.minimums().control_teams} comparison teams. This does not prove that the change caused the difference.
+        Effect with comparison teams: the change of the teams with the change minus the change of the comparison teams. Effect without comparison teams: the mean of the weeks after the change minus the mean of the weeks before it. Band: 2.5% to 97.5% of 2,000 bootstrap samples of the team weeks. A comparison needs {Impact.minimums().team_weeks} team weeks in each group before and after, and {Impact.minimums().control_teams} comparison teams. Without it, the teams with the change need {Impact.minimums().team_weeks} team weeks before and after. This does not prove that the change caused the difference.
       </p>
     </div>
     """
@@ -361,14 +387,30 @@ defmodule GearedWeb.ChangesLive do
     ~H"""
     <.notice id="impact-none">
       {case @impact.status do
-        :all_teams -> "This change is for all teams, so no team without it can be a comparison."
-        :no_comparison -> "No team without a change in these weeks can be a comparison."
         :not_started -> "No complete week after the change yet."
         :no_before -> "Geared has no complete week of data before the change."
       end}
     </.notice>
     """
   end
+
+  # The metrics with an effect, by method, as "Leverage, Cost and Slip".
+  defp methods(metrics) do
+    for method <- [:comparison, :own_history],
+        labels = for(m <- metrics, m.method == method, do: m.label),
+        labels != [] do
+      {method, and_join(labels)}
+    end
+  end
+
+  defp and_join([one]), do: one
+
+  defp and_join(labels) do
+    {rest, [last]} = Enum.split(labels, -1)
+    Enum.join(rest, ", ") <> " and " <> last
+  end
+
+  defp own_history?(metrics), do: Enum.any?(metrics, &(&1.method == :own_history))
 
   defp tick(:ratio, v), do: :erlang.float_to_binary(v * 1.0, decimals: 2)
   defp tick(:usd, v), do: "$#{round(v)}"
