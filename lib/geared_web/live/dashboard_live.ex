@@ -394,6 +394,11 @@ defmodule GearedWeb.DashboardLive do
           </table>
           <.empty :if={@s.recent_sessions == []} />
         </div>
+        <p class="mt-3">
+          <.button id="all-sessions" navigate={~p"/sessions?#{params(@range, @agent, @team)}"}>
+            All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
+          </.button>
+        </p>
       </.card>
     </Layouts.app>
     """

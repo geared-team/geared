@@ -12,7 +12,7 @@ defmodule GearedWeb.PersonLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Accounts, Activity, Analytics}
-  alias Geared.Analytics.{People, Profile}
+  alias Geared.Analytics.{People, Profile, SessionList}
   alias GearedWeb.{Leverage, PeopleSections, Supervision, Viz}
 
   @impl true
@@ -90,7 +90,6 @@ defmodule GearedWeb.PersonLive do
       end)
 
     period = Analytics.period(filters)
-    summary = Analytics.summary(filters)
     sessions = Analytics.loom(filters) |> Map.get(person, [])
 
     assign(socket,
@@ -107,7 +106,7 @@ defmodule GearedWeb.PersonLive do
       until: filters.until,
       loom: [{person, sessions}],
       load_rows: load_rows(filters, period_label(range)),
-      sessions: summary.recent_sessions,
+      sessions: SessionList.list(filters, limit: 10),
       prs: Analytics.person_pull_requests(filters) |> Enum.take(15)
     )
     |> assign(Task.await(extra, :infinity))
@@ -170,40 +169,23 @@ defmodule GearedWeb.PersonLive do
         </p>
       </.card>
 
-      <div class="grid gap-3 xl:grid-cols-2">
-        <.card id="recent" title="Recent sessions">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Session</.th>
-                <.th>Agent</.th>
-                <.th>Last seen</.th>
-                <.th numeric>Cost, USD</.th>
-                <.th numeric>Commits</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr :for={s <- Enum.take(@sessions, 12)} class="border-t border-border">
-                <td class="py-2 pr-4">
-                  <.link
-                    navigate={~p"/sessions/#{s.session_id}?#{DateRange.query(@range)}"}
-                    class="font-mono text-xs hover:text-accent-ink"
-                  >
-                    {String.slice(s.session_id, 0, 8)}
-                  </.link>
-                </td>
-                <td class="py-2 pr-4 text-sm">{agent_label(s.agent)}</td>
-                <td class="py-2 pr-4 text-muted-foreground">{ago(s.last_seen)}</td>
-                <td class="py-2 pr-4 text-right tabular-nums">
-                  {if s.cost, do: usd(s.cost), else: "–"}
-                </td>
-                <td class="py-2 text-right tabular-nums">{int(s.commits)}</td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@sessions == []} />
-        </.card>
+      <.card id="recent" title="Recent sessions">
+        <GearedWeb.SessionsLive.sessions_table
+          id="recent-table"
+          rows={@sessions.rows}
+          range={@range}
+        />
+        <p class="mt-3">
+          <.button
+            id="all-sessions"
+            navigate={~p"/sessions?#{Map.put(DateRange.query(@range), :person, @person)}"}
+          >
+            All {@sessions.total} sessions <.icon name="hero-arrow-right-micro" class="size-4" />
+          </.button>
+        </p>
+      </.card>
 
+      <div class="grid gap-3">
         <.card id="prs" title="Agent pull requests">
           <table class="w-full text-sm">
             <thead>
