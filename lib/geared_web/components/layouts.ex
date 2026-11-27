@@ -80,6 +80,7 @@ defmodule GearedWeb.Layouts do
                 {"Delivery", "/delivery"},
                 {"Outcomes", "/outcomes"},
                 {"Context", "/context"},
+                {"Skills", "/skills"},
                 {"Usage", "/usage"},
                 {"Changes", "/changes"},
                 {"Permissions", "/permissions"},

@@ -116,6 +116,26 @@ changes = [
 
 since_change? = fn team, change_team, start, at -> team == change_team and DateTime.compare(start, at) != :lt end
 
+# The skills of each team in `.claude/skills` of its repositories, with the
+# percent of Claude Code sessions that run each one. Growth adds pr-review
+# with the review skill change. legacy-release and ios-build are installed
+# and never run. Each person also has some personal skills in
+# `~/.claude/skills`. The choices come from the person and the session ID
+# (`:erlang.phash2/2`), so the random numbers of the rest of the seed do not
+# change.
+project_skills = fn team, start ->
+  case team do
+    "platform" -> [{"deploy", 25}, {"incident-runbook", 6}, {"terraform-plan", 12}, {"legacy-release", 0}]
+    "data" -> [{"dbt-models", 20}, {"backfill", 8}]
+    "mobile" -> [{"release-notes", 15}, {"ios-build", 0}]
+    "growth" -> [{"experiment-setup", 10}] ++ if(since_change?.(team, "growth", start, review_skill), do: [{"pr-review", 70}], else: [])
+  end
+end
+
+personal_skills = fn person ->
+  for s <- ~w(elixir phoenix ecto humanizer git-hygiene sql-explain), :erlang.phash2({person, s}, 100) < 45, do: s
+end
+
 # Review, verification and issue facts of a synthetic pull request. Agent
 # and human pull requests get different odds, so the baseline shows a gap.
 signals = fn kind, state, opened, merged_at, team ->
@@ -340,8 +360,26 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                   attr.("tool_use_id", "#{id}-skill-#{name}"),
                   attr.("success", true),
                   attr.("tool_result_size_bytes", trunc(size * uniform.(0.9, 1.1))),
-                  attr.("tool_parameters", Jason.encode!(%{"skill" => name}))
+                  attr.("tool_parameters", Jason.encode!(%{"skill_name" => name}))
                 ]
+          }
+        end
+
+      # Claude Code reports each run of a skill as `skill_activated`: the
+      # Skill tool calls above, and the project skills of the team, which
+      # people start with a slash command or Claude starts by itself.
+      activations =
+        for skill <- skills ++ for({s, odds} <- project_skills.(team, start), agent == "claude_code", :erlang.phash2({id, s}, 100) < odds, do: s) do
+          {name, trigger} =
+            case skill do
+              %{"attributes" => attrs} -> {Enum.find_value(attrs, &(&1["key"] == "tool_parameters" && Jason.decode!(&1["value"]["stringValue"])["skill_name"])), "claude-proactive"}
+              name -> {name, if(:erlang.phash2({id, name, :slash}, 2) == 0, do: "user-slash", else: "claude-proactive")}
+            end
+
+          %{
+            "timeUnixNano" => nanos.(DateTime.add(start, 120 + :erlang.phash2({id, name}, 600))),
+            "body" => %{"stringValue" => "claude_code.skill_activated"},
+            "attributes" => ids ++ [attr.("skill.name", name), attr.("invocation_trigger", trigger)]
           }
         end
 
@@ -408,7 +446,20 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           }
         end
 
-      logs.(team, requests ++ tools ++ prompts ++ typed ++ skills ++ subagents ++ overhead)
+      logs.(team, requests ++ tools ++ prompts ++ typed ++ skills ++ activations ++ subagents ++ overhead)
+
+      # The Geared client sends the names of the installed skills at the
+      # start of each Claude Code session.
+      if agent == "claude_code" do
+        installed =
+          Enum.map(project_skills.(team, start), &%{"name" => elem(&1, 0), "scope" => "project"}) ++
+            Enum.map(personal_skills.(person), &%{"name" => &1, "scope" => "personal"})
+
+        Ingest.hook(
+          %{"session_id" => id, "hook_event_name" => "SessionStart", "geared_config" => %{"skills" => installed}},
+          %{"x-geared-agent" => "claude_code", "x-geared-team" => team, "x-geared-time" => "#{DateTime.to_unix(start)}"}
+        )
+      end
 
       for {agent_id, type, run, _cost} <- runs do
         Ingest.hook(
@@ -747,7 +798,7 @@ for k <- 1..8 do
   savings_session.({"data", Enum.at(~w(eli fatima hugo), rem(k, 3))}, "demo-skill-#{k}", day_start.(k * 3, 10), 60, 90, %{
     output: 1_200,
     context: &(50_000 + &1 * 1_500),
-    tools: [{"Skill", 120_000, 2, %{"skill" => "data-platform-runbook"}} | reads.(10, 4_000)]
+    tools: [{"Skill", 120_000, 2, %{"skill_name" => "data-platform-runbook"}} | reads.(10, 4_000)]
   })
 end
 

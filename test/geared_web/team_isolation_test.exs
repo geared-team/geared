@@ -91,7 +91,7 @@ defmodule GearedWeb.TeamIsolationTest do
     }
   end
 
-  @pages ~w(/ /usage /people /permissions /configs /context /outcomes /delivery /setup
+  @pages ~w(/ /usage /people /permissions /configs /context /skills /outcomes /delivery /setup
             /changes /people/wendy@acme.com /sessions/websess1)
 
   test "every page renders for a lead and a member without the data of the other team", ctx do

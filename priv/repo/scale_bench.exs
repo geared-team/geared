@@ -137,6 +137,11 @@ pages = [
    end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
+  # A lead: the person rows of every person of the view.
+  {"/skills", fn f ->
+     Geared.Analytics.Skills.page(Map.put(f, :visible, :all))
+     Analytics.teams(:all)
+   end},
   {"/sessions/:id", fn _f -> Analytics.session(session_id, access, 500, 0) end},
   {"digest", fn f -> Geared.Notify.Digest.build(nil, f.until) end}
 ]

@@ -171,7 +171,7 @@ The hooks and the Geared client add these facts:
 
 - The SHA of each `git commit` and the URL of each `gh pr create`. With `GEARED_GITHUB_TOKEN`, Geared then finds the merged pull requests and the direct pushes, and Leverage, Cost per change and Slip get numbers.
 - The end of each turn (Stop), so the turns, the waits and the human hours are exact.
-- The features of each prompt for the turn classes, the subagents, the permission prompts, the interrupts and the configuration fingerprints.
+- The features of each prompt for the turn classes, the subagents, the permission prompts, the interrupts, the configuration fingerprints and the names of the installed skills.
 
 The client is a Rust program in the `client` folder. There is no download yet. To get it, build it from the source with `cargo install --path client`, then add the `hooks` block from the setup page (see "The Geared client").
 
@@ -216,7 +216,7 @@ To send data from every session, add the same variables to the `env` block in `~
 
 Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
 
-Set `OTEL_LOG_TOOL_DETAILS=1` to let the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command.
+Set `OTEL_LOG_TOOL_DETAILS=1` to let the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command. The same variable gives the names of the skills of a person, a project or a plugin. Without it, Claude Code sends `custom_skill` instead of the name, and the skills page counts these runs without a name.
 
 ### Codex
 
@@ -290,7 +290,8 @@ The `client` folder has the Geared client, a small Rust program. It works like t
    - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. The content never leaves the machine.
    - For a prompt, it sends only the length, the origin and the features in the table below. Only the client sees the text.
    - For any other event, it sends only the fields in the table below. The last assistant message, the notification text, the tool input of a permission request, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
-   - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders, and of the list of skill names. Only the hashes leave the machine. Geared groups sessions by these hashes on the configurations page.
+   - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders. Only the hashes leave the machine. Geared groups sessions by these hashes on the configurations page.
+   - At `SessionStart`, it also adds the names of the installed skills (see "Skills").
 2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
 4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
@@ -322,6 +323,7 @@ The fields that the client sends. A field with a fixed list of values sends `oth
 | `Notification` | `notification_type` | `permission_prompt`, `idle_prompt`, `elicitation_dialog`, `agent_needs_input`, `agent_completed`, `ToolPermission` (Gemini CLI), `other` |
 | `PermissionRequest` | `tool_name` | The tool name |
 | `PostToolUseFailure`, `postToolUseFailure` | `tool_use_id`, `tool_name`, `is_interrupt` | IDs, the tool name and a boolean |
+| `SessionStart`, `sessionStart` | `geared_config` | Hashes of the configuration files, and `skills`: a list of `name`, `scope` (`project` or `personal`) and `folder` (only when it differs from the name). Names only, at most 100 skills of at most 64 characters each. |
 | Cursor `sessionStart`, `sessionEnd` | `is_background_agent` | `true` or `false` |
 | `SessionEnd`, `sessionEnd`, Codex `Interrupt` | | Only the fields of every event. The client does not send the reason, the status, the duration or the error message. |
 | OpenCode `Usage` | `message_id`, `tokens`, `cost` | Numbers from the plugin |
@@ -417,6 +419,47 @@ Older versions stored the webhooks as plain URLs. Geared still reads a plain URL
 2. In a release, run `bin/geared rpc "Geared.Notify.encrypt_webhooks()"` while the server runs.
 
 The task prints the number of webhooks that it encrypted. A second run encrypts nothing. Only an admin can open the settings page. On an install without people, everyone who can open Geared is an admin, so everyone can change the budgets and the webhooks.
+
+## Skills
+
+The skills page (`/skills`) shows which Claude Code skills people have installed, which skills they run, and how sessions with a skill compare with other sessions.
+
+### Installed skills
+
+At each `SessionStart`, the Geared client sends the names of the installed skills to your Geared server. It reads two places, as Claude Code does:
+
+- **project:** each folder with a `SKILL.md` in `.claude/skills` of the session folder and of each parent folder up to the root of the git repository.
+- **personal:** each folder with a `SKILL.md` in `~/.claude/skills`.
+
+The name of a skill is the `name` in the front matter of its `SKILL.md`, else the folder name. This is the rule of the Claude Code skills documentation. Claude Code reports a slash command with the folder name and a Skill tool call with the front matter name. So the client also sends the folder name when it is different, and Geared counts both names as one skill.
+
+The rules:
+
+- The client sends the name, the scope and the folder name. It never sends the content of a skill or the path of its folder.
+- The client and the server keep at most 100 skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
+- The client always sends the list, also when it is empty. So Geared can tell a person without skills from an older client.
+- Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the configurations page, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
+- Plugin skills and the skills of Claude Code itself are not in the list. The page shows them as "Not in a list" when people run them.
+
+### Skill runs
+
+Claude Code reports a run of a skill in three ways. Geared reads all three and counts a session once for each skill:
+
+- The `skill_activated` event, with `skill.name`. Claude Code sends it for the Skill tool and for a slash command.
+- A `tool_result` of the Skill tool, with `skill_name` in `tool_parameters`. The key comes from the Claude Code monitoring documentation and from a real capture of Claude Code 2.1.332 in `test/support/fixtures/claude_skill_logs.json`.
+- A prompt with `command_source` `custom` and a `command_name`, for a slash command.
+
+Without `OTEL_LOG_TOOL_DETAILS=1`, the name of a skill of a person, a project or a plugin is a placeholder (`custom_skill`, `custom`). The page counts these runs as runs without a name.
+
+### The page
+
+- **Adoption by team:** for each skill and team, the share of the active people of the team who ran the skill in the period, with a line of the weekly share over the last 8 weeks.
+- **Installed and used:** for each skill, the people who have it installed and the people who ran it. A skill that people installed and nobody ran shows "Not used". Only people whose client sent a list count as installed. The page says how many of the active people did.
+- **Lifecycle:** for each skill, the first time Geared saw it, the week with the most people who ran it, and the last run, from the last 13 weeks.
+- **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, and in Slip (escape rate) in percentage points, with a 90% band. A delivery is a merged pull request with the session as its first link, or a direct push of the session, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
+- **Skills of each person:** the installed skills, the runs and the installed skills without a run. Leads and admins see each person of their teams. A member sees only their own row.
+
+The minimum group applies to the team columns, to each skill row and to each week of the trend (see "Minimum group").
 
 ## Interactive and autonomous sessions
 
@@ -692,7 +735,7 @@ The thresholds come from local Claude Code transcripts: the median session has 2
 
 ## Demo data
 
-`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Use a separate database:
+`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Each Claude Code session sends its installed skills: project skills for each team and personal skills for each person. Growth adds `pr-review` with the review skill change and runs it in 70% of its sessions. `legacy-release` and `ios-build` are installed and never run. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -778,6 +821,7 @@ Where the rules apply:
 - **People page:** the rows by team and the team rows of the supervision load follow rule 1. The count of active people and the chart of active people per week are a total over the teams of the view, and rules 2 and 4 apply to them. A member sees only their own data on this page, and a lead or an admin may see every person of the page. So these rules hide no number on this page today. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them.
 - **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.
 - **Changes:** the comparison shows a notice when the before or the after window is hidden.
+- **Skills:** the team columns of the adoption grid follow rule 1. A skill row shows only when the people who installed or ran the skill are a large enough group for the viewer. A week of the trend shows only when its total over the teams may show. When rule 2 or rule 4 hides the total of the view, the page shows a notice instead of the team numbers, and the own row of the viewer stays.
 - **Budget alerts:** an alert of a team goes to the webhook of that team with its spend, also for a small team, because the team sees its own spend. The webhook for all teams is a view of all teams, and rule 2 applies to it for the current month. So an alert of a small team never goes to the webhook for all teams, and the alert for all teams waits while a small team is alone. A small team without its own webhook gets no alert. Early in a month, when few people have sessions, the alerts on the webhook for all teams can wait until enough people have sessions.
 - **Settings page:** the spend of each team in this month shows only to admins, because only an admin can open the page. The role rules let an admin see all data.
 
@@ -812,17 +856,18 @@ Older versions of Geared stored all attributes except 7. Those rows keep the ext
 
 - `otlp_payloads`: every request body after the removal above. A parse error does not lose data, and new metrics can come from old payloads.
 - `events`: one row for each log event or hook call, with a common `kind` for all agents.
-  - From OpenTelemetry: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error` and `session_start`.
+  - From OpenTelemetry: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error`, `session_start` and `skill` (a Claude Code `skill_activated` event, with the skill name).
   - From the hooks: `turn_start` (a prompt), `turn_end` (a Stop), `subagent_start`, `subagent_stop`, `session_config`, `tool_size`, `request` (OpenCode), `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
   - Signal rows: `permission_mode` (a change of the Claude Code permission mode), `notification`, `permission_request`, `tool_failure`, `session_end`, `interrupt` and `agent_response` (Cursor). A signal row is not agent work. It does not change the times of turns, prompts, human time, session times or session counts. The turn rows read signal rows only for the features of the turn classes (see "Turn classes") and for the human segments: interrupts, the session end and the `idle_prompt` notification (see "Human hours").
   - `data` keeps the common keys. Claude Code rows also keep `prompt_id` (from `prompt.id`), so a request, a tool call or a decision joins to its prompt. A decision keeps `permission_mode`. A prompt keeps `command_name` and `command_source` when it runs a slash command. A Stop keeps its `prompt_id`. Rows that arrived before these keys existed have the values only in `attributes`.
-  - A hook row keeps only fixed values: lengths, counts, flags, IDs and values from a short list, for example the permission mode, the turn ID, the paste ratio of a prompt and the type of a notification. Geared drops a value that is not in the list of its field.
+  - A hook row keeps only fixed values: lengths, counts, flags, IDs and values from a short list, for example the permission mode, the turn ID, the paste ratio of a prompt and the type of a notification. Geared drops a value that is not in the list of its field. The one exception is the skill list of a session start, which goes to `session_skills`.
 - `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
 - `direct_deliveries`: one row for each agent commit that reached the default branch without a pull request.
 - `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.
 - `delivery_production`: the first successful deployment that contains each delivery, and the escape of the delivery.
 - `turn_labels`: the opt-in labels of the turn classes (see "Labels").
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
+- `session_skills`: the installed skills of each session start, one row for each session and skill list: the names, the scopes and the folder names (see "Skills"). The skills page reads this narrow table, not the `session_config` rows of the large `events` table.
 - `session_facts`: the agent, the team, the person and the first time of each session, from its raw rows. Each insert of raw rows adds the facts of its sessions. The pages read the team and the person of a session from here, also after retention deleted its raw rows.
 
 The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared, and set `PHX_HOST` to the public host name.
@@ -833,7 +878,7 @@ By default, Geared keeps every raw row. An admin can set a limit in days on the 
 
 When a limit is set, Geared deletes old raw rows once an hour:
 
-- `events` and `metric_points` with a `time` before the limit, in batches of 10,000 rows.
+- `events`, `metric_points` and `session_skills` with a `time` before the limit, in batches of 10,000 rows.
 - `otlp_payloads` that Geared received before the limit and that have no rows left.
 
 Geared keeps these rows at every age:
@@ -850,7 +895,7 @@ The pages read the raw rows. A range that starts before the limit shows only the
 - **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
 - **Configurations:** reads the last 90 days. A limit under 90 days shows fewer sessions.
 - **People:** the seats read the last 90 days, and the supervision trend of a person reads the last 8 weeks.
-- **Usage, context and cost, permission prompts and session pages:** nothing.
+- **Usage, context and cost, skills, permission prompts and session pages:** nothing.
 
 On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160,000 metric points in 77 s. Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
 
@@ -858,6 +903,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 
 - **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the cost flow (all spend followed to the code that is still in the default branch, with the waste in orange, see "Flow charts"), the numbers by team, and "trim" findings that point at something to change. The team numbers and the total follow the minimum group (see "Minimum group").
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
+- **Skills (`/skills`):** adoption of each skill by team with a weekly trend, installed and used skills, the lifecycle of each skill, sessions with a skill against other sessions, and the skills of each person (see "Skills").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
 - **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
 - **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
