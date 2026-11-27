@@ -83,8 +83,10 @@ pages = [
      period = Analytics.period(f)
      Leverage.report_data(f, period)
    end},
+  # The LiveView runs the per-person numbers next to the other calls.
   {"/people",
    fn f ->
+     numbers = Task.async(fn -> Geared.Analytics.People.numbers(f) end)
      Analytics.people(f)
      f |> Analytics.supervision() |> Analytics.supervision_teams([])
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
@@ -92,10 +94,25 @@ pages = [
      Analytics.adoption(f, f.until)
      Analytics.turn_mix(f)
      Analytics.teams(:all)
+     Task.await(numbers, :infinity)
+   end},
+  {"/people?view=team",
+   fn f ->
+     bucket = if DateTime.diff(f.until, f.since) > 30 * 86_400, do: "week", else: "day"
+     if !Geared.Analytics.Privacy.withheld?(f), do: Geared.Analytics.Profile.fleet(f, bucket)
+     Analytics.teams(:all)
    end},
   {"/people/:person",
    fn f ->
      f = %{f | person: person}
+
+     extra =
+       Task.async(fn ->
+         Geared.Analytics.People.trend(f)
+         Geared.Analytics.Profile.profile(f)
+         Analytics.configs(f)
+       end)
+
      period = Analytics.period(f)
      Analytics.summary(f)
      Analytics.loom(f)
@@ -103,6 +120,7 @@ pages = [
      Analytics.supervision_trend(f)
      Analytics.supervision(f)
      Analytics.person_pull_requests(f)
+     Task.await(extra, :infinity)
    end},
   {"/delivery", fn f -> Analytics.delivery(f) end},
   {"/outcomes",
@@ -195,7 +213,8 @@ pages = [
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
   # A lead: the person rows of every person of the view.
-  {"/skills", fn f ->
+  {"/skills",
+   fn f ->
      Geared.Analytics.Skills.page(Map.put(f, :visible, :all))
      Analytics.teams(:all)
    end},

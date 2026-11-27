@@ -325,25 +325,24 @@ defmodule Geared.Analytics.Overview do
     delivered = merged_prs(filters) ++ direct_deliveries(filters)
     resolved = linked_prs(filters, :resolved_at)
     owners = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
-    deliveries = deliveries(delivered, filters, owners)
-    resolved = with_team(resolved, filters, owners)
+    deliveries = delivered |> deliveries(filters, owners) |> Enum.group_by(& &1.person)
+    resolved = resolved |> with_team(filters, owners) |> Enum.group_by(& &1.person)
     human = Timing.human_seconds(filters).people
     spend = spend(filters, "person")
 
-    [Map.keys(human), Map.keys(spend), Enum.map(deliveries ++ resolved, & &1.person)]
+    [Map.keys(human), Map.keys(spend), Map.keys(deliveries), Map.keys(resolved)]
     |> Enum.concat()
     |> Enum.uniq()
     |> Enum.map(fn person ->
-      own = &(&1.person == person)
       cost = Map.get(spend, person, %{spend: 0.0, idle: 0.0})
 
       person
       |> numbers(
-        Enum.filter(deliveries, own),
+        Map.get(deliveries, person, []),
         Map.get(human, person, 0.0),
         cost.spend,
         cost.idle,
-        Enum.filter(resolved, own),
+        Map.get(resolved, person, []),
         deploy_repos
       )
       |> Map.delete(:team)

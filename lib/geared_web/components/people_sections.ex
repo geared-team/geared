@@ -91,7 +91,7 @@ defmodule GearedWeb.PeopleSections do
       </table>
     </div>
     <p class="mt-3 text-xs text-muted-foreground">
-      Leverage: deliveries of interactive sessions per human hour. Cost: spend per delivery. Slip: the share of deliveries that escaped. The definitions are the same as for the team. A person row adds up to the team for deliveries, human hours and spend. A ratio of the team is not the mean of the ratios of its people. * A small sample: fewer than {@min_deliveries} deliveries, or for Leverage also fewer than {@min_hours} human hours. One delivery more or less can move such a ratio by a third or more. The arrows show the change from the previous period of the same length, and only when the data covers that period.
+      Leverage: deliveries of interactive sessions per human hour. Cost: spend per delivery. Slip: the share of deliveries that escaped. The definitions are the same as for the team. A person row adds up to the team for deliveries, human hours and spend. A ratio of the team is not the mean of the ratios of its people. * A small sample: fewer than {@min_deliveries} deliveries, or for Leverage also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more. The arrows show the change from the previous period of the same length, and only when the data covers that period.
     </p>
     """
   end
@@ -212,7 +212,6 @@ defmodule GearedWeb.PeopleSections do
   @fleet_colors ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"]
 
   attr :fleet, :map, required: true, doc: "`Geared.Analytics.Profile.fleet/2`"
-  attr :counts, :map, required: true, doc: "`Geared.Analytics.Profile.counts/1`"
   attr :bucket, :string, required: true
 
   def fleet(assigns) do
@@ -263,17 +262,17 @@ defmodule GearedWeb.PeopleSections do
 
     ~H"""
     <div class="grid gap-3 sm:grid-cols-3">
-      <.stat id="fleet-mcp" label="MCP servers" value={"#{@counts.mcp}"} hint="in use in the period" />
+      <.stat id="fleet-mcp" label="MCP servers" value={"#{@fleet.mcp}"} hint="in use in the period" />
       <.stat
         id="fleet-commands"
         label="Slash commands"
-        value={"#{@counts.commands}"}
+        value={"#{@fleet.commands}"}
         hint="in use in the period"
       />
       <.stat
         id="fleet-subagents"
         label="Subagent types"
-        value={"#{@counts.subagents}"}
+        value={"#{@fleet.subagents}"}
         hint="in use in the period"
       />
     </div>

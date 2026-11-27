@@ -308,9 +308,11 @@ defmodule Geared.Analytics.People do
   """
   def numbers(filters) do
     window = Geared.Analytics.previous_window(filters)
+    # The two windows do not depend on each other, so they run at the same time.
+    current = Task.async(fn -> person_rows(filters) end)
     before = if window, do: Map.new(person_rows(window), &{&1.person, &1}), else: %{}
 
-    for row <- person_rows(filters) do
+    for row <- Task.await(current, :infinity) do
       Map.merge(row, %{previous: before[row.person], small: small_sample(row)})
     end
   end
@@ -331,8 +333,8 @@ defmodule Geared.Analytics.People do
   @doc """
   Whether each ratio of a row of `numbers/1` comes from a small sample.
   A count of `n` events has a relative error of about 1/√n, so a ratio
-  from fewer than #{@min_deliveries} deliveries can move by a third when one
-  delivery more or less arrives.
+  from fewer than #{@min_deliveries} deliveries has an error of about a third
+  or more.
 
   - `leverage`: fewer than #{@min_deliveries} deliveries of interactive
     sessions, or fewer than #{@min_hours} human hours.
@@ -356,15 +358,21 @@ defmodule Geared.Analytics.People do
   @doc """
   The row of `numbers/1` of the person in the filters for each of the
   last `weeks` weeks of 7 days, oldest first, as `{until, row}`. The row
-  is nil for a week without numbers.
+  is nil for a week without numbers. Four weeks run at the same time.
   """
   def trend(%{person: person} = filters, weeks \\ 8) when is_binary(person) do
-    for k <- (weeks - 1)..0//-1 do
-      until = DateTime.add(filters.until, -k * 7 * 86_400)
-      week = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
-      row = week |> Geared.Analytics.Overview.by_person() |> Enum.find(&(&1.person == person))
-      {until, row && Map.put(row, :small, small_sample(row))}
-    end
+    (weeks - 1)..0//-1
+    |> Task.async_stream(
+      fn k ->
+        until = DateTime.add(filters.until, -k * 7 * 86_400)
+        week = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
+        row = week |> Geared.Analytics.Overview.by_person() |> Enum.find(&(&1.person == person))
+        {until, row && Map.put(row, :small, small_sample(row))}
+      end,
+      max_concurrency: 4,
+      timeout: :infinity
+    )
+    |> Enum.map(fn {:ok, week} -> week end)
   end
 
   @doc "The agent pull requests from the sessions of one person, newest first."

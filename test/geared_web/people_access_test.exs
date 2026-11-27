@@ -102,7 +102,10 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(view, "#person-numbers-pat\\@acme\\.com", "$1.00")
     refute has_element?(view, "#person-numbers-table", "arno")
     assert has_element?(view, "#person-map-chart")
-    assert has_element?(view, "#fleet-chart-sessions")
+
+    {:ok, team, _} = live(conn, ~p"/people?view=team")
+    assert has_element?(team, "#fleet-chart-sessions")
+    assert has_element?(team, "#fleet-subagents", "0")
 
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people?team=api")
 

@@ -35,6 +35,16 @@ defmodule GearedWeb.PersonLive do
     since = DateTime.add(now, -days * 86_400)
     person = socket.assigns.person
     filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    # The trend and the profile run next to the other sections.
+    extra =
+      Task.async(fn ->
+        %{
+          weeks: People.trend(filters),
+          profile: Profile.profile(filters),
+          configs: Analytics.configs(filters)
+        }
+      end)
+
     period = Analytics.period(filters)
     summary = Analytics.summary(filters)
     sessions = Analytics.loom(filters) |> Map.get(person, [])
@@ -48,11 +58,9 @@ defmodule GearedWeb.PersonLive do
       loom: [{person, sessions}],
       load_rows: load_rows(filters, days),
       sessions: summary.recent_sessions,
-      prs: Analytics.person_pull_requests(filters) |> Enum.take(15),
-      weeks: People.trend(filters),
-      profile: Profile.profile(filters),
-      configs: Analytics.configs(filters)
+      prs: Analytics.person_pull_requests(filters) |> Enum.take(15)
     )
+    |> assign(Task.await(extra, :infinity))
   end
 
   @impl true
