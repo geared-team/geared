@@ -64,8 +64,9 @@ defmodule GearedWeb.OverviewLiveTest do
   end
 
   # A session with a human prompt, a turn of `human_seconds` and one merged
-  # pull request of `lines` added and 0 deleted, at `at`.
-  defp delivery(id, number, lines, at, human_seconds) do
+  # pull request for each of `sizes` (lines added, 0 deleted), numbered
+  # from `first`, at `at`.
+  defp deliveries(id, first, sizes, at, human_seconds) do
     common = [attr("session.id", id), attr("user.email", "#{id}@acme.dev")]
     nanos = &"#{DateTime.to_unix(&1, :nanosecond)}"
 
@@ -98,41 +99,44 @@ defmodule GearedWeb.OverviewLiveTest do
       "x-geared-time" => "#{DateTime.to_unix(at) + human_seconds}"
     })
 
-    url = "https://github.com/acme/api/pull/#{number}"
-
-    Geared.Ingest.hook(
-      %{
-        "session_id" => id,
-        "tool_use_id" => "t-#{id}",
-        "tool_input" => %{"command" => "gh pr create --fill"},
-        "tool_response" => %{"stdout" => url}
-      },
-      %{"x-geared-agent" => "claude_code"}
-    )
-
     merged_at = at |> DateTime.add(human_seconds + 60) |> DateTime.truncate(:second)
 
-    Geared.Fixtures.pull_request!(%{
-      url: url,
-      repo: "acme/api",
-      number: number,
-      state: "merged",
-      opened_at: DateTime.add(merged_at, -60),
-      merged_at: merged_at,
-      closed_at: merged_at,
-      synced_at: DateTime.utc_now(:second),
-      additions: lines,
-      deletions: 0
-    })
+    for {lines, number} <- Enum.with_index(sizes, first) do
+      url = "https://github.com/acme/api/pull/#{number}"
+
+      Geared.Ingest.hook(
+        %{
+          "session_id" => id,
+          "tool_use_id" => "t-#{id}-#{number}",
+          "tool_input" => %{"command" => "gh pr create --fill"},
+          "tool_response" => %{"stdout" => url}
+        },
+        %{"x-geared-agent" => "claude_code"}
+      )
+
+      Geared.Fixtures.pull_request!(%{
+        url: url,
+        repo: "acme/api",
+        number: number,
+        state: "merged",
+        opened_at: DateTime.add(merged_at, -60),
+        merged_at: merged_at,
+        closed_at: merged_at,
+        synced_at: DateTime.utc_now(:second),
+        additions: lines,
+        deletions: 0
+      })
+    end
   end
 
   test "Leverage warns when it rose because the deliveries got smaller", %{conn: conn} do
     now = DateTime.utc_now()
     # The data starts before the previous 7 days, so the answers have a change.
-    delivery("old", 1, 100, DateTime.add(now, -20 * 86_400), 600)
-    delivery("before", 2, 120, DateTime.add(now, -10 * 86_400), 600)
-    delivery("now-a", 3, 40, DateTime.add(now, -2 * 86_400), 300)
-    delivery("now-b", 4, 50, DateTime.add(now, -86_400), 300)
+    # The warning needs 10 pull requests with line counts in each window.
+    deliveries("old", 1, [100], DateTime.add(now, -20 * 86_400), 600)
+    deliveries("before", 10, List.duplicate(120, 10), DateTime.add(now, -10 * 86_400), 600)
+    deliveries("now-a", 20, List.duplicate(40, 5), DateTime.add(now, -2 * 86_400), 150)
+    deliveries("now-b", 30, List.duplicate(50, 5), DateTime.add(now, -86_400), 150)
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d")
 

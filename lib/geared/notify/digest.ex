@@ -62,13 +62,15 @@ defmodule Geared.Notify.Digest do
     }
   end
 
+  # The caveat of an answer, and the warning of the Leverage answer when
+  # the deliveries became smaller (`GearedWeb.Answers`).
+  defp warnings(a), do: Enum.reject([a[:caveat], a[:size] && a.size.warning], &is_nil/1)
+
   @doc "The digest as plain text."
   def text(digest) do
     answers =
       Enum.map(digest.answers, fn a ->
-        ["#{a.label}: #{a.value}#{delta(a)}", a.sentence, a[:caveat]]
-        |> Enum.reject(&is_nil/1)
-        |> Enum.join("\n")
+        Enum.join(["#{a.label}: #{a.value}#{delta(a)}", a.sentence | warnings(a)], "\n")
       end)
 
     findings =
@@ -95,8 +97,8 @@ defmodule Geared.Notify.Digest do
     answers =
       Enum.flat_map(digest.answers, fn a ->
         [
-          section("*#{a.label}*: #{escape(a.value)}#{escape(delta(a))}\n#{escape(a.sentence)}"),
-          a[:caveat] && %{type: "context", elements: [mrkdwn(escape(a.caveat))]}
+          section("*#{a.label}*: #{escape(a.value)}#{escape(delta(a))}\n#{escape(a.sentence)}")
+          | for(w <- warnings(a), do: %{type: "context", elements: [mrkdwn(escape(w))]})
         ]
       end)
 

@@ -95,10 +95,12 @@ defmodule GearedWeb.Answers do
   # a smaller change is not good or bad. `warning` is a sentence when
   # Leverage rose and the median size fell by 25% or more from the previous
   # period, because people can raise Leverage when they split their changes.
+  # Both medians need the sample of `Geared.Analytics.People.min_sample/0`.
   defp size(%{median_size: nil}, _previous), do: nil
 
   defp size(now, previous) do
     before = previous && previous.median_size
+    {min, _hours} = Geared.Analytics.People.min_sample()
 
     %{
       value: lines(now.median_size),
@@ -107,7 +109,8 @@ defmodule GearedWeb.Answers do
       delta: with({text, _tone} <- delta(now.median_size, before, :up), do: {text, :neutral}),
       warning:
         if previous && previous.ratio && now.ratio > previous.ratio && before &&
-             before > 0 && now.median_size <= before * 0.75 do
+             before > 0 && now.median_size <= before * 0.75 && now.sized >= min &&
+             previous.sized >= min do
           "The median size fell by #{round((1 - now.median_size / before) * 100)}%, so part of the rise in Leverage can come from smaller changes."
         end
     }

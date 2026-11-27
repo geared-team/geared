@@ -306,6 +306,43 @@ defmodule Geared.NotifyTest do
     assert text =~ GearedWeb.Endpoint.url() <> "/?range=7d&team=platform"
   end
 
+  test "the digest text shows the warning when the deliveries became smaller" do
+    numbers = fn ratio, median ->
+      %{
+        deliveries: 12,
+        autonomous_deliveries: 0,
+        human_hours: 4.0,
+        ratio: ratio,
+        median_size: median,
+        sized: 12,
+        spend: 120.0,
+        spend_per_delivery: 10.0,
+        idle_share: nil,
+        survival: nil,
+        rework: nil,
+        rejected: nil
+      }
+    end
+
+    answers =
+      GearedWeb.Answers.answers(
+        numbers.(3.0, 40),
+        numbers.(2.0, 100),
+        %{github: :ok, coverage: %{otel_sessions: 0, with_hook: 0}}
+      )
+
+    text =
+      Notify.Digest.text(%{
+        title: "Geared weekly digest: all teams",
+        answers: [Map.put(answers.ratio, :label, "Leverage")],
+        findings: [],
+        url: "http://localhost"
+      })
+
+    assert text =~ "Leverage: 3.0 / h"
+    assert text =~ "\nThe median size fell by 60%, so part of the rise in Leverage"
+  end
+
   test "the Slack payload of a real digest stays in the Block Kit limits" do
     team = String.duplicate("platform-", 25)
     now = DateTime.utc_now()

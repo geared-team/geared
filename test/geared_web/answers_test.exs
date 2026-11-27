@@ -50,19 +50,23 @@ defmodule GearedWeb.AnswersTest do
   end
 
   test "the median size warns when Leverage rose and the median fell by 25% or more" do
-    before = numbers(ratio: 1.0, median_size: 100)
+    before = numbers(ratio: 1.0, median_size: 100, sized: 10)
     size = fn now, previous -> Answers.answers(now, previous, context()).ratio.size end
 
-    at_25 = size.(numbers(median_size: 75), before)
+    at_25 = size.(numbers(median_size: 75, sized: 10), before)
     assert at_25.value == "75 lines"
     assert at_25.delta == {"↓ 25%", :neutral}
     assert at_25.warning =~ "The median size fell by 25%"
 
-    assert size.(numbers(median_size: 76), before).warning == nil
-    assert size.(numbers(ratio: 1.0, median_size: 50), before).warning == nil
-    assert size.(numbers(ratio: 0.5, median_size: 50), before).warning == nil
-    assert %{delta: nil, warning: nil} = size.(numbers(median_size: 50), nil)
+    assert size.(numbers(median_size: 76, sized: 10), before).warning == nil
+    assert size.(numbers(ratio: 1.0, median_size: 50, sized: 10), before).warning == nil
+    assert size.(numbers(ratio: 0.5, median_size: 50, sized: 10), before).warning == nil
+    assert %{delta: nil, warning: nil} = size.(numbers(median_size: 50, sized: 10), nil)
     assert size.(numbers(median_size: nil, sized: 0), before) == nil
+
+    # Both medians need 10 pull requests with line counts.
+    assert %{value: "50 lines", warning: nil} = size.(numbers(median_size: 50, sized: 9), before)
+    assert size.(numbers(median_size: 50, sized: 10), %{before | sized: 9}).warning == nil
   end
 
   test "the ratio names the deliveries of autonomous sessions apart" do
