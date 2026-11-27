@@ -1,15 +1,11 @@
 defmodule GearedWeb.DashboardLive do
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "7d"}
+
   alias Geared.{Activity, Analytics}
   alias GearedWeb.{Charts, CostViz}
 
-  @ranges [
-    {"24h", "24 hours", 1},
-    {"7d", "7 days", 7},
-    {"30d", "30 days", 30},
-    {"all", "All time", nil}
-  ]
   @token_types [
     {"input_tokens", "Input", "var(--tok-1)"},
     {"output_tokens", "Output", "var(--tok-2)"},
@@ -20,19 +16,17 @@ defmodule GearedWeb.DashboardLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, token_types: @token_types)}
+    {:ok, assign(socket, token_types: @token_types)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "7d")
-
     authorize(
       socket,
       params,
       :team,
       &(&1
-        |> assign(range: range, team: blank(params["team"]), agent: blank(params["agent"]))
+        |> assign(team: blank(params["team"]), agent: blank(params["agent"]))
         |> load())
     )
   end
@@ -42,9 +36,9 @@ defmodule GearedWeb.DashboardLive do
 
   defp load(socket) do
     now = DateTime.utc_now()
-    filters = DateRange.filters(socket.assigns.range, socket.assigns.access, now)
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access, now: now)
     %{since: since, until: until} = filters
-    days = DateRange.days(socket.assigns.range, now)
+    days = DateRange.days(socket.assigns.range, now: now)
 
     bucket =
       cond do
@@ -101,7 +95,7 @@ defmodule GearedWeb.DashboardLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Usage">
         Agent activity
         <:subtitle>
@@ -124,17 +118,6 @@ defmodule GearedWeb.DashboardLive do
       </div>
 
       <div id="filters" class="flex flex-wrap items-center gap-2">
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/usage?#{params(key, @agent, @team)}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
         <.pill_group :if={length(@agents) > 1}>
           <.pill
             :for={agent <- [nil | @agents]}

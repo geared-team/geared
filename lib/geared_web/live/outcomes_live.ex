@@ -3,22 +3,21 @@ defmodule GearedWeb.OutcomesLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.CostQuality
   alias GearedWeb.{Charts, CostViz, Viz}
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
-
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, sync: nil, sync_result: nil, unit: :agent)}
+    {:ok, assign(socket, sync: nil, sync_result: nil, unit: :agent)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d", all_since: ~U[1970-01-01 00:00:00Z])
-    authorize(socket, params, :team, &(&1 |> assign(range: range) |> load()))
+    authorize(socket, params, :team, &load/1)
   end
 
   @impl true
@@ -51,8 +50,12 @@ defmodule GearedWeb.OutcomesLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    curve = Analytics.survival_curve(socket.assigns.access)
-    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+    filters =
+      DateRange.filters(socket.assigns.range, socket.assigns.access,
+        all_since: ~U[1970-01-01 00:00:00Z]
+      )
+
+    curve = Analytics.survival_curve(filters)
     o = Analytics.outcomes(filters)
 
     assign(socket,
@@ -79,7 +82,7 @@ defmodule GearedWeb.OutcomesLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Outcomes">
         Agent pull requests
         <:subtitle>
@@ -98,20 +101,6 @@ defmodule GearedWeb.OutcomesLive do
           1
         )} s. {capped(@sync_result.capped)} {sync_errors(@sync_result.errors)}
       </p>
-
-      <div>
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/outcomes?#{%{range: key}}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
-      </div>
 
       <section id="outcome-totals" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <.stat
@@ -200,7 +189,9 @@ defmodule GearedWeb.OutcomesLive do
             Geared measures survival on the merge day and again after 7, 30 and 90 days.
           </.empty>
           <p class="mt-3 text-xs text-muted-foreground">
-            The share of added lines still in the default branch, by days after the merge.
+            The share of added lines still in the default branch, by days after the merge, for the {length_prs(
+              @curve
+            )} pull requests merged in this range. The later ages have only the older pull requests of the range, so a short range shows few of them.
           </p>
         </.card>
       </div>
@@ -538,4 +529,7 @@ defmodule GearedWeb.OutcomesLive do
     </p>
     """
   end
+
+  defp length_prs([]), do: 0
+  defp length_prs(curve), do: curve |> Enum.map(& &1.prs) |> Enum.max()
 end

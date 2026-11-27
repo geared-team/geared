@@ -8,23 +8,25 @@ defmodule GearedWeb.DriversLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "90d"}
+
   alias Geared.Analytics.{Drivers, TeamWeeks}
   alias GearedWeb.StatViz
 
-  @ranges [{"4w", 4}, {"13w", 13}, {"26w", 26}]
+  @impl true
+  def mount(_params, _session, socket), do: {:ok, socket}
 
   @impl true
-  def mount(_params, _session, socket), do: {:ok, assign(socket, ranges: @ranges)}
-
-  @impl true
-  def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "13w"
-    authorize(socket, %{}, :team, &load(assign(&1, range: range)))
+  def handle_params(_params, _uri, socket) do
+    authorize(socket, %{}, :team, &load/1)
   end
 
   defp load(socket) do
-    {_, weeks} = List.keyfind(@ranges, socket.assigns.range, 0)
-    rows = Drivers.team_weeks(socket.assigns.access, weeks)
+    # The whole team weeks inside the window.
+    range = socket.assigns.range
+    %{until: until} = DateRange.filters(range, %{})
+    weeks = max(round(DateRange.days(range) / 7), 1)
+    rows = Drivers.team_weeks(socket.assigns.access, weeks, until)
 
     assign(socket,
       weeks: weeks,
@@ -49,24 +51,12 @@ defmodule GearedWeb.DriversLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Drivers">
         Practices and outcomes
         <:subtitle>
           The rank correlation of each practice with Leverage, Cost and Slip, over the weeks of each team.
         </:subtitle>
-        <:actions>
-          <.pill_group>
-            <.pill
-              :for={{key, weeks} <- @ranges}
-              id={"range-#{key}"}
-              active={key == @range}
-              patch={~p"/drivers?#{%{range: key}}"}
-            >
-              {weeks} weeks
-            </.pill>
-          </.pill_group>
-        </:actions>
       </.page_header>
 
       <.card id="drivers" title="Practices against outcomes">
@@ -88,7 +78,7 @@ defmodule GearedWeb.DriversLive do
         >
           <.icon name="hero-information-circle-micro" class="mt-0.5 size-4 shrink-0" />
           <span>
-            Not enough data: a cell needs {Drivers.min_team_weeks()} team weeks. Choose more weeks, or wait for more data.
+            Not enough data: a cell needs {Drivers.min_team_weeks()} team weeks. Choose a longer range, or wait for more data.
           </span>
         </p>
         <StatViz.matrix

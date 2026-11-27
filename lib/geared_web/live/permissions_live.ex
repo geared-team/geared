@@ -6,26 +6,28 @@ defmodule GearedWeb.PermissionsLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.Analytics
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
-
   @impl true
-  def mount(_params, _session, socket), do: {:ok, assign(socket, ranges: @ranges)}
+  def mount(_params, _session, socket), do: {:ok, socket}
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d", all_since: ~U[1970-01-01 00:00:00Z])
-    authorize(socket, params, :team, &load(&1, range))
+    authorize(socket, params, :team, &load/1)
   end
 
-  defp load(socket, range) do
-    filters = DateRange.filters(range, socket.assigns.access)
+  defp load(socket) do
+    filters =
+      DateRange.filters(socket.assigns.range, socket.assigns.access,
+        all_since: ~U[1970-01-01 00:00:00Z]
+      )
+
     rows = Analytics.permissions(filters)
 
     assign(socket,
       withheld: Geared.Analytics.Privacy.withheld?(filters),
-      range: range,
       rows: Enum.map(rows, &Map.put(&1, :suggestion, Analytics.Permissions.suggestion(&1))),
       totals: totals(rows),
       claude_without_command?:
@@ -47,27 +49,13 @@ defmodule GearedWeb.PermissionsLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Report">
         Permission prompts
         <:subtitle>
           Each prompt that a person approves by hand stops the agent until someone answers it.
         </:subtitle>
       </.page_header>
-
-      <div>
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/permissions?#{%{range: key}}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
-      </div>
 
       <section id="permission-totals" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat id="total-by-hand" label="Approved by hand" value={"#{@totals.by_user}"} />

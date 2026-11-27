@@ -8,6 +8,8 @@ defmodule GearedWeb.PeopleLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.{Activity, Analytics, Seats}
   alias Geared.Analytics.{Drivers, TurnClasses}
   alias Geared.Analytics.{People, Profile}
@@ -20,17 +22,14 @@ defmodule GearedWeb.PeopleLive do
     {"excluded", "var(--chart-3)"}
   ]
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
-
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, class_groups: @class_groups)}
+    {:ok, assign(socket, class_groups: @class_groups)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d")
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     sort = if params["sort"] in PeopleSections.sort_keys(), do: params["sort"], else: "leverage"
     dir = if params["dir"] == "asc", do: "asc", else: "desc"
@@ -40,7 +39,7 @@ defmodule GearedWeb.PeopleLive do
       case socket.assigns.access.person do
         nil ->
           socket
-          |> assign(range: range, team: team, sort: sort, dir: dir, view: view)
+          |> assign(team: team, sort: sort, dir: dir, view: view)
           |> load()
           |> load_parallel()
 
@@ -90,7 +89,12 @@ defmodule GearedWeb.PeopleLive do
       seats: Analytics.seats(filters, Seats.counts(), now),
       adoption: Analytics.adoption(filters, now),
       turn_mix: Analytics.turn_mix(filters),
-      load_rows: load_rows(load, Geared.Analytics.Privacy.visible(filters)),
+      load_rows:
+        load_rows(
+          load,
+          Geared.Analytics.Privacy.visible(filters),
+          DateRange.query(socket.assigns.range)
+        ),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
@@ -150,8 +154,8 @@ defmodule GearedWeb.PeopleLive do
 
   def render(%{view: "team"} = assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
-      <.top ranges={@ranges} range={@range} team={@team} teams={@teams} view={@view} />
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
+      <.top range={@range} team={@team} teams={@teams} view={@view} />
 
       <.card id="fleet" title="Agent fleet">
         <PeopleSections.fleet :if={@fleet} fleet={@fleet} bucket={@bucket} />
@@ -210,8 +214,8 @@ defmodule GearedWeb.PeopleLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
-      <.top ranges={@ranges} range={@range} team={@team} teams={@teams} view={@view} />
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
+      <.top range={@range} team={@team} teams={@teams} view={@view} />
 
       <div class="grid items-start gap-3 lg:grid-cols-3">
         <.stat
@@ -245,6 +249,7 @@ defmodule GearedWeb.PeopleLive do
           sort={@sort}
           dir={@dir}
           href={&~p"/people?#{Map.merge(params(@range, @team, @view), %{sort: &1, dir: &2})}"}
+          range_query={DateRange.query(@range)}
         />
         <.empty :if={@numbers == []} />
       </.card>
@@ -294,7 +299,7 @@ defmodule GearedWeb.PeopleLive do
                 class="flex items-center gap-2 py-2"
               >
                 <.link
-                  navigate={~p"/people/#{i.person}"}
+                  navigate={~p"/people/#{i.person}?#{DateRange.query(@range)}"}
                   class="flex-1 truncate hover:text-accent-ink"
                 >
                   {i.person}
@@ -306,7 +311,10 @@ defmodule GearedWeb.PeopleLive do
               </li>
             </ul>
             <.empty :if={Enum.all?(@seats, &(&1.idle == []))}>
-              Everyone who used an agent in the last 90 days also used it in the last 30 days.
+              Everyone who used an agent in the {DateRange.trailing(@range, "90 days")} also used it in the {DateRange.trailing(
+                @range,
+                "30 days"
+              )}.
             </.empty>
           </div>
         </div>
@@ -318,7 +326,7 @@ defmodule GearedWeb.PeopleLive do
         </p>
       </.card>
 
-      <.card id="loom" title="Session loom: last 7 days">
+      <.card id="loom" title={"Session loom: #{DateRange.trailing(@range, "7 days")}"}>
         <Viz.loom id="session-loom" rows={@loom_rows} since={@loom_since} until={@loom_until} />
         <p class="mt-2 text-xs text-muted-foreground">
           Each thread is a session, stacked when a person runs sessions in parallel. The color is the agent: violet for Claude Code, cyan for Codex, pink for Gemini CLI, blue for Cursor and gray for OpenCode. Ticks are commits, diamonds are links to pull requests that merged.
@@ -358,7 +366,7 @@ defmodule GearedWeb.PeopleLive do
         </div>
       </.card>
 
-      <.card id="habit" title="Habit by team: last 28 days">
+      <.card id="habit" title={"Habit by team: #{DateRange.trailing(@range, "28 days")}"}>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
@@ -405,7 +413,7 @@ defmodule GearedWeb.PeopleLive do
           <.empty :if={@adoption == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The bands count the active days of each person in the last 28 days: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Coverage: the people on the team roster in the regular or daily band, divided by the roster. An admin sets the roster on the admin page. A cell with fewer than {Geared.Analytics.Privacy.min_group_size()} people shows no numbers.
+          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The bands count the active days of each person in the 28 days to the end of the range: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Coverage: the people on the team roster in the regular or daily band, divided by the roster. An admin sets the roster on the admin page. A cell with fewer than {Geared.Analytics.Privacy.min_group_size()} people shows no numbers.
         </p>
       </.card>
 
@@ -492,7 +500,7 @@ defmodule GearedWeb.PeopleLive do
                 <td class="py-2.5 pr-4">
                   <.link
                     :if={person.person}
-                    navigate={~p"/people/#{person.person}"}
+                    navigate={~p"/people/#{person.person}?#{DateRange.query(@range)}"}
                     class="hover:text-accent-ink"
                   >
                     {person.person}
@@ -524,7 +532,7 @@ defmodule GearedWeb.PeopleLive do
   end
 
   # A total row for each team, then a row for each of its people.
-  defp load_rows(load, visible) do
+  defp load_rows(load, visible, range_query) do
     teams = Analytics.supervision_teams(load, visible)
 
     Enum.flat_map(teams, fn t ->
@@ -532,7 +540,9 @@ defmodule GearedWeb.PeopleLive do
 
       [{t.team || "no team.name", nil, true, t}] ++
         for r <- people,
-            do: {r.person || "unknown", r.person && ~p"/people/#{r.person}", false, r}
+            do:
+              {r.person || "unknown", r.person && ~p"/people/#{r.person}?#{range_query}", false,
+               r}
     end)
   end
 
@@ -550,8 +560,7 @@ defmodule GearedWeb.PeopleLive do
   defp short(nil), do: "unknown"
   defp short(person), do: person |> String.split("@") |> hd()
 
-  attr :ranges, :list, required: true
-  attr :range, :string, required: true
+  attr :range, :map, required: true
   attr :team, :string, default: nil
   attr :teams, :list, required: true
   attr :view, :string, required: true
@@ -575,17 +584,6 @@ defmodule GearedWeb.PeopleLive do
         >
           {label}
         </.pill>
-      </.pill_group>
-      <.pill_group>
-        <.pill
-          :for={{key, label, _} <- @ranges}
-          id={"range-#{key}"}
-          active={key == @range.key}
-          patch={~p"/people?#{params(key, @team, @view)}"}
-        >
-          {label}
-        </.pill>
-        <.date_range range={@range} />
       </.pill_group>
       <.pill_group :if={@teams != []}>
         <.pill

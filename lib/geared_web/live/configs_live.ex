@@ -3,20 +3,19 @@ defmodule GearedWeb.ConfigsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Activity, Analytics}
+  on_mount {GearedWeb.DateRange, "30d"}
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
+  alias Geared.{Activity, Analytics}
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges)}
+    {:ok, socket}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d")
-    authorize(socket, params, :team, &(&1 |> assign(range: range) |> load()))
+    authorize(socket, params, :team, &load/1)
   end
 
   @impl true
@@ -38,27 +37,13 @@ defmodule GearedWeb.ConfigsLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Configurations">
         Did the change pay off?
         <:subtitle>
           The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. Sessions with the same files form a group, so you can compare a group before and after a change.
         </:subtitle>
       </.page_header>
-
-      <div>
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/configs?#{%{range: key}}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
-      </div>
 
       <.card id="configs" title="Configurations">
         <div class="overflow-x-auto">

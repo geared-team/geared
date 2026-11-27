@@ -6,27 +6,30 @@ defmodule GearedWeb.DeliveryLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Activity, Analytics}
+  on_mount {GearedWeb.DateRange, "30d"}
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
+  alias Geared.{Activity, Analytics}
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges)}
+    {:ok, socket}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d", all_since: ~U[1970-01-01 00:00:00Z])
-    authorize(socket, params, :team, &(&1 |> assign(range: range) |> load()))
+    authorize(socket, params, :team, &load/1)
   end
 
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+    filters =
+      DateRange.filters(socket.assigns.range, socket.assigns.access,
+        all_since: ~U[1970-01-01 00:00:00Z]
+      )
+
     d = Analytics.delivery(filters)
 
     assign(socket,
@@ -42,27 +45,13 @@ defmodule GearedWeb.DeliveryLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Delivery">
         From session to merge
         <:subtitle>
           How agent sessions turn into commits, pull requests, merges and production deployments. Sessions and cost come from OpenTelemetry, commits and repositories from the agent hook, and pull request states and deployments from GitHub.
         </:subtitle>
       </.page_header>
-
-      <div>
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/delivery?#{%{range: key}}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
-      </div>
 
       <section
         :if={@d.coverage.otel_sessions > @d.coverage.with_hook}

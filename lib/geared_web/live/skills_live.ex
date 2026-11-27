@@ -3,10 +3,11 @@ defmodule GearedWeb.SkillsLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{Privacy, Skills}
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
   @grid_rows 12
   # The upper limits of the bins of the adoption grid, and their colors.
   @bins [
@@ -19,14 +20,13 @@ defmodule GearedWeb.SkillsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, bins: @bins)}
+    {:ok, assign(socket, bins: @bins)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d")
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    authorize(socket, params, :team, &(&1 |> assign(range: range, team: team) |> load()))
+    authorize(socket, params, :team, &(&1 |> assign(team: team) |> load()))
   end
 
   @impl true
@@ -55,7 +55,7 @@ defmodule GearedWeb.SkillsLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Skills">
         Which skills do people use?
         <:subtitle>
@@ -64,17 +64,6 @@ defmodule GearedWeb.SkillsLive do
       </.page_header>
 
       <div class="flex flex-wrap items-center gap-2">
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/skills?#{params(key, @team)}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
         <.pill_group :if={@teams != []}>
           <.pill
             :for={team <- [nil | @teams]}
@@ -102,7 +91,7 @@ defmodule GearedWeb.SkillsLive do
         </p>
 
         <.card id="skills-adoption" title="Adoption by team">
-          <.adoption grid={@grid} rows={@a.heatmap} bins={@bins} />
+          <.adoption grid={@grid} rows={@a.heatmap} bins={@bins} range={@range} />
         </.card>
 
         <div class="grid gap-3 lg:grid-cols-2">
@@ -111,7 +100,7 @@ defmodule GearedWeb.SkillsLive do
           </.card>
 
           <.card id="skills-lifecycle" title="Lifecycle">
-            <.lifecycle skills={@shown} />
+            <.lifecycle skills={@shown} range={@range} />
           </.card>
         </div>
 
@@ -139,6 +128,7 @@ defmodule GearedWeb.SkillsLive do
   attr :grid, :list, required: true
   attr :rows, :list, required: true
   attr :bins, :list, required: true
+  attr :range, :map, required: true
 
   defp adoption(assigns) do
     ~H"""
@@ -148,7 +138,7 @@ defmodule GearedWeb.SkillsLive do
           <tr>
             <.th>Skill</.th>
             <.th :for={row <- @rows}>{row.team || "No team"}</.th>
-            <.th>Last {Skills.trend_weeks()} weeks</.th>
+            <.th>{DateRange.trailing_title(@range, "#{Skills.trend_weeks()} weeks")}</.th>
           </tr>
         </thead>
         <tbody>
@@ -363,6 +353,7 @@ defmodule GearedWeb.SkillsLive do
   ## Lifecycle
 
   attr :skills, :list, required: true
+  attr :range, :map, required: true
 
   defp lifecycle(assigns) do
     ~H"""
@@ -392,7 +383,7 @@ defmodule GearedWeb.SkillsLive do
     </div>
     <.empty :if={@skills == []} />
     <p class="mt-3 text-xs text-muted-foreground">
-      From the last {Skills.weeks()} weeks. The peak week has the most people who ran the skill.
+      From the {DateRange.trailing(@range, "#{Skills.weeks()} weeks")}. The peak week has the most people who ran the skill.
     </p>
     """
   end

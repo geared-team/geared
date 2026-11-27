@@ -6,22 +6,21 @@ defmodule GearedWeb.OverviewLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.{Activity, Analytics}
   alias GearedWeb.Leverage
-
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges)}
+    {:ok, socket}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d")
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    authorize(socket, params, :team, &(&1 |> assign(range: range, team: team) |> load()))
+    authorize(socket, params, :team, &(&1 |> assign(team: team) |> load()))
   end
 
   @impl true
@@ -34,7 +33,7 @@ defmodule GearedWeb.OverviewLive do
     assign(socket,
       no_data?: is_nil(Analytics.first_time()),
       overview: period.overview,
-      report: Leverage.report_data(filters, period),
+      report: Leverage.report_data(filters, period, DateRange.query(socket.assigns.range)),
       teams: Analytics.teams(socket.assigns.current_scope.teams)
     )
   end
@@ -44,7 +43,7 @@ defmodule GearedWeb.OverviewLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Overview">
         Leverage, measured
         <:subtitle>
@@ -60,17 +59,6 @@ defmodule GearedWeb.OverviewLive do
       </.card>
 
       <div id="filters" class="flex flex-wrap items-center gap-2">
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/?#{params(key, @team)}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
         <.pill_group :if={@teams != []}>
           <.pill
             :for={team <- [nil | @teams]}

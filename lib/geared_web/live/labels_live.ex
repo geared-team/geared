@@ -7,6 +7,8 @@ defmodule GearedWeb.LabelsLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "90d"}
+
   alias Geared.Analytics.{Privacy, TurnClasses, TurnLabels}
 
   @impl true
@@ -15,10 +17,9 @@ defmodule GearedWeb.LabelsLive do
   end
 
   defp load(socket) do
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -90 * 86_400), until: now})
+    # The agreement follows the range. The turns to label are always the
+    # recent ones (`TurnLabels.recent/1`).
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     withheld = Privacy.withheld?(filters)
 
@@ -63,7 +64,7 @@ defmodule GearedWeb.LabelsLive do
     assigns = assign(assigns, classes: TurnClasses.classes(), version: TurnClasses.version())
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Labels">
         Label your turns
         <:subtitle>
@@ -162,7 +163,7 @@ defmodule GearedWeb.LabelsLive do
               This view has a team with fewer than {Privacy.min_group_size()} people. Choose a larger team.
             </p>
           <% @agreement == [] -> %>
-            <.empty>No labels of the last 90 days yet.</.empty>
+            <.empty>No labels in this range yet.</.empty>
           <% true -> %>
             <table class="w-full text-sm">
               <thead>
@@ -187,7 +188,7 @@ defmodule GearedWeb.LabelsLive do
             </table>
         <% end %>
         <p class="mt-3 text-xs text-muted-foreground">
-          For each class of the rules: the labels of the turns in the last 90 days, and the share where the person gave the same class. Only labels of version {@version} count. A class needs {Privacy.min_group_size()} people and {Privacy.min_group_turns()} labels. The page shows no total and no person.
+          For each class of the rules: the labels of the turns in the range, and the share where the person gave the same class. Only labels of version {@version} count. A class needs {Privacy.min_group_size()} people and {Privacy.min_group_turns()} labels. The page shows no total and no person.
         </p>
       </.card>
     </Layouts.app>

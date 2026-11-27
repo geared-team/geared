@@ -7,6 +7,8 @@ defmodule GearedWeb.WasteLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.Analytics.CostFlow
 
   @kinds %{
@@ -26,12 +28,9 @@ defmodule GearedWeb.WasteLive do
   @impl true
   def handle_params(params, _uri, socket) do
     kind = if Map.has_key?(@kinds, params["kind"]), do: params["kind"], else: "no_commit_code"
-    now = DateTime.utc_now()
-    until = time(params["to"], now)
-    since = time(params["from"], DateTime.add(until, -30 * 86_400))
 
     authorize(socket, params, :person, fn socket ->
-      filters = Map.merge(socket.assigns.access, %{since: since, until: until})
+      filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
       rows = CostFlow.sessions(filters, kind)
       {title, detail} = @kinds[kind]
 
@@ -40,23 +39,11 @@ defmodule GearedWeb.WasteLive do
         kind: kind,
         title: title,
         detail: detail,
-        since: since,
-        until: until,
         rows: rows,
         count: rows |> List.first(%{}) |> Map.get(:sessions, 0),
         total: rows |> List.first(%{}) |> Map.get(:total, 0.0)
       )
     end)
-  end
-
-  defp time(value, default) do
-    with v when is_binary(v) <- value,
-         {unix, ""} <- Integer.parse(v),
-         {:ok, t} <- DateTime.from_unix(unix) do
-      t
-    else
-      _ -> default
-    end
   end
 
   @impl true
@@ -65,11 +52,11 @@ defmodule GearedWeb.WasteLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Waste">
         {@title}
         <:subtitle>
-          {Calendar.strftime(@since, "%b %-d")} to {Calendar.strftime(@until, "%b %-d")}. {@detail}
+          {DateRange.label(@range)}. {@detail}
         </:subtitle>
         <:actions>
           <.button navigate={~p"/"} variant="ghost">

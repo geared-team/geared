@@ -1,12 +1,15 @@
 defmodule GearedWeb.DatePicker do
   @moduledoc """
-  The custom range control of the page filters: a pill that opens a
-  calendar of whole days in the dashboard time zone.
+  The custom range control of the range row: a pill that opens a calendar
+  of whole days in the dashboard time zone.
 
   The calendar runs in the browser, so the hover preview and the keyboard
   do not wait for the server. The second day, or a shortcut, patches the
   URL once with `from` and `to` (see `GearedWeb.DateRange`). The other
   parameters of the URL stay.
+
+  When the URL has a range, the hook keeps it for the tab, and `app.js`
+  adds it to the links to other pages.
   """
 
   use Phoenix.Component
@@ -27,14 +30,15 @@ defmodule GearedWeb.DatePicker do
       id={@id}
       phx-hook=".DateRange"
       phx-update="ignore"
-      class="relative"
+      class="shrink-0 max-md:order-first md:relative"
       data-custom={to_string(@custom?)}
       data-from={Date.to_iso8601(@range.from)}
       data-to={Date.to_iso8601(@range.to)}
       data-today={Date.to_iso8601(@range.today)}
       data-min={@range.first && Date.to_iso8601(@range.first)}
-      data-max-days={@range.max_days}
       data-label={@label}
+      data-query={URI.encode_query(DateRange.query(@range))}
+      data-chosen={to_string(Enum.any?(~w(range from to), &Map.has_key?(@range.query, &1)))}
       data-tz={Geared.Analytics.timezone()}
     >
       <button
@@ -127,7 +131,9 @@ defmodule GearedWeb.DatePicker do
           this.to = parse(d.to)
           this.today = parse(d.today)
           this.min = parse(d.min)
-          this.maxDays = d.maxDays ? Number(d.maxDays) : null
+          if (d.chosen === "true") {
+            try { sessionStorage.setItem("geared:range", d.query) } catch (_) {}
+          }
           this.trigger.dataset.active = String(this.custom)
           this.trigger.title = d.label
           this.trigger.querySelector("[data-trigger-label]").textContent = this.custom ? d.label : "Dates"
@@ -167,19 +173,11 @@ defmodule GearedWeb.DatePicker do
 
         disabled(n) {
           if (n > this.today) return true
-          if (this.min !== null && n < this.min) return true
-          if (this.anchor !== null && this.maxDays && Math.abs(n - this.anchor) >= this.maxDays) return true
-          return false
+          return this.min !== null && n < this.min
         },
 
         clamp(n) {
-          let lo = this.min ?? -Infinity
-          let hi = this.today
-          if (this.anchor !== null && this.maxDays) {
-            lo = Math.max(lo, this.anchor - this.maxDays + 1)
-            hi = Math.min(hi, this.anchor + this.maxDays - 1)
-          }
-          return Math.min(Math.max(n, lo), hi)
+          return Math.min(Math.max(n, this.min ?? -Infinity), this.today)
         },
 
         // Calendar shortcuts. The pills of the page are the rolling ones.
@@ -200,8 +198,7 @@ defmodule GearedWeb.DatePicker do
             ["Last quarter", lastQuarter, quarter - 1],
           ].map(([name, a, b]) => {
             const lo = this.min === null ? a : Math.max(a, this.min)
-            const off = b < lo || (this.maxDays && span(a, b) > this.maxDays)
-            return {name, a: lo, b, off}
+            return {name, a: lo, b, off: b < lo}
           })
         },
 
@@ -229,7 +226,7 @@ defmodule GearedWeb.DatePicker do
               <div class="dp-months">${grids.join("")}</div>
               <div class="dp-foot">
                 <span class="dp-summary" aria-live="polite"></span>
-                <span class="dp-tz">Days in ${this.el.dataset.tz}${this.maxDays ? ` · up to ${this.maxDays} days` : ""}</span>
+                <span class="dp-tz">Days in ${this.el.dataset.tz}</span>
               </div>
             </div>`
           this.paint()

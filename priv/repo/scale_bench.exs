@@ -127,7 +127,7 @@ pages = [
   {"/delivery", fn f -> Analytics.delivery(f) end},
   {"/outcomes",
    fn f ->
-     Analytics.survival_curve(access)
+     Analytics.survival_curve(f)
      rows = f |> Analytics.outcomes() |> Map.fetch!(:rows)
      Geared.Analytics.CostQuality.quadrant(rows, Geared.Analytics.SlipFlow.flows(rows), :agent)
    end},

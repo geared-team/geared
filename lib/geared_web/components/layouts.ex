@@ -31,6 +31,10 @@ defmodule GearedWeb.Layouts do
     default: nil,
     doc: "the current [scope](https://phoenix.hexdocs.pm/scopes.html)"
 
+  attr :range, :map,
+    default: nil,
+    doc: "the `GearedWeb.DateRange` of a page with a time window, for the range row"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -106,6 +110,7 @@ defmodule GearedWeb.Layouts do
           <.theme_toggle />
         </div>
       </div>
+      <.range_row :if={@range} range={@range} />
     </header>
 
     <main class="px-4 py-8 sm:px-6 lg:px-8">
@@ -118,13 +123,44 @@ defmodule GearedWeb.Layouts do
     """
   end
 
+  # The time window of the page, under the navigation: the presets, the
+  # calendar and the days of the window. It stays in view on scroll.
+  attr :range, :map, required: true
+
+  defp range_row(assigns) do
+    ~H"""
+    <div id="range-row" class="border-t border-border/70">
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 sm:px-6 lg:px-8">
+        <div class="flex min-w-0 items-center gap-1 max-md:overflow-x-auto max-md:[scrollbar-width:none]">
+          <.pill
+            :for={{key, label, _} <- GearedWeb.DateRange.presets()}
+            id={"range-#{key}"}
+            active={key == @range.key}
+            patch={GearedWeb.DateRange.preset_path(@range, key)}
+          >
+            <span class="whitespace-nowrap">{label}</span>
+          </.pill>
+          <span class="mx-1 h-5 w-px shrink-0 bg-border max-md:hidden" aria-hidden="true"></span>
+          <.date_range range={@range} />
+        </div>
+        <p id="range-dates" class="hidden shrink-0 text-xs text-muted-foreground md:block">
+          <span class="font-medium text-foreground">{GearedWeb.DateRange.label(@range)}</span>
+          <span>· {Geared.Analytics.timezone()}</span>
+        </p>
+      </div>
+    </div>
+    """
+  end
+
   @doc "The page before the socket connects and the page loads its data."
   attr :flash, :map, required: true
   attr :current_scope, :map, default: nil
 
   def loading(assigns) do
+    assigns = assign(assigns, :range, assigns[:range])
+
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <div id="loading" class="py-24 text-center text-sm text-muted-foreground">
         Loading the data...
       </div>
@@ -141,11 +177,12 @@ defmodule GearedWeb.Layouts do
     assigns =
       assign(assigns,
         path: path,
+        range: assigns[:range],
         choices: Geared.Analytics.teams(assigns.current_scope.teams)
       )
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.card id="withheld" title={Geared.Analytics.Privacy.too_few()}>
         <p class="text-sm">
           This view has a team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period. Geared shows no numbers, because they could point at one person, also as the total minus the other teams. Choose a larger team.
@@ -156,7 +193,7 @@ defmodule GearedWeb.Layouts do
               :for={team <- @choices}
               id={"withheld-#{team}"}
               active={false}
-              patch={"#{@path}?#{URI.encode_query(team: team)}"}
+              patch={"#{@path}?#{URI.encode_query(Map.put(range_query(@range), :team, team))}"}
             >
               {team}
             </.pill>
@@ -166,6 +203,9 @@ defmodule GearedWeb.Layouts do
     </Layouts.app>
     """
   end
+
+  defp range_query(nil), do: %{}
+  defp range_query(range), do: Map.take(range.query, ~w(range from to))
 
   @doc """
   Shows the flash group with standard titles and content.

@@ -11,34 +11,55 @@ defmodule GearedWeb.Leverage do
   alias Geared.Analytics
   alias GearedWeb.{Answers, CostViz, Viz}
 
-  @doc "The data of the report for the filters. `period` is `Geared.Analytics.period/1`."
-  def report_data(filters, period \\ nil) do
+  @doc """
+  The data of the report for the filters. `period` is
+  `Geared.Analytics.period/1`. The links to other pages carry `range_query`,
+  the window of the page (`GearedWeb.DateRange.query/1`).
+  """
+  def report_data(filters, period \\ nil, range_query \\ %{}) do
     period = period || Analytics.period(filters)
-    data(filters, period)
+    data(filters, period, range_query)
   end
 
   # The total of the period would point at a small team
   # (`Geared.Analytics.Privacy`), so only the leverage map shows, without
   # the small teams.
-  defp data(filters, %{overview: %{withheld: true}} = period),
+  defp data(filters, %{overview: %{withheld: true}} = period, _range_query),
     do: %{withheld: true, trails: trails(filters, period.human)}
 
-  defp data(filters, period) do
+  defp data(filters, period, range_query) do
     %{
       withheld: false,
       answers: Answers.answers(period.overview.total, period.previous, period.context),
-      findings: Analytics.findings(filters, period.overview),
+      findings:
+        filters |> Analytics.findings(period.overview) |> Enum.map(&with_range(&1, range_query)),
       trails: trails(filters, period.human),
       attention: Analytics.attention(filters),
       work_types: Analytics.work_types(filters),
       modes: Analytics.mode_split(filters, period.overview.total),
-      cost: cost_data(filters)
+      cost: cost_data(filters, range_query)
     }
   end
 
+  # The link of a finding opens the same window as the page.
+  defp with_range(%{savings: %{link: link} = savings} = finding, range_query)
+       when range_query != %{} do
+    uri = URI.parse(link)
+
+    query =
+      uri.query |> URI.decode_query() |> Map.drop(~w(range from to)) |> Map.merge(range_query)
+
+    %{
+      finding
+      | savings: %{savings | link: URI.to_string(%{uri | query: URI.encode_query(query)})}
+    }
+  end
+
+  defp with_range(finding, _range_query), do: finding
+
   # The cost flow at its finest grain, and the link of each waste node to
   # the list of its sessions, for the same window and filters.
-  defp cost_data(filters) do
+  defp cost_data(filters, range_query) do
     rows = Analytics.CostFlow.rows(filters)
 
     team =
@@ -47,13 +68,7 @@ defmodule GearedWeb.Leverage do
         _ -> nil
       end
 
-    query = %{
-      from: DateTime.to_unix(filters.since),
-      # The link has whole seconds, so it ends one second later to keep the last rows.
-      to: DateTime.to_unix(filters.until) + 1,
-      team: team,
-      person: filters[:person]
-    }
+    query = Map.merge(range_query, %{team: team, person: filters[:person]})
 
     %{
       rows: rows,

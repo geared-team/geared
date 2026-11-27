@@ -6,19 +6,18 @@ defmodule GearedWeb.AttentionLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.Analytics
   alias Geared.Analytics.{AttentionFlow, Privacy}
   alias GearedWeb.Viz
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
-
   @impl true
-  def mount(_params, _session, socket), do: {:ok, assign(socket, ranges: @ranges)}
+  def mount(_params, _session, socket), do: {:ok, socket}
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d")
-    authorize(socket, params, :team, &(&1 |> assign(range: range) |> load()))
+    authorize(socket, params, :team, &load/1)
   end
 
   defp load(socket) do
@@ -43,7 +42,7 @@ defmodule GearedWeb.AttentionLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Attention">
         Where human hours go
         <:subtitle>
@@ -55,20 +54,6 @@ defmodule GearedWeb.AttentionLive do
           </.button>
         </:actions>
       </.page_header>
-
-      <div>
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/attention?#{%{range: key}}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
-      </div>
 
       <%= if @flow.withheld do %>
         <.card id="attention-withheld" title={too_few(@flow.withheld)}>

@@ -55,6 +55,7 @@ defmodule GearedWeb.PeopleSections do
   attr :sort, :string, required: true
   attr :dir, :string, required: true
   attr :href, :any, required: true, doc: "sort key and direction => the URL of the page"
+  attr :range_query, :map, default: %{}, doc: "the window of the page, for the person links"
 
   def numbers_table(assigns) do
     {deliveries, hours} = Geared.Analytics.People.min_sample()
@@ -83,7 +84,7 @@ defmodule GearedWeb.PeopleSections do
             <td class="py-2.5 pr-4">
               <.link
                 :if={row.person}
-                navigate={~p"/people/#{row.person}"}
+                navigate={~p"/people/#{row.person}?#{@range_query}"}
                 class="hover:text-accent-ink"
               >
                 {row.person}

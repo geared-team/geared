@@ -3,17 +3,11 @@ defmodule GearedWeb.ContextLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{Context, Savings}
 
-  # The ranges of the home page (7d, 30d, all) and the person page (7d,
-  # 14d, 30d), so a trim finding links to the same period.
-  @ranges [
-    {"7d", "7 days", 7},
-    {"14d", "14 days", 14},
-    {"30d", "30 days", 30},
-    {"all", "All time", nil}
-  ]
   @types [
     {"cache_read", "Context read again (cache read)", "var(--tok-3)"},
     {"cache_write", "Context written (cache write)", "var(--tok-2)"},
@@ -24,12 +18,11 @@ defmodule GearedWeb.ContextLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, types: @types)}
+    {:ok, assign(socket, types: @types)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "30d")
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     person = if params["person"] in [nil, ""], do: nil, else: params["person"]
     level = if person, do: :person, else: :team
@@ -38,7 +31,7 @@ defmodule GearedWeb.ContextLive do
       socket,
       params,
       level,
-      &(&1 |> assign(range: range, team: team, person: person) |> load())
+      &(&1 |> assign(team: team, person: person) |> load())
     )
   end
 
@@ -72,7 +65,7 @@ defmodule GearedWeb.ContextLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow={
         if @person, do: "Context and cost · #{@person}", else: "Context and cost"
       }>
@@ -83,17 +76,6 @@ defmodule GearedWeb.ContextLive do
       </.page_header>
 
       <div class="flex flex-wrap items-center gap-2">
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/context?#{params(key, @team, @person)}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
         <.pill_group :if={@teams != []}>
           <.pill
             :for={team <- [nil | @teams]}

@@ -8,22 +8,21 @@ defmodule GearedWeb.PersonLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "14d"}
+
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{People, Profile}
   alias GearedWeb.{Leverage, PeopleSections, Supervision, Viz}
 
-  @ranges [{"7d", "7 days", 7}, {"14d", "14 days", 14}, {"30d", "30 days", 30}]
-
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges)}
+    {:ok, socket}
   end
 
   @impl true
   def handle_params(%{"person" => person} = params, _uri, socket) do
-    range = DateRange.parse(params, @ranges, "14d")
-    authorize(socket, params, :person, &(&1 |> assign(person: person, range: range) |> load()))
+    authorize(socket, params, :person, &(&1 |> assign(person: person) |> load()))
   end
 
   @impl true
@@ -37,7 +36,7 @@ defmodule GearedWeb.PersonLive do
     extra =
       Task.async(fn ->
         %{
-          weeks: People.trend(filters),
+          weeks: People.trend(filters, trend_weeks(range)),
           profile: Profile.profile(filters),
           configs: Analytics.configs(filters)
         }
@@ -48,7 +47,7 @@ defmodule GearedWeb.PersonLive do
     sessions = Analytics.loom(filters) |> Map.get(person, [])
 
     assign(socket,
-      report: Leverage.report_data(filters, period),
+      report: Leverage.report_data(filters, period, DateRange.query(socket.assigns.range)),
       team:
         period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first(),
       since: filters.since,
@@ -66,7 +65,7 @@ defmodule GearedWeb.PersonLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow={"Person#{if @team, do: " · #{@team}"}"}>
         {@person |> String.split("@") |> hd()}
         <:subtitle><span class="text-xs">{@person}</span></:subtitle>
@@ -77,25 +76,11 @@ defmodule GearedWeb.PersonLive do
         </:actions>
       </.page_header>
 
-      <div>
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range.key}
-            patch={~p"/people/#{@person}?#{%{range: key}}"}
-          >
-            {label}
-          </.pill>
-          <.date_range range={@range} />
-        </.pill_group>
-      </div>
-
       <Leverage.report report={@report} />
 
       <section id="trend" class="space-y-3">
         <h2 class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-          The last 8 weeks
+          {DateRange.trailing_title(@range, "#{trend_weeks(@range)} weeks")}
         </h2>
         <PeopleSections.trend weeks={@weeks} />
       </section>
@@ -105,7 +90,10 @@ defmodule GearedWeb.PersonLive do
       </.card>
 
       <p>
-        <.button navigate={~p"/context?#{%{person: @person}}"} variant="outline">
+        <.button
+          navigate={~p"/context?#{Map.put(DateRange.query(@range), :person, @person)}"}
+          variant="outline"
+        >
           Context and cost for {@person |> String.split("@") |> hd()}
           <.icon name="hero-arrow-right-micro" class="size-4" />
         </.button>
@@ -202,6 +190,10 @@ defmodule GearedWeb.PersonLive do
 
   # The period of the page in bold, then each of the last 8 weeks, newest
   # first.
+  # The weeks of the range, at least 8 for a trend and at most 26.
+  defp trend_weeks(range),
+    do: range |> DateRange.days() |> Kernel./(7) |> ceil() |> max(8) |> min(26)
+
   defp period_label(%{key: "custom"} = range), do: DateRange.label(range)
   defp period_label(%{days: days}), do: "Last #{days} days"
 

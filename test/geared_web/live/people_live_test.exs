@@ -48,6 +48,29 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#turn-classes-none", "Fewer than 5 people")
   end
 
+  test "a past range moves the cards of a fixed length to the end of the range", %{conn: conn} do
+    to = Date.add(Date.utc_today(), -8)
+    range = %{from: Date.to_iso8601(Date.add(to, -6)), to: Date.to_iso8601(to)}
+
+    {:ok, view, _} = live(conn, ~p"/people?#{range}")
+
+    assert has_element?(
+             view,
+             "#loom",
+             "Session loom: 7 days to #{Calendar.strftime(to, "%b %-d")}"
+           )
+
+    refute has_element?(view, "#session-loom title")
+    refute has_element?(view, "#supervision-table", "probe")
+    assert has_element?(view, ~s(#range-7d[href="/people?range=7d"]))
+
+    {:ok, view, _} = live(conn, ~p"/people")
+    assert has_element?(view, "#loom", "Session loom: last 7 days")
+    assert has_element?(view, "#session-loom title", "Claude Code")
+    # A person link opens the same window, so the person page shows the same numbers.
+    assert has_element?(view, ~s(#supervision-table a[href*="range=30d"]))
+  end
+
   test "the parallel sessions chart is in the team view", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/people?view=team")
     assert has_element?(view, "#parallel")
