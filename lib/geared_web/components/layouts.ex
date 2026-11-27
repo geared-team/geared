@@ -87,7 +87,7 @@ defmodule GearedWeb.Layouts do
             />
           </svg>
         </a>
-        <nav id="nav" aria-label="Pages" class="hidden items-center gap-1 sm:flex">
+        <nav id="nav" aria-label="Pages" class="hidden items-center gap-1 lg:flex">
           <div
             :for={group <- @groups}
             id={"nav-#{group.id}"}
@@ -136,14 +136,14 @@ defmodule GearedWeb.Layouts do
             :for={{label, path} <- @tail}
             id={"nav-link-#{slug(label)}"}
             navigate={path}
-            class={[nav_item(), "max-sm:hidden"]}
+            class={[nav_item(), "max-lg:hidden"]}
           >
             {label}
           </.link>
           <span
             :if={@current_scope && @current_scope.user}
             id="current-user"
-            class="hidden max-w-40 truncate text-[11px] text-muted-foreground lg:inline"
+            class="hidden max-w-40 truncate text-[11px] text-muted-foreground xl:inline"
           >
             {@current_scope.user.email}
           </span>
@@ -152,7 +152,7 @@ defmodule GearedWeb.Layouts do
             id="log-out"
             href={~p"/users/log-out"}
             method="delete"
-            class={[nav_item(), "max-sm:hidden"]}
+            class={[nav_item(), "max-lg:hidden"]}
           >
             Log out
           </.link>
@@ -167,20 +167,20 @@ defmodule GearedWeb.Layouts do
             phx-key="Escape"
             class={[
               nav_item(),
-              "inline-flex items-center gap-1.5 aria-expanded:bg-muted aria-expanded:text-foreground sm:hidden"
+              "inline-flex items-center gap-1.5 aria-expanded:bg-muted aria-expanded:text-foreground lg:hidden"
             ]}
           >
             <.icon name="hero-bars-3-micro" class="size-4" /> Menu
           </button>
         </div>
       </div>
-      <div class="sm:hidden">
+      <div class="lg:hidden">
         <nav
           id="nav-phone"
           aria-label="Pages"
           class="hidden max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-border/70 px-4 py-3"
         >
-          <div class="grid grid-cols-2 gap-x-4 gap-y-4">
+          <div class="grid grid-cols-2 gap-x-4 gap-y-4 md:grid-cols-4">
             <section :for={group <- @groups} id={"nav-phone-#{group.id}"}>
               <h2 class={[
                 "px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.1em]",
@@ -385,9 +385,10 @@ defmodule GearedWeb.Layouts do
     end)
   end
 
+  # The settings and admin pages are for admins (`GearedWeb.UserAuth`).
   defp nav_tail(scope) do
-    admin = if admin?(scope), do: [{"Admin", "/admin"}], else: []
-    [{"Setup", "/setup"}, {"Settings", "/settings"}] ++ admin
+    admin = if admin?(scope), do: [{"Settings", "/settings"}, {"Admin", "/admin"}], else: []
+    [{"Setup", "/setup"} | admin]
   end
 
   # The first segment of the path: a drill page, such as `/people/ana`,

@@ -40,6 +40,8 @@ defmodule GearedWeb.LayoutsTest do
     refute has_element?(view, "#nav-link-drivers")
     refute has_element?(view, "#nav-phone-link-drivers")
     refute has_element?(view, "#nav-link-admin")
+    refute has_element?(view, "#nav-link-settings")
+    refute has_element?(view, "#nav-phone-link-settings")
     assert has_element?(view, "#nav-link-setup")
   end
 
