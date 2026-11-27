@@ -452,9 +452,15 @@ fn keep_keys(event: &Value, extra: &[&str]) -> Value {
     Value::Object(kept)
 }
 
-/// Hashes of the files that shape how an agent works, so Geared can compare
-/// sessions with different configurations. Only the hashes leave the
-/// machine, never the content. A missing file has no entry.
+/// The most skills that one session start sends.
+pub const MAX_SKILLS: usize = 100;
+/// The most characters of a skill name or folder.
+pub const MAX_SKILL_NAME: usize = 64;
+
+/// Hashes of the files that shape how an agent works, and the names of the
+/// installed skills, so Geared can compare sessions with different
+/// configurations. Only the hashes and the skill names leave the machine,
+/// never the content. A missing file has no entry.
 pub fn config_fingerprint(cwd: &Path) -> Value {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -472,22 +478,91 @@ pub fn config_fingerprint(cwd: &Path) -> Value {
             parts.insert(name.into(), json!(format!("{:016x}", fnv1a(&bytes))));
         }
     }
-    let mut skills: Vec<String> = [cwd.join(".claude/skills"), home.join(".claude/skills")]
-        .iter()
-        .filter_map(|dir| fs::read_dir(dir).ok())
-        .flat_map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .map(|e| e.file_name().to_string_lossy().to_string())
-        })
-        .collect();
-    skills.sort();
-    if !skills.is_empty() {
-        parts.insert(
-            "skills".into(),
-            json!(format!("{:016x}", fnv1a(skills.join("\n").as_bytes()))),
-        );
-    }
+    let root = git(&cwd.to_string_lossy(), &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
+    // Always a list, so the server can tell "no skills" from an older client.
+    let skills = installed_skills(cwd, root.as_deref(), &home);
+    parts.insert("skills".into(), Value::Array(skills));
     Value::Object(parts)
+}
+
+/// The skills that Claude Code loads at the start of a session in `cwd`:
+/// `.claude/skills` in `cwd` and in each parent folder up to the repository
+/// `root` (project), and `~/.claude/skills` (personal). The home folder
+/// gives only personal skills. A skill is a folder
+/// with a `SKILL.md`. Its name is the `name` of the front matter, else the
+/// folder name, as in Claude Code. `folder` is there only when it differs
+/// from the name, because Claude Code reports a skill under both names.
+/// Sorted by name and scope, at most `MAX_SKILLS`, each name and folder
+/// cut to `MAX_SKILL_NAME` characters.
+pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Value> {
+    let cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let root = root.map(|r| fs::canonicalize(r).unwrap_or_else(|_| r.to_path_buf()));
+    let home = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    // A session in the home folder has the personal skills there, not
+    // project skills.
+    let mut dirs: Vec<(&str, PathBuf)> = vec![];
+    for dir in cwd.ancestors() {
+        if dir != home {
+            dirs.push(("project", dir.join(".claude/skills")));
+        }
+        if root.as_deref().is_none_or(|root| dir == root) {
+            break;
+        }
+    }
+    dirs.push(("personal", home.join(".claude/skills")));
+
+    let mut skills: Vec<(String, &str, String)> = vec![];
+    for (scope, dir) in dirs {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.filter_map(|e| e.ok()) {
+            let Ok(text) = fs::read_to_string(entry.path().join("SKILL.md")) else {
+                continue;
+            };
+            let folder = clean_name(&entry.file_name().to_string_lossy());
+            let name = front_matter_name(&text)
+                .map(|n| clean_name(&n))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| folder.clone());
+            skills.push((name, scope, folder));
+        }
+    }
+    skills.sort();
+    skills.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    skills
+        .into_iter()
+        .take(MAX_SKILLS)
+        .map(|(name, scope, folder)| {
+            let mut skill = json!({ "name": name, "scope": scope });
+            if folder != name {
+                skill["folder"] = json!(folder);
+            }
+            skill
+        })
+        .collect()
+}
+
+/// The `name` in the YAML front matter at the top of a `SKILL.md`.
+fn front_matter_name(text: &str) -> Option<String> {
+    let mut lines = text.lines();
+    if lines.next()?.trim_end() != "---" {
+        return None;
+    }
+    lines
+        .take_while(|line| line.trim_end() != "---")
+        .find_map(|line| line.strip_prefix("name:"))
+        .map(|value| value.trim().trim_matches(['"', '\'']).to_string())
+}
+
+/// A name without control characters, cut to `MAX_SKILL_NAME` characters.
+fn clean_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_SKILL_NAME)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// FNV-1a, 64 bits: small and stable across versions. Not for security.

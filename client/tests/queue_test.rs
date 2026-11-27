@@ -1,6 +1,6 @@
 use geared::{
-    keep, next_wait, outcome, queue_event, queued, request, status, sync, HookOptions, Sent,
-    SyncOptions,
+    installed_skills, keep, next_wait, outcome, queue_event, queued, request, status, sync,
+    HookOptions, Sent, SyncOptions, MAX_SKILLS, MAX_SKILL_NAME,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -504,9 +504,103 @@ fn queues_session_starts_with_a_config_fingerprint() {
         .unwrap();
     let entry = entry(&path);
     let hash = format!("{:016x}", geared::fnv1a(b"Use mix test."));
+    // The server computes the same hash of the skill names of older clients
+    // (test/geared/ingest/hook_test.exs).
+    assert_eq!(
+        format!("{:016x}", geared::fnv1a(b"deploy\nhello\nreview")),
+        "9611a64aa83a1d7a"
+    );
     assert_eq!(entry["body"]["geared_config"]["CLAUDE.md"], hash);
     assert!(!entry.to_string().contains("Use mix test."));
     assert!(entry["body"].get("cwd").is_none());
+}
+
+fn skill(dir: &std::path::Path, folder: &str, text: &str) {
+    fs::create_dir_all(dir.join(folder)).unwrap();
+    fs::write(dir.join(folder).join("SKILL.md"), text).unwrap();
+}
+
+#[test]
+fn session_starts_send_the_names_and_scopes_of_the_installed_skills() {
+    let home = temp_home("skills-home");
+    let repo = temp_home("skills-repo");
+    let cwd = repo.join("packages/web");
+    fs::create_dir_all(&cwd).unwrap();
+    let project = cwd.join(".claude/skills");
+    skill(
+        &project,
+        "hello-dir",
+        "---\nname: \"hello\"\ndescription: Say hi.\n---\nSecret steps.",
+    );
+    skill(&project, "deploy", "No front matter. Secret steps.");
+    skill(
+        &repo.join(".claude/skills"),
+        "review",
+        "---\ndescription: Review.\n---\n",
+    );
+    fs::create_dir_all(project.join("notes")).unwrap();
+    fs::write(project.join("README.md"), "not a skill").unwrap();
+    skill(
+        &home.join(".claude/skills"),
+        "deploy",
+        "---\nname: deploy\n---\n",
+    );
+    // A folder above the repository is not a project skill.
+    skill(
+        &repo.parent().unwrap().join(".claude/skills"),
+        "outside",
+        "x",
+    );
+
+    let skills = installed_skills(&cwd, Some(&repo), &home);
+
+    assert_eq!(
+        Value::Array(skills.clone()),
+        json!([
+            { "name": "deploy", "scope": "personal" },
+            { "name": "deploy", "scope": "project" },
+            { "name": "hello", "scope": "project", "folder": "hello-dir" },
+            { "name": "review", "scope": "project" }
+        ])
+    );
+    assert!(!Value::Array(skills).to_string().contains("Secret"));
+    // A session in the home folder sends the personal skills once.
+    assert_eq!(
+        Value::Array(installed_skills(&home, None, &home)),
+        json!([{ "name": "deploy", "scope": "personal" }])
+    );
+    // Without a repository, only the folder of the session counts.
+    assert_eq!(
+        installed_skills(&cwd, None, &temp_home("skills-empty")).len(),
+        2
+    );
+}
+
+#[test]
+fn caps_the_number_of_skills_and_the_length_of_a_name() {
+    let home = temp_home("skills-caps");
+    let dir = home.join(".claude/skills");
+    for i in 0..MAX_SKILLS + 20 {
+        skill(&dir, &format!("skill-{i:03}"), "x");
+    }
+    skill(
+        &dir,
+        &"a".repeat(200),
+        &format!("---\nname: {}\u{7}\n---\n", "n".repeat(200)),
+    );
+
+    let skills = installed_skills(&temp_home("skills-caps-cwd"), None, &home);
+
+    assert_eq!(skills.len(), MAX_SKILLS);
+    assert_eq!(skills[0]["folder"], "a".repeat(MAX_SKILL_NAME));
+    assert_eq!(
+        skills[0]["name"].as_str().unwrap().chars().count(),
+        MAX_SKILL_NAME
+    );
+    assert_eq!(
+        skills[MAX_SKILLS - 1]["name"],
+        format!("skill-{:03}", MAX_SKILLS - 2)
+    );
 }
 
 #[test]
