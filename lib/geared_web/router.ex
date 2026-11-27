@@ -41,6 +41,10 @@ defmodule GearedWeb.Router do
       live "/labels", LabelsLive
     end
 
+    live_session :leads, on_mount: [{GearedWeb.UserAuth, :require_lead}] do
+      live "/drivers", DriversLive
+    end
+
     live_session :admin, on_mount: [{GearedWeb.UserAuth, :require_admin}] do
       live "/admin", AdminLive
       live "/settings", SettingsLive

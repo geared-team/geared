@@ -48,6 +48,16 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#turn-classes-none", "Fewer than 5 people")
   end
 
+  test "the parallel sessions chart is in the team view", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/people?view=team")
+    assert has_element?(view, "#parallel")
+    # The only session has no delivery, so no team week has a Leverage.
+    assert has_element?(view, "#parallel-not-enough", "this view has 0")
+
+    {:ok, view, _} = live(conn, ~p"/people")
+    refute has_element?(view, "#parallel")
+  end
+
   test "the turn classes of a team with 5 people and 50 turns show as shares", %{conn: conn} do
     at = DateTime.add(DateTime.utc_now(), -3600)
 

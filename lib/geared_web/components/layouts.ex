@@ -72,23 +72,7 @@ defmodule GearedWeb.Layouts do
         </a>
         <nav class="hidden items-center gap-1 sm:flex">
           <.link
-            :for={
-              {label, path} <- [
-                {"Overview", "/"},
-                {"People", "/people"},
-                {"Attention", "/attention"},
-                {"Delivery", "/delivery"},
-                {"Outcomes", "/outcomes"},
-                {"Context", "/context"},
-                {"Skills", "/skills"},
-                {"Usage", "/usage"},
-                {"Changes", "/changes"},
-                {"Permissions", "/permissions"},
-                {"Configs", "/configs"},
-                {"Setup", "/setup"},
-                {"Settings", "/settings"}
-              ]
-            }
+            :for={{label, path} <- nav_links(@current_scope)}
             navigate={path}
             class="rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground"
           >
@@ -259,4 +243,29 @@ defmodule GearedWeb.Layouts do
     </div>
     """
   end
+
+  # The drivers page is for admins and leads (`GearedWeb.UserAuth`).
+  defp nav_links(scope) do
+    links = [
+      {"Overview", "/"},
+      {"People", "/people"},
+      {"Attention", "/attention"},
+      {"Delivery", "/delivery"},
+      {"Outcomes", "/outcomes"},
+      {"Context", "/context"},
+      {"Skills", "/skills"},
+      {"Usage", "/usage"},
+      {"Changes", "/changes"},
+      {"Drivers", "/drivers"},
+      {"Permissions", "/permissions"},
+      {"Configs", "/configs"},
+      {"Setup", "/setup"},
+      {"Settings", "/settings"}
+    ]
+
+    if lead?(scope), do: links, else: List.keydelete(links, "Drivers", 0)
+  end
+
+  defp lead?(%{role: role}), do: role in ["admin", "lead"]
+  defp lead?(_scope), do: false
 end

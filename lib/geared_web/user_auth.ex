@@ -197,6 +197,10 @@ defmodule GearedWeb.UserAuth do
 
     * `:require_admin` - Like `:require_authenticated`, and redirects to the
       home page when the person is not an admin.
+
+    * `:require_lead` - Like `:require_authenticated`, and redirects to the
+      home page when the person is not an admin or a lead. These pages show
+      team views, as the people page does for admins and leads.
   """
   def on_mount(:mount_current_scope, _params, session, socket) do
     {:cont, mount_current_scope(socket, session)}
@@ -226,6 +230,23 @@ defmodule GearedWeb.UserAuth do
         {:halt,
          socket
          |> Phoenix.LiveView.put_flash(:error, "Only an admin can open this page.")
+         |> Phoenix.LiveView.redirect(to: ~p"/")}
+
+      halt ->
+        halt
+    end
+  end
+
+  def on_mount(:require_lead, params, session, socket) do
+    case on_mount(:require_authenticated, params, session, socket) do
+      {:cont, %{assigns: %{current_scope: %{role: role}}} = socket}
+      when role in ["admin", "lead"] ->
+        {:cont, socket}
+
+      {:cont, socket} ->
+        {:halt,
+         socket
+         |> Phoenix.LiveView.put_flash(:error, "Only an admin or a lead can open this page.")
          |> Phoenix.LiveView.redirect(to: ~p"/")}
 
       halt ->

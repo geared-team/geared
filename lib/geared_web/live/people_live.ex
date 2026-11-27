@@ -9,9 +9,9 @@ defmodule GearedWeb.PeopleLive do
   use GearedWeb, :live_view
 
   alias Geared.{Activity, Analytics, Seats}
-  alias Geared.Analytics.TurnClasses
+  alias Geared.Analytics.{Drivers, TurnClasses}
   alias Geared.Analytics.{People, Profile}
-  alias GearedWeb.{Charts, PeopleSections, PeopleViz, Supervision, Viz}
+  alias GearedWeb.{Charts, PeopleSections, PeopleViz, StatViz, Supervision, Viz}
 
   @class_groups [
     {"steering", "var(--chart-2)"},
@@ -39,7 +39,10 @@ defmodule GearedWeb.PeopleLive do
     authorize(socket, params, :person, fn socket ->
       case socket.assigns.access.person do
         nil ->
-          socket |> assign(range: range, team: team, sort: sort, dir: dir, view: view) |> load()
+          socket
+          |> assign(range: range, team: team, sort: sort, dir: dir, view: view)
+          |> load()
+          |> load_parallel()
 
         # A member sees only their own numbers, on their person page.
         person ->
@@ -108,6 +111,45 @@ defmodule GearedWeb.PeopleLive do
     )
   end
 
+  # Team weeks for the chart of parallel sessions of the team view. It loads
+  # with the range and the team, not after each ingest.
+  defp load_parallel(%{assigns: %{view: "team", access: access}} = socket) do
+    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
+    rows = Drivers.team_weeks(access, max(div(days, 7), 1))
+    points = for r <- rows, r.parallel != nil and r.leverage != nil, do: r
+
+    assign(socket,
+      parallel: points,
+      parallel_trend: Drivers.trend(Enum.map(points, &{&1.parallel, &1.leverage}))
+    )
+  end
+
+  defp load_parallel(socket), do: assign(socket, parallel: nil, parallel_trend: nil)
+
+  # Escape rate bands of the dots: 0, up to 5%, up to 15% and more.
+  @escape_bands [
+    {0.0, "No escape"},
+    {0.05, "Up to 5%"},
+    {0.15, "Up to 15%"},
+    {nil, "More than 15%"}
+  ]
+
+  defp escape_band(slip) do
+    Enum.find_index(@escape_bands, fn {limit, _} -> is_nil(limit) or slip <= limit end)
+  end
+
+  defp parallel_points(rows) do
+    for r <- rows do
+      %{
+        x: r.parallel,
+        y: r.leverage,
+        color: "var(--esc-#{escape_band(r.slip) + 1})",
+        title:
+          "#{r.team || "no team"}, #{Calendar.strftime(r.since, "%b %-d")} to #{Calendar.strftime(DateTime.add(r.until, -1), "%b %-d")}: #{Float.round(r.parallel, 2)} sessions, #{Float.round(r.leverage, 2)} per h, #{round(r.slip * 100)}% escaped"
+      }
+    end
+  end
+
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
 
@@ -122,7 +164,51 @@ defmodule GearedWeb.PeopleLive do
           {too_few()}: a team in this view has fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period, so Geared shows no fleet.
         </p>
       </.card>
-      <%!-- The parallel sessions chart of the team view goes here. --%>
+      <.card :if={@parallel} id="parallel" title="Parallel sessions and Leverage">
+        <p class="mb-2 text-sm text-muted-foreground">
+          Each dot is one team in one week: the average number of sessions that run at the same time while a person is active, against the deliveries per human hour.
+        </p>
+        <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>Escape rate:</span>
+          <span
+            :for={{{_, label}, i} <- Enum.with_index(escape_bands())}
+            class="flex items-center gap-1.5"
+          >
+            <span
+              class="inline-block size-2.5 rounded-full"
+              style={"background: var(--esc-#{i + 1})"}
+            />
+            {label}
+          </span>
+          <span :if={@parallel_trend} class="flex items-center gap-1.5">
+            <span class="inline-block h-0.5 w-4 rounded" style="background: var(--accent-ink)" />
+            Smoothed trend and 95% band
+          </span>
+        </div>
+        <StatViz.scatter
+          :if={@parallel != []}
+          id="parallel-chart"
+          label="Parallel sessions and Leverage by team week"
+          points={parallel_points(@parallel)}
+          trend={@parallel_trend}
+          x_label="sessions at the same time while a person is active"
+          y_label="deliveries per human hour"
+          x_format={&:erlang.float_to_binary(&1 * 1.0, decimals: 1)}
+          y_format={&:erlang.float_to_binary(&1 * 1.0, decimals: 2)}
+        />
+        <p
+          :if={is_nil(@parallel_trend)}
+          id="parallel-not-enough"
+          class="text-sm text-muted-foreground"
+        >
+          Not enough data for a trend: it needs {Drivers.min_trend()} team weeks with a delivery, and this view has {length(
+            @parallel
+          )}.
+        </p>
+        <p class="mt-2 text-xs text-muted-foreground">
+          A session runs from a human prompt through its turn and the wait after it, up to 15 minutes. A team week with fewer than {Geared.Analytics.Privacy.min_group_size()} people has no dot. Trend: local linear smoother, band from 200 bootstrap samples.
+        </p>
+      </.card>
     </Layouts.app>
     """
   end
@@ -517,6 +603,8 @@ defmodule GearedWeb.PeopleLive do
     </div>
     """
   end
+
+  defp escape_bands, do: @escape_bands
 
   defp params(range, team, view) do
     %{range: range, team: team, view: if(view == "team", do: view)}
