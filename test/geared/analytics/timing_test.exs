@@ -322,6 +322,29 @@ defmodule Geared.Analytics.TimingTest do
     assert_in_delta Enum.sum(Map.values(people)), total, 1.0e-6
   end
 
+  test "an OpenCode session gets its turns from the plugin prompt, in milliseconds", %{
+    at: at,
+    filters: f
+  } do
+    # What the client sends for the prompt of the OpenCode plugin and for
+    # `session.idle`, with the millisecond times of a new client.
+    opencode = fn event, s, extra ->
+      Ingest.hook(Map.merge(%{"session_id" => "o1", "hook_event_name" => event}, extra), %{
+        "x-geared-agent" => "opencode",
+        "x-geared-time" => "#{DateTime.to_unix(at.(s), :millisecond)}"
+      })
+    end
+
+    prompt = %{"prompt_origin" => "human", "prompt_length" => 40, "own_length" => "20-99"}
+    opencode.("UserPromptSubmit", 0.25, Map.put(prompt, "prompt_id", "msg1"))
+    opencode.("session.idle", 30.75, %{})
+    opencode.("UserPromptSubmit", 40.5, Map.put(prompt, "prompt_id", "msg2"))
+    opencode.("session.idle", 50.5, %{})
+
+    assert %{prompts: 2, waits: 1, wait_seconds: 9.75} = Timing.prompts(f)
+    assert_in_delta human_seconds(f), 50.25, 0.001
+  end
+
   test "a Cursor background agent is autonomous", %{at: at, filters: f} do
     cursor = fn event, s, extra ->
       Ingest.hook(Map.merge(%{"conversation_id" => "bg", "hook_event_name" => event}, extra), %{

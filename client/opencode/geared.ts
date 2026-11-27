@@ -2,6 +2,9 @@
 // and Codex hooks to the Geared client (`geared hook`), which queues them
 // and sends them to the Geared server with retries.
 //
+// - When a person sends a prompt: the prompt, as a UserPromptSubmit event.
+//   The client keeps only its length and fixed features, never its text, so
+//   OpenCode sessions get turns and human hours.
 // - After a shell command: the command and its output. The client keeps only
 //   `git commit` and `gh pr create`.
 // - When a session goes idle: the end of a turn.
@@ -42,12 +45,29 @@ function shell(sessionID: string, callID: string, command: string, output: unkno
   })
 }
 
+// The prompt of a person. OpenCode runs these hooks only for messages that a
+// person sends, so the origin is human. The message ID makes a second send
+// of the same prompt a duplicate that Geared ignores.
+function prompt(sessionID: string, messageID: string | undefined, text: string) {
+  send({ session_id: sessionID, prompt_id: messageID, hook_event_name: "UserPromptSubmit", prompt: text })
+}
+
+function textOf(parts: any): string {
+  return (Array.isArray(parts) ? parts : [])
+    .filter((p: any) => p?.type === "text" && !p?.synthetic)
+    .map((p: any) => p.text ?? "")
+    .join("\n")
+}
+
 function usage(sessionID: string, messageID: string, model: unknown, tokens: unknown, cost: unknown) {
   send({ session_id: sessionID, hook_event_name: "Usage", message_id: messageID, model, tokens, cost })
 }
 
-// OpenCode 1.x: `tool.execute.after` and the event stream.
+// OpenCode 1.x: `chat.message`, `tool.execute.after` and the event stream.
 export const GearedPlugin = async () => ({
+  "chat.message": async (input: any, output: any) => {
+    prompt(input.sessionID, input.messageID ?? output?.message?.id, textOf(output?.parts))
+  },
   "tool.execute.after": async (input: any, output: any) => {
     if (input.tool === "bash") {
       shell(input.sessionID, input.callID, input.args?.command ?? "", output?.metadata?.output ?? output?.output)
@@ -75,10 +95,17 @@ export const GearedPlugin = async () => ({
   },
 })
 
-// OpenCode 2.x: `Plugin.define` with a tool hook and the event stream.
+// OpenCode 2.x: `Plugin.define` with the session prompt hook, a tool hook and
+// the event stream. The docs list no turn end for 2.x, so the plugin sends
+// `session.idle` when the stream has it. Without it, a turn ends at the last
+// event before the next prompt.
 export default {
   id: "geared",
   setup(ctx: any) {
+    ctx.session.hook("prompt", (e: any) => {
+      prompt(e.sessionID, e.messageID, e.prompt?.text ?? "")
+    })
+
     ctx.tool.hook("execute.after", (e: any) => {
       if (e.tool === "shell") {
         shell(e.sessionID, e.id, e.input?.command ?? "", e.result?.output)
@@ -95,6 +122,10 @@ export default {
     })
 
     ctx.event.subscribe((event: any) => {
+      if (event.type === "session.idle") {
+        send({ session_id: event.sessionID ?? event.properties?.sessionID, hook_event_name: "session.idle" })
+      }
+
       if (event.type === "session.step.ended") {
         usage(event.sessionID, `${event.sessionID}:${event.id ?? Date.now()}`, event.model, event.tokens, event.cost)
       }
