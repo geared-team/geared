@@ -4,11 +4,12 @@ defmodule Geared.Analytics.Sessions do
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.{Analytics, Repo}
-  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.Activity.{Event, MetricPoint, SessionFacts}
 
   @doc """
   One session: its normalized events in time order, a summary and its
-  measures. `limit` caps the events, because an imported session can have
+  measures. The person and the team of the summary follow the rule of the
+  rollups: the OpenTelemetry value first, then any row of the session. `limit` caps the events, because an imported session can have
   thousands.
 
   Returns nil when no row of the session is inside the `teams` and `person`
@@ -96,11 +97,21 @@ defmodule Geared.Analytics.Sessions do
       |> Repo.all()
       |> Map.new()
 
+    owner =
+      from(f in SessionFacts,
+        where: f.session_id == ^session_id,
+        select: %{
+          person: coalesce(max(f.otel_person), max(f.person)),
+          team: coalesce(max(f.otel_team), max(f.team))
+        }
+      )
+      |> Repo.one()
+
     if summary.events == 0,
       do: nil,
       else:
-        %{summary | tokens: to_number(summary.tokens)}
-        |> Map.merge(%{list: events, measures: measures})
+        %{summary | tokens: to_number(summary.tokens), team: owner.team || summary.team}
+        |> Map.merge(%{list: events, measures: measures, person: owner.person})
   end
 
   @doc "The cost of the first `offset` events of a session, in time order."

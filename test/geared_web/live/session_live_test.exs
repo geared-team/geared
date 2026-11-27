@@ -68,6 +68,41 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#timeline td", "5.010")
   end
 
+  test "shows the person and the team and goes back to the person page", %{conn: conn} do
+    attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr.("team.name", "platform")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr.("session.id", "owned"),
+                    attr.("user.email", "ana@acme.dev"),
+                    attr.("request_id", "r-owned"),
+                    attr.("cost_usd", "0.5")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/owned?range=30d")
+
+    person = "/people/ana%40acme.dev?range=30d"
+    assert has_element?(view, ~s(#session-person[href="#{person}"]), "ana@acme.dev")
+    assert has_element?(view, "#session-team", "platform")
+    assert has_element?(view, ~s(#session-back[href="#{person}"]))
+  end
+
   test "goes back to the dashboard for an unknown session", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/sessions/unknown")
   end

@@ -127,7 +127,7 @@ defmodule GearedWeb.PersonLive do
               <tr :for={s <- Enum.take(@sessions, 12)} class="border-t border-border">
                 <td class="py-2 pr-4">
                   <.link
-                    navigate={~p"/sessions/#{s.session_id}"}
+                    navigate={~p"/sessions/#{s.session_id}?#{DateRange.query(@range)}"}
                     class="font-mono text-xs hover:text-accent-ink"
                   >
                     {String.slice(s.session_id, 0, 8)}
