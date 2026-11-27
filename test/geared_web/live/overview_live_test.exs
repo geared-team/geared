@@ -44,6 +44,17 @@ defmodule GearedWeb.OverviewLiveTest do
     refute has_element?(view, "#connect-first")
   end
 
+  test "the Cost answer shows the seat cost, or a link to set seat prices", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/?range=7d")
+    assert has_element?(view, ~s(#friction-no-seat-price a[href="/settings"]))
+
+    {:ok, _} = Geared.Seats.save(%{"claude_code" => "1", "claude_code_price" => "30.4375"})
+    {:ok, view, _html} = live(conn, ~p"/?range=7d")
+
+    assert has_element?(view, "#friction", "Seats cost $7.00 in this period.")
+    refute has_element?(view, "#friction-no-seat-price")
+  end
+
   test "a custom range of days shows only the data of those days", %{conn: conn} do
     today = Date.to_iso8601(Date.utc_today())
     yesterday = Date.utc_today() |> Date.add(-1) |> Date.to_iso8601()

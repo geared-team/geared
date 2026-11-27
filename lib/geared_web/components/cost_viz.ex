@@ -453,7 +453,8 @@ defmodule GearedWeb.CostViz do
     sy = fn v -> h - b - v / ymax * (h - t - b) end
     elapsed = burn.elapsed
 
-    actual = [{0, 0.0} | Enum.map(burn.days, &{min(&1.day.day, elapsed), &1.total})]
+    start = {0, burn.seats || 0.0}
+    actual = [start | Enum.map(burn.days, &{min(&1.day.day, elapsed), &1.total})]
     path = Enum.map_join(actual, " ", fn {d, v} -> "#{sx.(d)},#{sy.(v)}" end)
     {x_now, y_now} = {sx.(elapsed), sy.(burn.spent)}
     x_end = sx.(days_in_month)

@@ -82,6 +82,12 @@ defmodule GearedWeb.SettingsLiveTest do
     view |> form("#seats-form", seats: %{claude_code: "12", codex: "0"}) |> render_submit()
     assert Geared.Seats.counts() == %{"claude_code" => 12}
 
+    view
+    |> form("#seats-form", seats: %{claude_code: "12", claude_code_price: "25.5"})
+    |> render_submit()
+
+    assert Geared.Seats.priced() == [%{agent: "claude_code", count: 12, price: 25.5}]
+
     view |> form("#seats-form", seats: %{claude_code: "-1"}) |> render_submit()
     assert has_element?(view, "#seats-form", "must be greater than or equal to 0")
     assert Geared.Seats.counts() == %{"claude_code" => 12}

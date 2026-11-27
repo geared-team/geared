@@ -8,6 +8,10 @@ defmodule Geared.Analytics.Burn do
 
   - Spend is the cost of all model requests, as in `Geared.Notify.month_spend/2`.
     The budget covers all agents, so the agent filter does not apply.
+  - Seats: the seat cost of the whole calendar month
+    (`Geared.Analytics.SeatCost`, `month_seat_cost/2`) is a fixed amount
+    from the first day. It is in the month total, the forecast and the
+    budget share. It is nil when no agent has a seat price.
   - The budget is the setting of the one team of the view, or the setting
     for all teams when the view has all teams. A view of more than one
     team, but not all, has no budget.
@@ -23,7 +27,7 @@ defmodule Geared.Analytics.Burn do
   """
 
   alias Geared.{Analytics, Notify, Repo, Rollups}
-  alias Geared.Analytics.Privacy
+  alias Geared.Analytics.{Privacy, SeatCost}
 
   @trailing 7
   @baseline 14
@@ -43,11 +47,25 @@ defmodule Geared.Analytics.Burn do
       %{withheld: true}
     else
       daily = daily(%{month | since: DateTime.add(clock.month_start, -@baseline * 86_400)})
+      seats = month_seat_cost(filters, now)
 
       clock
-      |> Map.merge(build(daily, clock, now))
-      |> Map.merge(%{withheld: false, budget: budget(filters.teams)})
+      |> Map.merge(build(daily, clock, now, seats || 0.0))
+      |> Map.merge(%{withheld: false, budget: budget(filters.teams), seats: seats})
     end
+  end
+
+  @doc """
+  The seat cost of the whole calendar month of `now` for the view of
+  `filters`, for all agents. Nil when no agent has a seat price. The burn-up
+  and the budget alerts (`Geared.Notify.month_spend/2`) use it.
+  """
+  def month_seat_cost(filters, now) do
+    clock = clock(now)
+
+    filters
+    |> Map.merge(%{since: clock.month_start, until: clock.month_end, agent: nil})
+    |> SeatCost.cost()
   end
 
   defp budget(:all), do: budget_of(nil)
@@ -82,14 +100,15 @@ defmodule Geared.Analytics.Burn do
   to USD) and the `clock` of the month: `today`, `month_start_date`,
   `last_day` and `month_end`. Returns the days of the month up to today
   with their spend, the total and a mark for each day far above normal,
-  and the forecast to the end of the month.
+  and the forecast to the end of the month. The totals start at `fixed`,
+  the seat cost of the month.
   """
-  def build(daily, clock, now) do
+  def build(daily, clock, now, fixed \\ 0.0) do
     spend = fn d -> Map.get(daily, d, 0.0) end
 
     {days, total} =
       Date.range(clock.month_start_date, clock.today)
-      |> Enum.map_reduce(0.0, fn d, sum ->
+      |> Enum.map_reduce(fixed, fn d, sum ->
         cost = spend.(d)
         before = for k <- @baseline..1//-1, do: spend.(Date.add(d, -k))
         {%{day: d, cost: cost, total: sum + cost, spike: spike(cost, before)}, sum + cost}

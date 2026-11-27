@@ -372,8 +372,25 @@ defmodule GearedWeb.Leverage do
         >
           {elem(@answer.delta, 0)}
         </span>
+        <span
+          :if={match?({:full, _}, @answer[:seats])}
+          id={"#{@id}-full"}
+          class="text-sm tabular-nums text-muted-foreground"
+        >
+          {elem(@answer.seats, 1)} with seats
+        </span>
       </div>
       <p class="mt-4 text-sm">{@answer.sentence}</p>
+      <p
+        :if={@answer[:seats] == :no_price}
+        id={"#{@id}-no-seat-price"}
+        class="mt-3 text-xs text-muted-foreground"
+      >
+        No seat price is set, so Cost counts only usage. <.link
+          navigate={~p"/settings"}
+          class="underline"
+        >Set seat prices</.link>.
+      </p>
       <p :if={@answer[:caveat]} class="mt-3 flex gap-2 text-xs text-warning">
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.caveat}
       </p>

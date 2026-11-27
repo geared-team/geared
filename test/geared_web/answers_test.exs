@@ -36,6 +36,17 @@ defmodule GearedWeb.AnswersTest do
     assert a.slip.sentence =~ "80% of the merged agent code is still in the default branch"
   end
 
+  test "the seat cost adds a full cost per change, and the value stays usage only" do
+    a = Answers.answers(numbers([]), nil, Map.put(context(), :seat_cost, 200.0))
+
+    assert a.friction.value == "$50.00"
+    assert a.friction.seats == {:full, "$75.00"}
+    assert a.friction.sentence =~ "Seats cost $200.00 in this period."
+    assert a.friction.sentence =~ "Seats are 33% of the full cost."
+
+    assert Answers.answers(numbers([]), nil, context()).friction.seats == :no_price
+  end
+
   test "the ratio names the deliveries of autonomous sessions apart" do
     some = Answers.answers(numbers(autonomous_deliveries: 2, ratio: 1.5), nil, context())
     assert some.ratio.sentence =~ "6 changes delivered for 4.0 h"

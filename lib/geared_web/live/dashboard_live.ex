@@ -67,6 +67,7 @@ defmodule GearedWeb.DashboardLive do
       agents: agents,
       s: s,
       previous: previous,
+      seat_cost: Analytics.seat_cost(filters),
       bucket: bucket,
       buckets: series.buckets,
       markers: Geared.Annotations.markers(filters, bucket),
@@ -152,6 +153,7 @@ defmodule GearedWeb.DashboardLive do
           value={usd(@s.headline.cost)}
           delta={delta(@s.headline, @previous, :cost)}
           hint={cost_hint(@s.headline)}
+          note={@seat_cost && "Seats: #{usd(@seat_cost)} in this range, not in the cost above"}
         />
         <.stat
           id="stat-ratio"
@@ -421,7 +423,7 @@ defmodule GearedWeb.DashboardLive do
     ~H"""
     <p id="burn-summary" class="mb-3 text-sm">
       <span class="font-semibold tabular-nums">{usd(@burn.spent)}</span>
-      spent in {Calendar.strftime(@burn.today, "%B")}{budget_share(@burn)}. Forecast for {Calendar.strftime(
+      spent in {Calendar.strftime(@burn.today, "%B")}{budget_share(@burn)}.{seats_part(@burn)} Forecast for {Calendar.strftime(
         @burn.last_day,
         "%b %-d"
       )}: <span class="font-semibold tabular-nums">{usd(@burn.forecast.end)}</span>
@@ -434,6 +436,9 @@ defmodule GearedWeb.DashboardLive do
     <CostViz.burnup id="burn" burn={@burn} />
     <p class="mt-2 text-xs text-muted-foreground">
       Forecast: the average day of the last {Geared.Analytics.Burn.trailing_days()} full days, in a band from the lowest to the highest of these days.
+      <span :if={@burn.seats} id="burn-seats-caption">
+        The total and the forecast include the seat cost of the whole month as a fixed amount from the first day.
+      </span>
     </p>
     """
   end
@@ -442,6 +447,9 @@ defmodule GearedWeb.DashboardLive do
 
   defp budget_share(burn),
     do: " of the #{usd(burn.budget)} budget, #{round(burn.spent / burn.budget * 100)}%"
+
+  defp seats_part(%{seats: nil}), do: ""
+  defp seats_part(burn), do: " This total has #{usd(burn.seats)} of seats."
 
   defp params(range, agent, team) do
     range

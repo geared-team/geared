@@ -106,6 +106,7 @@ defmodule Geared.Analytics do
   defdelegate people(filters), to: People
   defdelegate loom(filters), to: People
   defdelegate seats(filters, seats, now), to: People
+  defdelegate seat_cost(filters), to: Geared.Analytics.SeatCost, as: :cost
   defdelegate adoption(filters, now), to: People
   defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
@@ -167,7 +168,8 @@ defmodule Geared.Analytics do
       context: %{
         github: Geared.Outcomes.status(),
         coverage: overview.coverage,
-        baseline: baseline(filters)
+        baseline: baseline(filters),
+        seat_cost: seat_cost(filters)
       }
     }
   end

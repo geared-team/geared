@@ -220,12 +220,13 @@ defmodule GearedWeb.CoreComponents do
 
   @doc """
   Renders a headline number. `delta` is `{text, tone}`, where tone is
-  `:good`, `:bad` or `:neutral`.
+  `:good`, `:bad` or `:neutral`. `note` is a second line under `hint`.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true
   attr :value, :string, required: true
   attr :hint, :string, default: nil
+  attr :note, :string, default: nil
   attr :delta, :any, default: nil
 
   def stat(assigns) do
@@ -250,6 +251,7 @@ defmodule GearedWeb.CoreComponents do
         </span>
       </div>
       <div :if={@hint} class="mt-2 text-xs text-muted-foreground">{@hint}</div>
+      <div :if={@note} id={"#{@id}-note"} class="mt-1 text-xs text-muted-foreground">{@note}</div>
     </div>
     """
   end

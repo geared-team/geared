@@ -259,7 +259,7 @@ defmodule GearedWeb.SettingsLive do
         </div>
         <.empty :if={@rows == []}>No budget or webhook yet. Add one below.</.empty>
         <p class="mt-3 text-xs text-muted-foreground">
-          Spend is the cost of all model requests in the calendar month, as on the home page. The digest of a team goes to the webhook of that team. A budget alert goes to the webhook of its team, else to the webhook for all teams.
+          Spend is the cost of all model requests in the calendar month, plus the seat cost of the month, as on the usage page. The digest of a team goes to the webhook of that team. A budget alert goes to the webhook of its team, else to the webhook for all teams.
         </p>
       </.card>
 
@@ -372,22 +372,31 @@ defmodule GearedWeb.SettingsLive do
           phx-submit="save_seats"
         >
           <div class="grid gap-x-3 sm:grid-cols-3 lg:grid-cols-5">
-            <.input
-              :for={agent <- Seats.agents()}
-              field={@seats_form[String.to_existing_atom(agent)]}
-              type="number"
-              min="0"
-              step="1"
-              label={agent_label(agent)}
-              placeholder="No seats"
-            />
+            <div :for={agent <- Seats.agents()} id={"seats-#{agent}"}>
+              <.input
+                field={@seats_form[String.to_existing_atom(agent)]}
+                type="number"
+                min="0"
+                step="1"
+                label={agent_label(agent)}
+                placeholder="No seats"
+              />
+              <.input
+                field={@seats_form[Seats.price_field(agent)]}
+                type="number"
+                min="0"
+                step="0.01"
+                label="Price a month, USD"
+                placeholder="No price"
+              />
+            </div>
           </div>
           <.button type="submit" variant="primary" class="mt-2" phx-disable-with="Saving…">
             Save seats
           </.button>
         </.form>
         <p class="mt-3 text-xs text-muted-foreground">
-          The number of paid seats of each agent, for the whole organization. The people page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
+          The number of paid seats of each agent, for the whole organization, and the monthly price of one seat. The people page compares the seats with the people who used each agent in the last 30 days. Cost on the home page and the usage page adds the seat cost of each range. Each team and person gets the share of their active people. Leave a field blank for an agent without seats or without a price.
         </p>
       </.card>
     </Layouts.app>
