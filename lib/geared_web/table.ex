@@ -280,7 +280,10 @@ defmodule GearedWeb.Table do
           },
           markdown() {
             const table = document.getElementById(this.el.dataset.table)
-            const text = (cell) => cell.innerText.replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")
+            // A header shows in capitals with CSS, so it uses the source text.
+            const text = (cell) =>
+              (cell.tagName === "TH" ? cell.textContent : cell.innerText)
+                .replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")
             const rows = [...table.querySelectorAll("tr")].map((tr) => [...tr.cells].map(text))
             const line = (cells) => `| ${cells.join(" | ")} |`
             const [head, ...body] = rows
