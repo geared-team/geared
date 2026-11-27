@@ -14,16 +14,32 @@ defmodule GearedWeb.DateRange do
   default preset. The hook assigns `:range` before each `handle_params`.
   In the browser, the range follows the tab to the next page (`app.js`).
 
+  The range also holds `data_until`, the newest event
+  (`GearedWeb.Freshness.events/1`), for the range row. The hook reads it
+  again after each ingest that the page receives.
+
   Elixir has no time zone database here, so Postgres converts the local
   days.
   """
 
   import Phoenix.LiveView, only: [attach_hook: 4]
-  import Phoenix.Component, only: [assign: 3]
+  import Phoenix.Component, only: [assign: 3, update: 3]
 
   alias Geared.{Analytics, Repo}
 
-  defstruct [:key, :from, :to, :today, :first, :since, :ends_at, :days, path: "/", query: %{}]
+  defstruct [
+    :key,
+    :from,
+    :to,
+    :today,
+    :first,
+    :since,
+    :ends_at,
+    :days,
+    :data_until,
+    path: "/",
+    query: %{}
+  ]
 
   @presets [
     {"24h", "24 hours", 1},
@@ -40,12 +56,25 @@ defmodule GearedWeb.DateRange do
 
   def on_mount(default, _params, _session, socket) do
     {:cont,
-     attach_hook(socket, :date_range, :handle_params, fn params, uri, socket ->
+     socket
+     |> attach_hook(:date_range, :handle_params, fn params, uri, socket ->
        %URI{path: path, query: query} = URI.parse(uri)
        range = parse(params, default)
 
        {:cont,
-        assign(socket, :range, %{range | path: path, query: URI.decode_query(query || "")})}
+        assign(socket, :range, %{
+          range
+          | path: path,
+            query: URI.decode_query(query || ""),
+            data_until: GearedWeb.Freshness.events()
+        })}
+     end)
+     |> attach_hook(:data_until, :handle_info, fn
+       {:ingested, _}, %{assigns: %{range: %__MODULE__{}}} = socket ->
+         {:cont, update(socket, :range, &%{&1 | data_until: GearedWeb.Freshness.events()})}
+
+       _message, socket ->
+         {:cont, socket}
      end)}
   end
 

@@ -268,10 +268,19 @@ defmodule GearedWeb.Layouts do
           <span class="mx-1 h-5 w-px shrink-0 bg-border max-md:hidden" aria-hidden="true"></span>
           <.date_range range={@range} />
         </div>
-        <p id="range-dates" class="hidden shrink-0 text-xs text-muted-foreground lg:block">
-          <span class="font-medium text-foreground">{GearedWeb.DateRange.label(@range)}</span>
-          <span class="hidden xl:inline">· {Geared.Analytics.timezone()}</span>
-        </p>
+        <div class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+          <p id="range-dates" class="hidden lg:block">
+            <span class="font-medium text-foreground">{GearedWeb.DateRange.label(@range)}</span>
+            <span class="hidden xl:inline">· {Geared.Analytics.timezone()}</span>
+            <span :if={@range.data_until && @range.data_until.at}>·</span>
+          </p>
+          <p
+            :if={@range.data_until && @range.data_until.at}
+            class={[!@range.data_until.late && "max-md:hidden"]}
+          >
+            <GearedWeb.Freshness.events_line data={@range.data_until} />
+          </p>
+        </div>
       </div>
     </div>
     """

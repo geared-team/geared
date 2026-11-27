@@ -32,7 +32,8 @@ defmodule GearedWeb.Leverage do
       work_types: Analytics.work_types(filters),
       modes: Analytics.mode_split(filters, period.overview.total),
       cost: cost_data(filters, range_query),
-      links: links(filters, range_query)
+      links: links(filters, range_query),
+      synced: GearedWeb.Freshness.pull_requests()
     }
   end
 
@@ -131,6 +132,7 @@ defmodule GearedWeb.Leverage do
         link="Open the escaped pull requests"
       />
     </section>
+    <GearedWeb.Freshness.pull_requests_line id="answers-synced" data={@report.synced} class="-mt-3" />
 
     <.card id="modes" title="Interactive and autonomous sessions">
       <div class="space-y-3">

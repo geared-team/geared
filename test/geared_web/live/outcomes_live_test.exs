@@ -21,7 +21,8 @@ defmodule GearedWeb.OutcomesLiveTest do
     })
 
     {:ok, view, _html} = live(conn, ~p"/outcomes")
-    assert has_element?(view, "#last-sync", "Synced 12 min ago")
+    assert has_element?(view, "#last-sync", "Pull requests synced 12 min ago")
+    refute has_element?(view, "#last-sync", "late")
   end
 
   test "shows a linked pull request that has no GitHub data yet", %{conn: conn} do

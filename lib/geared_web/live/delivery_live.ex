@@ -34,7 +34,8 @@ defmodule GearedWeb.DeliveryLive do
 
     assign(socket,
       d: d,
-      top: d.funnel |> hd() |> Map.fetch!(:sessions)
+      top: d.funnel |> hd() |> Map.fetch!(:sessions),
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -52,6 +53,8 @@ defmodule GearedWeb.DeliveryLive do
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
+
+      <GearedWeb.Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
 
       <section
         :if={@d.coverage.otel_sessions > @d.coverage.with_hook}
