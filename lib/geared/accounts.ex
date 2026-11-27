@@ -10,7 +10,8 @@ defmodule Geared.Accounts do
   import Ecto.Query, warn: false
   alias Geared.Repo
 
-  alias Geared.Accounts.{IngestToken, Scope, Team, User, UserNotifier, UserToken}
+  alias Geared.Accounts.{IngestToken, PageView, PracticeHelper, Scope, Team, User}
+  alias Geared.Accounts.{UserNotifier, UserToken}
 
   ## Scopes
 
@@ -202,6 +203,96 @@ defmodule Geared.Accounts do
     )
 
     :ok
+  end
+
+  ## Helpers
+
+  @doc "The practices that the user of the scope offers help with. None without a user."
+  def helper_practices(%Scope{user: %User{id: id}}),
+    do: Repo.all(from h in PracticeHelper, where: h.user_id == ^id, select: h.practice)
+
+  def helper_practices(%Scope{}), do: []
+
+  @doc """
+  Adds (`true`) or removes (`false`) a practice that the user of the scope
+  offers help with. The user always comes from the scope, so a person
+  changes only their own entries. An unknown practice or a scope without
+  a user gives `:error`.
+  """
+  def set_helper(%Scope{user: %User{id: id}}, practice, offer) when is_boolean(offer) do
+    if practice in Enum.map(Geared.Analytics.Practices.all(), &elem(&1, 0)) do
+      if offer do
+        Repo.insert!(%PracticeHelper{user_id: id, practice: practice},
+          on_conflict: :nothing,
+          conflict_target: [:user_id, :practice]
+        )
+      else
+        Repo.delete_all(
+          from h in PracticeHelper, where: h.user_id == ^id and h.practice == ^practice
+        )
+      end
+
+      :ok
+    else
+      :error
+    end
+  end
+
+  def set_helper(%Scope{}, _practice, _offer), do: :error
+
+  @doc """
+  The people who offer help, as a map of practice to emails in name order.
+  `teams` is `:all`, or the team names whose roster the helpers must be on.
+  """
+  def helpers(teams) do
+    query =
+      from h in PracticeHelper,
+        join: u in assoc(h, :user),
+        distinct: true,
+        order_by: [h.practice, u.email],
+        select: {h.practice, u.email}
+
+    query =
+      if teams == :all,
+        do: query,
+        else: from([h, u] in query, join: t in assoc(u, :teams), where: t.name in ^teams)
+
+    query |> Repo.all() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  ## Access log
+
+  @doc """
+  Logs a view of the person page of `person` by the user of the scope, when
+  the user is someone other than the person. An install without people
+  logs nothing.
+  """
+  def log_page_view(%Scope{user: %User{} = viewer}, person) do
+    unless same_person?(viewer.email, person) do
+      Repo.insert!(%PageView{
+        person: String.downcase(person),
+        viewer_id: viewer.id,
+        viewed_at: DateTime.utc_now(:second)
+      })
+    end
+
+    :ok
+  end
+
+  def log_page_view(%Scope{}, _person), do: :ok
+
+  @doc "Whether two emails name the same person, in any case."
+  def same_person?(a, b), do: String.downcase(a) == String.downcase(b)
+
+  @doc "The views of the person page of `person` since `since`, newest first, as `%{viewer, viewed_at}`."
+  def page_views(person, since) do
+    Repo.all(
+      from v in PageView,
+        join: u in assoc(v, :viewer),
+        where: v.person == ^String.downcase(person) and v.viewed_at >= ^since,
+        order_by: [desc: v.viewed_at, desc: v.id],
+        select: %{viewer: u.email, viewed_at: v.viewed_at}
+    )
   end
 
   ## Ingest tokens

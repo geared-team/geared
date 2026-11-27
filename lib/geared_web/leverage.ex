@@ -103,6 +103,8 @@ defmodule GearedWeb.Leverage do
   defp trails(filters, human), do: Analytics.leverage_trail(filters, human)
 
   attr :report, :map, required: true
+  attr :trim, :boolean, default: true, doc: "false when the page shows `trim/1` itself"
+  slot :after_answers, doc: "content under the three answers"
 
   def report(assigns) do
     ~H"""
@@ -133,6 +135,8 @@ defmodule GearedWeb.Leverage do
       />
     </section>
     <GearedWeb.Freshness.pull_requests_line id="answers-synced" data={@report.synced} class="-mt-3" />
+
+    {render_slot(@after_answers)}
 
     <.card id="modes" title="Interactive and autonomous sessions">
       <div class="space-y-3">
@@ -230,9 +234,18 @@ defmodule GearedWeb.Leverage do
       </.card>
     </div>
 
+    <.trim :if={@trim} findings={@report.findings} />
+    """
+  end
+
+  @doc "The trim findings of the report: what to change, with links to the data."
+  attr :findings, :list, required: true
+
+  def trim(assigns) do
+    ~H"""
     <.card id="trim" title="Trim: what to change">
-      <ul :if={@report.findings != []} class="divide-y divide-border">
-        <li :for={f <- @report.findings} id={"finding-#{f.id}"} class="flex items-start gap-3 py-3">
+      <ul :if={@findings != []} class="divide-y divide-border">
+        <li :for={f <- @findings} id={"finding-#{f.id}"} class="flex items-start gap-3 py-3">
           <.icon name="hero-wrench-screwdriver" class="mt-0.5 size-4 shrink-0 text-accent-ink" />
           <div class="min-w-0 flex-1">
             <p class="font-medium">{f.title}</p>
@@ -254,7 +267,7 @@ defmodule GearedWeb.Leverage do
           </.link>
         </li>
       </ul>
-      <.empty :if={@report.findings == []}>Nothing to trim in this period.</.empty>
+      <.empty :if={@findings == []}>Nothing to trim in this period.</.empty>
     </.card>
     """
   end

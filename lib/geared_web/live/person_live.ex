@@ -1,10 +1,18 @@
 defmodule GearedWeb.PersonLive do
   @moduledoc """
-  One person: their Leverage, Cost and Slip with the trend of each week,
+  One person. The page opens with a coaching summary: the adoption stage
+  with the active days of each week (`Geared.Analytics.Stages`), the
+  practices next to the team median (`Geared.Analytics.Practices`) and
+  Trim. Then their Leverage, Cost and Slip with the trend of each week,
   their agent profile, their supervision load with its trend, their
   session loom, their sessions and their agent pull requests. A member
   opens only their own page (`Geared.Accounts.analytics_filters/3`). The
   header names who can open the page (`Geared.Accounts.page_viewers/2`).
+
+  The person can offer help with a practice on their own page. Each view
+  of the page by someone other than the person is logged once for each
+  mount, and the person and the admins see the views of the last 30 days.
+  An install without users has neither.
   """
 
   use GearedWeb, :live_view
@@ -12,8 +20,8 @@ defmodule GearedWeb.PersonLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Accounts, Activity, Analytics}
-  alias Geared.Analytics.{People, Profile, SessionList}
-  alias GearedWeb.{Leverage, PeopleSections, Supervision, Viz}
+  alias Geared.Analytics.{People, Practices, Profile, SessionList, Stages}
+  alias GearedWeb.{Leverage, Metrics, PeopleSections, PeopleViz, Supervision, Viz}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -23,7 +31,27 @@ defmodule GearedWeb.PersonLive do
 
   @impl true
   def handle_params(%{"person" => person} = params, _uri, socket) do
-    authorize(socket, params, :person, &(&1 |> assign_person(person) |> load()))
+    authorize(socket, params, :person, &(&1 |> assign_person(person) |> log_view() |> load()))
+  end
+
+  # One log row for each mount: a new range patches the page and does not
+  # log again.
+  defp log_view(%{assigns: %{logged: person, person: person}} = socket), do: socket
+
+  defp log_view(socket) do
+    :ok = Accounts.log_page_view(socket.assigns.current_scope, socket.assigns.person)
+    assign(socket, logged: socket.assigns.person)
+  end
+
+  @impl true
+  def handle_event("help", %{"practice" => practice}, socket) do
+    scope = socket.assigns.current_scope
+
+    if socket.assigns.own do
+      Accounts.set_helper(scope, practice, practice not in socket.assigns.helping)
+    end
+
+    {:noreply, assign(socket, helping: Accounts.helper_practices(scope))}
   end
 
   defp assign_person(socket, person) do
@@ -36,11 +64,19 @@ defmodule GearedWeb.PersonLive do
       end
 
     viewers = Accounts.page_viewers(person, Analytics.person_teams(person))
+    own = viewer != nil and Accounts.same_person?(viewer, person)
 
     assign(socket,
       person: person,
       who: name(person, viewer),
-      who_can_see: if(named?(viewers, scope), do: who_can_see(viewers, viewer))
+      who_can_see: if(named?(viewers, scope), do: who_can_see(viewers, viewer)),
+      users: viewer != nil,
+      own: own,
+      helping: if(own, do: Accounts.helper_practices(scope), else: []),
+      views:
+        if(own or (viewer != nil and scope.role == "admin"),
+          do: Accounts.page_views(person, DateTime.add(DateTime.utc_now(), -30 * 86_400))
+        )
     )
   end
 
@@ -80,16 +116,22 @@ defmodule GearedWeb.PersonLive do
     person = socket.assigns.person
     filters = DateRange.filters(range, socket.assigns.access)
     # The trend and the profile run next to the other sections.
+    period = Analytics.period(filters)
+
+    team =
+      period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first()
+
     extra =
       Task.async(fn ->
         %{
           weeks: People.trend(filters, trend_weeks(range)),
           profile: Profile.profile(filters),
-          configs: Analytics.configs(filters)
+          configs: Analytics.configs(filters),
+          practices: Practices.compare(filters, person, team),
+          team_cost: People.team_cost(filters, team)
         }
       end)
 
-    period = Analytics.period(filters)
     sessions = Analytics.loom(filters) |> Map.get(person, [])
 
     assign(socket,
@@ -100,8 +142,14 @@ defmodule GearedWeb.PersonLive do
           DateRange.query(socket.assigns.range),
           socket.assigns.who
         ),
-      team:
-        period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first(),
+      team: team,
+      total: period.overview.total,
+      stage:
+        Map.get(Analytics.adoption(filters).persons, String.downcase(person), %{
+          stage: "none",
+          days: 0,
+          weekly: List.duplicate(0, 8)
+        }),
       since: filters.since,
       until: filters.until,
       loom: [{person, sessions}],
@@ -111,6 +159,24 @@ defmodule GearedWeb.PersonLive do
     )
     |> assign(Task.await(extra, :infinity))
   end
+
+  defp stage_text(%{stage: stage, days: days}) when stage in ~w(tried occasional regular daily),
+    do:
+      "#{days} active #{if days == 1, do: "day", else: "days"} in the 28 days to the end of the range."
+
+  defp stage_text(%{stage: "lapsed"}),
+    do:
+      "Stopped using agents in the last 28 days. A change of work, a tool Geared does not see or friction can cause this."
+
+  defp stage_text(%{stage: "not_started"}),
+    do: "On the team roster, with no active day in the data."
+
+  defp stage_text(%{stage: "none"}), do: "No active day in the last 56 days."
+
+  defp missing("plan"), do: "no turn has a permission mode."
+  defp missing("subagents"), do: "the sessions send no model requests."
+  defp missing(key) when key in ~w(skill mcp), do: "the sessions send no tool calls."
+  defp missing("parallel"), do: "the sessions have no human turns."
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
@@ -134,7 +200,104 @@ defmodule GearedWeb.PersonLive do
         </:actions>
       </.page_header>
 
-      <Leverage.report report={@report} />
+      <section id="coaching" class="grid items-start gap-3 lg:grid-cols-3">
+        <.card id="stage" title={"Adoption stage: #{DateRange.trailing(@range, "28 days")}"}>
+          <div class="flex items-center gap-3">
+            <span id="stage-label" class="text-3xl font-bold tracking-tight">
+              {Stages.label(@stage.stage)}
+            </span>
+            <PeopleViz.sparkline id="stage-spark" weeks={@stage.weekly} />
+          </div>
+          <p class="mt-3 text-sm">{stage_text(@stage)}</p>
+          <p class="mt-2 text-xs text-muted-foreground">
+            The bars show the active days of each of the last 8 weeks. An active day has a human prompt in an interactive session or a permission prompt answered by hand.
+          </p>
+        </.card>
+
+        <.card id="practices" title="Practices next to the team median" class="lg:col-span-2">
+          <ul class="divide-y divide-border">
+            <li
+              :for={row <- @practices.rows}
+              id={"practice-#{row.key}"}
+              class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5"
+            >
+              <span class="w-36 text-sm font-medium">{row.label}</span>
+              <PeopleViz.share_dots
+                id={"practice-#{row.key}-dots"}
+                share={row.share}
+                median={row.median}
+              />
+              <span class="min-w-0 flex-1 text-xs text-muted-foreground">
+                <%= if row.share do %>
+                  {String.capitalize(@who)}: {Metrics.percent(row.share)} of {row.known} sessions.
+                  <.low_confidence :if={row.known < 10} n={row.known} unit="sessions" />
+                <% else %>
+                  Not collected for {@who}: {missing(row.key)}
+                <% end %>
+                Team median: {if(row.median,
+                  do: "#{Metrics.percent(row.median)} (#{row.people} people)",
+                  else: "no data"
+                )}.
+              </span>
+              <button
+                :if={@own}
+                id={"help-#{row.key}"}
+                type="button"
+                phx-click="help"
+                phx-value-practice={row.key}
+                class={[
+                  "rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  if(row.key in @helping,
+                    do: "border-accent-ink bg-accent-ink/10 text-accent-ink",
+                    else: "border-border text-muted-foreground hover:text-foreground"
+                  )
+                ]}
+              >
+                {if(row.key in @helping, do: "You offer help", else: "Offer help")}
+              </button>
+            </li>
+          </ul>
+          <p class="mt-3 text-xs text-muted-foreground">
+            The share of the interactive sessions{if(@team, do: " in #{@team}")} with each practice, of the sessions that send the signal. The dot is {@who}, the line is the team median. The team median is over the people with a share, so it is not a rank. Plan mode needs the Geared hook. A parallel session overlaps with another session in human time.
+            <span :if={@own}>
+              Select "Offer help" to show your name in the list of people who offer help with a practice.
+            </span>
+            <span :if={!@users}>
+              This install has no user accounts, so people cannot offer help and Geared keeps no access log.
+            </span>
+          </p>
+        </.card>
+      </section>
+
+      <Leverage.trim findings={@report.findings} />
+
+      <.card :if={@views} id="viewed-by" title="Viewed by: last 30 days">
+        <ul :if={@views != []} class="divide-y divide-border text-sm">
+          <li :for={{v, i} <- Enum.with_index(@views)} id={"view-#{i}"} class="flex gap-3 py-2">
+            <span class="flex-1">{v.viewer}</span>
+            <span class="text-xs tabular-nums text-muted-foreground">
+              {Calendar.strftime(v.viewed_at, "%b %-d, %H:%M")} UTC
+            </span>
+          </li>
+        </ul>
+        <.empty :if={@views == []}>Nobody else opened this page in the last 30 days.</.empty>
+        <p class="mt-3 text-xs text-muted-foreground">
+          Geared logs each view of this page by a person other than {@who}. Only {@who} and the admins see this list.
+        </p>
+      </.card>
+
+      <Leverage.report report={@report} trim={false}>
+        <:after_answers>
+          <p id="cost-median" class="text-sm text-muted-foreground">
+            Cost is an estimate at API list prices, next to the delivered work: {usd(@total.spend)} for {@total.deliveries} deliveries.
+            <%= if @team_cost.median do %>
+              The team median is {usd(@team_cost.median)} per delivered change, from {@team_cost.people} people with a delivery.
+            <% else %>
+              The team has no delivery in this period, so it has no median.
+            <% end %>
+          </p>
+        </:after_answers>
+      </Leverage.report>
 
       <section id="trend" class="space-y-3">
         <h2 class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
