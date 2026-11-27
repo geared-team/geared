@@ -102,7 +102,7 @@ defmodule Geared.Analytics do
   defdelegate survival_curve(filters), to: Outcomes
   defdelegate baseline(filters), to: Outcomes
   defdelegate delivery(filters), to: Delivery
-  defdelegate overview(filters), to: Overview
+  defdelegate overview(filters, human \\ nil), to: Overview
   defdelegate people(filters), to: People
   defdelegate loom(filters), to: People
   defdelegate seats(filters, seats, now), to: People
@@ -112,7 +112,7 @@ defmodule Geared.Analytics do
   defdelegate supervision_teams(rows, visible), to: Supervision, as: :teams
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
-  defdelegate leverage_trail(filters), to: Overview
+  defdelegate leverage_trail(filters, human \\ %{}), to: Overview
   defdelegate total_spend(filters), to: Overview
   defdelegate findings(filters, overview \\ nil), to: Trim
   defdelegate attention(filters), to: Attention
@@ -132,15 +132,33 @@ defmodule Geared.Analytics do
   window, so a change is never computed from part of a window. It is also
   nil when the minimum group withholds the previous total
   (`Geared.Analytics.Privacy`), because the change would give it.
+
+  `human` has the human seconds of the window, of the previous window and
+  of the weeks of the leverage map, from one query
+  (`Geared.Analytics.Timing.human_seconds_windows/2`), so the cards of the
+  home page do not read the spans again.
   """
   def period(filters) do
-    overview = overview(filters)
-    first = first_time()
     previous_since = DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since))
+    first = first_time()
+    previous? = first && DateTime.compare(first, previous_since) != :gt
+
+    human =
+      Geared.Analytics.Timing.human_seconds_windows(
+        filters,
+        [{filters.since, filters.until}] ++
+          if(previous?, do: [{previous_since, filters.since}], else: []) ++
+          Overview.trail_windows(filters)
+      )
+
+    overview = overview(filters, human[{filters.since, filters.until}])
 
     previous =
-      if first && DateTime.compare(first, previous_since) != :gt do
-        case overview(%{filters | since: previous_since, until: filters.since}) do
+      if previous? do
+        case overview(
+               %{filters | since: previous_since, until: filters.since},
+               human[{previous_since, filters.since}]
+             ) do
           %{withheld: false, total: total} -> total
           %{withheld: true} -> nil
         end
@@ -149,6 +167,7 @@ defmodule Geared.Analytics do
     %{
       overview: overview,
       previous: previous,
+      human: human,
       context: %{
         github: Geared.Outcomes.status(),
         coverage: overview.coverage,

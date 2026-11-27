@@ -165,7 +165,7 @@ OpenTelemetry alone is enough to see a Claude Code session on the overview. A te
 - On the session page: the duration, the cost, the requests, the tokens and a timeline of prompts and model requests.
 - Leverage, Cost per change and Slip had no numbers, because Geared knew no commit and no pull request of the session.
 
-Human hours come from the OpenTelemetry prompts when a session has no hook prompts (see "Habit, seats and supervision load").
+Human hours come from the OpenTelemetry prompts when a session has no hook prompts (see "Human hours").
 
 The hooks and the Geared client add these facts:
 
@@ -473,8 +473,8 @@ The supervision load shows how much agent work each person watches over. These a
 
 - **Parallel sessions:** for each day, the highest number of sessions in a turn at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
 - **Agent hours:** the time that at least one session of the person was in a turn. A turn starts at a human prompt and ends at the Stop hook, or at the last event before the next human prompt. Geared cuts a turn at midnight.
-- **Human hours:** each turn and the wait after it, merged over the parallel sessions of the person. A wait of more than 15 minutes is time away and adds nothing. The keyboard time that Claude Code measures is a detail next to it.
-- **Agents waiting:** the time from the end of a turn to the next human prompt, for waits of 15 minutes or less.
+- **Human hours:** the human segments of the turns, merged over the parallel sessions of the person (see "Human hours"). The keyboard time that Claude Code measures is a detail next to it.
+- **Agents waiting:** the time from the end of a turn to the human action that answers it, for waits of 15 minutes or less (see "Human hours").
 - **Short prompts and approvals by hand:** for each agent hour.
 - **After hours:** sessions that started before 8:00 or from 19:00, or on a Saturday or Sunday.
 - **Long days:** days with more than 10 agent hours.
@@ -482,6 +482,30 @@ The supervision load shows how much agent work each person watches over. These a
 The people page has one row for each person, under a total row for each team. The person page shows the period and each of the last 8 weeks. A week ends at local midnight.
 
 The Codex terminal UI starts an internal thread with its own conversation ID and no marker. That thread counts as one more interactive session in the session and after-hours counts.
+
+### Human hours
+
+A human hour is time when an agent needed a person, plus a short time of attention after each human action. `Geared.Analytics.Timing` has the rules, and every page reads the same rules:
+
+- **Human actions:** the prompt of a turn when a person started it, the decisions by hand and the interrupts inside the turn. A prompt that an agent started is not a human action: a subagent hand-back, a message from another session, a task notification, or a prompt after a turn that ended with a session cron.
+- **Agent running:** from the first human action of a turn to the end of the turn, but only until 15 minutes after the last human action in the turn. A turn of 45 minutes without input after its prompt gives 15 minutes.
+- **Wait:** from the end of a turn to the human action that answers it: the next prompt when a person started it, or the end of the session, whichever comes first. A wait of 15 minutes or less counts in full. A longer wait is time away and adds nothing. A wait before a prompt that an agent started has no answer, so it adds nothing.
+- **Union:** the human time of a person is the union of these segments over all their sessions, so it can never be more than the wall-clock time. The human time of a team is the sum over its people.
+
+Both rules use the same limit of 15 minutes: a person counts as present for at most 15 minutes without an action. The limit is the same as the WakaTime default. No study validates it, so the attention page also shows the human hours with a limit of 5 and of 30 minutes, from the same turn rows. Claude Code sends an `idle_prompt` notification after about 60 seconds without typing. The attention page shows the share of the counted waits of Claude Code sessions with hooks that had this notification.
+
+The session end closes the last wait for Claude Code, Codex, Cursor and Gemini CLI, when it comes within 15 minutes. Codex also ends a session after 30 minutes idle, so that end adds nothing. The wait includes the review of the agent output, because no hook shows when the review stops.
+
+Limits:
+
+- A prompt after a turn that ended with a session cron counts as started by the agent, because the cron can have started it. With a cron that stays scheduled, every later prompt of the session is agent-started, so the session loses its waits and the in-turn time of those prompts. The turn classes use the same rule.
+- An interrupt or a decision by hand is the only evidence that a person is present inside a turn. A person who watches a long turn without acting counts for 15 minutes after the last action.
+- The even split of an instant across parallel sessions is a guess.
+
+Planned work, not built yet:
+
+- **Approving:** time from a `PermissionRequest` hook to the decision by hand of the same tool, as a node of its own above Agent running. Approval time would also leave the agent hours. It needs a real capture of a Claude Code session with `PermissionRequest`, a `permission_prompt` notification and a hand `tool_decision`, and a Codex session with a hand decision, to confirm the order, the gap and the `User` casing. Until then, approval time stays in Agent running, and the page shows the count of approvals by hand.
+- **Traces:** the Claude Code span `claude_code.tool.blocked_on_user` gives the approval wait directly. Geared does not accept `/v1/traces` yet, and the span needs the same capture first.
 
 ## Turn classes
 
@@ -578,15 +602,17 @@ The end nodes of an escape are orange, so they add up to the escapes in the line
 
 The attention page (`/attention`) follows the human hours of the period (`Geared.Analytics.AttentionFlow`). The unit is the human hour of the overview at every column, so the first column is the same number as the human hours of the Leverage answer.
 
-1. Human hours: for each person, the time with at least one human interval, added over the people. A human interval runs from a human prompt through its turn and through the wait after it, when the wait is 15 minutes or less (`Geared.Analytics.Timing`).
+1. Human hours: for each person, the time with at least one human segment, added over the people (see "Human hours"). The flow and the overview read the same segments, so the first column is always the human hours of the overview.
 2. Activity:
-   - Agent running: the time inside a turn, while the agent works. It is an upper bound, because a person can leave the desk during a long turn.
-   - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the next prompt by the group of its class (see "Turn classes"). Other is a neutral or excluded class, or a wait whose prompt is after the end of the period. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
+   - Agent running: the time inside a turn, until 15 minutes after the last human action in the turn. A person can leave the desk during a turn, so this value can still be too high. The page also shows the in-turn time without the limit, as an upper bound.
+   - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
    - Approving: Geared collects no time blocked on an approval yet. So this time stays in Agent running, and the page shows the count of approvals by hand.
 3. Session: delivered (a merged agent pull request or a direct push of the session or its Codex threads, at any time), committed only, or no commit.
 4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
 
-The priority rule for parallel sessions: at each instant of the human time of a person, the activity is the highest of Steering, Relaying, Other and Agent running, in this order. The instant goes to the sessions with that activity, split evenly. So no hour counts twice.
+The priority rule for parallel sessions: at each instant of the human time of a person, the activity is the highest of Steering, Relaying, Other and Agent running, in this order. The instant goes to the sessions with that activity, split evenly. So no hour counts twice. The even split of a tie is a guess.
+
+Above the chart, the page shows the human hours with a limit of 5 and of 30 minutes, Agent running without the limit, and the share of the counted Claude Code waits with an `idle_prompt` notification.
 
 Autonomous sessions use no human hours, so they are not in the flow. A line above the chart gives their agent hours and their deliveries.
 
@@ -771,7 +797,7 @@ Older versions of Geared stored all attributes except 7. Those rows keep the ext
 - `events`: one row for each log event or hook call, with a common `kind` for all agents.
   - From OpenTelemetry: `request`, `tool_result`, `tool_decision`, `prompt`, `api_error` and `session_start`.
   - From the hooks: `turn_start` (a prompt), `turn_end` (a Stop), `subagent_start`, `subagent_stop`, `session_config`, `tool_size`, `request` (OpenCode), `pull_request` (a link between a session and a pull request) and `commit` (a commit that an agent made).
-  - Signal rows: `permission_mode` (a change of the Claude Code permission mode), `notification`, `permission_request`, `tool_failure`, `session_end`, `interrupt` and `agent_response` (Cursor). A signal row is not agent work. It does not change the times of turns, prompts, human time, session times or session counts. The turn rows read signal rows only for the features of the turn classes (see "Turn classes").
+  - Signal rows: `permission_mode` (a change of the Claude Code permission mode), `notification`, `permission_request`, `tool_failure`, `session_end`, `interrupt` and `agent_response` (Cursor). A signal row is not agent work. It does not change the times of turns, prompts, human time, session times or session counts. The turn rows read signal rows only for the features of the turn classes (see "Turn classes") and for the human segments: interrupts, the session end and the `idle_prompt` notification (see "Human hours").
   - `data` keeps the common keys. Claude Code rows also keep `prompt_id` (from `prompt.id`), so a request, a tool call or a decision joins to its prompt. A decision keeps `permission_mode`. A prompt keeps `command_name` and `command_source` when it runs a slash command. A Stop keeps its `prompt_id`. Rows that arrived before these keys existed have the values only in `attributes`.
   - A hook row keeps only fixed values: lengths, counts, flags, IDs and values from a short list, for example the permission mode, the turn ID, the paste ratio of a prompt and the type of a notification. Geared drops a value that is not in the list of its field.
 - `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.

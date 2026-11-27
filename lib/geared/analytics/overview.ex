@@ -47,8 +47,12 @@ defmodule Geared.Analytics.Overview do
   alias Geared.Analytics.{Delivery, Privacy, Timing}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
-  @doc "The numbers for one window: `total` and a list of `teams`."
-  def overview(filters) do
+  @doc """
+  The numbers for one window: `total` and a list of `teams`. `human` is the
+  result of `Geared.Analytics.Timing.human_seconds/1` for the window, when
+  the caller has it already.
+  """
+  def overview(filters, human \\ nil) do
     deploy_repos = Deployments.deploy_repos()
     # The minimum group needs the deliveries of all agents
     # (`Geared.Analytics.Privacy.cells/2`), so the agent filter applies here.
@@ -58,7 +62,7 @@ defmodule Geared.Analytics.Overview do
     teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
     cells = Privacy.cells(filters, team_pairs(delivered ++ resolved, filters, teams))
     deliveries = delivered |> Enum.filter(&agent?(filters, &1)) |> deliveries(filters, teams)
-    human = Timing.human_seconds(filters)
+    human = human || Timing.human_seconds(filters)
     spend = spend(filters)
     resolved = resolved |> Enum.filter(&agent?(filters, &1)) |> with_team(filters, teams)
 
@@ -300,15 +304,24 @@ defmodule Geared.Analytics.Overview do
     |> Map.new(&{&1.team, &1})
   end
 
-  @doc """
-  Human hours and deliveries of each team for each of the last `weeks`
-  weeks, oldest first, for the leverage map.
-  """
-  def leverage_trail(filters, weeks \\ 4) do
+  @doc "The windows `{since, until}` of the leverage map: the last `weeks` weeks, oldest first."
+  def trail_windows(filters, weeks \\ 4) do
     for k <- (weeks - 1)..0//-1 do
       until = DateTime.add(filters.until, -k * 7 * 86_400)
-      window = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
-      {until, window |> trail_teams() |> trail_min_group(window)}
+      {DateTime.add(until, -7 * 86_400), until}
+    end
+  end
+
+  @doc """
+  Human hours and deliveries of each team for each of the last 4 weeks,
+  oldest first, for the leverage map. `human` maps a window of
+  `trail_windows/1` to its human seconds, when the caller has them already
+  (`Geared.Analytics.Timing.human_seconds_windows/2`).
+  """
+  def leverage_trail(filters, human \\ %{}) do
+    for {since, until} = key <- trail_windows(filters) do
+      window = %{filters | since: since, until: until}
+      {until, window |> trail_teams(human[key]) |> trail_min_group(window)}
     end
     |> Enum.flat_map(fn {until, teams} ->
       for {team, hours, deliveries} <- teams,
@@ -333,11 +346,11 @@ defmodule Geared.Analytics.Overview do
 
   # The teams of `overview/1` for one window, with only the human hours and
   # the deliveries of interactive sessions.
-  defp trail_teams(filters) do
+  defp trail_teams(filters, human) do
     delivered = merged_prs(filters) ++ direct_deliveries(filters)
     owners = session_teams(Enum.map(delivered, & &1.session_id))
     deliveries = deliveries(delivered, filters, owners)
-    human = Timing.human_seconds(filters)
+    human = human || Timing.human_seconds(filters)
 
     [Map.keys(human.teams), Map.keys(spend(filters)), Enum.map(deliveries, & &1.team)]
     |> Enum.concat()

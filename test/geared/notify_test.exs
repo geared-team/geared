@@ -280,10 +280,12 @@ defmodule Geared.NotifyTest do
   test "the digest says what the home page says for the same data", %{conn: conn} do
     now = DateTime.utc_now()
     # The data covers the previous 7 days, so the answers have a change.
+    # The turns are shorter than the cap of 15 minutes, so all their time
+    # is human time.
     session("old", "platform", 1.0, DateTime.add(now, -20 * 86_400))
-    session("before", "platform", 20.0, DateTime.add(now, -10 * 86_400), 3600.0)
+    session("before", "platform", 20.0, DateTime.add(now, -10 * 86_400), 300.0)
     merged_pr("before", 1, DateTime.add(now, -10 * 86_400 + 3600))
-    session("now", "platform", 30.0, DateTime.add(now, -2 * 3600), 7200.0)
+    session("now", "platform", 30.0, DateTime.add(now, -2 * 3600), 600.0)
     merged_pr("now", 2, DateTime.add(now, -3600))
 
     digest = Notify.digest("platform")

@@ -124,7 +124,7 @@ defmodule Geared.Rollups do
   def columns("session_turns"),
     do:
       @session ++
-        ~w(interactive started_at ended_at next_at human_end short origin permission_mode command_name command_source own_length paste_ratio paste_estimated structure ack agent_prompts end_status ended_with_question approvals rejections plan_approvals plan_rejections interrupts permission_waits crons previous_status after_question after_rejection after_plan after_crons gap)
+        ~w(interactive started_at ended_at next_at human_end short origin permission_mode command_name command_source own_length paste_ratio paste_estimated structure ack agent_prompts end_status ended_with_question approvals rejections plan_approvals plan_rejections interrupts permission_waits crons previous_status after_question after_rejection after_plan after_crons gap agent_started first_action last_action answer_at idle_prompt)
 
   def columns("session_spans"), do: @session ++ ~w(started_at ended_at)
 
@@ -283,8 +283,28 @@ defmodule Geared.Rollups do
 
   # One row for each turn of a main session (`Geared.Analytics.Timing`),
   # from all its rows that match `filter`. The filter must take whole
-  # sessions. A turn end and a prompt in the same second keep that order,
-  # because hook times have whole seconds.
+  # sessions. A turn end and a prompt at the same time keep that order,
+  # because older clients send hook times in whole seconds.
+  #
+  # A turn also has the facts of its human segments, without a threshold,
+  # so `Timing.segments/1` can apply any threshold at read time:
+  #
+  # - `agent_started`: an agent started the prompt (`prompt_origin` `agent`,
+  #   `cross_session` or `task`), or the turn before ended with a session
+  #   cron. `Geared.Analytics.TurnClasses` reads it too.
+  # - `first_action` and `last_action`: the first and the last human action
+  #   of the turn. The human actions are the prompt when a person started
+  #   it, the decisions by hand and the interrupts. NULL when the turn has
+  #   none.
+  # - `answer_at`: the human action that ends the wait after the turn: the
+  #   next prompt when a person started it, or a session end after the turn
+  #   end, whichever comes first. NULL when there is none.
+  # - `idle_prompt`: a Claude Code `idle_prompt` notification came after the
+  #   turn end, so the person did not type for about 60 s. NULL for a
+  #   session that is not Claude Code with hooks.
+  # - `human_end`: the last time that the turn can give human time at the
+  #   largest threshold of `Timing.band/0`. Pages select the turns of a
+  #   window with it.
   #
   # A turn also has the features that `Geared.Analytics.TurnClasses` reads.
   # A feature is NULL when the rows do not say, never a default:
@@ -314,6 +334,11 @@ defmodule Geared.Rollups do
     other = "data->>'tool' IS DISTINCT FROM 'ExitPlanMode'"
     human_origin = "coalesce(data->>'prompt_origin', 'human') = 'human'"
 
+    interrupt =
+      "(kind = 'interrupt' OR (kind = 'turn_end' AND data->>'status' = 'aborted') OR (kind = 'tool_failure' AND data->>'is_interrupt' = 'true'))"
+
+    reach = "interval '#{Enum.max(Geared.Analytics.Timing.band())} seconds'"
+
     """
     WITH #{events(filter, :all)},
     #{facts("SELECT DISTINCT session_id FROM e")},
@@ -328,7 +353,8 @@ defmodule Geared.Rollups do
           WHEN bool_or(kind = 'prompt') OVER w THEN kind = 'prompt'
           ELSE kind = 'turn_start'
         END AS human,
-        bool_or(kind = 'turn_end') OVER w AS stop_hook
+        bool_or(kind = 'turn_end') OVER w AS stop_hook,
+        (kind = 'tool_decision' AND data->>'decided_by' = 'user') OR #{interrupt} AS act
       FROM e
       WINDOW w AS (PARTITION BY session_id)
     ),
@@ -357,8 +383,10 @@ defmodule Geared.Rollups do
         count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'reject' AND #{other}) AS rejections,
         count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'accept' AND #{plan}) AS plan_approvals,
         count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'reject' AND #{plan}) AS plan_rejections,
-        count(*) FILTER (WHERE kind = 'interrupt' OR (kind = 'turn_end' AND data->>'status' = 'aborted')
-          OR (kind = 'tool_failure' AND data->>'is_interrupt' = 'true')) AS interrupts,
+        count(*) FILTER (WHERE #{interrupt}) AS interrupts,
+        min(time) FILTER (WHERE act) AS act_first, max(time) FILTER (WHERE act) AS act_last,
+        min(time) FILTER (WHERE kind = 'session_end') AS closed,
+        max(time) FILTER (WHERE kind = 'notification' AND data->>'notification_type' = 'idle_prompt') AS idle,
         count(*) FILTER (WHERE kind = 'permission_request'
           OR (kind = 'notification' AND data->>'notification_type' = 'ToolPermission')) AS permission_waits,
         bool_or(kind = 'permission_mode' AND data->>'trigger' = 'exit_plan_mode') AS plan_exit
@@ -392,10 +420,24 @@ defmodule Geared.Rollups do
             AND t.next IS NOT NULL THEN 'interrupted'
         END AS status
       FROM t LEFT JOIN f ON f.session_id = t.session_id
+    ),
+    v AS (
+      SELECT u.*,
+        coalesce(u.p->>'prompt_origin' IN ('agent', 'cross_session', 'task'), false)
+          OR coalesce(lag(u.crons > 0) OVER s, false) AS agent_started
+      FROM u WINDOW s AS (PARTITION BY u.session_id ORDER BY u.cycle)
+    ),
+    a AS (
+      SELECT v.*,
+        CASE WHEN v.agent_started THEN v.act_first ELSE v.prompt END AS first_action,
+        CASE WHEN v.agent_started THEN v.act_last ELSE greatest(v.prompt, v.act_last) END AS last_action,
+        least(CASE WHEN NOT lead(v.agent_started) OVER s THEN v.next END,
+          CASE WHEN v.closed >= v.finish THEN v.closed END) AS answer
+      FROM v WINDOW s AS (PARTITION BY v.session_id ORDER BY v.cycle)
     )
     SELECT #{session_select("u")}, coalesce(f.acted, false) OR NOT coalesce(f.headless, false),
       u.prompt, u.finish, u.next,
-      CASE WHEN u.next - u.finish <= interval '#{Geared.Analytics.Timing.away()} seconds' THEN u.next ELSE u.finish END,
+      CASE WHEN u.answer - u.finish <= #{reach} THEN u.answer ELSE u.finish END,
       coalesce(u.short, false),
       u.p->>'prompt_origin', u.d->>'permission_mode',
       coalesce(u.p->>'command_name', k.command_name), coalesce(u.p->>'command_source', k.command_source),
@@ -408,28 +450,31 @@ defmodule Geared.Rollups do
       lag(u.rejections + u.plan_rejections > 0) OVER s,
       lag(u.plan_exit OR u.plan_approvals > 0) OVER s,
       lag(u.crons > 0) OVER s,
-      extract(epoch FROM u.prompt - lag(u.finish) OVER s)::float8
-    FROM u #{facts_join("u")}
+      extract(epoch FROM u.prompt - lag(u.finish) OVER s)::float8,
+      u.agent_started, u.first_action, u.last_action, u.answer,
+      CASE WHEN f.agent = 'claude_code' AND u.stop_hook THEN coalesce(u.idle >= u.finish, false) END
+    FROM a u #{facts_join("u")}
     LEFT JOIN k ON k.session_id = u.session_id AND k.prompt_id = coalesce(u.d->>'prompt_id', u.p->>'prompt_id')
     WHERE f.root IS NULL
     WINDOW s AS (PARTITION BY u.session_id ORDER BY u.cycle)
     """
   end
 
-  # The human intervals of each interactive main session, merged: the
-  # engaged spans (`Geared.Analytics.Timing`).
+  # The human segments of each interactive main session at the default
+  # threshold (`Geared.Analytics.Timing.segments/1`), merged: the engaged
+  # spans.
   def build("session_spans", filter) do
     cols = Enum.join(columns("session_turns"), ", ")
+    turns = "SELECT * FROM (#{build("session_turns", filter)}) t(#{cols})"
 
     """
-    SELECT session_id, root, agent, team, person, min(started_at), max(human_end) FROM (
-      SELECT *, count(*) FILTER (WHERE prev IS NULL OR started_at > prev)
-        OVER (PARTITION BY session_id ORDER BY started_at, human_end ROWS UNBOUNDED PRECEDING) AS grp
+    SELECT session_id, root, agent, team, person, min(s), max(f) FROM (
+      SELECT *, count(*) FILTER (WHERE prev IS NULL OR s > prev)
+        OVER (PARTITION BY session_id ORDER BY s, f ROWS UNBOUNDED PRECEDING) AS grp
       FROM (
-        SELECT *, max(human_end) OVER (PARTITION BY session_id ORDER BY started_at, human_end
+        SELECT *, max(f) OVER (PARTITION BY session_id ORDER BY s, f
           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev
-        FROM (#{build("session_turns", filter)}) t(#{cols})
-        WHERE interactive
+        FROM (#{Geared.Analytics.Timing.segments(turns)}) x
       ) p
     ) g
     GROUP BY session_id, root, agent, team, person, grp

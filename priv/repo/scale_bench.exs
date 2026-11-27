@@ -97,9 +97,11 @@ pages = [
      Analytics.survival_curve(access)
      f |> Analytics.outcomes() |> Map.fetch!(:rows) |> Geared.Analytics.SlipFlow.flows()
    end},
+  # The page loads the flow while the overview loads.
   {"/attention", fn f ->
+     flow = Task.async(fn -> Geared.Analytics.AttentionFlow.flow(f) end)
      Analytics.overview(f)
-     Geared.Analytics.AttentionFlow.flow(f)
+     Task.await(flow, :infinity)
    end},
   # The page always shows the last 14 days of one person and 90 days of labels.
   {"/labels", fn f ->

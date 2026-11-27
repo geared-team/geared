@@ -20,15 +20,15 @@ defmodule GearedWeb.Leverage do
   # The total of the period would point at a small team
   # (`Geared.Analytics.Privacy`), so only the leverage map shows, without
   # the small teams.
-  defp data(filters, %{overview: %{withheld: true}}),
-    do: %{withheld: true, trails: trails(filters)}
+  defp data(filters, %{overview: %{withheld: true}} = period),
+    do: %{withheld: true, trails: trails(filters, period.human)}
 
   defp data(filters, period) do
     %{
       withheld: false,
       answers: Answers.answers(period.overview.total, period.previous, period.context),
       findings: Analytics.findings(filters, period.overview),
-      trails: trails(filters),
+      trails: trails(filters, period.human),
       attention: Analytics.attention(filters),
       work_types: Analytics.work_types(filters),
       modes: Analytics.mode_split(filters, period.overview.total),
@@ -67,12 +67,12 @@ defmodule GearedWeb.Leverage do
   end
 
   # For one person, the map shows one trail with the person's name.
-  defp trails(%{person: person} = filters) when is_binary(person) do
-    points = filters |> Analytics.leverage_trail() |> Map.values() |> List.flatten()
+  defp trails(%{person: person} = filters, human) when is_binary(person) do
+    points = filters |> Analytics.leverage_trail(human) |> Map.values() |> List.flatten()
     if points == [], do: %{}, else: %{(person |> String.split("@") |> hd()) => points}
   end
 
-  defp trails(filters), do: Analytics.leverage_trail(filters)
+  defp trails(filters, human), do: Analytics.leverage_trail(filters, human)
 
   attr :report, :map, required: true
 

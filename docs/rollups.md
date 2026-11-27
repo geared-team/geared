@@ -1,6 +1,6 @@
 # Rollups: design
 
-This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups. Section 12 adds the day rows and the first links of pull requests. Section 14 has the timings of the flow charts, the attention page and the labels page.
+This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups. Section 12 adds the day rows and the first links of pull requests. Section 14 has the timings of the flow charts, the attention page and the labels page. Section 16 has the human segments, the old and the new human hours, and their timings.
 
 ## 1. Measured timings
 
@@ -368,3 +368,70 @@ The bench changed in three places. The query table is a `duplicate_bag`: a `bag`
 - The findings take 2 to 2.5 s at 90 days: the savings and the tools read hour rows, because these tables have no day rows.
 - The other `session_hours` queries of the home page take about 3 s at 90 days, with single queries of up to 2.9 s when their blocks are not in memory.
 - The privacy queries that remain read the people of each window: 7 queries at 30 days, 0.13 s for each load. An admin, a lead and an install without people see all numbers, so the page could skip them for these viewers.
+
+
+## 16. Human segments
+
+`reports/Human hours taxonomy for coding agents.md` changes what a human hour means. The rules are in `Geared.Analytics.Timing` and in the README ("Human hours"). This section describes the storage, the old and the new numbers, and the timings.
+
+### Storage
+
+- `session_turns` has 5 new columns: `agent_started`, `first_action`, `last_action`, `answer_at` and `idle_prompt`. They have no threshold, so `Timing.segments/2` can apply any threshold at read time.
+- `human_end` is now the reach of a turn: the last time that it can give human time at the largest threshold of the band (30 minutes). Pages select the turns of a window with it, as before.
+- `session_spans` merges the segments of `Timing.segments/2` at 15 minutes. `AttentionFlow` reads the same SQL (`Timing.running_end/1`, `Timing.wait_end/1`), so stage 1 of the flow equals `Timing.human_seconds/1` by construction. A test checks this equality for raw and stored rows, and also against `Timing.band/2` at 15 minutes.
+- The migration sets `backfill_before` (section 9), so the job builds all rollup rows again. The backfill took 2 s for the demo copy (28 days) and 737 s for the scale copy (179 days).
+- The thresholds of the band (5, 15 and 30 minutes) apply at read time. Only `session_spans` and the reach in `human_end` hold the threshold. A change of the default threshold or of the band needs a rebuild (section 9).
+- The band at 30 minutes reads the turns whose reach touches the window. A wait of 15 to 30 minutes that starts before the window start and ends inside it is not read. This edge error is at most one wait for each session and window.
+
+### Old and new numbers
+
+The demo copy is a copy of `geared_demo` (`geared_demo_hh`). The scale copy is a copy of `geared_scale_phasec` (`geared_scale_hh`). Each window ends at 2026-11-26 00:00 UTC. "Old" is `main` at 68cbaaf before the migration. "New" is this branch after the backfill.
+
+| Data and window | Human hours | Leverage | Agent running (old: Watching) | Other | Steering, Relaying |
+|---|---|---|---|---|---|
+| Demo, 7 days | 210.21 → 192.34 (−8.5%) | 0.1332 → 0.1456 | 169.76 → 151.90 | 40.45 → 40.45 | 0 → 0 |
+| Demo, 30 days | 855.25 → 780.12 (−8.8%) | 0.1204 → 0.1320 | 701.02 → 625.88 | 154.24 → 154.24 | 0 → 0 |
+| Scale, 30 days | 28,456.58 → 22,753.18 (−20.0%) | 0.1982 → 0.2479 | 21,952.47 → 16,249.07 | 6,504.11 → 6,504.11 | 0 → 0 |
+| Scale, 90 days | 82,422.90 → 65,962.25 (−20.0%) | 0.2034 → 0.2542 | 63,461.07 → 47,000.43 | 18,961.83 → 18,961.83 | 0 → 0 |
+
+New values that did not exist before:
+
+| Data and window | Band at 5 / 15 / 30 minutes (h) | Agent running without the cap (h) |
+|---|---|---|
+| Demo, 7 days | 90.84 / 192.34 / 212.92 | 169.76 |
+| Demo, 30 days | 362.09 / 780.12 / 863.34 | 701.02 |
+| Scale, 30 days | 9,079.98 / 22,753.18 / 27,985.90 | 21,952.47 |
+| Scale, 90 days | 26,381.54 / 65,962.25 / 81,048.76 | 63,461.07 |
+
+Causes:
+
+- **The cap on Agent running is the only cause of the differences.** In the demo copy, 2,289 of 3,514 interactive turns are longer than 15 minutes, and only 9 turns have a human action after the prompt. In the scale copy, 97.4% of the turns are longer than 15 minutes: `scale_seeds.exs` puts a Stop about every 30 minutes and the next prompt 20 s to 10 min later, with no other human action. So nearly every turn loses all its time after minute 15.
+- Agent running without the cap equals the old Watching to 0.01 h in every window. So the cap explains the full difference, and no other rule moved time.
+- Other did not change. The copies have no `session_end` rows (change 8), no prompt with an agent origin and no session cron (agent-started waits), and no `idle_prompt` notification. All turns are unclassified, so a wait at the end of the window (change 3) stays in Other. The tests cover these cases.
+- Deliveries did not change, so Leverage rises by the inverse of the human hours: +9.6% for the demo copy and +25% for the scale copy.
+- The session and outcome columns of the flow fall in proportion. The relay bands did not change, because they count turns, not hours.
+- The share of counted waits with `idle_prompt` does not show on either copy, because no session has Claude Code hooks with notifications.
+
+### Timings
+
+The cap splits each long turn into an Agent running segment and a wait segment that no longer touch. So `session_spans` has more rows: 101,955 before and 586,251 after on the scale copy, about one span for each turn. Each read of the human time sorts 5.7 times more rows. The seed is the cause: `scale_seeds.exs` makes turns of about 30 minutes with no human action inside them, so 97.4% of its turns pass the cap. Real turns are rarely longer than 15 minutes without input, so real data will see a much smaller effect. The seed stays as it is.
+
+Changes to keep the pages fast:
+
+- `Timing.union_seconds/2` sums the union with one sort and one window: each interval adds only its part after the latest end before it.
+- The human time sorts by a 64-bit hash of the person instead of the text.
+- The union of a person in one team is also their part of the total, so only the people of two or more teams need a second union.
+- `/` reads the human time of all its windows in one query (`Timing.human_seconds_windows/2`): the period, the previous period and the 4 weeks of the leverage map. `Analytics.period/1` passes the result to the overview of each window and to the leverage map. The spans queries of `/` went from 6 to 1 at 30 days and from 5 to 1 at 90 days. No window was read twice before, so the gain comes from one scan and one sort of the pieces.
+- `AttentionFlow` reads 6 arrays for each session, as before, and computes the band and the upper bound in three parallel queries while the turns load. The sweep runs in parallel for each person. `/attention` loads the flow and the overview at the same time.
+
+Paired runs on the same laptop: `main` at dbf8e82 on `geared_scale_phasec`, then this branch on `geared_scale_hh`, alternately, the median of 5 runs after a warm-up run for each cell, in milliseconds. The load average was 5 to 11 from other work, so single cells vary by up to 50%. The table gives the median of the rounds.
+
+| Work | main, 30 d | branch, 30 d | main, 90 d | branch, 90 d |
+|---|---|---|---|---|
+| `/` | 2,337 | 2,823 (+21%) | 6,576 | 7,289 (+11%) |
+| `/attention` (page load) | 1,015 | 1,060 (+4%) | 3,704 | 3,572 (−4%) |
+| `AttentionFlow.flow/1` | 734 | 701 (−4%) | 2,623 | 2,761 (+5%) |
+| Supervision (`/people`) | 584 | 625 (+7%) | 1,810 | 1,944 (+7%) |
+| `/people/:person` | 1,295 | 1,440 (+11%) | 2,071 | 1,962 (−5%) |
+
+`/` is still more than 10% slower than `main` at 30 days on this seed. The spans query of `/` takes about 530 ms against about 160 ms for the 6 queries of `main`. The next step is a rollup of the human segments of each person (section 14 defers it). It is not built, because real data has few turns that pass the cap.

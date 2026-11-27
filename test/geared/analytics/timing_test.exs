@@ -263,6 +263,65 @@ defmodule Geared.Analytics.TimingTest do
     assert_in_delta human_seconds(f), 60, 0.01
   end
 
+  test "the human seconds of several windows from one query equal one query each", %{
+    at: at,
+    filters: f
+  } do
+    # Two people, with turns and waits over the ends of the windows.
+    for {session, who, offset} <- [{"w1", "ana@acme.com", 0}, {"w2", "bo@acme.com", 30}] do
+      for s <- [0, 400, 800] do
+        prompt(session, at.(s + offset), "user.email": who)
+        hook(session, "Stop", at.(s + offset + 300), %{"user_email" => who})
+      end
+    end
+
+    windows = [
+      {at.(-60), at.(350)},
+      {at.(350), at.(700)},
+      {at.(700), at.(1200)},
+      {at.(-60), at.(1200)}
+    ]
+
+    by_window = Timing.human_seconds_windows(f, windows)
+
+    for {since, until} = w <- windows do
+      one = Timing.human_seconds(%{f | since: since, until: until})
+      assert_in_delta by_window[w].total, one.total, 1.0e-6
+      assert Map.keys(by_window[w].teams) == Map.keys(one.teams)
+      for {team, v} <- one.teams, do: assert_in_delta(by_window[w].teams[team], v, 1.0e-6)
+    end
+
+    assert by_window[{at.(-60), at.(1200)}].total > 0
+  end
+
+  test "a person in two teams counts in both teams and once in the total", %{
+    at: at,
+    filters: f
+  } do
+    for {session, who, team, s} <- [
+          {"t1", "ana@acme.com", "platform", 0},
+          {"t2", "ana@acme.com", "data", 100},
+          {"t3", "bo@acme.com", "platform", 30}
+        ] do
+      prompt(session, at.(s), "user.email": who, "team.name": team)
+      hook(session, "Stop", at.(s + 300), %{"user_email" => who})
+    end
+
+    # A session without a person counts on its own: 500 to 560.
+    prompt("t4", at.(500))
+    hook("t4", "Stop", at.(560))
+
+    # ana: 0 to 400 over two sessions, bo: 30 to 330.
+    assert %{total: total, teams: teams, people: people} = Timing.human_seconds(f)
+    assert_in_delta total, 400 + 300 + 60, 1.0e-6
+    assert_in_delta teams["platform"], 300 + 300 + 60, 1.0e-6
+    assert_in_delta teams["data"], 300, 1.0e-6
+    assert Map.keys(people) |> Enum.sort() == [nil, "ana@acme.com", "bo@acme.com"]
+    assert_in_delta people["ana@acme.com"], 400, 1.0e-6
+    assert_in_delta people[nil], 60, 1.0e-6
+    assert_in_delta Enum.sum(Map.values(people)), total, 1.0e-6
+  end
+
   test "an autonomous session has turns but no human prompts and no human time", %{
     at: at,
     filters: f

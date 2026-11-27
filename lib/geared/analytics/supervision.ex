@@ -120,8 +120,7 @@ defmodule Geared.Analytics.Supervision do
       filters,
       """
       SELECT person,
-        coalesce(sum(extract(epoch FROM next_at - ended_at)) FILTER (WHERE interactive
-          AND next_at >= $1 AND next_at < $2 AND next_at - ended_at <= interval '#{Timing.away()} seconds'), 0) AS wait,
+        coalesce(sum(extract(epoch FROM answer_at - ended_at)) FILTER (WHERE #{Timing.counted_wait()}), 0) AS wait,
         count(*) FILTER (WHERE interactive AND short AND started_at >= $1 AND started_at < $2) AS short
       FROM rows WHERE person IS NOT NULL GROUP BY person
       """

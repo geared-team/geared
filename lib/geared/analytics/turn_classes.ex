@@ -10,7 +10,10 @@ defmodule Geared.Analytics.TurnClasses do
 
   1. Agent-started (excluded): an agent started the prompt (`prompt_origin`
      `agent`, `cross_session` or `task`), or the turn before ended with a
-     session cron, so the cron can have started this prompt.
+     session cron, so the cron can have started this prompt. The rollup
+     computes this fact once as the column `agent_started`, and the human
+     time reads the same column (`Geared.Analytics.Timing`): the wait
+     before such a prompt is not human time.
   2. Housekeeping (neutral): a built-in slash command in `@housekeeping`,
      such as `compact` or `clear`.
   3. Plan (steering): the prompt is in plan mode, or the turn before left
@@ -75,7 +78,7 @@ defmodule Geared.Analytics.TurnClasses do
 
   @housekeeping ~w(compact clear context cost memory model config status resume rewind help exit)
 
-  @features ~w(origin command_name command_source permission_mode own_length paste_ratio paste_estimated structure ack previous_status after_question after_rejection after_plan after_crons)
+  @features ~w(agent_started origin command_name command_source permission_mode own_length paste_ratio paste_estimated structure ack previous_status after_question after_rejection after_plan after_crons)
 
   @text ~w(1-19 20-99 100-499 500-1999 2000+)
   @long ~w(20-99 100-499 500-1999 2000+)
@@ -106,8 +109,7 @@ defmodule Geared.Analytics.TurnClasses do
     @rules |> Map.fetch!(version) |> Enum.find("unclassified", &rule?(&1, turn))
   end
 
-  defp rule?("agent_started", t),
-    do: t.origin in ~w(agent cross_session task) or t.after_crons == true
+  defp rule?("agent_started", t), do: t.agent_started == true
 
   defp rule?("housekeeping", t),
     do: t.command_source == "builtin" and t.command_name in @housekeeping

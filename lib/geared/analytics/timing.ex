@@ -13,16 +13,28 @@ defmodule Geared.Analytics.Timing do
     there is no such turn end before the next human prompt, the turn ends
     at the last event before that prompt. Agent working time is the time in
     turns.
-  - Waits: from the end of a turn to the next human prompt. This is human
-    response time. A wait of more than 15 minutes is time away: it adds 0
-    and ends the human interval.
-  - Human intervals: from a human prompt through its turn, and through the
-    wait when the wait is 15 minutes or less. Only interactive sessions
-    (`Geared.Analytics.Modes`) have human intervals and waits.
+  - Human actions: the prompt of a turn when a person started it, the
+    decisions by hand and the interrupts inside it. A prompt that an agent
+    started (`agent_started`) is not a human action.
+  - Waits: from the end of a turn to the human action that answers it: the
+    next prompt when a person started it, or the end of the session,
+    whichever comes first. This is human response time. A wait before a
+    prompt that an agent started has no answer, so it is not human time.
+  - Human segments (`segments/2`), with a threshold of 15 minutes:
+    - Agent running: from the first human action of a turn to its end, but
+      only until 15 minutes after the last human action. A person counts as
+      present for at most 15 minutes without an action.
+    - Wait: the whole wait, when it is 15 minutes or less. A longer wait is
+      time away: it adds 0.
+    Only interactive sessions (`Geared.Analytics.Modes`) have human
+    segments and waits.
 
-  A window cuts the turns and the human intervals at its start and its
-  end. A prompt counts in the window of its time, and a wait in the window
-  of the prompt that ends it.
+  A window cuts the turns and the segments at its start and its end. A
+  prompt counts in the window of its time, and a wait in the window of the
+  action that ends it.
+
+  No study validates the threshold, so `band/2` gives the human time at 5,
+  15 and 30 minutes from the same turn rows.
 
   Human prompts:
 
@@ -35,7 +47,7 @@ defmodule Geared.Analytics.Timing do
   - Else the prompts are the OpenTelemetry prompts, or the hook prompts
     when the session has no OpenTelemetry prompt (Cursor, OpenCode).
 
-  The human time of a person is the union of the human intervals of all
+  The human time of a person is the union of the human segments of all
   their sessions, so two parallel sessions count once. The human time of a
   team is the sum over its people. A session without a person counts
   alone. Claude Code also measures keyboard time (`active_time` of type
@@ -49,78 +61,228 @@ defmodule Geared.Analytics.Timing do
   alias Geared.Rollups
 
   @away 15 * 60
+  @band [5 * 60, 15 * 60, 30 * 60]
   @short 20
 
   def short_threshold, do: @short
   def away, do: @away
 
+  @doc "The thresholds of the sensitivity band, in seconds."
+  def band, do: @band
+
+  @doc """
+  SQL for the human segments of the turn rows of the query `turns`, with a
+  threshold of `away` seconds: each interactive turn row with `kind`
+  (`running` or `wait`) and the times `s` and `f`. Empty segments are not
+  there. `session_spans` merges these segments at the default threshold,
+  and `Geared.Analytics.AttentionFlow` sweeps the same ones, so the two
+  give the same human time.
+  """
+  def segments(turns, away \\ @away) do
+    """
+    SELECT t.*, x.kind, x.s, x.f FROM (#{turns}) t
+    CROSS JOIN LATERAL (VALUES
+      ('running', first_action, #{running_end(away)}),
+      ('wait', ended_at, #{wait_end(away)})
+    ) x(kind, s, f)
+    WHERE t.interactive AND x.f > x.s
+    """
+  end
+
+  @doc """
+  SQL for the end of the Agent running segment of a turn row: the turn end,
+  or `away` seconds after the last human action when that is earlier. The
+  segment starts at `first_action`, and has no start when that is NULL.
+  """
+  def running_end(away \\ @away), do: "least(ended_at, last_action + interval '#{away} seconds')"
+
+  @doc """
+  SQL for the end of the wait segment of a turn row: the answer when the
+  wait is `away` seconds or less, else NULL.
+  """
+  def wait_end(away \\ @away),
+    do: "CASE WHEN answer_at - ended_at <= interval '#{away} seconds' THEN answer_at END"
+
+  @doc "SQL for the turn rows whose wait counts in the window `$1` to `$2`."
+  def counted_wait,
+    do:
+      "interactive AND answer_at >= $1 AND answer_at < $2 AND answer_at - ended_at <= interval '#{@away} seconds'"
+
   @doc """
   SQL that sums the seconds that at least one interval covers, for each
   group of `keys`, from a query `intervals` with the columns `s` and `f`
-  and the keys. Sorted by start, an interval starts a new group when it
-  starts after the end of the group, so touching intervals merge.
+  and the keys. Sorted by start, an interval adds only its part after the
+  latest end of the intervals before it, because those intervals cover all
+  the time from its start to that end. One sort and one window give the
+  union.
   """
   def union_seconds(intervals, keys) do
     partition = Enum.join(keys, ", ")
 
     """
-    SELECT #{partition}, sum(extract(epoch FROM gf - gs)) AS seconds FROM (
-      SELECT #{partition}, grp, min(s) AS gs, max(f) AS gf FROM (
-        SELECT *, count(*) FILTER (WHERE prev IS NULL OR s > prev)
-          OVER (PARTITION BY #{partition} ORDER BY s, f ROWS UNBOUNDED PRECEDING) AS grp
-        FROM (
-          SELECT *, max(f) OVER (PARTITION BY #{partition} ORDER BY s, f
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev
-          FROM (#{intervals}) i
-        ) p
-      ) g
-      GROUP BY #{partition}, grp
-    ) m
+    SELECT #{partition},
+      sum(greatest(extract(epoch FROM f - greatest(s, coalesce(prev, s))), 0)) AS seconds
+    FROM (
+      SELECT *, max(f) OVER (PARTITION BY #{partition} ORDER BY s, f
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev
+      FROM (#{intervals}) i
+    ) p
     GROUP BY #{partition}
     """
   end
 
   @doc """
   SQL for the engaged spans in `rows` (`session_spans`), cut at the
-  window: `s`, `f`, the `team` and `who`, the person or the session
-  without one.
+  window: `s`, `f`, the `team`, the `person` and `who`, a hash of the
+  person or of the session without one.
   """
   def human_sql do
     """
-    SELECT team, coalesce(person, 'session:' || session_id) AS who, person,
+    SELECT team, #{who()} AS who, person,
       greatest(started_at, $1) AS s, least(ended_at, $2) AS f
     FROM rows WHERE true
     """
   end
 
+  # The person of a row, or the session without one, as a 64-bit hash: a
+  # sort by a number is faster than a sort by text. Two of 10^5 people or
+  # sessions have the same hash with a chance of about 1 in 10^9.
+  defp who, do: "hashtextextended(coalesce(person, 'session:' || session_id), 0)"
+
   @doc """
   The human seconds in the filters: `total` sums the people, and `teams`
   sums the people of each team. A person who works for two teams counts in
-  both teams, and once in the total.
+  both teams, and once in the total. `people` has the seconds of each
+  person, and under nil the seconds of the sessions without a person, each
+  session on its own. So `total` is the sum of the `people` values.
   """
   def human_seconds(filters) do
-    rows =
-      Rollups.all(
-        "session_spans",
-        filters,
-        """
-        , h AS (#{human_sql()})
-        SELECT false AS total, team, sum(seconds) AS seconds
-        FROM (#{union_seconds("SELECT * FROM h", ["team", "who"])}) t GROUP BY team
-        UNION ALL
-        SELECT true, NULL, sum(seconds) FROM (#{union_seconds("SELECT * FROM h", ["who"])}) t
-        """
-      )
-
-    %{
-      total: Enum.find_value(rows, 0.0, &(&1.total && float(&1.seconds))),
-      teams: for(%{total: false} = r <- rows, into: %{}, do: {r.team, float(r.seconds)})
-    }
+    filters |> human_seconds_windows([{filters.since, filters.until}]) |> Map.values() |> hd()
   end
 
   @doc """
-  Human prompts, short prompts (under #{@short} characters) and the waits
-  in the filters: their count, their sum and their median in seconds. All
+  The human seconds of several windows of the same filters, from one
+  query: a map from `{since, until}` to the result of `human_seconds/1` for
+  that window. The ends of the windows cut the time into pieces, and the
+  union of a person in a window is the sum of their unions in its pieces.
+  So the query reads and sorts each span once, not once for each window.
+  The union of a person in one team is also their part of the total, so
+  only the people of two or more teams need a second union.
+  Each window must be a whole number of pieces, which holds when the
+  windows only touch or nest at their ends, as on the home page.
+  """
+  def human_seconds_windows(filters, windows) do
+    bounds =
+      windows
+      |> Enum.flat_map(&Tuple.to_list/1)
+      |> Enum.uniq_by(&DateTime.to_unix(&1, :microsecond))
+      |> Enum.sort(DateTime)
+
+    pieces = Enum.zip(bounds, tl(bounds))
+    naive = &DateTime.to_naive/1
+
+    rows =
+      Rollups.all(
+        "session_spans",
+        %{filters | since: hd(bounds), until: List.last(bounds)},
+        """
+        , p AS (SELECT * FROM unnest($9::timestamp[], $10::timestamp[]) AS p(ps, pf)),
+        h AS (
+          SELECT p.ps, x.team, x.who, x.person, greatest(x.s, p.ps) AS s, least(x.f, p.pf) AS f
+          FROM (#{human_sql()}) x JOIN p ON x.f > p.ps AND x.s < p.pf
+        )
+        , u AS (#{union_seconds("SELECT * FROM h", ["ps", "team", "who"])}),
+        multi AS (SELECT ps, who FROM u GROUP BY ps, who HAVING count(*) > 1),
+        names AS (SELECT DISTINCT who, person FROM h)
+        SELECT ps, false AS total, team, NULL AS person, sum(seconds) AS seconds
+        FROM u GROUP BY ps, team
+        UNION ALL
+        SELECT ps, true, NULL, names.person, sum(seconds) FROM (
+          SELECT ps, who, seconds FROM u WHERE NOT EXISTS
+            (SELECT 1 FROM multi m WHERE m.ps = u.ps AND m.who = u.who)
+          UNION ALL
+          SELECT ps, who, seconds
+          FROM (#{union_seconds("SELECT h.* FROM h JOIN multi USING (ps, who)", ["ps", "who"])}) m
+        ) t JOIN names USING (who)
+        GROUP BY ps, names.person
+        """,
+        [Enum.map(pieces, &naive.(elem(&1, 0))), Enum.map(pieces, &naive.(elem(&1, 1)))]
+      )
+      |> Enum.group_by(
+        &(&1.ps
+          |> DateTime.from_naive!("Etc/UTC")
+          |> DateTime.to_unix(:microsecond))
+      )
+
+    Map.new(windows, fn {since, until} = window ->
+      inside =
+        for {ps, pf} <- pieces,
+            DateTime.compare(ps, since) != :lt and DateTime.compare(pf, until) != :gt,
+            row <- Map.get(rows, DateTime.to_unix(ps, :microsecond), []),
+            do: row
+
+      {window,
+       %{
+         total: inside |> Enum.filter(& &1.total) |> Enum.sum_by(&float(&1.seconds)),
+         teams: sum_by_key(for(%{total: false} = r <- inside, do: {r.team, r.seconds})),
+         people: sum_by_key(for(%{total: true} = r <- inside, do: {r.person, r.seconds}))
+       }}
+    end)
+  end
+
+  defp sum_by_key(pairs) do
+    Enum.reduce(pairs, %{}, fn {k, v}, acc -> Map.update(acc, k, float(v), &(&1 + float(v))) end)
+  end
+
+  @doc """
+  The human seconds in the filters for each item of `aways`, as a map. A
+  threshold of `band/0` gives the sum over the people of the union of the
+  segments at that threshold, from the turn rows, so 15 minutes equals the
+  total of `human_seconds/1`. `:uncapped` gives the union of the whole
+  turns and the waits of 15 minutes or less, which is Agent running
+  without its cap, plus the waits.
+  """
+  def band(filters, aways \\ @band) do
+    turns =
+      "SELECT session_id, person, interactive, started_at, first_action, last_action, ended_at, answer_at FROM rows"
+
+    segments =
+      Enum.map_join(aways, " UNION ALL ", fn away ->
+        "SELECT '#{away}' AS away, session_id, person, s, f FROM (#{band_segments(turns, away)}) s_#{away}"
+      end)
+
+    found =
+      Rollups.all(
+        "session_turns",
+        filters,
+        """
+        , h AS (
+          SELECT away, #{who()} AS who, greatest(s, $1) AS s, least(f, $2) AS f
+          FROM (#{segments}) x WHERE f > $1 AND s < $2
+        )
+        SELECT away, sum(seconds) AS seconds FROM (#{union_seconds("SELECT * FROM h", ["away", "who"])}) u
+        GROUP BY away
+        """
+      )
+      |> Map.new(&{&1.away, float(&1.seconds)})
+
+    Map.new(aways, &{&1, Map.get(found, to_string(&1), 0.0)})
+  end
+
+  defp band_segments(turns, :uncapped) do
+    """
+    SELECT t.*, x.s, x.f FROM (#{turns}) t
+    CROSS JOIN LATERAL (VALUES (started_at, ended_at), (ended_at, #{wait_end()})) x(s, f)
+    WHERE t.interactive AND x.f > x.s
+    """
+  end
+
+  defp band_segments(turns, away), do: segments(turns, away)
+
+  @doc """
+  Human prompts, short prompts (under #{@short} characters) and the
+  counted waits in the filters: their count, their sum and their median in
+  seconds. All
   of them come from interactive sessions only, so the prompts of a script
   do not count as human attention.
   """
@@ -131,8 +293,8 @@ defmodule Geared.Analytics.Timing do
         filters,
         """
         , w AS (
-          SELECT extract(epoch FROM next_at - ended_at)::float8 AS wait FROM rows
-          WHERE interactive AND next_at >= $1 AND next_at < $2 AND next_at - ended_at <= interval '#{@away} seconds'
+          SELECT extract(epoch FROM answer_at - ended_at)::float8 AS wait FROM rows
+          WHERE #{counted_wait()}
         )
         SELECT
           (SELECT count(*) FROM rows WHERE interactive AND started_at >= $1 AND started_at < $2) AS prompts,
