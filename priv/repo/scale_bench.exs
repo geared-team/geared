@@ -253,6 +253,8 @@ pages = [
    end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
+  {"/health",
+   fn f -> f |> Geared.Analytics.Health.rows() |> Geared.Analytics.Health.summary() end},
   # A lead: the person rows of every person of the view.
   {"/skills",
    fn f ->

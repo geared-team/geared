@@ -1,0 +1,153 @@
+defmodule Geared.Analytics.HealthTest do
+  use Geared.DataCase, async: true
+
+  import Geared.Fixtures
+  import Geared.AccountsFixtures
+  alias Geared.Ingest
+  alias Geared.Analytics.Health
+
+  @all %{teams: :all, person: nil, agent: nil}
+
+  defp window(since, until), do: Map.merge(@all, %{since: since, until: until})
+
+  # The last day, for the hook rows, which take the time of the client.
+  defp today, do: window(DateTime.add(DateTime.utc_now(), -86_400), DateTime.utc_now())
+
+  defp row(rows, person), do: Enum.find(rows, &(&1.person == person))
+
+  defp states(row), do: Map.new(row.signals, fn {k, s} -> {k, s.state} end)
+
+  defp hook(session, event, body, agent \\ "claude_code") do
+    Ingest.hook(Map.merge(%{"session_id" => session, "hook_event_name" => event}, body), %{
+      "x-geared-agent" => agent,
+      "x-geared-time" => "#{System.system_time(:millisecond) - 60_000}"
+    })
+  end
+
+  test "reads the signals of real Claude Code captures as present, missing or unknown" do
+    # A Bash call without tool details, and a Skill call with the skill name.
+    Ingest.ingest("logs", otlp("claude_logs"))
+    Ingest.ingest("logs", otlp("claude_skill_logs"))
+
+    rows = Health.rows(window(~U[2026-11-25 00:00:00Z], ~U[2026-11-28 00:00:00Z]))
+
+    plain = row(rows, "redacted-user.email")
+    skill = row(rows, "probe@example.com")
+
+    assert %{otel: :present, hook: :missing, tool_details: :missing, config: :missing} =
+             states(plain)
+
+    assert states(skill).tool_details == :present
+    assert plain.agents == ["claude_code"]
+    assert plain.versions == [{"claude_code", "2.1.332"}]
+    assert plain.signals.version.state == :present
+    assert plain.signals.tool_details.at == nil
+    assert %DateTime{} = plain.signals.otel.at
+  end
+
+  test "a signal that no agent of the person can send is unknown, not missing" do
+    # Cursor sends the person in its hooks, a skill list, and prompt
+    # features, but no permission mode and no OpenTelemetry here.
+    common = %{"user_email" => "cara@example.com"}
+    hook("c1", "sessionStart", Map.put(common, "geared_config", %{"skills" => []}), "cursor")
+
+    hook(
+      "c1",
+      "beforeSubmitPrompt",
+      Map.merge(common, %{"prompt_id" => "p1", "own_length" => "20-99", "paste_ratio" => "none"}),
+      "cursor"
+    )
+
+    cara = today() |> Health.rows() |> row("cara@example.com")
+
+    assert %{
+             hook: :present,
+             otel: :missing,
+             config: :present,
+             skills: :present,
+             prompt_features: :present,
+             permission_mode: :unknown,
+             tool_details: :unknown,
+             version: :unknown
+           } = states(cara)
+  end
+
+  test "an older client without a skill list or prompt features gives missing signals" do
+    common = %{"user_email" => "olga@example.com", "permission_mode" => "default"}
+
+    hook(
+      "o1",
+      "SessionStart",
+      Map.put(common, "geared_config", %{"CLAUDE.md" => "0123456789abcdef"})
+    )
+
+    hook("o1", "UserPromptSubmit", Map.put(common, "prompt_id", "p1"))
+
+    olga = today() |> Health.rows() |> row("olga@example.com")
+
+    assert %{
+             config: :present,
+             skills: :missing,
+             prompt_features: :missing,
+             permission_mode: :present
+           } =
+             states(olga)
+
+    assert olga.signals.skills.at == nil
+  end
+
+  test "sessions without a person give one row for each agent" do
+    hook("anon", "Stop", %{}, "opencode")
+
+    [row] = Health.rows(today())
+    assert row.person == nil
+    assert row.agents == ["opencode"]
+    assert %{hook: :present, otel: :unknown, config: :unknown} = states(row)
+  end
+
+  test "a person on the roster without data misses OpenTelemetry and the hook" do
+    user_fixture(email: "rita@example.com", teams: ["platform"])
+
+    rita = today() |> Health.rows() |> row("rita@example.com")
+
+    assert %{otel: :missing, hook: :missing, tool_details: :unknown, skills: :unknown} =
+             states(rita)
+
+    assert rita.last_seen == nil
+    assert rita.agents == []
+  end
+
+  test "the summary counts people who send a signal against people for whom it applies" do
+    user_fixture(email: "rita@example.com", teams: ["platform"])
+
+    hook(
+      "c1",
+      "sessionStart",
+      %{"user_email" => "cara@example.com", "geared_config" => %{"skills" => []}},
+      "cursor"
+    )
+
+    hook("anon", "Stop", %{}, "opencode")
+
+    rows = Health.rows(today())
+    summary = Health.summary(rows)
+
+    # Cara and Rita are people. The OpenCode row has no person and does not count.
+    assert summary.hook == {1, 2}
+    assert summary.otel == {0, 2}
+    assert summary.skills == {1, 1}
+    assert summary.permission_mode == {0, 0}
+    assert Health.gap(today(), :otel) == {2, 2}
+  end
+
+  test "the team and person filters keep only the rows of the viewer" do
+    user_fixture(email: "rita@example.com", teams: ["platform"])
+    user_fixture(email: "max@example.com", teams: ["billing"])
+
+    lead = Map.merge(today(), %{teams: ["platform"]})
+    assert [%{person: "rita@example.com"}] = Health.rows(lead)
+
+    member = Map.merge(today(), %{teams: ["billing"], person: "max@example.com"})
+    assert [%{person: "max@example.com"}] = Health.rows(member)
+  end
+end
