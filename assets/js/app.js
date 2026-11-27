@@ -37,13 +37,20 @@ topbar.config({barColors: {0: "#29d"}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
-// The date range follows the tab. The date picker keeps the range of the
-// URL (GearedWeb.DatePicker), and a link to another page without a range
-// gets it. The link keeps its own href, so a later range replaces this one.
+// The date range follows the tab. A range that the person picks in the
+// range row stays for the tab: a preset here, the calendar in
+// GearedWeb.DatePicker. A link to another page without a range gets it.
+// The link keeps its own href, so a later range replaces this one.
 const RANGE_KEYS = ["range", "from", "to"]
 const carryRange = (e) => {
   const link = e.target.closest?.("a[data-phx-link]")
   if (!link) return
+  if (link.closest("#range-row")) {
+    if (e.type === "pointerdown") return
+    const picked = new URL(link.href).searchParams.get("range")
+    try { sessionStorage.setItem("geared:range", `range=${picked}`) } catch (_) {}
+    return
+  }
   let saved
   try { saved = sessionStorage.getItem("geared:range") } catch (_) { return }
   // A new href from the server replaces the one that this function set.

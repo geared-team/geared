@@ -78,7 +78,8 @@ defmodule GearedWeb.DateRange do
       nil ->
         key = if List.keymember?(@presets, params["range"], 0), do: params["range"], else: default
         {_, _, days} = List.keyfind(@presets, key, 0)
-        from = if days, do: Date.add(today, 1 - days), else: first_day || today
+        # The first day of a rolling window is the day of its start.
+        from = if days, do: Date.add(today, -days), else: first_day || today
         %{base | key: key, days: days, since: first, from: from, to: today}
     end
   end

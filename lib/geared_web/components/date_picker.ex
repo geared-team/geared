@@ -8,8 +8,9 @@ defmodule GearedWeb.DatePicker do
   URL once with `from` and `to` (see `GearedWeb.DateRange`). The other
   parameters of the URL stay.
 
-  When the URL has a range, the hook keeps it for the tab, and `app.js`
-  adds it to the links to other pages.
+  A range that the person picks in the range row (a preset or the
+  calendar) stays for the tab: `app.js` adds it to the links to other
+  pages.
   """
 
   use Phoenix.Component
@@ -38,7 +39,6 @@ defmodule GearedWeb.DatePicker do
       data-min={@range.first && Date.to_iso8601(@range.first)}
       data-label={@label}
       data-query={URI.encode_query(DateRange.query(@range))}
-      data-chosen={to_string(Enum.any?(~w(range from to), &Map.has_key?(@range.query, &1)))}
       data-tz={Geared.Analytics.timezone()}
     >
       <button
@@ -110,12 +110,17 @@ defmodule GearedWeb.DatePicker do
           document.addEventListener("pointerdown", this.onOutside)
           document.addEventListener("keydown", this.onEscape)
           this.wide.addEventListener("change", this.onResize)
+          this.query = this.el.dataset.query
           this.read()
         },
 
+        // A new range closes the calendar. Another render, such as new data,
+        // keeps it open with the day already picked.
         updated() {
+          const query = this.el.dataset.query
           this.read()
-          this.close(false)
+          if (query !== this.query) this.close(false)
+          this.query = query
         },
 
         destroyed() {
@@ -131,9 +136,6 @@ defmodule GearedWeb.DatePicker do
           this.to = parse(d.to)
           this.today = parse(d.today)
           this.min = parse(d.min)
-          if (d.chosen === "true") {
-            try { sessionStorage.setItem("geared:range", d.query) } catch (_) {}
-          }
           this.trigger.dataset.active = String(this.custom)
           this.trigger.title = d.label
           this.trigger.querySelector("[data-trigger-label]").textContent = this.custom ? d.label : "Dates"
@@ -328,6 +330,7 @@ defmodule GearedWeb.DatePicker do
           url.searchParams.delete("range")
           url.searchParams.set("from", iso(a))
           url.searchParams.set("to", iso(b))
+          try { sessionStorage.setItem("geared:range", `from=${iso(a)}&to=${iso(b)}`) } catch (_) {}
           this.close(true)
           this.js().patch(url.pathname + url.search)
         },
