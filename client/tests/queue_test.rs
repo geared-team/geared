@@ -1,6 +1,6 @@
 use geared::{
     installed_skills, keep, next_wait, outcome, queue_event, queued, request, status, sync,
-    HookOptions, Sent, SyncOptions, MAX_SKILLS, MAX_SKILL_NAME,
+    HookOptions, Sent, SyncOptions, MAX_DESCRIPTION_BYTES, MAX_SKILLS, MAX_SKILL_NAME,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -559,11 +559,13 @@ fn session_starts_send_the_names_and_scopes_of_the_installed_skills() {
         json!([
             { "name": "deploy", "scope": "personal" },
             { "name": "deploy", "scope": "project" },
-            { "name": "hello", "scope": "project", "folder": "hello-dir" },
-            { "name": "review", "scope": "project" }
+            { "name": "hello", "scope": "project", "folder": "hello-dir", "description_bytes": 7 },
+            { "name": "review", "scope": "project", "description_bytes": 7 }
         ])
     );
-    assert!(!Value::Array(skills).to_string().contains("Secret"));
+    let sent = Value::Array(skills).to_string();
+    assert!(!sent.contains("Secret"));
+    assert!(!sent.contains("Say hi"));
     // A session in the home folder sends the personal skills once.
     assert_eq!(
         Value::Array(installed_skills(&home, None, &home)),
@@ -574,6 +576,70 @@ fn session_starts_send_the_names_and_scopes_of_the_installed_skills() {
         installed_skills(&cwd, None, &temp_home("skills-empty")).len(),
         2
     );
+}
+
+#[test]
+fn sends_the_length_in_bytes_of_each_skill_description() {
+    let home = temp_home("skills-descriptions");
+    let dir = home.join(".claude/skills");
+    let long = format!("---\ndescription: {}\n---\n", "x".repeat(200_000));
+    let cases = [
+        ("plain", "---\ndescription: Say hi.\n---\n", Some(7)),
+        (
+            "comment",
+            "---\ndescription: Say hi. # note\n---\n",
+            Some(7),
+        ),
+        (
+            "plain-lines",
+            "---\ndescription: Say\n  hi.\nname: plain-lines\n---\n",
+            Some(7),
+        ),
+        ("single", "---\ndescription: 'It''s'\n---\n", Some(4)),
+        (
+            "double",
+            "---\ndescription: \"Say \\\"hi\\\"\" # note\n---\n",
+            Some(8),
+        ),
+        (
+            "folded",
+            "---\ndescription: >-\n  Say\n  hi.\n\n  Bye.\nname: folded\n---\n",
+            Some(12),
+        ),
+        (
+            "literal",
+            "---\ndescription: |\n  Say\n    hi.\n---\n",
+            Some(9),
+        ),
+        ("utf8", "---\ndescription: Café ✓\n---\n", Some(9)),
+        ("capped", long.as_str(), Some(MAX_DESCRIPTION_BYTES)),
+        ("no-front-matter", "description: Say hi.\n", None),
+        (
+            "no-description",
+            "---\nname: no-description\n---\ndescription: Say hi.\n",
+            None,
+        ),
+        (
+            "nested",
+            "---\nmetadata:\n  description: Say hi.\n---\n",
+            None,
+        ),
+        ("empty", "---\ndescription: ''\n---\n", None),
+    ];
+    for (folder, text, _) in &cases {
+        skill(&dir, folder, text);
+    }
+
+    let skills = installed_skills(&temp_home("skills-descriptions-cwd"), None, &home);
+
+    for (folder, _, bytes) in cases {
+        let sent = skills.iter().find(|s| s["name"] == folder).unwrap();
+        assert_eq!(
+            sent.get("description_bytes"),
+            bytes.map(|b| json!(b)).as_ref(),
+            "{folder}"
+        );
+    }
 }
 
 #[test]

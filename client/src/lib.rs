@@ -456,11 +456,14 @@ fn keep_keys(event: &Value, extra: &[&str]) -> Value {
 pub const MAX_SKILLS: usize = 100;
 /// The most characters of a skill name or folder.
 pub const MAX_SKILL_NAME: usize = 64;
+/// The largest `description_bytes` that a skill reports.
+pub const MAX_DESCRIPTION_BYTES: usize = 100_000;
 
 /// Hashes of the files that shape how an agent works, and the names of the
 /// installed skills, so Geared can compare sessions with different
-/// configurations. Only the hashes and the skill names leave the machine,
-/// never the content. A missing file has no entry.
+/// configurations. Only the hashes, the skill names and the lengths of the
+/// skill descriptions leave the machine, never the content. A missing file
+/// has no entry.
 pub fn config_fingerprint(cwd: &Path) -> Value {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -492,7 +495,8 @@ pub fn config_fingerprint(cwd: &Path) -> Value {
 /// with a `SKILL.md`. Its name is the `name` of the front matter, else the
 /// folder name, as in Claude Code. `folder` is there only when it differs
 /// from the name, because Claude Code reports a skill under both names.
-/// Sorted by name and scope, at most `MAX_SKILLS`, each name and folder
+/// `description_bytes` is the length of the front matter `description`,
+/// there only when the skill has one. Sorted by name and scope, at most `MAX_SKILLS`, each name and folder
 /// cut to `MAX_SKILL_NAME` characters.
 pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Value> {
     let cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
@@ -511,7 +515,7 @@ pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Val
     }
     dirs.push(("personal", home.join(".claude/skills")));
 
-    let mut skills: Vec<(String, &str, String)> = vec![];
+    let mut skills: Vec<(String, &str, String, Option<usize>)> = vec![];
     for (scope, dir) in dirs {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
@@ -525,7 +529,7 @@ pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Val
                 .map(|n| clean_name(&n))
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| folder.clone());
-            skills.push((name, scope, folder));
+            skills.push((name, scope, folder, description_bytes(&text)));
         }
     }
     skills.sort();
@@ -533,26 +537,103 @@ pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Val
     skills
         .into_iter()
         .take(MAX_SKILLS)
-        .map(|(name, scope, folder)| {
+        .map(|(name, scope, folder, description_bytes)| {
             let mut skill = json!({ "name": name, "scope": scope });
             if folder != name {
                 skill["folder"] = json!(folder);
+            }
+            if let Some(bytes) = description_bytes {
+                skill["description_bytes"] = json!(bytes);
             }
             skill
         })
         .collect()
 }
 
-/// The `name` in the YAML front matter at the top of a `SKILL.md`.
-fn front_matter_name(text: &str) -> Option<String> {
+/// The lines of the YAML front matter at the top of a `SKILL.md`.
+fn front_matter(text: &str) -> Option<impl Iterator<Item = &str>> {
     let mut lines = text.lines();
     if lines.next()?.trim_end() != "---" {
         return None;
     }
-    lines
-        .take_while(|line| line.trim_end() != "---")
+    Some(lines.take_while(|line| line.trim_end() != "---"))
+}
+
+/// The `name` in the YAML front matter at the top of a `SKILL.md`.
+fn front_matter_name(text: &str) -> Option<String> {
+    front_matter(text)?
         .find_map(|line| line.strip_prefix("name:"))
         .map(|value| value.trim().trim_matches(['"', '\'']).to_string())
+}
+
+/// The length in bytes of the front matter `description`, read as YAML
+/// reads a plain, quoted, folded (`>`) or literal (`|`) scalar, without the
+/// whitespace around it. None when the description is missing or empty.
+fn description_bytes(text: &str) -> Option<usize> {
+    let mut lines = front_matter(text)?;
+    let first = lines
+        .find_map(|line| line.strip_prefix("description:"))?
+        .trim();
+    let rest: Vec<&str> = lines
+        .take_while(|line| line.trim().is_empty() || line.starts_with([' ', '\t']))
+        .collect();
+    let value = match first.chars().next() {
+        Some('|') => {
+            let indent = rest
+                .iter()
+                .find(|line| !line.trim().is_empty())
+                .map_or(0, |line| line.len() - line.trim_start().len());
+            rest.iter()
+                .map(|line| line.get(indent..).unwrap_or(line.trim_start()))
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        Some('>') => fold(rest),
+        Some(quote @ ('"' | '\'')) => unquote(quote, &fold(std::iter::once(first).chain(rest))),
+        _ => {
+            let first = first.split(" #").next().unwrap_or_default();
+            fold(std::iter::once(first).chain(rest))
+        }
+    };
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.len().min(MAX_DESCRIPTION_BYTES))
+}
+
+/// Lines folded as in YAML: a line break becomes a space, and an empty line
+/// becomes a line break.
+fn fold<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
+    let mut text = String::new();
+    for line in lines.into_iter().map(str::trim) {
+        if line.is_empty() {
+            text.push('\n');
+        } else {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push(' ');
+            }
+            text.push_str(line);
+        }
+    }
+    text
+}
+
+/// The text between the opening `quote` and its closing quote. In double
+/// quotes, a backslash escape counts as its one character. In single
+/// quotes, `''` is one quote.
+fn unquote(quote: char, raw: &str) -> String {
+    let mut chars = raw.chars().skip(1).peekable();
+    let mut text = String::new();
+    while let Some(c) = chars.next() {
+        if quote == '"' && c == '\\' {
+            text.extend(chars.next());
+        } else if quote == '\'' && c == '\'' && chars.peek() == Some(&'\'') {
+            text.push(chars.next().unwrap_or(c));
+        } else if c == quote {
+            break;
+        } else {
+            text.push(c);
+        }
+    }
+    text
 }
 
 /// A name without control characters, cut to `MAX_SKILL_NAME` characters.
