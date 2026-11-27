@@ -42,11 +42,15 @@ defmodule Geared.Analytics.Supervision do
   @long_day 10 * 3600
   @together 60
 
-  @doc "One row for each person with a session in the filters, in name order."
-  def load(filters) do
+  @doc """
+  One row for each person with a session in the filters, in name order.
+  `human` is the result of `Geared.Analytics.Timing.human_seconds/1` for
+  the window, when the caller has it already.
+  """
+  def load(filters, human \\ nil) do
     tz = Geared.Analytics.timezone()
     days = filters |> days(tz) |> Enum.group_by(& &1.person)
-    turns = filters |> turns() |> Map.new(&{&1.person, &1})
+    turns = filters |> turns(human) |> Map.new(&{&1.person, &1})
 
     for s <- sessions(filters, tz) do
       daily = Map.get(days, s.person, [])
@@ -103,7 +107,9 @@ defmodule Geared.Analytics.Supervision do
 
   # The human seconds, the wait seconds and the short prompts of each
   # person.
-  defp turns(filters) do
+  defp turns(filters, %{people: people}), do: turns(filters, people)
+
+  defp turns(filters, nil) do
     human =
       Rollups.all(
         "session_spans",
@@ -115,6 +121,10 @@ defmodule Geared.Analytics.Supervision do
       )
       |> Map.new(&{&1.person, Timing.float(&1.seconds)})
 
+    turns(filters, human)
+  end
+
+  defp turns(filters, human) do
     Rollups.all(
       "session_turns",
       filters,

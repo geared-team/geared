@@ -76,11 +76,15 @@ defmodule GearedWeb.PeopleLive do
     filters =
       Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
 
+    # One read of the spans gives the human time of the window and of the
+    # previous window to the per-person numbers and to the supervision load.
     # The per-person numbers run next to the other sections, so the page
     # waits for the slowest part, not for the sum.
-    numbers = Task.async(fn -> People.numbers(filters) end)
+    human = Task.async(fn -> People.human_seconds(filters) end)
     p = Analytics.people(filters)
-    load = Analytics.supervision(filters)
+    human = Task.await(human, :infinity)
+    numbers = Task.async(fn -> People.numbers(filters, human) end)
+    load = Analytics.supervision(filters, human[{filters.since, filters.until}])
     week = %{filters | since: DateTime.add(now, -7 * 86_400)}
     loom = Analytics.loom(week)
 

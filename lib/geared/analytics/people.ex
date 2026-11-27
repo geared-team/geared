@@ -17,7 +17,7 @@ defmodule Geared.Analytics.People do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, SessionFacts}
-  alias Geared.Analytics.Privacy
+  alias Geared.Analytics.{Overview, Privacy, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
@@ -303,21 +303,38 @@ defmodule Geared.Analytics.People do
   - `small`: for each of `:leverage`, `:cost` and `:slip`, whether the
     ratio comes from a small sample (`small_sample/1`).
 
+  `human` is the result of `human_seconds/1`, when the caller has it.
+
   The role rules decide who may see these rows: a member gets only their
   own row through the person filter (`Geared.Accounts.analytics_filters/3`).
   """
-  def numbers(filters) do
+  def numbers(filters, human \\ nil) do
     window = Geared.Analytics.previous_window(filters)
+    human = human || human_seconds(filters)
     # The two windows do not depend on each other, so they run at the same time.
-    current = Task.async(fn -> person_rows(filters) end)
-    before = if window, do: Map.new(person_rows(window), &{&1.person, &1}), else: %{}
+    current = Task.async(fn -> person_rows(filters, human) end)
+    before = if window, do: Map.new(person_rows(window, human), &{&1.person, &1}), else: %{}
 
     for row <- Task.await(current, :infinity) do
       Map.merge(row, %{previous: before[row.person], small: small_sample(row)})
     end
   end
 
-  defp person_rows(filters) do
+  @doc """
+  The human seconds of the window of the filters and of the previous
+  window (`Geared.Analytics.previous_window/1`), from one read of the spans
+  (`Geared.Analytics.Timing.human_seconds_windows/2`). The people page
+  gives them to `numbers/2` and to the supervision load.
+  """
+  def human_seconds(filters) do
+    window = Geared.Analytics.previous_window(filters)
+    human_seconds(filters, [filters | if(window, do: [window], else: [])])
+  end
+
+  defp human_seconds(filters, windows),
+    do: Timing.human_seconds_windows(filters, Enum.map(windows, &{&1.since, &1.until}))
+
+  defp person_rows(filters, human) do
     sessions =
       Rollups.all(
         "session_hours",
@@ -326,7 +343,7 @@ defmodule Geared.Analytics.People do
       )
       |> Map.new(&{&1.person, &1.sessions})
 
-    for row <- Geared.Analytics.Overview.by_person(filters),
+    for row <- Overview.by_person(filters, human[{filters.since, filters.until}]),
         do: Map.put(row, :sessions, Map.get(sessions, row.person, 0))
   end
 
@@ -361,13 +378,23 @@ defmodule Geared.Analytics.People do
   is nil for a week without numbers. Four weeks run at the same time.
   """
   def trend(%{person: person} = filters, weeks \\ 8) when is_binary(person) do
-    (weeks - 1)..0//-1
-    |> Task.async_stream(
-      fn k ->
+    windows =
+      for k <- (weeks - 1)..0//-1 do
         until = DateTime.add(filters.until, -k * 7 * 86_400)
-        week = %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
-        row = week |> Geared.Analytics.Overview.by_person() |> Enum.find(&(&1.person == person))
-        {until, row && Map.put(row, :small, small_sample(row))}
+        %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
+      end
+
+    human = human_seconds(filters, windows)
+
+    windows
+    |> Task.async_stream(
+      fn week ->
+        row =
+          week
+          |> Overview.by_person(human[{week.since, week.until}])
+          |> Enum.find(&(&1.person == person))
+
+        {week.until, row && Map.put(row, :small, small_sample(row))}
       end,
       max_concurrency: 4,
       timeout: :infinity

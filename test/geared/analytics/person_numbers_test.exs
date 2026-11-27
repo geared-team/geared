@@ -143,6 +143,11 @@ defmodule Geared.Analytics.PersonNumbersTest do
            }
 
     assert human.total == 1550.0
+
+    # The people page gives the same human time to the supervision load.
+    load = Geared.Analytics.Supervision.load(filters)
+    assert Geared.Analytics.Supervision.load(filters, human) == load
+    assert Enum.find(load, &(&1.person == "cy@acme.com")).human_hours * 3600 == 200.0
   end
 
   test "a person from the hook rows only gets the deliveries of their sessions", %{

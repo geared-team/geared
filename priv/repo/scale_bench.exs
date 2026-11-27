@@ -83,12 +83,14 @@ pages = [
      period = Analytics.period(f)
      Leverage.report_data(f, period)
    end},
-  # The LiveView runs the per-person numbers next to the other calls.
+  # The calls of the LiveView, in the same order and with the same tasks.
   {"/people",
    fn f ->
-     numbers = Task.async(fn -> Geared.Analytics.People.numbers(f) end)
+     human = Task.async(fn -> Geared.Analytics.People.human_seconds(f) end)
      Analytics.people(f)
-     f |> Analytics.supervision() |> Analytics.supervision_teams([])
+     human = Task.await(human, :infinity)
+     numbers = Task.async(fn -> Geared.Analytics.People.numbers(f, human) end)
+     f |> Analytics.supervision(human[{f.since, f.until}]) |> Analytics.supervision_teams([])
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
      Analytics.seats(f, Geared.Seats.counts(), f.until)
      Analytics.adoption(f, f.until)

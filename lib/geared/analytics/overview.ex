@@ -318,16 +318,18 @@ defmodule Geared.Analytics.Overview do
   The rows add up to `overview/1` for deliveries, human hours and spend.
   The ratios of the total are not the mean of the ratios of the people.
   The minimum group does not apply: the role rules decide who may see the
-  rows (`Geared.Accounts.analytics_filters/3`).
+  rows (`Geared.Accounts.analytics_filters/3`). `human` is the result of
+  `Geared.Analytics.Timing.human_seconds/1` for the window, when the caller
+  has it already.
   """
-  def by_person(filters) do
+  def by_person(filters, human \\ nil) do
     deploy_repos = Deployments.deploy_repos()
     delivered = merged_prs(filters) ++ direct_deliveries(filters)
     resolved = linked_prs(filters, :resolved_at)
     owners = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
     deliveries = delivered |> deliveries(filters, owners) |> Enum.group_by(& &1.person)
     resolved = resolved |> with_team(filters, owners) |> Enum.group_by(& &1.person)
-    human = Timing.human_seconds(filters).people
+    human = (human || Timing.human_seconds(filters)).people
     spend = spend(filters, "person")
 
     [Map.keys(human), Map.keys(spend), Map.keys(deliveries), Map.keys(resolved)]
