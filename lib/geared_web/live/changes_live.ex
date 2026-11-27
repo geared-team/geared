@@ -97,7 +97,7 @@ defmodule GearedWeb.ChangesLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/changes"}>
       <.page_header eyebrow="Changes">
         Before and after
         <:subtitle>

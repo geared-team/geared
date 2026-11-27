@@ -35,9 +35,22 @@ defmodule GearedWeb.Layouts do
     default: nil,
     doc: "the `GearedWeb.DateRange` of a page with a time window, for the range row"
 
+  attr :current_path, :string,
+    default: nil,
+    doc: "the path of a page with no range, to mark its group in the navigation"
+
   slot :inner_block, required: true
 
   def app(assigns) do
+    current = assigns.current_path || (assigns.range && assigns.range.path)
+
+    assigns =
+      assign(assigns,
+        current: current,
+        groups: nav_groups(assigns.current_scope, current),
+        tail: nav_tail(assigns.current_scope)
+      )
+
     ~H"""
     <header class="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
       <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
@@ -74,22 +87,59 @@ defmodule GearedWeb.Layouts do
             />
           </svg>
         </a>
-        <nav class="hidden items-center gap-1 sm:flex">
-          <.link
-            :for={{label, path} <- nav_links(@current_scope)}
-            navigate={path}
-            class="rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground"
+        <nav id="nav" aria-label="Pages" class="hidden items-center gap-1 sm:flex">
+          <div
+            :for={group <- @groups}
+            id={"nav-#{group.id}"}
+            class="relative"
+            phx-click-away={close_menu(group.id)}
+            phx-window-keydown={close_menu(group.id)}
+            phx-key="Escape"
           >
-            {label}
-          </.link>
+            <button
+              id={"nav-#{group.id}-button"}
+              type="button"
+              aria-expanded="false"
+              aria-controls={"nav-#{group.id}-menu"}
+              aria-current={group.current? && "true"}
+              phx-click={toggle_menu(group.id)}
+              class={[
+                nav_item(),
+                "inline-flex items-center gap-1 aria-expanded:bg-muted aria-expanded:text-foreground",
+                group.current? &&
+                  "text-foreground underline decoration-primary decoration-2 underline-offset-[6px]"
+              ]}
+            >
+              {group.label}
+              <.icon name="hero-chevron-down-micro" class="size-3.5 opacity-60" />
+            </button>
+            <ul
+              id={"nav-#{group.id}-menu"}
+              class="absolute left-0 top-[calc(100%+0.5rem)] z-50 hidden min-w-44 space-y-0.5 rounded-xl border border-border bg-card p-1 shadow-[0_24px_60px_-24px_rgb(27_16_48/0.35)] dark:shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]"
+            >
+              <li :for={{label, path} <- group.pages}>
+                <.link
+                  id={"nav-link-#{slug(label)}"}
+                  navigate={path}
+                  aria-current={path == @current && "page"}
+                  phx-click={close_menu(group.id)}
+                  class={[menu_item(), path == @current && "bg-muted text-foreground"]}
+                >
+                  {label}
+                </.link>
+              </li>
+            </ul>
+          </div>
         </nav>
         <div class="flex items-center gap-2">
           <.link
-            :if={@current_scope && @current_scope.role == "admin"}
-            navigate={~p"/admin"}
-            class="rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            :for={{label, path} <- @tail}
+            id={"nav-link-#{slug(label)}"}
+            navigate={path}
+            aria-current={path == @current && "page"}
+            class={[nav_item(), "max-sm:hidden", path == @current && "text-foreground"]}
           >
-            Admin
+            {label}
           </.link>
           <span
             :if={@current_scope && @current_scope.user}
@@ -103,12 +153,79 @@ defmodule GearedWeb.Layouts do
             id="log-out"
             href={~p"/users/log-out"}
             method="delete"
-            class="rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            class={[nav_item(), "max-sm:hidden"]}
           >
             Log out
           </.link>
           <.theme_toggle />
+          <button
+            id="nav-phone-button"
+            type="button"
+            aria-expanded="false"
+            aria-controls="nav-phone"
+            phx-click={toggle_phone()}
+            phx-window-keydown={close_phone()}
+            phx-key="Escape"
+            class={[
+              nav_item(),
+              "inline-flex items-center gap-1.5 aria-expanded:bg-muted aria-expanded:text-foreground sm:hidden"
+            ]}
+          >
+            <.icon name="hero-bars-3-micro" class="size-4" /> Menu
+          </button>
         </div>
+      </div>
+      <div class="sm:hidden">
+        <nav
+          id="nav-phone"
+          aria-label="Pages"
+          class="hidden max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-border/70 px-4 py-3"
+        >
+          <div class="grid grid-cols-2 gap-x-4 gap-y-4">
+            <section :for={group <- @groups} id={"nav-phone-#{group.id}"}>
+              <h2 class={[
+                "px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.1em]",
+                if(group.current?, do: "text-foreground", else: "text-muted-foreground/70")
+              ]}>
+                {group.label}
+              </h2>
+              <ul class="space-y-0.5">
+                <li :for={{label, path} <- group.pages}>
+                  <.link
+                    id={"nav-phone-link-#{slug(label)}"}
+                    navigate={path}
+                    aria-current={path == @current && "page"}
+                    phx-click={close_phone()}
+                    class={[menu_item(), path == @current && "bg-muted text-foreground"]}
+                  >
+                    {label}
+                  </.link>
+                </li>
+              </ul>
+            </section>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-1 border-t border-border/70 pt-3">
+            <.link
+              :for={{label, path} <- @tail}
+              id={"nav-phone-link-#{slug(label)}"}
+              navigate={path}
+              aria-current={path == @current && "page"}
+              phx-click={close_phone()}
+              class={[nav_item(), path == @current && "text-foreground"]}
+            >
+              {label}
+            </.link>
+            <.link
+              :if={@current_scope && @current_scope.user}
+              id="nav-phone-log-out"
+              href={~p"/users/log-out"}
+              method="delete"
+              class={nav_item()}
+            >
+              Log out
+            </.link>
+          </div>
+        </nav>
       </div>
       <.range_row :if={@range} range={@range} />
     </header>
@@ -245,28 +362,74 @@ defmodule GearedWeb.Layouts do
     """
   end
 
-  # The drivers page is for admins and leads (`GearedWeb.UserAuth`).
-  defp nav_links(scope) do
-    links = [
-      {"Overview", "/"},
-      {"People", "/people"},
-      {"Attention", "/attention"},
-      {"Delivery", "/delivery"},
-      {"Outcomes", "/outcomes"},
-      {"Context", "/context"},
-      {"Skills", "/skills"},
-      {"Usage", "/usage"},
-      {"Changes", "/changes"},
-      {"Drivers", "/drivers"},
-      {"Permissions", "/permissions"},
-      {"Configs", "/configs"},
-      {"Setup", "/setup"},
-      {"Settings", "/settings"}
-    ]
+  # The pages, grouped by the question that they answer. The drivers page
+  # is for admins and leads (`GearedWeb.UserAuth`). Drill pages, such as a
+  # person, a session, the waste sessions and the labels, have no entry.
+  defp nav_groups(scope, current) do
+    drivers = if lead?(scope), do: [{"Drivers", "/drivers"}], else: []
 
-    if lead?(scope), do: links, else: List.keydelete(links, "Drivers", 0)
+    [
+      {"outcomes", "Outcomes",
+       [
+         {"Overview", "/"},
+         {"Delivery", "/delivery"},
+         {"Outcomes", "/outcomes"},
+         {"Changes", "/changes"}
+       ]},
+      {"people", "People",
+       [{"People", "/people"}, {"Attention", "/attention"}, {"Skills", "/skills"}]},
+      {"cost", "Cost", [{"Usage", "/usage"}, {"Context", "/context"}]},
+      {"tooling", "Tooling",
+       [{"Permissions", "/permissions"}, {"Configs", "/configs"}] ++ drivers}
+    ]
+    |> Enum.map(fn {id, label, pages} ->
+      %{id: id, label: label, pages: pages, current?: List.keymember?(pages, section(current), 1)}
+    end)
   end
+
+  defp nav_tail(scope) do
+    admin = if admin?(scope), do: [{"Admin", "/admin"}], else: []
+    [{"Setup", "/setup"}, {"Settings", "/settings"}] ++ admin
+  end
+
+  # The first segment of the path: a drill page, such as `/people/ana`,
+  # marks the group of the page above it.
+  defp section(nil), do: nil
+  defp section(path), do: "/" <> (path |> String.split("/", trim: true) |> List.first(""))
+
+  defp slug(label), do: String.downcase(label)
+
+  defp toggle_menu(id) do
+    JS.toggle(to: "#nav-#{id}-menu")
+    |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#nav-#{id}-button")
+  end
+
+  defp close_menu(id) do
+    JS.hide(to: "#nav-#{id}-menu")
+    |> JS.set_attribute({"aria-expanded", "false"}, to: "#nav-#{id}-button")
+  end
+
+  defp toggle_phone do
+    JS.toggle(to: "#nav-phone")
+    |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#nav-phone-button")
+  end
+
+  defp close_phone do
+    JS.hide(to: "#nav-phone")
+    |> JS.set_attribute({"aria-expanded", "false"}, to: "#nav-phone-button")
+  end
+
+  defp nav_item,
+    do:
+      "rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground"
+
+  defp menu_item,
+    do:
+      "block rounded-lg px-3 py-1.5 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground"
 
   defp lead?(%{role: role}), do: role in ["admin", "lead"]
   defp lead?(_scope), do: false
+
+  defp admin?(%{role: role}), do: role == "admin"
+  defp admin?(_scope), do: false
 end
