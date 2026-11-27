@@ -21,9 +21,6 @@ defmodule GearedWeb.PeopleSections do
     {"sessions", "Sessions", :sessions, nil, nil}
   ]
 
-  @doc "The sort keys of the people table."
-  def sort_keys, do: ["person" | Enum.map(@columns, &elem(&1, 0))]
-
   @doc "The first direction of a sort key: names from A to Z, numbers from the largest."
   def default_dir("person"), do: "asc"
   def default_dir(_key), do: "desc"

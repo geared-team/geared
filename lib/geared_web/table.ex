@@ -2,7 +2,7 @@ defmodule GearedWeb.Table do
   @moduledoc """
   One pattern for the long tables of the pages:
 
-  - The page shows #{50} rows of the full, sorted list, with page links at
+  - The page shows 50 rows of the full, sorted list, with page links at
     the bottom and the total count. The URL holds `page`, `sort` and `dir`,
     next to the range and the filters, so a link and the back button give
     the same rows.
@@ -38,7 +38,7 @@ defmodule GearedWeb.Table do
       cond do
         params["dir"] in ~w(asc desc) -> params["dir"]
         sort == default_sort -> default_dir
-        true -> first_dir(columns, sort)
+        true -> columns |> Enum.find(&(&1.key == sort)) |> first_dir()
       end
 
     page =
@@ -50,9 +50,7 @@ defmodule GearedWeb.Table do
     %__MODULE__{page: page, sort: sort, dir: dir}
   end
 
-  defp first_dir(columns, key) do
-    if Enum.find(columns, &(&1.key == key)).numeric, do: "desc", else: "asc"
-  end
+  defp first_dir(%{numeric: numeric}), do: if(numeric, do: "desc", else: "asc")
 
   def limit(%__MODULE__{per: per}), do: per
   def offset(%__MODULE__{page: page, per: per}), do: (page - 1) * per
@@ -155,7 +153,7 @@ defmodule GearedWeb.Table do
 
     next =
       cond do
-        column.key != t.sort -> if column.numeric, do: "desc", else: "asc"
+        column.key != t.sort -> first_dir(column)
         t.dir == "desc" -> "asc"
         true -> "desc"
       end

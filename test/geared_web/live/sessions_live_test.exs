@@ -105,8 +105,8 @@ defmodule GearedWeb.SessionsLiveTest do
   end
 
   test "a member sees only their own sessions", %{conn: conn} do
-    sessions("web", [{"w1", "wendy@acme.com", 1.0}, {"w2", "wally@acme.com", 2.0}])
-    member = user_fixture(email: "wendy@acme.com", role: "member", teams: ["web"])
+    sessions("sessions-web", [{"w1", "mia@sessions.test", 1.0}, {"w2", "max@sessions.test", 2.0}])
+    member = user_fixture(email: "mia@sessions.test", role: "member", teams: ["sessions-web"])
     conn = log_in_user(conn, member)
 
     {:ok, view, _html} = live(conn, ~p"/sessions")
@@ -114,6 +114,6 @@ defmodule GearedWeb.SessionsLiveTest do
     refute has_element?(view, "#person-filter")
 
     assert {:error, {:live_redirect, %{to: "/"}}} =
-             live(conn, ~p"/sessions?person=wally@acme.com")
+             live(conn, ~p"/sessions?person=max@sessions.test")
   end
 end

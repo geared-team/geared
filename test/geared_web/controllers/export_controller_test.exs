@@ -114,27 +114,27 @@ defmodule GearedWeb.ExportControllerTest do
   end
 
   test "the CSV refuses a viewer without access to the data", %{conn: conn} do
-    sessions("web", [{"w1", "wendy@acme.com", 1.0}, {"w2", "wally@acme.com", 2.0}])
-    sessions("api", [{"a1", "arno@acme.com", 3.0}])
+    sessions("export-web", [{"w1", "eve@export.test", 1.0}, {"w2", "eli@export.test", 2.0}])
+    sessions("export-api", [{"a1", "eda@export.test", 3.0}])
 
-    member = user_fixture(email: "wendy@acme.com", role: "member", teams: ["web"])
-    lead = user_fixture(role: "lead", teams: ["web"])
+    member = user_fixture(email: "eve@export.test", role: "member", teams: ["export-web"])
+    lead = user_fixture(role: "lead", teams: ["export-web"])
     member_conn = log_in_user(conn, member)
 
     # A member gets only their own sessions, and no other person or the people table.
     {_header, rows} = csv(member_conn, ~p"/export/sessions")
     assert Enum.map(rows, &hd/1) == ["w1"]
-    assert member_conn |> get(~p"/export/sessions?person=wally@acme.com") |> response(403)
+    assert member_conn |> get(~p"/export/sessions?person=eli@export.test") |> response(403)
     assert member_conn |> get(~p"/export/people") |> response(403)
 
     # A lead gets only their own teams.
     lead_conn = log_in_user(build_conn(), lead)
-    assert lead_conn |> get(~p"/export/waste?team=api") |> response(403)
+    assert lead_conn |> get(~p"/export/waste?team=export-api") |> response(403)
     {_header, rows} = csv(lead_conn, ~p"/export/sessions")
     assert rows |> Enum.map(&hd/1) |> Enum.sort() == ["w1", "w2"]
 
     {header, rows} = csv(lead_conn, ~p"/export/people")
-    assert column(header, rows, "Person") |> Enum.sort() == ["wally@acme.com", "wendy@acme.com"]
+    assert column(header, rows, "Person") |> Enum.sort() == ["eli@export.test", "eve@export.test"]
 
     assert build_conn() |> get(~p"/export/sessions") |> redirected_to() == ~p"/users/log-in"
     assert lead_conn |> get(~p"/export/nothing") |> response(404)
