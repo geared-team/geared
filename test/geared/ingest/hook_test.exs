@@ -191,7 +191,8 @@ defmodule Geared.Ingest.HookTest do
     assert data == %{
              "thread" => "subagent",
              "agent_id" => "a1",
-             "agent_type" => "general-purpose"
+             "agent_type" => "general-purpose",
+             "repo" => "acme/shop"
            }
 
     stop = %{start | "hook_event_name" => "SubagentStop"}
@@ -380,13 +381,23 @@ defmodule Geared.Ingest.HookTest do
     assert [%{kind: "turn_start", source_key: key_a, data: data}] =
              Hook.rows(prompt.("p-a", "human"), @headers)
 
-    assert data == %{"prompt_length" => 40, "prompt_id" => "p-a", "prompt_origin" => "human"}
+    # Every row keeps the GitHub repository of the folder.
+    assert data == %{
+             "prompt_length" => 40,
+             "prompt_id" => "p-a",
+             "prompt_origin" => "human",
+             "repo" => "acme/shop"
+           }
+
     assert [%{source_key: key_b}] = Hook.rows(prompt.("p-b", "agent"), @headers)
     assert key_a != key_b
   end
 
   test "keeps the fixed-value fields of each event and drops unknown values" do
-    headers = Map.put(@headers, "x-geared-time", "#{System.os_time(:second)}")
+    headers =
+      @headers
+      |> Map.delete("x-geared-repo")
+      |> Map.put("x-geared-time", "#{System.os_time(:second)}")
 
     post = fn event, fields ->
       Ingest.hook(Map.merge(%{"session_id" => "f1", "hook_event_name" => event}, fields), headers)

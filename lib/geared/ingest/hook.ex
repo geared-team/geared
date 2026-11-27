@@ -8,6 +8,10 @@ defmodule Geared.Ingest.Hook do
   - The pull request URL of `gh pr create`.
   - The commit SHA and the repository after `git commit`.
 
+  Every row also keeps the GitHub repository of `x-geared-repo` as `repo`,
+  so the first row of a session (`SessionStart`) gives the repository where
+  the session started.
+
   The client sends them as `pr_urls` and `commit_sha`, and the command and
   its output stay on the machine. Older clients sent the command and its
   output, and Geared reads the facts from them (`shell_facts/3`).
@@ -126,7 +130,7 @@ defmodule Geared.Ingest.Hook do
       session_id: session,
       time: time,
       attributes: Map.merge(team(headers["x-geared-team"]), person(body["user_email"])),
-      data: Map.merge(thread, fields(body, @every))
+      data: thread |> Map.merge(fields(body, @every)) |> Map.merge(repo(headers))
     }
 
     event = body["hook_event_name"]
@@ -512,6 +516,16 @@ defmodule Geared.Ingest.Hook do
       DateTime.add(time, 0, :microsecond)
     else
       _ -> now
+    end
+  end
+
+  # The GitHub repository of the folder where the agent runs, on every hook
+  # row, so a session without a commit has its repository too
+  # (`Geared.Analytics.Delivery`).
+  defp repo(headers) do
+    case github_repo(headers["x-geared-repo"]) do
+      nil -> %{}
+      repo -> %{"repo" => repo}
     end
   end
 
