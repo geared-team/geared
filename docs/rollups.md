@@ -317,3 +317,54 @@ Notes:
 - The flow now reads the turns in one scan. One query gives the distinct feature tuples (as JSON, with a 64-bit hash as the key), the autonomous seconds and the approvals, and one row for each session with the arrays of its turn times. Elixir classifies each tuple once and sweeps the time of each person. One row for each session, not for each turn, cut the transfer time: the turns query takes 0.32 s at 30 days and 1.0 s at 90 days. The sweep takes about 0.16 s at 30 days and 0.6 s at 90 days.
 - The deliveries of the sessions read the link events from the first time of the sessions on (as `Query.of_sessions/2` does): 0.12 s at 30 days, before 0.26 s without the time bound.
 - The attention page does not meet the targets of 0.5 s at 30 days and 1.5 s at 90 days. The next step is a rollup of the human segments of each person, with the rank of each wait from the class of the next prompt. Classes come from the rules at read time, so such a rollup must store the feature key, not the class.
+
+## 15. Minimum group and Slip baseline on the home page
+
+On `geared_scale_phasec`, `/` took 3.7 s at 30 days and 11 s at 90 days on `main` (68cbaaf). The 1.8 s of section 12 is from `geared_scale`, so it is not a base for this database. The laptop had a load average of 5 to 7 from other work during all runs, so a cell can change by 30% or more between runs. The query counts below do not depend on the load.
+
+### Causes
+
+From `GEARED_BENCH_QUERIES=1` and EXPLAIN (ANALYZE, BUFFERS):
+
+- **The minimum group read the deliveries again.** `Privacy.team_people/1` and `Privacy.withheld?/1` each ran the merged pull requests, the direct pushes, the resolved pull requests, the session teams and one `session_hours` query. The overview called both for each window. The leverage map called `team_people/1` for each of its 4 weeks, and the cost flow called it one more time. At 30 days, one load of `/` ran the pull request query 26 times and the session teams query 15 times.
+- **The Slip baseline read all link events.** `Outcomes.baseline/1` found the links of the pull requests of the window in all 39,486 link events, 30,515 blocks of `events`. With the blocks in memory, the query takes 0.2 to 0.45 s. Without them, it takes 4 to 5 s. In the bench, the other queries of the page push these blocks out of memory, so the baseline took 0.76 s at 30 days and 2.3 to 4.3 s at 90 days.
+
+### Fixes
+
+- The overview reads the people of each team and agent one time for each window (`Privacy.cells/2`). It reads the deliveries for all agents and applies the agent filter in Elixir, so the cells get the delivery teams without more queries. A breakdown by team reads only the people of the teams in its rows, so `team_people/1` reads one `session_hours` query and no delivery query. The leverage map, the cost flow and the cost by team use it. `withheld?/1` on the other pages still reads the delivery teams.
+- The Slip baseline reads the link events from the first link of the pull requests of the window on (`min(first_linked_at)`, as a parameter). No link of a pull request is older than its first link, because `Outcomes.refresh_first_links/1` only moves the stored link to an earlier one. At 30 days, the link events need 5,414 heap blocks instead of 30,318. In the profile with warm data, the baseline takes 0.13 to 0.18 s at 30 days (before 0.76 s) and 0.53 to 0.56 s at 90 days (before 2.3 to 4.3 s).
+
+Queries for each load of `/`, from one run of each side after a warm-up run:
+
+| Query | 30 days, main → new | 90 days, main → new |
+|---|---|---|
+| Pull requests of the window | 26 → 8 | 20 → 6 |
+| Session teams | 15 → 6 | 12 → 5 |
+| Direct pushes | 15 → 6 | 12 → 5 |
+| People of the teams (`session_hours`) | 9 → 7 | 7 → 6 |
+| Time of these 4 queries | 1.0 s → 0.43 s | 1.8 s → 0.68 s |
+
+### Timings
+
+Median of 3 runs after a warm-up run, with the 15 s timeout, from `priv/repo/scale_bench.exs`. The two sides ran one after the other, two times. Each cell is "main → new" for round 1 and round 2.
+
+| Page | 30 days | 90 days |
+|---|---|---|
+| `/` | 7.0 → 2.3, 3.1 → 2.9 | 12.1 → 8.2, 12.9 → 9.6 |
+| `/people` | 1.5 → 1.5, 1.5 → 1.8 | 5.3 → 5.7, 5.9 → 5.2 |
+| `/usage` | 1.6 → 1.2, 1.4 → 1.2 | 4.4 → 2.7, 4.4 → 3.3 |
+
+- Round 1 of `main` at 30 days had a cold Slip baseline: its two queries took 9.3 s in 3 runs, with one query of 5.4 s.
+- `/people` did not change. Its time is the turns of the supervision days, as in section 12.
+- In single calls with warm data, `/` takes 2.2 s at 30 days and 6.4 s at 90 days, against 3.1 s and 9.9 s on `main`.
+- The functions of `/`, `/people` and `/usage` give the same results before and after. A script compared `period/1`, `report_data/2`, `summary/1`, `people/1`, `supervision_teams/2`, `leverage_trail/1`, `withheld?/1` and `CostFlow.team_rows/2`. It used all teams, one team, one agent, and one team with one agent, for 7, 30 and 90 days, with the end at 2026-11-25 14:27:31.123456 UTC. It ran with a minimum group of 5, 14 and 300 people: with 14, the teams of 13 people make an "Other teams" row, and with 300, every total is hidden. All results are equal, except the last digit of one float sum (`agent_seconds` at 90 days), which also changes between two runs of the same code.
+
+The bench changed in three places. The query table is a `duplicate_bag`: a `bag` kept one copy of each equal `{ms, sql}` pair, so the counts of fast repeated queries were too low. `/usage` calls `Privacy.withheld?/1`, as the LiveView does. `/people` calls `supervision_teams/2`.
+
+### Still slow
+
+`/` does not meet 1.8 s at 30 days or 5 s at 90 days on this laptop. The slowest single query in the two runs took 2.9 s, so the 15 s timeout holds.
+
+- The findings take 2 to 2.5 s at 90 days: the savings and the tools read hour rows, because these tables have no day rows.
+- The other `session_hours` queries of the home page take about 3 s at 90 days, with single queries of up to 2.9 s when their blocks are not in memory.
+- The privacy queries that remain read the people of each window: 7 queries at 30 days, 0.13 s for each load. An admin, a lead and an install without people see all numbers, so the page could skip them for these viewers.

@@ -75,7 +75,7 @@ pages = [
    end},
   {"/people", fn f ->
      Analytics.people(f)
-     f |> Analytics.supervision() |> Analytics.supervision_teams()
+     f |> Analytics.supervision() |> Analytics.supervision_teams([])
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
      Analytics.seats(f, Geared.Seats.counts(), f.until)
      Analytics.adoption(f, f.until)
@@ -120,6 +120,7 @@ pages = [
   {"/usage", fn f ->
      days = DateTime.diff(f.until, f.since, :day)
      Analytics.first_time()
+     Geared.Analytics.Privacy.withheld?(f)
      Analytics.headline(%{f | since: DateTime.add(f.since, -days * 86_400), until: f.since})
      Analytics.summary(f)
      Analytics.series(f, if(days <= 30, do: "day", else: "week"))
@@ -151,7 +152,7 @@ time = fn fun ->
 end
 
 queries? = env.("GEARED_BENCH_QUERIES", "") != ""
-table = :ets.new(:bench_queries, [:public, :bag])
+table = :ets.new(:bench_queries, [:public, :duplicate_bag])
 
 :telemetry.attach(
   "bench-queries",
