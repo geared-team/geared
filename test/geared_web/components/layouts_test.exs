@@ -4,22 +4,28 @@ defmodule GearedWeb.LayoutsTest do
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
 
-  @groups ~w(outcomes people cost tooling)
+  @groups %{
+    "outcomes" => ~w(overview delivery outcomes changes),
+    "people" => ~w(people attention skills),
+    "cost" => ~w(usage context),
+    "tooling" => ~w(permissions configs drivers)
+  }
 
   test "an admin sees every group with its pages and the group of the page", %{conn: conn} do
     {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/usage")
 
-    for group <- @groups do
+    for {group, pages} <- @groups, page <- pages do
       assert has_element?(view, "#nav-#{group}-button[aria-expanded=false]")
-      assert has_element?(view, "#nav-phone-#{group}")
+      assert has_element?(view, "#nav-#{group}-menu #nav-link-#{page}")
+      assert has_element?(view, "#nav-phone-#{group} #nav-phone-link-#{page}")
     end
+
+    for page <- ~w(setup settings admin),
+        do: assert(has_element?(view, "#nav-phone-link-#{page}"))
 
     assert has_element?(view, "#nav-cost-button[aria-current]")
     refute has_element?(view, "#nav-outcomes-button[aria-current]")
     assert has_element?(view, "#nav-cost-menu #nav-link-usage[aria-current=page]")
-    assert has_element?(view, "#nav-cost-menu #nav-link-context")
-    assert has_element?(view, "#nav-tooling-menu #nav-link-drivers")
-    assert has_element?(view, "#nav-phone-tooling #nav-phone-link-drivers")
     assert has_element?(view, "#nav-link-admin")
     assert has_element?(view, "#nav-phone-button[aria-controls=nav-phone]")
   end

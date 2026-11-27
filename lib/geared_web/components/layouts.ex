@@ -136,8 +136,7 @@ defmodule GearedWeb.Layouts do
             :for={{label, path} <- @tail}
             id={"nav-link-#{slug(label)}"}
             navigate={path}
-            aria-current={path == @current && "page"}
-            class={[nav_item(), "max-sm:hidden", path == @current && "text-foreground"]}
+            class={[nav_item(), "max-sm:hidden"]}
           >
             {label}
           </.link>
@@ -209,9 +208,8 @@ defmodule GearedWeb.Layouts do
               :for={{label, path} <- @tail}
               id={"nav-phone-link-#{slug(label)}"}
               navigate={path}
-              aria-current={path == @current && "page"}
               phx-click={close_phone()}
-              class={[nav_item(), path == @current && "text-foreground"]}
+              class={nav_item()}
             >
               {label}
             </.link>
