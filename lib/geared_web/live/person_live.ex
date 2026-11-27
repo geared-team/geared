@@ -27,8 +27,10 @@ defmodule GearedWeb.PersonLive do
   end
 
   defp assign_person(socket, person) do
+    scope = socket.assigns.current_scope
+
     viewer =
-      case socket.assigns.current_scope do
+      case scope do
         %{user: %{email: email}} -> email
         _ -> nil
       end
@@ -38,9 +40,18 @@ defmodule GearedWeb.PersonLive do
     assign(socket,
       person: person,
       who: name(person, viewer),
-      who_can_see: who_can_see(viewers, viewer)
+      who_can_see: if(named?(viewers, scope), do: who_can_see(viewers, viewer))
     )
   end
+
+  # The line shows only to the people that it names. A lead of another team
+  # opens the page without data, and the line would tell them the teams of
+  # the person.
+  defp named?(:everyone, _scope), do: true
+  defp named?(_viewers, %{role: "admin"}), do: true
+
+  defp named?(%{person: person, leads: leads}, %{user: %{email: email}}),
+    do: email in [person | Enum.flat_map(leads, &elem(&1, 1))]
 
   # "you" for the viewer, else the name before the @.
   defp name(email, email), do: "you"
@@ -112,7 +123,7 @@ defmodule GearedWeb.PersonLive do
         {@person |> String.split("@") |> hd()}
         <:subtitle>
           <span class="text-xs">{@person}</span>
-          <span id="who-can-see" class="mt-1 flex items-center gap-1.5 text-xs">
+          <span :if={@who_can_see} id="who-can-see" class="mt-1 flex items-center gap-1.5 text-xs">
             <.icon name="hero-eye-micro" class="size-3.5 shrink-0" />
             Who can see this page: {@who_can_see}.
           </span>

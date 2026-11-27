@@ -168,6 +168,15 @@ defmodule GearedWeb.PeopleAccessTest do
              "#who-can-see",
              "the lead of api (you), the lead of web (#{lead_name})"
            )
+
+    # A lead on their own page shows once, and a lead of another team does
+    # not learn the teams of the person.
+    session("web", "l1", lead.email, 1.0)
+    {:ok, own, _} = live(conn, ~p"/people/#{lead.email}")
+    assert has_element?(own, "#who-can-see", "Who can see this page: you and the admins.")
+
+    {:ok, arno, _} = live(conn, ~p"/people/arno@acme.com")
+    refute has_element?(arno, "#who-can-see")
   end
 
   test "a person page says you or the person where a team page says people",

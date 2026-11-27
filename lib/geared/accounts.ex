@@ -63,15 +63,15 @@ defmodule Geared.Accounts do
 
   Returns `:everyone` before the first person exists. Else `person` is
   `email` when the person has an account (else nil, because nobody can log
-  in as them), and `leads` holds each team of `teams` that has a lead, with
-  the emails of its leads.
+  in as them), and `leads` holds each team of `teams` that has a lead
+  other than the person, with the emails of its leads.
   """
   def page_viewers(email, teams) do
     if users?() do
       leads =
         from(u in User,
           join: t in assoc(u, :teams),
-          where: u.role == "lead" and t.name in ^teams,
+          where: u.role == "lead" and t.name in ^teams and u.email != ^email,
           order_by: [t.name, u.email],
           select: {t.name, u.email}
         )
