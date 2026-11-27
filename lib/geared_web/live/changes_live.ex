@@ -326,6 +326,9 @@ defmodule GearedWeb.ChangesLive do
           :comparison ->
             "Method for #{labels}: a comparison with the teams without the change."
 
+          :own_history when is_nil(@impact.team) ->
+            "Method for #{labels}: the weeks of the same teams before the change. The change applies to every team, so no team is left for a comparison."
+
           :own_history ->
             "Method for #{labels}: the weeks of the same teams before the change. Fewer than #{Impact.minimums().control_teams} teams without the change have enough data for a comparison."
         end}
@@ -365,7 +368,7 @@ defmodule GearedWeb.ChangesLive do
             </span>
           </p>
           <p :if={m.status == :small} class="text-xs text-muted-foreground">
-            Not enough data. Team weeks with the change: {m.counts.treated_before} before, {m.counts.treated_after} after. Team weeks without it: {m.counts.control_before} before, {m.counts.control_after} after. Comparison teams with a value: {m.control_teams}.
+            Not enough data. Team weeks with the change: {m.counts.treated_before} before, {m.counts.treated_after} after, in {m.own_weeks.before} and {m.own_weeks.after} calendar weeks. Team weeks without it: {m.counts.control_before} before, {m.counts.control_after} after. Comparison teams with a value: {m.control_teams}.
           </p>
           <StatViz.impact
             id={"impact-chart-#{m.key}"}
@@ -377,7 +380,7 @@ defmodule GearedWeb.ChangesLive do
         </div>
       </div>
       <p class="text-xs text-muted-foreground">
-        Effect with comparison teams: the change of the teams with the change minus the change of the comparison teams. Effect without comparison teams: the mean of the weeks after the change minus the mean of the weeks before it. Band: 2.5% to 97.5% of 2,000 bootstrap samples of the team weeks. A comparison needs {Impact.minimums().team_weeks} team weeks in each group before and after, and {Impact.minimums().control_teams} comparison teams. Without it, the teams with the change need {Impact.minimums().team_weeks} team weeks before and after. This does not prove that the change caused the difference.
+        Effect with comparison teams: the change of the teams with the change minus the change of the comparison teams. Effect without comparison teams: for each team, the mean of the weeks after the change minus the mean of the weeks before it, then the average over the teams. Band: 2.5% to 97.5% of 2,000 bootstrap samples of the team weeks. A comparison needs {Impact.minimums().team_weeks} team weeks in each group before and after, and {Impact.minimums().control_teams} comparison teams. Without it, the teams with the change need values in {Impact.minimums().team_weeks} calendar weeks before and after. This does not prove that the change caused the difference.
       </p>
     </div>
     """

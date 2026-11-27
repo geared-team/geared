@@ -7,7 +7,7 @@ defmodule Geared.Analytics.Stats do
     and a 95% interval from the Fisher transform with the variance
     1.06 / (n - 3) of Fieller, Hartley and Pearson (1957).
   - `did/1`: the difference in differences of four groups of values.
-  - `shift/1`: the change of the mean of one group from before to after.
+  - `team_shift/1`: the change from before to after within each team.
   - `bootstrap/3`: an estimate with a 95% bootstrap band.
   - `resample/3`: a bootstrap with a fixed seed, so a page shows the same
     band at each load.
@@ -121,18 +121,41 @@ defmodule Geared.Analytics.Stats do
   end
 
   @doc """
-  The change of the mean from the values `before` to the values `after`.
-  Nil when a list is empty.
+  The change from before to after within each team, averaged over the
+  teams (see `team_means/1`). Nil without a team.
   """
-  def shift(%{before: before, after: later}) do
-    case {mean(before), mean(later)} do
-      {b, a} when is_number(b) and is_number(a) -> a - b
-      _ -> nil
+  def team_shift(groups) do
+    case team_means(groups) do
+      {nil, nil} -> nil
+      {before, later} -> later - before
     end
   end
 
   @doc """
-  The estimate `fun` of `groups` (`did/1` or `shift/1`) with a 95%
+  The mean before and the mean after of the teams in `groups`, a map of
+  `{team, :before}` and `{team, :after}` to the values of each team, with
+  values on both sides. Each team counts with the number of its values,
+  so the team mix cannot move the difference of the two means.
+  """
+  def team_means(groups) do
+    parts =
+      for {{team, :before}, before} <- groups do
+        later = Map.fetch!(groups, {team, :after})
+        {length(before) + length(later), mean(before), mean(later)}
+      end
+
+    case Enum.sum_by(parts, &elem(&1, 0)) do
+      0 ->
+        {nil, nil}
+
+      total ->
+        {Enum.sum_by(parts, fn {w, b, _} -> w * b end) / total,
+         Enum.sum_by(parts, fn {w, _, a} -> w * a end) / total}
+    end
+  end
+
+  @doc """
+  The estimate `fun` of `groups` (`did/1` or `team_shift/1`) with a 95%
   bootstrap interval over the values of each group: `%{effect, low, high}`.
   """
   def bootstrap(groups, fun, runs \\ 2000) do

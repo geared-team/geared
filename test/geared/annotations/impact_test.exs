@@ -79,11 +79,35 @@ defmodule Geared.Annotations.ImpactTest do
       assert Enum.all?(m.series, &(&1.control == nil and &1.expected == nil))
     end
 
-    test "is not enough data with fewer than 3 weeks before the change", %{treated: treated} do
-      m = Impact.metric(Enum.drop(treated, 1), [], :leverage, -3..2)
+    test "is not enough data with fewer than 3 calendar weeks before the change, also with more team weeks",
+         %{treated: treated} do
+      m =
+        Impact.metric(Enum.drop(treated, 1) ++ rows("web", [1.0, 2.0, 3.0]), [], :leverage, -3..2)
 
       assert %{method: nil, status: :small, effect: nil} = m
-      assert m.counts.treated_before == 2
+      assert m.counts.treated_before == 5
+      assert m.own_weeks == %{before: 2, after: 3}
+    end
+
+    test "own history takes the shift within each team, so the team mix does not move it" do
+      # Both teams go up by 2. Web has a value only in week -1 and in the
+      # first 2 weeks after, at a level of 100. The pooled means would give
+      # (10 * 3 + 102 * 2) / 5 - (10 * 3 + 100) / 4 = +14.3.
+      treated =
+        rows("platform", [10.0, 10.0, 10.0, 12.0, 12.0, 12.0]) ++
+          [%{team: "web", week: -1, leverage: 100.0}] ++
+          for(w <- 0..1, do: %{team: "web", week: w, leverage: 102.0})
+
+      m = Impact.metric(treated, [], :leverage, -3..2)
+
+      assert %{method: :own_history, own_weeks: %{before: 3, after: 3}} = m
+      assert_in_delta m.effect, 2.0, 1.0e-9
+      assert m.low <= 2.0 and 2.0 <= m.high
+
+      # The lines of the chart: the team means, platform with 6 team weeks
+      # and web with 3.
+      assert_in_delta m.mean_before, (6 * 10.0 + 3 * 100.0) / 9, 1.0e-9
+      assert_in_delta m.mean_after - m.mean_before, 2.0, 1.0e-9
     end
   end
 
@@ -155,10 +179,16 @@ defmodule Geared.Annotations.ImpactTest do
 
     assert %{status: :ok, team: nil, control: []} = result
 
-    # 9 team weeks before: 4, 8 and 8 deliveries per hour, 3 times. 9 after
-    # at 12.
+    # Deliveries per hour, 3 weeks before and 3 after: platform 4 then 12
+    # (+8), data and mobile 8 then 12 (+4). Each team has 6 team weeks.
     leverage = hd(result.metrics)
-    assert %{method: :own_history, counts: %{treated_before: 9, treated_after: 9}} = leverage
-    assert_in_delta leverage.effect, 12.0 - 20.0 / 3, 1.0e-9
+
+    assert %{
+             method: :own_history,
+             counts: %{treated_before: 9, treated_after: 9},
+             own_weeks: %{before: 3, after: 3}
+           } = leverage
+
+    assert_in_delta leverage.effect, (8.0 + 4.0 + 4.0) / 3, 1.0e-9
   end
 end

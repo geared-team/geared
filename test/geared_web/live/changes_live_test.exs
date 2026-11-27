@@ -38,11 +38,38 @@ defmodule GearedWeb.ChangesLiveTest do
       Geared.Repo.insert!(%Geared.Annotations.Annotation{at: anchor, title: "New CI runners"})
 
     {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}")
-    assert has_element?(view, "#impact-method-own_history")
+    assert has_element?(view, "#impact-method-own_history", "applies to every team")
     refute has_element?(view, "#impact-method-comparison")
     assert has_element?(view, "#impact-limit")
     assert has_element?(view, "#impact-chart-leverage-before")
     assert has_element?(view, "#impact-chart-leverage-after")
+  end
+
+  test "a team without comparison teams and with too few weeks shows not enough data",
+       %{conn: conn} do
+    # The change was 2 weeks and 2 hours ago: 3 weeks before, 2 after.
+    week = 7 * 86_400
+    anchor = Geared.Analytics.TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -2 * week - 7200))
+    for w <- -4..1, do: week_of_work("platform", w, 1, anchor)
+
+    change =
+      Geared.Repo.insert!(%Geared.Annotations.Annotation{
+        at: anchor,
+        title: "Opus 5.5",
+        team: "platform"
+      })
+
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}")
+    assert has_element?(view, "#impact-groups", "Comparison: none")
+
+    assert has_element?(
+             view,
+             "#impact-leverage",
+             "Team weeks with the change: 3 before, 2 after, in 3 and 2 calendar weeks."
+           )
+
+    refute has_element?(view, "#impact-method-own_history")
+    refute has_element?(view, "#impact-limit")
   end
 
   test "shows the errors of a change without a title", %{conn: conn} do

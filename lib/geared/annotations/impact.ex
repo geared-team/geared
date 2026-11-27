@@ -24,15 +24,19 @@ defmodule Geared.Annotations.Impact do
       #{2} comparison teams have a value. Effect: (mean after - mean
       before) of the teams with the change, minus the same difference of
       the comparison teams.
-    - Own history, else, when the teams with the change have #{3} team
-      weeks with a value before and #{3} after. Effect: mean after - mean
-      before of the teams with the change. The effect also includes all
-      else that changed in these weeks, so it is weaker evidence.
+    - Own history, else, when the teams with the change have values in
+      #{3} calendar weeks before and #{3} after. Only the teams with values
+      on both sides count. Effect: for each team, its mean after - its
+      mean before, then the average over the teams, weighted by their
+      team weeks with a value. So a team with a different level and other
+      weeks with a value cannot move the effect. The effect also includes
+      all else that changed in these weeks, so it is weaker evidence.
     - Else the metric shows "Not enough data".
   - The means are over the team weeks with a value.
   - Band: the 2.5% and 97.5% quantiles of the effect over 2,000 bootstrap
     samples. Each sample draws the team weeks of each group again, with
-    replacement. The seed is fixed. Weeks of one team are not
+    replacement. With own history, a group is one team before or after
+    the change. The seed is fixed. Weeks of one team are not
     independent, so the band is too narrow when a team has a trend of its
     own.
 
@@ -154,9 +158,10 @@ defmodule Geared.Annotations.Impact do
   One metric, from the team week rows of the teams with the change
   (`treated`) and of the comparison teams: the method (`:comparison`,
   `:own_history`, or nil with too few team weeks), the status (`:ok` or
-  `:small`), the effect with its band, the means of the teams with the
-  change before and after the change, and the weekly series. With own
-  history, the series has no comparison values.
+  `:small`), the effect with its band, the team weeks of each group
+  (`counts`), the calendar weeks of own history (`own_weeks`), the means
+  before and after of own history (`Stats.team_means/1`), and the weekly
+  series. With own history, the series has no comparison values.
   """
   def metric(treated, control, key, weeks) do
     values = fn rows, pred ->
@@ -174,12 +179,37 @@ defmodule Geared.Annotations.Impact do
     counts = Map.new(groups, fn {k, vs} -> {k, length(vs)} end)
     enough? = &(&1 >= @min_team_weeks)
 
+    # Own history: the values of each team with the change that has values
+    # before and after it, and the calendar weeks of these values.
+    own =
+      for {team, rows} <- Enum.group_by(treated, & &1.team),
+          before = values.(rows, &(&1 < 0)),
+          later = values.(rows, &(&1 >= 0)),
+          before != [] and later != [],
+          reduce: %{} do
+        acc -> Map.merge(acc, %{{team, :before} => before, {team, :after} => later})
+      end
+
+    own_weeks =
+      for r <- treated,
+          Map.has_key?(own, {r.team, :before}),
+          Map.get(r, key) != nil,
+          uniq: true,
+          do: r.week
+
+    own_weeks = %{
+      before: Enum.count(own_weeks, &(&1 < 0)),
+      after: Enum.count(own_weeks, &(&1 >= 0))
+    }
+
+    {mean_before, mean_after} = Stats.team_means(own)
+
     method =
       cond do
         Enum.all?(Map.values(counts), enough?) and length(control_teams) >= @min_control_teams ->
           :comparison
 
-        enough?.(counts.treated_before) and enough?.(counts.treated_after) ->
+        enough?.(own_weeks.before) and enough?.(own_weeks.after) ->
           :own_history
 
         true ->
@@ -200,24 +230,18 @@ defmodule Geared.Annotations.Impact do
         method: method,
         series: series,
         counts: counts,
+        own_weeks: own_weeks,
         control_teams: length(control_teams),
-        mean_before: Stats.mean(groups.treated_before),
-        mean_after: Stats.mean(groups.treated_after)
+        mean_before: mean_before,
+        mean_after: mean_after
       },
-      effect(method, groups)
+      case method do
+        :comparison -> groups |> Stats.bootstrap(&Stats.did/1) |> Map.put(:status, :ok)
+        :own_history -> own |> Stats.bootstrap(&Stats.team_shift/1) |> Map.put(:status, :ok)
+        nil -> %{status: :small, effect: nil, low: nil, high: nil}
+      end
     )
   end
-
-  defp effect(:comparison, groups),
-    do: groups |> Stats.bootstrap(&Stats.did/1) |> Map.put(:status, :ok)
-
-  defp effect(:own_history, groups),
-    do:
-      %{before: groups.treated_before, after: groups.treated_after}
-      |> Stats.bootstrap(&Stats.shift/1)
-      |> Map.put(:status, :ok)
-
-  defp effect(nil, _groups), do: %{status: :small, effect: nil, low: nil, high: nil}
 
   # The gap between the two groups before the change. The comparison line
   # moves by it, so it shows where the teams with the change would be if
