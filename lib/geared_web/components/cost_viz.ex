@@ -118,10 +118,10 @@ defmodule GearedWeb.CostViz do
       </div>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>
-          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-warning" />Waste
+          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-warning" />No lasting code
         </span>
         <span>
-          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Not waste
+          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Other spend
         </span>
         <span>
           <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-chart-1" />Total
@@ -144,7 +144,7 @@ defmodule GearedWeb.CostViz do
               <td class="py-1 pr-3">
                 <a :if={b.href} href={b.href} class="underline hover:text-accent-ink">{b.label}</a>
                 <span :if={!b.href}>{b.label}</span>
-                <span :if={b.tone == :waste} class="text-muted-foreground">(waste)</span>
+                <span :if={b.tone == :waste} class="text-muted-foreground">(no lasting code)</span>
                 <span :if={b.parts != []} class="text-muted-foreground">
                   ({Enum.map_join(b.parts, ", ", fn {l, v} -> "#{l}: #{usd(v)}" end)})
                 </span>
@@ -165,7 +165,7 @@ defmodule GearedWeb.CostViz do
 
   defp step_title(b) do
     parts = Enum.map_join(b.parts, "", fn {l, v} -> "\n#{l}: #{usd(v)}" end)
-    waste = if b.tone == :waste, do: ", waste", else: ""
+    waste = if b.tone == :waste, do: ", no lasting code", else: ""
     "#{b.label}: −#{usd(b.value)}, #{round(b.share * 100)}% of all spend#{waste}#{parts}"
   end
 
@@ -222,7 +222,7 @@ defmodule GearedWeb.CostViz do
           viewBox={"0 0 #{@w} #{@h}"}
           class="h-auto w-full min-w-[600px]"
           role="img"
-          aria-label="Cost per delivery against escape rate. The table view below has the values."
+          aria-label="Token cost per merged pull request against escape rate. The table view below has the values."
         >
           <g :for={{v, y} <- @yticks}>
             <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
@@ -253,7 +253,7 @@ defmodule GearedWeb.CostViz do
             font-size="10"
             class="fill-muted-foreground"
           >
-            cost per delivery, USD
+            token cost per merged pull request (variant), USD
           </text>
           <text
             transform={"rotate(-90 14 #{(@top + @bottom) / 2})"}
@@ -364,7 +364,7 @@ defmodule GearedWeb.CostViz do
               <th class="py-1 pr-3 font-medium">{String.capitalize(unit_name(@unit))}</th>
               <th class="py-1 pr-3 text-right font-medium">Deliveries</th>
               <th class="py-1 pr-3 text-right font-medium">Escape rate</th>
-              <th class="py-1 pr-3 text-right font-medium">Cost per delivery</th>
+              <th class="py-1 pr-3 text-right font-medium">Token cost per merged pull request (variant)</th>
               <th class="py-1 font-medium">Quadrant</th>
             </tr>
           </thead>

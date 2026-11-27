@@ -201,7 +201,7 @@ defmodule GearedWeb.OutcomesLive do
         />
         <.stat
           id="stat-cost-per-merged"
-          label="Cost per merged PR"
+          label={GearedWeb.Metrics.name(:cost_per_merged_pr)}
           value={if @o.cost_per_merged, do: usd(@o.cost_per_merged), else: "–"}
           hint="estimated: session cost split across its pull requests"
         />

@@ -59,7 +59,7 @@ defmodule GearedWeb.ConfigsLive do
                 <.th numeric>Sessions</.th>
                 <.th numeric>Spend per session</.th>
                 <.th numeric>Merged changes</.th>
-                <.th numeric>Spend per change</.th>
+                <.th numeric>Spend per merged pull request (variant)</.th>
                 <.th numeric>Survival</.th>
               </tr>
             </thead>

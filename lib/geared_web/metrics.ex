@@ -66,14 +66,25 @@ defmodule GearedWeb.Metrics do
       count: :interactive
     },
     cost_per_change: %{
-      name: "Cost per change",
-      base: "all agent spend per delivered change",
-      short: "all spend per delivery",
+      name: "Token cost per delivered change (API list price)",
+      base: "all agent token spend at API list prices per delivered change, also the work that did not ship",
+      short: "all token spend per delivery",
       unit: "USD",
       format: &Format.usd/1,
       direction: :down,
       rate: false,
       count: :deliveries
+    },
+    cost_per_merged_pr: %{
+      name: "Token cost per merged pull request (variant)",
+      base:
+        "the token spend of each session split evenly across its pull requests, as a mean over the merged pull requests. A variant of the token cost per delivered change: it leaves out direct pushes and the spend of sessions without a merged pull request",
+      short: "variant: session spend per merged pull request",
+      unit: "USD",
+      format: &Format.usd/1,
+      direction: :down,
+      rate: false,
+      count: :merged
     },
     escape_rate: %{
       name: "Escape rate",
