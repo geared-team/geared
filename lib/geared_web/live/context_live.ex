@@ -200,6 +200,9 @@ defmodule GearedWeb.ContextLive do
             The rules overlap: the same request can count in two rules, so do not add them. The total counts each request once, at its largest estimate.
           </span>
         </p>
+        <p id="savings-not-spend" class="mt-2 text-sm text-muted-foreground">
+          These are estimates, not measured spend. Geared never adds them to the spend totals or to the spend with no lasting code on the Overview page, which counts spend that already happened.
+        </p>
       </.card>
 
       <.card id="by-tool" title="What fills the context">

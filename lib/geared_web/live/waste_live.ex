@@ -15,14 +15,14 @@ defmodule GearedWeb.WasteLive do
   @kinds %{
     "no_commit_code" =>
       {"Code sessions with no commit",
-       "Sessions that edited code, with no commit. All their spend is waste."},
+       "Sessions that edited code and made no commit. Geared counts all the spend of these sessions here."},
     "closed" =>
       {"Closed pull requests",
        "Sessions with a pull request that was closed without a merge. The cost of a session is split evenly across its pull requests."},
     "reverted" =>
-      {"Reverted pull requests", "Sessions with a merged pull request that was reverted later."},
+      {"Reverted", "Sessions with a merged pull request that was reverted later."},
     "rewritten" =>
-      {"Code rewritten within 30 days",
+      {"Rewritten within 30 days",
        "Sessions with a merged pull request whose lines are not all in the default branch at the last check in the first 30 days. The cost here is the share of lines that changed or went away."}
   }
 
@@ -33,7 +33,7 @@ defmodule GearedWeb.WasteLive do
       %{key: "type", label: "Work type", numeric: false, csv: & &1.type},
       %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
       %{key: "team", label: "Team", numeric: false, csv: & &1.team},
-      %{key: "cost", label: "Waste (USD)", numeric: true, csv: & &1.cost}
+      %{key: "cost", label: "Spend with no lasting code (USD)", numeric: true, csv: & &1.cost}
     ]
   end
 
@@ -90,7 +90,7 @@ defmodule GearedWeb.WasteLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Waste">
+      <.page_header eyebrow="Spend with no lasting code">
         {@title}
         <:subtitle>
           {DateRange.label(@range)}. {@detail}

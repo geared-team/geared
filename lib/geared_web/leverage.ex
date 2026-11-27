@@ -120,7 +120,7 @@ defmodule GearedWeb.Leverage do
       <.answer
         id="friction"
         label="Cost"
-        question="What does each delivered change cost?"
+        question="What does each delivered change cost in tokens, at API list price?"
         answer={@report.answers.friction}
         href={@report.links.friction}
         link="Open the sessions"
@@ -181,7 +181,7 @@ defmodule GearedWeb.Leverage do
       />
       <.empty :if={@report.cost.total == 0}>No spend in this period.</.empty>
       <p class="mt-2 text-xs text-muted-foreground">
-        Select an orange step to see its sessions, as in the flow below.
+        Select an orange step to see its sessions, as in the flow below. These steps are measured spend. The savings on the Context page are estimates of what a change in work could save, and Geared never adds them to these numbers.
       </p>
     </.card>
 
@@ -288,7 +288,8 @@ defmodule GearedWeb.Leverage do
     ~H"""
     <p id="cost-waste" class="text-sm">
       <%= if @cost.total > 0 do %>
-        Waste: <span class="font-semibold tabular-nums">{usd(@cost.waste)}</span>
+        Spend with no lasting code:
+        <span class="font-semibold tabular-nums">{usd(@cost.waste)}</span>
         of {usd(@cost.total)}, {round(@cost.waste / @cost.total * 100)}% of the spend.
       <% else %>
         No spend in this period.
@@ -330,7 +331,7 @@ defmodule GearedWeb.Leverage do
       />
     </div>
     <p class="mt-2 text-xs text-muted-foreground">
-      All agent spend of the period, followed to the code that is still in the default branch. The cost of a session is split evenly across its pull requests. Waste needs the intent to write code: a code session with no commit, a closed pull request, a revert, and the lines that are no longer in the default branch at the last check in the first 30 days after the merge. A research, operations, reading or chat session without a commit is not waste. Select a waste node to see its sessions.
+      All agent spend of the period, followed to the code that is still in the default branch. The cost of a session is split evenly across its pull requests. Spend with no lasting code needs the intent to write code: code sessions with no commit, closed pull requests, reverted pull requests, and the lines that are no longer in the default branch at the last check in the first 30 days after the merge (rewritten within 30 days). A research, operations, reading or chat session without a commit does not count here. Select an orange node to see its sessions.
     </p>
     """
   end

@@ -150,8 +150,8 @@ defmodule Geared.Analytics.CostFlow do
     {"merged", "Merged", :neutral},
     {"open", "Pull request open or not synced", :neutral},
     {"commit_only", "Commit, no pull request", :neutral},
-    {"closed", "Pull request closed", :waste},
-    {"no_commit_code", "Code, no commit", :waste},
+    {"closed", "Closed pull requests", :waste},
+    {"no_commit_code", "Code sessions with no commit", :waste},
     {"no_commit_other", "Other work, no commit", :neutral}
   ]
 
@@ -180,8 +180,8 @@ defmodule Geared.Analytics.CostFlow do
   end
 
   @steps [
-    {"no_commit_code", "Code, no commit", :waste, ~w(no_commit_code)},
-    {"closed", "Pull request closed", :waste, ~w(closed)},
+    {"no_commit_code", "Code sessions with no commit", :waste, ~w(no_commit_code)},
+    {"closed", "Closed pull requests", :waste, ~w(closed)},
     {"reverted", "Reverted", :waste, ~w(reverted)},
     {"rewritten", "Rewritten within 30 days", :waste, ~w(rewritten)},
     {"no_commit_other", "Other work, no commit", :neutral, ~w(no_commit_other)},
