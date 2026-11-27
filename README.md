@@ -644,7 +644,7 @@ Limits:
 
 Rules for the shares:
 
-- A team cell needs 50 human turns (`config :geared, :min_turns`). Else it shows "Fewer than 50 turns". A share from fewer turns changes too much from week to week. The number of people does not matter.
+- A team cell shows its shares for any count of turns. Below 50 human turns (`config :geared, :min_turns`), the cell has a low confidence label with the count. A share from fewer turns changes too much from week to week. The number of people does not matter.
 - The page shows no class mix of a person and no order by a class.
 
 ### Labels
@@ -712,7 +712,7 @@ Autonomous sessions use no human hours, so they are not in the flow. A line abov
 
 Below the chart, the page shows the escape rate of the delivered sessions in bands of their relay share: relay turns divided by steering and relay turns in the period. This is a correlation, not a cause.
 
-Minimums: the flow needs 50 human turns in the period, as the turn classes do. Each band of the relay share needs 50 turns too. When one band has fewer turns, the page shows no band. The page is for teams only. It has no view for one person.
+Minimums: the flow and each band of the relay share show their values for any count of turns. Below 50 human turns, as for the turn classes, the flow or the band has a low confidence label with the count. Each band stands alone. The page is for teams only. It has no view for one person.
 
 ### Session anatomy
 
@@ -751,8 +751,9 @@ The outcomes page has one dot for each agent, model or repository (`Geared.Analy
 - Up: the escape rate, by the escape rule of each repository (see "Escape rate").
 - Dot area: the deliveries.
 - A pull request counts for the model with the most spend in its sessions in the period.
-- A unit with fewer than 10 deliveries, or without cost, is listed below the chart and not plotted.
-- The dashed lines are the medians of the plotted dots, and need at least two dots. They split the chart into "cheap and safe", "costly but safe", "cheap but risky" and "costly and risky". A dot at a median is on the cheap or the safe side.
+- A unit without deliveries or without cost has no position. It is listed below the chart and not plotted.
+- A unit with fewer than 10 deliveries is a hollow dot with a low confidence label in its tooltip and in the table view. It has no quadrant.
+- The dashed lines are the medians of the dots with 10 deliveries or more, and need at least two of them. They split the chart into "cheap and safe", "costly but safe", "cheap but risky" and "costly and risky". A dot at a median is on the cheap or the safe side.
 - The pull requests are those of the slip flow, so the dots add up to its escapes. Direct pushes and spend without a pull request are not in this chart.
 
 ### Budget burn-up
@@ -832,7 +833,7 @@ Rules:
 
 - **Cut at now:** the after window never goes past now. When the after window is not complete, the before window gets the same length, and the page says how many days the windows cover.
 - **Full data:** when the data does not cover the whole before window, the page shows no comparison. The home page uses the same rule.
-- **Minimum sample:** a change shows only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Leverage, Cost, Slip) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows "Sample too small".
+- **Minimum sample:** the values, the samples and the change always show. A change has color only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Leverage, Cost, Slip) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows the change in gray with "too few".
 - **Same age for survival:** older merges had more time to lose lines. So Geared compares survival at one age after the merge: the oldest age where both windows reach the minimum sample.
 - **Escape rate:** recent merges had less time for a revert, so the escape rate of the after window can be low at first. The page says so.
 - **Overlap:** when another change falls inside the windows, the page shows a warning. Two changes overlap when one of them is for all teams, or when both are for the same team.
@@ -935,15 +936,15 @@ The roles decide what each person sees (see "Roles"):
 - A lead sees the person pages of the people of their teams, and the data of their teams only.
 - An admin sees all data. An install without people has no login, and every visitor has the access of an admin.
 
-Some numbers need a minimum sample, because a ratio or a correlation from few data points changes too much to be useful. These minimums count turns, labels, sessions, deliveries, hours or team weeks, never people:
+Some numbers need a minimum sample, because a ratio or a correlation from few data points changes too much to be useful. These minimums count turns, labels, sessions, deliveries, hours or team weeks, never people. Below a minimum, a value still shows with a low confidence label. Only a verdict waits: the color of a change, an effect, a quadrant or a correlation.
 
-- Turn classes, the attention flow and its relay bands: 50 human turns (`config :geared, :min_turns`). The labels use the same number of labels.
+- Turn classes, the attention flow and its relay bands: 50 human turns (`config :geared, :min_turns`), for the low confidence label. The labels use the same number of labels.
 - Turn practices of a team week (plan share, relay share, prompt length): 50 human turns.
 - Skill impact: 30 sessions and 10 deliveries on each side.
 - Person numbers: a star marks a ratio from fewer than 10 deliveries, or for Leverage fewer than 10 human hours.
-- Cost and quality chart: 10 deliveries for each dot.
-- Configurations: 5 sessions for each configuration.
-- Changes: a change from the before window to the after window needs 10 sessions, 5 deliveries or 5 pull requests in both windows, by metric.
+- Cost and quality chart: 10 deliveries for a full dot and its quadrant. A unit with fewer is a hollow dot.
+- Configurations: 5 sessions for each configuration, for the low confidence label.
+- Changes: the color of a change from the before window to the after window needs 10 sessions, 5 deliveries or 5 pull requests in both windows, by metric.
 - Change impact: 3 team weeks in each group and 2 comparison teams, else 3 calendar weeks before and after the change.
 - Practice drivers: 30 team weeks for a cell, and 20 team weeks for a trend. The parallel sessions chart also needs 20 team weeks for a trend.
 
@@ -1016,7 +1017,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend waterfall and the cost flow (all spend followed to the code that is still in the default branch, with the waste in orange, see "Cost charts" and "Flow charts"), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Skills (`/skills`):** adoption of each skill by team with a weekly trend, installed and used skills, the lifecycle of each skill, sessions with a skill against other sessions, and the skills of each person (see "Skills").
-- **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
+- **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group. A group with fewer than 5 sessions has a low confidence label.
 - **People (`/people`):** Leverage, Cost and Slip for each person in a table that sorts on each column, the map of human hours and deliveries for each person, active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. The team view (`/people?view=team`) has the agent fleet and the parallel sessions against Leverage by team week (see "Parallel sessions"). Only a lead or an admin opens the page. A member goes to their own person page.
 - **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, the same three numbers for each of the last 8 weeks, their agent profile, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests. A member opens only their own person page.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
