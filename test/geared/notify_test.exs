@@ -381,6 +381,67 @@ defmodule Geared.NotifyTest do
     assert payload.text =~ "x < y"
   end
 
+  # One session of `team` with `cost` at 10:00 on each of the `days` days
+  # before `day`.
+  defp daily_spend(team, cost, day, days) do
+    for k <- days..1//-1 do
+      at = DateTime.new!(Date.add(day, -k), ~T[10:00:00], "Etc/UTC")
+      session("#{team}-#{k}", team, cost, at)
+    end
+  end
+
+  defp kind(messages, kind), do: Enum.filter(messages, &(&1.kind == kind))
+
+  test "the forecast alert fires once a month, before the spend passes the budget" do
+    setting(%{"team" => "platform", "budget_usd" => "100", "slack_webhook" => @webhook})
+    now = ~U[2026-11-20 12:00:00Z]
+
+    # $3.50 a day: $70.00 by 20 November, about $105 by the end of the month.
+    daily_spend("platform", 3.5, ~D[2026-11-20], 27)
+    session("today", "platform", 3.5, ~U[2026-11-20 10:00:00Z])
+
+    due = Notify.due(now)
+    assert alerts(due) == []
+    assert [forecast] = kind(due, "forecast")
+    assert forecast.period == "2026-11"
+    assert forecast.webhook == @webhook
+
+    assert forecast.payload.text =~
+             ~r/Forecast alert: Team platform will spend about \$10\d\.\d\d in 2026-11 .* The budget is \$100\.00\. The spend so far is \$70\.00\./
+
+    record_all([forecast], :sent, now)
+    assert kind(Notify.due(DateTime.add(now, 300)), "forecast") == []
+    assert kind(Notify.due(~U[2026-11-25 12:00:00Z]), "forecast") == []
+  end
+
+  test "the spike alert fires at most once a day, and not below the minimum" do
+    setting(%{"team" => "platform", "slack_webhook" => @webhook})
+    setting(%{"team" => "data", "slack_webhook" => @webhook <> "data"})
+    now = ~U[2026-11-20 12:00:00Z]
+
+    # Both teams spend 6 times their normal day today. Data spends $30.00,
+    # under the minimum of $50.00.
+    daily_spend("platform", 10.0, ~D[2026-11-20], 14)
+    daily_spend("data", 5.0, ~D[2026-11-20], 14)
+    session("p-today", "platform", 60.0, ~U[2026-11-20 10:00:00Z])
+    session("d-today", "data", 30.0, ~U[2026-11-20 10:00:00Z])
+
+    assert [spike] = kind(Notify.due(now), "spike")
+    assert %{team: "platform", period: "2026-11-20"} = spike
+
+    assert spike.payload.text =~
+             "Spike alert: Team platform spent $60.00 today, 2026-11-20. That is 6.0 times the median day of the 14 days before ($10.00)."
+
+    # More spend on the same day sends no second message.
+    record_all([spike], :sent, now)
+    session("p-later", "platform", 100.0, ~U[2026-11-20 13:00:00Z])
+    assert kind(Notify.due(~U[2026-11-20 14:00:00Z]), "spike") == []
+
+    # A normal next day sends nothing either.
+    session("p-next", "platform", 10.0, ~U[2026-11-21 10:00:00Z])
+    assert kind(Notify.due(~U[2026-11-21 12:00:00Z]), "spike") == []
+  end
+
   test "each past month keeps the budget that it had" do
     {:ok, _} =
       Notify.save_setting(

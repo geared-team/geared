@@ -11,6 +11,14 @@ defmodule Geared.Notify do
   - A budget alert is due when the spend of the current calendar month, in
     the dashboard time zone, reaches 80% and 100% of the budget. An alert
     goes to the webhook of its team, else to the webhook for all teams.
+  - A forecast alert is due once a month and team when the forecast for
+    the end of the month (`Geared.Analytics.Burn`) passes the budget while
+    the spend is still under the budget. It goes where the budget alerts
+    go.
+  - A spike alert is due at most once a day for each setting with its own
+    webhook, when the spend of today is far above normal by the rule of the
+    usage chart (`Geared.Analytics.Burn.spike_today/2`) and at least the
+    minimum of `config :geared, :spike_alert`.
   - `due/1` decides which messages to send, from the settings, the spend,
     the clock and the rows in `notify_sent`. `record/3` keeps the result of
     each send. `run/1` sends the due messages and records the results.
@@ -29,9 +37,11 @@ defmodule Geared.Notify do
   require Logger
 
   alias Geared.{Analytics, Repo, Rollups}
+  alias Geared.Analytics.Burn
   alias Geared.Notify.{Digest, Setting, Slack}
 
   @thresholds [80, 100]
+  @spike_alert Application.compile_env!(:geared, :spike_alert)
 
   @doc "The settings, the one for all teams first."
   def list_settings, do: Repo.all(from s in Setting, order_by: [asc_nulls_first: s.team])
@@ -282,7 +292,7 @@ defmodule Geared.Notify do
     sent =
       Repo.all(
         from s in "notify_sent",
-          where: s.period in ^[clock.week, clock.month],
+          where: s.period in ^[clock.week, clock.month, clock.day],
           select: {s.kind, s.team, s.period, s.threshold}
       )
       |> MapSet.new()
@@ -307,7 +317,33 @@ defmodule Geared.Notify do
         end)
       end
 
-    for m <- digests ++ alerts,
+    # These two alerts compute their condition only when they are not sent
+    # yet in their period.
+    unsent? = fn kind, team, period -> not MapSet.member?(sent, {kind, team, period, 0}) end
+
+    forecasts =
+      for %Setting{budget_usd: budget} = s <- settings,
+          budget,
+          owner = if(s.slack_webhook, do: s, else: global),
+          owner && owner.slack_webhook,
+          unsent?.("forecast", s.team, clock.month),
+          burn = Burn.burn(month_filters(s.team, now), now),
+          burn.forecast != nil and burn.spent < budget and burn.forecast.end > budget do
+        message("forecast", s.team, clock.month, 0, owner, fn ->
+          forecast_alert(s.team, budget, burn, clock.month)
+        end)
+      end
+
+    spikes =
+      for %Setting{slack_webhook: webhook} = s <- settings,
+          webhook,
+          unsent?.("spike", s.team, clock.day),
+          spike = Burn.spike_today(month_filters(s.team, now), now),
+          spike != nil and spike.cost >= @spike_alert[:min_usd] do
+        message("spike", s.team, clock.day, 0, s, fn -> spike_alert(s.team, spike) end)
+      end
+
+    for m <- digests ++ alerts ++ forecasts ++ spikes,
         Setting.sendable?(m.setting, now),
         not MapSet.member?(sent, {m.kind, m.team, m.period, m.threshold}) do
       Map.update!(m, :payload, & &1.())
@@ -366,12 +402,33 @@ defmodule Geared.Notify do
   end
 
   defp alert(team, budget, spend, threshold, month) do
+    payload(
+      team,
+      "Budget alert: #{who(team)} spent #{usd(spend)} of the #{usd(budget)} budget for #{month}, #{round(spend / budget * 100)}%. The #{threshold}% limit is passed."
+    )
+  end
+
+  defp forecast_alert(team, budget, burn, month) do
+    payload(
+      team,
+      "Forecast alert: #{who(team)} will spend about #{usd(burn.forecast.end)} in #{month} (80% range #{usd(burn.forecast.low)} to #{usd(burn.forecast.high)}). The budget is #{usd(budget)}. The spend so far is #{usd(burn.spent)}."
+    )
+  end
+
+  defp spike_alert(team, spike) do
+    payload(
+      team,
+      "Spike alert: #{who(team)} spent #{usd(spike.cost)} today, #{Date.to_iso8601(spike.day)}. That is #{Float.round(spike.cost / spike.median, 1)} times the median day of the 14 days before (#{usd(spike.median)})."
+    )
+  end
+
+  defp who(nil), do: "All teams"
+  defp who(team), do: "Team #{team}"
+
+  # The Slack message of an alert, with a link to the usage page of the team.
+  defp payload(team, text) do
     query = URI.encode_query(Enum.reject([range: "30d", team: team], &is_nil(elem(&1, 1))))
     url = GearedWeb.Endpoint.url() <> "/usage?" <> query
-    who = if team, do: "Team #{team}", else: "All teams"
-
-    text =
-      "Budget alert: #{who} spent #{usd(spend)} of the #{usd(budget)} budget for #{month}, #{round(spend / budget * 100)}%. The #{threshold}% limit is passed."
 
     %{
       text: text <> " " <> url,
@@ -390,17 +447,18 @@ defmodule Geared.Notify do
   # `now`, in the dashboard time zone. Postgres converts the times, so
   # Geared needs no time zone database.
   defp clock(now) do
-    %{rows: [[week, month, month_start]]} =
+    %{rows: [[week, month, month_start, day]]} =
       Repo.query!(
         """
-        SELECT to_char(slot, 'YYYY-MM-DD'), to_char(l, 'YYYY-MM'), date_trunc('month', l) AT TIME ZONE $2
+        SELECT to_char(slot, 'YYYY-MM-DD'), to_char(l, 'YYYY-MM'), date_trunc('month', l) AT TIME ZONE $2,
+          to_char(l, 'YYYY-MM-DD')
         FROM (SELECT $1::timestamptz AT TIME ZONE $2 AS l) t,
           LATERAL (SELECT date_trunc('week', l - interval '9 hours') + interval '9 hours' AS slot) s
         """,
         [now, Analytics.timezone()]
       )
 
-    %{week: week, month: month, month_start: month_start}
+    %{week: week, month: month, month_start: month_start, day: day}
   end
 
   @doc """

@@ -198,7 +198,9 @@ defmodule GearedWeb.SettingsLive do
       <.page_header eyebrow="Settings">
         Digest and budgets
         <:subtitle>
-          Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. Times are in the {Analytics.timezone()} time zone.
+          Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. It also sends one alert a month when the forecast for the month passes the budget, and at most one alert a day when the spend of the day is far above normal and at least {usd(
+            Application.get_env(:geared, :spike_alert)[:min_usd]
+          )}. Times are in the {Analytics.timezone()} time zone.
         </:subtitle>
         <:actions>
           <.button

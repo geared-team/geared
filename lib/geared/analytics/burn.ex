@@ -119,8 +119,7 @@ defmodule Geared.Analytics.Burn do
       Date.range(clock.month_start_date, clock.today)
       |> Enum.map_reduce(0.0, fn d, sum ->
         cost = spend.(d)
-        before = for k <- @baseline..1//-1, do: spend.(Date.add(d, -k))
-        {%{day: d, cost: cost, total: sum + cost, spike: spike(cost, before)}, sum + cost}
+        {%{day: d, cost: cost, total: sum + cost, spike: day_spike(spend, d)}, sum + cost}
       end)
 
     history = history_days(daily, clock.today)
@@ -290,6 +289,26 @@ defmodule Geared.Analytics.Burn do
       high: max(total + weeks * Stats.quantile(distances, 0.9), 0.0)
     }
   end
+
+  @doc """
+  Today in the dashboard time zone, when its spend so far is far above
+  normal by the rule of the chart: `%{day, cost, median}`, else nil. The
+  spend covers the teams of `filters` and all agents, as the budget does.
+  Today can only grow, so a spike stays a spike for the rest of the day.
+  """
+  def spike_today(filters, now) do
+    today = clock(now).today
+    since = DateTime.add(now, -(@baseline + 1) * 86_400)
+    daily = daily(Map.merge(filters, %{since: since, until: now, agent: nil}))
+    spend = fn d -> Map.get(daily, d, 0.0) end
+
+    if median = day_spike(spend, today),
+      do: %{day: today, cost: spend.(today), median: median}
+  end
+
+  # The mark of day `d` from the spend of each day (`spend`, a function).
+  defp day_spike(spend, d),
+    do: spike(spend.(d), for(k <- @baseline..1//-1, do: spend.(Date.add(d, -k))))
 
   @doc """
   Whether a day with `cost` is far above normal against the spend of the

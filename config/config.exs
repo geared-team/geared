@@ -61,6 +61,11 @@ config :geared, :adoption_stages,
 # (`Geared.Annotations.Reach`). Raise the version when the value changes.
 config :geared, :reach_gate, version: 1, percent: 50
 
+# A spike alert (`Geared.Notify`) needs a day far above normal, by the rule
+# of the usage chart (`Geared.Analytics.Burn.spike/2`), and at least
+# `min_usd` of spend that day. Raise the version when a value changes.
+config :geared, :spike_alert, version: 1, min_usd: 50.0
+
 # Configure LiveView
 config :phoenix_live_view,
   # the attribute set on all root tags. Used for Phoenix.LiveView.ColocatedCSS.
