@@ -48,7 +48,8 @@ defmodule Geared.Annotations do
   @doc "Whether the scope may add annotations at all."
   def can_add?(%Scope{role: role}), do: role in ["admin", "lead"]
 
-  def change(attrs \\ %{}), do: Annotation.changeset(%Annotation{}, attrs)
+  def change(annotation \\ %Annotation{}, attrs \\ %{}),
+    do: Annotation.changeset(annotation, attrs)
 
   @doc """
   Adds an annotation. `local_at` in `attrs` is the time in the dashboard
@@ -63,6 +64,19 @@ defmodule Geared.Annotations do
     if can_manage?(scope, get_field(changeset, :team)),
       do: Repo.insert(changeset),
       else: {:error, add_error(changeset, :team, "you can add changes only for your own teams")}
+  end
+
+  @doc """
+  Changes an annotation. The scope must manage the team of the annotation
+  before and after the change.
+  """
+  def update(%Scope{} = scope, %Annotation{} = annotation, attrs) do
+    changeset = annotation |> Annotation.changeset(attrs) |> put_utc()
+
+    if can_manage?(scope, annotation.team) and can_manage?(scope, get_field(changeset, :team)),
+      do: Repo.update(changeset),
+      else:
+        {:error, add_error(changeset, :team, "you can change only the changes of your own teams")}
   end
 
   defp put_utc(changeset) do
@@ -88,7 +102,8 @@ defmodule Geared.Annotations do
 
   @doc """
   The annotations in the window of `filters`, as `{bucket, title}` for the
-  time charts. The bucket is the same `date_trunc` in the dashboard time
+  time charts. The title of a change that rolls out a skill or a model
+  names it, for example "Review for all teams (skill: review)". The bucket is the same `date_trunc` in the dashboard time
   zone as `Geared.Analytics.series/2`, so it matches the chart buckets.
   """
   def markers(filters, bucket) when bucket in ["hour", "day", "week"] do
@@ -104,8 +119,14 @@ defmodule Geared.Annotations do
              ^Analytics.timezone()
            ),
            :naive_datetime_usec
-         ), a.title}
+         ), a.title, a.rollout_kind, a.rollout_name}
     )
     |> Repo.all()
+    |> Enum.map(fn {bucket, title, kind, name} -> {bucket, marker_title(title, kind, name)} end)
   end
+
+  defp marker_title(title, kind, name) when kind in ["skill", "model"],
+    do: "#{title} (#{kind}: #{name})"
+
+  defp marker_title(title, _kind, _name), do: title
 end
