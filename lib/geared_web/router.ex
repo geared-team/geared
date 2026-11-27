@@ -28,6 +28,7 @@ defmodule GearedWeb.Router do
       live "/people", PeopleLive
       live "/people/:person", PersonLive
       live "/setup", SetupLive
+      live "/sessions", SessionsLive
       live "/sessions/:id", SessionLive
       live "/permissions", PermissionsLive
       live "/configs", ConfigsLive
@@ -49,6 +50,8 @@ defmodule GearedWeb.Router do
       live "/admin", AdminLive
       live "/settings", SettingsLive
     end
+
+    get "/export/:table", ExportController, :show
 
     post "/sample-data", SampleDataController, :create
     delete "/sample-data", SampleDataController, :delete

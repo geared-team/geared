@@ -793,6 +793,9 @@ defmodule Geared.Rollups do
   The rows of `session_hours` have no `hour` column: the whole UTC days of
   the window come from `session_days`, which has about 4 times fewer rows.
   A query that needs the hour passes `hours: true` in `opts`.
+
+  `also: [name: table]` in `opts` adds the rows of another table in the
+  same filters as `name`, for example `also: [spans: "session_spans"]`.
   """
   def all(table, filters, sql, params \\ [], opts \\ []) do
     {h1, h2, built, d1, d2} = bounds(filters)
@@ -803,14 +806,21 @@ defmodule Geared.Rollups do
         do: {days_source(length(params) + 9), [d1, d2]},
         else: {source(table), []}
 
+    access =
+      "($5::text[] IS NULL OR team = ANY($5)) AND ($6::text IS NULL OR person = $6) AND ($7::text IS NULL OR agent = $7)"
+
+    also =
+      for {name, t} <- Keyword.get(opts, :also, []),
+          do: ", #{name} AS (SELECT * FROM (#{source(t)}) a WHERE #{access})"
+
     query = """
     WITH src AS (#{source}),
     rows AS (
       SELECT * FROM src
-      WHERE ($5::text[] IS NULL OR team = ANY($5)) AND ($6::text IS NULL OR person = $6)
-        AND ($7::text IS NULL OR agent = $7)
+      WHERE #{access}
         AND ($1::timestamp, $2::timestamp, $3::timestamp, $4::timestamp, $8::timestamp) IS NOT NULL
     )
+    #{also}
     #{sql}
     """
 
