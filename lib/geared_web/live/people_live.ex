@@ -412,44 +412,43 @@ defmodule GearedWeb.PeopleLive do
                 id={"turn-classes-#{t.team || "none"}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <%= if t.classes do %>
-                  <td class="py-2.5 pr-4 text-right tabular-nums">{t.turns}</td>
-                  <td class="py-2.5 pr-4 text-right tabular-nums">{t.agent_prompts}</td>
-                  <td class="py-2.5 pr-4">
-                    <div class="flex h-2 w-32 overflow-hidden rounded-full bg-muted">
-                      <div
-                        :for={{group, color} <- @class_groups}
-                        title={String.capitalize(group)}
-                        class="h-full transition-[width] duration-300"
-                        style={"width: #{group_share(t, group)}%; background: #{color}"}
-                      />
-                    </div>
-                  </td>
-                  <td
-                    :for={{class, _, _} <- TurnClasses.classes()}
-                    class={[
-                      "py-2.5 pr-4 text-right tabular-nums",
-                      class == "unclassified" && "font-semibold"
-                    ]}
-                  >
-                    {share_label(t.classes[class], t.turns)}
-                  </td>
-                <% else %>
-                  <td
-                    colspan={length(TurnClasses.classes()) + 3}
-                    class="py-2.5 pr-4 text-right text-muted-foreground"
-                  >
-                    Fewer than {TurnClasses.min_turns()} turns
-                  </td>
-                <% end %>
+                <td class="py-2.5 pr-4 text-sm">
+                  {t.team || "no team.name"}
+                  <.low_confidence
+                    :if={t.turns < TurnClasses.min_turns()}
+                    id={"turn-classes-#{t.team || "none"}-low-confidence"}
+                    n={t.turns}
+                    unit="turns"
+                  />
+                </td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.turns}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.agent_prompts}</td>
+                <td class="py-2.5 pr-4">
+                  <div class="flex h-2 w-32 overflow-hidden rounded-full bg-muted">
+                    <div
+                      :for={{group, color} <- @class_groups}
+                      title={String.capitalize(group)}
+                      class="h-full transition-[width] duration-300"
+                      style={"width: #{group_share(t, group)}%; background: #{color}"}
+                    />
+                  </div>
+                </td>
+                <td
+                  :for={{class, _, _} <- TurnClasses.classes()}
+                  class={[
+                    "py-2.5 pr-4 text-right tabular-nums",
+                    class == "unclassified" && "font-semibold"
+                  ]}
+                >
+                  {share_label(t.classes[class], t.turns)}
+                </td>
               </tr>
             </tbody>
           </table>
           <.empty :if={@turn_mix == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team needs {TurnClasses.min_turns()} turns. The page shows no total and no person.
+          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team with fewer than {TurnClasses.min_turns()} turns is low confidence. The page shows no total and no person.
         </p>
       </.card>
 

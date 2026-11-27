@@ -1,5 +1,5 @@
 defmodule GearedWeb.PeopleLiveTest do
-  # A test sets the minimum of turns, a global setting.
+  # The page reads the minimum of turns, a global setting that other tests change.
   use GearedWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
@@ -44,7 +44,6 @@ defmodule GearedWeb.PeopleLiveTest do
   end
 
   test "a team of one person shows its numbers", %{conn: conn} do
-    Geared.DataCase.min_turns(1)
     {:ok, view, _} = live(conn, ~p"/people")
 
     assert has_element?(view, "#stat-active", "1")
@@ -52,8 +51,10 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#by-team-probe", "1")
     assert has_element?(view, "#habit-none")
     refute has_element?(view, "#habit-none", "Fewer than")
+
+    # Fewer turns than the minimum show the mix with the low confidence label.
     assert has_element?(view, "#turn-classes-none [style*=width]")
-    refute has_element?(view, "#turn-classes-none", "Fewer than")
+    assert has_element?(view, "#turn-classes-none-low-confidence", "Low confidence")
   end
 
   test "a past range moves the cards of a fixed length to the end of the range", %{conn: conn} do

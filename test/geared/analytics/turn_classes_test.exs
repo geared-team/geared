@@ -452,7 +452,10 @@ defmodule Geared.Analytics.TurnClassesTest do
     end
   end
 
-  test "a team shows its mix with 50 turns, also with one person", %{at: at, filters: f} do
+  test "a team shows its mix for any count of turns, also with one person", %{
+    at: at,
+    filters: f
+  } do
     people = fn n, turns -> for i <- 1..n, do: {"p#{i}@acme.dev", turns} end
 
     team("big", people.(5, 10), at)
@@ -461,16 +464,17 @@ defmodule Geared.Analytics.TurnClassesTest do
 
     [big, few, solo] = TurnClasses.mix(f)
 
-    assert %{team: "big", few_turns: false, turns: 50, agent_prompts: 0} = big
+    assert %{team: "big", turns: 50, agent_prompts: 0} = big
     assert big.classes["instruct"] == 50
     assert Enum.sum(Map.values(big.classes)) == 50
 
-    assert few == %{team: "few", few_turns: true, turns: nil, agent_prompts: nil, classes: nil}
-    assert %{team: "solo", few_turns: false, turns: 50} = solo
+    # 49 turns are below the minimum and still give their counts.
+    assert %{team: "few", turns: 49, agent_prompts: 0} = few
+    assert few.classes["instruct"] == 49
+    assert %{team: "solo", turns: 50} = solo
     assert solo.classes["instruct"] == 50
 
     # A person sees only their own turns.
-    assert [%{few_turns: false, turns: 50}] =
-             TurnClasses.mix(%{f | person: "s1@acme.dev", teams: ["solo"]})
+    assert [%{turns: 50}] = TurnClasses.mix(%{f | person: "s1@acme.dev", teams: ["solo"]})
   end
 end
