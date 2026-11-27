@@ -76,7 +76,8 @@ Set these variables before `docker compose up -d` when you need them:
   - Behind a TLS proxy, set `PHX_HOST` to the public host name. The pages then work only on that host.
 - `GEARED_ADMIN_EMAIL`: the first admin (see "Add the first admin").
 - `GEARED_INGEST_URL`: the address that agents send to, if it is not the address of the pages. For example `https://ingest.example.com` next to `https://app.example.com`. The setup page puts it into the agent commands.
-- `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes.
+- `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes. With a token, Geared reads GitHub every hour.
+- `GEARED_GITHUB_SYNC`: set it to `off` to stop the hourly GitHub sync. The "Sync with GitHub" button still works.
 - `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS` and the SMTP variables: see the sections below.
 
 To change a variable later, set it and run `docker compose up -d` again. Compose starts Geared again with the new value in about 15 s.
@@ -343,8 +344,10 @@ Build it with `cargo install --path client`. Run `geared status` to see the queu
 To read the pull requests from GitHub:
 
 1. Set `GEARED_GITHUB_TOKEN` to a token that can read pull requests and contents.
-2. Click "Sync with GitHub" on the outcomes page, or run `mix geared.outcomes`.
+2. Wait for the hourly sync, which starts 1 min after Geared starts. To read GitHub now, click "Sync with GitHub" on the outcomes page, or run `mix geared.outcomes`.
 3. In a release, run `bin/geared rpc "Geared.Outcomes.sync()"` while the server runs.
+
+The outcomes page shows the time of the last stored pull request next to the button, for example "Synced 12 min ago". A merged pull request is not read again, so this time does not change when a sync finds nothing new.
 
 Rules of the metrics:
 
@@ -876,7 +879,7 @@ The thresholds come from local Claude Code transcripts: the median session has 2
 GEARED_DEV_DB=geared_demo mix ecto.create
 GEARED_DEV_DB=geared_demo mix ecto.migrate
 GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
-GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused PORT=4001 mix phx.server
+GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused GEARED_GITHUB_SYNC=off PORT=4001 mix phx.server
 ```
 
 ### Sample data
@@ -894,7 +897,7 @@ The rules:
 - The removal deletes the rows of the sample sessions in each table with a `session_id` column, rollup rows included, and the rows with the kept IDs in the other tables. Rows that arrived after the load stay. A seat stays when an admin changed its count.
 - While the sample data is loaded, each page shows a bar that says so. The setup page does not count the sample sessions as the first event of an agent.
 - The weekly digest and the budget alerts do not mark the sample data. Remove it before you turn them on.
-- The sample repositories are `acme/*`. A GitHub sync while the sample data is loaded can add pull requests of these repositories that the removal does not know. Remove the sample data before you set `GEARED_GITHUB_TOKEN` and sync.
+- The sample repositories are `acme/*`. A GitHub sync while the sample data is loaded can add pull requests of these repositories that the removal does not know. Remove the sample data before you set `GEARED_GITHUB_TOKEN`, because the token also starts the hourly sync.
 
 ## Scale
 

@@ -58,3 +58,6 @@ config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Test
 # Pages give the same result without the rollup job. Tests call
 # Geared.Rollups.run/0 when they need stored rollup rows.
 config :geared, Geared.Rollups.Worker, enabled: false
+
+# The scheduled GitHub sync does not run in tests, so no test calls GitHub.
+config :geared, Geared.Outcomes.Scheduler, enabled: false

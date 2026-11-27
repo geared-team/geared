@@ -19,6 +19,8 @@ defmodule Mix.Tasks.Geared.Outcomes do
   @impl true
   def run(args) do
     {opts, _, _} = OptionParser.parse(args, strict: @switches)
+    # This task syncs once, so the scheduled sync does not also run.
+    Application.put_env(:geared, Geared.Outcomes.Scheduler, enabled: false)
     Mix.Task.run("app.start")
     Logger.configure(level: :info)
 

@@ -7,6 +7,23 @@ defmodule GearedWeb.OutcomesLiveTest do
   alias Geared.Activity
   alias Geared.Activity.Event
 
+  test "shows the time of the last GitHub sync next to the button", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/outcomes")
+    refute has_element?(view, "#last-sync")
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/77",
+      repo: "acme/api",
+      number: 77,
+      state: "open",
+      opened_at: DateTime.add(DateTime.utc_now(:second), -86_400),
+      synced_at: DateTime.add(DateTime.utc_now(:second), -12 * 60)
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/outcomes")
+    assert has_element?(view, "#last-sync", "Synced 12 min ago")
+  end
+
   test "shows a linked pull request that has no GitHub data yet", %{conn: conn} do
     Activity.insert(Event, [
       %{

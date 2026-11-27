@@ -37,6 +37,7 @@ end
 Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
 Application.put_env(:geared, Geared.Retention, enabled: false)
 Application.put_env(:geared, Geared.Rollups.Worker, enabled: false)
+Application.put_env(:geared, Geared.Outcomes.Scheduler, enabled: false)
 {:ok, _} = Application.ensure_all_started(:geared)
 
 env = fn name, default -> System.get_env(name, default) end

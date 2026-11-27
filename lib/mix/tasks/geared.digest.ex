@@ -18,6 +18,7 @@ defmodule Mix.Tasks.Geared.Digest do
     # A task that only prints must not start the scheduler, which sends.
     Mix.Task.run("app.config")
     Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
+    Application.put_env(:geared, Geared.Outcomes.Scheduler, enabled: false)
     Mix.Task.run("app.start")
 
     opts[:team]

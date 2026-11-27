@@ -26,6 +26,12 @@ if config_env() != :test do
   config :geared, :github, token: env.("GEARED_GITHUB_TOKEN")
 end
 
+# GitHub sync every hour, when a token is set. "off" turns it off. The
+# "Sync with GitHub" button of the outcomes page still works.
+if env.("GEARED_GITHUB_SYNC") == "off" do
+  config :geared, Geared.Outcomes.Scheduler, enabled: false
+end
+
 # GitHub deployment environments that count as production, separated by
 # commas, for example "production,github-pages". The default is "production".
 if names = env.("GEARED_PRODUCTION_ENVIRONMENTS") do

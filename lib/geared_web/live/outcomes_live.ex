@@ -63,6 +63,7 @@ defmodule GearedWeb.OutcomesLive do
       curve_ages: Enum.map(curve, & &1.age),
       curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
       o: o,
+      synced_at: Geared.Outcomes.last_synced_at(),
       slip: Analytics.SlipFlow.flows(o.rows),
       filters: filters
     )
@@ -87,6 +88,9 @@ defmodule GearedWeb.OutcomesLive do
           What happened to the pull requests that Claude Code and Codex opened: merged, closed or still open, and what they cost.
         </:subtitle>
         <:actions>
+          <span :if={@synced_at} id="last-sync" class="text-xs text-muted-foreground">
+            Synced {ago(@synced_at)}
+          </span>
           <.button id="sync-button" phx-click="sync" disabled={@sync != nil} variant="primary">
             {if @sync, do: "Reading GitHub…", else: "Sync with GitHub"}
           </.button>
