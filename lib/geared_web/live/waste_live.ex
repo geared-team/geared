@@ -2,7 +2,7 @@ defmodule GearedWeb.WasteLive do
   @moduledoc """
   The sessions behind one waste node of the cost flow
   (`Geared.Analytics.CostFlow`), for the window and filters of the page
-  that linked here.
+  that linked here, as a `GearedWeb.Table`.
   """
 
   use GearedWeb, :live_view
@@ -10,6 +10,7 @@ defmodule GearedWeb.WasteLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics.CostFlow
+  alias GearedWeb.Table
 
   @kinds %{
     "no_commit_code" =>
@@ -25,22 +26,60 @@ defmodule GearedWeb.WasteLive do
        "Sessions with a merged pull request whose lines are not all in the default branch at the last check in the first 30 days. The cost here is the share of lines that changed or went away."}
   }
 
+  @doc "The columns of the table and of its CSV export."
+  def columns do
+    [
+      %{key: "session_id", label: "Session", numeric: false, csv: & &1.session_id},
+      %{key: "type", label: "Work type", numeric: false, csv: & &1.type},
+      %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
+      %{key: "team", label: "Team", numeric: false, csv: & &1.team},
+      %{key: "cost", label: "Waste (USD)", numeric: true, csv: & &1.cost}
+    ]
+  end
+
+  @doc "All rows of the page for `params`, for the CSV export."
+  def export(range, access, params) do
+    kind = kind(params)
+    t = table(params)
+    rows = CostFlow.sessions(DateRange.filters(range, access), kind, sort: t.sort, dir: t.dir)
+    {:ok, "waste-#{kind}", columns(), rows}
+  end
+
+  defp kind(params),
+    do: if(Map.has_key?(@kinds, params["kind"]), do: params["kind"], else: "no_commit_code")
+
+  defp table(params), do: Table.params(params, columns(), {"cost", "desc"})
+
   @impl true
   def handle_params(params, _uri, socket) do
-    kind = if Map.has_key?(@kinds, params["kind"]), do: params["kind"], else: "no_commit_code"
+    kind = kind(params)
 
     authorize(socket, params, :person, fn socket ->
       filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
-      rows = CostFlow.sessions(filters, kind)
       {title, detail} = @kinds[kind]
+
+      {page, table} =
+        Table.fetch(table(params), fn t ->
+          rows =
+            CostFlow.sessions(filters, kind,
+              sort: t.sort,
+              dir: t.dir,
+              limit: Table.limit(t),
+              offset: Table.offset(t)
+            )
+
+          first = List.first(rows, %{sessions: 0, total: nil})
+          %{rows: rows, total: first.sessions, cost: first.total}
+        end)
 
       assign(socket,
         kind: kind,
         title: title,
         detail: detail,
-        rows: rows,
-        count: rows |> List.first(%{}) |> Map.get(:sessions, 0),
-        total: rows |> List.first(%{}) |> Map.get(:total, 0.0)
+        rows: page.rows,
+        cost: page.cost,
+        table: table,
+        columns: columns()
       )
     end)
   end
@@ -57,22 +96,31 @@ defmodule GearedWeb.WasteLive do
           {DateRange.label(@range)}. {@detail}
         </:subtitle>
         <:actions>
+          <.button
+            id="all-sessions"
+            navigate={~p"/sessions?#{Map.drop(@range.query, ~w(kind page sort dir))}"}
+            variant="ghost"
+          >
+            All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
+          </.button>
           <.button navigate={~p"/"} variant="ghost">
             <.icon name="hero-arrow-left-micro" class="size-4" /> Overview
           </.button>
         </:actions>
       </.page_header>
 
-      <.card id="waste-sessions" title={"#{@count} sessions, #{usd(@total)}"}>
+      <.card
+        id="waste-sessions"
+        title={"#{Table.count(@table.total)} sessions, #{if @cost, do: usd(@cost), else: "–"}"}
+      >
+        <div class="mb-3">
+          <Table.tools for="waste-table" export="waste" range={@range} total={@table.total} />
+        </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table id="waste-table" class="w-full text-sm">
             <thead>
               <tr>
-                <.th>Session</.th>
-                <.th>Work type</.th>
-                <.th>Agent</.th>
-                <.th>Team</.th>
-                <.th numeric>Waste, USD</.th>
+                <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
               </tr>
             </thead>
             <tbody class="text-xs">
@@ -83,7 +131,7 @@ defmodule GearedWeb.WasteLive do
               >
                 <td class="py-2.5 pr-4">
                   <.link
-                    navigate={~p"/sessions/#{row.session_id}"}
+                    navigate={~p"/sessions/#{row.session_id}?#{DateRange.query(@range)}"}
                     class="font-mono text-xs hover:text-accent-ink"
                   >
                     {String.slice(row.session_id, 0, 8)}
@@ -98,9 +146,7 @@ defmodule GearedWeb.WasteLive do
           </table>
           <.empty :if={@rows == []} />
         </div>
-        <p :if={@count > length(@rows)} class="mt-3 text-xs text-muted-foreground">
-          The list shows the {length(@rows)} sessions with the most waste.
-        </p>
+        <Table.pager id="waste-pager" table={@table} range={@range} />
       </.card>
     </Layouts.app>
     """

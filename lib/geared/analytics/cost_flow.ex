@@ -56,26 +56,35 @@ defmodule Geared.Analytics.CostFlow do
   end
 
   @doc """
-  The main sessions with spend on one waste outcome (`waste_keys/0`), the
-  largest first, with the cost of that outcome. The costs of all sessions
-  add up to the waste node of `chart/2` for the same filters.
+  The main sessions with spend on one waste outcome (`waste_keys/0`), with
+  the cost of that outcome. The costs of all sessions add up to the waste
+  node of `chart/2` for the same filters.
+
+  `opts`: `sort` (a column, default `cost`) and `dir` (default `desc`),
+  `limit` (nil for all rows) and `offset`. The session ID breaks ties.
+  Each row has the count of all `sessions` and their `total` cost.
   """
-  def sessions(filters, waste, limit \\ 100) when waste in @waste do
+  def sessions(filters, waste, opts \\ []) when waste in @waste do
+    sort = if opts[:sort] in ~w(session_id type team agent cost), do: opts[:sort], else: "cost"
+    dir = if opts[:dir] == "asc", do: "ASC", else: "DESC"
+
     Rollups.all(
       "session_hours",
       filters,
       """
       #{ctes()}
-      SELECT d.root AS session_id, max(s.type) AS type, max(d.team) AS team, max(d.agent) AS agent,
-        sum(d.cost * o.share) AS cost, count(*) OVER () AS sessions,
-        sum(sum(d.cost * o.share)) OVER () AS total
-      FROM d JOIN s USING (root) JOIN o USING (root)
-      WHERE o.outcome = $9 OR o.after = $9
-      GROUP BY d.root
-      ORDER BY 5 DESC, 1
-      LIMIT $10
+      , w AS (
+        SELECT d.root AS session_id, max(s.type) AS type, max(d.team) AS team, max(d.agent) AS agent,
+          sum(d.cost * o.share) AS cost
+        FROM d JOIN s USING (root) JOIN o USING (root)
+        WHERE o.outcome = $9 OR o.after = $9
+        GROUP BY d.root
+      )
+      SELECT *, count(*) OVER () AS sessions, sum(cost) OVER () AS total FROM w
+      ORDER BY #{sort} #{dir} NULLS LAST, session_id
+      LIMIT $10 OFFSET $11
       """,
-      [waste, limit]
+      [waste, opts[:limit], opts[:offset] || 0]
     )
   end
 

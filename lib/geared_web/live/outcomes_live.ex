@@ -7,7 +7,50 @@ defmodule GearedWeb.OutcomesLive do
 
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.CostQuality
-  alias GearedWeb.{Charts, CostViz, Viz}
+  alias GearedWeb.{Charts, CostViz, Table, Viz}
+
+  @doc "The columns of the pull request table and of its CSV export."
+  def columns do
+    [
+      %{
+        key: "pull_request",
+        label: "Pull request",
+        numeric: false,
+        csv: & &1.url,
+        sort: &{&1.repo, &1.number}
+      },
+      %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
+      %{
+        key: "state",
+        label: "State",
+        numeric: false,
+        csv: &((&1.pr && &1.pr.state) || "not synced")
+      },
+      %{key: "opened", label: "Opened", numeric: false, csv: & &1.linked_at},
+      %{key: "merge", label: "Time to merge (h)", numeric: true, csv: &merge_hours/1},
+      %{key: "added", label: "Lines added", numeric: true, csv: &(&1.pr && &1.pr.additions)},
+      %{key: "deleted", label: "Lines deleted", numeric: true, csv: &(&1.pr && &1.pr.deletions)},
+      %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost},
+      %{key: "survival", label: "Survival (%)", numeric: true, csv: &survival(&1.pr)}
+    ]
+  end
+
+  @doc "All pull requests of the page for `params`, for the CSV export."
+  def export(range, access, params) do
+    rows = range |> filters(access) |> Analytics.outcomes() |> Map.fetch!(:rows)
+    {:ok, "pull-requests", columns(), Table.sort(rows, table(params), columns())}
+  end
+
+  defp table(params), do: Table.params(params, columns(), {"opened", "desc"})
+
+  # Pull requests read data older than the raw rows, so all time starts at 1970.
+  defp filters(range, access),
+    do: DateRange.filters(range, access, all_since: ~U[1970-01-01 00:00:00Z])
+
+  defp merge_hours(%{pr: %{merged_at: %DateTime{} = merged, opened_at: opened}}),
+    do: Float.round(DateTime.diff(merged, opened) / 3600, 1)
+
+  defp merge_hours(_row), do: nil
 
   @impl true
   def mount(_params, _session, socket) do
@@ -17,7 +60,7 @@ defmodule GearedWeb.OutcomesLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    authorize(socket, params, :team, &load/1)
+    authorize(socket, params, :team, &(&1 |> assign(table: table(params)) |> load()))
   end
 
   @impl true
@@ -50,15 +93,17 @@ defmodule GearedWeb.OutcomesLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    filters =
-      DateRange.filters(socket.assigns.range, socket.assigns.access,
-        all_since: ~U[1970-01-01 00:00:00Z]
-      )
-
+    filters = filters(socket.assigns.range, socket.assigns.access)
     curve = Analytics.survival_curve(filters)
     o = Analytics.outcomes(filters)
 
+    {rows, table} =
+      o.rows |> Table.sort(socket.assigns.table, columns()) |> Table.slice(socket.assigns.table)
+
     assign(socket,
+      rows: rows,
+      table: table,
+      columns: columns(),
       curve: curve,
       curve_ages: Enum.map(curve, & &1.age),
       curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
@@ -271,23 +316,24 @@ defmodule GearedWeb.OutcomesLive do
         <p :if={@o.not_synced > 0} class="mb-3 text-sm text-muted-foreground">
           {@o.not_synced} pull requests have no GitHub data yet. Click "Sync with GitHub".
         </p>
+        <div :if={@rows != []} class="mb-3">
+          <Table.tools
+            for="pull-request-table"
+            export="pull-requests"
+            range={@range}
+            total={@table.total}
+          />
+        </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table id="pull-request-table" class="w-full text-sm">
             <thead>
               <tr>
-                <.th>Pull request</.th>
-                <.th>Agent</.th>
-                <.th>State</.th>
-                <.th>Opened</.th>
-                <.th numeric>Time to merge</.th>
-                <.th numeric>Lines</.th>
-                <.th numeric>Cost, USD</.th>
-                <.th numeric>Survival</.th>
+                <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
               </tr>
             </thead>
             <tbody>
               <tr
-                :for={row <- @o.rows}
+                :for={row <- @rows}
                 class="border-t border-border transition-colors hover:bg-muted"
               >
                 <td class="max-w-md py-2.5 pr-4">
@@ -313,20 +359,19 @@ defmodule GearedWeb.OutcomesLive do
                   {ago(row.linked_at)}
                 </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
-                  {if row.pr && row.pr.merged_at,
-                    do: hours(DateTime.diff(row.pr.merged_at, row.pr.opened_at) / 3600),
-                    else: "–"}
+                  {merge_hours(row) || "–"}
                 </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
-                  {if row.pr && row.pr.additions,
-                    do: "+#{row.pr.additions} / -#{row.pr.deletions}",
-                    else: "–"}
+                  {(row.pr && row.pr.additions) || "–"}
+                </td>
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                  {(row.pr && row.pr.deletions) || "–"}
                 </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {if row.cost, do: usd(row.cost), else: "–"}
                 </td>
                 <td class="py-2.5 text-right text-xs tabular-nums">
-                  {survival(row.pr)}
+                  {survival(row.pr) || "–"}
                 </td>
               </tr>
             </tbody>
@@ -338,6 +383,7 @@ defmodule GearedWeb.OutcomesLive do
             of an agent. Click "Sync with GitHub" to find the pull requests of agent commits.
           </.empty>
         </div>
+        <Table.pager :if={@rows != []} id="pull-request-pager" table={@table} range={@range} />
       </.card>
 
       <section id="outcome-notes" class="max-w-3xl space-y-2 text-sm text-muted-foreground">
@@ -451,9 +497,9 @@ defmodule GearedWeb.OutcomesLive do
   defp hours(h), do: "#{Float.round(h / 24, 1)} d"
 
   defp survival(%{surviving_lines: lines, additions: added}) when is_integer(lines) and added > 0,
-    do: "#{round(lines / added * 100)}%"
+    do: round(lines / added * 100)
 
-  defp survival(_pr), do: "–"
+  defp survival(_pr), do: nil
 
   defp survival_hint(%{survival_checked: 0}), do: "added lines still in the default branch"
 

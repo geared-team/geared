@@ -14,7 +14,7 @@ defmodule GearedWeb.PeopleLive do
   alias Geared.{Activity, Analytics, Seats}
   alias Geared.Analytics.{Drivers, TurnClasses}
   alias Geared.Analytics.{People, Profile}
-  alias GearedWeb.{Charts, PeopleSections, PeopleViz, StatViz, Supervision, Viz}
+  alias GearedWeb.{Charts, PeopleSections, PeopleViz, StatViz, Supervision, Table, Viz}
 
   @class_groups [
     {"steering", "var(--chart-2)"},
@@ -29,21 +29,70 @@ defmodule GearedWeb.PeopleLive do
     {:ok, assign(socket, class_groups: @class_groups)}
   end
 
+  @doc """
+  The columns of the CSV export of the people table, with the sort keys of
+  `GearedWeb.PeopleSections.sort/3`. The headers add the unit of each value.
+  """
+  def columns do
+    [
+      %{key: "person", label: "Person", numeric: false, csv: & &1.person},
+      %{key: nil, label: "Team", numeric: false, csv: & &1.team},
+      %{
+        key: "leverage",
+        label: "Leverage (deliveries per human hour)",
+        numeric: true,
+        csv: & &1.ratio
+      },
+      %{
+        key: "cost",
+        label: "Cost (USD per delivery)",
+        numeric: true,
+        csv: & &1.spend_per_delivery
+      },
+      %{key: "slip", label: "Slip (%)", numeric: true, csv: &(&1.escape && &1.escape * 100)},
+      %{key: "size", label: "Median size (lines)", numeric: true, csv: & &1.median_size},
+      %{key: "deliveries", label: "Deliveries", numeric: true, csv: & &1.deliveries},
+      %{key: "hours", label: "Human hours", numeric: true, csv: & &1.human_hours},
+      %{key: "spend", label: "Spend (USD)", numeric: true, csv: & &1.spend},
+      %{key: "sessions", label: "Sessions", numeric: true, csv: & &1.sessions},
+      %{key: nil, label: "Small sample", numeric: false, csv: &small_sample/1}
+    ]
+  end
+
+  # The ratios with a star on the page.
+  defp small_sample(row) do
+    for({key, true} <- row.small, do: Atom.to_string(key)) |> Enum.sort() |> Enum.join(" ")
+  end
+
+  @doc "All rows of the people table for `params`, for the CSV export. A member gets no rows."
+  def export(range, %{person: nil} = access, params) do
+    filters = DateRange.filters(range, access)
+    teams = Map.new(Analytics.people(filters).people, &{&1.person, &1.team})
+    t = table(params)
+
+    rows =
+      filters
+      |> People.numbers()
+      |> PeopleSections.sort(t.sort, t.dir)
+      |> Enum.map(&Map.put(&1, :team, teams[&1.person]))
+
+    {:ok, "people", columns(), rows}
+  end
+
+  def export(_range, _access, _params), do: :error
+
+  defp table(params), do: Table.params(params, columns(), {"person", "asc"})
+
   @impl true
   def handle_params(params, _uri, socket) do
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    sort = if params["sort"] in PeopleSections.sort_keys(), do: params["sort"], else: "person"
-
-    dir =
-      if params["dir"] in ~w(asc desc), do: params["dir"], else: PeopleSections.default_dir(sort)
-
     view = if params["view"] == "team", do: "team", else: "people"
 
     authorize(socket, params, :person, fn socket ->
       case socket.assigns.access.person do
         nil ->
           socket
-          |> assign(team: team, sort: sort, dir: dir, view: view)
+          |> assign(team: team, table: table(params), view: view)
           |> load()
           |> load_parallel()
 
@@ -87,8 +136,15 @@ defmodule GearedWeb.PeopleLive do
     load = Analytics.supervision(filters, human[{filters.since, filters.until}])
     week = %{filters | since: DateTime.add(now, -7 * 86_400)}
     loom = Analytics.loom(week)
+    numbers = Task.await(numbers, :infinity)
+    %{sort: sort, dir: dir} = socket.assigns.table
+
+    {number_rows, table} =
+      numbers |> PeopleSections.sort(sort, dir) |> Table.slice(socket.assigns.table)
 
     assign(socket,
+      number_rows: number_rows,
+      table: table,
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
       adoption: Analytics.adoption(filters, now),
@@ -104,7 +160,7 @@ defmodule GearedWeb.PeopleLive do
       loom_since: week.since,
       loom_until: now,
       person_teams: Map.new(p.people, &{&1.person, &1.team}),
-      numbers: Task.await(numbers, :infinity)
+      numbers: numbers
     )
   end
 
@@ -235,15 +291,29 @@ defmodule GearedWeb.PeopleLive do
       </div>
 
       <.card id="person-numbers" title="Leverage, Cost and Slip by person">
+        <div :if={@numbers != []} class="mb-3">
+          <Table.tools
+            for="person-numbers-table"
+            export="people"
+            range={@range}
+            total={@table.total}
+          />
+        </div>
         <PeopleSections.numbers_table
-          rows={PeopleSections.sort(@numbers, @sort, @dir)}
+          rows={@number_rows}
           teams={@person_teams}
-          sort={@sort}
-          dir={@dir}
+          sort={@table.sort}
+          dir={@table.dir}
           href={&~p"/people?#{Map.merge(params(@range, @team, @view), %{sort: &1, dir: &2})}"}
           range_query={DateRange.query(@range)}
         />
         <.empty :if={@numbers == []} />
+        <Table.pager
+          :if={@numbers != []}
+          id="person-numbers-pager"
+          table={@table}
+          range={@range}
+        />
       </.card>
 
       <.card id="person-map" title="Human hours and deliveries by person">
