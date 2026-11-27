@@ -139,7 +139,7 @@ defmodule GearedWeb.PeopleLive do
         y: r.leverage,
         color: "var(--esc-#{escape_band(r.slip) + 1})",
         title:
-          "#{r.team || "no team"}, #{Calendar.strftime(r.since, "%b %-d")} to #{Calendar.strftime(DateTime.add(r.until, -1), "%b %-d")}: #{Float.round(r.parallel, 2)} sessions, #{Float.round(r.leverage, 2)} per h, #{round(r.slip * 100)}% escaped"
+          "#{r.team || "no team"}, #{Calendar.strftime(r.since, "%b %-d")} to #{Calendar.strftime(DateTime.add(r.until, -1), "%b %-d")}: #{Float.round(r.parallel, 2)} sessions, #{deliveries_per_hour(r.leverage)} per h, #{round(r.slip * 100)}% escaped"
       }
     end
   end

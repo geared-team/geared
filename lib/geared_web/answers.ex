@@ -75,9 +75,9 @@ defmodule GearedWeb.Answers do
 
   defp ratio(now, previous, _context) do
     %{
-      value: "#{number(now.ratio)} / h",
+      value: "#{deliveries_per_hour(now.ratio)} / h",
       sentence:
-        "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.#{autonomous(now)}#{direct(now)}#{production(now)}",
+        "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human attention: #{deliveries_per_hour(now.ratio)} per hour.#{autonomous(now)}#{direct(now)}#{production(now)}",
       delta: delta(now.ratio, previous && previous.ratio, :up),
       size: size(now, previous)
     }
@@ -263,9 +263,6 @@ defmodule GearedWeb.Answers do
 
   defp percent(nil), do: "–"
   defp percent(share), do: "#{round(share * 100)}%"
-
-  defp number(n) when n >= 10, do: "#{round(n)}"
-  defp number(n), do: :erlang.float_to_binary(n * 1.0, decimals: 1)
 
   defp hours(h) when h < 1, do: "#{round(h * 60)} min"
   defp hours(h), do: "#{:erlang.float_to_binary(h * 1.0, decimals: 1)} h"

@@ -481,7 +481,7 @@ defmodule GearedWeb.ChangesLive do
   defp row_id(key), do: "#{key}"
 
   defp value(_unit, nil), do: "–"
-  defp value(:ratio, v), do: "#{Float.round(v * 1.0, 2)} per h"
+  defp value(:ratio, v), do: "#{deliveries_per_hour(v)} per h"
   defp value(:usd, v), do: usd(v)
   defp value(:share, v), do: "#{Float.round(v * 100.0, 1)}%"
   defp value(:hours, v), do: "#{Float.round(v * 1.0, 1)} h"

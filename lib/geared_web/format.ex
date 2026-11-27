@@ -53,6 +53,12 @@ defmodule GearedWeb.Format do
   def share_label(_part, total) when total == nil or total == 0, do: "–"
   def share_label(part, total), do: "#{share(part, total)}%"
 
+  @doc """
+  Leverage, deliveries per human hour, with 2 decimals on every page, so
+  ratios below 1 per hour still compare.
+  """
+  def deliveries_per_hour(n), do: :erlang.float_to_binary(n * 1.0, decimals: 2)
+
   def ratio(_num, den) when den == nil or den == 0, do: "–"
   def ratio(num, den), do: "#{Float.round((num || 0) / den, 1)}x"
 

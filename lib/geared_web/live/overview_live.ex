@@ -101,7 +101,7 @@ defmodule GearedWeb.OverviewLive do
                   {dash(t.human_hours > 0 && Float.round(t.human_hours, 1))}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {dash(t.ratio && Float.round(t.ratio, 1))}
+                  {dash(t.ratio && deliveries_per_hour(t.ratio))}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {if t.spend > 0, do: usd(t.spend), else: "–"}

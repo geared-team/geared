@@ -30,7 +30,7 @@ defmodule GearedWeb.AnswersTest do
   test "a full period gives a ratio, a cost per change and a survival, with changes" do
     a = Answers.answers(numbers([]), numbers(ratio: 1.0, spend_per_delivery: 100.0), context())
 
-    assert a.ratio.value == "2.0 / h"
+    assert a.ratio.value == "2.00 / h"
     assert a.ratio.sentence =~ "8 changes delivered for 4.0 h of human attention"
     assert a.ratio.delta == {"↑ 100%", :good}
     assert a.friction.value == "$50.00"

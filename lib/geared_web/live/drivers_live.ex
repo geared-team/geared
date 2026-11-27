@@ -154,7 +154,7 @@ defmodule GearedWeb.DriversLive do
   @doc false
   def format(:share, v), do: "#{round(v * 100)}%"
   def format(:number, v), do: :erlang.float_to_binary(v * 1.0, decimals: 1)
-  def format(:ratio, v), do: "#{:erlang.float_to_binary(v * 1.0, decimals: 2)} per h"
+  def format(:ratio, v), do: "#{deliveries_per_hour(v)} per h"
   def format(:usd, v), do: "$" <> :erlang.float_to_binary(v * 1.0, decimals: 0)
 
   def format(:bucket, v) do

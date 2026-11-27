@@ -163,6 +163,21 @@ defmodule GearedWeb.OverviewLiveTest do
     assert has_element?(view, "#ratio-size-warning", "The median size fell by 63%")
   end
 
+  test "Leverage shows deliveries per human hour with 2 decimals", %{conn: conn} do
+    deliveries("lev", 40, [10], DateTime.add(DateTime.utc_now(), -86_400), 1800)
+
+    {:ok, view, _html} = live(conn, ~p"/?range=7d")
+
+    assert has_element?(view, "#ratio", "4.00 / h")
+    assert has_element?(view, "#by-team-platform", "4.00")
+
+    {:ok, people, _html} = live(conn, ~p"/people?range=7d")
+    assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "4.00 / h")
+
+    {:ok, person, _html} = live(conn, ~p"/people/lev@acme.dev?range=7d")
+    assert has_element?(person, "#ratio", "4.00 / h")
+  end
+
   test "a custom range of days shows only the data of those days", %{conn: conn} do
     today = Date.to_iso8601(Date.utc_today())
     yesterday = Date.utc_today() |> Date.add(-1) |> Date.to_iso8601()

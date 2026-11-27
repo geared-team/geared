@@ -191,18 +191,12 @@ defmodule GearedWeb.PeopleSections do
 
   @doc "A value of the people table in its unit."
   def format(_key, nil), do: "–"
-  def format("leverage", v), do: "#{number(v)} / h"
+  def format("leverage", v), do: "#{deliveries_per_hour(v)} / h"
   def format(key, v) when key in ["cost", "spend"], do: usd(v)
   def format("slip", v), do: "#{round(v * 100)}%"
   def format("size", v), do: "#{int(v)} lines"
   def format("hours", v), do: "#{:erlang.float_to_binary(v * 1.0, decimals: 1)} h"
   def format(_key, v), do: int(v)
-
-  # Two digits after the first one that is not zero, so a ratio under 1 per
-  # hour still compares.
-  defp number(n) when n >= 10, do: "#{round(n)}"
-  defp number(n) when n >= 1, do: :erlang.float_to_binary(n * 1.0, decimals: 1)
-  defp number(n), do: :erlang.float_to_binary(n * 1.0, decimals: 2)
 
   @doc "The points of the person map from the rows of `Geared.Analytics.People.numbers/1`."
   def map_points(rows) do

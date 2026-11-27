@@ -332,7 +332,7 @@ defmodule Geared.NotifyTest do
         url: "http://localhost"
       })
 
-    assert text =~ "Leverage: 3.0 / h"
+    assert text =~ "Leverage: 3.00 / h"
     assert text =~ "\nThe median size fell by 60%, so part of the rise in Leverage"
   end
 
