@@ -55,8 +55,10 @@ defmodule GearedWeb.Format do
 
   @doc """
   Leverage, deliveries per human hour, with 2 decimals on every page, so
-  ratios below 1 per hour still compare.
+  ratios below 1 per hour still compare. A value above 0 that rounds to
+  0.00 shows as "<0.01".
   """
+  def deliveries_per_hour(n) when n > 0 and n < 0.005, do: "<0.01"
   def deliveries_per_hour(n), do: :erlang.float_to_binary(n * 1.0, decimals: 2)
 
   def ratio(_num, den) when den == nil or den == 0, do: "–"

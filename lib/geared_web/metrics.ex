@@ -1,0 +1,271 @@
+defmodule GearedWeb.Metrics do
+  @moduledoc """
+  The registry of the metrics: each metric has one definition, and every
+  label, table header, change and digest line reads it. A metric has:
+
+  - `name` and `base`: the label says both, for example "Leverage:
+    deliveries of interactive sessions per human hour". `short` is the
+    base for a table header.
+  - `format`: the one formatter of the value. A value that Geared cannot
+    know, such as a ratio with a base of 0, is nil and shows "–".
+  - `direction`: `:up` when a rise is better, `:down` when a fall is
+    better, `:neutral` when a change is not good or bad.
+  - `rate`: a rate changes in percentage points, other values in percent.
+  - `count`: the base count of the value, the field of a row of
+    `Geared.Analytics.Overview` that the low confidence rule reads.
+
+  Approvals by hand have one source on every page:
+  `Geared.Analytics.Permissions.approvals_by_hand/1`.
+  """
+
+  alias Geared.Analytics.People
+  alias GearedWeb.Format
+
+  @low_confidence Application.compile_env!(:geared, :low_confidence)
+
+  @metrics %{
+    approvals_by_hand: %{
+      name: "Approvals by hand",
+      base: "tool permission prompts that a person approved",
+      short: "prompts approved by a person",
+      format: &Format.int/1,
+      direction: :neutral,
+      rate: false,
+      count: :approvals
+    },
+    deliveries: %{
+      name: "Delivered",
+      base:
+        "agent pull requests merged and agent commits pushed to the default branch, from all sessions",
+      short: "all sessions",
+      format: &Format.int/1,
+      direction: :up,
+      rate: false,
+      count: :deliveries
+    },
+    interactive_deliveries: %{
+      name: "Interactive deliveries",
+      base: "deliveries of interactive sessions, the deliveries of Leverage",
+      short: "interactive sessions",
+      format: &Format.int/1,
+      direction: :up,
+      rate: false,
+      count: :interactive
+    },
+    leverage: %{
+      name: "Leverage",
+      base: "deliveries of interactive sessions per human hour",
+      short: "interactive deliveries per human hour",
+      format: &__MODULE__.per_hour/1,
+      direction: :up,
+      rate: false,
+      count: :interactive
+    },
+    cost_per_change: %{
+      name: "Cost per change",
+      base: "all agent spend per delivered change",
+      short: "all spend per delivery",
+      format: &Format.usd/1,
+      direction: :down,
+      rate: false,
+      count: :deliveries
+    },
+    escape_rate: %{
+      name: "Escape rate",
+      base: "share of the delivered changes that escaped",
+      short: "share of deliveries",
+      format: &__MODULE__.percent/1,
+      direction: :down,
+      rate: true,
+      count: :deliveries
+    },
+    spend: %{
+      name: "Spend",
+      base: "cost of all model requests",
+      short: "all model requests",
+      format: &Format.usd/1,
+      direction: :neutral,
+      rate: false,
+      count: :requests
+    },
+    pull_requests: %{
+      name: "Agent pull requests",
+      base: "pull requests linked to an agent session in the period",
+      short: "linked in the period",
+      format: &Format.int/1,
+      direction: :neutral,
+      rate: false,
+      count: :pull_requests
+    },
+    agent_time: %{
+      name: "Agent time",
+      base: "time that the agents report as active",
+      short: "reported by the agents",
+      format: &Format.duration/1,
+      direction: :neutral,
+      rate: false,
+      count: :sessions
+    },
+    sessions: %{
+      name: "Active sessions",
+      base: "sessions with an event in the period",
+      short: "with an event",
+      format: &Format.int/1,
+      direction: :neutral,
+      rate: false,
+      count: :sessions
+    },
+    commits: %{
+      name: "Commits",
+      base: "agent commits in the period",
+      short: "agent commits",
+      format: &Format.int/1,
+      direction: :up,
+      rate: false,
+      count: :commits
+    },
+    human_hours: %{
+      name: "Human hours",
+      base: "human attention in interactive sessions, merged over parallel sessions",
+      short: "interactive sessions",
+      format: &__MODULE__.hours/1,
+      direction: :neutral,
+      rate: false,
+      count: :human_hours
+    },
+    median_size: %{
+      name: "Median size of a delivery",
+      base:
+        "lines added plus lines deleted, from the merged pull requests of interactive sessions",
+      short: "lines of merged pull requests",
+      format: &__MODULE__.lines/1,
+      direction: :neutral,
+      rate: false,
+      count: :sized
+    }
+  }
+
+  @doc "The definition of `metric`."
+  def get(metric), do: Map.fetch!(@metrics, metric)
+
+  def name(metric), do: get(metric).name
+  def short(metric), do: get(metric).short
+
+  @doc "The label with the base, for example \"Leverage: deliveries of interactive sessions per human hour\"."
+  def label(metric), do: "#{name(metric)}: #{get(metric).base}"
+
+  @doc "The value in the unit of `metric`. Nil, a value that Geared cannot know, is \"–\"."
+  def format(_metric, nil), do: "–"
+  def format(metric, value), do: get(metric).format.(value)
+
+  def per_hour(v), do: "#{Format.deliveries_per_hour(v)} / h"
+  def percent(share), do: "#{round(share * 100)}%"
+  def hours(h), do: "#{:erlang.float_to_binary(h * 1.0, decimals: 1)} h"
+  def lines(n) when round(n) == 1, do: "1 line"
+  def lines(n), do: "#{round(n)} lines"
+
+  @doc "The threshold of the low confidence label, with its version."
+  def thresholds, do: Map.new(@low_confidence)
+
+  @small %{leverage: :leverage, cost_per_change: :cost, escape_rate: :slip, median_size: :size}
+
+  @doc """
+  The low confidence label of `metric` in `row`, a row of
+  `Geared.Analytics.Overview`, as `{count, unit}`, or nil when the base is
+  large enough (`Geared.Analytics.People.small_sample/1`). Leverage names
+  its deliveries, or its human hours when the deliveries are enough.
+  """
+  def low_confidence(metric, row) do
+    if People.small_sample(row)[@small[metric]], do: low_count(metric, row)
+  end
+
+  defp low_count(:leverage, row) do
+    interactive = row.deliveries - row.autonomous_deliveries
+
+    if interactive < @low_confidence[:events],
+      do: {interactive, "deliveries"},
+      else: {floor(row.human_hours), "human hours"}
+  end
+
+  defp low_count(:median_size, row), do: {row.sized, "pull requests"}
+  defp low_count(_metric, row), do: {row.deliveries, "deliveries"}
+
+  @doc "The text of the low confidence label: \"Low confidence: 1 delivery\"."
+  def low_confidence_text(1, unit), do: "Low confidence: 1 #{singular(unit)}"
+  def low_confidence_text(n, unit), do: "Low confidence: #{n} #{unit}"
+
+  defp singular("turns"), do: "turn"
+  defp singular("deliveries"), do: "delivery"
+  defp singular("sessions"), do: "session"
+  defp singular("human hours"), do: "human hour"
+  defp singular("pull requests"), do: "pull request"
+
+  @doc """
+  The change of `metric` from `before` to `now`, as `%{text, verdict}`, or
+  nil without both values. A rate changes in percentage points, other
+  values in percent of `before`.
+
+  The verdict is `:better` or `:worse` by the direction of the metric,
+  `:neutral` for a neutral metric, and `:noise` when the change is not
+  evidence:
+
+  - `noise: true`: either period has a low confidence base.
+  - `interval: {low, high}` includes 0, or `interval: nil`, no interval.
+    Without the `interval` option, only the count gate applies.
+  """
+  def change(metric, now, before, opts \\ [])
+  def change(_metric, now, before, _opts) when is_nil(now) or is_nil(before), do: nil
+
+  def change(metric, now, before, opts) do
+    %{direction: direction, rate: rate} = get(metric)
+
+    text =
+      cond do
+        rate ->
+          points = (now - before) * 100
+          arrow(points) <> :erlang.float_to_binary(abs(points) * 1.0, decimals: 1) <> " pts"
+
+        before == 0 ->
+          nil
+
+        true ->
+          relative = (now - before) / before
+          arrow(relative) <> "#{abs(round(relative * 100))}%"
+      end
+
+    text && %{text: text, verdict: verdict(direction, now, before, opts)}
+  end
+
+  defp arrow(change) when change >= 0, do: "↑ "
+  defp arrow(_change), do: "↓ "
+
+  defp verdict(:neutral, _now, _before, _opts), do: :neutral
+
+  defp verdict(direction, now, before, opts) do
+    cond do
+      Keyword.get(opts, :noise, false) -> :noise
+      noise_interval?(opts) -> :noise
+      now == before -> :noise
+      now > before == (direction == :up) -> :better
+      true -> :worse
+    end
+  end
+
+  defp noise_interval?(opts) do
+    case Keyword.fetch(opts, :interval) do
+      :error -> false
+      {:ok, {low, high}} -> low <= 0 and high >= 0
+      {:ok, nil} -> true
+    end
+  end
+
+  @doc "The word of a verdict: color is never the only signal."
+  def verdict_word(:better), do: "better"
+  def verdict_word(:worse), do: "worse"
+  def verdict_word(:noise), do: "within noise"
+  def verdict_word(:neutral), do: nil
+
+  @doc "The change as one line of text, for example \"↑ 12%, better\"."
+  def change_text(%{text: text, verdict: verdict}),
+    do: Enum.join(Enum.reject([text, verdict_word(verdict)], &is_nil/1), ", ")
+end

@@ -257,8 +257,10 @@ defmodule Geared.Analytics.People do
     |> Enum.group_by(& &1.person)
   end
 
-  @min_deliveries 10
-  @min_hours 10
+  # The versioned threshold of the low confidence label (`config.exs`).
+  @low_confidence Application.compile_env!(:geared, :low_confidence)
+  @min_deliveries @low_confidence[:events]
+  @min_hours @low_confidence[:human_hours]
 
   @doc """
   Leverage, Cost and Slip of each person in the filters, from

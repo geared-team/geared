@@ -43,6 +43,11 @@ config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Local
 config :geared, :mail_from, {"Geared", "geared@localhost"}
 config :swoosh, :api_client, false
 
+# A value from fewer base events gets a "low confidence" label, and its
+# change from the previous period is "within noise". Raise the version
+# when a value changes, so a reader can tell the rules apart.
+config :geared, :low_confidence, version: 1, events: 10, human_hours: 10
+
 # Configure LiveView
 config :phoenix_live_view,
   # the attribute set on all root tags. Used for Phoenix.LiveView.ColocatedCSS.
