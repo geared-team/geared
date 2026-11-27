@@ -214,6 +214,14 @@ defmodule Geared.Ingest.Normalize do
      })}
   end
 
+  # Claude Code logs `skill_activated` when the Skill tool or a slash command
+  # runs a skill. A slash command reports the folder name of a skill, the
+  # Skill tool its front matter name (seen in the capture in
+  # test/support/fixtures/claude_skill_logs.json).
+  defp event_kind("claude_code.skill_activated", a) do
+    {"skill", compact(%{"skill" => skill_name(a["skill.name"]), "prompt_id" => a["prompt.id"]})}
+  end
+
   # A signal row (`Geared.Activity.Event.signals/0`): the mode before and
   # after, and the trigger, for example `shift_tab` or `exit_plan_mode`.
   # Geared has no capture of this event yet. The names come from the
@@ -314,20 +322,34 @@ defmodule Geared.Ingest.Normalize do
 
   defp whole(_v), do: nil
 
-  # The name of a skill that the Skill tool loaded, from the tool parameters
-  # that Claude Code sends with OTEL_LOG_TOOL_DETAILS=1. Geared has not seen
-  # a real capture of a skill load, so it reads the likely keys.
+  # The name of a skill that the Skill tool loaded, from `tool_parameters`,
+  # which Claude Code sends with OTEL_LOG_TOOL_DETAILS=1. The key is
+  # `skill_name` in the Claude Code monitoring docs and in a real capture
+  # (test/support/fixtures/claude_skill_logs.json).
   defp skill(%{"tool_name" => "Skill"} = a) do
     with json when is_binary(json) <- a["tool_parameters"],
-         {:ok, %{} = params} <- Jason.decode(json),
-         name when is_binary(name) <- params["skill"] || params["skill_name"] || params["name"] do
-      name
+         {:ok, %{"skill_name" => name}} <- Jason.decode(json) do
+      skill_name(name)
     else
       _ -> nil
     end
   end
 
   defp skill(_a), do: nil
+
+  # Without OTEL_LOG_TOOL_DETAILS=1, Claude Code sends a placeholder instead
+  # of the name of a skill that a person or a plugin made. A placeholder is
+  # not a skill, so the row has no name.
+  @skill_placeholders ~w(custom_skill third-party custom mcp)
+
+  @doc "The values that Claude Code sends instead of a skill or command name."
+  def skill_placeholders, do: @skill_placeholders
+
+  @doc "The name of a skill, or nil for a placeholder or an empty value."
+  def skill_name(name) when is_binary(name) and name not in ["" | @skill_placeholders],
+    do: name
+
+  def skill_name(_name), do: nil
 
   defp int(nil), do: 0
   defp int(v), do: v |> number() |> trunc()

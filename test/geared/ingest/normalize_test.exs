@@ -23,6 +23,29 @@ defmodule Geared.Ingest.NormalizeTest do
     assert sum(requests, "input_tokens") + sum(requests, "output_tokens") == 21_939 + 2
   end
 
+  # A real capture of Claude Code 2.1.332 with OTEL_LOG_TOOL_DETAILS=1: the
+  # project skill in the folder `hello-dir` has `name: hello`. One session ran
+  # `/hello`, and one asked Claude to use the skill through the Skill tool.
+  test "Claude Code skill runs keep the skill name from each signal" do
+    rows = events("claude_skill_logs")
+
+    assert [%{data: %{"tool" => "Skill", "skill" => "hello"}}] = kind(rows, "tool_result")
+
+    assert rows |> kind("skill") |> Enum.map(& &1.data["skill"]) |> Enum.sort() ==
+             ["hello", "hello-dir"]
+
+    assert [%{"command_name" => "hello", "command_source" => "custom"}] =
+             for(%{data: %{"command_name" => _} = d} <- kind(rows, "prompt"), do: d)
+  end
+
+  test "a skill placeholder is no skill name" do
+    for name <- ["custom_skill", "third-party", "custom", "mcp", "", nil, 1] do
+      assert Normalize.skill_name(name) == nil
+    end
+
+    assert Normalize.skill_name("deploy") == "deploy"
+  end
+
   test "Claude Code requests keep the cost that Claude Code reports" do
     [request] = "claude_logs" |> events() |> kind("request")
 

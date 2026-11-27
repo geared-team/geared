@@ -105,6 +105,10 @@ defmodule Geared.Ingest.Attributes do
     # (Normalize.measure/2).
     "type",
 
+    # Skill runs (Normalize.event_kind/2 skill_activated): the name of the
+    # skill, which Geared.Analytics.Skills reads through the tool rows.
+    "skill.name",
+
     # Prompts (Normalize.event_kind/2 user_prompt): the length, never the text.
     "prompt_length",
     "command_name",

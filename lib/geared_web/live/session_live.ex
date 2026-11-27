@@ -219,6 +219,7 @@ defmodule GearedWeb.SessionLive do
   defp label(%{kind: "session_start"}), do: "Session start"
   defp label(%{kind: "subagent_start"}), do: "Subagent start"
   defp label(%{kind: "subagent_stop"}), do: "Subagent stop"
+  defp label(%{kind: "skill"}), do: "Skill run"
   defp label(%{kind: kind}), do: kind
 
   defp details(%{kind: "request", data: d}) do
@@ -246,6 +247,7 @@ defmodule GearedWeb.SessionLive do
 
   defp details(%{kind: "prompt", data: d}), do: "#{d["prompt_length"]} characters"
   defp details(%{kind: "api_error", data: d}), do: "#{d["status_code"]}"
+  defp details(%{kind: "skill", data: d}), do: d["skill"] || "a skill without a name"
 
   defp details(%{data: d}),
     do:

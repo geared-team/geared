@@ -46,7 +46,7 @@ defmodule GearedWeb.ConfigsLive do
       <.page_header eyebrow="Configurations">
         Did the change pay off?
         <:subtitle>
-          The hook sends hashes of CLAUDE.md, AGENTS.md and the skills when a session starts. Sessions with the same files form a group, so you can compare a group before and after a change.
+          The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. Sessions with the same files form a group, so you can compare a group before and after a change.
         </:subtitle>
       </.page_header>
 

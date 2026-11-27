@@ -181,7 +181,7 @@ defmodule Geared.Analytics.SavingsTest do
         tool_use_id: "s1-skill",
         success: true,
         tool_result_size_bytes: 40_000,
-        tool_parameters: Jason.encode!(%{"skill" => "phoenix"})
+        tool_parameters: Jason.encode!(%{"skill_name" => "phoenix"})
       )
 
       # The first request after the load reads the skill as new context.

@@ -1,8 +1,9 @@
 defmodule Geared.Analytics.Configs do
   @moduledoc """
   Compares sessions by configuration. The hook sends a fingerprint of the
-  configuration files at the start of each session (CLAUDE.md, AGENTS.md
-  and the skills). Sessions with the same fingerprint form a group.
+  configuration files at the start of each session (hashes of CLAUDE.md
+  and AGENTS.md, and a hash of the skill names). Sessions with the same
+  fingerprint form a group.
 
   A group shows numbers only with at least #{5} sessions. The kind of task
   explains much of a difference, so the page states what Geared observed,

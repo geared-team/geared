@@ -10,6 +10,7 @@ defmodule Geared.Ingest.AttributesTest do
   @fixtures [
     {"logs", "claude_logs"},
     {"logs", "claude_interactive_logs"},
+    {"logs", "claude_skill_logs"},
     {"logs", "codex_logs"},
     {"logs", "codex_tui_logs"},
     {"metrics", "claude_metrics"},

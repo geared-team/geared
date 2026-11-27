@@ -173,7 +173,7 @@ defmodule Geared.RollupsTest do
           tool_use_id: "#{id}-skill",
           success: true,
           tool_result_size_bytes: 12_000,
-          tool_parameters: Jason.encode!(%{"skill" => "phoenix"})
+          tool_parameters: Jason.encode!(%{"skill_name" => "phoenix"})
         ]
     )
 

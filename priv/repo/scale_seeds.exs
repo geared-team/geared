@@ -301,7 +301,7 @@ session = fn person, team, repos, date, day ->
               attr.("tool_use_id", "#{id}-skill-#{name}"),
               attr.("success", true),
               attr.("tool_result_size_bytes", trunc(size * uniform.(0.9, 1.1))),
-              attr.("tool_parameters", Jason.encode!(%{"skill" => name}))
+              attr.("tool_parameters", Jason.encode!(%{"skill_name" => name}))
             ]
       }
     end

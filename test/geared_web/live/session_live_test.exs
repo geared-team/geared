@@ -18,6 +18,15 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#anatomy-chart-table td", "Bash")
   end
 
+  test "shows the skill runs of a session", %{conn: conn} do
+    Geared.Ingest.ingest("logs", otlp("claude_skill_logs"))
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/00000000-0000-4000-8000-000000000103")
+
+    assert has_element?(view, "#timeline", "Skill run")
+    assert has_element?(view, "#timeline", "hello")
+  end
+
   test "pages through a long session and keeps the running cost" do
     conn = build_conn()
     attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end

@@ -239,12 +239,16 @@ defmodule Geared.Rollups do
     """
   end
 
+  # A skill run (`skill`, from Claude Code `skill_activated`) is a row of the
+  # tool `Skill` with 0 calls, so it marks the use of the skill without a
+  # change of the call counts.
   def build("session_hour_tools", filter) do
     """
-    WITH #{events(filter, ["tool_result", "tool_size"])},
+    WITH #{events(filter, ["tool_result", "tool_size", "skill"])},
     #{facts("SELECT DISTINCT session_id FROM e")}
     SELECT #{session_select("e")}, date_trunc('hour', e.time) AS hour,
-      coalesce(f.hooked, false), e.data->>'tool' AS tool, e.data->>'skill' AS skill,
+      coalesce(f.hooked, false), CASE WHEN kind = 'skill' THEN 'Skill' ELSE e.data->>'tool' END AS tool,
+      e.data->>'skill' AS skill,
       count(*) FILTER (WHERE kind = 'tool_result'),
       count(*) FILTER (WHERE kind = 'tool_result' AND (e.data->>'success')::boolean = false),
       count(*) FILTER (WHERE kind = 'tool_result' AND e.data->>'result_bytes' IS NOT NULL),

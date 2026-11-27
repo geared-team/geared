@@ -249,6 +249,55 @@ defmodule Geared.Ingest.HookTest do
     assert byte_size(fp) == 12
   end
 
+  test "SessionStart stores the installed skills, and adds the hash of older clients as a part" do
+    skills = [
+      %{"name" => "review", "scope" => "project"},
+      %{"name" => "hello", "scope" => "project", "folder" => "hello-dir"},
+      %{"name" => "deploy", "scope" => "personal", "folder" => "deploy"},
+      %{"name" => "bad", "scope" => "plugin"},
+      %{"name" => "", "scope" => "project"},
+      %{"name" => "x\u0007" <> String.duplicate("y", 100), "scope" => "personal"},
+      "not a map"
+    ]
+
+    new = %{
+      "session_id" => "s1",
+      "hook_event_name" => "SessionStart",
+      "geared_config" => %{"CLAUDE.md" => "0123456789abcdef", "skills" => skills}
+    }
+
+    [%{data: data}] = Hook.rows(new, @headers)
+
+    assert data["skills"] == [
+             %{"name" => "deploy", "scope" => "personal"},
+             %{"name" => "hello", "scope" => "project", "folder" => "hello-dir"},
+             %{"name" => "review", "scope" => "project"},
+             %{"name" => "x" <> String.duplicate("y", 63), "scope" => "personal"}
+           ]
+
+    # Older clients sent the FNV-1a hash of the sorted names. The same value
+    # is in the client tests (client/tests/queue_test.rs).
+    three = Hook.rows(put_in(new, ["geared_config", "skills"], Enum.take(skills, 3)), @headers)
+    assert [%{data: %{"parts" => %{"skills" => "9611a64aa83a1d7a"}}}] = three
+
+    old = put_in(new, ["geared_config", "skills"], data["parts"]["skills"])
+    [%{data: old_data}] = Hook.rows(old, @headers)
+    assert old_data["fingerprint"] == data["fingerprint"]
+    refute Map.has_key?(old_data, "skills")
+
+    # A newer client with no skills sends an empty list: no part, but a list.
+    empty = put_in(new, ["geared_config", "skills"], [])
+    [%{data: empty_data}] = Hook.rows(empty, @headers)
+    assert empty_data["skills"] == []
+    refute Map.has_key?(empty_data["parts"], "skills")
+  end
+
+  test "SessionStart keeps at most 100 installed skills" do
+    skills = for i <- 1..150, do: %{"name" => "skill-#{1000 + i}", "scope" => "personal"}
+    assert length(Hook.installed_skills(skills)) == 100
+    assert hd(Hook.installed_skills(skills))["name"] == "skill-1001"
+  end
+
   test "stores no unknown key of a hook body" do
     body = %{
       "session_id" => "s1",

@@ -32,7 +32,8 @@ defmodule Geared.Ingest.Hook do
   - `UserPromptSubmit`: the start of a turn, with `prompt_id` and
     `prompt_origin` (`Geared.Analytics.Timing`).
   - `SessionStart`: hashes of the configuration files that the client sends
-    in `geared_config`, for comparing configurations.
+    in `geared_config`, for comparing configurations, and the names and
+    scopes of the installed skills (`installed_skills/1`).
 
   Other lifecycle events are signal rows (`Geared.Activity.Event.signals/0`):
   `notification`, `permission_request`, `tool_failure`, `session_end`,
@@ -42,7 +43,9 @@ defmodule Geared.Ingest.Hook do
 
   The client sends only fixed values: lengths, counts, flags, IDs and
   values from a short list. Geared keeps each field only when its value is
-  in the value set of `fields/2`, and drops the rest.
+  in the value set of `fields/2`, and drops the rest. The one exception is
+  the skill names of a session start: names that a person chose, with caps
+  on their length and number, never the content of a skill.
 
   A subagent belongs to the session of its main thread: Claude Code and
   Codex send that session ID in `session_id`, and the subagent in
@@ -251,11 +254,22 @@ defmodule Geared.Ingest.Hook do
 
   defp usage_rows(_base, _body), do: []
 
-  # The client sends hashes of the configuration files, never their content.
-  defp config_rows(base, %{} = parts) when map_size(parts) > 0 do
+  # The client sends hashes of the configuration files, never their content,
+  # and the names of the installed skills (`installed_skills/1`). An older
+  # client sent a hash of the skill names in `skills`. A newer client sends
+  # the list, and Geared adds a hash of the names as the `skills` part, so
+  # the fingerprint still changes when the skills change.
+  defp config_rows(base, %{} = config) when map_size(config) > 0 do
+    skills = installed_skills(config["skills"])
+
     parts =
-      Map.filter(parts, fn {k, v} ->
-        is_binary(k) and is_binary(v) and v =~ ~r/\A[0-9a-f]{16}\z/
+      config
+      |> Map.filter(fn {k, v} -> is_binary(k) and is_binary(v) and v =~ ~r/\A[0-9a-f]{16}\z/ end)
+      |> then(fn parts ->
+        case skills do
+          [_ | _] -> Map.put(parts, "skills", skills_hash(skills))
+          _ -> parts
+        end
       end)
 
     fingerprint =
@@ -266,15 +280,81 @@ defmodule Geared.Ingest.Hook do
       |> Base.encode16(case: :lower)
       |> binary_part(0, 12)
 
-    [
-      row(base, "session_config", "#{base.agent}:config:#{base.session_id}:#{fingerprint}", %{
-        "fingerprint" => fingerprint,
-        "parts" => parts
-      })
-    ]
+    data = %{"fingerprint" => fingerprint, "parts" => parts}
+    data = if is_list(skills), do: Map.put(data, "skills", skills), else: data
+
+    [row(base, "session_config", "#{base.agent}:config:#{base.session_id}:#{fingerprint}", data)]
   end
 
   defp config_rows(_base, _parts), do: []
+
+  @max_skills 100
+  @max_skill_name 64
+  @skill_scopes ~w(project personal)
+
+  @doc """
+  The installed skills of a session start, from the `skills` list of the
+  client: `%{"name", "scope"}` maps, with `"folder"` when the folder name
+  differs from the name. The scope is `project` or `personal`. A name loses
+  its control characters and keeps at most #{@max_skill_name} characters, and
+  the list keeps at most #{@max_skills} skills, the same caps as the client.
+  An entry without a name or with another scope is dropped. Returns nil
+  when the client sent no list (an older client sends a hash).
+  """
+  def installed_skills(skills) when is_list(skills) do
+    skills
+    |> Enum.flat_map(fn
+      %{"name" => name, "scope" => scope} = skill when scope in @skill_scopes ->
+        name = skill_name(name)
+        folder = skill_name(skill["folder"])
+
+        cond do
+          name in [nil, ""] -> []
+          folder in [nil, "", name] -> [%{"name" => name, "scope" => scope}]
+          true -> [%{"name" => name, "scope" => scope, "folder" => folder}]
+        end
+
+      _ ->
+        []
+    end)
+    |> Enum.uniq_by(&{&1["name"], &1["scope"]})
+    |> Enum.sort_by(&{&1["name"], &1["scope"]})
+    |> Enum.take(@max_skills)
+  end
+
+  def installed_skills(_skills), do: nil
+
+  defp skill_name(name) when is_binary(name) do
+    if String.valid?(name), do: clean_skill_name(name)
+  end
+
+  defp skill_name(_name), do: nil
+
+  defp clean_skill_name(name) do
+    name
+    |> String.replace(~r/[[:cntrl:]]/u, "")
+    |> String.slice(0, @max_skill_name)
+    |> String.trim()
+  end
+
+  # The hash that older clients sent: FNV-1a, 64 bits, of the sorted names,
+  # one on each line.
+  defp skills_hash(skills) do
+    skills
+    |> Enum.map(& &1["name"])
+    |> Enum.sort()
+    |> Enum.join("\n")
+    |> fnv1a()
+    |> Integer.to_string(16)
+    |> String.downcase()
+    |> String.pad_leading(16, "0")
+  end
+
+  defp fnv1a(bytes) do
+    for <<b <- bytes>>, reduce: 0xCBF29CE484222325 do
+      hash -> Bitwise.band(Bitwise.bxor(hash, b) * 0x100000001B3, 0xFFFFFFFFFFFFFFFF)
+    end
+  end
 
   # The short SHA of a commit and the links of a new pull request, from the
   # fields of the client, or from the command and its output of an older
