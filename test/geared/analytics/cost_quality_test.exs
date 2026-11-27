@@ -21,7 +21,7 @@ defmodule Geared.Analytics.CostQualityTest do
     CostQuality.quadrant(rows, flows, unit, models)
   end
 
-  test "a unit needs the minimum of deliveries, and the medians come from the plotted units" do
+  test "a unit under the minimum is plotted with low confidence and stays out of the medians" do
     min = CostQuality.min_deliveries()
 
     pairs =
@@ -33,13 +33,15 @@ defmodule Geared.Analytics.CostQualityTest do
 
     # The closed pull requests count in the cost: 12 x $3 for 10 deliveries.
     assert [
-             %{name: "claude_code", deliveries: ^min, escaped: 1} = claude,
-             %{name: "codex", deliveries: ^min, escaped: 0} = codex
+             %{name: "claude_code", deliveries: ^min, escaped: 1, low_confidence: false} = claude,
+             %{name: "codex", deliveries: ^min, escaped: 0, low_confidence: false} = codex,
+             %{name: "gemini_cli", deliveries: 9, low_confidence: true, quadrant: nil} = gemini
            ] = q.plotted
 
     assert_in_delta claude.cost_per_delivery, 3.6, 1.0e-9
     assert_in_delta codex.cost_per_delivery, 1.0, 1.0e-9
-    assert [%{name: "gemini_cli", deliveries: 9}] = q.listed
+    assert_in_delta gemini.cost_per_delivery, 0.5, 1.0e-9
+    assert q.listed == []
 
     # Two units: the medians are the middle of the two, so one is cheap
     # and safe and one is costly and risky.
@@ -218,11 +220,11 @@ defmodule Geared.Analytics.CostQualityTest do
     flows = Geared.Analytics.SlipFlow.flows(rows)
     q = CostQuality.quadrant(rows, flows, :repository)
 
-    assert [%{name: "acme/api", deliveries: ^min, escaped: 1} = api] = q.plotted
+    assert [%{name: "acme/api", deliveries: ^min, escaped: 1} = api | _] = q.plotted
     assert_in_delta api.escape, 1 / min, 1.0e-9
     assert_in_delta api.cost_per_delivery, 2.0, 1.0e-9
     few = min - 1
-    assert [%{name: "acme/web", deliveries: ^few}] = q.listed
+    assert [%{name: "acme/web", deliveries: ^few, low_confidence: true}] = tl(q.plotted)
     assert Enum.sum_by(q.plotted ++ q.listed, & &1.escaped) == Enum.count(flows, & &1.escaped)
   end
 end

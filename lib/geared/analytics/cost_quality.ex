@@ -19,9 +19,11 @@ defmodule Geared.Analytics.CostQuality do
   - The model of a pull request is the model with the most spend in its
     sessions in the window (`main_models/2`).
 
-  A unit with fewer than `min_deliveries/0` deliveries, or without cost,
-  is listed and not plotted. The medians come from the plotted units only,
-  and need two of them. A unit at the median or below is cheap or safe.
+  A unit with deliveries and cost is plotted. A unit without them has no
+  position, so it is listed and not plotted. A plotted unit with fewer
+  than `min_deliveries/0` deliveries is low confidence: it has no quadrant,
+  and it is not in the medians. The medians need two units with the
+  minimum. A unit at the median or below is cheap or safe.
   """
 
   alias Geared.Rollups
@@ -31,7 +33,7 @@ defmodule Geared.Analytics.CostQuality do
 
   def units, do: @units
 
-  @doc "The minimum number of deliveries of a plotted unit."
+  @doc "The minimum number of deliveries of a unit with a quadrant."
   def min_deliveries, do: @min_deliveries
 
   @doc """
@@ -75,7 +77,7 @@ defmodule Geared.Analytics.CostQuality do
   The units of `rows` (`outcomes/1`) and `flows` (`SlipFlow.flows/1`, in
   the same order) by `unit`. `models` maps a URL to its model
   (`main_models/2`). Returns the `plotted` and the `listed` units and the
-  two medians.
+  two medians. Each plotted unit has `low_confidence` and its `quadrant`.
   """
   def quadrant(rows, flows, unit, models \\ %{}) when unit in @units do
     units =
@@ -85,16 +87,17 @@ defmodule Geared.Analytics.CostQuality do
       |> Enum.map(fn {key, pairs} -> numbers(key, pairs) end)
       |> Enum.sort_by(&{-&1.deliveries, &1.name || ""})
 
-    {plotted, listed} =
-      Enum.split_with(units, &(&1.deliveries >= @min_deliveries and &1.cost_per_delivery != nil))
-
-    cost = median(Enum.map(plotted, & &1.cost_per_delivery))
-    escape = median(Enum.map(plotted, & &1.escape))
+    {plotted, listed} = Enum.split_with(units, &(&1.cost_per_delivery != nil))
+    confident = Enum.filter(plotted, &(&1.deliveries >= @min_deliveries))
+    cost = median(Enum.map(confident, & &1.cost_per_delivery))
+    escape = median(Enum.map(confident, & &1.escape))
 
     %{
       plotted:
         Enum.map(plotted, fn u ->
-          Map.put(u, :quadrant, cost && {u.cost_per_delivery <= cost, u.escape <= escape})
+          low = u.deliveries < @min_deliveries
+          quadrant = if cost && not low, do: {u.cost_per_delivery <= cost, u.escape <= escape}
+          Map.merge(u, %{low_confidence: low, quadrant: quadrant})
         end),
       listed: listed,
       median_cost: cost,

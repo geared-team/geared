@@ -159,7 +159,7 @@ defmodule GearedWeb.OutcomesLive do
         </div>
         <CostViz.quadrant id="quadrant" quadrant={@quadrant} unit={@unit} />
         <p class="mt-2 text-xs text-muted-foreground">
-          A delivery is a merged pull request of this range, and the dashed lines are the medians when there are two dots or more.
+          A delivery is a merged pull request of this range. The dashed lines are the medians of the dots with {CostQuality.min_deliveries()} deliveries or more, when there are two of them. A hollow dot has fewer than {CostQuality.min_deliveries()} deliveries. It is low confidence and has no quadrant.
         </p>
       </.card>
 

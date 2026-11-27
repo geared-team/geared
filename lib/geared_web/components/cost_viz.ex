@@ -212,8 +212,7 @@ defmodule GearedWeb.CostViz do
         mx: q.median_cost && sx.(q.median_cost),
         my: q.median_escape && sy.(q.median_escape),
         xticks: Enum.map(ticks(xmax), &{&1, sx.(&1)}),
-        yticks: Enum.map(ticks(ymax * 100), &{&1, sy.(&1 / 100)}),
-        min: CostQuality.min_deliveries()
+        yticks: Enum.map(ticks(ymax * 100), &{&1, sy.(&1 / 100)})
       )
 
     ~H"""
@@ -317,9 +316,17 @@ defmodule GearedWeb.CostViz do
               cx={d.cx}
               cy={d.cy}
               r={d.r}
-              class="stroke-card transition-opacity group-hover:opacity-100"
+              class={[
+                "transition-opacity group-hover:opacity-100",
+                !d.low_confidence && "stroke-card"
+              ]}
               stroke-width="2"
-              style="fill: var(--chart-1); opacity: 0.75"
+              style={
+                if(d.low_confidence,
+                  do: "fill: var(--card); stroke: var(--chart-1); opacity: 0.9",
+                  else: "fill: var(--chart-1); opacity: 0.75"
+                )
+              }
             />
           </g>
           <text
@@ -338,10 +345,10 @@ defmodule GearedWeb.CostViz do
         </svg>
       </div>
       <.empty :if={@dots == []}>
-        No {unit_name(@unit)} has {@min} deliveries in this range yet.
+        No {unit_name(@unit)} has a delivery with a cost in this range yet.
       </.empty>
       <p :if={@quadrant.listed != []} id={"#{@id}-listed"} class="text-xs text-muted-foreground">
-        Not plotted, fewer than {@min} deliveries or no cost: {Enum.map_join(
+        Not plotted, no delivery or no cost: {Enum.map_join(
           @quadrant.listed,
           ", ",
           &"#{name(&1.name, @unit)} (#{&1.deliveries})"
@@ -369,7 +376,10 @@ defmodule GearedWeb.CostViz do
                 {pct(d.escape)} ({d.escaped})
               </td>
               <td class="py-1 pr-3 text-right tabular-nums">{usd(d.cost_per_delivery)}</td>
-              <td class="py-1">{CostQuality.quadrant_label(d.quadrant)}</td>
+              <td class="py-1">
+                <.low_confidence :if={d.low_confidence} n={d.deliveries} unit="deliveries" />
+                <span :if={!d.low_confidence}>{CostQuality.quadrant_label(d.quadrant)}</span>
+              </td>
             </tr>
             <tr class="border-t border-border text-muted-foreground">
               <td class="py-1 pr-3">Median</td>
@@ -386,7 +396,12 @@ defmodule GearedWeb.CostViz do
   end
 
   defp dot_title(d) do
-    quadrant = if d.quadrant, do: " #{CostQuality.quadrant_label(d.quadrant)}.", else: ""
+    quadrant =
+      cond do
+        d.low_confidence -> " Low confidence."
+        d.quadrant -> " #{CostQuality.quadrant_label(d.quadrant)}."
+        true -> ""
+      end
 
     "#{name(d.name, nil)}: #{d.deliveries} deliveries, #{d.escaped} escaped (#{pct(d.escape)}), #{usd(d.cost_per_delivery)} per delivery.#{quadrant}"
   end
