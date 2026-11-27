@@ -23,7 +23,8 @@ defmodule Geared.Analytics.AttentionFlow do
      Relaying comes from the shape of the prompt, so it is a heuristic.
      Approving has no time yet, because Geared collects no time blocked on
      an approval. Its time stays inside Agent running, and the page shows
-     the count of approvals by hand.
+     the count of approvals by hand
+     (`Geared.Analytics.Permissions.approvals_by_hand/1`).
   3. Session: delivered (a merged agent pull request or a direct push,
      at any time, also through a Codex thread of the session), committed
      only, or no commit.
@@ -55,7 +56,7 @@ defmodule Geared.Analytics.AttentionFlow do
 
   @doc """
   The attention flow of the filters: the classified human `turns`, the
-  `chart` in hours, the `approvals` by hand, the agent hours of autonomous sessions, the relay `bands`, the
+  `chart` in hours, the agent hours of autonomous sessions, the relay `bands`, the
   `uncapped_hours` of Agent running, the human hours of each threshold of
   the `band`, and the counted `waits` of Claude Code sessions with hooks
   with and without an `idle_prompt`.
@@ -85,7 +86,6 @@ defmodule Geared.Analytics.AttentionFlow do
     %{
       turns: turns,
       chart: chart,
-      approvals: read.approvals,
       autonomous_hours: read.autonomous_seconds / 3600,
       bands: bands(sessions, deliveries),
       uncapped_hours: (uncapped - waits) / 3600,
@@ -100,10 +100,9 @@ defmodule Geared.Analytics.AttentionFlow do
   # - `tuple`: each distinct feature tuple, as JSON, with a 64-bit hash of
   #   the tuple as its key. Two of a few thousand tuples have the same hash
   #   with a chance of about 1 in 10^12.
-  # - `auto`: the agent seconds of the autonomous turns, the approvals by
-  #   hand in the interactive turns with a prompt in the window, and the
-  #   counted waits in the window of Claude Code sessions with hooks, with
-  #   and without an `idle_prompt`.
+  # - `auto`: the agent seconds of the autonomous turns, and the counted
+  #   waits in the window of Claude Code sessions with hooks, with and
+  #   without an `idle_prompt`.
   # - `session`: each interactive session with the arrays of its turns in
   #   time order, cut at the window, in seconds since the Unix epoch: `rs`
   #   to `rf` is the Agent running segment (`Timing.running_end/1`, `rs`
@@ -134,7 +133,7 @@ defmodule Geared.Analytics.AttentionFlow do
         later,
         """
         , x AS MATERIALIZED (
-          SELECT session_id, person, interactive, started_at, ended_at, approvals, idle_prompt,
+          SELECT session_id, person, interactive, started_at, ended_at, idle_prompt,
             first_action, last_action, answer_at, #{features},
             hashtextextended(row(#{features})::text, 0) AS key
           FROM rows
@@ -152,14 +151,12 @@ defmodule Geared.Analytics.AttentionFlow do
         SELECT 'tuple' AS kind, key, jsonb_build_object(#{json}) AS features, NULL AS sid,
           NULL AS person, NULL::float8[] AS e, NULL::float8[] AS rs, NULL::float8[] AS rf,
           NULL::float8[] AS h, NULL::bigint[] AS k, NULL::bigint[] AS nk,
-          NULL::float8 AS seconds, NULL::bigint AS approvals, NULL::bigint AS waits,
-          NULL::bigint AS idle
+          NULL::float8 AS seconds, NULL::bigint AS waits, NULL::bigint AS idle
         FROM (SELECT DISTINCT ON (key) * FROM x) d
         UNION ALL
         SELECT 'auto', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
           coalesce(sum(greatest(#{epoch.("least(ended_at, $9) - greatest(started_at, $1)")}, 0))
             FILTER (WHERE NOT interactive), 0),
-          coalesce(sum(approvals) FILTER (WHERE interactive AND started_at >= $1 AND started_at < $9), 0),
           count(*) FILTER (WHERE #{counted} AND idle_prompt IS NOT NULL),
           count(*) FILTER (WHERE #{counted} AND idle_prompt)
         FROM x
@@ -168,7 +165,7 @@ defmodule Geared.Analytics.AttentionFlow do
           array_agg(e ORDER BY started_at), array_agg(rs ORDER BY started_at),
           array_agg(rf ORDER BY started_at), array_agg(h ORDER BY started_at),
           array_agg(k ORDER BY started_at), array_agg(nk ORDER BY started_at),
-          NULL, NULL, NULL, NULL
+          NULL, NULL, NULL
         FROM t GROUP BY session_id
         """,
         [filters.until],
@@ -181,8 +178,8 @@ defmodule Geared.Analytics.AttentionFlow do
         {key, turn |> TurnClasses.classify() |> TurnClasses.group()}
       end
 
-    [{seconds, approvals, waits, idle}] =
-      for ["auto" | rest] <- rows, do: rest |> Enum.take(-4) |> List.to_tuple()
+    [{seconds, waits, idle}] =
+      for ["auto" | rest] <- rows, do: rest |> Enum.take(-3) |> List.to_tuple()
 
     sessions =
       for ["session", _, _, sid, person, e, rs, rf, h, k, nk | _] <- rows do
@@ -203,7 +200,6 @@ defmodule Geared.Analytics.AttentionFlow do
     %{
       sessions: sessions,
       autonomous_seconds: seconds,
-      approvals: approvals,
       waits: %{flagged: waits, idle: idle}
     }
   end
