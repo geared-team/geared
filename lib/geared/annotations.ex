@@ -93,6 +93,39 @@ defmodule Geared.Annotations do
     DateTime.truncate(at, :second)
   end
 
+  @doc """
+  The one status of the result of a change: the first state that applies,
+  in order of severity.
+
+  1. `:not_started`: the after window has no time yet.
+  2. `:no_before`: the data does not cover the before window of the table
+     or a week before the change.
+  3. `{:reach_below, %{users, active}}`: reach in the after window is below
+     the gate (`Geared.Annotations.Reach.gate/1`).
+  4. `:few_weeks`: no complete week after the change, or no metric of the
+     weekly impact has enough team weeks.
+  5. `{:overlaps, annotations}`: other changes for the same teams fall
+     inside the windows of the table or the weeks of the impact.
+  6. `{:verdict, metrics, gate}`: the metrics of the weekly impact, and
+     the gate, `:open` or `:unknown` for a change without a reach.
+
+  `comparison` comes from `Geared.Annotations.Comparison.compare/4`,
+  `overlaps` from `Geared.Annotations.Comparison.overlaps/3` and `impact`
+  from `Geared.Annotations.Impact.estimate/4`.
+  """
+  def status(comparison, overlaps, impact, gate) do
+    overlaps = Enum.uniq_by(overlaps ++ Map.get(impact, :overlaps, []), & &1.id)
+
+    cond do
+      comparison.status == :not_started -> :not_started
+      :no_before in [comparison.status, impact.status] -> :no_before
+      gate == :waits -> {:reach_below, comparison.reach.after}
+      impact.status != :ok or Enum.all?(impact.metrics, &(&1.status == :small)) -> :few_weeks
+      overlaps != [] -> {:overlaps, overlaps}
+      true -> {:verdict, impact.metrics, gate}
+    end
+  end
+
   @doc "Removes an annotation when the scope may manage its team."
   def delete(%Scope{} = scope, %Annotation{} = annotation) do
     if can_manage?(scope, annotation.team),

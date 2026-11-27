@@ -37,6 +37,7 @@ defmodule Geared.Annotations.Comparison do
   alias Geared.Activity.Event
   alias Geared.Analytics
   alias Geared.Analytics.Outcomes
+  alias Geared.Annotations.Reach
   alias Geared.Outcomes.PullRequest
   alias Geared.Repo
 
@@ -113,11 +114,13 @@ defmodule Geared.Annotations.Comparison do
 
   `status` is `:not_started` when the after window has no time yet,
   `:no_before` when the data does not cover the before window, else `:ok`
-  with the metric rows.
+  with the metric rows and the reach of each window
+  (`Geared.Annotations.Reach.window/3`, nil when the annotation rolls out
+  nothing that Geared can see).
   """
   def compare(annotation, filters, days, now \\ DateTime.utc_now()) do
     w = windows(annotation.at, days, now)
-    result = %{windows: w, rows: [], survival_age: nil}
+    result = %{windows: w, rows: [], survival_age: nil, reach: nil}
 
     if w.length == 0 do
       Map.put(result, :status, :not_started)
@@ -132,10 +135,12 @@ defmodule Geared.Annotations.Comparison do
           Map.put(result, :status, :no_before)
 
         true ->
+          active = {active(before_f), active(after_f)}
+
           sides = %{
             total: {period.previous, period.overview.total},
             headline: {Analytics.headline(before_f), Analytics.headline(after_f)},
-            people: {Analytics.people(before_f).active, Analytics.people(after_f).active},
+            people: pair(active, &length/1),
             baseline: {Analytics.baseline(before_f), period.context.baseline},
             survival: {survival(before_f), survival(after_f)}
           }
@@ -143,14 +148,32 @@ defmodule Geared.Annotations.Comparison do
           {before_survival, after_survival} = sides.survival
           age = survival_age(counts(before_survival), counts(after_survival))
 
-          Map.merge(result, %{status: :ok, rows: rows(sides, age), survival_age: age})
+          reach =
+            if annotation.rollout_kind do
+              %{
+                before: Reach.window(annotation, before_f, elem(active, 0)),
+                after: Reach.window(annotation, after_f, elem(active, 1))
+              }
+            end
+
+          Map.merge(result, %{
+            status: :ok,
+            rows: rows(sides, age),
+            survival_age: age,
+            reach: reach
+          })
       end
     end
   end
 
+  # The known active people of a window, as the "Active people" row counts
+  # them.
+  defp active(filters), do: for(p <- Analytics.people(filters).people, p.person, do: p.person)
+
   defp rows(sides, age) do
     deliveries = pair(sides.total, & &1.deliveries)
     sessions = pair(sides.headline, & &1.sessions)
+    spend = pair(sides.total, & &1.spend)
 
     [
       row(
@@ -202,6 +225,18 @@ defmodule Geared.Annotations.Comparison do
         @min_sessions
       ),
       row(
+        %{key: :spend, metric: :spend, per: "sessions", unit: :usd, better: nil},
+        spend,
+        sessions,
+        @min_sessions
+      ),
+      row(
+        %{key: :spend_per_person, metric: :spend_per_person, per: "sessions", unit: :usd, better: nil},
+        {per_person(spend, sides.people, 0), per_person(spend, sides.people, 1)},
+        sessions,
+        @min_sessions
+      ),
+      row(
         %{
           key: :survival,
           per: "pull requests",
@@ -235,6 +270,14 @@ defmodule Geared.Annotations.Comparison do
   end
 
   defp pair({before, later}, fun), do: {fun.(before), fun.(later)}
+
+  # A spend per person needs at least one person: with none, it is unknown.
+  defp per_person(spend, people, side) do
+    case {elem(spend, side), elem(people, side)} do
+      {_, 0} -> nil
+      {s, n} -> s / n
+    end
+  end
 
   defp counts(survival), do: Map.new(survival, fn {age, m} -> {age, m.prs} end)
 

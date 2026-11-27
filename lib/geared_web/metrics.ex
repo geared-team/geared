@@ -95,6 +95,16 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :requests
     },
+    spend_per_person: %{
+      name: "Spend per active person",
+      base: "cost of all model requests divided by the active people",
+      short: "per active person",
+      unit: "USD",
+      format: &Format.usd/1,
+      direction: :neutral,
+      rate: false,
+      count: :requests
+    },
     pull_requests: %{
       name: "Agent pull requests",
       base: "pull requests linked to an agent session in the period",
