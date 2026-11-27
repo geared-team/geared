@@ -26,6 +26,12 @@ defmodule Geared.Analytics.Overview do
     The other repositories use the merge rule: reverted on the default
     branch, or the checks on the merge commit (or the pushed commit)
     failed.
+  - The size of a delivery is the lines added plus the lines deleted of a
+    merged pull request. A direct push has no line counts, so
+    `median_size` is the median over the merged pull requests of
+    interactive sessions with line counts, the deliveries of Leverage, and
+    `sized` is their count. A size does not change Leverage: it shows when
+    Leverage rose only because the changes became smaller.
   - Human attention is the human time of `Geared.Analytics.Timing`: for
     each person, the union of the human segments of their interactive
     sessions in the window. The total is the sum over the people, so a
@@ -44,7 +50,7 @@ defmodule Geared.Analytics.Overview do
   import Geared.Analytics.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.{Delivery, Privacy, Timing}
+  alias Geared.Analytics.{Delivery, Privacy, Stats, Timing}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   @doc """
@@ -154,6 +160,11 @@ defmodule Geared.Analytics.Overview do
     checked = Enum.filter(merged, &(&1.surviving_lines && &1.additions && &1.additions > 0))
     rework_known = Enum.filter(merged, &(&1.commits_after_open != nil))
 
+    sizes =
+      for %{kind: :pull_request, additions: added, deletions: deleted} = d <- deliveries,
+          d.mode != :autonomous and is_integer(added) and is_integer(deleted),
+          do: added + deleted
+
     %{
       team: team,
       deliveries: count,
@@ -164,6 +175,8 @@ defmodule Geared.Analytics.Overview do
       ratio: if(count > autonomous and hours > 0, do: (count - autonomous) / hours),
       spend_per_delivery: if(count > 0 and spend > 0, do: spend / count),
       idle_share: if(spend > 0, do: idle / spend),
+      median_size: Stats.quantile(sizes, 0.5),
+      sized: length(sizes),
       survival:
         if(checked != [],
           do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
@@ -258,6 +271,7 @@ defmodule Geared.Analytics.Overview do
           repo: p.repo,
           state: p.state,
           additions: p.additions,
+          deletions: p.deletions,
           surviving_lines: p.surviving_lines,
           commits_after_open: p.commits_after_open,
           reverted_at: p.reverted_at,

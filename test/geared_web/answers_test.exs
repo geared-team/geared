@@ -17,7 +17,9 @@ defmodule GearedWeb.AnswersTest do
         idle_share: 0.25,
         survival: 0.8,
         rework: 0.5,
-        rejected: 0.1
+        rejected: 0.1,
+        median_size: 100,
+        sized: 8
       },
       Map.new(overrides)
     )
@@ -45,6 +47,22 @@ defmodule GearedWeb.AnswersTest do
     assert a.friction.sentence =~ "Seats are 33% of the full cost."
 
     assert Answers.answers(numbers([]), nil, context()).friction.seats == :no_price
+  end
+
+  test "the median size warns when Leverage rose and the median fell by 25% or more" do
+    before = numbers(ratio: 1.0, median_size: 100)
+    size = fn now, previous -> Answers.answers(now, previous, context()).ratio.size end
+
+    at_25 = size.(numbers(median_size: 75), before)
+    assert at_25.value == "75 lines"
+    assert at_25.delta == {"↓ 25%", :neutral}
+    assert at_25.warning =~ "The median size fell by 25%"
+
+    assert size.(numbers(median_size: 76), before).warning == nil
+    assert size.(numbers(ratio: 1.0, median_size: 50), before).warning == nil
+    assert size.(numbers(ratio: 0.5, median_size: 50), before).warning == nil
+    assert %{delta: nil, warning: nil} = size.(numbers(median_size: 50), nil)
+    assert size.(numbers(median_size: nil, sized: 0), before) == nil
   end
 
   test "the ratio names the deliveries of autonomous sessions apart" do

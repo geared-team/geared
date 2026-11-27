@@ -7,7 +7,9 @@ defmodule GearedWeb.Answers do
   (`{text, tone}` or nil) and `caveat` (or nil). The Cost answer also has
   `seats`: `:no_price` when no agent has a seat price, or `{:full, text}`,
   the cost per change with the seat cost (`Geared.Analytics.SeatCost`).
-  The value and the delta stay usage only.
+  The value and the delta stay usage only. A Leverage answer with a
+  ratio also has `size`: the median size of a delivery, its change and a
+  `warning` when Leverage rose only because the changes became smaller.
   """
 
   import GearedWeb.Format
@@ -83,9 +85,36 @@ defmodule GearedWeb.Answers do
       value: "#{number(now.ratio)} / h",
       sentence:
         "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human attention: #{number(now.ratio)} per hour.#{autonomous(now)}#{direct(now)}#{production(now)}",
-      delta: delta(now.ratio, previous && previous.ratio, :up)
+      delta: delta(now.ratio, previous && previous.ratio, :up),
+      size: size(now, previous)
     }
   end
+
+  # The median size of a delivery next to Leverage, or nil without merged
+  # pull requests with line counts. The change has a neutral tone, because
+  # a smaller change is not good or bad. `warning` is a sentence when
+  # Leverage rose and the median size fell by 25% or more from the previous
+  # period, because people can raise Leverage when they split their changes.
+  defp size(%{median_size: nil}, _previous), do: nil
+
+  defp size(now, previous) do
+    before = previous && previous.median_size
+
+    %{
+      value: lines(now.median_size),
+      sample:
+        if(now.sized == 1, do: "1 merged pull request", else: "#{now.sized} merged pull requests"),
+      delta: with({text, _tone} <- delta(now.median_size, before, :up), do: {text, :neutral}),
+      warning:
+        if previous && previous.ratio && now.ratio > previous.ratio && before &&
+             before > 0 && now.median_size <= before * 0.75 do
+          "The median size fell by #{round((1 - now.median_size / before) * 100)}%, so part of the rise in Leverage can come from smaller changes."
+        end
+    }
+  end
+
+  defp lines(n) when round(n) == 1, do: "1 line"
+  defp lines(n), do: "#{round(n)} lines"
 
   defp autonomous(%{autonomous_deliveries: 0}), do: ""
 

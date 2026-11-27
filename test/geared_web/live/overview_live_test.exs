@@ -63,6 +63,84 @@ defmodule GearedWeb.OverviewLiveTest do
     refute has_element?(view, "#friction-no-seat-price")
   end
 
+  # A session with a human prompt, a turn of `human_seconds` and one merged
+  # pull request of `lines` added and 0 deleted, at `at`.
+  defp delivery(id, number, lines, at, human_seconds) do
+    common = [attr("session.id", id), attr("user.email", "#{id}@acme.dev")]
+    nanos = &"#{DateTime.to_unix(&1, :nanosecond)}"
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos.(at),
+                  "body" => %{"stringValue" => "claude_code.user_prompt"},
+                  "attributes" => common ++ [attr("prompt_length", "40")]
+                },
+                %{
+                  "timeUnixNano" => nanos.(DateTime.add(at, 60)),
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", "1")]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    Geared.Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, %{
+      "x-geared-agent" => "claude_code",
+      "x-geared-time" => "#{DateTime.to_unix(at) + human_seconds}"
+    })
+
+    url = "https://github.com/acme/api/pull/#{number}"
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => id,
+        "tool_use_id" => "t-#{id}",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url}
+      },
+      %{"x-geared-agent" => "claude_code"}
+    )
+
+    merged_at = at |> DateTime.add(human_seconds + 60) |> DateTime.truncate(:second)
+
+    Geared.Fixtures.pull_request!(%{
+      url: url,
+      repo: "acme/api",
+      number: number,
+      state: "merged",
+      opened_at: DateTime.add(merged_at, -60),
+      merged_at: merged_at,
+      closed_at: merged_at,
+      synced_at: DateTime.utc_now(:second),
+      additions: lines,
+      deletions: 0
+    })
+  end
+
+  test "Leverage warns when it rose because the deliveries got smaller", %{conn: conn} do
+    now = DateTime.utc_now()
+    # The data starts before the previous 7 days, so the answers have a change.
+    delivery("old", 1, 100, DateTime.add(now, -20 * 86_400), 600)
+    delivery("before", 2, 120, DateTime.add(now, -10 * 86_400), 600)
+    delivery("now-a", 3, 40, DateTime.add(now, -2 * 86_400), 300)
+    delivery("now-b", 4, 50, DateTime.add(now, -86_400), 300)
+
+    {:ok, view, _html} = live(conn, ~p"/?range=7d")
+
+    assert has_element?(view, "#ratio-size", "45 lines")
+    assert has_element?(view, "#ratio-size", "↓ 63%")
+    assert has_element?(view, "#ratio-size-warning", "The median size fell by 63%")
+  end
+
   test "a custom range of days shows only the data of those days", %{conn: conn} do
     today = Date.to_iso8601(Date.utc_today())
     yesterday = Date.utc_today() |> Date.add(-1) |> Date.to_iso8601()

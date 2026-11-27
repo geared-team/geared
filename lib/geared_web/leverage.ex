@@ -391,6 +391,30 @@ defmodule GearedWeb.Leverage do
           class="underline"
         >Set seat prices</.link>.
       </p>
+      <div :if={@answer[:size]} id={"#{@id}-size"} class="mt-3 text-sm">
+        <span class="text-muted-foreground">Median size of a delivery:</span>
+        <span class="font-semibold tabular-nums">{@answer.size.value}</span>
+        <span
+          :if={@answer.size.delta}
+          title="Change from the previous period"
+          class={[
+            "ml-1 rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
+            tone(elem(@answer.size.delta, 1))
+          ]}
+        >
+          {elem(@answer.size.delta, 0)}
+        </span>
+        <p class="mt-1 text-xs text-muted-foreground">
+          Lines added plus lines deleted, from {@answer.size.sample} of interactive sessions. Direct pushes have no line counts, so the median does not include them.
+        </p>
+      </div>
+      <p
+        :if={@answer[:size] && @answer.size.warning}
+        id={"#{@id}-size-warning"}
+        class="mt-3 flex gap-2 text-xs text-warning"
+      >
+        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.size.warning}
+      </p>
       <p :if={@answer[:caveat]} class="mt-3 flex gap-2 text-xs text-warning">
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.caveat}
       </p>
