@@ -199,6 +199,11 @@ defmodule GearedWeb.DrillTest do
       assert has_element?(view, "#unknown-team", ~s("nope"))
       refute has_element?(view, "#stat-sessions")
       assert has_element?(view, ~s(#unknown-team a[href="/usage"]), "Show all teams")
+
+      # New data does not load the page of a team without data.
+      {:ok, view, _html} = live(conn, ~p"/outcomes?team=nope")
+      send(view.pid, {:ingested, %{}})
+      assert has_element?(view, "#unknown-team")
     end
 
     test "a lead cannot add a team that they do not lead", %{conn: conn} do

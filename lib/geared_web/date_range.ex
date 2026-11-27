@@ -16,7 +16,8 @@ defmodule GearedWeb.DateRange do
 
   The range also holds `data_until`, the newest event
   (`GearedWeb.Freshness.events/1`), for the range row. The hook reads it
-  again after each ingest that the page receives.
+  again after each ingest that the page receives. A page that has not
+  loaded its data does not get the ingest message.
 
   Elixir has no time zone database here, so Postgres converts the local
   days.
@@ -70,6 +71,11 @@ defmodule GearedWeb.DateRange do
         })}
      end)
      |> attach_hook(:data_until, :handle_info, fn
+       # A page without its data (a team without data, `GearedWeb.Access`)
+       # has nothing to reload.
+       {:ingested, _}, %{assigns: %{loaded: false}} = socket ->
+         {:halt, socket}
+
        {:ingested, _}, %{assigns: %{range: %__MODULE__{}}} = socket ->
          {:cont, update(socket, :range, &%{&1 | data_until: GearedWeb.Freshness.events()})}
 
