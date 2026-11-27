@@ -530,3 +530,40 @@ The new cards alone, from `priv/repo/scale_bench.exs`, median of 3 runs after a 
 The model row is the whole `/outcomes` load plus `main_models/2`, in a run at a high load. Alone, `main_models/2` took 87 ms at 30 days and 340 ms at 90 days on `geared_scale_phasec`, before the rebase onto the human segments.
 
 In the calendar card, the human steering query takes 340 to 450 ms at 30 days and 1.8 to 2.6 s at 90 days. The agent time query takes about 300 ms and 760 ms. A first version read the engaged spans of `session_spans` for the human layer: 230 ms at 30 days and 580 to 870 ms at 90 days. The spans also have the time while the agent runs, which the agent layer already shows, so the layer now reads only the waits. A rollup of the waits by person and hour would make the card faster. It is not built, because the card does not hold up the page.
+||||||| parent of 8027e51 (docs: Describe the per-person numbers and record the people page timings)
+
+
+## 19. Per-person numbers on the people pages
+
+The people page shows Leverage, Cost and Slip for each person, with the change from the previous period. The person page shows the three numbers for each of the last 8 weeks and the agent profile. The team view of the people page shows the agent fleet.
+
+### Queries
+
+- `Overview.by_person/2` reads all people at once, with one query for each metric: the merged pull requests, the direct pushes, the resolved pull requests, the session teams, the modes, the spend by person and the sessions by person. It runs for the window and for the previous window, at the same time.
+- The human time of the two windows comes from one read of the spans (`Timing.human_seconds_windows/2`). The supervision load of the page takes the same result, so the page reads the spans one time. Before, the supervision load read them on its own.
+- The page runs the per-person numbers next to its other calls, so the page waits for the slowest part, not for the sum.
+- The fleet reads `session_hour_models` and `session_hour_tools`. These tables have no day rows, so the fleet takes 1 to 2 s at 30 days and 3 to 6 s at 90 days. It is on its own view, `/people?view=team`, so the people view does not wait for it.
+- The person trend runs `by_person/2` for 8 weeks, 4 at a time, with one read of the spans. The profile reads 6 rollup queries, and the configuration groups read the session configuration events of the person.
+
+### Timings
+
+Paired runs on `geared_scale_hh` (`main` at 0b8ca57 has the same data and code for the calls below). "main" runs the calls of the LiveViews at 0b8ca57, and "branch" runs the calls of this branch, alternately, 5 rounds after a warm-up run. The cells are the median, in milliseconds. The load average was 8 to 10 from other work, so a 90-day cell can change by 40% between rounds.
+
+| Work | main, 30 d | branch, 30 d | main, 90 d | branch, 90 d |
+|---|---|---|---|---|
+| `/people` | 1,464 | 1,500 (+2%) | 10,047 | 9,579 (−5%) |
+| `/people`, numbers after the other calls | 1,528 | 2,259 (+48%) | 9,810 | 12,318 (+26%) |
+| `/people/:person` | 1,692 | 2,184 (+29%) | 6,835 | 6,163 (−10%) |
+| `/people?view=team` | – | 1,127 | – | 3,407 |
+
+- `/people` is within 10% of `main` at 30 and 90 days, because the per-person numbers run next to the other calls.
+- The second row shows the extra work for the database: about 0.7 s at 30 days. At 90 days the previous window is before the oldest data, so only one window runs.
+- The person page is 29% slower at 30 days. The trend reads 8 weeks of deliveries. The next step is to give the trend the human time and the deliveries of the period that the page reads already.
+
+One run of `priv/repo/scale_bench.exs` with 5 runs for each cell, under the same load:
+
+| Page | 30 d | 90 d |
+|---|---|---|
+| `/people` | 2,496 ms | 8,921 ms |
+| `/people?view=team` | 1,937 ms | 6,446 ms |
+| `/people/:person` | 4,322 ms | 5,249 ms |

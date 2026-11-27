@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures leverage by team, and also for each person. The people page shows adoption, paid seats and the supervision load for each person in name order, and each person has a page with their own Leverage, Cost and Slip, their supervision load, their sessions and their pull requests. People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
+Geared measures leverage by team, and also for each person. A lead sees Leverage, Cost and Slip for each person in their teams, and an admin sees them for everyone. A member sees only their own numbers. The people page compares the people of the selected teams, and each person has a page with their own numbers for each week, their agent profile, their supervision load, their sessions and their pull requests (see "Per-person numbers"). People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
 
 ## Run Geared
 
@@ -122,8 +122,8 @@ You can also use `GEARED_ADMIN_EMAIL`:
 ### Roles
 
 - **admin:** sees all data. Invites people, sets their roles and teams, and makes ingest tokens on `/admin`.
-- **lead:** sees the data of their teams, with the people pages and the sessions.
-- **member:** sees the aggregate pages of their teams, and only their own person page and sessions.
+- **lead:** sees the data of their teams: Leverage, Cost and Slip for each person in their teams, the people page, the person pages and the sessions. A person page of a lead shows only the data of the teams of the lead.
+- **member:** sees the aggregate pages of their teams under the minimum group, and only their own person page and sessions. A member who opens the people page goes to their own person page.
 
 A person can be in more than one team. A lead leads all of their teams, because the role is the same for all teams of a person.
 
@@ -485,6 +485,49 @@ Human attention counts only interactive sessions: the prompts, the short prompts
 
 Leverage counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make Leverage too high. The Leverage sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the spend and the merged changes of each mode.
 
+## Per-person numbers
+
+A lead sees Leverage, Cost and Slip for each person in their teams, and an admin sees them for everyone. A member sees only their own numbers, and the team numbers under the minimum group.
+
+### Definitions
+
+The numbers of a person have the same definitions as the numbers of a team (see "Deliveries and production"). One function, `Geared.Analytics.Overview.by_person/1`, computes them with the same queries as the team numbers. The person page reads the same rows, so the people table and the person page never disagree.
+
+- **Leverage:** the deliveries of the interactive sessions of the person, divided by their human hours.
+- **Cost:** the spend of the person, divided by their deliveries.
+- **Slip:** the share of the deliveries of the person that escaped.
+- The person of a delivery is the person of its session: the `user.email` of OpenTelemetry, else the account ID, else the email of the hook rows (Cursor).
+- The human hours of a person are the union of the human intervals of all their sessions, as for a team (see "Supervision load").
+
+The people of a team add up to the team for deliveries, human hours and spend. A person who works for two teams counts in each team, and once in the total. A ratio does not add up: the Leverage of a team is not the mean of the Leverage of its people. For example, 2 changes in 2 h and 1 change in 30 min give a mean of 1.5 per hour, but the team has 3 changes in 2.5 h, 1.2 per hour.
+
+### Small samples
+
+A count of n deliveries has a relative error of about 1/√n: about 70% for 2 deliveries, 32% for 10 deliveries and 16% for 40 deliveries. So the people pages mark a ratio from a small sample with an asterisk in the table, a ring on the map and a hollow point on the weekly charts:
+
+- **Leverage:** fewer than 10 deliveries of interactive sessions, or fewer than 10 human hours.
+- **Cost and Slip:** fewer than 10 deliveries.
+
+The change from the previous period shows only when the data covers the whole previous period, and not for a ratio from a small sample in either period.
+
+### The people page
+
+- **Table:** the people of the selected teams with Leverage, Cost, Slip, deliveries, human hours, spend and sessions. Each column sorts. A row "No person in the data" has the sessions without a person, so the rows add up to the team.
+- **Map:** each person at their human hours (across) and deliveries of interactive sessions (up), with the ratio rays of the leverage map. The color is the escape rate: 0%, under 10%, 10% to 25%, and 25% or more. Gray is a person without a delivery.
+- **Team view** (`/people?view=team`): the agent fleet of the selected teams. A chart shows the sessions or the spend of each agent and model over time, by day up to 30 days and by week for 90 days. The four models with the most spend have their own color, and the other models are gray. Three counts show the MCP servers, the slash commands and the subagent types in use. The fleet reads tables without day rows, so it is on its own view and does not make the people view slower.
+
+### The person page
+
+- **Trend:** Leverage, Cost and Slip for each of the last 8 weeks of 7 days, one chart for each metric.
+- **Agent profile:** the agents and models, with their share of the sessions and of the spend. The MCP servers, the slash commands and the subagent types. The permission mode of the human turns, and the share of approvals that a rule gave. The configuration groups, as on `/configs`.
+
+Limits:
+
+- A session that uses two models counts for each model, so the shares of sessions can add up to more than 100%.
+- An MCP server comes from the tool name `mcp__<server>__<tool>` that Claude Code sends. A tool of another agent without this name is not an MCP tool.
+- Claude Code sends the name of a built-in slash command. It sends `custom` or `mcp` for the commands of a project or an MCP server, so all of these count as one command each.
+- The permission mode comes from the hook prompt. A session without the hook has no mode.
+
 ## Habit, seats and supervision load
 
 ### Active days and habit
@@ -516,7 +559,7 @@ Geared does not know who holds a seat. A person who used an agent counts as a ho
 
 ### Supervision load
 
-The supervision load shows how much agent work each person watches over. These are signals to talk about with the person, not a score. Only interactive sessions count, so a nightly CI run does not flag a person. Days and hours are in the dashboard time zone.
+The supervision load shows how much agent work each person watches over. These are signals to talk about with the person. Only interactive sessions count, so a nightly CI run does not flag a person. Days and hours are in the dashboard time zone.
 
 - **Parallel sessions:** for each day, the highest number of sessions in a turn at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
 - **Agent hours:** the time that at least one session of the person was in a turn. A turn starts at a human prompt and ends at the Stop hook, or at the last event before the next human prompt. Geared cuts a turn at midnight.
@@ -867,7 +910,7 @@ Where the rules apply:
 - **Overview:** the rows by team, with "Other teams". When the total is hidden, the page shows a notice and the leverage map instead of the three answers, the modes, the attention, the work types, the spend flow and the findings. The change from the previous period shows only when the previous total is not hidden.
 - **Leverage map:** each week on its own. A team with fewer than 5 people in a week has no dot, and the small teams together get an "Other teams" dot when they are large enough.
 - **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 or rule 4 hides its total. The notice links to the same page for each team that the viewer may choose. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
-- **People page:** the rows by team and the team rows of the supervision load follow rule 1. The count of active people and the chart of active people per week are a total over the teams of the view, and rules 2 and 4 apply to them. A member sees only their own data on this page, and a lead or an admin may see every person of the page. So these rules hide no number on this page today. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them.
+- **People page:** the rows by team and the team rows of the supervision load follow rule 1. The count of active people and the chart of active people per week are a total over the teams of the view, and rules 2 and 4 apply to them. Only a lead or an admin opens this page, and they may see every person of the page. So these rules hide no number on this page today. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them. The table of Leverage, Cost and Slip by person and the person map follow the role rules, not the minimum group. The agent fleet is a total over the teams of the view, so rules 2 and 4 apply to it.
 - **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.
 - **Changes:** the comparison shows a notice when the before or the after window is hidden.
 - **Skills:** the team columns of the adoption grid follow rule 1. A skill row shows only when the people who installed or ran the skill are a large enough group for the viewer. A week of the trend shows only when its total over the teams may show. When rule 2 or rule 4 hides the total of the view, the page shows a notice instead of the team numbers, and the own row of the viewer stays.
@@ -943,7 +986,7 @@ The pages read the raw rows. A range that starts before the limit shows only the
 - **Delivery:** the pull requests, the direct pushes and production. The sessions, the cost and the hook coverage are not there.
 - **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
 - **Configurations:** reads the last 90 days. A limit under 90 days shows fewer sessions.
-- **People:** the seats read the last 90 days, and the supervision trend of a person reads the last 8 weeks.
+- **People:** the seats read the last 90 days. The supervision trend and the Leverage, Cost and Slip trend of a person read the last 8 weeks.
 - **Usage, context and cost, skills, permission prompts and session pages:** nothing.
 
 On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160,000 metric points in 77 s. Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
@@ -954,8 +997,8 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Skills (`/skills`):** adoption of each skill by team with a weekly trend, installed and used skills, the lifecycle of each skill, sessions with a skill against other sessions, and the skills of each person (see "Skills").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. A member sees only their own row.
-- **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests.
+- **People (`/people`):** Leverage, Cost and Slip for each person in a table that sorts on each column, the map of human hours and deliveries for each person, active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. The team view (`/people?view=team`) has the agent fleet. Only a lead or an admin opens the page. A member goes to their own person page.
+- **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, the same three numbers for each of the last 8 weeks, their agent profile, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests. A member opens only their own person page.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. The spend of the month against the budget, the activity calendar (see "Cost charts"), tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
 - **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
