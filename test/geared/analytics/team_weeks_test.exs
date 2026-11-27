@@ -14,16 +14,44 @@ defmodule Geared.Analytics.TeamWeeksTest do
     |> Enum.map(&String.to_integer(&1["timeUnixNano"]))
   end
 
-  # The length of the human interval of the capture: from its first prompt
-  # to its last prompt, 16.9 s.
-  defp capture_seconds do
-    times = capture_times()
-    (Enum.max(times) - Enum.min(times)) / 1.0e9
+  # The events of the capture, in seconds from its first prompt: prompts
+  # at 0, 10.8 and 16.9 s, and requests at 1.4, 1.9 and 12.1 s.
+  defp offsets do
+    times = Enum.sort(capture_times())
+    Enum.map(times, &((&1 - hd(times)) / 1.0e9))
+  end
+
+  # The human segments of one capture run from the first prompt to the last
+  # one, 16.9 s.
+  defp capture_seconds, do: List.last(offsets())
+
+  # An OpenTelemetry session with `events` as `{name, seconds after at}`.
+  defp otel(id, email, team, at, events) do
+    records =
+      for {name, offset} <- events do
+        %{
+          "timeUnixNano" => nanos(DateTime.add(at, offset)),
+          "body" => %{"stringValue" => "claude_code.#{name}"},
+          "attributes" =>
+            [attr("session.id", id), attr("user.email", email)] ++
+              if(name == "api_request", do: [attr("request_id", "#{id}-#{offset}")], else: [])
+        }
+      end
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [%{"logRecords" => records}]
+        }
+      ]
+    })
   end
 
   # The real capture of an interactive Claude Code session (prompts at 0,
   # 10.8 and 16.9 s), moved to `at`, with its own session ID, person and
-  # team.
+  # team. The capture has one redacted request ID for all requests, so each
+  # request gets its own, or ingest keeps only the first one.
   defp captured(id, email, team, at) do
     body = Geared.Fixtures.otlp("claude_interactive_logs")
     t0 = Enum.min(capture_times())
@@ -38,6 +66,7 @@ defmodule Geared.Analytics.TeamWeeksTest do
           Enum.map(l["attributes"], fn
             %{"key" => "session.id"} -> attr("session.id", id)
             %{"key" => "user.email"} -> attr("user.email", email)
+            %{"key" => "request_id"} -> attr("request_id", "#{id}-#{offset}")
             a -> a
           end)
 
@@ -125,8 +154,8 @@ defmodule Geared.Analytics.TeamWeeksTest do
     filters: filters
   } do
     at = DateTime.add(anchor, 86_400)
-    # Ana: two captures 5 s apart overlap (union 22 s, run time 34 s), and a
-    # third one later runs alone (17 s).
+    # Ana: two captures 5 s apart overlap (active 5 s more than one), and a
+    # third one later runs alone.
     captured("a1", "ana@acme.com", "platform", at)
     captured("a2", "ana@acme.com", "platform", DateTime.add(at, 5))
     captured("a3", "ana@acme.com", "platform", DateTime.add(at, 600))
@@ -147,6 +176,34 @@ defmodule Geared.Analytics.TeamWeeksTest do
     assert_in_delta w1.parallel, 2.0, 1.0e-6
   end
 
+  test "a long turn stops running 15 minutes after the last human action", %{
+    anchor: anchor,
+    filters: filters
+  } do
+    at = DateTime.add(anchor, 86_400)
+    # A 40-minute turn without a human action: its human segment stops
+    # after 15 minutes, but the session stays in a turn.
+    otel("long", "ana@acme.com", "platform", at, [{"user_prompt", 0}, {"api_request", 2400}])
+    # A second session from minute 10 to minute 38, with 2-minute turns and
+    # waits under 15 minutes.
+    otel("short", "ana@acme.com", "platform", at, [
+      {"user_prompt", 600},
+      {"api_request", 720},
+      {"user_prompt", 1200},
+      {"api_request", 1320},
+      {"user_prompt", 1800},
+      {"api_request", 1920},
+      {"user_prompt", 2280}
+    ])
+
+    [w0] = TeamWeeks.rows(filters, anchor, 0, 0)
+    # Active from minute 0 to 38. This pins a known limit: the long session
+    # runs only for its first 15 minutes, although its turn goes on for 40,
+    # and the short one runs from minute 10 to 38.
+    assert_in_delta w0.human_hours * 60, 38, 1.0e-6
+    assert_in_delta w0.parallel, 43 / 38, 1.0e-6
+  end
+
   test "a session over the edge of two weeks counts in each week with its own part", %{
     anchor: anchor,
     filters: filters
@@ -160,6 +217,113 @@ defmodule Geared.Analytics.TeamWeeksTest do
     assert_in_delta w1.human_hours * 3600, capture_seconds() - 7, 1.0e-3
     assert_in_delta w0.parallel, 2.0, 1.0e-6
     assert_in_delta w1.parallel, 2.0, 1.0e-6
+  end
+
+  test "the turn practices: plan share, relay share and the median prompt bucket" do
+    Geared.DataCase.min_group_turns(50)
+    blank = Map.new(Geared.Analytics.TurnClasses.features(), &{&1, nil})
+    tuple = fn turns, features -> blank |> Map.merge(features) |> Map.put(:turns, turns) end
+
+    tuples = [
+      tuple.(30, %{own_length: "100-499", paste_ratio: "none", permission_mode: "default"}),
+      tuple.(10, %{own_length: "20-99", paste_ratio: "none", permission_mode: "plan"}),
+      tuple.(10, %{
+        own_length: "1-19",
+        ack: "continue",
+        paste_ratio: "none",
+        previous_status: "completed",
+        after_question: false,
+        permission_mode: "default"
+      }),
+      tuple.(10, %{})
+    ]
+
+    # 10 of the 50 turns with a mode are in plan mode. Relay: 10 continue of
+    # 40 steering and 10 relay turns. Buckets: 10 short, 10 mid, 30 long.
+    assert %{plan_share: 0.2, relay_share: 0.2, prompt_length: 3} =
+             TeamWeeks.turn_practices(tuples)
+
+    # 49 turns are too few for a share of turn classes.
+    assert %{plan_share: nil, relay_share: nil, prompt_length: nil} =
+             TeamWeeks.turn_practices([tuple.(49, %{permission_mode: "plan"})])
+  end
+
+  test "the practices come from hook prompts, tool decisions and MCP tool calls", %{
+    anchor: anchor,
+    filters: filters
+  } do
+    Geared.DataCase.min_group_turns(1)
+    at = DateTime.add(anchor, 86_400)
+
+    # Three prompts in plan mode and one instruction in the default mode.
+    for {mode, length, i} <- [
+          {"plan", "20-99", 1},
+          {"plan", "20-99", 2},
+          {"plan", "20-99", 3},
+          {"default", "100-499", 4}
+        ] do
+      Ingest.hook(
+        %{
+          "session_id" => "h1",
+          "hook_event_name" => "UserPromptSubmit",
+          "prompt_id" => "h1-#{i}",
+          "prompt_origin" => "human",
+          "user_email" => "ana@acme.com",
+          "permission_mode" => mode,
+          "own_length" => length,
+          "paste_ratio" => "none",
+          "ack" => "none"
+        },
+        %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-time" => "#{DateTime.to_unix(DateTime.add(at, i * 60))}",
+          "x-geared-team" => "web"
+        }
+      )
+    end
+
+    # One approval by a rule and one by hand, and calls of two MCP servers.
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "web")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" =>
+                for {name, extra, i} <- [
+                      {"tool_decision", [attr("source", "config"), attr("decision", "accept")],
+                       1},
+                      {"tool_decision",
+                       [attr("source", "user_temporary"), attr("decision", "accept")], 2},
+                      {"tool_result", [attr("tool_name", "mcp__grafana__query_range")], 3},
+                      {"tool_result", [attr("tool_name", "mcp__linear__get_issue")], 4},
+                      {"tool_result", [attr("tool_name", "mcp__linear__list_issues")], 5},
+                      {"tool_result", [attr("tool_name", "Read")], 6}
+                    ] do
+                  %{
+                    "timeUnixNano" => nanos(DateTime.add(at, i * 60)),
+                    "body" => %{"stringValue" => "claude_code.#{name}"},
+                    "attributes" =>
+                      [
+                        attr("session.id", "o1"),
+                        attr("user.email", "ana@acme.com"),
+                        attr("tool_use_id", "call-#{i}")
+                      ] ++ extra
+                  }
+                end
+            }
+          ]
+        }
+      ]
+    })
+
+    [row] = TeamWeeks.rows(filters, anchor, 0, 0)
+
+    assert %{team: "web", plan_share: 0.75, relay_share: +0.0, auto_approve: 0.5} = row
+    # The median prompt is in the bucket 20-99.
+    assert Enum.at(TeamWeeks.prompt_buckets(), row.prompt_length) == "20-99"
+    # Two servers in one of the two sessions of the week.
+    assert row.mcp_servers == 1.0
   end
 
   test "the outcomes of one week equal the team rows of the overview", %{

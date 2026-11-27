@@ -446,6 +446,9 @@ defmodule GearedWeb.StatViz do
   defp cell_value(_cell), do: "–"
 
   defp cell_note(%{status: :not_collected}), do: ""
+  defp cell_note(%{status: :small, n: n}), do: "n = #{n}, too few"
+  defp cell_note(%{status: :flat, n: n}), do: "n = #{n}, no variation"
+  defp cell_note(%{status: :crosses_zero, n: n}), do: "n = #{n}, includes 0"
   defp cell_note(%{n: n}), do: "n = #{n}"
 
   defp cell_title(%{status: :not_collected}, _min),

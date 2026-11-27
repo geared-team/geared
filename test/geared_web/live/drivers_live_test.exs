@@ -7,9 +7,10 @@ defmodule GearedWeb.DriversLiveTest do
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
   # The real capture of an interactive Claude Code session for each team
-  # and person, two weeks ago.
+  # and person, two weeks ago, with its own request IDs.
   defp sessions(people) do
     at = DateTime.to_unix(DateTime.add(DateTime.utc_now(), -14 * 86_400), :nanosecond)
+    first = "1795661257160000000" |> String.to_integer()
 
     for {team, email} <- people do
       Geared.Fixtures.otlp("claude_interactive_logs")
@@ -21,10 +22,12 @@ defmodule GearedWeb.DriversLiveTest do
             Enum.map(l["attributes"], fn
               %{"key" => "session.id"} -> attr("session.id", "#{team}-#{email}")
               %{"key" => "user.email"} -> attr("user.email", email)
+              %{"key" => "request_id"} -> attr("request_id", "#{team}-#{l["timeUnixNano"]}")
               a -> a
             end)
 
-          %{l | "timeUnixNano" => "#{at}", "attributes" => attributes}
+          offset = String.to_integer(l["timeUnixNano"]) - first
+          %{l | "timeUnixNano" => "#{at + offset}", "attributes" => attributes}
         end)
       end)
       |> then(&Geared.Ingest.ingest("logs", &1))
@@ -41,6 +44,64 @@ defmodule GearedWeb.DriversLiveTest do
     assert has_element?(view, "#not-enough")
     assert has_element?(view, "#cell-claude_md-leverage", "Not collected")
     assert has_element?(view, "header a[href='/drivers']")
+  end
+
+  test "a click on a cell shows the scatter of its team weeks", %{conn: conn} do
+    sessions([{"web", "ana@acme.com"}])
+    at = DateTime.add(DateTime.utc_now(:second), -14 * 86_400)
+
+    # A merged pull request of a second session of the team gives the week
+    # a Leverage.
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "web")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", "pr"),
+                    attr("user.email", "ana@acme.com"),
+                    attr("request_id", "r-pr")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "pr",
+        "tool_use_id" => "t-pr",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => "https://github.com/acme/web/pull/1"}
+      },
+      %{"x-geared-agent" => "claude_code"}
+    )
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/web/pull/1",
+      repo: "acme/web",
+      number: 1,
+      state: "merged",
+      opened_at: at,
+      merged_at: DateTime.add(at, 3600),
+      closed_at: DateTime.add(at, 3600),
+      synced_at: DateTime.utc_now(:second)
+    })
+
+    {:ok, view, _} = live(conn, ~p"/drivers")
+    assert has_element?(view, "#cell-parallel-leverage", "n = 1, too few")
+
+    view |> element("#cell-parallel-leverage") |> render_click()
+    assert has_element?(view, "#drivers-scatter", "Parallel sessions and Leverage")
+    assert has_element?(view, "#drivers-points-table li", "web")
   end
 
   test "a lead sees the page for their teams only", %{conn: conn} do

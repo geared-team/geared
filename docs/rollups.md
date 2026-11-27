@@ -582,7 +582,7 @@ The weeks start at a whole UTC hour, so each hour row falls into one week. The d
 
 A test compares the outcomes of one week with `Analytics.overview/1`.
 
-Timings on `geared_scale_hh` (all migrations, with the rollups of the human segments, 359,379 sessions in 15 teams), from `priv/repo/scale_bench.exs`: median of 3 runs after a warm-up run, with the 15 s timeout. The laptop had a load average of 9 to 11 from other work during the runs, so all numbers are high. The rows `/people` and `/changes` are the code of `main` (0b8ca57) without the new parts, measured in the same run as the base. The other rows are the new parts, which add to these pages.
+Timings at 13234d3 on `geared_scale_hh` (all migrations at that commit, with the rollups of the human segments, 359,379 sessions in 15 teams), from `priv/repo/scale_bench.exs`: median of 3 runs after a warm-up run, with the 15 s timeout. The laptop had a load average of 9 to 11 from other work during the runs, so all numbers are high. The rows `/people` and `/changes` are the code of `main` (0b8ca57) without the new parts, measured in the same run as the base. The other rows are the new parts, which add to these pages.
 
 | Work | 30 days | 90 days |
 |---|---|---|
@@ -598,6 +598,7 @@ An earlier run on `geared_scale_phasec` (119,793 sessions, load average 11 to 18
 
 - `TeamWeeks.rows/4` alone took 0.21 s for 4 weeks and 1.3 s for 13 weeks on `geared_scale_phasec`, with a load average of 12.
 - The change impact reads up to 12 weeks for each change, so its time does not depend on the range of the page. It adds to the comparison of `/changes`.
+- A second version took the run time of the parallel sessions from the turn intervals inside the merged human segments of each person, so a long turn counts in full while the person is active. It swept the starts and ends of both kinds of interval in one window pass over `session_turns`. On `geared_scale_hh` with a load average of 9 to 13, it took the parallel sessions from 0.71 s to 2.2 s at 30 days and from 2.2 s to 9.4 s at 90 days, and `/drivers` from 2.1 s to 6.7 s at 90 days. The sort of about 500,000 events for 4 weeks is most of it. So Geared keeps the run time from `session_spans`, with the limit in the README. A rollup of the merged human intervals of each person would make the sweep cheap.
 - The bootstrap of the impact (3 metrics, 2,000 samples) and of the trend (200 samples of 24 fits) takes less than 0.1 s.
 - The slowest queries at 13 weeks on `geared_scale_phasec`: the hour rows of `session_hours` (1.2 s), the MCP servers (1.1 s), the turns (0.8 s) and the human time (0.5 s), at the same time.
 - The demo data has 4 teams and 28 days: at most 16 team weeks, and fewer with 5 people. So the drivers page shows "Not enough data" there, and the change impact shows "Not enough data" for the platform change.

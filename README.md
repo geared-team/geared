@@ -784,6 +784,8 @@ The team view of the people page (`/people?view=team`) shows a chart: each dot i
 - **Trend:** a local linear smoother with tricube weights over 75% of the points, and a band from 200 bootstrap samples of the team weeks.
 - **Minimum group:** a small team week has no dot (see "Minimum group"). A team week without a delivery has no Leverage, so it has no dot.
 
+Limit: a session stops running 15 minutes after the last human action in it, also when its turn goes on. So a person with long turns in the background shows fewer parallel sessions than they run. On the demo data, the cap cuts 13% of the turn time, and on the scale data 35%, because almost all synthetic turns are longer than 15 minutes. The share on real data is not measured.
+
 The supervision load counts a different number: the daily peak of sessions in a turn at the same time. The internal thread of the Codex terminal UI is a session without a marker, so it adds a little run time.
 
 ### Practice drivers

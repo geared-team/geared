@@ -28,7 +28,10 @@ defmodule Geared.Analytics.TeamWeeks do
   their sessions runs. For each team and week, `parallel` is the run time
   of all sessions of its people divided by their active time: the average
   number of sessions that run at the same time while a person is active.
-  It is 1 when a person works in one session at a time.
+  It is 1 when a person works in one session at a time. Limit: a session
+  stops running 15 minutes after the last human action in it, also when
+  its turn goes on. So a person with long turns in the background shows
+  fewer parallel sessions than they run.
 
   Practices:
 
