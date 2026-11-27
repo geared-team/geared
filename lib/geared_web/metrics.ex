@@ -67,7 +67,8 @@ defmodule GearedWeb.Metrics do
     },
     cost_per_change: %{
       name: "Token cost per delivered change (API list price)",
-      base: "all agent token spend at API list prices per delivered change, also the work that did not ship",
+      base:
+        "all agent token spend at API list prices per delivered change, also the work that did not ship",
       short: "all token spend per delivery",
       unit: "USD",
       format: &Format.usd/1,

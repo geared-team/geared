@@ -19,8 +19,7 @@ defmodule GearedWeb.WasteLive do
     "closed" =>
       {"Closed pull requests",
        "Sessions with a pull request that was closed without a merge. The cost of a session is split evenly across its pull requests."},
-    "reverted" =>
-      {"Reverted", "Sessions with a merged pull request that was reverted later."},
+    "reverted" => {"Reverted", "Sessions with a merged pull request that was reverted later."},
     "rewritten" =>
       {"Rewritten within 30 days",
        "Sessions with a merged pull request whose lines are not all in the default branch at the last check in the first 30 days. The cost here is the share of lines that changed or went away."}

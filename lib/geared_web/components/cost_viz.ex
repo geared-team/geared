@@ -17,6 +17,49 @@ defmodule GearedWeb.CostViz do
 
   alias Geared.Analytics.{ActivityCalendar, CostQuality}
 
+  ## Coverage
+
+  attr :id, :string, required: true
+  attr :noun, :string, required: true, doc: "the rows, for example \"Teams\""
+  attr :coverage, :any, required: true, doc: "the `coverage` of `Allocation.split/4`"
+
+  @doc "The share of the spend that the rows of an allocation table cover."
+  def coverage(assigns) do
+    ~H"""
+    <p :if={@coverage} id={@id} class="mt-3 text-xs text-muted-foreground">
+      {@noun} cover <span class="font-semibold tabular-nums">{round(@coverage * 100)}%</span>
+      of the spend. The Unassigned row has the rest.
+    </p>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :priced, :map, required: true, doc: "`Geared.Analytics.priced/1`"
+  attr :class, :string, default: nil
+
+  @doc """
+  The priced coverage of a spend total: the share of the tokens with a cost
+  at API list price, and the sessions without a cost by agent.
+  """
+  def priced(assigns) do
+    ~H"""
+    <p id={@id} class={["text-xs text-muted-foreground", @class]}>
+      <span :if={@priced.share} id={"#{@id}-share"}>
+        {priced_share(@priced.share)} of the tokens have a cost at API list price.
+      </span>
+      <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
+        {agent_label(u.agent)}: {u.sessions} {if u.sessions == 1,
+          do: "session",
+          else: "sessions"} without a cost.
+      </span>
+    </p>
+    """
+  end
+
+  # A share under 100% never rounds up to 100%.
+  defp priced_share(share) when share < 1 and share >= 0.995, do: ">99%"
+  defp priced_share(share), do: "#{round(share * 100)}%"
+
   ## Waterfall
 
   attr :id, :string, required: true
@@ -364,7 +407,9 @@ defmodule GearedWeb.CostViz do
               <th class="py-1 pr-3 font-medium">{String.capitalize(unit_name(@unit))}</th>
               <th class="py-1 pr-3 text-right font-medium">Deliveries</th>
               <th class="py-1 pr-3 text-right font-medium">Escape rate</th>
-              <th class="py-1 pr-3 text-right font-medium">Token cost per merged pull request (variant)</th>
+              <th class="py-1 pr-3 text-right font-medium">
+                Token cost per merged pull request (variant)
+              </th>
               <th class="py-1 font-medium">Quadrant</th>
             </tr>
           </thead>

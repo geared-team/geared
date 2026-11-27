@@ -120,12 +120,20 @@ defmodule Geared.Analytics.DeliveryTest do
                prs: 1,
                merged: 1,
                merge_rate: 1.0,
-               cost: 2.0
+               cost: 2.0,
+               from_work: 1,
+               from_start: 0
              }
            ] =
-             d.repos
+             d.repos.rows
 
-    assert [%{agent: "claude_code", sessions: 2, committed: 1, prs: 1}] = d.agents
+    # s2 has no repository: its $1.00 is Unassigned, and the repository
+    # covers $2.00 of the $3.00 that the two sessions spent.
+    assert d.repos.unassigned == 1.0
+    assert_in_delta d.repos.coverage, 2 / 3, 1.0e-9
+
+    assert [%{agent: "claude_code", sessions: 2, committed: 1, prs: 1}] = d.agents.rows
+    assert d.agents.unassigned == 0.0 and d.agents.coverage == 1.0
     assert_in_delta d.lead_times.to_first_commit, 3.0, 0.05
     assert_in_delta d.lead_times.commit_to_pr, 1.0, 0.05
     assert_in_delta d.lead_times.pr_to_merge, 2.0, 0.01
@@ -157,6 +165,42 @@ defmodule Geared.Analytics.DeliveryTest do
         }
       ]
     })
+  end
+
+  test "a session without a commit takes the repository where it started" do
+    started = DateTime.add(DateTime.utc_now(), -3, :hour)
+    otel_session("s1", 2.0, 0, started)
+    otel_session("s2", 1.0, 0, started)
+    otel_session("s3", 4.0, 0, started)
+
+    start = fn session, remote ->
+      start = %{
+        "session_id" => session,
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{"claude_md" => "0123456789abcdef"}
+      }
+
+      Ingest.hook(start, %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => remote,
+        "x-geared-time" => "#{DateTime.to_unix(started, :millisecond)}"
+      })
+    end
+
+    # s1 starts in acme/web. s2 starts in acme/web too, but commits to
+    # acme/api, so the commit decides. s3 runs outside a GitHub repository.
+    start.("s1", "https://github.com/acme/web.git")
+    start.("s2", "git@github.com:acme/web.git")
+    hook("s2", "git commit -m x", "[main a07bb86] x")
+    start.("s3", "git@gitlab.com:acme/tools.git")
+
+    d = Analytics.delivery(@all)
+    rows = Map.new(d.repos.rows, &{&1.repo, &1})
+
+    assert %{sessions: 1, from_start: 1, from_work: 0, cost: 2.0} = rows["acme/web"]
+    assert %{sessions: 1, from_start: 0, from_work: 1, cost: 1.0} = rows["acme/api"]
+    assert d.repos.unassigned == 4.0
+    assert Analytics.Delivery.repo_session_ids(@all, "acme/web") == ["s1"]
   end
 
   test "counts the whole cost of a session, also the requests before the window" do

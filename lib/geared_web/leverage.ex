@@ -288,8 +288,7 @@ defmodule GearedWeb.Leverage do
     ~H"""
     <p id="cost-waste" class="text-sm">
       <%= if @cost.total > 0 do %>
-        Spend with no lasting code:
-        <span class="font-semibold tabular-nums">{usd(@cost.waste)}</span>
+        Spend with no lasting code: <span class="font-semibold tabular-nums">{usd(@cost.waste)}</span>
         of {usd(@cost.total)}, {round(@cost.waste / @cost.total * 100)}% of the spend.
       <% else %>
         No spend in this period.

@@ -47,6 +47,55 @@ defmodule Geared.Analytics do
     }
   end
 
+  @doc """
+  The priced coverage of the spend of the filters: the `tokens` of all
+  model requests, the `priced_tokens` of the requests with a cost
+  (reported, or estimated from list prices), their `share` (nil without
+  tokens), and for each agent the main sessions of the window that have no
+  cost at any time (`unpriced`, the most first). Cursor sends no tokens and
+  no cost, so its sessions show only in `unpriced`. A row of a session
+  hour adds its tokens in the share of its priced requests.
+  """
+  def priced(filters) do
+    [t] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT coalesce(sum(t), 0) AS tokens,
+          coalesce(sum(t * priced::float8 / requests) FILTER (WHERE requests > 0), 0) AS priced_tokens
+        FROM (SELECT input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens AS t,
+          priced, requests FROM rows) r
+        """
+      )
+
+    # A session without a priced request in the window can have one
+    # outside it, so the candidates go through the cost of all time.
+    candidates =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT root, max(agent) AS agent FROM rows WHERE events > 0
+        GROUP BY root HAVING sum(priced) = 0
+        """
+      )
+
+    costs = session_costs(Enum.map(candidates, & &1.root))
+
+    unpriced =
+      candidates
+      |> Enum.reject(&Map.has_key?(costs, &1.root))
+      |> Enum.frequencies_by(& &1.agent)
+      |> Enum.map(fn {agent, n} -> %{agent: agent, sessions: n} end)
+      |> Enum.sort_by(&{-&1.sessions, &1.agent})
+
+    Map.merge(t, %{
+      share: if(t.tokens > 0, do: t.priced_tokens / t.tokens),
+      unpriced: unpriced
+    })
+  end
+
   @doc "Headline numbers for one window. The dashboard compares two windows."
   def headline(filters) do
     [h] =
