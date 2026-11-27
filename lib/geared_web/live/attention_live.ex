@@ -52,6 +52,8 @@ defmodule GearedWeb.AttentionLive do
         </:actions>
       </.page_header>
 
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
+
       <.card id="attention-flow" title="Human hours">
         <p id="attention-total" class="text-sm">
           <span class="font-semibold tabular-nums">{hours(@flow.chart.total)}</span>

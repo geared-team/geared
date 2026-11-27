@@ -20,6 +20,7 @@ defmodule Geared.Notify.Digest do
       since: DateTime.add(now, -7 * 86_400),
       until: now,
       teams: if(team, do: [team], else: :all),
+      chosen_teams: if(team, do: [team]),
       person: nil,
       agent: nil
     }

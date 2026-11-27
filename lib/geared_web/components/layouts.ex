@@ -277,16 +277,59 @@ defmodule GearedWeb.Layouts do
     """
   end
 
-  @doc "The page before the socket connects and the page loads its data."
+  @doc """
+  The page before the socket connects and the page loads its data. When
+  the URL names a team without data (`unknown_teams` of `GearedWeb.Access`),
+  the page says so and links to the teams with data.
+  """
   attr :flash, :map, required: true
   attr :current_scope, :map, default: nil
 
   def loading(assigns) do
-    assigns = assign(assigns, :range, assigns[:range])
+    assigns =
+      assign(assigns,
+        range: assigns[:range],
+        unknown: assigns[:unknown_teams] || [],
+        known: assigns[:known_teams] || []
+      )
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <div id="loading" class="py-24 text-center text-sm text-muted-foreground">
+      <div
+        :if={@unknown != []}
+        id="unknown-team"
+        class="mx-auto max-w-xl rounded-2xl border border-warning/40 bg-warning/10 p-5 text-sm"
+      >
+        <p class="font-medium">
+          <.icon name="hero-exclamation-triangle" class="mr-1 size-4 text-warning" />
+          Geared has no data for the {if length(@unknown) == 1, do: "team", else: "teams"} {Enum.map_join(
+            @unknown,
+            ", ",
+            &"\"#{&1}\""
+          )}.
+        </p>
+        <p class="mt-2 text-muted-foreground">
+          Make sure that the name is correct. A team shows here after its first session.
+        </p>
+        <p :if={@range} class="mt-3 flex flex-wrap items-center gap-2">
+          <.link
+            id="unknown-team-all"
+            patch={GearedWeb.Table.with_query(@range, team: nil, page: nil)}
+            class="font-medium text-accent-ink hover:underline"
+          >
+            Show all teams
+          </.link>
+          <span :if={@known != []} class="text-muted-foreground">or select a team:</span>
+          <.link
+            :for={team <- @known}
+            patch={GearedWeb.Table.with_query(@range, team: team, page: nil)}
+            class="rounded-lg border border-input bg-card px-2 py-0.5 hover:bg-muted"
+          >
+            {team}
+          </.link>
+        </p>
+      </div>
+      <div :if={@unknown == []} id="loading" class="py-24 text-center text-sm text-muted-foreground">
         Loading the data...
       </div>
     </Layouts.app>

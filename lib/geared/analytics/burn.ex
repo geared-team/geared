@@ -72,9 +72,13 @@ defmodule Geared.Analytics.Burn do
     |> Map.merge(%{budget: budget(filters.teams), region: Holidays.label(region)})
   end
 
+  # Several teams have the sum of their budgets, when each team has one.
   defp budget(:all), do: budget_of(nil)
-  defp budget([team]), do: budget_of(team)
-  defp budget(_teams), do: nil
+
+  defp budget(teams) do
+    budgets = Enum.map(teams, &budget_of/1)
+    if teams != [] and nil not in budgets, do: Enum.sum(budgets)
+  end
 
   defp budget_of(team) do
     case Notify.get_setting(team) do

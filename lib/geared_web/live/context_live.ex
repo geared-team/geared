@@ -23,7 +23,6 @@ defmodule GearedWeb.ContextLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     person = if params["person"] in [nil, ""], do: nil, else: params["person"]
     level = if person, do: :person, else: :team
 
@@ -31,7 +30,7 @@ defmodule GearedWeb.ContextLive do
       socket,
       params,
       level,
-      &(&1 |> assign(team: team, person: person) |> load())
+      &(&1 |> assign(person: person) |> load())
     )
   end
 
@@ -53,8 +52,7 @@ defmodule GearedWeb.ContextLive do
       type_total: by_type |> Map.values() |> Enum.sum(),
       ages: Analytics.cost_by_age(filters),
       tools: Analytics.context_by_tool(filters) |> Enum.take(12),
-      skills: Analytics.skills(filters),
-      teams: Analytics.teams(socket.assigns.current_scope.teams)
+      skills: Analytics.skills(filters)
     )
   end
 
@@ -73,17 +71,7 @@ defmodule GearedWeb.ContextLive do
         </:subtitle>
       </.page_header>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <.pill_group :if={@teams != []}>
-          <.pill
-            :for={team <- [nil | @teams]}
-            active={team == @team}
-            patch={~p"/context?#{params(@range, team, nil)}"}
-          >
-            {team || "All teams"}
-          </.pill>
-        </.pill_group>
-      </div>
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="by-type" title="What the money pays for">
@@ -316,11 +304,4 @@ defmodule GearedWeb.ContextLive do
   defp assumptions(:outputs, t) do
     "A tool output is large at #{div(t.large_output_bytes, 1000)} KB (#{n(div(t.large_output_bytes, Context.bytes_per_token()))} tokens) or more. Geared assumes that a subagent reads the output and returns a #{n(t.kept_tokens)}-token answer. Each later request reads the rest again, until a request has a smaller context. Claude Code sends subagent requests with the session ID of the parent, so an output that a subagent read can count for the main session too."
   end
-
-  defp params(range, team, person),
-    do:
-      range
-      |> DateRange.query()
-      |> Map.merge(%{team: team, person: person})
-      |> Map.reject(fn {_, v} -> is_nil(v) end)
 end

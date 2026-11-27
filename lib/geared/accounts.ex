@@ -34,9 +34,12 @@ defmodule Geared.Accounts do
   `level` is `:team` for pages with aggregates, and `:person` for pages
   that show single people or sessions.
 
-  - `teams`: the `team` param when the scope may see that team, else all
-    teams of the scope (`:all` for an admin). A team outside the scope
-    gives `:error`.
+  - `teams`: the teams of the `team` param when the scope may see all of
+    them, else all teams of the scope (`:all` for an admin). The param
+    holds one team or several teams with commas: `team=web,api`. A team
+    outside the scope gives `:error`.
+  - `chosen_teams`: the teams of the `team` param, or nil without one. A
+    link to another page carries them (`GearedWeb.Filters`).
   - `person`: nil on a `:team` page. On a `:person` page, the `person`
     param, but a member always gets their own email, and asking for
     another person gives `:error`.
@@ -47,12 +50,33 @@ defmodule Geared.Accounts do
     only those teams, so a lead also gets `:all`.
   """
   def analytics_filters(%Scope{} = scope, params, level) when level in [:team, :person] do
-    with {:ok, teams} <- teams_filter(scope.teams, blank(params["team"])),
+    chosen = team_names(params["team"])
+
+    with {:ok, teams} <- teams_filter(scope.teams, chosen),
          {:ok, person} <- person_filter(scope, blank(params["person"]), level) do
       {:ok,
-       %{teams: teams, person: person, agent: blank(params["agent"]), visible: visible(scope)}}
+       %{
+         teams: teams,
+         chosen_teams: chosen,
+         person: person,
+         agent: blank(params["agent"]),
+         visible: visible(scope)
+       }}
     end
   end
+
+  @doc """
+  The team names of a `team` param: `"web,api"` is `["web", "api"]`.
+  Nil without a param or without a name.
+  """
+  def team_names(param) when is_binary(param) do
+    case param |> String.split(",") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) do
+      [] -> nil
+      names -> Enum.uniq(names)
+    end
+  end
+
+  def team_names(_param), do: nil
 
   @doc """
   Who may open the person page of `email`, by the rules of
@@ -89,8 +113,10 @@ defmodule Geared.Accounts do
   defp visible(%Scope{}), do: :all
 
   defp teams_filter(allowed, nil), do: {:ok, allowed}
-  defp teams_filter(:all, team), do: {:ok, [team]}
-  defp teams_filter(allowed, team), do: if(team in allowed, do: {:ok, [team]}, else: :error)
+  defp teams_filter(:all, teams), do: {:ok, teams}
+
+  defp teams_filter(allowed, teams),
+    do: if(Enum.all?(teams, &(&1 in allowed)), do: {:ok, teams}, else: :error)
 
   defp person_filter(_scope, _person, :team), do: {:ok, nil}
 

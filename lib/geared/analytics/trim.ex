@@ -71,7 +71,7 @@ defmodule Geared.Analytics.Trim do
     query =
       [
         range: if(days in [7, 14, 30], do: "#{days}d", else: "all"),
-        team: if(match?([_], filters.teams), do: hd(filters.teams)),
+        team: filters[:chosen_teams] && Enum.join(filters.chosen_teams, ","),
         person: if(not person_page?, do: person)
       ]
       |> Enum.reject(fn {_, v} -> is_nil(v) end)

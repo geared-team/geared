@@ -92,6 +92,7 @@ defmodule GearedWeb do
       alias Phoenix.LiveView.JS
       alias GearedWeb.Layouts
       alias GearedWeb.DateRange
+      alias GearedWeb.Filters
 
       # Routes generation with the ~p sigil
       unquote(verified_routes())

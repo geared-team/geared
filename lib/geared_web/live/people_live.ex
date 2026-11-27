@@ -630,15 +630,12 @@ defmodule GearedWeb.PeopleLive do
           {label}
         </.pill>
       </.pill_group>
-      <.pill_group :if={@teams != []}>
-        <.pill
-          :for={team <- [nil | @teams]}
-          active={team == @team}
-          patch={~p"/people?#{params(@range, team, @view)}"}
-        >
-          {team || "All teams"}
-        </.pill>
-      </.pill_group>
+      <Filters.teams
+        :if={@teams != []}
+        range={@range}
+        chosen={Geared.Accounts.team_names(@team) || []}
+        teams={@teams}
+      />
     </div>
     """
   end
