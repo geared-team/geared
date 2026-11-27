@@ -74,6 +74,16 @@ defmodule GearedWeb.AdoptionAccessTest do
     assert has_element?(view, "#habit-names-web-lapsed", "lars@acme.com")
     assert has_element?(view, "#habit-names-api-lapsed", "abe@acme.com")
 
+    # Several chosen teams show the names of each, one team only its own.
+    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/people?team=web,api")
+    assert has_element?(view, "#habit-names-web-lapsed", "lars@acme.com")
+    assert has_element?(view, "#habit-names-api-lapsed", "abe@acme.com")
+
+    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/people?team=api")
+    assert has_element?(view, "#habit-names-api-lapsed", "abe@acme.com")
+    refute has_element?(view, "#habit-names-web-lapsed")
+    refute has_element?(view, "#habit-names-web-not_started")
+
     # A member goes to their own page.
     assert {:error, {:live_redirect, %{to: "/people/wendy%40acme.com"}}} =
              live(log_in_user(build_conn(), wendy), ~p"/people")
@@ -89,7 +99,7 @@ defmodule GearedWeb.AdoptionAccessTest do
   end
 
   test "only the person changes the practices that they offer help with",
-       %{lead: lead, wendy: wendy} do
+       %{admin: admin, lead: lead, wendy: wendy} do
     {:ok, own, _} = live(log_in_user(build_conn(), wendy), ~p"/people/wendy@acme.com")
     own |> element("#help-plan") |> render_click()
     assert has_element?(own, "#help-plan", "You offer help")
@@ -104,6 +114,12 @@ defmodule GearedWeb.AdoptionAccessTest do
     {:ok, people, _} = live(log_in_user(build_conn(), lead), ~p"/people")
     assert has_element?(people, "#helpers-plan", "wendy@acme.com")
     assert has_element?(people, "#helpers-mcp", "Nobody yet")
+
+    # The list follows the chosen teams: Wendy is on the web roster only.
+    {:ok, people, _} = live(log_in_user(build_conn(), admin), ~p"/people?team=web,api")
+    assert has_element?(people, "#helpers-plan", "wendy@acme.com")
+    {:ok, people, _} = live(log_in_user(build_conn(), admin), ~p"/people?team=api")
+    assert has_element?(people, "#helpers-plan", "Nobody yet")
 
     # A second click takes the offer back.
     own |> element("#help-plan") |> render_click()

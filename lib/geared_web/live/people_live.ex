@@ -529,7 +529,7 @@ defmodule GearedWeb.PeopleLive do
           This install has no user accounts, so people cannot offer help.
         </.empty>
         <p class="mt-3 text-xs text-muted-foreground">
-          Each person adds a practice on their own person page. The list shows the people on the rosters of your teams, in name order.
+          Each person adds a practice on their own person page. The list shows the people on the rosters of the teams in the filter, in name order.
         </p>
       </.card>
 
