@@ -177,7 +177,7 @@ defmodule GearedWeb.Leverage do
            ), nil}
         ]} />
         <p class="mt-3 text-xs text-muted-foreground">
-          A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt. A wait of more than 15 minutes is time away, so it does not count.
+          A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
         </p>
         <.link
           id="attention-link"

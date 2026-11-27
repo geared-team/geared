@@ -22,8 +22,8 @@ defmodule Geared.Analytics.SessionAnatomy do
     link, the merge, the close and the revert of each pull request. Survival
     at 30 days is a fact of the merge.
 
-  The span runs from the first row of the session to its last row or the
-  end of its last segment. A fact after the span, for example a merge on
+  The span runs from the first row of the session, or the start of an
+  earlier mark, to its last row or the end of its last mark. A fact after the span, for example a merge on
   the next day, stays in the `later` list, not on the axis.
   """
 
@@ -52,23 +52,28 @@ defmodule Geared.Analytics.SessionAnatomy do
       [first | _] ->
         last = List.last(events).time
         turns = turns(session_id, first.time, last)
-        human = human_lanes(turns)
-        finish = Enum.max([last | for(l <- human, i <- l.items, do: i.f)], DateTime)
-        {prs, later} = pull_requests(events, first.time, finish)
 
         lanes =
-          human ++
+          human_lanes(turns) ++
             [
               lane("approvals", "Approvals", :markers, approvals(events)),
               lane("subagents", "Subagents", :bars, subagents(session_id, events))
             ] ++
-            tool_lanes(events) ++
-            [
-              lane("commits", "Commits", :markers, commits(events)),
-              lane("pull_requests", "Pull requests", :markers, prs)
-            ]
+            tool_lanes(events) ++ [lane("commits", "Commits", :markers, commits(events))]
 
-        %{start: first.time, finish: finish, lanes: lanes, later: later}
+        # The span holds every mark: a tool call can start before the first
+        # row, and a Codex thread can end after the last row of its session.
+        items = for l <- lanes, i <- l.items, do: i
+        start = Enum.min([first.time | Enum.map(items, & &1.s)], DateTime)
+        finish = Enum.max([last | Enum.map(items, & &1.f)], DateTime)
+        {prs, later} = pull_requests(events, start, finish)
+
+        %{
+          start: start,
+          finish: finish,
+          lanes: lanes ++ [lane("pull_requests", "Pull requests", :markers, prs)],
+          later: later
+        }
     end
   end
 
@@ -188,14 +193,12 @@ defmodule Geared.Analytics.SessionAnatomy do
   # the Codex threads of the session from their first row to their last.
   defp subagents(session_id, events) do
     runs =
-      events
-      |> Enum.filter(&(&1.kind in ~w(subagent_start subagent_stop) and &1.data["agent_id"]))
-      |> Enum.group_by(& &1.data["agent_id"])
-      |> Enum.map(fn {id, es} ->
-        type = Enum.find_value(es, & &1.data["agent_type"]) || "subagent"
-        %{s: hd(es).time, f: List.last(es).time, title: "#{type} #{String.slice(id, 0, 8)}"}
-      end)
+      for e <- events,
+          e.kind in ~w(subagent_start subagent_stop) and e.data["agent_id"] != nil,
+          do: {e.data["agent_id"], e.time, e.data["agent_type"]}
 
+    # A Codex thread has its own session ID, which is the agent ID of its
+    # hooks, so its rows and its hooks give one bar.
     threads =
       from(e in Event,
         join: f in "session_facts",
@@ -205,11 +208,21 @@ defmodule Geared.Analytics.SessionAnatomy do
         select: {e.session_id, min(e.time), max(e.time), max(f.thread_type)}
       )
       |> Repo.all()
-      |> Enum.map(fn {id, s, f, type} ->
-        %{s: s, f: f, title: "#{type || "thread"} #{String.slice(id, 0, 8)}"}
-      end)
+      |> Enum.flat_map(fn {id, s, f, type} -> [{id, s, type}, {id, f, type}] end)
 
-    Enum.sort_by(runs ++ threads, & &1.s, DateTime)
+    (runs ++ threads)
+    |> Enum.group_by(&elem(&1, 0))
+    |> Enum.map(fn {id, points} ->
+      times = Enum.map(points, &elem(&1, 1))
+      type = Enum.find_value(points, &elem(&1, 2)) || "subagent"
+
+      %{
+        s: Enum.min(times, DateTime),
+        f: Enum.max(times, DateTime),
+        title: "#{type} #{String.slice(id, 0, 8)}"
+      }
+    end)
+    |> Enum.sort_by(& &1.s, DateTime)
   end
 
   # A call ends at the time of its row, and starts its duration earlier.

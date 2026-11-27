@@ -41,7 +41,12 @@ defmodule GearedWeb.SessionLive do
         assign(socket,
           id: id,
           session: session,
-          anatomy: Geared.Analytics.SessionAnatomy.build(id),
+          # The anatomy does not change with the page of the table.
+          anatomy:
+            if(socket.assigns[:id] == id,
+              do: socket.assigns.anatomy,
+              else: Geared.Analytics.SessionAnatomy.build(id)
+            ),
           page: page,
           pages: pages,
           rows: with_running_cost(session.list, before)

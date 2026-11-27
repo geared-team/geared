@@ -23,6 +23,10 @@ defmodule GearedWeb.Anatomy do
   @table_rows 1000
 
   # The color of each lane, from the theme tokens, so both themes work.
+  # The four bar lanes with a hue use the chart tokens, which pass the
+  # dataviz palette validator on all pairs in both themes. Other is gray,
+  # because its classes are neutral. Markers use the text ink, and their
+  # lane label gives their identity.
   # Agent running and its upper bound share a hue: the upper bound is a
   # wash of it, a little stronger on the dark surface.
   @colors %{
@@ -33,8 +37,8 @@ defmodule GearedWeb.Anatomy do
     "uncapped" => {"var(--chart-4)", 1},
     "approvals" => {"var(--foreground)", 1},
     "subagents" => {"var(--chart-3)", 1},
-    "commits" => {"var(--accent-ink)", 1},
-    "pull_requests" => {"var(--mark-ink)", 1}
+    "commits" => {"var(--foreground)", 1},
+    "pull_requests" => {"var(--foreground)", 1}
   }
 
   @human ~w(steering relaying other running uncapped)

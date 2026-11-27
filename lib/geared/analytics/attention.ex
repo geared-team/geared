@@ -8,7 +8,7 @@ defmodule Geared.Analytics.Attention do
     a person had to push an agent.
   - Approvals: permission prompts that a person answered by hand.
   - Waiting: the human response time of `Geared.Analytics.Timing`, from the
-    end of a turn to the next human prompt. A wait of more than 15 minutes
+    end of a turn to the human action that answers it. A wait of more than 15 minutes
     is time away, so it is not in the waits.
   - Work type: each session gets one type from its tool calls and commits.
   """

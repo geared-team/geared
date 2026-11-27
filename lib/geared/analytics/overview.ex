@@ -27,7 +27,7 @@ defmodule Geared.Analytics.Overview do
     branch, or the checks on the merge commit (or the pushed commit)
     failed.
   - Human attention is the human time of `Geared.Analytics.Timing`: for
-    each person, the union of the human intervals of their interactive
+    each person, the union of the human segments of their interactive
     sessions in the window. The total is the sum over the people, so a
     person who works for two teams counts once in the total.
   - Spend is the cost of all model requests in the window, from

@@ -336,7 +336,7 @@ defmodule GearedWeb.SetupLive do
           Save this as <code>~/.config/opencode/plugins/geared.ts</code>
           and set <code>GEARED_SERVER</code>
           to {@url}, and <code>GEARED_TOKEN</code>
-          to the ingest token. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. The plugin follows the OpenCode documentation and is not tested yet.
+          to the ingest token. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. It also sends the prompts of a person, so OpenCode sessions get turns and human hours. The client keeps only the length and fixed features of a prompt. The plugin follows the OpenCode documentation and is not tested yet.
         </:help>
       </.snippet>
 

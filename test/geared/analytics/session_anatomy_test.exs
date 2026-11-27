@@ -30,8 +30,11 @@ defmodule Geared.Analytics.SessionAnatomyTest do
     )
   end
 
-  defp log(at, name, attrs) do
+  defp log(at, name, attrs), do: log_as("s1", at, name, attrs)
+
+  defp log_as(session, at, name, attrs) do
     attr = &%{"key" => "#{&1}", "value" => %{"stringValue" => "#{&2}"}}
+    key = if String.starts_with?(name, "codex"), do: "conversation.id", else: "session.id"
 
     Ingest.ingest("logs", %{
       "resourceLogs" => [
@@ -44,7 +47,7 @@ defmodule Geared.Analytics.SessionAnatomyTest do
                   "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
                   "body" => %{"stringValue" => name},
                   "attributes" =>
-                    [attr.("session.id", "s1"), attr.("user.email", "ana@acme.com")] ++
+                    [attr.(key, session), attr.("user.email", "ana@acme.com")] ++
                       Enum.map(attrs, fn {k, v} -> attr.(k, v) end)
                 }
               ]
@@ -92,6 +95,13 @@ defmodule Geared.Analytics.SessionAnatomyTest do
     # Turn 1 (0 to 10) with a tool call and a decision by hand, then a
     # continue after 3 minutes of review (relaying).
     prompt(at.(0), 1)
+    # A call that ends 30 s after the first row and ran for 60 s starts before it.
+    log(at.(0.5), "claude_code.tool_result",
+      tool_name: "Read",
+      success: true,
+      duration_ms: 60_000
+    )
+
     log(at.(4), "claude_code.tool_result", tool_name: "Bash", success: true, duration_ms: 30_000)
 
     log(at.(5), "claude_code.tool_decision",
@@ -130,6 +140,17 @@ defmodule Geared.Analytics.SessionAnatomyTest do
     stop(at.(58))
     hook(at.(62), "SessionEnd", %{})
 
+    # A Codex thread of the session ends after its last row.
+    Ingest.hook(
+      %{"session_id" => "s1", "hook_event_name" => "SubagentStart", "agent_id" => "thread-1"},
+      %{
+        "x-geared-agent" => "codex",
+        "x-geared-time" => "#{DateTime.to_unix(at.(56), :millisecond)}"
+      }
+    )
+
+    log_as("thread-1", at.(64), "codex.tool_result", tool_name: "exec_command", success: true)
+
     Geared.Fixtures.pull_request!(%{
       url: "https://github.com/acme/api/pull/7",
       repo: "acme/api",
@@ -148,8 +169,8 @@ defmodule Geared.Analytics.SessionAnatomyTest do
 
       # The span runs from the first row to the end of the last segment, and
       # every mark is inside it.
-      assert DateTime.compare(a.start, at.(0)) == :eq
-      assert DateTime.compare(a.finish, at.(62)) == :eq
+      assert DateTime.compare(a.start, DateTime.add(at.(0), -30)) == :eq
+      assert DateTime.compare(a.finish, at.(64)) == :eq
 
       for l <- a.lanes, i <- l.items do
         assert DateTime.compare(i.s, a.start) != :lt and DateTime.compare(i.f, a.finish) != :gt,
@@ -166,7 +187,12 @@ defmodule Geared.Analytics.SessionAnatomyTest do
       assert seconds(lane(a, "uncapped").items) == 22 * 60
 
       assert [%{title: "Bash approved by hand"}] = lane(a, "approvals").items
-      assert [%{title: "Explore a1"}] = lane(a, "subagents").items
+
+      assert [%{title: "Explore a1"}, %{title: "subagent thread-1", s: s2, f: f2}] =
+               lane(a, "subagents").items
+
+      assert {DateTime.compare(s2, at.(56)), DateTime.compare(f2, at.(64))} == {:eq, :eq}
+
       assert [%{s: s, f: f, title: "Bash, 30.0 s"}] = lane(a, "tool:Bash").items
       assert DateTime.diff(f, s) == 30
       assert [%{title: "Commit a07bb86 in acme/api"}] = lane(a, "commits").items

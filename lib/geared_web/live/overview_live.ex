@@ -146,7 +146,7 @@ defmodule GearedWeb.OverviewLive do
           <.empty :if={@overview.teams == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Human hours are the time from each human prompt through the turn and the wait after it, merged over the parallel sessions of each person. A wait of more than 15 minutes is time away. Spend per change divides all agent spend by the deliveries, so work that did not ship counts too. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period shows no numbers. "Other teams" combines these teams when they have enough people together.
+          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Human hours are the time inside each turn until 15 minutes after the last human action, and the wait after the turn, merged over the parallel sessions of each person. A wait of more than 15 minutes is time away. Spend per change divides all agent spend by the deliveries, so work that did not ship counts too. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period shows no numbers. "Other teams" combines these teams when they have enough people together.
         </p>
       </.card>
     </Layouts.app>
