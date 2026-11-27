@@ -582,7 +582,7 @@ The weeks start at a whole UTC hour, so each hour row falls into one week. The d
 
 A test compares the outcomes of one week with `Analytics.overview/1`.
 
-Timings at 13234d3 on `geared_scale_hh` (all migrations at that commit, with the rollups of the human segments, 359,379 sessions in 15 teams), from `priv/repo/scale_bench.exs`: median of 3 runs after a warm-up run, with the 15 s timeout. The laptop had a load average of 9 to 11 from other work during the runs, so all numbers are high. The rows `/people` and `/changes` are the code of `main` (0b8ca57) without the new parts, measured in the same run as the base. The other rows are the new parts, which add to these pages.
+Timings on `geared_scale_hh` from this branch before its rebase onto fe23004 (all migrations at that time, with the rollups of the human segments, 359,379 sessions in 15 teams), from `priv/repo/scale_bench.exs`: median of 3 runs after a warm-up run, with the 15 s timeout. The laptop had a load average of 9 to 11 from other work during the runs, so all numbers are high. The rows `/people` and `/changes` are the code of `main` (0b8ca57) without the new parts, measured in the same run as the base. The other rows are the new parts, which add to these pages.
 
 | Work | 30 days | 90 days |
 |---|---|---|
