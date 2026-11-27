@@ -327,11 +327,11 @@ defmodule GearedWeb.ChangesLive do
             "Method for #{labels}: a comparison with the teams without the change."
 
           :own_history ->
-            "Method for #{labels}: the weeks of the same teams before the change, because fewer than #{Impact.minimums().control_teams} teams without the change have enough data."
+            "Method for #{labels}: the weeks of the same teams before the change. Fewer than #{Impact.minimums().control_teams} teams without the change have enough data for a comparison."
         end}
       </p>
       <.notice :if={own_history?(@impact.metrics)} id="impact-limit" tone={:warning}>
-        Without comparison teams, the effect also includes all other things that changed in the same weeks, for example the season, changes in the team or other changes. So it is weaker evidence than a comparison with other teams.
+        Without comparison teams, the effect also includes everything else that changed in the same weeks, such as the season, team changes or other changes. So it is weaker evidence than a comparison with other teams.
       </.notice>
       <.notice :if={@impact.overlaps != []} id="impact-overlap" tone={:warning}>
         Other changes fall inside these weeks: {Enum.map_join(@impact.overlaps, ", ", & &1.title)}.
@@ -342,7 +342,7 @@ defmodule GearedWeb.ChangesLive do
           Teams with the change
         </span>
         <span
-          :if={Enum.any?(@impact.metrics, &(&1.method != :own_history))}
+          :if={Enum.any?(@impact.metrics, fn m -> Enum.any?(m.series, & &1.expected) end)}
           class="flex items-center gap-1.5"
         >
           <span class="inline-block h-0.5 w-4 rounded" style="background: var(--muted-foreground)" />

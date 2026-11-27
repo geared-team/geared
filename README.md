@@ -840,17 +840,18 @@ The comparison shows what changed in the same period. It does not show that the 
 
 ### Change impact by week
 
-Below the comparison, the page shows the weekly Leverage, Cost and Slip of the team of the change against a comparison group: a difference in differences. Each metric has its own chart.
+Below the comparison, the page shows the weekly Leverage, Cost and Slip of the team of the change against a comparison group: a difference in differences. Without enough comparison teams, the page compares the team with its own weeks before the change. Each metric has its own chart, and the card says which method each metric uses.
 
 - **Weeks:** 7-day weeks from the time of the change, at most 6 before and 6 after it. Only complete weeks count. A week after the change must end before now, and a week before it must start after the first data.
-- **Comparison teams:** the other teams that you may see, without the teams that have their own change in these weeks. A lead gets no numbers of a team outside their teams. A change for all teams has no comparison group, so the page shows no estimate.
+- **Teams with the change:** the team of the change. For a change for all teams, all the team weeks that you may see.
+- **Comparison teams:** the other teams that you may see, without the teams that have their own change in these weeks. A lead gets no numbers of a team outside their teams. A change for all teams has no comparison teams.
 - **Team weeks:** the numbers of each team in each week come from the same rules as the overview (`Geared.Analytics.TeamWeeks`). A small team week is not in the means (see "Minimum group").
-- **Chart:** the mean of the team with the change, and the mean of the comparison teams moved to the same level before the change. The gap after the change is the effect.
-- **Effect:** the change of the mean of the team with the change from before to after, minus the same change of the comparison teams.
-- **Band:** the 2.5% and 97.5% quantiles of the effect over 2,000 bootstrap samples. Each sample draws the team weeks of each of the four groups again, with replacement. The seed is fixed, so the band is the same at each load.
-- **Not enough data:** each of the four groups (with and without the change, before and after) needs 3 team weeks with a value, and the comparison group needs 2 teams. Below this size, one team week can move the effect by its whole value.
+- **Comparison:** each of the four groups (with and without the change, before and after) needs 3 team weeks with a value, and the comparison group needs 2 teams. The effect is the change of the mean of the team with the change from before to after, minus the same change of the comparison teams. The chart shows the comparison teams moved to the same level before the change.
+- **Own history:** when the comparison does not have enough data, the team with the change needs 3 team weeks with a value before and 3 after. The effect is the mean after minus the mean before. The chart shows the mean before and the mean after as two dashed lines.
+- **Band:** the 2.5% and 97.5% quantiles of the effect over 2,000 bootstrap samples. Each sample draws the team weeks of each group again, with replacement. The seed is fixed, so the band is the same at each load.
+- **Not enough data:** below these sizes, one team week can move the effect by its whole value.
 
-Limits: the estimate assumes that both groups would move in parallel without the change. The weeks of one team are not independent, so the band is too narrow when a team has a trend of its own. Another change in the same weeks shows a warning.
+Limits: the comparison assumes that both groups would move in parallel without the change. The own history also includes everything else that changed in the same weeks, such as the season, team changes or other changes. So it is weaker evidence than a comparison. The weeks of one team are not independent, so the band is too narrow when a team has a trend of its own. Another change in the same weeks shows a warning.
 
 ## Savings estimates
 
@@ -1046,7 +1047,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, the same three numbers for each of the last 8 weeks, their agent profile, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests. A member opens only their own person page.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. The spend of the month against the budget, the activity calendar (see "Cost charts"), tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
-- **Changes (`/changes`):** the changes that people marked, the numbers before and after the selected change, and its impact by week against the comparison teams (see "Changes: before and after").
+- **Changes (`/changes`):** the changes that people marked, the numbers before and after the selected change, and its impact by week against the comparison teams or the weeks before the change (see "Changes: before and after").
 - **Drivers (`/drivers`):** the rank correlation of practices and outcomes over team weeks, for admins and leads (see "Practice drivers").
 - **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
 - **Session (`/sessions/:id`):** the anatomy of the session (see "Session anatomy"), then the table of its prompts, model requests, tool calls, decisions and errors, with a running cost.
