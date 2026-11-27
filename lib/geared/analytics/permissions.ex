@@ -24,6 +24,23 @@ defmodule Geared.Analytics.Permissions do
   end
 
   @doc """
+  Approvals by hand: the tool decisions that a person approved, of every
+  tool and session in the filters. Every page shows this one count
+  (`GearedWeb.Metrics`), so it is the sum of the `by_user` column of
+  `permissions/1`.
+  """
+  def approvals_by_hand(filters) do
+    [%{n: n}] =
+      Rollups.all(
+        "session_hour_decisions",
+        filters,
+        "SELECT coalesce(sum(by_user), 0)::bigint AS n FROM rows"
+      )
+
+    n
+  end
+
+  @doc """
   An allow rule for Claude Code `permissions.allow`, or nil. Geared never
   suggests a rule for all Bash commands: a Bash rule needs a command prefix.
   """

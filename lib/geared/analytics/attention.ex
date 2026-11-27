@@ -6,7 +6,9 @@ defmodule Geared.Analytics.Attention do
   - Prompts and short prompts: human prompts (`Geared.Analytics.Timing`),
     and those under 20 characters, such as "continue". They show how often
     a person had to push an agent.
-  - Approvals: permission prompts that a person answered by hand.
+  - Approvals: permission prompts that a person approved by hand, from
+    `Geared.Analytics.Permissions.approvals_by_hand/1`, the count of every
+    page.
   - Waiting: the human response time of `Geared.Analytics.Timing`, from the
     end of a turn to the human action that answers it. A wait of more than 15 minutes
     is time away, so it is not in the waits.
@@ -19,11 +21,13 @@ defmodule Geared.Analytics.Attention do
   def attention(filters) do
     p = Timing.prompts(filters)
 
-    [%{approvals: approvals, sessions: sessions}] =
+    approvals = Geared.Analytics.Permissions.approvals_by_hand(filters)
+
+    [%{sessions: sessions}] =
       Rollups.all(
         "session_hours",
         filters,
-        "SELECT coalesce(sum(approvals), 0) AS approvals, count(DISTINCT session_id) FILTER (WHERE events > 0) AS sessions FROM rows"
+        "SELECT count(DISTINCT session_id) FILTER (WHERE events > 0) AS sessions FROM rows"
       )
 
     %{

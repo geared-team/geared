@@ -29,6 +29,7 @@ defmodule GearedWeb.AttentionLive do
 
     assign(socket,
       autonomous_deliveries: overview.total.autonomous_deliveries,
+      approvals: Analytics.Permissions.approvals_by_hand(filters),
       flow: Task.await(flow, :infinity)
     )
   end
@@ -62,7 +63,7 @@ defmodule GearedWeb.AttentionLive do
             unit="turns"
           />
           <span id="attention-approvals">
-            Approving: {@flow.approvals} approvals by hand. Geared has no time for an approval yet, so this time is in Agent running.
+            Approving: {@approvals} approvals by hand. Geared has no time for an approval yet, so this time is in Agent running.
           </span>
         </p>
         <p id="attention-band" class="mt-1 text-sm text-muted-foreground">
