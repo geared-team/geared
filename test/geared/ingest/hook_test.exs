@@ -292,6 +292,51 @@ defmodule Geared.Ingest.HookTest do
     refute Map.has_key?(empty_data["parts"], "skills")
   end
 
+  test "SessionStart keeps the lengths of a skill, capped, and only when valid" do
+    skills = [
+      %{
+        "name" => "big",
+        "scope" => "project",
+        "description_bytes" => 250_000,
+        "body_bytes" => 3_000_000
+      },
+      %{"name" => "none", "scope" => "project"},
+      %{
+        "name" => "negative",
+        "scope" => "project",
+        "description_bytes" => -1,
+        "body_bytes" => -5
+      },
+      %{
+        "name" => "text",
+        "scope" => "project",
+        "description_bytes" => "120",
+        "body_bytes" => 1.5
+      },
+      %{"name" => "zero", "scope" => "personal", "description_bytes" => 0, "body_bytes" => 0},
+      %{"name" => "body", "scope" => "personal", "body_bytes" => 4_200}
+    ]
+
+    assert Hook.installed_skills(skills) == [
+             %{
+               "name" => "big",
+               "scope" => "project",
+               "description_bytes" => 100_000,
+               "body_bytes" => 1_000_000
+             },
+             %{"name" => "body", "scope" => "personal", "body_bytes" => 4_200},
+             %{"name" => "negative", "scope" => "project"},
+             %{"name" => "none", "scope" => "project"},
+             %{"name" => "text", "scope" => "project"},
+             %{
+               "name" => "zero",
+               "scope" => "personal",
+               "description_bytes" => 0,
+               "body_bytes" => 0
+             }
+           ]
+  end
+
   test "SessionStart keeps at most 100 installed skills" do
     skills = for i <- 1..150, do: %{"name" => "skill-#{1000 + i}", "scope" => "personal"}
     assert length(Hook.installed_skills(skills)) == 100
