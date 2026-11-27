@@ -9,7 +9,7 @@ defmodule GearedWeb.OverviewLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.Leverage
+  alias GearedWeb.{Leverage, Metrics}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -78,11 +78,13 @@ defmodule GearedWeb.OverviewLive do
             <thead>
               <tr>
                 <.th>Team</.th>
-                <.th numeric>Delivered</.th>
-                <.th numeric>Human hours</.th>
-                <.th numeric>Per hour</.th>
-                <.th numeric>Spend, USD</.th>
-                <.th numeric>Per change, USD</.th>
+                <.metric_th
+                  :for={
+                    metric <-
+                      ~w(deliveries human_hours interactive_deliveries leverage spend cost_per_change)a
+                  }
+                  metric={metric}
+                />
                 <.th numeric>Survival</.th>
                 <.th numeric>Follow-up commits</.th>
               </tr>
@@ -95,19 +97,22 @@ defmodule GearedWeb.OverviewLive do
               >
                 <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {t.deliveries}
+                  {Metrics.format(:deliveries, t.deliveries)}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {dash(t.human_hours > 0 && Float.round(t.human_hours, 1))}
+                  {Metrics.format(:human_hours, if(t.human_hours > 0, do: t.human_hours))}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {dash(t.ratio && deliveries_per_hour(t.ratio))}
+                  {Metrics.format(:interactive_deliveries, t.deliveries - t.autonomous_deliveries)}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {if t.spend > 0, do: usd(t.spend), else: "–"}
+                  {Metrics.format(:leverage, t.ratio)}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {if t.spend_per_delivery, do: usd(t.spend_per_delivery), else: "–"}
+                  {Metrics.format(:spend, if(t.spend > 0, do: t.spend))}
+                </td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">
+                  {Metrics.format(:cost_per_change, t.spend_per_delivery)}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {pct(t.survival)}
@@ -119,7 +124,7 @@ defmodule GearedWeb.OverviewLive do
           <.empty :if={@overview.teams == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Human hours are the time inside each turn until 15 minutes after the last human action, and the wait after the turn, merged over the parallel sessions of each person. A wait of more than 15 minutes is time away. Spend per change divides all agent spend by the deliveries, so work that did not ship counts too.
+          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Delivered counts the deliveries of all sessions. Leverage counts only the interactive deliveries, because an autonomous session has no human hours. Human hours are the time inside each turn until 15 minutes after the last human action, and the wait after the turn, merged over the parallel sessions of each person. A wait of more than 15 minutes is time away. Cost per change divides all agent spend by the deliveries, so work that did not ship counts too.
         </p>
       </.card>
     </Layouts.app>
@@ -130,8 +135,21 @@ defmodule GearedWeb.OverviewLive do
     do:
       range |> DateRange.query() |> Map.put(:team, team) |> Map.reject(fn {_, v} -> is_nil(v) end)
 
-  defp dash(v) when v in [nil, false], do: "–"
-  defp dash(v), do: v
+  attr :metric, :atom, required: true
+
+  # A column header with the name of the metric and its base.
+  defp metric_th(assigns) do
+    ~H"""
+    <.th numeric>
+      <span id={"by-team-head-#{@metric}"} title={Metrics.label(@metric)}>
+        {Metrics.name(@metric)}
+        <span class="block text-[10px] font-normal normal-case tracking-normal">
+          {Metrics.short(@metric)}
+        </span>
+      </span>
+    </.th>
+    """
+  end
 
   defp pct(nil), do: "–"
   defp pct(share), do: "#{round(share * 100)}%"
