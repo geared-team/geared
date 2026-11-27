@@ -88,11 +88,39 @@ defmodule Geared.Analytics.Health do
   def signals, do: @signals
 
   @doc """
+  The id of the setup section that sets up `signal` for `agent`. The
+  client sends the skill list and the prompt features for every agent.
+  """
+  def section(signal, _agent) when signal in [:skills, :prompt_features], do: "client"
+
+  def section(signal, agent) when signal in [:otel, :tool_details, :version],
+    do:
+      Map.get(
+        %{"codex" => "codex-config", "gemini_cli" => "gemini", "cursor" => "cursor"},
+        agent,
+        "claude-settings"
+      )
+
+  def section(_signal, agent),
+    do:
+      Map.get(
+        %{
+          "codex" => "codex-hooks",
+          "gemini_cli" => "gemini",
+          "cursor" => "cursor",
+          "opencode" => "opencode"
+        },
+        agent,
+        "claude-hooks"
+      )
+
+  @doc """
   One row for each person in the filters, with the people with a missing
   signal first. Each row has `person` (nil for the sessions without a
   person), `agents`, `teams`, `versions` (the newest version of each
   agent), `last_seen` and `signals`: a map from each signal key to
-  `%{state: :present | :missing | :unknown, at: time or nil}`.
+  `%{state: :present | :missing | :unknown, at: time or nil, missing:
+  agents}`, where `missing` lists the agents that miss the signal.
   """
   def rows(filters) do
     filters = window(filters)
@@ -138,20 +166,33 @@ defmodule Geared.Analytics.Health do
     |> Enum.sort()
   end
 
-  # The state of a signal over the sessions of a person: present when one
-  # session has it, else missing when one session had a chance with an
-  # agent that can send it, else unknown.
+  # The state of a signal for a person, from the state of each agent of the
+  # person. An agent is present when one of its sessions has the signal,
+  # else missing when one of its sessions had a chance, else unknown. The
+  # person misses the signal when one agent misses it, so another agent
+  # does not hide the gap. `missing` names those agents.
   defp signal(key, sessions) do
-    states = Enum.map(sessions, &session_state(key, &1))
+    agents =
+      sessions
+      |> Enum.group_by(& &1.agent)
+      |> Enum.map(fn {agent, s} -> {agent, fold(Enum.map(s, &session_state(key, &1)))} end)
 
-    state =
-      cond do
-        :present in states -> :present
-        :missing in states -> :missing
-        true -> :unknown
-      end
+    missing = for {agent, :missing} <- agents, do: agent
+    state = if missing == [], do: fold(Enum.map(agents, &elem(&1, 1))), else: :missing
 
-    %{state: state, at: latest(Enum.map(sessions, &arrived(key, &1)))}
+    %{
+      state: state,
+      at: latest(Enum.map(sessions, &arrived(key, &1))),
+      missing: Enum.sort(missing)
+    }
+  end
+
+  defp fold(states) do
+    cond do
+      :present in states -> :present
+      :missing in states -> :missing
+      true -> :unknown
+    end
   end
 
   defp session_state(key, s) do

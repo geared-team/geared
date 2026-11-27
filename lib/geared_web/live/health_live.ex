@@ -91,13 +91,13 @@ defmodule GearedWeb.HealthLive do
                     else: Enum.map_join(row.agents, ", ", &agent_label/1)}
                 </td>
                 <td
-                  :for={{key, _, section, fix} <- Health.signals()}
+                  :for={{key, _, _, fix} <- Health.signals()}
                   :if={key != :version}
                   class="py-2.5 pr-4"
                   data-signal={key}
                   data-state={row.signals[key].state}
                 >
-                  <.state signal={row.signals[key]} section={section} fix={fix} />
+                  <.state key={key} signal={row.signals[key]} fix={fix} />
                 </td>
                 <td
                   class="py-2.5 pr-4"
@@ -105,7 +105,7 @@ defmodule GearedWeb.HealthLive do
                   data-state={row.signals.version.state}
                 >
                   <%= if row.versions == [] do %>
-                    <.state signal={row.signals.version} section="claude-settings" fix="" />
+                    <.state key={:version} signal={row.signals.version} fix="" />
                   <% else %>
                     <span :for={{agent, version} <- row.versions} class="block whitespace-nowrap">
                       {agent_label(agent)} {version}
@@ -128,33 +128,38 @@ defmodule GearedWeb.HealthLive do
     """
   end
 
+  attr :key, :atom, required: true
   attr :signal, :map, required: true
-  attr :section, :string, required: true
   attr :fix, :string, required: true
 
+  # A missing cell links the setup section of the first agent that misses
+  # the signal, and names the agents.
   defp state(%{signal: %{state: :missing}} = assigns) do
     ~H"""
     <.link
-      navigate={"/setup##{@section}"}
+      navigate={"/setup##{Health.section(@key, hd(@signal.missing))}"}
       title={@fix}
       class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-warning hover:underline"
     >
       <span class="inline-block size-2 rounded-full bg-warning" /> Missing
     </.link>
+    <span :if={@signal.missing != [nil]} class="block min-w-24 text-muted-foreground">
+      {Enum.map_join(@signal.missing, ", ", &agent_label/1)}
+    </span>
     """
   end
 
   defp state(assigns) do
     ~H"""
-    <span
-      title={if @signal.at, do: "Last arrived #{ago(@signal.at)}"}
-      class="inline-flex items-center gap-1.5 whitespace-nowrap text-muted-foreground"
-    >
+    <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-muted-foreground">
       <span class={[
         "inline-block size-2 rounded-full",
         if(@signal.state == :present, do: "bg-success", else: "border border-border")
       ]} />
       {if @signal.state == :present, do: "Present", else: "Unknown"}
+    </span>
+    <span :if={@signal.at} class="block whitespace-nowrap text-muted-foreground">
+      {ago(@signal.at)}
     </span>
     """
   end

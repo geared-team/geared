@@ -28,6 +28,8 @@ defmodule Geared.Analytics.HealthTest do
     # A Bash call without tool details, and a Skill call with the skill name.
     Ingest.ingest("logs", otlp("claude_logs"))
     Ingest.ingest("logs", otlp("claude_skill_logs"))
+    # The same person in Codex, whose shell calls always carry the command.
+    Ingest.ingest("logs", otlp("codex_logs"))
 
     rows = Health.rows(window(~U[2026-11-25 00:00:00Z], ~U[2026-11-28 00:00:00Z]))
 
@@ -37,11 +39,13 @@ defmodule Geared.Analytics.HealthTest do
     assert %{otel: :present, hook: :missing, tool_details: :missing, config: :missing} =
              states(plain)
 
+    # Codex sends tool details, but Claude Code does not, so the person misses them.
+    assert plain.signals.tool_details.missing == ["claude_code"]
     assert states(skill).tool_details == :present
-    assert plain.agents == ["claude_code"]
-    assert plain.versions == [{"claude_code", "2.1.332"}]
+    assert plain.agents == ["claude_code", "codex"]
+    assert plain.versions == [{"claude_code", "2.1.332"}, {"codex", "0.171.0"}]
     assert plain.signals.version.state == :present
-    assert plain.signals.tool_details.at == nil
+    assert %DateTime{} = plain.signals.tool_details.at
     assert %DateTime{} = plain.signals.otel.at
   end
 
