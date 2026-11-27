@@ -458,12 +458,14 @@ pub const MAX_SKILLS: usize = 100;
 pub const MAX_SKILL_NAME: usize = 64;
 /// The largest `description_bytes` that a skill reports.
 pub const MAX_DESCRIPTION_BYTES: usize = 100_000;
+/// The largest `body_bytes` that a skill reports.
+pub const MAX_BODY_BYTES: usize = 1_000_000;
 
 /// Hashes of the files that shape how an agent works, and the names of the
 /// installed skills, so Geared can compare sessions with different
 /// configurations. Only the hashes, the skill names and the lengths of the
-/// skill descriptions leave the machine, never the content. A missing file
-/// has no entry.
+/// skill descriptions and texts leave the machine, never the content. A
+/// missing file has no entry.
 pub fn config_fingerprint(cwd: &Path) -> Value {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -495,9 +497,10 @@ pub fn config_fingerprint(cwd: &Path) -> Value {
 /// with a `SKILL.md`. Its name is the `name` of the front matter, else the
 /// folder name, as in Claude Code. `folder` is there only when it differs
 /// from the name, because Claude Code reports a skill under both names.
-/// `description_bytes` is the length of the front matter `description`,
-/// there only when the skill has one. Sorted by name and scope, at most `MAX_SKILLS`, each name and folder
-/// cut to `MAX_SKILL_NAME` characters.
+/// `description_bytes` is the length of the front matter `description`, and
+/// `body_bytes` the length of the text after the front matter. Each is there
+/// only when it is not empty. Sorted by name and scope, at most
+/// `MAX_SKILLS`, each name and folder cut to `MAX_SKILL_NAME` characters.
 pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Value> {
     let cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let root = root.map(|r| fs::canonicalize(r).unwrap_or_else(|_| r.to_path_buf()));
@@ -515,7 +518,7 @@ pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Val
     }
     dirs.push(("personal", home.join(".claude/skills")));
 
-    let mut skills: Vec<(String, &str, String, Option<usize>)> = vec![];
+    let mut skills: Vec<(String, &str, String, String)> = vec![];
     for (scope, dir) in dirs {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
@@ -529,7 +532,7 @@ pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Val
                 .map(|n| clean_name(&n))
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| folder.clone());
-            skills.push((name, scope, folder, description_bytes(&text)));
+            skills.push((name, scope, folder, text));
         }
     }
     skills.sort();
@@ -537,26 +540,50 @@ pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Val
     skills
         .into_iter()
         .take(MAX_SKILLS)
-        .map(|(name, scope, folder, description_bytes)| {
+        .map(|(name, scope, folder, text)| {
             let mut skill = json!({ "name": name, "scope": scope });
             if folder != name {
                 skill["folder"] = json!(folder);
             }
-            if let Some(bytes) = description_bytes {
+            if let Some(bytes) = description_bytes(&text) {
                 skill["description_bytes"] = json!(bytes);
+            }
+            if let Some(bytes) = body_bytes(&text) {
+                skill["body_bytes"] = json!(bytes);
             }
             skill
         })
         .collect()
 }
 
-/// The lines of the YAML front matter at the top of a `SKILL.md`.
-fn front_matter(text: &str) -> Option<impl Iterator<Item = &str>> {
-    let mut lines = text.lines();
-    if lines.next()?.trim_end() != "---" {
-        return None;
+/// The YAML front matter between the `---` lines at the top of a `SKILL.md`,
+/// and the body after it. Without front matter, the whole text is the body.
+fn split_front_matter(text: &str) -> (Option<&str>, &str) {
+    let mut lines = text.split_inclusive('\n');
+    let Some(first) = lines.next().filter(|line| line.trim_end() == "---") else {
+        return (None, text);
+    };
+    let start = first.len();
+    let mut end = start;
+    for line in lines {
+        if line.trim_end() == "---" {
+            return (Some(&text[start..end]), &text[end + line.len()..]);
+        }
+        end += line.len();
     }
-    Some(lines.take_while(|line| line.trim_end() != "---"))
+    (Some(&text[start..]), "")
+}
+
+/// The lines of the YAML front matter at the top of a `SKILL.md`.
+fn front_matter(text: &str) -> Option<std::str::Lines<'_>> {
+    split_front_matter(text).0.map(str::lines)
+}
+
+/// The length in bytes of the text of a `SKILL.md` after its front matter,
+/// without the whitespace around it. None when the body is empty.
+fn body_bytes(text: &str) -> Option<usize> {
+    let body = split_front_matter(text).1.trim();
+    (!body.is_empty()).then(|| body.len().min(MAX_BODY_BYTES))
 }
 
 /// The `name` in the YAML front matter at the top of a `SKILL.md`.

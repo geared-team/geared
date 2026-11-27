@@ -323,7 +323,7 @@ The fields that the client sends. A field with a fixed list of values sends `oth
 | `Notification` | `notification_type` | `permission_prompt`, `idle_prompt`, `elicitation_dialog`, `agent_needs_input`, `agent_completed`, `ToolPermission` (Gemini CLI), `other` |
 | `PermissionRequest` | `tool_name` | The tool name |
 | `PostToolUseFailure`, `postToolUseFailure` | `tool_use_id`, `tool_name`, `is_interrupt` | IDs, the tool name and a boolean |
-| `SessionStart`, `sessionStart` | `geared_config` | Hashes of the configuration files, and `skills`: a list of `name`, `scope` (`project` or `personal`) and `folder` (only when it differs from the name), and `description_bytes` (only when the skill has a description). Names and lengths only, at most 100 skills of at most 64 characters each. |
+| `SessionStart`, `sessionStart` | `geared_config` | Hashes of the configuration files, and `skills`: a list of `name`, `scope` (`project` or `personal`) and `folder` (only when it differs from the name), `description_bytes` (only when the skill has a description) and `body_bytes` (only when the skill has text after the front matter). Names and lengths only, at most 100 skills of at most 64 characters each. |
 | Cursor `sessionStart`, `sessionEnd` | `is_background_agent` | `true` or `false` |
 | `SessionEnd`, `sessionEnd`, Codex `Interrupt` | | Only the fields of every event. The client does not send the reason, the status, the duration or the error message. |
 | OpenCode `Usage` | `message_id`, `tokens`, `cost` | Numbers from the plugin |
@@ -437,6 +437,7 @@ The rules:
 
 - The client sends the name, the scope and the folder name. It never sends the content of a skill or the path of its folder.
 - The client also sends `description_bytes`: the length in bytes of the `description` in the front matter, at most 100,000. It does not send the description text. When the front matter has no description, the client does not send the field.
+- The client also sends `body_bytes`: the length in bytes of the text of `SKILL.md` after the front matter, at most 1,000,000. When the file has no front matter, the client counts the full file. The client does not send the text. When the text is empty, the client does not send the field.
 - The client and the server keep at most 100 skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
 - The client always sends the list, also when it is empty. So Geared can tell a person without skills from an older client.
 - Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the configurations page, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
