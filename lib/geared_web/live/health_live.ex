@@ -180,7 +180,7 @@ defmodule GearedWeb.HealthLive do
   def gap(assigns) do
     ~H"""
     <p :if={match?({m, _} when m > 0, @gap)} id={@id} class="py-2 text-sm text-muted-foreground">
-      {@label || label(@signal)} is missing for {elem(@gap, 0)} of {elem(@gap, 1)} people.
+      {@label || label(@signal)}: missing for {elem(@gap, 0)} of {elem(@gap, 1)} people.
       <.link navigate="/health" class="underline hover:text-foreground">Health</.link>
       shows who and how to set it up.
     </p>

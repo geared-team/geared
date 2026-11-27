@@ -50,7 +50,7 @@ defmodule GearedWeb.ConfigsLiveTest do
     })
 
     {:ok, view, _html} = live(conn, ~p"/configs")
-    assert has_element?(view, "#configs-gap", "Configuration is missing for 1 of 1 people.")
+    assert has_element?(view, "#configs-gap", "Configuration: missing for 1 of 1 people.")
     assert has_element?(view, ~s(#configs-gap a[href="/health"]))
   end
 end

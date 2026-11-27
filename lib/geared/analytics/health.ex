@@ -79,7 +79,9 @@ defmodule Geared.Analytics.Health do
     skills: ~w(claude_code codex gemini_cli cursor),
     config: ~w(claude_code codex gemini_cli cursor),
     prompt_features: ~w(claude_code codex gemini_cli cursor opencode),
-    permission_mode: ~w(claude_code codex)
+    permission_mode: ~w(claude_code codex),
+    # The version comes with OpenTelemetry, so no agent misses it alone.
+    version: []
   }
 
   @doc "The signals as `{key, label, setup section id, fix}`, in the order of the page."
@@ -155,7 +157,7 @@ defmodule Geared.Analytics.Health do
   defp session_state(key, s) do
     cond do
       arrived(key, s) -> :present
-      key != :version and s.agent in @agents[key] and chance?(key, s) -> :missing
+      s.agent in @agents[key] and chance?(key, s) -> :missing
       true -> :unknown
     end
   end
@@ -211,8 +213,8 @@ defmodule Geared.Analytics.Health do
     {applicable - present, applicable}
   end
 
-  @doc "The filters with at most the last #{@max_days} days of their window."
-  def window(%{since: since, until: until} = filters),
+  # The filters with at most the last @max_days days of their window.
+  defp window(%{since: since, until: until} = filters),
     do: %{filters | since: Enum.max([since, DateTime.add(until, -@max_days * 86_400)], DateTime)}
 
   @detail_tools elem(Geared.Analytics.Attention.categories(), 1)
