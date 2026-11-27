@@ -80,8 +80,10 @@ defmodule Geared.Analytics.CostFlow do
   end
 
   # `s`: the work type and the commit of each main session in the window.
-  # `d`: the cost by main session, team and agent. `o`: the share
-  # of each main session in each outcome and after-merge state.
+  # `d`: the cost by main session, team and agent, from the rows of the
+  # spend of the overview (`requests > 0`), so the totals agree. A row
+  # without a cost adds nothing. `o`: the share of each main session in
+  # each outcome and after-merge state.
   defp ctes do
     """
     , s AS (
@@ -97,7 +99,7 @@ defmodule Geared.Analytics.CostFlow do
       FROM rows GROUP BY root HAVING sum(events) > 0
     ), d AS (
       SELECT root, team, agent, sum(cost) AS cost
-      FROM rows WHERE cost > 0
+      FROM rows WHERE requests > 0 AND cost <> 0
       GROUP BY 1, 2, 3
     ), l AS (
       SELECT DISTINCT session_id AS root, data->>'url' AS url FROM events

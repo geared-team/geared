@@ -46,6 +46,41 @@ defmodule GearedWeb.OverviewLiveTest do
     refute has_element?(view, "#connect-first")
   end
 
+  test "the cost answer and the cost flow show the same spend", %{conn: conn} do
+    # Codex reports more cached tokens than input tokens.
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+                  "body" => %{"stringValue" => "codex.sse_event"},
+                  "attributes" => [
+                    attr("conversation.id", "c1"),
+                    attr("user.email", "ana@acme.dev"),
+                    attr("event.kind", "response.completed"),
+                    attr("model", "gpt-5.6-terra"),
+                    attr("input_token_count", "1000"),
+                    attr("cached_token_count", "51000"),
+                    attr("output_token_count", "0")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#friction", "$2.51")
+    assert has_element?(view, "#cost-waste", "of $2.51")
+  end
+
   # A session with a human prompt, a turn of `human_seconds` and one merged
   # pull request for each of `sizes` (lines added, 0 deleted), numbered
   # from `first`, at `at`.

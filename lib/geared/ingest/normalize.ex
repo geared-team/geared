@@ -8,7 +8,9 @@ defmodule Geared.Ingest.Normalize do
   for each agent. Rows that do not map keep `kind` or `measure` as nil.
 
   Token counts follow one rule for all agents: `input_tokens` excludes cache
-  reads and cache writes, which have their own keys.
+  reads and cache writes, which have their own keys. A count is never
+  negative: when an agent reports more cached tokens than input tokens,
+  `input_tokens` is 0, so no estimated cost is below zero.
 
   Claude Code sends `prompt.id` on its prompts, requests, tool results and
   decisions. It is `prompt_id` in `data`, so these rows join to their turn.
@@ -119,7 +121,7 @@ defmodule Geared.Ingest.Normalize do
     # Output tokens include reasoning tokens, so reasoning is not priced again.
     data = %{
       "model" => a["model"],
-      "input_tokens" => int(a["input_token_count"]) - cached - written,
+      "input_tokens" => max(int(a["input_token_count"]) - cached - written, 0),
       "output_tokens" => int(a["output_token_count"]),
       "reasoning_tokens" => int(a["reasoning_token_count"]),
       "cache_read_tokens" => cached,
@@ -139,7 +141,7 @@ defmodule Geared.Ingest.Normalize do
     {"request",
      compact(%{
        "model" => a["model"],
-       "input_tokens" => int(a["input_token_count"]) - cached,
+       "input_tokens" => max(int(a["input_token_count"]) - cached, 0),
        "output_tokens" => int(a["output_token_count"]),
        "reasoning_tokens" => int(a["thoughts_token_count"]),
        "cache_read_tokens" => cached,

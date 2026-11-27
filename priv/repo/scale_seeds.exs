@@ -211,6 +211,9 @@ session = fn person, team, repos, date, day ->
               ]
         }
       else
+        # Codex counts cached tokens inside the input tokens.
+        input = trunc(uniform.(20_000, 120_000))
+
         %{
           "timeUnixNano" => nanos.(at),
           "body" => %{"stringValue" => "codex.sse_event"},
@@ -220,8 +223,8 @@ session = fn person, team, repos, date, day ->
                 mode,
                 attr.("event.kind", "response.completed"),
                 attr.("model", "gpt-5.6-terra"),
-                attr.("input_token_count", trunc(uniform.(20_000, 120_000))),
-                attr.("cached_token_count", trunc(uniform.(15_000, 100_000))),
+                attr.("input_token_count", input),
+                attr.("cached_token_count", min(trunc(uniform.(15_000, 100_000)), input)),
                 attr.("output_token_count", trunc(uniform.(300, 4000)))
               ]
         }
