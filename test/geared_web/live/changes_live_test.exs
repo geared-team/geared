@@ -11,11 +11,21 @@ defmodule GearedWeb.ChangesLiveTest do
     {:ok, view, _} = live(conn, ~p"/changes")
     assert has_element?(view, "#comparison-empty")
 
+    # The form offers the models of the data.
+    view |> form("#annotation-form", annotation: %{rollout_kind: "model"}) |> render_change()
+    assert has_element?(view, "#rollout-values option[value='claude-haiku-5-5']")
+
     # One hour after the fixture events (13:05 UTC), so the usage chart has
     # data in the bucket of the change.
     view
     |> form("#annotation-form",
-      annotation: %{local_at: "2026-11-25T14:05", title: "Default model is Opus 5.5", team: ""}
+      annotation: %{
+        local_at: "2026-11-25T14:05",
+        title: "Default model is Opus 5.5",
+        team: "",
+        rollout_kind: "model",
+        rollout_name: "claude-haiku-5-5"
+      }
     )
     |> render_submit()
 
@@ -27,7 +37,13 @@ defmodule GearedWeb.ChangesLiveTest do
 
     {:ok, usage, _} = live(conn, ~p"/usage?range=all")
     assert has_element?(usage, "#chart-cost .marker")
-    assert has_element?(usage, "#chart-cost title", "Change: Default model is Opus 5.5")
+
+    assert has_element?(
+             usage,
+             "#chart-cost title",
+             "Change: Default model is Opus 5.5 (model: claude-haiku-5-5)"
+           )
+
     assert has_element?(usage, "#markers-note")
   end
 
@@ -51,7 +67,89 @@ defmodule GearedWeb.ChangesLiveTest do
     {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
     assert has_element?(view, "#metric-friction", "$6.00")
     assert has_element?(view, "#metric-friction", "$2.00")
-    assert has_element?(view, "#metric-friction .bg-muted", "↓ 67%, too few")
+    assert has_element?(view, "#metric-friction .bg-muted", "↓ 67%, within noise")
+
+    # The change names nothing that it rolls out: no reach gate.
+    assert has_element?(view, "#metric-reach", "Reach unknown")
+    assert has_element?(view, "#status[data-status=verdict] #reach-unknown")
+    assert has_element?(view, "#status-leverage")
+
+    # The dollar rows read the registry: $6 of one person in each week.
+    assert has_element?(view, "#metric-spend", "Spend: cost of all model requests")
+    assert has_element?(view, "#metric-spend", "$6.00")
+    assert has_element?(view, "#metric-spend_per_person", "Spend per active person")
+    assert has_element?(view, "#metric-spend_per_person", "$6.00")
+  end
+
+  test "the effect waits until half of the active people used the rolled-out skill",
+       %{conn: conn} do
+    week = 7 * 86_400
+    anchor = Geared.Analytics.TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -3 * week - 7200))
+    for w <- -4..2, do: week_of_work("platform", w, if(w < 0, do: 1, else: 3), anchor)
+
+    change =
+      Geared.Repo.insert!(%Geared.Annotations.Annotation{at: anchor, title: "Review skill"})
+
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
+    view |> element("#edit-change") |> render_click()
+
+    view
+    |> form("#annotation-form", annotation: %{rollout_kind: "skill"})
+    |> render_change()
+
+    view
+    |> form("#annotation-form", annotation: %{rollout_kind: "skill", rollout_name: "review"})
+    |> render_submit()
+
+    # Nobody ran the skill: the values show, the effect and the verdict wait.
+    assert has_element?(view, "#reach-after", "0 of 1 people, 0%")
+
+    assert has_element?(
+             view,
+             "#status[data-status=reach_below]",
+             "Effect waits: 0 of 1 people used the skill review, the effect needs 50%."
+           )
+
+    assert has_element?(view, "#metric-friction", "$2.00")
+    refute has_element?(view, "#metric-friction", "within noise")
+    assert has_element?(view, "#impact-leverage", "The effect waits for reach.")
+    refute has_element?(view, "#impact-leverage", "95% band")
+
+    # The person runs the skill one day after the change.
+    skill_run("platform-0", "platform", DateTime.add(anchor, 86_400 + 7200))
+
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
+    assert has_element?(view, "#reach-after", "1 of 1 people, 100%")
+    assert has_element?(view, "#status[data-status=verdict] #status-leverage")
+    refute has_element?(view, "#reach-unknown")
+    assert has_element?(view, "#impact-leverage", "95% band")
+  end
+
+  defp skill_run(session, team, at) do
+    attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr.("team.name", team)]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.skill_activated"},
+                  "attributes" => [
+                    attr.("session.id", session),
+                    attr.("user.email", "#{team}@acme.com"),
+                    attr.("skill.name", "review")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
   end
 
   test "a team without comparison teams and with too few weeks shows not enough data",

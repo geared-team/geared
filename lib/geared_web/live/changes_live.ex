@@ -131,7 +131,10 @@ defmodule GearedWeb.ChangesLive do
       {:ok, annotation} ->
         {:noreply,
          socket
-         |> put_flash(:info, if(socket.assigns.editing, do: "Change saved.", else: "Change added."))
+         |> put_flash(
+           :info,
+           if(socket.assigns.editing, do: "Change saved.", else: "Change added.")
+         )
          |> assign(form: to_form(Annotations.change()), editing: nil)
          |> push_patch(to: ~p"/changes?#{%{id: annotation.id, days: socket.assigns.days}}")}
 
@@ -145,8 +148,7 @@ defmodule GearedWeb.ChangesLive do
 
     if selected && Annotations.can_manage?(socket.assigns.current_scope, selected.team),
       do:
-        {:noreply,
-         assign(socket, editing: selected, form: to_form(Annotations.change(selected)))},
+        {:noreply, assign(socket, editing: selected, form: to_form(Annotations.change(selected)))},
       else: {:noreply, put_flash(socket, :error, "You cannot change this change.")}
   end
 

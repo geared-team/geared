@@ -231,7 +231,13 @@ defmodule Geared.Annotations.Comparison do
         @min_sessions
       ),
       row(
-        %{key: :spend_per_person, metric: :spend_per_person, per: "sessions", unit: :usd, better: nil},
+        %{
+          key: :spend_per_person,
+          metric: :spend_per_person,
+          per: "sessions",
+          unit: :usd,
+          better: nil
+        },
         {per_person(spend, sides.people, 0), per_person(spend, sides.people, 1)},
         sessions,
         @min_sessions

@@ -118,7 +118,8 @@ defmodule Geared.Annotations.Reach do
   """
   def known(filters) do
     skills =
-      (Enum.map(Skills.installed(filters), & &1.name) ++ Enum.map(Skills.used(filters), & &1.skill))
+      (Enum.map(Skills.installed(filters), & &1.name) ++
+         Enum.map(Skills.used(filters), & &1.skill))
       |> Enum.reject(&is_nil/1)
       |> Enum.frequencies()
       |> by_count()
