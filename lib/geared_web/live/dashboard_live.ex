@@ -4,6 +4,7 @@ defmodule GearedWeb.DashboardLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
+  alias Geared.Analytics.Health
   alias GearedWeb.{Charts, CostViz, Metrics}
 
   @token_types [
@@ -80,6 +81,12 @@ defmodule GearedWeb.DashboardLive do
     )
     # These two cards load after the others, so the page is not slower.
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
+    # Cursor sends cost only through OpenTelemetry, on the Enterprise plan.
+    |> assign_async(:cursor_gap, fn ->
+      cursor? = "cursor" in agents and filters[:agent] in [nil, "cursor"]
+
+      {:ok, %{cursor_gap: if(cursor?, do: Health.gap(Map.put(filters, :agent, "cursor"), :otel))}}
+    end)
     |> assign_async(:calendar, fn ->
       {:ok, %{calendar: Analytics.ActivityCalendar.calendar(filters)}}
     end)
@@ -199,6 +206,12 @@ defmodule GearedWeb.DashboardLive do
           <p :if={@unpriced} class="mt-3 text-xs text-muted-foreground">
             Codex sends no cost. Geared estimates it from tokens and list prices, and models without a price stay out.
           </p>
+          <GearedWeb.HealthLive.gap
+            id="cursor-cost-gap"
+            signal={:otel}
+            label="Cursor cost (OpenTelemetry)"
+            gap={@cursor_gap.result}
+          />
         </.card>
       </section>
 

@@ -61,6 +61,12 @@ defmodule GearedWeb.SkillsLive do
 
       <p id="skills-coverage" class="text-xs text-muted-foreground">
         {@a.reporting} of {@a.active} active people sent a list of installed skills. Only they count as installed.
+        <.link
+          :if={@a.reporting < @a.active}
+          id="skills-health"
+          navigate={~p"/health"}
+          class="underline hover:text-foreground"
+        >Health shows who does not send the skill list.</.link>
         <span :if={@a.unnamed > 0} id="skills-unnamed">
           {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
         </span>

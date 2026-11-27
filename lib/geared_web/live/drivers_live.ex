@@ -32,6 +32,14 @@ defmodule GearedWeb.DriversLive do
       weeks: weeks,
       team_weeks: length(rows),
       cells: Drivers.matrix(rows),
+      mode_gap:
+        if(Enum.all?(rows, &is_nil(&1.plan_share)),
+          do:
+            Geared.Analytics.Health.gap(
+              DateRange.filters(range, socket.assigns.access),
+              :permission_mode
+            )
+        ),
       selected: nil
     )
   end
@@ -89,6 +97,7 @@ defmodule GearedWeb.DriversLive do
           selected={@selected}
           min={Drivers.min_team_weeks()}
         />
+        <GearedWeb.HealthLive.gap id="drivers-mode-gap" signal={:permission_mode} gap={@mode_gap} />
         <p class="mt-3 text-xs text-muted-foreground">
           Spearman correlation with a 95% interval. Weeks of one team are not independent, so the interval is too narrow.
         </p>

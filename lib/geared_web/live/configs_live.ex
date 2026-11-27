@@ -24,8 +24,11 @@ defmodule GearedWeb.ConfigsLive do
   defp load(socket) do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
+    configs = Analytics.configs(filters)
+
     assign(socket,
-      configs: Analytics.configs(filters),
+      configs: configs,
+      gap: if(configs == [], do: Geared.Analytics.Health.gap(filters, :config)),
       min: Geared.Analytics.Configs.min_sessions()
     )
   end
@@ -96,6 +99,7 @@ defmodule GearedWeb.ConfigsLive do
           <.empty :if={@configs == []}>
             No configuration yet. The SessionStart hook from the setup page sends it.
           </.empty>
+          <GearedWeb.HealthLive.gap id="configs-gap" signal={:config} gap={@gap} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
           A group with fewer than {@min} sessions is low confidence. The kind of task explains much of a difference, so compare groups of the same team and repository.

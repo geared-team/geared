@@ -12,7 +12,7 @@ defmodule GearedWeb.PeopleLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics, Seats}
-  alias Geared.Analytics.{Drivers, TurnClasses}
+  alias Geared.Analytics.{Drivers, Health, TurnClasses}
   alias Geared.Analytics.{People, Profile}
   alias GearedWeb.{Charts, PeopleSections, PeopleViz, StatViz, Supervision, Table, Viz}
 
@@ -137,6 +137,7 @@ defmodule GearedWeb.PeopleLive do
     week = %{filters | since: DateTime.add(now, -7 * 86_400)}
     loom = Analytics.loom(week)
     numbers = Task.await(numbers, :infinity)
+    turn_mix = Analytics.turn_mix(filters)
     %{sort: sort, dir: dir} = socket.assigns.table
 
     {number_rows, table} =
@@ -148,7 +149,7 @@ defmodule GearedWeb.PeopleLive do
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
       adoption: Analytics.adoption(filters, now),
-      turn_mix: Analytics.turn_mix(filters),
+      turn_mix: turn_mix,
       load_rows: load_rows(load, DateRange.query(socket.assigns.range)),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
@@ -162,7 +163,15 @@ defmodule GearedWeb.PeopleLive do
       person_teams: Map.new(p.people, &{&1.person, &1.team}),
       numbers: numbers
     )
+    |> assign_async(:prompt_gap, fn ->
+      {:ok, %{prompt_gap: if(unclassified?(turn_mix), do: Health.gap(filters, :prompt_features))}}
+    end)
   end
+
+  # No turn has a class that needs the prompt features.
+  defp unclassified?(turn_mix),
+    do:
+      Enum.all?(turn_mix, &(&1.turns == &1.classes["unclassified"] + &1.classes["agent_started"]))
 
   # Team weeks for the chart of parallel sessions of the team view. It loads
   # with the range and the team, not after each ingest.
@@ -520,6 +529,11 @@ defmodule GearedWeb.PeopleLive do
             </tbody>
           </table>
           <.empty :if={@turn_mix == []} />
+          <GearedWeb.HealthLive.gap
+            id="turn-classes-gap"
+            signal={:prompt_features}
+            gap={@prompt_gap.result}
+          />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
           How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team with fewer than {TurnClasses.min_turns()} turns is low confidence. The page shows no total and no person.
