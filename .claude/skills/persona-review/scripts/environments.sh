@@ -40,7 +40,8 @@ check() {
 }
 
 # The mid and large servers get a placeholder GitHub token, or Leverage stays
-# blank. The solo server has none on purpose: it plays a new install.
+# blank, and GEARED_GITHUB_SYNC=off, so the hourly sync does not call GitHub
+# with it. The solo server has no token on purpose: it plays a new install.
 check solo 4000 "${SOLO_DB:-geared_dev}" ""
-check mid 4001 "${MID_DB:-geared_demo}" "GEARED_GITHUB_TOKEN=synthetic-not-used "
-check large 4002 "${LARGE_DB:-geared_viz_scale}" "GEARED_GITHUB_TOKEN=synthetic-not-used "
+check mid 4001 "${MID_DB:-geared_demo}" "GEARED_GITHUB_TOKEN=synthetic-not-used GEARED_GITHUB_SYNC=off "
+check large 4002 "${LARGE_DB:-geared_viz_scale}" "GEARED_GITHUB_TOKEN=synthetic-not-used GEARED_GITHUB_SYNC=off "

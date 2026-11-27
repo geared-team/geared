@@ -17,7 +17,7 @@ Run `.claude/skills/persona-review/scripts/environments.sh`. It checks three Gea
 | mid | 4001 | `geared_demo` | 21 people, 4 teams, demo seeds |
 | large | 4002 | `geared_viz_scale` | about 100 people, 8 teams, about 1M events in 30 days |
 
-- Start a missing server with the command the script prints, in the background (`run_in_background`). The mid and large servers need `GEARED_GITHUB_TOKEN=synthetic-not-used`, or Leverage stays blank. The solo server has no token on purpose.
+- Start a missing server with the command the script prints, in the background (`run_in_background`). The mid and large servers need `GEARED_GITHUB_TOKEN=synthetic-not-used`, or Leverage stays blank, and `GEARED_GITHUB_SYNC=off`, so the hourly sync does not call GitHub. The solo server has no token on purpose.
 - Every database must be at the latest migration. Stop the servers before you migrate, and migrate with `GEARED_DEV_DB=<db> mix ecto.migrate`.
 - A missing database: the mid database comes from `priv/repo/demo_seeds.exs`, and the large one from `priv/repo/scale_seeds.exs` (see the header of each file). Ask the user before you create or reseed a database, because it takes time and replaces data.
 - The solo database holds the real usage of the product owner. The personas may read it, but their reports must never quote an email, session id, repository or anything that identifies the person or their work. Check the reports with grep before you publish.
