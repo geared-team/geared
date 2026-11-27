@@ -8,7 +8,7 @@ defmodule GearedWeb.SettingsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Analytics, Notify, Retention, Seats}
+  alias Geared.{Analytics, Holidays, Notify, Retention, Seats}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -17,10 +17,33 @@ defmodule GearedWeb.SettingsLive do
      |> assign(digest: nil, seats_form: to_form(Seats.change(), as: :seats))
      |> reset_form()
      |> retention_form()
+     |> region_form(Holidays.setting())
      |> load()}
   end
 
   @impl true
+  def handle_event("validate_region", %{"region" => params}, socket) do
+    # A new country starts without a state.
+    params =
+      if params["country"] == socket.assigns.region_form[:country].value,
+        do: params,
+        else: Map.put(params, "state", "")
+
+    changeset = Holidays.change_setting(Holidays.setting(), params)
+    {:noreply, assign(socket, region_form: to_form(changeset, action: :validate, as: :region))}
+  end
+
+  def handle_event("save_region", %{"region" => params}, socket) do
+    case Holidays.save_setting(params) do
+      {:ok, setting} ->
+        {:noreply,
+         socket |> put_flash(:info, "Saved the holiday region.") |> region_form(setting)}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, region_form: to_form(changeset, action: :insert, as: :region))}
+    end
+  end
+
   def handle_event("validate_retention", %{"retention" => params}, socket) do
     changeset = Retention.change_setting(Retention.setting(), params)
 
@@ -155,6 +178,13 @@ defmodule GearedWeb.SettingsLive do
     assign(socket,
       retention_days: setting.raw_days,
       retention_form: to_form(Retention.change_setting(setting), as: :retention)
+    )
+  end
+
+  defp region_form(socket, setting) do
+    assign(socket,
+      region: Holidays.label(setting),
+      region_form: to_form(Holidays.change_setting(setting), as: :region)
     )
   end
 
@@ -328,6 +358,40 @@ defmodule GearedWeb.SettingsLive do
           </.empty>
         </.card>
       </div>
+
+      <.card id="holiday-region" title="Public holidays">
+        <.form
+          for={@region_form}
+          id="region-form"
+          phx-change="validate_region"
+          phx-submit="save_region"
+          class="grid max-w-xl gap-x-3 sm:grid-cols-2"
+        >
+          <.input
+            field={@region_form[:country]}
+            type="select"
+            label="Country"
+            options={[{"No region", ""} | Holidays.countries()]}
+          />
+          <.input
+            field={@region_form[:state]}
+            type="select"
+            label="State"
+            options={[{"All of the country", ""} | Holidays.states(@region_form[:country].value)]}
+            disabled={Holidays.states(@region_form[:country].value) == []}
+          />
+          <div>
+            <.button id="region-save" type="submit" variant="primary" phx-disable-with="Saving…">
+              Save
+            </.button>
+          </div>
+        </.form>
+        <p id="region-state" class="mt-3 text-xs text-muted-foreground">
+          {if @region,
+            do: "The forecast on the usage page uses the public holidays of #{@region}.",
+            else: "No holiday region. The forecast counts public holidays as normal days."} With a region, a holiday in the past weeks counts as a normal day of the same weekday, and a holiday in the rest of the month costs as much as a past holiday. This setting is for the whole install.
+        </p>
+      </.card>
 
       <.card id="retention" title="Raw data retention">
         <.form
