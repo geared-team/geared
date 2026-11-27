@@ -31,6 +31,14 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#cursor", "--token gt_abc")
   end
 
+  test "every Claude Code environment block asks for tool details", %{conn: conn} do
+    {:ok, lv, _html} = live(conn, ~p"/setup")
+
+    assert has_element?(lv, "#claude-session", "OTEL_LOG_TOOL_DETAILS=1")
+    assert has_element?(lv, "#claude-settings", ~s("OTEL_LOG_TOOL_DETAILS": "1"))
+    assert has_element?(lv, "#claude-managed", ~s("OTEL_LOG_TOOL_DETAILS": "1"))
+  end
+
   test "each agent gets the hooks that its documentation lists, with a timeout of 3 s",
        %{conn: conn} do
     {:ok, lv, _html} = live(conn, ~p"/setup")

@@ -24,6 +24,7 @@ You need Docker or Podman with Compose. Three commands show your own Claude Code
    CLAUDE_CODE_ENABLE_TELEMETRY=1 \
    OTEL_METRICS_EXPORTER=otlp \
    OTEL_LOGS_EXPORTER=otlp \
+   OTEL_LOG_TOOL_DETAILS=1 \
    OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4000 \
    claude
    ```
@@ -207,6 +208,7 @@ To test with one session, set the variables only for that process:
 CLAUDE_CODE_ENABLE_TELEMETRY=1 \
 OTEL_METRICS_EXPORTER=otlp \
 OTEL_LOGS_EXPORTER=otlp \
+OTEL_LOG_TOOL_DETAILS=1 \
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000 \
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>" \
 claude
@@ -216,7 +218,7 @@ To send data from every session, add the same variables to the `env` block in `~
 
 Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
 
-Set `OTEL_LOG_TOOL_DETAILS=1` to let the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command. The same variable gives the names of the skills of a person, a project or a plugin. Without it, Claude Code sends `custom_skill` instead of the name, and the skills page counts these runs without a name.
+`OTEL_LOG_TOOL_DETAILS=1` lets the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command. The same variable gives the names of the skills of a person, a project or a plugin. Without it, Claude Code sends `custom_skill` instead of the name, and the skills page counts these runs without a name.
 
 ### Codex
 

@@ -492,6 +492,7 @@ defmodule GearedWeb.SetupLive do
       {"CLAUDE_CODE_ENABLE_TELEMETRY", "1"},
       {"OTEL_METRICS_EXPORTER", "otlp"},
       {"OTEL_LOGS_EXPORTER", "otlp"},
+      {"OTEL_LOG_TOOL_DETAILS", "1"},
       {"OTEL_EXPORTER_OTLP_ENDPOINT", c.url}
     ] ++ token_var(c.token) ++ team_var(c.team)
   end
