@@ -23,13 +23,11 @@ defmodule GearedWeb.Filters do
     "skill" => "Skill",
     "config" => "Configuration",
     "approval" => "Approved by hand",
-    "command" => "Command",
     "tool_error" => "Tool errors",
     "model" => "Model",
     "repo" => "Repository",
     "mode" => "Mode",
     "outcome" => "Outcome",
-    "state" => "State",
     "slip" => "Step",
     "escaped" => "Escaped"
   }

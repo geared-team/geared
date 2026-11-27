@@ -27,7 +27,7 @@ defmodule GearedWeb.SessionsLive do
     {"No commit", "no_commit"}
   ]
   @filters ~w(agent mode outcome)
-  @dims ~w(skill config approval command tool_error model repo mode outcome)
+  @dims ~w(skill config approval tool_error model repo mode outcome)
 
   @doc "The columns of the table and of its CSV export."
   def columns do
@@ -70,7 +70,7 @@ defmodule GearedWeb.SessionsLive do
     sources = [
       {"skill", &Skills.session_ids(filters, &1)},
       {"config", &Configs.session_ids(filters, &1)},
-      {"approval", &Permissions.session_ids(filters, &1, blank(params["command"]))},
+      {"approval", &approval_sessions(filters, &1)},
       {"tool_error", &Analytics.tool_error_sessions(filters, &1)},
       {"model", &Analytics.model_sessions(filters, &1)},
       {"repo", &Delivery.repo_session_ids(filters, &1)}
@@ -81,6 +81,15 @@ defmodule GearedWeb.SessionsLive do
     case sets do
       [] -> nil
       [first | rest] -> rest |> Enum.reduce(first, &MapSet.intersection/2) |> MapSet.to_list()
+    end
+  end
+
+  # `approval` is a tool and an optional command prefix: "Bash git status".
+  # A tool name has no space.
+  defp approval_sessions(filters, approval) do
+    case String.split(approval, " ", parts: 2) do
+      [tool, command] -> Permissions.session_ids(filters, tool, command)
+      [tool] -> Permissions.session_ids(filters, tool, nil)
     end
   end
 

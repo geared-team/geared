@@ -102,8 +102,7 @@ defmodule GearedWeb.PermissionsLive do
                     navigate={
                       Filters.path(@range, @access, "/sessions",
                         agent: row.agent,
-                        approval: row.tool,
-                        command: row.command
+                        approval: Enum.join([row.tool | List.wrap(row.command)], " ")
                       )
                     }
                     title="Open the sessions with these approvals"

@@ -4,7 +4,7 @@ defmodule GearedWeb.OutcomesLive do
 
   The dimensions of a drill link narrow the pull request table, and only
   the table: `slip` keeps the pull requests through one node of the Slip
-  flow, `escaped=1` the escaped ones, and `repo` one repository. They come
+  flow, and `escaped=1` the escaped ones. They come
   from the same flows as the chart (`Geared.Analytics.SlipFlow.flows/1`),
   so the table has the rows of the clicked count.
   """
@@ -18,7 +18,7 @@ defmodule GearedWeb.OutcomesLive do
   alias Geared.Analytics.SlipFlow
   alias GearedWeb.{Charts, CostViz, Table, Viz}
 
-  @dims ~w(slip escaped repo)
+  @dims ~w(slip escaped)
 
   @doc "The columns of the pull request table and of its CSV export."
   def columns do
@@ -61,7 +61,6 @@ defmodule GearedWeb.OutcomesLive do
     for {row, flow} <- Enum.zip(rows, flows),
         is_nil(slip) or slip in flow.keys,
         params["escaped"] != "1" or flow.escaped,
-        params["repo"] in [nil, ""] or row.repo == params["repo"],
         do: row
   end
 
@@ -141,7 +140,7 @@ defmodule GearedWeb.OutcomesLive do
       curve_ages: Enum.map(curve, & &1.age),
       curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
       o: o,
-      synced_at: Geared.Outcomes.last_synced_at(),
+      synced: GearedWeb.Freshness.pull_requests(),
       slip: slip,
       filters: filters
     )
@@ -166,9 +165,7 @@ defmodule GearedWeb.OutcomesLive do
           What happened to the pull requests that Claude Code and Codex opened: merged, closed or still open, and what they cost.
         </:subtitle>
         <:actions>
-          <span :if={@synced_at} id="last-sync" class="text-xs text-muted-foreground">
-            Synced {ago(@synced_at)}
-          </span>
+          <GearedWeb.Freshness.pull_requests_line id="last-sync" data={@synced} />
           <.button id="sync-button" phx-click="sync" disabled={@sync != nil} variant="primary">
             {if @sync, do: "Reading GitHub…", else: "Sync with GitHub"}
           </.button>
