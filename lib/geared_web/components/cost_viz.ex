@@ -381,7 +381,7 @@ defmodule GearedWeb.CostViz do
                 <span :if={!d.low_confidence}>{CostQuality.quadrant_label(d.quadrant)}</span>
               </td>
             </tr>
-            <tr class="border-t border-border text-muted-foreground">
+            <tr :if={@quadrant.median_cost} class="border-t border-border text-muted-foreground">
               <td class="py-1 pr-3">Median</td>
               <td />
               <td class="py-1 pr-3 text-right tabular-nums">{pct(@quadrant.median_escape)}</td>
