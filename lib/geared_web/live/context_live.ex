@@ -107,7 +107,7 @@ defmodule GearedWeb.ContextLive do
               )
           } />
           <p class="mt-3 text-xs text-muted-foreground">
-            The cost that the agents report, split by token type in proportion to list prices.
+            The cost that the agents report, split by token type in proportion to list prices. A request without a reported cost adds $0.00 here. The savings below are an estimate at list prices, so they can show a value for these requests.
           </p>
         </.card>
 
@@ -175,7 +175,7 @@ defmodule GearedWeb.ContextLive do
 
       <.card id="savings" title="Savings">
         <p class="text-sm">
-          What four changes would have saved in this period, at list prices scaled to the reported cost. Each estimate comes from the data that Geared has, so read the assumptions before you change how people work.
+          Estimate at list prices: what four changes would have saved in this period. Where an agent reports a cost, Geared scales the list price to that cost. Where it reports no cost, the estimate uses the list price. Each estimate comes from the data that Geared has, so read the assumptions before you change how people work.
         </p>
         <div class="mt-4 grid gap-3 lg:grid-cols-2">
           <div
