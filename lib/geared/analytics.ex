@@ -20,7 +20,6 @@ defmodule Geared.Analytics do
     Overview,
     People,
     Permissions,
-    Privacy,
     Sessions,
     Supervision,
     Trim
@@ -109,7 +108,7 @@ defmodule Geared.Analytics do
   defdelegate adoption(filters, now), to: People
   defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
-  defdelegate supervision_teams(rows, visible), to: Supervision, as: :teams
+  defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate person_numbers(filters), to: People, as: :numbers
@@ -130,9 +129,7 @@ defmodule Geared.Analytics do
   The overview of a window, with what `GearedWeb.Answers.answers/3` needs:
   the total of the previous window of the same length, and the context.
   The previous total is nil when the data does not cover the whole previous
-  window, so a change is never computed from part of a window. It is also
-  nil when the minimum group withholds the previous total
-  (`Geared.Analytics.Privacy`), because the change would give it.
+  window, so a change is never computed from part of a window.
 
   `human` has the human seconds of the window, of the previous window and
   of the weeks of the leverage map, from one query
@@ -153,12 +150,7 @@ defmodule Geared.Analytics do
     overview = overview(filters, human[{filters.since, filters.until}])
 
     previous =
-      if window do
-        case overview(window, human[{window.since, window.until}]) do
-          %{withheld: false, total: total} -> total
-          %{withheld: true} -> nil
-        end
-      end
+      if window, do: overview(window, human[{window.since, window.until}]).total
 
     %{
       overview: overview,
@@ -276,28 +268,7 @@ defmodule Geared.Analytics do
       filters,
       "SELECT team, sum(cost) AS cost FROM rows WHERE requests > 0 GROUP BY team ORDER BY 2 DESC NULLS LAST"
     )
-    |> cost_min_group(filters)
-    |> Enum.map(fn
-      %{withheld: _} = row -> {row.team, :withheld}
-      row -> {row.team, row.cost}
-    end)
-  end
-
-  # A small team shows no cost (`Geared.Analytics.Privacy`).
-  defp cost_min_group(rows, %{person: person}) when is_binary(person), do: rows
-
-  defp cost_min_group(rows, filters) do
-    other = fn small ->
-      %{cost: rows |> Enum.filter(&(&1.team in small)) |> Enum.sum_by(&(&1.cost || 0))}
-    end
-
-    {rows, _total_shown?} =
-      Privacy.breakdown(rows, Privacy.team_people(filters), other, Privacy.visible(filters))
-
-    # The rows are in cost order, so a small team goes last: its place
-    # would compare its cost with the others.
-    {withheld, shown} = Enum.split_with(rows, &Map.has_key?(&1, :withheld))
-    shown ++ Enum.sort_by(withheld, &(&1.team || "~"))
+    |> Enum.map(&{&1.team, &1.cost})
   end
 
   # Metric points are few, and some have no session (Codex), so the

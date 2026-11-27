@@ -53,7 +53,6 @@ defmodule Geared.Analytics.TurnClasses do
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.Privacy
 
   @version 2
 
@@ -142,13 +141,15 @@ defmodule Geared.Analytics.TurnClasses do
       not (t.paste_estimated == true and t.paste_ratio == "high")
   end
 
+  @doc "The minimum number of human turns for a share of interaction classes."
+  def min_turns, do: Application.get_env(:geared, :min_turns, 50)
+
   @doc """
   The class mix of each team: the human turns of its interactive sessions
   in the filters, and the prompts that an agent started inside them.
 
-  `withheld` is nil when the team has enough people and turns
-  (`Geared.Analytics.Privacy.withheld/2`). Else it is `:people` or
-  `:turns`, and the team has no counts. The list is in team order, never
+  `few_turns` is true when the team has fewer than `min_turns/0` human
+  turns, and then the team has no counts. The list is in team order, never
   in the order of a class.
   """
   def mix(filters) do
@@ -163,7 +164,7 @@ defmodule Geared.Analytics.TurnClasses do
           SELECT * FROM rows WHERE interactive AND started_at >= $1 AND started_at < $2
         )
         SELECT team, #{features}, GROUPING(origin) = 1 AS whole, count(*) AS turns,
-          sum(agent_prompts) AS agent_prompts, count(DISTINCT lower(person)) AS people
+          sum(agent_prompts) AS agent_prompts
         FROM x GROUP BY GROUPING SETS ((team, #{features}), (team))
         """
       )
@@ -174,15 +175,15 @@ defmodule Geared.Analytics.TurnClasses do
     teams
     |> Enum.sort_by(&{is_nil(&1.team), &1.team})
     |> Enum.map(fn t ->
-      withheld = Privacy.withheld(t.people, t.turns)
+      few_turns = t.turns < min_turns()
 
       %{
         team: t.team,
-        withheld: withheld,
-        turns: if(is_nil(withheld), do: t.turns),
-        agent_prompts: if(is_nil(withheld), do: t.agent_prompts),
+        few_turns: few_turns,
+        turns: if(not few_turns, do: t.turns),
+        agent_prompts: if(not few_turns, do: t.agent_prompts),
         classes:
-          if is_nil(withheld) do
+          unless few_turns do
             counts =
               tuples
               |> Map.get(t.team, [])

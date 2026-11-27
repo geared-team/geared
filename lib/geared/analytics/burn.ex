@@ -18,12 +18,9 @@ defmodule Geared.Analytics.Burn do
     of the 14 days before it, and more than that median plus 3 times
     their median absolute deviation. A day after 14 days with a median of
     zero is not marked.
-  - The month is a total over the teams of the view, so it follows the
-    minimum group of the month (`Geared.Analytics.Privacy.withheld?/1`).
   """
 
   alias Geared.{Analytics, Notify, Repo, Rollups}
-  alias Geared.Analytics.Privacy
 
   @trailing 7
   @baseline 14
@@ -32,22 +29,16 @@ defmodule Geared.Analytics.Burn do
   def baseline_days, do: @baseline
 
   @doc """
-  The burn-up of the view of `filters` (teams and viewer) at `now`, or
-  `%{withheld: true}`.
+  The burn-up of the view of `filters` (the teams) at `now`.
   """
   def burn(filters, now) do
     clock = clock(now)
-    month = Map.merge(filters, %{since: clock.month_start, until: now, agent: nil})
+    since = DateTime.add(clock.month_start, -@baseline * 86_400)
+    daily = daily(Map.merge(filters, %{since: since, until: now, agent: nil}))
 
-    if Privacy.withheld?(month) do
-      %{withheld: true}
-    else
-      daily = daily(%{month | since: DateTime.add(clock.month_start, -@baseline * 86_400)})
-
-      clock
-      |> Map.merge(build(daily, clock, now))
-      |> Map.merge(%{withheld: false, budget: budget(filters.teams)})
-    end
+    clock
+    |> Map.merge(build(daily, clock, now))
+    |> Map.put(:budget, budget(filters.teams))
   end
 
   defp budget(:all), do: budget_of(nil)

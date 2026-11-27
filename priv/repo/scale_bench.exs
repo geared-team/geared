@@ -90,7 +90,7 @@ pages = [
      Analytics.people(f)
      human = Task.await(human, :infinity)
      numbers = Task.async(fn -> Geared.Analytics.People.numbers(f, human) end)
-     f |> Analytics.supervision(human[{f.since, f.until}]) |> Analytics.supervision_teams([])
+     f |> Analytics.supervision(human[{f.since, f.until}]) |> Analytics.supervision_teams()
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
      Analytics.seats(f, Geared.Seats.counts(), f.until)
      Analytics.adoption(f, f.until)
@@ -101,7 +101,7 @@ pages = [
   {"/people?view=team",
    fn f ->
      bucket = if DateTime.diff(f.until, f.since) > 30 * 86_400, do: "week", else: "day"
-     if !Geared.Analytics.Privacy.withheld?(f), do: Geared.Analytics.Profile.fleet(f, bucket)
+     Geared.Analytics.Profile.fleet(f, bucket)
      Analytics.teams(:all)
    end},
   {"/people/:person",
@@ -150,7 +150,6 @@ pages = [
   {"/labels",
    fn f ->
      f = %{f | since: DateTime.add(f.until, -90 * 86_400)}
-     Geared.Analytics.Privacy.withheld?(f)
      Geared.Analytics.TurnLabels.agreement(f)
      Geared.Analytics.TurnLabels.recent(person)
    end},
@@ -168,7 +167,6 @@ pages = [
    fn f ->
      days = DateTime.diff(f.until, f.since, :day)
      Analytics.first_time()
-     Geared.Analytics.Privacy.withheld?(f)
      Analytics.headline(%{f | since: DateTime.add(f.since, -days * 86_400), until: f.since})
      Analytics.summary(f)
      Analytics.series(f, if(days <= 30, do: "day", else: "week"))

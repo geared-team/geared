@@ -59,7 +59,6 @@ defmodule GearedWeb.OutcomesLive do
     o = Analytics.outcomes(filters)
 
     assign(socket,
-      withheld: Geared.Analytics.Privacy.withheld?(filters),
       curve: curve,
       curve_ages: Enum.map(curve, & &1.age),
       curve_values: Map.new(curve, &{{&1.age, "survival"}, round(&1.survival * 100)}),
@@ -78,7 +77,6 @@ defmodule GearedWeb.OutcomesLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/outcomes")
 
   def render(assigns) do
     ~H"""

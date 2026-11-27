@@ -2,7 +2,8 @@ defmodule Geared.Analytics.AttentionFlow do
   @moduledoc """
   Where human hours go, for the attention Sankey, and the Slip of the
   sessions that delivered, by their relay share. Both use the classes of
-  `Geared.Analytics.TurnClasses`, so both follow its privacy rules.
+  `Geared.Analytics.TurnClasses`, so both need its minimum of human turns
+  (`TurnClasses.min_turns/0`).
 
   The unit is the human hour of `Geared.Analytics.Timing`, at every stage:
 
@@ -41,19 +42,20 @@ defmodule Geared.Analytics.AttentionFlow do
   `Timing.band/0` (`Timing.band/2`), and the share of the counted waits
   with an `idle_prompt` notification.
 
-  The minimum group (`Geared.Analytics.Privacy.withheld/2`) applies to the
-  people and the turns of the filters, and to each relay band.
+  The minimum of human turns applies to the turns of the filters, and to
+  each relay band.
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.{Privacy, Sankey, Timing, TurnClasses}
+  alias Geared.Analytics.{Sankey, Timing, TurnClasses}
   alias Geared.Outcomes.Deployments
 
   @ranks %{4 => "steering", 3 => "relaying", 2 => "other", 1 => "running"}
 
   @doc """
-  The attention flow of the filters: `withheld` (nil, `:people` or
-  `:turns`), and when it is nil, the `chart` in hours, the `approvals` by
+  The attention flow of the filters: `few_turns`, true when the filters
+  have fewer than `TurnClasses.min_turns/0` human turns, and when it is
+  false, the `chart` in hours, the `approvals` by
   hand, the agent hours of autonomous sessions, the relay `bands`, the
   `uncapped_hours` of Agent running, the human hours of each threshold of
   the `band`, and the counted `waits` of Claude Code sessions with hooks
@@ -68,39 +70,35 @@ defmodule Geared.Analytics.AttentionFlow do
           do: Task.async(fn -> Timing.band(filters, [item]) end)
 
     %{sessions: sessions} = read = read(filters)
-    in_window = for s <- sessions, t <- s.turns, t.grp, do: s.person
+    turns = Enum.sum_by(sessions, fn s -> Enum.count(s.turns, & &1.grp) end)
 
-    people = in_window |> Enum.reject(&is_nil/1) |> Enum.uniq() |> length()
+    if turns < TurnClasses.min_turns() do
+      Task.await_many(band, :infinity)
+      %{few_turns: true}
+    else
+      {deliveries, committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
+      seconds = sweep(sessions)
+      chart = chart(seconds, deliveries, committed)
 
-    case Privacy.withheld(people, length(in_window)) do
-      nil ->
-        {deliveries, committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
-        seconds = sweep(sessions)
-        chart = chart(seconds, deliveries, committed)
+      {uncapped, band} =
+        band |> Task.await_many(:infinity) |> Enum.reduce(&Map.merge/2) |> Map.pop(:uncapped)
 
-        {uncapped, band} =
-          band |> Task.await_many(:infinity) |> Enum.reduce(&Map.merge/2) |> Map.pop(:uncapped)
+      # The waits take every instant that they cover, so the upper bound
+      # of Agent running is the union of the whole turns and the waits,
+      # without the time of the waits.
+      waits = for {{rank, _}, v} <- seconds, rank > 1, reduce: 0, do: (acc -> acc + v)
 
-        # The waits take every instant that they cover, so the upper bound
-        # of Agent running is the union of the whole turns and the waits,
-        # without the time of the waits.
-        waits = for {{rank, _}, v} <- seconds, rank > 1, reduce: 0, do: (acc -> acc + v)
-
-        %{
-          withheld: nil,
-          chart: chart,
-          approvals: read.approvals,
-          autonomous_hours: read.autonomous_seconds / 3600,
-          bands: bands(sessions, deliveries),
-          uncapped_hours: (uncapped - waits) / 3600,
-          band:
-            band |> Map.new(fn {k, v} -> {k, v / 3600} end) |> Map.put(Timing.away(), chart.total),
-          waits: read.waits
-        }
-
-      withheld ->
-        Task.await_many(band, :infinity)
-        %{withheld: withheld}
+      %{
+        few_turns: false,
+        chart: chart,
+        approvals: read.approvals,
+        autonomous_hours: read.autonomous_seconds / 3600,
+        bands: bands(sessions, deliveries),
+        uncapped_hours: (uncapped - waits) / 3600,
+        band:
+          band |> Map.new(fn {k, v} -> {k, v / 3600} end) |> Map.put(Timing.away(), chart.total),
+        waits: read.waits
+      }
     end
   end
 
@@ -403,9 +401,8 @@ defmodule Geared.Analytics.AttentionFlow do
 
   # The Slip of the sessions that delivered, by the relay share of their
   # turns in the window: relay turns over steering and relay turns. Each
-  # band has its deliveries, its escapes, and nil or the reason that the
-  # minimum group withholds it. When one band with sessions is withheld, all
-  # are, so no band comes from a subtraction.
+  # band has its deliveries and its escapes. When one band with sessions has
+  # fewer than `TurnClasses.min_turns/0` turns, no band shows numbers.
   defp bands(sessions, deliveries) do
     rows =
       sessions
@@ -413,7 +410,7 @@ defmodule Geared.Analytics.AttentionFlow do
         groups = for t <- s.turns, t.grp, do: t.grp
 
         case deliveries[s.sid] do
-          {n, k} when groups != [] -> [{band(groups), n, k, s.person, length(groups)}]
+          {n, k} when groups != [] -> [{band(groups), n, k, length(groups)}]
           _ -> []
         end
       end)
@@ -423,21 +420,19 @@ defmodule Geared.Analytics.AttentionFlow do
          %{
            deliveries: Enum.sum_by(ss, &elem(&1, 1)),
            escaped: Enum.sum_by(ss, &elem(&1, 2)),
-           people:
-             ss |> Enum.map(&elem(&1, 3)) |> Enum.reject(&is_nil/1) |> Enum.uniq() |> length(),
-           turns: Enum.sum_by(ss, &elem(&1, 4))
+           turns: Enum.sum_by(ss, &elem(&1, 3))
          }}
       end)
 
-    withheld = rows |> Map.values() |> Enum.find_value(&Privacy.withheld(&1.people, &1.turns))
+    few_turns = rows |> Map.values() |> Enum.any?(&(&1.turns < TurnClasses.min_turns()))
 
     for {key, label} <- @bands, row = rows[key] do
       %{
         band: key,
         label: label,
-        withheld: withheld,
-        deliveries: if(is_nil(withheld), do: row.deliveries),
-        escape: if(is_nil(withheld), do: row.escaped / row.deliveries)
+        few_turns: few_turns,
+        deliveries: if(not few_turns, do: row.deliveries),
+        escape: if(not few_turns, do: row.escaped / row.deliveries)
       }
     end
   end

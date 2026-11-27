@@ -27,7 +27,6 @@ defmodule GearedWeb.PermissionsLive do
     rows = Analytics.permissions(filters)
 
     assign(socket,
-      withheld: Geared.Analytics.Privacy.withheld?(filters),
       rows: Enum.map(rows, &Map.put(&1, :suggestion, Analytics.Permissions.suggestion(&1))),
       totals: totals(rows),
       claude_without_command?:
@@ -45,7 +44,6 @@ defmodule GearedWeb.PermissionsLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/permissions")
 
   def render(assigns) do
     ~H"""

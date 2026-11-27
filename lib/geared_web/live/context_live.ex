@@ -45,7 +45,6 @@ defmodule GearedWeb.ContextLive do
     threads = Analytics.cost_by_thread(filters)
 
     assign(socket,
-      withheld: Geared.Analytics.Privacy.withheld?(filters),
       threads: threads,
       thread_total: Enum.sum_by(threads, & &1.cost),
       savings: Savings.estimates(filters),
@@ -61,7 +60,6 @@ defmodule GearedWeb.ContextLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/context")
 
   def render(assigns) do
     ~H"""

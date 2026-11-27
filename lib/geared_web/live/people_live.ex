@@ -62,7 +62,7 @@ defmodule GearedWeb.PeopleLive do
     assign(socket,
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       bucket: bucket,
-      fleet: if(!Geared.Analytics.Privacy.withheld?(filters), do: Profile.fleet(filters, bucket))
+      fleet: Profile.fleet(filters, bucket)
     )
   end
 
@@ -89,12 +89,7 @@ defmodule GearedWeb.PeopleLive do
       seats: Analytics.seats(filters, Seats.counts(), now),
       adoption: Analytics.adoption(filters, now),
       turn_mix: Analytics.turn_mix(filters),
-      load_rows:
-        load_rows(
-          load,
-          Geared.Analytics.Privacy.visible(filters),
-          DateRange.query(socket.assigns.range)
-        ),
+      load_rows: load_rows(load, DateRange.query(socket.assigns.range)),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
@@ -158,10 +153,7 @@ defmodule GearedWeb.PeopleLive do
       <.top range={@range} team={@team} teams={@teams} view={@view} />
 
       <.card id="fleet" title="Agent fleet">
-        <PeopleSections.fleet :if={@fleet} fleet={@fleet} bucket={@bucket} />
-        <p :if={!@fleet} id="fleet-withheld" class="text-sm text-muted-foreground">
-          {too_few()}: a team in this view has fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period, so Geared shows no fleet.
-        </p>
+        <PeopleSections.fleet fleet={@fleet} bucket={@bucket} />
       </.card>
       <.card :if={@parallel} id="parallel" title="Parallel sessions and Leverage">
         <p class="mb-2 text-sm text-muted-foreground">
@@ -205,7 +197,7 @@ defmodule GearedWeb.PeopleLive do
           )}.
         </p>
         <p class="mt-2 text-xs text-muted-foreground">
-          A session runs during its human time: from the first human action of a turn to its end, for at most 15 minutes after the last action, so a long turn stops counting, and through a wait of 15 minutes or less. A small team week has no dot. Trend: local linear smoother, band from 200 bootstrap samples.
+          A session runs during its human time: from the first human action of a turn to its end, for at most 15 minutes after the last action, so a long turn stops counting, and through a wait of 15 minutes or less. Trend: local linear smoother, band from 200 bootstrap samples.
         </p>
       </.card>
     </Layouts.app>
@@ -221,15 +213,11 @@ defmodule GearedWeb.PeopleLive do
         <.stat
           id="stat-active"
           label="Active people"
-          value={if @p.withheld, do: too_few(), else: "#{@p.active}"}
+          value={"#{@p.active}"}
           hint="people with at least one session in the period"
         />
         <.card id="weekly" title="Active people per week" class="lg:col-span-2">
-          <p :if={@p.withheld} id="weekly-withheld" class="text-sm text-muted-foreground">
-            {too_few()}: a team in this view has fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period, so Geared shows no count.
-          </p>
           <Charts.stacked_columns
-            :if={!@p.withheld}
             id="chart-weekly"
             buckets={@weeks}
             series={[{"people", "People", "var(--chart-2)"}]}
@@ -351,12 +339,9 @@ defmodule GearedWeb.PeopleLive do
                 class="border-t border-border"
               >
                 <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <td :if={t[:withheld]} colspan="3" class="py-2.5 text-right text-muted-foreground">
-                  {too_few()}
-                </td>
-                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
-                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
-                <td :if={!t[:withheld]} class="py-2.5 text-right tabular-nums">
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
+                <td class="py-2.5 text-right tabular-nums">
                   {Float.round(t.sessions / t.people, 1)}
                 </td>
               </tr>
@@ -385,24 +370,16 @@ defmodule GearedWeb.PeopleLive do
                 class="border-t border-border"
               >
                 <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <%= if t.bands do %>
-                  <td
-                    :for={band <- Geared.Analytics.People.bands()}
-                    class="py-2.5 pr-4 text-right tabular-nums"
-                  >
-                    {t.bands[band]}
-                  </td>
-                <% else %>
-                  <td colspan="4" class="py-2.5 pr-4 text-right text-muted-foreground">
-                    {too_few()}
-                  </td>
-                <% end %>
+                <td
+                  :for={band <- Geared.Analytics.People.bands()}
+                  class="py-2.5 pr-4 text-right tabular-nums"
+                >
+                  {t.bands[band]}
+                </td>
                 <td class="py-2.5 text-right tabular-nums">
                   <%= case t.coverage do %>
                     <% {covered, roster} -> %>
                       {covered} of {roster}, {round(covered / roster * 100)}%
-                    <% :too_few -> %>
-                      <span class="text-muted-foreground">{too_few()}</span>
                     <% :no_roster -> %>
                       <span class="text-muted-foreground">No roster</span>
                   <% end %>
@@ -413,7 +390,7 @@ defmodule GearedWeb.PeopleLive do
           <.empty :if={@adoption == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The bands count the active days of each person in the 28 days to the end of the range: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Coverage: the people on the team roster in the regular or daily band, divided by the roster. An admin sets the roster on the admin page. A cell with fewer than {Geared.Analytics.Privacy.min_group_size()} people shows no numbers.
+          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The bands count the active days of each person in the 28 days to the end of the range: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Coverage: the people on the team roster in the regular or daily band, divided by the roster. An admin sets the roster on the admin page.
         </p>
       </.card>
 
@@ -463,7 +440,7 @@ defmodule GearedWeb.PeopleLive do
                     colspan={length(TurnClasses.classes()) + 3}
                     class="py-2.5 pr-4 text-right text-muted-foreground"
                   >
-                    {withheld(t.withheld)}
+                    Fewer than {TurnClasses.min_turns()} turns
                   </td>
                 <% end %>
               </tr>
@@ -472,7 +449,7 @@ defmodule GearedWeb.PeopleLive do
           <.empty :if={@turn_mix == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team needs {Geared.Analytics.Privacy.min_group_size()} people and {Geared.Analytics.Privacy.min_group_turns()} turns. The page shows no total and no person.
+          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team needs {TurnClasses.min_turns()} turns. The page shows no total and no person.
         </p>
       </.card>
 
@@ -532,8 +509,8 @@ defmodule GearedWeb.PeopleLive do
   end
 
   # A total row for each team, then a row for each of its people.
-  defp load_rows(load, visible, range_query) do
-    teams = Analytics.supervision_teams(load, visible)
+  defp load_rows(load, range_query) do
+    teams = Analytics.supervision_teams(load)
 
     Enum.flat_map(teams, fn t ->
       people = Enum.filter(load, &(&1.team == t.team))
@@ -545,11 +522,6 @@ defmodule GearedWeb.PeopleLive do
                r}
     end)
   end
-
-  defp too_few, do: "Fewer than #{Geared.Analytics.Privacy.min_group_size()} people"
-
-  defp withheld(:people), do: too_few()
-  defp withheld(:turns), do: "Fewer than #{Geared.Analytics.Privacy.min_group_turns()} turns"
 
   defp group_share(t, group) do
     for({class, _, ^group} <- TurnClasses.classes(), do: t.classes[class])

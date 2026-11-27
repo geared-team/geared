@@ -1,6 +1,6 @@
 defmodule GearedWeb.AttentionLiveTest do
-  # The minimum group is application config, so these tests do not run at
-  # the same time as others.
+  # The minimum of turns is application config, so these tests do not run
+  # at the same time as others.
   use GearedWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
@@ -40,10 +40,10 @@ defmodule GearedWeb.AttentionLiveTest do
 
   test "the attention page draws the flow only with enough turns", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/attention")
-    assert has_element?(view, "#attention-withheld", "Fewer than 50 turns")
+    assert has_element?(view, "#attention-few-turns", "Fewer than 50 turns")
     refute has_element?(view, "#attention-sankey")
 
-    Geared.DataCase.min_group_turns(1)
+    Geared.DataCase.min_turns(1)
     {:ok, view, _html} = live(conn, ~p"/attention?range=7d")
     assert has_element?(view, "#attention-total", "0.2 h")
     assert has_element?(view, "#attention-sankey-table", "Agent running")

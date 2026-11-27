@@ -27,38 +27,20 @@ defmodule Geared.Notify.Digest do
     period = Analytics.period(filters)
     base = GearedWeb.Endpoint.url()
 
-    {answers, findings} =
-      if period.overview.withheld do
-        {[withheld()], []}
-      else
-        answers = Answers.answers(period.overview.total, period.previous, period.context)
-
-        {for({key, label} <- @answers, do: Map.put(answers[key], :label, label)),
-         filters
-         |> Analytics.findings(period.overview)
-         |> Enum.take(3)
-         |> Enum.map(&Map.put(&1, :url, base <> &1.link))}
-      end
+    answers = Answers.answers(period.overview.total, period.previous, period.context)
 
     %{
       team: team,
       title: "Geared weekly digest: #{team || "all teams"}",
-      answers: answers,
-      findings: findings,
+      answers: for({key, label} <- @answers, do: Map.put(answers[key], :label, label)),
+      findings:
+        filters
+        |> Analytics.findings(period.overview)
+        |> Enum.take(3)
+        |> Enum.map(&Map.put(&1, :url, base <> &1.link)),
       url:
         base <>
           "/?" <> URI.encode_query(Enum.reject([range: "7d", team: team], &is_nil(elem(&1, 1))))
-    }
-  end
-
-  # The minimum group (`Geared.Analytics.Privacy`) withholds the numbers.
-  defp withheld do
-    %{
-      label: "Leverage, Cost and Slip",
-      value: "–",
-      sentence:
-        "#{Geared.Analytics.Privacy.too_few()}: a team in this digest has fewer than #{Geared.Analytics.Privacy.min_group_size()} people in these 7 days, so Geared shows no numbers.",
-      delta: nil
     }
   end
 

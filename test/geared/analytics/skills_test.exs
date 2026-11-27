@@ -228,27 +228,24 @@ defmodule Geared.Analytics.SkillsTest do
     assert page.aggregates.reporting == 0
   end
 
-  test "the minimum group hides small teams, small skill rows and other people" do
-    min_group_size(3)
+  test "a member sees the numbers of each team and skill, and only their own person row" do
     team_data()
 
-    # Two teams of two people: each is small, together they show as one row.
-    page = Skills.page(filters([]))
-    assert [%{withheld: :people}, %{withheld: :people}, other] = page.aggregates.heatmap
-    assert %{team: "Other teams", active: 4, shares: %{"review" => 2}} = other
-    # review has three people, deploy one: only review shows.
-    assert %{withheld: false} = skill(page, "review")
-    assert %{withheld: true} = skill(page, "deploy")
-    assert page.people == []
+    page = Skills.page(filters(["bruno@acme.com"]))
 
-    # A member sees their own row. A lead sees each person.
-    assert [%{person: "bruno@acme.com", unused: ["deploy", "hello", "review"]}] =
-             Skills.page(filters(["bruno@acme.com"])).people
+    assert [%{team: "growth", active: 2}, %{team: "platform", active: 2}] =
+             page.aggregates.heatmap
 
+    # deploy has one person.
+    assert %{installed: 1, used: 0} = skill(page, "deploy")
+
+    assert [%{person: "bruno@acme.com", unused: ["deploy", "hello", "review"]}] = page.people
+    assert filters([]) |> Skills.page() |> Map.fetch!(:people) == []
     assert filters(:all) |> Skills.page() |> Map.fetch!(:people) |> length() == 3
 
-    # One small team alone: the view shows no aggregates.
-    assert %{aggregates: nil} = Skills.page(%{filters(["ana@acme.com"]) | teams: ["platform"]})
+    # One team of one person.
+    platform = Skills.page(%{filters(["ana@acme.com"]) | teams: ["platform"]})
+    assert [%{team: "platform", active: 2}] = platform.aggregates.heatmap
   end
 
   test "impact needs #{Skills.min_sessions()} sessions on each side" do

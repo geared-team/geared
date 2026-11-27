@@ -119,6 +119,20 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(own, "#profile-models", "claude-opus-5-5")
   end
 
+  test "a member sees the team numbers of a team of one person, and still only their own person page" do
+    session("data", "d1", "dana@acme.com", 5.0)
+    mo = user_fixture(email: "mo@acme.com", role: "member", teams: ["data"])
+    conn = log_in_user(build_conn(), mo)
+
+    {:ok, home, _} = live(conn, ~p"/")
+    assert has_element?(home, "#by-team-data", "$5.00")
+    refute render(home) =~ "Fewer than"
+
+    assert {:error, {:live_redirect, %{to: "/people/mo%40acme.com"}}} = live(conn, ~p"/people")
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people/dana@acme.com")
+    assert people(People.numbers(filters(mo))) == []
+  end
+
   test "a lead sees each person of their teams with only the data of their teams", %{lead: lead} do
     rows = People.numbers(filters(lead))
     assert people(rows) == ["pat@acme.com", "wally@acme.com", "wendy@acme.com"]

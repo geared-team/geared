@@ -11,12 +11,6 @@ defmodule Geared.Notify do
   - A budget alert is due when the spend of the current calendar month, in
     the dashboard time zone, reaches 80% and 100% of the budget. An alert
     goes to the webhook of its team, else to the webhook for all teams.
-  - The webhook for all teams is a view for all teams, so its alerts follow
-    the minimum group of the month (`Geared.Analytics.Privacy.withheld?/1`).
-    An alert of a small team goes only to the webhook of that team, and the
-    alert for all teams waits while a small team is alone. The webhook of a
-    team gets the alerts of that team without the minimum group, because
-    the team sees its own spend.
   - `due/1` decides which messages to send, from the settings, the spend,
     the clock and the rows in `notify_sent`. `record/3` keeps the result of
     each send. `run/1` sends the due messages and records the results.
@@ -35,7 +29,6 @@ defmodule Geared.Notify do
   require Logger
 
   alias Geared.{Analytics, Repo}
-  alias Geared.Analytics.Privacy
   alias Geared.Notify.{Digest, Setting, Slack}
 
   @thresholds [80, 100]
@@ -167,8 +160,7 @@ defmodule Geared.Notify do
   @doc """
   The messages that are due at `now`: the digest of each setting with a
   webhook, and each budget alert whose threshold the spend of the month
-  reached. An alert on the webhook for all teams needs a month that the
-  minimum group shows (see the module doc). A message is not due when
+  reached. A message is not due when
   `notify_sent` has it, or when its webhook may not get a message now
   (`Geared.Notify.Setting.sendable?/2`).
 
@@ -201,7 +193,6 @@ defmodule Geared.Notify do
           budget,
           owner = if(s.slack_webhook, do: s, else: global),
           owner && owner.slack_webhook,
-          owner.team || not Privacy.withheld?(month_filters(s.team, now)),
           spend = month_spend(s.team, now),
           threshold <- @thresholds,
           spend >= budget * threshold / 100 do

@@ -62,7 +62,6 @@ defmodule GearedWeb.DashboardLive do
     agents = Analytics.agents()
 
     assign(socket,
-      withheld: Geared.Analytics.Privacy.withheld?(filters),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       agents: agents,
       s: s,
@@ -91,7 +90,6 @@ defmodule GearedWeb.DashboardLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/usage")
 
   def render(assigns) do
     ~H"""
@@ -259,9 +257,7 @@ defmodule GearedWeb.DashboardLive do
         <.card id="cost-by-team" title="Cost by team">
           <.rows rows={
             for {team, cost} <- @s.cost_by_team do
-              if cost == :withheld,
-                do: {team || "no team.name", Geared.Analytics.Privacy.too_few(), nil, nil},
-                else: {team || "no team.name", usd(cost), share_label(cost, @s.headline.cost), nil}
+              {team || "no team.name", usd(cost), share_label(cost, @s.headline.cost), nil}
             end
           } />
           <.empty :if={@s.cost_by_team == []} />
@@ -408,14 +404,6 @@ defmodule GearedWeb.DashboardLive do
 
   attr :burn, :map, required: true
   attr :agent, :string, required: true
-
-  defp burn_up(%{burn: %{withheld: true}} = assigns) do
-    ~H"""
-    <p id="burn-withheld" class="text-sm text-muted-foreground">
-      {Geared.Analytics.Privacy.too_few()} this month. Choose a larger team.
-    </p>
-    """
-  end
 
   defp burn_up(assigns) do
     ~H"""

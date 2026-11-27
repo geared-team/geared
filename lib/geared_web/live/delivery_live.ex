@@ -34,14 +34,12 @@ defmodule GearedWeb.DeliveryLive do
 
     assign(socket,
       d: d,
-      top: d.funnel |> hd() |> Map.fetch!(:sessions),
-      withheld: Geared.Analytics.Privacy.withheld?(filters)
+      top: d.funnel |> hd() |> Map.fetch!(:sessions)
     )
   end
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/delivery")
 
   def render(assigns) do
     ~H"""

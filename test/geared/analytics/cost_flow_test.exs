@@ -1,7 +1,5 @@
 defmodule Geared.Analytics.CostFlowTest do
-  # The minimum group is application config, so these tests do not run at
-  # the same time as others.
-  use Geared.DataCase, async: false
+  use Geared.DataCase, async: true
 
   import Geared.SankeyAssertions
 
@@ -223,31 +221,5 @@ defmodule Geared.Analytics.CostFlowTest do
         do: assert_in_delta(b.from, a.to, 1.0e-9)
 
     assert_in_delta Enum.at(steps, -2).to, by_key["kept"].value, 1.0e-9
-  end
-
-  test "the team column follows the minimum group", %{filters: f} do
-    min_group_size(2)
-    rows = CostFlow.rows(f)
-
-    # One small team alone: the team column would show it.
-    assert CostFlow.team_rows(rows, f) == nil
-    assert CostFlow.team_rows(rows, %{f | person: "ana@acme.com"}) == rows
-
-    # Two small teams with 2 people together: one row "Other teams".
-    at = DateTime.add(DateTime.utc_now(), -1800)
-
-    log(
-      "claude_code.api_request",
-      "g1",
-      at,
-      [request_id: "r-g1", cost_usd: 5.0],
-      "growth",
-      "bo@acme.com"
-    )
-
-    rows = CostFlow.rows(f)
-    chart = CostFlow.chart(CostFlow.team_rows(rows, f), :team)
-    assert_conserved(chart)
-    assert column(chart, 1) == %{Geared.Analytics.Privacy.other() => 33.0}
   end
 end

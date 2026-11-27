@@ -17,14 +17,11 @@ defmodule Geared.Analytics.People do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, SessionFacts}
-  alias Geared.Analytics.{Overview, Privacy, Timing}
+  alias Geared.Analytics.{Overview, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
-  people in total and for each week. The counts are a total over the teams
-  of the view, so they follow the minimum group: when
-  `Geared.Analytics.Privacy.withheld?/1` is true, `active` is nil and
-  `weekly` is empty.
+  people in total and for each week.
   """
   def people(filters) do
     tz = Geared.Analytics.timezone()
@@ -55,34 +52,19 @@ defmodule Geared.Analytics.People do
       |> Enum.sort_by(&{is_nil(&1.person), &1.person})
 
     known = Enum.reject(rows, &is_nil(&1.person))
-    withheld = Privacy.withheld?(filters)
 
     %{
       people: rows,
-      withheld: withheld,
-      active: if(not withheld, do: length(known)),
-      weekly: if(withheld, do: [], else: weekly(filters, tz)),
+      active: length(known),
+      weekly: weekly(filters, tz),
       teams:
         known
         |> Enum.group_by(& &1.team)
-        |> Enum.map(fn {team, ps} -> team_row(team, ps) end)
+        |> Enum.map(fn {team, ps} ->
+          %{team: team, people: length(ps), sessions: Enum.sum_by(ps, & &1.sessions)}
+        end)
         |> Enum.sort_by(&(&1.team || "~"))
-        |> team_min_group(known, filters)
     }
-  end
-
-  defp team_row(team, ps),
-    do: %{team: team, people: length(ps), sessions: Enum.sum_by(ps, & &1.sessions)}
-
-  # A small team shows no numbers (`Geared.Analytics.Privacy`). A member
-  # sees only their own row, so the person filter shows it.
-  defp team_min_group(rows, _known, %{person: person}) when is_binary(person), do: rows
-
-  defp team_min_group(rows, known, filters) do
-    people = known |> Enum.group_by(& &1.team, & &1.person)
-    other = fn small -> team_row(nil, Enum.filter(known, &(&1.team in small))) end
-    {rows, _total_shown?} = Privacy.breakdown(rows, people, other, Privacy.visible(filters))
-    rows
   end
 
   defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
@@ -140,12 +122,10 @@ defmodule Geared.Analytics.People do
 
   - `people` and `bands`: the people with an active day for the team, and
     how many of them are in each band (`band/1`). The band of a person
-    counts all their active days. `bands` is nil when the team has too few
-    people (`Geared.Analytics.Privacy`).
+    counts all their active days.
   - `coverage`: the people of the team roster (`team_members`) in the
     `regular` or `daily` band, divided by the roster. `:no_roster` when the
-    team has no roster, and `:too_few` when the roster that the viewer may
-    read has too few people.
+    team has no roster.
   """
   def adoption(filters, now) do
     tz = Geared.Analytics.timezone()
@@ -162,7 +142,6 @@ defmodule Geared.Analytics.People do
       |> Map.new(fn {team, ps} -> {team, Enum.uniq(ps)} end)
 
     rosters = rosters(filters)
-    visible = filters |> Privacy.visible() |> downcase()
 
     (Map.keys(people) ++ Map.keys(rosters))
     |> Enum.uniq()
@@ -173,26 +152,16 @@ defmodule Geared.Analytics.People do
       %{
         team: team,
         people: length(ps),
-        bands:
-          if(Privacy.large_enough?(ps, visible),
-            do: Map.new(bands(), fn b -> {b, Enum.count(ps, &(bands[&1] == b))} end)
-          ),
-        coverage: coverage(Map.get(rosters, team), bands, visible)
+        bands: Map.new(bands(), fn b -> {b, Enum.count(ps, &(bands[&1] == b))} end),
+        coverage: coverage(Map.get(rosters, team), bands)
       }
     end)
   end
 
-  # The emails of the people here are in lower case.
-  defp downcase(:all), do: :all
-  defp downcase(people), do: Enum.map(people, &String.downcase/1)
+  defp coverage(nil, _bands), do: :no_roster
 
-  defp coverage(nil, _bands, _visible), do: :no_roster
-
-  defp coverage(roster, bands, visible) do
-    if Privacy.large_enough?(roster, visible),
-      do: {Enum.count(roster, &(bands[&1] in ["regular", "daily"])), length(roster)},
-      else: :too_few
-  end
+  defp coverage(roster, bands),
+    do: {Enum.count(roster, &(bands[&1] in ["regular", "daily"])), length(roster)}
 
   # The local midnight 27 days before the local date of `now`, so the
   # window has 28 local dates.

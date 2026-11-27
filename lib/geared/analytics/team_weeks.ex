@@ -45,12 +45,9 @@ defmodule Geared.Analytics.TeamWeeks do
   - `auto_approve`: tool approvals by a rule, of all tool approvals.
   - `mcp_servers`: the distinct MCP servers (tool names `mcp__<server>__…`)
     that each session used, on average over the sessions of the week.
-  - The three turn practices need `Privacy.min_group_turns/0` human turns
+  - The three turn practices need `TurnClasses.min_turns/0` human turns
     in the week, as the turn classes do. Else they are nil.
 
-  The minimum group applies to each team and week: a row of a team whose
-  people in that week are a small group for the viewer
-  (`Geared.Analytics.Privacy.large_enough?/2`) has only `withheld: true`.
   The rows count all agents.
   """
 
@@ -58,7 +55,7 @@ defmodule Geared.Analytics.TeamWeeks do
 
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.{Modes, Privacy, Timing, TurnClasses}
+  alias Geared.Analytics.{Modes, Timing, TurnClasses}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   @week 7 * 86_400
@@ -76,9 +73,8 @@ defmodule Geared.Analytics.TeamWeeks do
 
   @doc """
   The rows of the weeks `first..last` around `anchor`, for the teams of
-  `filters` (`teams` and `visible`). Each row has `team`, `week` (the
-  index), `since` and `until`, and the numbers of the module doc, or
-  `withheld: true`.
+  `filters` (`teams`). Each row has `team`, `week` (the index), `since`
+  and `until`, and the numbers of the module doc.
   """
   def rows(filters, anchor, first, last) when first <= last do
     {since, _} = window(anchor, first)
@@ -86,7 +82,7 @@ defmodule Geared.Analytics.TeamWeeks do
     f = Map.merge(filters, %{since: since, until: until, person: nil, agent: nil})
 
     parts =
-      [&spend_people/2, &human/2, &turns/2, &approvals/2, &mcp/2, &deliveries/2]
+      [&spend/2, &human/2, &turns/2, &approvals/2, &mcp/2, &deliveries/2]
       |> Task.async_stream(& &1.(f, anchor), timeout: :infinity)
       |> Enum.map(fn {:ok, part} -> part end)
 
@@ -99,23 +95,14 @@ defmodule Geared.Analytics.TeamWeeks do
     |> Enum.sort_by(fn {team, week} -> {team || "~", week} end)
     |> Enum.map(fn {team, week} = key ->
       {s, u} = window(anchor, week)
-      base = %{team: team, week: week, since: s, until: u}
-      people = get_in(spend, [key, :people]) || []
 
-      if Privacy.large_enough?(people, Privacy.visible(filters)) do
-        base
-        |> Map.merge(%{withheld: false, people: length(Enum.uniq(people))})
-        |> Map.merge(outcomes(spend[key], human[key], deliveries[key]))
-        |> Map.merge(
-          Map.get(turns, key, %{plan_share: nil, relay_share: nil, prompt_length: nil})
-        )
-        |> Map.merge(%{
-          auto_approve: approvals[key],
-          mcp_servers: mcp_servers(spend[key], mcp[key])
-        })
-      else
-        Map.put(base, :withheld, true)
-      end
+      %{team: team, week: week, since: s, until: u}
+      |> Map.merge(outcomes(spend[key], human[key], deliveries[key]))
+      |> Map.merge(Map.get(turns, key, %{plan_share: nil, relay_share: nil, prompt_length: nil}))
+      |> Map.merge(%{
+        auto_approve: approvals[key],
+        mcp_servers: mcp_servers(spend[key], mcp[key])
+      })
     end)
   end
 
@@ -149,23 +136,22 @@ defmodule Geared.Analytics.TeamWeeks do
 
   defp by_key(rows, fun), do: Map.new(rows, &{{&1.team, &1.week}, fun.(&1)})
 
-  # The spend of `Geared.Analytics.Overview` and the people of the minimum
-  # group (`Geared.Analytics.Privacy.team_people/1`), from the hour rows.
-  defp spend_people(filters, anchor) do
+  # The spend of `Geared.Analytics.Overview` and the sessions, from the hour
+  # rows.
+  defp spend(filters, anchor) do
     Rollups.all(
       "session_hours",
       filters,
       """
       SELECT team, #{bin("hour")} AS week,
         coalesce(sum(cost) FILTER (WHERE requests > 0), 0)::float8 AS spend,
-        count(DISTINCT root) AS sessions,
-        coalesce(array_agg(DISTINCT person) FILTER (WHERE person IS NOT NULL), '{}') AS people
+        count(DISTINCT root) AS sessions
       FROM rows GROUP BY 1, 2
       """,
       [anchor],
       hours: true
     )
-    |> by_key(&Map.take(&1, [:spend, :people, :sessions]))
+    |> by_key(&Map.take(&1, [:spend, :sessions]))
   end
 
   # The human time of `Geared.Analytics.Timing`, cut at the weeks, and the
@@ -225,7 +211,7 @@ defmodule Geared.Analytics.TeamWeeks do
   def turn_practices(tuples) do
     total = Enum.sum_by(tuples, & &1.turns)
 
-    if total < Privacy.min_group_turns() do
+    if total < TurnClasses.min_turns() do
       %{plan_share: nil, relay_share: nil, prompt_length: nil}
     else
       groups =

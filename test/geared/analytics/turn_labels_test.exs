@@ -1,6 +1,6 @@
 defmodule Geared.Analytics.TurnLabelsTest do
-  # The minimum group is application config, so these tests do not run at
-  # the same time as others.
+  # The minimum of labels is application config, so these tests do not run
+  # at the same time as others.
   use Geared.DataCase, async: false
 
   alias Geared.Analytics.{TurnClasses, TurnLabels}
@@ -78,31 +78,30 @@ defmodule Geared.Analytics.TurnLabelsTest do
     assert TurnClasses.version() == 2
   end
 
-  test "the agreement shows a class only with enough people and labels" do
-    min_group_size(2)
-    min_group_turns(3)
+  test "the agreement shows a class only with enough labels, also from one person" do
+    min_turns(3)
 
     turn("a1", ago(7200), "ana@acme.com")
     turn("a2", ago(3600), "ana@acme.com")
-    turn("b1", ago(3600), "bo@acme.com")
+    turn("a3", ago(1800), "ana@acme.com")
 
-    for t <- TurnLabels.recent("ana@acme.com"),
+    [a3, a2, a1] = Enum.sort_by(TurnLabels.recent("ana@acme.com"), & &1.session_id, :desc)
+
+    for t <- [a1, a2],
         do: {:ok, _} = TurnLabels.label("ana@acme.com", t.session_id, t.started_at, "instruct")
 
-    # One person: no numbers.
-    assert [%{class: "instruct", withheld: :people, labels: nil}] =
+    # Two labels: no numbers.
+    assert [%{class: "instruct", few_labels: true, labels: nil}] =
              TurnLabels.agreement(filters())
 
-    [b1] = TurnLabels.recent("bo@acme.com")
-    {:ok, _} = TurnLabels.label("bo@acme.com", "b1", b1.started_at, "retry")
+    {:ok, _} = TurnLabels.label("ana@acme.com", "a3", a3.started_at, "retry")
 
-    assert [%{class: "instruct", withheld: nil, labels: 3, agreement: agreement}] =
+    assert [%{class: "instruct", few_labels: false, labels: 3, agreement: agreement}] =
              TurnLabels.agreement(filters())
 
     assert_in_delta agreement, 2 / 3, 1.0e-9
 
-    # Ana deletes her labels: one person and one label again.
-    assert TurnLabels.delete_all("ana@acme.com") == 2
-    assert [%{withheld: :people}] = TurnLabels.agreement(filters())
+    assert TurnLabels.delete_all("ana@acme.com") == 3
+    assert TurnLabels.agreement(filters()) == []
   end
 end

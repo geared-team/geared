@@ -16,8 +16,6 @@ defmodule Geared.Annotations.Impact do
     teams that have their own change in these weeks. A change for all
     teams has none. A lead never gets numbers of a team outside their
     teams.
-  - Each team and week follows the minimum group
-    (`Geared.Analytics.Privacy`). A small team week is not in the means.
   - Method, for each metric:
     - Comparison, when each of the four groups (with and without the
       change, before and after it) has #{3} team weeks with a value, and
@@ -106,7 +104,7 @@ defmodule Geared.Annotations.Impact do
 
   @doc """
   The estimate of a change. `filters` are the analytics filters of the
-  viewer (`teams` and `visible`). Returns a map with `status`:
+  viewer (`teams`). Returns a map with `status`:
   `:not_started`, `:no_before` or `:ok`. With `:ok`, it has the team of
   the change (nil for all teams), the comparison teams, the weeks and one
   entry for each metric (see `metric/4`).
@@ -123,7 +121,6 @@ defmodule Geared.Annotations.Impact do
         rows = TeamWeeks.rows(filters, anchor, first, last)
         {treated, rows} = Enum.split_with(rows, &changed?(annotation, &1.team))
         compared = Enum.filter(rows, &(&1.team in control))
-        shown = &Enum.reject(&1, fn r -> r.withheld end)
 
         %{
           status: :ok,
@@ -131,7 +128,6 @@ defmodule Geared.Annotations.Impact do
           control: control,
           weeks: Enum.to_list(first..last),
           span: span,
-          withheld: Enum.count(treated ++ compared, & &1.withheld),
           overlaps:
             Comparison.overlaps(annotation, annotations, %{
               before: {elem(span, 0), nil},
@@ -141,7 +137,7 @@ defmodule Geared.Annotations.Impact do
             for {key, label, per, unit} <- @metrics do
               Map.merge(
                 %{key: key, label: label, per: per, unit: unit},
-                metric(shown.(treated), shown.(compared), key, first..last)
+                metric(treated, compared, key, first..last)
               )
             end
         }

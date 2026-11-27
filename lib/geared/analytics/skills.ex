@@ -26,12 +26,6 @@ defmodule Geared.Analytics.Skills do
     lifecycle read the last #{13} weeks before the end of the window. A week
     is 7 days back from the end of the window.
 
-  The minimum group (`Geared.Analytics.Privacy`) applies three times. A
-  team column of the adoption grid follows the rule of a breakdown by
-  team. A skill row shows only when the people who installed or used the
-  skill are a large enough group for the viewer. A week of the trend
-  shows only when its total over the teams may show.
-
   Impact compares the interactive Claude Code sessions of the window that
   used a skill with the sessions of the same teams that did not. Each team
   of the comparison sessions has the weight of its share of the skill
@@ -53,7 +47,7 @@ defmodule Geared.Analytics.Skills do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Prices, SessionFacts}
-  alias Geared.Analytics.{Context, Privacy}
+  alias Geared.Analytics.Context
   alias Geared.Ingest.Normalize
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
@@ -71,9 +65,9 @@ defmodule Geared.Analytics.Skills do
   def min_deliveries, do: @min_deliveries
 
   @doc """
-  Everything that the skills page shows for the filters. `aggregates` is
-  nil when the view of the filters is withheld (`Privacy.withheld?/1`):
-  then only the rows of the people whom the viewer may see remain.
+  Everything that the skills page shows for the filters: the `aggregates`
+  of the teams, and the rows of the `people` whom the viewer may see
+  (`visible` of `Geared.Accounts.analytics_filters/3`).
   """
   def page(filters) do
     long = %{filters | since: DateTime.add(filters.until, -@weeks * @week)}
@@ -90,34 +84,27 @@ defmodule Geared.Analytics.Skills do
 
     window_used = Enum.filter(used, &in_window?(&1.last, filters))
     window_installed = Enum.filter(installed, &in_window?(&1.last, filters))
-    visible = Privacy.visible(filters)
+    rows = skill_rows(window_installed, window_used, used, installed, active_weeks(long), filters)
+    names = Enum.map(rows, & &1.name)
+    team_people = team_people(filters)
+    impact = impact(filters, window_used, names)
 
-    aggregates =
-      unless Privacy.withheld?(filters) do
-        rows =
-          skill_rows(window_installed, window_used, used, installed, active_weeks(long), filters)
+    aggregates = %{
+      skills: rows,
+      reporting: window_installed |> Enum.map(& &1.person) |> people() |> length(),
+      active: team_people |> Map.values() |> Enum.concat() |> people() |> length(),
+      unnamed:
+        unnamed
+        |> Enum.filter(&in_window?(&1.last, filters))
+        |> Enum.map(& &1.session_id)
+        |> Enum.uniq()
+        |> length(),
+      heatmap: heatmap(window_used, names, team_people),
+      impact: impact,
+      cost: cost(filters, aliases, rows, impact)
+    }
 
-        shown = for r <- rows, not r.withheld, do: r.name
-        team_people = Privacy.team_people(filters)
-        impact = impact(filters, window_used, shown, visible)
-
-        %{
-          skills: rows,
-          reporting: window_installed |> Enum.map(& &1.person) |> people() |> length(),
-          active: team_people |> Map.values() |> Enum.concat() |> people() |> length(),
-          unnamed:
-            unnamed
-            |> Enum.filter(&in_window?(&1.last, filters))
-            |> Enum.map(& &1.session_id)
-            |> Enum.uniq()
-            |> length(),
-          heatmap: heatmap(window_used, shown, team_people, visible),
-          impact: impact,
-          cost: cost(filters, aliases, Enum.reject(rows, & &1.withheld), impact)
-        }
-      end
-
-    %{aggregates: aggregates, people: person_rows(window_installed, window_used, visible)}
+    %{aggregates: aggregates, people: person_rows(window_installed, window_used, filters.visible)}
   end
 
   defp in_window?(last, filters),
@@ -238,6 +225,19 @@ defmodule Geared.Analytics.Skills do
 
   defp split_unnamed(rows), do: Enum.split_with(rows, & &1.skill)
 
+  # The distinct people of each team in the filters.
+  defp team_people(filters) do
+    Rollups.all(
+      "session_hours",
+      filters,
+      """
+      SELECT team, coalesce(array_agg(DISTINCT person) FILTER (WHERE person IS NOT NULL), '{}') AS people
+      FROM rows GROUP BY team
+      """
+    )
+    |> Map.new(&{&1.team, &1.people})
+  end
+
   # The distinct people of each team for each week back from the end.
   defp active_weeks(filters) do
     Rollups.all(
@@ -256,7 +256,6 @@ defmodule Geared.Analytics.Skills do
   ## Skill rows
 
   defp skill_rows(installed, used, long_used, long_installed, weeks, filters) do
-    visible = Privacy.visible(filters)
     installers = installed |> Enum.filter(& &1.name) |> Enum.group_by(& &1.name)
     users = Enum.group_by(used, & &1.skill)
     long_users = Enum.group_by(long_used, & &1.skill)
@@ -265,11 +264,7 @@ defmodule Geared.Analytics.Skills do
     trend_weeks =
       for ago <- (@trend_weeks - 1)..0//-1 do
         teams = Map.get(weeks, ago, %{})
-
-        {ago,
-         if(Privacy.total_shown?(teams, visible),
-           do: teams |> Map.values() |> Enum.concat() |> people() |> length()
-         )}
+        {ago, teams |> Map.values() |> Enum.concat() |> people() |> length()}
       end
 
     (Map.keys(installers) ++ Map.keys(users))
@@ -297,14 +292,13 @@ defmodule Geared.Analytics.Skills do
         installed: length(installed_people),
         used: length(used_people),
         sessions: use |> Enum.map(& &1.session_id) |> Enum.uniq() |> length(),
-        withheld: not Privacy.large_enough?(installed_people ++ used_people, visible),
         first_seen: Enum.min(firsts, DateTime, fn -> nil end),
         last_used: runs |> Enum.map(& &1.last) |> Enum.max(DateTime, fn -> nil end),
         peak_week: if(peak, do: week_start(filters.until, elem(peak, 0))),
         peak_people: if(peak, do: length(elem(peak, 1)), else: 0),
         trend:
           for {ago, active} <- trend_weeks do
-            if active && active > 0, do: length(Map.get(by_week, ago, [])) / active
+            if active > 0, do: length(Map.get(by_week, ago, [])) / active
           end
       }
     end)
@@ -316,46 +310,33 @@ defmodule Geared.Analytics.Skills do
   ## Adoption grid
 
   # Each team of the view, with the share of its active people who used
-  # each skill. Small teams follow `Privacy.breakdown/4`.
-  defp heatmap(used, shown, people, visible) do
-    users = used |> Enum.filter(&(&1.skill in shown)) |> Enum.group_by(& &1.team)
+  # each skill.
+  defp heatmap(used, names, people) do
+    users = used |> Enum.filter(&(&1.skill in names)) |> Enum.group_by(& &1.team)
 
-    row = fn team, actives, runs ->
+    people
+    |> Enum.sort_by(fn {team, _} -> team || "~" end)
+    |> Enum.map(fn {team, actives} ->
       %{
         team: team,
         active: length(people(actives)),
         shares:
-          runs
+          users
+          |> Map.get(team, [])
           |> Enum.group_by(& &1.skill, & &1.person)
           |> Map.new(fn {skill, ps} -> {skill, length(people(ps))} end)
       }
-    end
-
-    rows =
-      people
-      |> Enum.sort_by(fn {team, _} -> team || "~" end)
-      |> Enum.map(fn {team, actives} -> row.(team, actives, Map.get(users, team, [])) end)
-
-    other = fn small ->
-      row.(
-        nil,
-        small |> Enum.flat_map(&Map.get(people, &1, [])),
-        small |> Enum.flat_map(&Map.get(users, &1, []))
-      )
-    end
-
-    {rows, _total_shown?} = Privacy.breakdown(rows, people, other, visible)
-    rows
+    end)
   end
 
   ## Impact
 
   @doc """
-  The comparison of each skill in `shown`: the interactive Claude Code
+  The comparison of each skill in `names`: the interactive Claude Code
   sessions of the window that used the skill against the sessions of the
   same teams that did not (see the module doc).
   """
-  def impact(filters, used, shown, visible) do
+  def impact(filters, used, names) do
     skills_of =
       used
       |> Enum.group_by(& &1.session_id, & &1.skill)
@@ -369,15 +350,15 @@ defmodule Geared.Analytics.Skills do
         acc -> Map.update(acc, skill, [s], &[s | &1])
       end
 
-    shown
-    |> Enum.map(&compare(&1, Map.get(by_skill, &1, []), by_team, visible))
+    names
+    |> Enum.map(&compare(&1, Map.get(by_skill, &1, []), by_team))
     |> Enum.sort_by(&(-&1.sessions))
   end
 
   # `with` are the sessions that used the skill. The comparison sessions
   # are the other sessions of their teams. A team without other sessions
   # drops out.
-  defp compare(skill, with, by_team, visible) do
+  defp compare(skill, with, by_team) do
     counts = Enum.frequencies_by(with, & &1.team)
     sizes = Map.new(counts, fn {team, n} -> {team, length(by_team[team]) - n} end)
     treated = for s <- with, sizes[s.team] > 0, do: {s, 1.0}
@@ -396,10 +377,8 @@ defmodule Geared.Analytics.Skills do
     deliveries = fn group -> Enum.sum_by(group, fn {s, _} -> s.deliveries end) end
 
     enough? =
-      control != [] and
-        Privacy.large_enough?(Enum.map(treated, &elem(&1, 0).person), visible) and
-        Privacy.large_enough?(Enum.map(control, &elem(&1, 0).person), visible) and
-        deliveries.(treated) >= @min_deliveries and deliveries.(control) >= @min_deliveries
+      control != [] and deliveries.(treated) >= @min_deliveries and
+        deliveries.(control) >= @min_deliveries
 
     %{
       skill: skill,
@@ -471,7 +450,7 @@ defmodule Geared.Analytics.Skills do
         "session_hours",
         filters,
         """
-        SELECT session_id, max(team) AS team, max(person) AS person, coalesce(sum(cost), 0) AS cost
+        SELECT session_id, max(team) AS team, coalesce(sum(cost), 0) AS cost
         FROM rows WHERE agent = 'claude_code' AND interactive AND session_id = root
         GROUP BY session_id
         """
@@ -498,7 +477,6 @@ defmodule Geared.Analytics.Skills do
 
       %{
         team: r.team,
-        person: r.person,
         cost: r.cost * 1.0,
         hours: Map.get(hours, r.session_id, 0.0),
         deliveries: length(ds),

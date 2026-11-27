@@ -1,8 +1,5 @@
 defmodule Geared.Analytics.AdoptionTest do
-  # The tests set the minimum group, a global setting.
-  use Geared.DataCase, async: false
-
-  setup do: min_group_size(5)
+  use Geared.DataCase, async: true
 
   import Geared.AccountsFixtures
 
@@ -101,7 +98,7 @@ defmodule Geared.Analytics.AdoptionTest do
     assert [%{person: ^email, active_days: 2}] = Analytics.people(filters()).people
   end
 
-  test "counts the bands of each team, hides small teams and divides by the roster" do
+  test "counts the bands of each team, also of a small team, and divides by the roster" do
     # platform: two daily, one regular, one occasional and one tried person.
     active("d1@acme.dev", "platform", 1..16)
     active("d2@acme.dev", "platform", 1..17)
@@ -110,7 +107,7 @@ defmodule Geared.Analytics.AdoptionTest do
     # 27 days ago is inside the 28 local days. 28 days ago is not.
     active("t1@acme.dev", "platform", [27, 28])
 
-    # data: four people are too few to show.
+    # data: four daily people.
     for p <- ~w(a b c d), do: active("#{p}@acme.dev", "data", 1..16)
 
     # The roster of platform has six people, one of them without data. The
@@ -133,11 +130,11 @@ defmodule Geared.Analytics.AdoptionTest do
            }
 
     assert rows["platform"].coverage == {3, 6}
-    assert %{people: 4, bands: nil, coverage: :no_roster} = rows["data"]
-    assert %{people: 0, bands: nil, coverage: :too_few} = rows["ops"]
+    assert %{people: 4, bands: %{"daily" => 4}, coverage: :no_roster} = rows["data"]
+    assert %{people: 0, bands: %{"daily" => 0}, coverage: {0, 1}} = rows["ops"]
 
-    # A member sees only their own data, so no team cell has numbers.
-    assert [%{bands: nil, coverage: :too_few}] =
+    # A member sees only their own data.
+    assert [%{people: 1, bands: %{"daily" => 1}, coverage: {1, 1}}] =
              %{filters() | person: "d1@acme.dev", teams: ["platform"]}
              |> Analytics.adoption(DateTime.utc_now())
   end

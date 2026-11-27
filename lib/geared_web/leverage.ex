@@ -18,18 +18,8 @@ defmodule GearedWeb.Leverage do
   """
   def report_data(filters, period \\ nil, range_query \\ %{}) do
     period = period || Analytics.period(filters)
-    data(filters, period, range_query)
-  end
 
-  # The total of the period would point at a small team
-  # (`Geared.Analytics.Privacy`), so only the leverage map shows, without
-  # the small teams.
-  defp data(filters, %{overview: %{withheld: true}} = period, _range_query),
-    do: %{withheld: true, trails: trails(filters, period.human)}
-
-  defp data(filters, period, range_query) do
     %{
-      withheld: false,
       answers: Answers.answers(period.overview.total, period.previous, period.context),
       findings:
         filters |> Analytics.findings(period.overview) |> Enum.map(&with_range(&1, range_query)),
@@ -72,7 +62,6 @@ defmodule GearedWeb.Leverage do
 
     %{
       rows: rows,
-      team_rows: Analytics.CostFlow.team_rows(rows, filters),
       total: Enum.sum_by(rows, & &1.cost),
       waste: Analytics.CostFlow.waste(rows),
       href: fn kind ->
@@ -90,24 +79,6 @@ defmodule GearedWeb.Leverage do
   defp trails(filters, human), do: Analytics.leverage_trail(filters, human)
 
   attr :report, :map, required: true
-
-  def report(%{report: %{withheld: true}} = assigns) do
-    ~H"""
-    <.card id="withheld" title={Geared.Analytics.Privacy.too_few()}>
-      <p class="text-sm">
-        This view has a team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period. Geared shows no total, because the total could give the numbers of that team. Choose a larger team or a longer period.
-      </p>
-    </.card>
-    <.card id="leverage" title="Leverage map: last 4 weeks">
-      <div class="mx-auto max-w-3xl">
-        <Viz.leverage_map id="leverage-map" trails={@report.trails} />
-      </div>
-      <p class="mt-2 text-xs text-muted-foreground">
-        Each dot is a team in one week. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in a week has no dot.
-      </p>
-    </.card>
-    """
-  end
 
   def report(assigns) do
     ~H"""
@@ -163,7 +134,7 @@ defmodule GearedWeb.Leverage do
         <Viz.leverage_map id="leverage-map" trails={@report.trails} />
       </div>
       <p class="mt-2 text-xs text-muted-foreground">
-        Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week. A team with fewer than {Geared.Analytics.Privacy.min_group_size()} people in a week has no dot.
+        Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
       </p>
     </.card>
 
@@ -264,9 +235,9 @@ defmodule GearedWeb.Leverage do
   defp cost_flow(assigns) do
     charts =
       for {dim, label} <- @dims,
-          rows = if(dim == :team, do: assigns.cost.team_rows, else: assigns.cost.rows),
-          rows != nil,
-          do: {dim, label, Geared.Analytics.CostFlow.chart(rows, dim, assigns.cost.href)}
+          do:
+            {dim, label,
+             Geared.Analytics.CostFlow.chart(assigns.cost.rows, dim, assigns.cost.href)}
 
     assigns = assign(assigns, dims: for({d, l, _} <- charts, do: {d, l}), charts: charts)
 

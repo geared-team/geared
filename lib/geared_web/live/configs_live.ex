@@ -25,7 +25,6 @@ defmodule GearedWeb.ConfigsLive do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     assign(socket,
-      withheld: Geared.Analytics.Privacy.withheld?(filters),
       configs: Analytics.configs(filters),
       min: Geared.Analytics.Configs.min_sessions()
     )
@@ -33,7 +32,6 @@ defmodule GearedWeb.ConfigsLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/configs")
 
   def render(assigns) do
     ~H"""

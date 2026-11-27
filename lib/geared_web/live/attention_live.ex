@@ -9,7 +9,7 @@ defmodule GearedWeb.AttentionLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{AttentionFlow, Privacy}
+  alias Geared.Analytics.{AttentionFlow, TurnClasses}
   alias GearedWeb.Viz
 
   @impl true
@@ -23,22 +23,18 @@ defmodule GearedWeb.AttentionLive do
   defp load(socket) do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
-    # The flow has its own minimum group, so it loads while the overview
-    # loads, and the page drops it when the overview is withheld.
+    # The flow loads while the overview loads.
     flow = Task.async(fn -> AttentionFlow.flow(filters) end)
     overview = Analytics.overview(filters)
-    flow = Task.await(flow, :infinity)
 
     assign(socket,
-      withheld: overview.withheld,
       autonomous_deliveries: overview.total.autonomous_deliveries,
-      flow: if(overview.withheld, do: nil, else: flow)
+      flow: Task.await(flow, :infinity)
     )
   end
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/attention")
 
   def render(assigns) do
     ~H"""
@@ -55,10 +51,10 @@ defmodule GearedWeb.AttentionLive do
         </:actions>
       </.page_header>
 
-      <%= if @flow.withheld do %>
-        <.card id="attention-withheld" title={too_few(@flow.withheld)}>
+      <%= if @flow.few_turns do %>
+        <.card id="attention-few-turns" title={few_turns()}>
           <p class="text-sm">
-            The classes of the turns need {Privacy.min_group_size()} people and {Privacy.min_group_turns()} human turns in the period, so they cannot point at one person. Choose a larger team or a longer period.
+            The classes of the turns need {TurnClasses.min_turns()} human turns in the period. Choose a longer period.
           </p>
         </.card>
       <% else %>
@@ -111,9 +107,9 @@ defmodule GearedWeb.AttentionLive do
           <%= cond do %>
             <% @flow.bands == [] -> %>
               <.empty>No delivered sessions with turns in this period.</.empty>
-            <% hd(@flow.bands).withheld -> %>
-              <p id="relay-slip-withheld" class="text-sm">
-                {too_few(hd(@flow.bands).withheld)} in a band. Geared shows no band, so no band can come from the others.
+            <% hd(@flow.bands).few_turns -> %>
+              <p id="relay-slip-few-turns" class="text-sm">
+                {few_turns()} in a band. Geared shows no band.
               </p>
             <% true -> %>
               <table class="w-full text-sm">
@@ -134,7 +130,7 @@ defmodule GearedWeb.AttentionLive do
               </table>
           <% end %>
           <p class="mt-3 text-xs text-muted-foreground">
-            The delivered sessions with turns in this period, by the share of relay turns in their steering and relay turns. This is a correlation, not a cause: a session with many relay turns can also be a harder task. Each band needs {Privacy.min_group_size()} people and {Privacy.min_group_turns()} turns.
+            The delivered sessions with turns in this period, by the share of relay turns in their steering and relay turns. This is a correlation, not a cause: a session with many relay turns can also be a harder task. Each band needs {TurnClasses.min_turns()} turns. When one band has fewer, no band shows.
           </p>
         </.card>
       <% end %>
@@ -142,8 +138,7 @@ defmodule GearedWeb.AttentionLive do
     """
   end
 
-  defp too_few(:people), do: Privacy.too_few()
-  defp too_few(:turns), do: "Fewer than #{Privacy.min_group_turns()} turns"
+  defp few_turns, do: "Fewer than #{TurnClasses.min_turns()} turns"
 
   defp hours(h) when h < 10, do: "#{Float.round(h * 1.0, 1)} h"
   defp hours(h), do: "#{round(h)} h"

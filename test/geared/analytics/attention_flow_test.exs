@@ -1,6 +1,6 @@
 defmodule Geared.Analytics.AttentionFlowTest do
-  # The minimum group is application config, and the tests run the rollup
-  # job, so they do not run at the same time as others.
+  # The minimum of turns is application config, and the tests run the
+  # rollup job, so they do not run at the same time as others.
   use Geared.DataCase, async: false
 
   import Geared.SankeyAssertions
@@ -11,7 +11,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
   @sha "b07bb86e0c7a1d2e3f4a5b6c7d8e9f0a1b2c3d4e"
 
   setup do
-    min_group_turns(1)
+    min_turns(1)
     t0 = DateTime.add(DateTime.utc_now(), -7200) |> DateTime.truncate(:second)
 
     %{
@@ -152,7 +152,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
     for run <- [:raw, :stored] do
       if run == :stored, do: Rollups.run()
       flow = AttentionFlow.flow(f)
-      assert %{withheld: nil, chart: chart} = flow
+      assert %{few_turns: false, chart: chart} = flow
       assert_conserved(chart)
       assert_in_delta chart.total * 3600, Timing.human_seconds(f).total, 1.0e-6
       assert_in_delta Timing.band(f, [900])[900] / 3600, chart.total, 1.0e-6
@@ -204,7 +204,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
       assert_in_delta minutes(outcome["clean"]), 2.75, 1.0e-6
 
       # b has two steering turns and no relay turn.
-      assert [%{band: "low", withheld: nil, deliveries: 2, escape: 0.5}] = bands
+      assert [%{band: "low", few_turns: false, deliveries: 2, escape: 0.5}] = bands
 
       # At 5 minutes, a runs from 0 to 5, and b fills 5 to 12. At 30
       # minutes, a runs from 0 to 30.
@@ -213,9 +213,9 @@ defmodule Geared.Analytics.AttentionFlowTest do
     end)
 
     # 3 turns show the flow, but the band of b has only 2 turns.
-    min_group_turns(3)
+    min_turns(3)
 
-    assert %{withheld: nil, bands: [%{band: "low", withheld: :turns} = band]} =
+    assert %{few_turns: false, bands: [%{band: "low", few_turns: true} = band]} =
              AttentionFlow.flow(f)
 
     assert {band.deliveries, band.escape} == {nil, nil}
@@ -327,8 +327,8 @@ defmodule Geared.Analytics.AttentionFlowTest do
     end)
 
     # The prompt after the period is not a turn of the period.
-    min_group_turns(2)
-    assert AttentionFlow.flow(f) == %{withheld: :turns}
+    min_turns(2)
+    assert AttentionFlow.flow(f) == %{few_turns: true}
   end
 
   test "a session end within 15 minutes closes the last wait", %{at: at, filters: f} do
@@ -377,15 +377,14 @@ defmodule Geared.Analytics.AttentionFlowTest do
            }
   end
 
-  test "the minimum group withholds the flow", %{at: at, filters: f} do
+  test "one person shows the flow, and too few turns hide it", %{at: at, filters: f} do
     prompt("a", at.(0), "ana@acme.com")
     stop("a", at.(30), "ana@acme.com")
 
-    min_group_size(2)
-    assert AttentionFlow.flow(f) == %{withheld: :people}
+    assert %{few_turns: false, chart: %{total: total}} = AttentionFlow.flow(f)
+    assert total > 0
 
-    min_group_size(1)
-    min_group_turns(2)
-    assert AttentionFlow.flow(f) == %{withheld: :turns}
+    min_turns(2)
+    assert AttentionFlow.flow(f) == %{few_turns: true}
   end
 end

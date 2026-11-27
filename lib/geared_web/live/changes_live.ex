@@ -231,10 +231,6 @@ defmodule GearedWeb.ChangesLive do
                 Geared has no data for the whole before window. It compares only full windows.
               </.notice>
 
-              <.notice :if={@comparison.status == :withheld} id="withheld">
-                {Geared.Analytics.Privacy.too_few()}: a team in this comparison has fewer than {Geared.Analytics.Privacy.min_group_size()} people in a window, so Geared shows no numbers.
-              </.notice>
-
               <div :if={@comparison.status == :ok} class="overflow-x-auto">
                 <table id="metrics" class="w-full text-sm">
                   <thead>
@@ -313,9 +309,6 @@ defmodule GearedWeb.ChangesLive do
           do: "none",
           else: Enum.join(@impact.control, ", ")
         )}. {length(@impact.weeks)} weeks.
-        <span :if={@impact.withheld > 0}>
-          {@impact.withheld} team weeks are a small group, so they are not in the means.
-        </span>
       </p>
       <p
         :for={{method, labels} <- methods(@impact.metrics)}

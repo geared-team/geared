@@ -339,7 +339,7 @@ defmodule Geared.Analytics.SupervisionTest do
 
     test "rolls the people up to teams, and follows the person filter", %{filters: f} do
       assert [%{team: "data", people: 1}, %{team: "platform", people: 1, max_peak: 3}] =
-               f |> Supervision.load() |> Supervision.teams(nil)
+               f |> Supervision.load() |> Supervision.teams()
 
       assert [%{person: "bo@acme.com"}] = Supervision.load(%{f | person: "bo@acme.com"})
     end

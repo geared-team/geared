@@ -41,23 +41,14 @@ defmodule Geared.DataCase do
   end
 
   @doc """
-  Sets the minimum group (`Geared.Analytics.Privacy`) for one test. The
-  test config turns it off. It is a global setting, so only a test module
-  with `async: false` may call it.
-  """
-  def min_group_size(size) do
-    Application.put_env(:geared, :min_group_size, size)
-    on_exit(fn -> Application.put_env(:geared, :min_group_size, 0) end)
-  end
-
-  @doc """
   Sets the minimum number of human turns of a cell of interaction classes
-  for one test, as `min_group_size/1` does for people.
+  (`Geared.Analytics.TurnClasses.min_turns/0`) for one test. It is a global
+  setting, so only a test module with `async: false` may call it.
   """
-  def min_group_turns(turns) do
-    before = Application.get_env(:geared, :min_group_turns)
-    Application.put_env(:geared, :min_group_turns, turns)
-    on_exit(fn -> Application.put_env(:geared, :min_group_turns, before) end)
+  def min_turns(turns) do
+    before = Application.get_env(:geared, :min_turns)
+    Application.put_env(:geared, :min_turns, turns)
+    on_exit(fn -> Application.put_env(:geared, :min_turns, before) end)
   end
 
   @doc """

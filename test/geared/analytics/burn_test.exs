@@ -1,6 +1,6 @@
 defmodule Geared.Analytics.BurnTest do
-  # The minimum group and the time zone are application config, so these
-  # tests do not run at the same time as others.
+  # The time zone is application config, so these tests do not run at the
+  # same time as others.
   use Geared.DataCase, async: false
 
   alias Geared.{Ingest, Notify}
@@ -100,7 +100,7 @@ defmodule Geared.Analytics.BurnTest do
     request("g1", at, 5.0, "growth", "cy@acme.com")
     {:ok, _} = Notify.save_setting(%{"team" => "platform", "budget_usd" => "50"})
 
-    filters = %{teams: ["platform"], person: nil, agent: "codex", visible: []}
+    filters = %{teams: ["platform"], person: nil, agent: "codex"}
     burn = Burn.burn(filters, now)
 
     assert List.last(burn.days).total == burn.spent
@@ -113,21 +113,5 @@ defmodule Geared.Analytics.BurnTest do
     assert_in_delta all.spent, 15.0, 1.0e-9
     assert all.budget == nil
     assert Burn.burn(%{filters | teams: ["platform", "growth"]}, now).budget == nil
-  end
-
-  test "the month follows the minimum group" do
-    now = DateTime.utc_now()
-    request("a1", DateTime.add(now, -1), 4.0, "platform", "ana@acme.com")
-    min_group_size(2)
-
-    assert Burn.burn(%{teams: ["platform"], person: nil, agent: nil, visible: []}, now) ==
-             %{withheld: true}
-
-    # The viewer sees the team when the viewer may see each person of it.
-    assert %{withheld: false} =
-             Burn.burn(
-               %{teams: ["platform"], person: nil, agent: nil, visible: ["ana@acme.com"]},
-               now
-             )
   end
 end

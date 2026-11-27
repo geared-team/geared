@@ -6,7 +6,7 @@ defmodule GearedWeb.SkillsLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Privacy, Skills}
+  alias Geared.Analytics.Skills
 
   @grid_rows 12
   # The upper limits of the bins of the adoption grid, and their colors.
@@ -36,16 +36,12 @@ defmodule GearedWeb.SkillsLive do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     page = Skills.page(filters)
-    skills = if page.aggregates, do: page.aggregates.skills, else: []
-    shown = Enum.reject(skills, & &1.withheld)
 
     assign(socket,
       page: page,
       a: page.aggregates,
-      shown: shown,
-      hidden: length(skills) - length(shown),
-      grid: Enum.take(Enum.filter(shown, &(&1.used > 0)), @grid_rows),
-      member?: Privacy.visible(filters) != :all,
+      grid: Enum.take(Enum.filter(page.aggregates.skills, &(&1.used > 0)), @grid_rows),
+      member?: filters.visible != :all,
       teams: Analytics.teams(socket.assigns.current_scope.teams)
     )
   end
@@ -76,46 +72,34 @@ defmodule GearedWeb.SkillsLive do
         </.pill_group>
       </div>
 
-      <.card :if={is_nil(@a)} id="skills-withheld" title={Privacy.too_few()}>
-        <p class="text-sm">
-          This view has a team with fewer than {Privacy.min_group_size()} people in the period. Geared shows no team numbers, because they could point at one person. Choose a larger team.
-        </p>
+      <p id="skills-coverage" class="text-xs text-muted-foreground">
+        {@a.reporting} of {@a.active} active people sent a list of installed skills. Only they count as installed.
+        <span :if={@a.unnamed > 0} id="skills-unnamed">
+          {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
+        </span>
+      </p>
+
+      <.card id="skills-adoption" title="Adoption by team">
+        <.adoption grid={@grid} rows={@a.heatmap} bins={@bins} range={@range} />
       </.card>
 
-      <%= if @a do %>
-        <p id="skills-coverage" class="text-xs text-muted-foreground">
-          {@a.reporting} of {@a.active} active people sent a list of installed skills. Only they count as installed.
-          <span :if={@a.unnamed > 0} id="skills-unnamed">
-            {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
-          </span>
-        </p>
-
-        <.card id="skills-adoption" title="Adoption by team">
-          <.adoption grid={@grid} rows={@a.heatmap} bins={@bins} range={@range} />
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="skills-installed" title="Installed and used">
+          <.installed skills={@a.skills} />
         </.card>
 
-        <div class="grid gap-3 lg:grid-cols-2">
-          <.card id="skills-installed" title="Installed and used">
-            <.installed skills={@shown} />
-          </.card>
-
-          <.card id="skills-lifecycle" title="Lifecycle">
-            <.lifecycle skills={@shown} range={@range} />
-          </.card>
-        </div>
-
-        <.card id="skills-impact" title="Sessions with the skill against other sessions">
-          <.impact rows={Enum.filter(@a.impact, &(&1.sessions > 0))} />
+        <.card id="skills-lifecycle" title="Lifecycle">
+          <.lifecycle skills={@a.skills} range={@range} />
         </.card>
+      </div>
 
-        <.card id="skills-cost" title="What each skill costs">
-          <.cost rows={@a.cost} />
-        </.card>
+      <.card id="skills-impact" title="Sessions with the skill against other sessions">
+        <.impact rows={Enum.filter(@a.impact, &(&1.sessions > 0))} />
+      </.card>
 
-        <p :if={@hidden > 0} id="skills-hidden" class="text-xs text-muted-foreground">
-          {@hidden} more skills have fewer than {Privacy.min_group_size()} people. Geared does not show them.
-        </p>
-      <% end %>
+      <.card id="skills-cost" title="What each skill costs">
+        <.cost rows={@a.cost} />
+      </.card>
 
       <.card id="skills-people" title={if @member?, do: "Your skills", else: "Skills of each person"}>
         <.people rows={@page.people} />
@@ -169,7 +153,7 @@ defmodule GearedWeb.SkillsLive do
       </span>
     </div>
     <p class="mt-2 text-xs text-muted-foreground">
-      A team with fewer than {Privacy.min_group_size()} people shows no share. The trend line is the share of all active people of the view, for each week.
+      The trend line is the share of all active people of the view, for each week.
     </p>
     """
   end
@@ -177,12 +161,6 @@ defmodule GearedWeb.SkillsLive do
   attr :row, :map, required: true
   attr :skill, :string, required: true
   attr :bins, :list, required: true
-
-  defp cell(%{row: %{withheld: _}} = assigns) do
-    ~H"""
-    <span class="text-muted-foreground" title={Privacy.too_few()}>–</span>
-    """
-  end
 
   defp cell(assigns) do
     share =
@@ -228,8 +206,8 @@ defmodule GearedWeb.SkillsLive do
   attr :id, :string, required: true
   attr :values, :list, required: true
 
-  # One line of the weekly shares. A week that the minimum group hides is a
-  # gap. The last week has a dot.
+  # One line of the weekly shares. A week without active people is a gap.
+  # The last week has a dot.
   defp sparkline(assigns) do
     {w, h} = {96, 24}
     n = length(assigns.values)

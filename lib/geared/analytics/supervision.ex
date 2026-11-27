@@ -182,22 +182,13 @@ defmodule Geared.Analytics.Supervision do
 
   @doc """
   The rows of `load/1` summed for each team, in team order. The parallel
-  sessions of a team are the highest of its people. A small team shows no
-  numbers, and the small teams together get one row when they are large
-  enough for a viewer who may see `visible` people
-  (`Geared.Analytics.Privacy.breakdown/4`).
+  sessions of a team are the highest of its people.
   """
-  def teams(rows, visible) do
-    teams =
-      rows
-      |> Enum.group_by(& &1.team)
-      |> Enum.map(fn {team, people} -> team_row(team, people) end)
-      |> Enum.sort_by(&(&1.team || "~"))
-
-    people = Enum.group_by(rows, & &1.team, & &1.person)
-    other = fn small -> team_row(nil, Enum.filter(rows, &(&1.team in small))) end
-    {teams, _total_shown?} = Geared.Analytics.Privacy.breakdown(teams, people, other, visible)
-    teams
+  def teams(rows) do
+    rows
+    |> Enum.group_by(& &1.team)
+    |> Enum.map(fn {team, people} -> team_row(team, people) end)
+    |> Enum.sort_by(&(&1.team || "~"))
   end
 
   defp team_row(team, people) do
