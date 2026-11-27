@@ -156,7 +156,7 @@ defmodule GearedWeb.Layouts do
           >
             Log out
           </.link>
-          <.theme_toggle />
+          <.theme_toggle class="max-lg:hidden" />
           <button
             id="nav-phone-button"
             type="button"
@@ -213,15 +213,25 @@ defmodule GearedWeb.Layouts do
             >
               {label}
             </.link>
-            <.link
-              :if={@current_scope && @current_scope.user}
-              id="nav-phone-log-out"
-              href={~p"/users/log-out"}
-              method="delete"
-              class={nav_item()}
-            >
-              Log out
-            </.link>
+            <div class="ml-auto flex flex-wrap items-center gap-2">
+              <span
+                :if={@current_scope && @current_scope.user}
+                id="nav-phone-user"
+                class="max-w-56 truncate px-3 text-[11px] text-muted-foreground"
+              >
+                {@current_scope.user.email}
+              </span>
+              <.link
+                :if={@current_scope && @current_scope.user}
+                id="nav-phone-log-out"
+                href={~p"/users/log-out"}
+                method="delete"
+                class={nav_item()}
+              >
+                Log out
+              </.link>
+              <.theme_toggle id="nav-phone-theme" />
+            </div>
           </div>
         </nav>
       </div>
@@ -258,9 +268,9 @@ defmodule GearedWeb.Layouts do
           <span class="mx-1 h-5 w-px shrink-0 bg-border max-md:hidden" aria-hidden="true"></span>
           <.date_range range={@range} />
         </div>
-        <p id="range-dates" class="hidden shrink-0 text-xs text-muted-foreground md:block">
+        <p id="range-dates" class="hidden shrink-0 text-xs text-muted-foreground lg:block">
           <span class="font-medium text-foreground">{GearedWeb.DateRange.label(@range)}</span>
-          <span>· {Geared.Analytics.timezone()}</span>
+          <span class="hidden xl:inline">· {Geared.Analytics.timezone()}</span>
         </p>
       </div>
     </div>
@@ -337,9 +347,18 @@ defmodule GearedWeb.Layouts do
 
   See <head> in root.html.heex which applies the theme before page load.
   """
+  attr :id, :string, default: nil
+  attr :class, :string, default: nil
+
   def theme_toggle(assigns) do
     ~H"""
-    <div class="relative flex flex-row items-center rounded-lg border border-input bg-card p-0.5">
+    <div
+      id={@id}
+      class={[
+        "relative flex flex-row items-center rounded-lg border border-input bg-card p-0.5",
+        @class
+      ]}
+    >
       <div class="absolute left-0.5 h-[calc(100%-4px)] w-[calc(33.33%-1px)] rounded-md bg-muted transition-[left] [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3 [[data-theme-source=system]_&]:!left-0.5" />
       <button
         :for={

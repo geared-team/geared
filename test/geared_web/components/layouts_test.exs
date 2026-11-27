@@ -28,6 +28,9 @@ defmodule GearedWeb.LayoutsTest do
     assert has_element?(view, "#nav-cost-menu #nav-link-usage[aria-current=page]")
     assert has_element?(view, "#nav-link-admin")
     assert has_element?(view, "#nav-phone-button[aria-controls=nav-phone]")
+
+    for id <- ~w(nav-phone-user nav-phone-log-out nav-phone-theme),
+        do: assert(has_element?(view, "#nav-phone ##{id}"))
   end
 
   test "a member does not see the lead and admin pages", %{conn: conn} do
