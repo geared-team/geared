@@ -96,15 +96,17 @@ defmodule Geared.Notify do
 
   @doc """
   The budget against the actual spend of the last 12 calendar months, the
-  current month included, from the first month with data
-  (`Geared.Analytics.first_time/0`), for each setting with a budget that `teams`
-  covers (`:all` also covers the setting for all teams). Months and spend
-  are in the dashboard time zone, as for the budget alerts.
+  current month included, from the first month with data (the first raw
+  row or rollup day, because retention keeps the rollups), for each
+  setting with a budget that `teams` covers (`:all` also covers the
+  setting for all teams). Months and spend are in the dashboard time zone,
+  as for the budget alerts.
 
   The budget of a month is the last change before the end of the month
   (`budget_changes`). A month that ends before the first change takes the
-  first budget that Geared kept, with `assumed: true`. The difference is
-  the actual spend minus the budget. The months come newest first.
+  first budget that Geared kept, with `assumed: true`. `kept_since` is the
+  time of that first change. The difference is the actual spend minus the
+  budget. The months come newest first.
   """
   def budget_months(teams, now) do
     settings =
@@ -125,7 +127,8 @@ defmodule Geared.Notify do
           date_trunc('month', $1::timestamptz AT TIME ZONE $2) - interval '11 months',
           date_trunc('month', $1::timestamptz AT TIME ZONE $2), interval '1 month') m
         WHERE m = date_trunc('month', $1::timestamptz AT TIME ZONE $2)
-          OR (m + interval '1 month') AT TIME ZONE $2 > $3::timestamptz
+          OR (m + interval '1 month') AT TIME ZONE $2 >
+            least($3::timestamptz, (SELECT min(day) FROM session_days)::timestamp AT TIME ZONE 'UTC')
         """,
         [now, Analytics.timezone(), Analytics.first_time()]
       )
@@ -172,7 +175,8 @@ defmodule Geared.Notify do
           }
         end
 
-      %{team: s.team, months: Enum.reverse(rows)}
+      kept = List.first(Map.get(changes, s.team, []))
+      %{team: s.team, months: Enum.reverse(rows), kept_since: kept && kept.at}
     end
   end
 

@@ -11,8 +11,8 @@ defmodule Geared.Analytics.Delivery do
     agent and team filters apply to those events.
   - The repository of a session: the repositories of its commits and pull
     requests that a hook reported. A session without them takes the
-    repository where it started: the first hook row with a repository,
-    other than a commit or a pull request link (`Geared.Ingest.Hook`). The
+    repository where it started: the first session start or prompt hook
+    row with a repository (`Geared.Ingest.Hook`). The
     hook keeps only GitHub repositories. Each repository row says how many
     of its sessions come from each source.
   - The repository and agent tables end with the Unassigned spend
@@ -365,12 +365,13 @@ defmodule Geared.Analytics.Delivery do
     |> Repo.all()
   end
 
-  # The repository where each session started: the first hook row with a
-  # repository that is not a commit or a pull request link.
+  # The repository where each session started: the first session start or
+  # prompt row with a repository. The kinds let the query use the index on
+  # kind and session.
   defp starts(ids) do
     from(e in Event,
       where:
-        e.source == "hook" and e.kind not in ["commit", "pull_request"] and
+        e.source == "hook" and e.kind in ["session_config", "turn_start"] and
           not is_nil(fragment("?->>'repo'", e.data)),
       distinct: e.session_id,
       order_by: [e.session_id, e.time],

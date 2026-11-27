@@ -492,7 +492,12 @@ defmodule GearedWeb.DashboardLive do
       No team in this view has a budget. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
     </p>
     <div :for={b <- @budgets} id={"budget-months-#{b.team || "all"}"} class="mb-5 last:mb-0">
-      <h3 class="mb-2 text-sm font-medium">{b.team || "All teams"}</h3>
+      <h3 class="mb-2 text-sm font-medium">
+        {b.team || "All teams"}
+        <span :if={b.kept_since} class="ml-1 text-xs font-normal text-muted-foreground">
+          Budget changes kept from {Calendar.strftime(b.kept_since, "%-d %B %Y")}
+        </span>
+      </h3>
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
           <thead>
@@ -534,7 +539,7 @@ defmodule GearedWeb.DashboardLive do
       </div>
     </div>
     <p :if={@budgets != []} class="mt-3 text-xs text-muted-foreground">
-      Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. The table starts at the first month with data. Geared keeps each budget change from 27 November 2026. A month before the first change that Geared kept uses that first budget, with a *.
+      Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. The table starts at the first month with data. Geared keeps each budget change from the date under the team name. A month before that date uses the first budget that Geared kept, with a *.
     </p>
     """
   end

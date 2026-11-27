@@ -270,7 +270,7 @@ defmodule GearedWeb.DeliveryLive do
         </div>
         <CostViz.coverage id="repo-coverage" noun="Repositories" coverage={@d.repos.coverage} />
         <p class="mt-1 text-xs text-muted-foreground">
-          The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. Geared keeps that repository from 27 November 2026, so older sessions do not have it. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the cost of the sessions without a repository.
+          The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. Sessions from before this version of Geared do not have it. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the cost of the sessions without a repository.
         </p>
       </.card>
     </Layouts.app>

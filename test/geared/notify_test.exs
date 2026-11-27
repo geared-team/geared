@@ -468,7 +468,7 @@ defmodule Geared.NotifyTest do
     # The first data: the table starts in July, not 12 months back.
     session("d", "data", 5.0, ~U[2026-07-10 10:00:00Z])
 
-    assert [%{team: "platform", months: months}] =
+    assert [%{team: "platform", months: months, kept_since: ~U[2026-09-15 12:00:00Z]}] =
              Notify.budget_months(:all, ~U[2026-11-20 12:00:00Z])
 
     assert Enum.map(months, & &1.month) == ~w(2026-11 2026-10 2026-09 2026-08 2026-07)

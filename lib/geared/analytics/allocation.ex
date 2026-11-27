@@ -7,7 +7,8 @@ defmodule Geared.Analytics.Allocation do
   the page.
 
   A row with the key nil is spend without a value of the dimension, so it
-  is part of Unassigned. A row without a cost (nil) adds nothing.
+  is part of Unassigned. A row without a cost (nil) adds nothing. The rows
+  never cover more than the total, so the bounds only absorb float rounding.
   """
 
   @doc """
