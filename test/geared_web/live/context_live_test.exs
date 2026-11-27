@@ -32,7 +32,7 @@ defmodule GearedWeb.ContextLiveTest do
   test "a trim finding links to the savings of the same person and period", %{conn: conn} do
     {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev")
 
-    link = "/context?range=14d&person=ana%40acme.dev#savings-model"
+    link = "/context?range=30d&person=ana%40acme.dev#savings-model"
     assert has_element?(person, ~s(#finding-savings-model-savings[href="#{link}"]), "$1.25")
 
     {:ok, context, _html} = live(conn, link)

@@ -41,6 +41,8 @@ defmodule GearedWeb.DriversLiveTest do
     conn = log_in_user(conn, user_fixture(role: "admin"))
     {:ok, view, _} = live(conn, ~p"/drivers")
 
+    # The statistics need team weeks, so the page opens on 90 days.
+    assert has_element?(view, "#range-90d[aria-current]")
     assert has_element?(view, "#drivers-matrix")
     assert has_element?(view, "#not-proof", "Correlation, not proof")
     assert has_element?(view, "#not-enough")

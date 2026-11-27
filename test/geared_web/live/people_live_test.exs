@@ -125,7 +125,7 @@ defmodule GearedWeb.PeopleLiveTest do
   test "the person page shows the period and each of the last 8 weeks", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/people/redacted-user.email")
 
-    assert has_element?(view, "#supervision-table", "Last 14 days")
+    assert has_element?(view, "#supervision-table", "Last 30 days")
 
     assert view
            |> render()

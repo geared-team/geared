@@ -6,7 +6,7 @@ defmodule GearedWeb.SessionLive do
 
   use GearedWeb, :live_view
 
-  on_mount {GearedWeb.DateRange, "14d"}
+  on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
 

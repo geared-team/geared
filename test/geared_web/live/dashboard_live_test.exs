@@ -20,6 +20,15 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#chart-tokens svg")
   end
 
+  test "the usage page and the person page open on the last 30 days", %{conn: conn} do
+    Geared.Ingest.ingest("logs", otlp("claude_logs"))
+
+    for path <- [~p"/usage", ~p"/people/ana@acme.dev"] do
+      {:ok, view, _html} = live(conn, path)
+      assert has_element?(view, "#range-30d[aria-current]")
+    end
+  end
+
   test "shows a change only when data covers the previous period", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 

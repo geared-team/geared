@@ -1,7 +1,7 @@
 defmodule GearedWeb.DashboardLive do
   use GearedWeb, :live_view
 
-  on_mount {GearedWeb.DateRange, "7d"}
+  on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
   alias GearedWeb.{Charts, CostViz}

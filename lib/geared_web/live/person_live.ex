@@ -8,7 +8,7 @@ defmodule GearedWeb.PersonLive do
 
   use GearedWeb, :live_view
 
-  on_mount {GearedWeb.DateRange, "14d"}
+  on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{People, Profile}
