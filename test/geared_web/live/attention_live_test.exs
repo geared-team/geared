@@ -46,7 +46,7 @@ defmodule GearedWeb.AttentionLiveTest do
     Geared.DataCase.min_group_turns(1)
     {:ok, view, _html} = live(conn, ~p"/attention?range=7d")
     assert has_element?(view, "#attention-total", "0.2 h")
-    assert has_element?(view, "#attention-sankey-table", "Watching")
+    assert has_element?(view, "#attention-sankey-table", "Agent running")
     assert has_element?(view, "#relay-slip", "No delivered sessions")
   end
 end

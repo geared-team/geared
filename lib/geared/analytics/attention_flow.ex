@@ -8,13 +8,15 @@ defmodule Geared.Analytics.AttentionFlow do
 
   1. Human hours: the sum over the people of the union of their human
      intervals, so the source equals `Timing.human_seconds/1`.
-  2. Activity. The time inside a turn is Watching. The wait after a turn,
-     when it is 15 minutes or less, belongs to the next prompt: Steering or
-     Relaying by the group of its class, Other for the neutral and the
-     excluded classes, and for a wait whose next prompt is after the end
-     of the window. Approving has no time yet, because Geared collects no
-     time blocked on an approval. Its time stays inside Watching, and the
-     page shows the count of approvals by hand.
+  2. Activity. The time inside a turn is Agent running. The wait after a
+     turn, when it is 15 minutes or less, belongs to the next prompt:
+     Steering or Relaying by the group of its class, Other for the neutral
+     and the excluded classes, and for a wait whose next prompt is after
+     the end of the window. The wait includes the time that the person
+     reads and checks the agent output. Relaying comes from the shape of
+     the prompt, so it is a heuristic. Approving has no time yet, because
+     Geared collects no time blocked on an approval. Its time stays inside
+     Agent running, and the page shows the count of approvals by hand.
   3. Session: delivered (a merged agent pull request or a direct push,
      at any time, also through a Codex thread of the session), committed
      only, or no commit.
@@ -24,8 +26,8 @@ defmodule Geared.Analytics.AttentionFlow do
      "No delivery".
 
   Parallel sessions: at each instant of a person's human time, the
-  activity is the highest of Steering, Relaying, Other and Watching, in
-  that order (Approving would come first). The instant goes to the
+  activity is the highest of Steering, Relaying, Other and Agent running,
+  in that order (Approving would come first). The instant goes to the
   sessions that have this activity at that instant, split evenly. So no
   hour counts twice.
 
@@ -37,7 +39,7 @@ defmodule Geared.Analytics.AttentionFlow do
   alias Geared.Analytics.{Privacy, Sankey, TurnClasses}
   alias Geared.Outcomes.Deployments
 
-  @ranks %{4 => "steering", 3 => "relaying", 2 => "other", 1 => "watching"}
+  @ranks %{4 => "steering", 3 => "relaying", 2 => "other", 1 => "running"}
 
   @doc """
   The attention flow of the filters: `withheld` (nil, `:people` or
@@ -219,7 +221,7 @@ defmodule Geared.Analytics.AttentionFlow do
   h: h, next: group}`, in seconds.
 
   Each turn gives two segments of its person: the turn `s` to `e`
-  (Watching, rank 1) and the wait `e` to `h` (rank 4 to 2 by the group of
+  (Agent running, rank 1) and the wait `e` to `h` (rank 4 to 2 by the group of
   the next prompt). At each instant, the time goes to the highest rank,
   split evenly across the sessions with a segment of that rank. The
   segments of one session never overlap.
@@ -281,7 +283,7 @@ defmodule Geared.Analytics.AttentionFlow do
     "steering" => "Steering",
     "relaying" => "Relaying",
     "other" => "Other",
-    "watching" => "Watching"
+    "running" => "Agent running"
   }
 
   @nodes %{
@@ -293,7 +295,7 @@ defmodule Geared.Analytics.AttentionFlow do
     "no_delivery" => {"No delivery", :carry}
   }
 
-  @order ~w(steering relaying other watching delivered committed none clean escaped no_delivery)
+  @order ~w(steering relaying other running delivered committed none clean escaped no_delivery)
 
   # The Sankey in hours from the seconds of `sweep/1`.
   defp chart(seconds, deliveries, committed) do

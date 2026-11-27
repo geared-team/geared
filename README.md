@@ -500,7 +500,7 @@ Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one c
 3. **Plan** (steering): the prompt is in plan mode, or the turn before left plan mode through `exit_plan_mode` or a plan approval by hand.
 4. **Correction** (steering): the turn before was interrupted or had a rejection by hand. The prompt has own text that is not an acknowledgement and not mostly a paste.
 5. **Answer** (steering): the turn before ended with a question. The prompt has 1 to 99 characters of own text and is not mostly a paste.
-6. **Failure report** (relay): a stack trace in a marked paste that is most of the prompt, with less than 100 characters of own text.
+6. **Error paste** (relay, id `failure_report`): a stack trace in a marked paste that is most of the prompt, with less than 100 characters of own text.
 7. **Continue** (relay): an acknowledgement such as "continue" or "yes" with no paste, after a completed turn that did not end with a question. The permission mode must be known, because a short "yes" in plan mode is plan review.
 8. **Retry** (relay): an acknowledgement such as "try again" with no paste.
 9. **Instruct** (steering): 20 or more characters of own text.
@@ -516,10 +516,10 @@ The rules of a turn end:
 Limits:
 
 - A turn without a feature that a rule needs is unclassified, never a wrong class. Turns from older clients and from OpenTelemetry alone are unclassified.
-- A prompt of 10 lines or more without paste markers has an estimated paste. Its own length is then the whole prompt, and its paste ratio is a guess. So it is never a Failure report or an Instruct, and it is often unclassified. This applies to all agents, also to a long typed prompt in Claude Code.
+- A prompt of 10 lines or more without paste markers has an estimated paste. Its own length is then the whole prompt, and its paste ratio is a guess. So it is never an Error paste or an Instruct, and it is often unclassified. This applies to all agents, also to a long typed prompt in Claude Code.
 - Codex sends no last message on `Stop`, so a Codex "yes" is never a Continue.
 - Cursor and Gemini CLI send no permission mode. Their acknowledgements are never a Continue, and their plan turns count as Instruct.
-- Echo (a paste of the agent output) needs a similarity to the agent output, which the client does not compute yet. The report planned Echo for version 2, but versions 1 and 2 have no Echo class, so a paste of a stack trace that the agent showed counts as a failure report.
+- Echo (a paste of the agent output) needs a similarity to the agent output, which the client does not compute yet. The report planned Echo for version 2, but versions 1 and 2 have no Echo class, so a paste of a stack trace that the agent showed counts as an error paste.
 - Geared has no capture of a plan approval decision (`ExitPlanMode`), of a cron that starts a prompt, or of `permission_mode_changed`. These rules follow the agent documentation.
 - A hand-back of a subagent or a task notification is not a turn. The page counts these prompts apart, as agent-started prompts inside turns.
 
@@ -580,13 +580,13 @@ The attention page (`/attention`) follows the human hours of the period (`Geared
 
 1. Human hours: for each person, the time with at least one human interval, added over the people. A human interval runs from a human prompt through its turn and through the wait after it, when the wait is 15 minutes or less (`Geared.Analytics.Timing`).
 2. Activity:
-   - Watching: the time inside a turn, while the agent works. It is an upper bound, because a person can leave the desk during a long turn.
-   - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the next prompt by the group of its class (see "Turn classes"). Other is a neutral or excluded class, or a wait whose prompt is after the end of the period.
-   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Watching, and the page shows the count of approvals by hand.
+   - Agent running: the time inside a turn, while the agent works. It is an upper bound, because a person can leave the desk during a long turn.
+   - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the next prompt by the group of its class (see "Turn classes"). Other is a neutral or excluded class, or a wait whose prompt is after the end of the period. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
+   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Agent running, and the page shows the count of approvals by hand.
 3. Session: delivered (a merged agent pull request or a direct push of the session or its Codex threads, at any time), committed only, or no commit.
 4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
 
-The priority rule for parallel sessions: at each instant of the human time of a person, the activity is the highest of Steering, Relaying, Other and Watching, in this order. The instant goes to the sessions with that activity, split evenly. So no hour counts twice.
+The priority rule for parallel sessions: at each instant of the human time of a person, the activity is the highest of Steering, Relaying, Other and Agent running, in this order. The instant goes to the sessions with that activity, split evenly. So no hour counts twice.
 
 Autonomous sessions use no human hours, so they are not in the flow. A line above the chart gives their agent hours and their deliveries.
 

@@ -20,8 +20,9 @@ defmodule Geared.Analytics.TurnClasses do
      is no acknowledgement and not mostly a paste.
   5. Answer (steering): the turn before ended with a question, and the
      prompt has 1 to 99 characters of own text and is not mostly a paste.
-  6. Failure report (relay-leaning): a stack trace in a marked paste that
-     is most of the prompt, with less than 100 characters of own text.
+  6. Error paste (relay-leaning, id `failure_report`): a stack trace in a
+     marked paste that is most of the prompt, with less than 100
+     characters of own text.
   7. Continue (relay): a `continue` or `approve` acknowledgement with no
      paste, after a completed turn that did not end with a question. The
      permission mode must be known, because a short "yes" in plan mode is
@@ -35,9 +36,9 @@ defmodule Geared.Analytics.TurnClasses do
   a wrong class. An estimated paste (`paste_estimated`: a prompt of 10
   lines or more without paste markers) is also unknown: the own length is
   then the whole prompt, and the paste ratio is a guess. So such a prompt
-  is never a Failure report or an Instruct. Echo (a paste of agent output) needs a similarity to the
+  is never an Error paste or an Instruct. Echo (a paste of agent output) needs a similarity to the
   agent output, which the client does not compute yet, so version 1 has no
-  Echo class: an echo of a stack trace is a Failure report.
+  Echo class: an echo of a stack trace is an Error paste.
 
   Version 2 adds the opt-in labels of `Geared.Analytics.TurnLabels`: a
   person can label their own turns, and each label keeps the version of
@@ -66,7 +67,7 @@ defmodule Geared.Analytics.TurnClasses do
     {"instruct", "Instruct", "steering"},
     {"continue", "Continue", "relay"},
     {"retry", "Retry", "relay"},
-    {"failure_report", "Failure report", "relay"},
+    {"failure_report", "Error paste", "relay"},
     {"housekeeping", "Housekeeping", "neutral"},
     {"unclassified", "Unclassified", "neutral"},
     {"agent_started", "Agent-started", "excluded"}

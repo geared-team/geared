@@ -81,7 +81,7 @@ defmodule GearedWeb.AttentionLive do
             <span class="font-semibold tabular-nums">{hours(@flow.chart.total)}</span>
             of human attention.
             <span id="attention-approvals">
-              Approving: {@flow.approvals} approvals by hand. Geared has no time for an approval yet, so this time is in Watching.
+              Approving: {@flow.approvals} approvals by hand. Geared has no time for an approval yet, so this time is in Agent running.
             </span>
           </p>
           <p id="attention-autonomous" class="mt-1 text-sm text-muted-foreground">
@@ -102,7 +102,7 @@ defmodule GearedWeb.AttentionLive do
             <.empty :if={@flow.chart.total == 0}>No human hours in this period.</.empty>
           </div>
           <p class="mt-2 text-xs text-muted-foreground">
-            Watching: the time inside a turn, while the agent works. It is an upper bound, because a person can leave the desk during a long turn. Steering, relaying and other: the wait after a turn, up to 15 minutes, goes to the next prompt by its class. Steering is a plan, a correction, an answer or an instruction. Relaying is a continue, a retry or a failure report. Other is a housekeeping, unclassified or agent-started prompt, or a wait whose prompt is after the period. When a person works in parallel sessions, each instant goes to the highest activity in the order steering, relaying, other, watching, split evenly across the sessions with that activity. So no hour counts twice, and each column adds up to the human hours. The hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of their repository.
+            Agent running: the time inside a turn, while the agent works. It is an upper bound, because a person can leave the desk during a long turn. Steering, relaying and other: the wait after a turn, up to 15 minutes, goes to the next prompt by its class. The wait includes the time that the person reads and checks the agent output. Steering is a plan, a correction, an answer or an instruction. Relaying is a continue, a retry or an error paste. Geared finds relaying from the shape of the prompt, so it is a heuristic. Other is a housekeeping, unclassified or agent-started prompt, or a wait whose prompt is after the period. When a person works in parallel sessions, each instant goes to the highest activity in the order steering, relaying, other, agent running, split evenly across the sessions with that activity. So no hour counts twice, and each column adds up to the human hours. The hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of their repository.
           </p>
         </.card>
 

@@ -114,7 +114,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
 
   defp minutes(hours), do: hours * 60
 
-  test "steering beats watching in parallel sessions, and no hour counts twice", %{
+  test "steering beats agent running in parallel sessions, and no hour counts twice", %{
     at: at,
     filters: f
   } do
@@ -144,9 +144,9 @@ defmodule Geared.Analytics.AttentionFlowTest do
       assert_in_delta minutes(chart.total), 30.0, 1.0e-6
 
       activity = column(chart, 1)
-      assert Map.keys(activity) |> Enum.sort() == ["steering", "watching"]
+      assert Map.keys(activity) |> Enum.sort() == ["running", "steering"]
       assert_in_delta minutes(activity["steering"]), 4.0, 1.0e-6
-      assert_in_delta minutes(activity["watching"]), 26.0, 1.0e-6
+      assert_in_delta minutes(activity["running"]), 26.0, 1.0e-6
 
       # b owns 0.5 + 4 + 1 minutes, a owns the rest.
       sessions = column(chart, 2)
