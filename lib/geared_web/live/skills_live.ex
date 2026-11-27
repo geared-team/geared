@@ -108,6 +108,10 @@ defmodule GearedWeb.SkillsLive do
           <.impact rows={Enum.filter(@a.impact, &(&1.sessions > 0))} />
         </.card>
 
+        <.card id="skills-cost" title="What each skill costs">
+          <.cost rows={@a.cost} />
+        </.card>
+
         <p :if={@hidden > 0} id="skills-hidden" class="text-xs text-muted-foreground">
           {@hidden} more skills have fewer than {Privacy.min_group_size()} people. Geared does not show them.
         </p>
@@ -494,6 +498,102 @@ defmodule GearedWeb.SkillsLive do
     </span>
     """
   end
+
+  ## Cost
+
+  attr :rows, :list, required: true
+
+  defp cost(assigns) do
+    ~H"""
+    <div :if={@rows != []} class="overflow-x-auto">
+      <table id="skill-cost" class="w-full min-w-[720px] text-xs">
+        <thead>
+          <tr>
+            <.th>Skill</.th>
+            <.th numeric>Loads</.th>
+            <.th numeric>People</.th>
+            <.th numeric>Tokens per load</.th>
+            <.th numeric>Load and carry</.th>
+            <.th numeric>Installed overhead</.th>
+            <.th numeric>Cost per load</.th>
+            <.th>Verdict</.th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :for={row <- @rows} id={"cost-#{row.skill}"} class="border-t border-border">
+            <td class="py-2 pr-4 font-medium">{row.skill}</td>
+            <td class="py-2 pr-4 text-right tabular-nums">
+              {row.loads}
+              <span
+                :if={row.spend && row.sized < row.loads}
+                class="block text-muted-foreground"
+                title="The runs with a known size of the skill text"
+              >
+                {row.sized} with a size
+              </span>
+            </td>
+            <td class="py-2 pr-4 text-right tabular-nums">{row.people}</td>
+            <td class="py-2 pr-4 text-right tabular-nums">
+              {if row.tokens, do: compact(row.tokens), else: "–"}
+            </td>
+            <td
+              id={"spend-#{row.skill}"}
+              class={["py-2 pr-4 text-right tabular-nums", !row.spend && "text-muted-foreground"]}
+            >
+              <%= if row.spend do %>
+                {usd_short(row.spend)}
+              <% else %>
+                <span title="Older clients do not send the length of the skill text.">
+                  Not collected
+                </span>
+              <% end %>
+            </td>
+            <td
+              id={"overhead-#{row.skill}"}
+              class={["py-2 pr-4 text-right tabular-nums", !row.overhead && "text-muted-foreground"]}
+            >
+              <%= if row.overhead do %>
+                {usd_short(row.overhead)}
+              <% else %>
+                <span title="Older clients do not send the length of the description.">
+                  Not collected
+                </span>
+              <% end %>
+            </td>
+            <td class="py-2 pr-4 text-right tabular-nums">
+              {if row.per_load, do: usd_short(row.per_load), else: "–"}
+            </td>
+            <td class="py-2">
+              <span
+                id={"verdict-#{row.skill}"}
+                class={["whitespace-nowrap rounded px-1.5 py-0.5", verdict_class(row.verdict)]}
+              >
+                {verdict_label(row.verdict)}
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <.empty :if={@rows == []}>No installed skill and no skill run in this period.</.empty>
+    <p class="mt-3 text-xs text-muted-foreground">
+      All costs are at list prices, with {Analytics.Context.bytes_per_token()} bytes for each token. A load is a run of the skill, by the Skill tool or by a slash command. Load: the skill text enters the context, and the next request writes it to the cache. The size comes from the length of the skill text that the Geared client sends for each installed skill. Carry: each later request of the session reads the skill text again, from the hour of the first run. Geared counts every later request, so the carry is an upper bound: the agent can compact the context before. Installed overhead: Claude Code sends the description of each installed skill in every request, also when nobody runs the skill. Cost per load is the full cost divided by the loads.
+    </p>
+    <p class="mt-2 text-xs text-muted-foreground">
+      The verdict comes from the comparison above. Loss: a band of Leverage, Cost or Slip is fully on the bad side. Pays off: a band of Leverage or Cost is fully on the good side. No gain found: there are enough sessions, but no band shows a loss or a gain of Leverage or Cost. A verdict shows what Geared observed in these sessions, not a cause.
+    </p>
+    """
+  end
+
+  defp verdict_label(:not_used), do: "Not used"
+  defp verdict_label(:too_few), do: "Too few sessions"
+  defp verdict_label(:loss), do: "Loss"
+  defp verdict_label(:pays_off), do: "Pays off"
+  defp verdict_label(:no_gain), do: "No gain found"
+
+  defp verdict_class(:pays_off), do: "bg-success/15 text-success"
+  defp verdict_class(v) when v in [:loss, :not_used], do: "bg-warning/15 text-warning"
+  defp verdict_class(_verdict), do: "bg-muted text-muted-foreground"
 
   ## People
 

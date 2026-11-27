@@ -45,12 +45,15 @@ defmodule Geared.Analytics.Skills do
   intervals: the delta method for the two ratios, and Newcombe's method
   with Wilson intervals for the escape rate. Sessions with a skill differ in
   their task too, so the page states what Geared observed, not a cause.
+
+  The cost of each skill (`cost/5`) shows next to a verdict from its
+  impact (`verdict/2`).
   """
 
   import Ecto.Query
   alias Geared.{Repo, Rollups}
-  alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.Privacy
+  alias Geared.Activity.{Prices, SessionFacts}
+  alias Geared.Analytics.{Context, Privacy}
   alias Geared.Ingest.Normalize
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
@@ -59,6 +62,7 @@ defmodule Geared.Analytics.Skills do
   @min_sessions 30
   @min_deliveries 10
   @week 7 * 86_400
+  @result_text_bytes 1_000
   @z 1.645
 
   def weeks, do: @weeks
@@ -95,6 +99,7 @@ defmodule Geared.Analytics.Skills do
 
         shown = for r <- rows, not r.withheld, do: r.name
         team_people = Privacy.team_people(filters)
+        impact = impact(filters, window_used, shown, visible)
 
         %{
           skills: rows,
@@ -107,7 +112,8 @@ defmodule Geared.Analytics.Skills do
             |> Enum.uniq()
             |> length(),
           heatmap: heatmap(window_used, shown, team_people, visible),
-          impact: impact(filters, window_used, shown, visible)
+          impact: impact,
+          cost: cost(filters, aliases, Enum.reject(rows, & &1.withheld), impact)
         }
       end
 
@@ -537,6 +543,265 @@ defmodule Geared.Analytics.Skills do
 
     Repo.all(prs) ++ Repo.all(direct)
   end
+
+  ## Cost
+
+  @doc """
+  The cost of each skill row in the window, with its verdict
+  (`verdict/2`). `aliases` map a folder name to its skill name, and
+  `impact` is the result of `impact/4`. All prices are list prices.
+
+  - Runs: the Skill tool calls and `skill_activated` events of each session
+    hour, at least 1 for each hour with either. A Skill tool call also sends
+    `skill_activated`, so an hour counts the larger number, a lower bound
+    when one hour has both kinds.
+  - Size: the skill text enters the context when the skill runs. The size is
+    `body_bytes` of the skill in the latest list of the session, else in
+    the latest list of the person that has the skill. Without it, the size
+    of the Skill tool result counts when it is larger than
+    #{@result_text_bytes} bytes, because some agents put the text in the
+    result. Claude Code does not: its result is a short line. Else the
+    size is unknown, and the run has no load and carry cost.
+  - Load: each run with a size, at the cache write price of the model with
+    the most requests of the session.
+  - Carry: the size times each request of the session from the hour of its
+    first run of the skill on, at the cache read price of the model of the
+    request. Overhead requests do not count. This differs from the `:skills`
+    rule of `Geared.Analytics.Savings`, which takes its size from the Skill
+    tool result, so it misses slash commands and the skill text. The rule of
+    Savings also needs each request, which the hour rollups do not keep.
+    The carry counts every later request, and the whole hour of the first
+    run, so it is an upper bound: the agent can compact the context before.
+  - Installed overhead: Claude Code puts the description of each installed
+    skill in every request. For each session in the window, the description
+    tokens of its latest list times its requests that are not overhead
+    requests, at the cache read price of each model. It is nil when no
+    session with the skill sent `description_bytes`.
+
+  Tokens are bytes divided by #{Context.bytes_per_token()}. `spend` (load
+  and carry) is nil when the skill has runs and none of them has a size. `sized` is the
+  number of runs with a size, and `tokens` their median tokens. `per_load`
+  is the whole cost divided by the runs.
+  """
+  def cost(filters, aliases, rows, impact) do
+    name = fn label ->
+      if n = Normalize.skill_name(label), do: Map.get(aliases, n, n)
+    end
+
+    runs =
+      "session_hour_tools"
+      |> Rollups.all(filters, """
+      SELECT session_id, person, skill, hour, greatest(calls, size_calls, 1) AS runs,
+        result_calls, result_bytes
+      FROM rows WHERE tool = 'Skill'
+      """)
+      |> Enum.map(&%{&1 | skill: name.(&1.skill), hour: utc(&1.hour)})
+      |> Enum.group_by(&{&1.session_id, &1.skill})
+
+    ids = runs |> Map.keys() |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    requests = session_requests(filters, ids)
+
+    texts =
+      text_bytes(filters, ids, runs |> Map.values() |> List.flatten() |> Enum.map(& &1.person))
+
+    by_skill =
+      runs
+      |> Enum.map(fn {{id, skill}, hours} ->
+        bytes = text_size(texts, id, hd(hours).person, skill, hours)
+        reqs = Map.get(requests, id, [])
+        n = Enum.sum_by(hours, & &1.runs)
+        first = hours |> Enum.map(& &1.hour) |> Enum.min(DateTime)
+
+        model =
+          reqs
+          |> Enum.group_by(& &1.model, & &1.requests)
+          |> Enum.max_by(fn {_model, ks} -> Enum.sum(ks) end, fn -> {nil, []} end)
+          |> elem(0)
+
+        later =
+          for r <- reqs, DateTime.compare(r.hour, first) != :lt, do: {r.model, r.requests}
+
+        %{
+          skill: skill,
+          runs: n,
+          bytes: bytes,
+          usd:
+            bytes &&
+              price(model, "cache_creation_tokens", n * bytes) +
+                Enum.sum_by(later, fn {m, k} -> price(m, "cache_read_tokens", k * bytes) end)
+        }
+      end)
+      |> Enum.group_by(& &1.skill)
+
+    overhead = overhead(filters)
+    impact = Map.new(impact, &{&1.skill, &1})
+
+    rows
+    |> Enum.map(fn row ->
+      groups = Map.get(by_skill, row.name, [])
+      sized = Enum.filter(groups, & &1.bytes)
+      n = Enum.sum_by(groups, & &1.runs)
+      spend = if sized != [] or n == 0, do: Enum.sum_by(sized, & &1.usd) * 1.0
+      extra = overhead[row.name]
+      total = (spend || 0.0) + (extra || 0.0)
+
+      %{
+        skill: row.name,
+        loads: n,
+        sized: Enum.sum_by(sized, & &1.runs),
+        people: row.used,
+        tokens: median(for g <- sized, do: div(g.bytes, Context.bytes_per_token())),
+        spend: spend,
+        overhead: extra,
+        per_load: if(n > 0 and spend, do: total / n),
+        total: total,
+        verdict: verdict(row, impact[row.name])
+      }
+    end)
+    |> Enum.sort_by(&{-&1.total, &1.skill})
+  end
+
+  # The size of the skill text of one session: the list of the session, the
+  # list of the person, or a Skill tool result that holds the text.
+  defp text_size(texts, id, person, skill, hours) do
+    sized = Enum.sum_by(hours, & &1.result_calls)
+    result = if sized > 0, do: div(Enum.sum_by(hours, & &1.result_bytes), sized), else: 0
+
+    texts[{"session", id, skill}] || texts[{"person", person, skill}] ||
+      if(result > @result_text_bytes, do: result)
+  end
+
+  # The list price of the tokens in `bytes` as `type`, 0 for a model
+  # without a price.
+  defp price(model, type, bytes) do
+    case Prices.split(model, %{type => bytes / Context.bytes_per_token()}) do
+      nil -> 0.0
+      parts -> parts |> Map.values() |> Enum.sum()
+    end
+  end
+
+  # The requests of each session in `ids` that are not overhead requests,
+  # for each hour and model.
+  defp session_requests(_filters, []), do: %{}
+
+  defp session_requests(filters, ids) do
+    "session_hour_models"
+    |> Rollups.all(
+      filters,
+      """
+      SELECT session_id, hour, model, sum(requests) AS requests FROM rows
+      WHERE thread <> 'overhead' AND session_id = ANY($9) GROUP BY 1, 2, 3
+      """,
+      [ids]
+    )
+    |> Enum.group_by(& &1.session_id, &%{&1 | hour: utc(&1.hour)})
+  end
+
+  # The `body_bytes` of each skill in the latest list of each session in
+  # `ids`, and in the latest list of each person in `people` that has the
+  # skill, from the #{@weeks} weeks before the end of the window.
+  defp text_bytes(filters, ids, people) do
+    Repo.query!(
+      """
+      WITH k AS MATERIALIZED (
+        SELECT session_id, time, list FROM session_skills WHERE time >= $1 AND time < $2
+      ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM k")}),
+      keys AS (
+        (SELECT DISTINCT ON (session_id) 'session' AS kind, session_id AS key, list, time FROM k
+          WHERE session_id = ANY($3) ORDER BY session_id, time DESC)
+        UNION ALL
+        SELECT 'person', coalesce(f.otel_person, f.person), k.list, max(k.time) FROM k JOIN f USING (session_id)
+        WHERE coalesce(f.otel_person, f.person) = ANY($4) GROUP BY 2, 3
+      ), l AS (
+        SELECT DISTINCT ON (list) list, skills FROM session_skills
+        WHERE time >= $1 AND time < $2 AND list IN (SELECT list FROM keys)
+      )
+      SELECT DISTINCT ON (keys.kind, keys.key, e->>'name') keys.kind, keys.key, e->>'name',
+        (e->>'body_bytes')::bigint
+      FROM keys JOIN l USING (list) CROSS JOIN LATERAL jsonb_array_elements(l.skills) e
+      WHERE e ? 'body_bytes'
+      ORDER BY keys.kind, keys.key, e->>'name', keys.time DESC
+      """,
+      [
+        DateTime.add(filters.until, -@weeks * @week),
+        filters.until,
+        ids,
+        people |> Enum.reject(&is_nil/1) |> Enum.uniq()
+      ]
+    ).rows
+    |> Map.new(fn [kind, key, name, bytes] ->
+      {{kind, key, name}, bytes}
+    end)
+  end
+
+  defp median([]), do: nil
+
+  defp median(list) do
+    sorted = Enum.sort(list)
+    mid = div(length(sorted), 2)
+
+    if rem(length(sorted), 2) == 1,
+      do: Enum.at(sorted, mid),
+      else: div(Enum.at(sorted, mid - 1) + Enum.at(sorted, mid), 2)
+  end
+
+  # The installed overhead of each skill with a description length, in
+  # USD. The requests add up for each list and model first, so each list
+  # opens once.
+  defp overhead(filters) do
+    Rollups.all(
+      "session_hour_models",
+      filters,
+      """
+      , l AS (
+        SELECT DISTINCT ON (session_id) session_id, list, skills FROM session_skills
+        WHERE session_id IN (SELECT session_id FROM rows) ORDER BY session_id, time DESC
+      ), q AS (
+        SELECT l.list, r.model, sum(r.requests) AS requests
+        FROM rows r JOIN l USING (session_id) WHERE r.thread <> 'overhead' GROUP BY 1, 2
+      ), k AS (SELECT DISTINCT ON (list) list, skills FROM l)
+      SELECT s->>'name' AS name, q.model, sum(q.requests * (s->>'description_bytes')::bigint) AS bytes
+      FROM q JOIN k USING (list) CROSS JOIN LATERAL jsonb_array_elements(k.skills) s
+      WHERE s ? 'description_bytes'
+      GROUP BY 1, 2
+      """
+    )
+    |> Enum.group_by(& &1.name)
+    |> Map.new(fn {name, models} ->
+      {name, Enum.sum_by(models, &price(&1.model, "cache_read_tokens", &1.bytes))}
+    end)
+  end
+
+  @doc """
+  The verdict of a skill row from its impact row (`impact/4`, nil when the
+  skill has none):
+
+  - `:not_used`: installed, and nobody ran it in the window.
+  - `:too_few`: the impact has too few sessions.
+  - `:loss`: the band of Leverage, Cost or Slip is fully on the bad side.
+  - `:pays_off`: the band of Leverage or Cost is fully on the good side.
+  - `:no_gain`: the other skills with enough sessions.
+  """
+  def verdict(%{sessions: 0}, _impact), do: :not_used
+
+  def verdict(_row, impact) do
+    bands = for k <- [:leverage, :cost, :slip], b = impact && impact[k], do: {k, b}
+    side = fn {k, b} -> side(k, b) end
+
+    cond do
+      bands == [] -> :too_few
+      Enum.any?(bands, &(side.(&1) == :bad)) -> :loss
+      Enum.any?(bands, fn {k, _} = kb -> k != :slip and side.(kb) == :good end) -> :pays_off
+      true -> :no_gain
+    end
+  end
+
+  # Leverage is better higher. Cost and Slip are better lower.
+  defp side(:leverage, %{low: low, high: high}), do: side(-high, -low)
+  defp side(_metric, %{low: low, high: high}), do: side(low, high)
+  defp side(low, _high) when low > 0, do: :bad
+  defp side(_low, high) when high < 0, do: :good
+  defp side(_low, _high), do: nil
 
   ## People
 
