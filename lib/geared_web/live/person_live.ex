@@ -34,7 +34,12 @@ defmodule GearedWeb.PersonLive do
       end
 
     viewers = Accounts.page_viewers(person, Analytics.person_teams(person))
-    assign(socket, person: person, who_can_see: who_can_see(viewers, viewer))
+
+    assign(socket,
+      person: person,
+      who: name(person, viewer),
+      who_can_see: who_can_see(viewers, viewer)
+    )
   end
 
   # "you" for the viewer, else the name before the @.
@@ -78,7 +83,13 @@ defmodule GearedWeb.PersonLive do
     sessions = Analytics.loom(filters) |> Map.get(person, [])
 
     assign(socket,
-      report: Leverage.report_data(filters, period, DateRange.query(socket.assigns.range)),
+      report:
+        Leverage.report_data(
+          filters,
+          period,
+          DateRange.query(socket.assigns.range),
+          socket.assigns.who
+        ),
       team:
         period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first(),
       since: filters.since,

@@ -142,7 +142,7 @@ defmodule Geared.Analytics do
   defdelegate person_numbers(filters), to: People, as: :numbers
   defdelegate leverage_trail(filters, human \\ %{}), to: Overview
   defdelegate total_spend(filters), to: Overview
-  defdelegate findings(filters, overview \\ nil), to: Trim
+  defdelegate findings(filters, overview \\ nil, who \\ "people"), to: Trim
   defdelegate attention(filters), to: Attention
   defdelegate work_types(filters), to: Attention
   defdelegate mode_split(filters, total), to: Modes, as: :split

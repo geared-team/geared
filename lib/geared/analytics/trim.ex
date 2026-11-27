@@ -28,9 +28,11 @@ defmodule Geared.Analytics.Trim do
 
   @doc """
   The findings for the filters. `overview` is `Geared.Analytics.overview/1`
-  for the same filters, when the caller has it already.
+  for the same filters, when the caller has it already. `who` names the
+  people of the filters in the text: "people" for a team, "you" or a name
+  for one person.
   """
-  def findings(filters, overview \\ nil) do
+  def findings(filters, overview \\ nil, who \\ "people") do
     overview = overview || Analytics.overview(filters)
     coverage = overview.coverage
     hooks_ok? = coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
@@ -38,7 +40,7 @@ defmodule Geared.Analytics.Trim do
 
     [
       hook_coverage(coverage),
-      permission_prompts(filters),
+      permission_prompts(filters, who),
       tool_failures(Analytics.tool_results(filters), filters),
       context(Analytics.tokens(filters), savings.long, filters),
       hooks_ok? && long_sessions(filters),
@@ -49,6 +51,11 @@ defmodule Geared.Analytics.Trim do
     ]
     |> List.flatten()
     |> Enum.filter(&is_map/1)
+  end
+
+  defp upcase_first(text) do
+    {first, rest} = String.split_at(text, 1)
+    String.upcase(first) <> rest
   end
 
   defp finding(id, title, detail, link, savings \\ nil),
@@ -137,7 +144,7 @@ defmodule Geared.Analytics.Trim do
 
   # Prompts that a person approved by hand at least 5 times, with an allow
   # rule that would remove them.
-  defp permission_prompts(filters) do
+  defp permission_prompts(filters, who) do
     filters
     |> Permissions.permissions()
     |> Enum.filter(&(&1.by_user >= 5))
@@ -148,7 +155,7 @@ defmodule Geared.Analytics.Trim do
       finding(
         "permission-#{rule}",
         "Allow #{rule}",
-        "People approved #{row.tool}#{if row.command, do: " #{row.command}"} by hand #{row.by_user} times. Each prompt stops the agent until someone answers.",
+        "#{upcase_first(who)} approved #{row.tool}#{if row.command, do: " #{row.command}"} by hand #{row.by_user} times. Each prompt stops the agent until someone answers.",
         view("/permissions", filters)
       )
     end)

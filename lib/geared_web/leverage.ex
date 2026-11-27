@@ -14,15 +14,19 @@ defmodule GearedWeb.Leverage do
   @doc """
   The data of the report for the filters. `period` is
   `Geared.Analytics.period/1`. The links to other pages carry `range_query`,
-  the window of the page (`GearedWeb.DateRange.query/1`).
+  the window of the page (`GearedWeb.DateRange.query/1`). On a person page,
+  `who` names the person in the text: "you" or their name.
   """
-  def report_data(filters, period \\ nil, range_query \\ %{}) do
+  def report_data(filters, period \\ nil, range_query \\ %{}, who \\ nil) do
     period = period || Analytics.period(filters)
 
     %{
       answers: Answers.answers(period.overview.total, period.previous, period.context),
       findings:
-        filters |> Analytics.findings(period.overview) |> Enum.map(&with_range(&1, range_query)),
+        filters
+        |> Analytics.findings(period.overview, who || "people")
+        |> Enum.map(&with_range(&1, range_query)),
+      map_who: who || "a team",
       trails: trails(filters, period.human),
       attention: Analytics.attention(filters),
       work_types: Analytics.work_types(filters),
@@ -143,7 +147,7 @@ defmodule GearedWeb.Leverage do
         <Viz.leverage_map id="leverage-map" trails={@report.trails} />
       </div>
       <p class="mt-2 text-xs text-muted-foreground">
-        Each dot is a team in one week: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a team on a steeper ray gets more changes from each hour. The largest dot is this week.
+        Each dot is one week of work by {@report.map_who}: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a dot on a steeper ray gets more changes from each hour. The largest dot is this week.
       </p>
     </.card>
 

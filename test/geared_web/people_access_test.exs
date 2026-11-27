@@ -170,6 +170,49 @@ defmodule GearedWeb.PeopleAccessTest do
            )
   end
 
+  test "a person page says you or the person where a team page says people",
+       %{admin: admin, lead: lead, member: member} do
+    records =
+      for i <- 1..5 do
+        %{
+          "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_decision"},
+          "attributes" => [
+            attr("session.id", "w1"),
+            attr("user.email", "wendy@acme.com"),
+            attr("tool_name", "WebFetch"),
+            attr("decision", "accept"),
+            attr("source", "user_temporary"),
+            attr("tool_use_id", "fetch-#{i}")
+          ]
+        }
+      end
+
+    Ingest.ingest(
+      "logs",
+      %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]},
+      "web"
+    )
+
+    {:ok, own, _} = live(log_in_user(build_conn(), member), ~p"/people/wendy@acme.com")
+
+    assert has_element?(
+             own,
+             "#finding-permission-WebFetch",
+             "You approved WebFetch by hand 5 times."
+           )
+
+    assert has_element?(own, "#leverage", "Each dot is one week of work by you:")
+
+    {:ok, wendy, _} = live(log_in_user(build_conn(), lead), ~p"/people/wendy@acme.com")
+    assert has_element?(wendy, "#finding-permission-WebFetch", "Wendy approved WebFetch")
+    assert has_element?(wendy, "#leverage", "Each dot is one week of work by wendy:")
+
+    {:ok, home, _} = live(log_in_user(build_conn(), admin), ~p"/")
+    assert has_element?(home, "#finding-permission-WebFetch", "People approved WebFetch")
+    assert has_element?(home, "#leverage", "Each dot is one week of work by a team:")
+  end
+
   test "a member sees the team numbers of a team of one person, and still only their own person page" do
     session("data", "d1", "dana@acme.com", 5.0)
     mo = user_fixture(email: "mo@acme.com", role: "member", teams: ["data"])
