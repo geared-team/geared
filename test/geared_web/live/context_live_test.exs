@@ -40,4 +40,33 @@ defmodule GearedWeb.ContextLiveTest do
     assert has_element?(context, ~s(#savings-model a[href="/sessions/m1"]))
     assert has_element?(context, "#savings-combined", "$1.25")
   end
+
+  test "a request without a stored cost is unpriced in the split too", %{conn: conn} do
+    # Ingested before its model had a price, so the request has no cost.
+    Geared.Activity.insert(Geared.Activity.Event, [
+      %{
+        source: "otel",
+        source_key: "codex-unpriced",
+        agent: "codex",
+        name: "codex.sse_event",
+        kind: "request",
+        session_id: "codex-unpriced",
+        time: DateTime.add(DateTime.utc_now(), -3600),
+        data: %{
+          "model" => "gpt-5.6-terra",
+          "input_tokens" => 1_000_000,
+          "output_tokens" => 100_000,
+          "cache_read_tokens" => 0,
+          "cache_creation_tokens" => 0
+        },
+        attributes: %{"user.email" => "bo@acme.dev"}
+      }
+    ])
+
+    {:ok, view, _html} = live(conn, ~p"/context?range=7d&person=bo@acme.dev")
+
+    assert has_element?(view, "#by-type", "$0.00")
+    refute has_element?(view, "#by-type", "$2.00")
+    refute has_element?(view, "#by-type", "$1.20")
+  end
 end

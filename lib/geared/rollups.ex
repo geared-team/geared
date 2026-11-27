@@ -232,7 +232,7 @@ defmodule Geared.Rollups do
     SELECT session_id, root, agent, team, person, hour, model, thread, agent_type, age,
       count(*), count(cost), sum(cost),
       #{Enum.map_join(~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens), ", ", &"coalesce(sum(#{&1}), 0)")},
-      #{Enum.map_join(parts, ", ", &"coalesce(sum(CASE WHEN listed AND estimate > 0 THEN p_#{&1} * coalesce(cost / estimate, 1.0) END), 0)")},
+      #{Enum.map_join(parts, ", ", &"coalesce(sum(CASE WHEN listed AND estimate > 0 THEN p_#{&1} * cost / estimate END), 0)")},
       coalesce(sum(CASE WHEN NOT listed OR estimate <= 0 THEN cost END), 0)
     FROM y
     GROUP BY session_id, root, agent, team, person, hour, model, thread, agent_type, age
@@ -510,8 +510,10 @@ defmodule Geared.Rollups do
   end
 
   # The list prices of the models, for the split of the cost by token type
-  # (`Geared.Analytics.Context`). A price change applies to rows that the
-  # job builds after it.
+  # (`Geared.Analytics.Context`). The split shares out the stored cost of a
+  # request only. A request without a stored cost (a model that had no price
+  # at ingest, `Geared.Activity.Prices`) stays unpriced here too, as on the
+  # other pages. A price change applies to rows that the job builds after it.
   defp prices_sql do
     unit = %{
       "input_tokens" => 1,
