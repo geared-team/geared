@@ -9,7 +9,8 @@ defmodule GearedWeb.OverviewLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias GearedWeb.{Leverage, Metrics}
+  alias Geared.Analytics.Allocation
+  alias GearedWeb.{CostViz, Leverage, Metrics}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -29,9 +30,15 @@ defmodule GearedWeb.OverviewLive do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
     period = Analytics.period(filters)
 
+    overview = period.overview
+    teams = Allocation.split(overview.teams, overview.total.spend, & &1.team, & &1.spend)
+
     assign(socket,
       no_data?: is_nil(Analytics.first_time()),
-      overview: period.overview,
+      overview: overview,
+      teams: teams,
+      # The team rows end with the row of the spend without a team.
+      team_rows: teams.rows ++ [Enum.find(overview.teams, &is_nil(&1.team)) || unassigned(teams)],
       report: Leverage.report_data(filters, period, DateRange.query(socket.assigns.range))
     )
   end
@@ -79,7 +86,7 @@ defmodule GearedWeb.OverviewLive do
             </thead>
             <tbody class="text-xs">
               <tr
-                :for={t <- @overview.teams}
+                :for={t <- @team_rows}
                 id={"by-team-#{t.team || "none"}"}
                 class="border-t border-border"
               >
@@ -91,7 +98,7 @@ defmodule GearedWeb.OverviewLive do
                   >
                     {t.team}
                   </.link>
-                  <span :if={!t.team}>no team.name</span>
+                  <span :if={!t.team}>Unassigned</span>
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {Metrics.format(:deliveries, t.deliveries)}
@@ -106,7 +113,7 @@ defmodule GearedWeb.OverviewLive do
                   {Metrics.format(:leverage, t.ratio)}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {Metrics.format(:spend, if(t.spend > 0, do: t.spend))}
+                  {Metrics.format(:spend, if(t.spend > 0 or is_nil(t.team), do: t.spend))}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {Metrics.format(:cost_per_change, t.spend_per_delivery)}
@@ -118,10 +125,10 @@ defmodule GearedWeb.OverviewLive do
               </tr>
             </tbody>
           </table>
-          <.empty :if={@overview.teams == []} />
         </div>
+        <CostViz.coverage id="team-coverage" noun="Teams" coverage={@teams.coverage} />
         <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Delivered counts the deliveries of all sessions. Leverage counts only the interactive deliveries, because an autonomous session has no human hours. Human hours are the time inside each turn until 15 minutes after the last human action, and the wait after the turn, merged over the parallel sessions of each person. A wait of more than 15 minutes is time away. Cost per change divides all agent spend by the deliveries, so work that did not ship counts too.
+          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Delivered counts the deliveries of all sessions. Leverage counts only the interactive deliveries, because an autonomous session has no human hours. Human hours are the time inside each turn until 15 minutes after the last human action, and the wait after the turn, merged over the parallel sessions of each person. A wait of more than 15 minutes is time away. The token cost per delivered change divides all agent spend at API list price by the deliveries, so work that did not ship counts too. Unassigned is the work of sessions without a team.
         </p>
       </.card>
     </Layouts.app>
@@ -142,6 +149,21 @@ defmodule GearedWeb.OverviewLive do
       </span>
     </.th>
     """
+  end
+
+  # The Unassigned row when all spend has a team.
+  defp unassigned(teams) do
+    %{
+      team: nil,
+      deliveries: 0,
+      autonomous_deliveries: 0,
+      human_hours: 0.0,
+      ratio: nil,
+      spend: teams.unassigned,
+      spend_per_delivery: nil,
+      survival: nil,
+      rework: nil
+    }
   end
 
   defp pct(nil), do: "–"

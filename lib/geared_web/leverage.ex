@@ -32,6 +32,7 @@ defmodule GearedWeb.Leverage do
       work_types: Analytics.work_types(filters),
       modes: Analytics.mode_split(filters, period.overview.total),
       cost: cost_data(filters, range_query),
+      priced: Analytics.priced(filters),
       links: links(filters, range_query),
       synced: GearedWeb.Freshness.pull_requests()
     }
@@ -180,6 +181,7 @@ defmodule GearedWeb.Leverage do
         steps={Analytics.CostFlow.waterfall(@report.cost.rows, @report.cost.href)}
       />
       <.empty :if={@report.cost.total == 0}>No spend in this period.</.empty>
+      <CostViz.priced id="waterfall-priced" priced={@report.priced} class="mt-2" />
       <p class="mt-2 text-xs text-muted-foreground">
         Select an orange step to see its sessions, as in the flow below. These steps are measured spend. The savings on the Context page are estimates of what a change in work could save, and Geared never adds them to these numbers.
       </p>

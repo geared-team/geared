@@ -95,4 +95,81 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#calendar-human svg")
     assert has_element?(view, "#calendar-off-hours", "Overnight and weekend agent time")
   end
+
+  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
+
+  # A priced Claude Code request with 1,000 tokens.
+  defp claude_request(session, team, cost) do
+    resource = if team, do: %{"attributes" => [attr("team.name", team)]}, else: %{}
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => resource,
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", session),
+                    attr("request_id", "r-#{session}"),
+                    attr("model", "claude-sonnet-5-5"),
+                    attr("cost_usd", "#{cost}"),
+                    attr("input_tokens", "1000")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  test "the cost tables end with Unassigned, and unpriced usage is never $0", %{conn: conn} do
+    claude_request("c1", "platform", 3.0)
+    claude_request("c2", nil, 1.0)
+
+    # A Codex request of a model without a list price has no cost.
+    Geared.Activity.insert(Geared.Activity.Event, [
+      %{
+        source: "otel",
+        source_key: "codex-unpriced",
+        agent: "codex",
+        name: "codex.sse_event",
+        kind: "request",
+        session_id: "x1",
+        time: DateTime.add(DateTime.utc_now(), -3600),
+        data: %{"model" => "gpt-unlisted", "input_tokens" => 2000, "output_tokens" => 0},
+        attributes: %{"team.name" => "platform"}
+      }
+    ])
+
+    # Cursor sends hooks, but no tokens and no cost.
+    Geared.Ingest.hook(%{"conversation_id" => "k1", "hook_event_name" => "stop"}, %{
+      "x-geared-agent" => "cursor"
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/usage?range=7d")
+
+    # $3.00 for platform and $1.00 Unassigned add up to the spend of $4.00.
+    assert has_element?(view, "#stat-cost", "$4.00")
+    assert has_element?(view, "#cost-by-team", "platform")
+    assert has_element?(view, "#cost-by-team", "$3.00")
+    assert has_element?(view, "#cost-by-team", "Unassigned")
+    assert has_element?(view, "#cost-by-team", "$1.00")
+    assert has_element?(view, "#team-coverage", "75%")
+
+    assert has_element?(view, "#models", "gpt-unlisted")
+    assert has_element?(view, "#models", "not priced")
+    assert has_element?(view, "#model-coverage", "100%")
+
+    # 2,000 of the 4,000 tokens have a cost.
+    assert has_element?(view, "#spend-priced-share", "50% of the tokens")
+    assert has_element?(view, "#spend-priced-codex", "Codex: 1 session without a cost")
+    assert has_element?(view, "#spend-priced-cursor", "Cursor: 1 session without a cost")
+    refute has_element?(view, "#spend-priced-claude_code")
+  end
 end

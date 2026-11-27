@@ -66,6 +66,8 @@ defmodule GearedWeb.ContextLiveTest do
     {:ok, view, _html} = live(conn, ~p"/context?range=7d&person=bo@acme.dev")
 
     assert has_element?(view, "#by-type", "$0.00")
+    assert has_element?(view, "#by-type-priced-share", "0% of the tokens")
+    assert has_element?(view, "#by-type-priced-codex", "Codex: 1 session without a cost")
     refute has_element?(view, "#by-type", "$2.00")
     refute has_element?(view, "#by-type", "$1.20")
   end

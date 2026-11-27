@@ -49,6 +49,7 @@ defmodule GearedWeb.ContextLive do
       savings: Savings.estimates(filters),
       thresholds: Savings.thresholds(),
       by_type: by_type,
+      priced: Analytics.priced(filters),
       type_total: by_type |> Map.values() |> Enum.sum(),
       ages: Analytics.cost_by_age(filters),
       tools: Analytics.context_by_tool(filters) |> Enum.take(12),
@@ -95,8 +96,9 @@ defmodule GearedWeb.ContextLive do
               )
           } />
           <p class="mt-3 text-xs text-muted-foreground">
-            The cost that the agents report, split by token type in proportion to list prices. A request without a reported cost adds $0.00 here. The savings below are an estimate at list prices, so they can show a value for these requests.
+            The cost that the agents report, split by token type in proportion to list prices. A request without a cost adds nothing here, and the line below counts it. The savings below are an estimate at list prices, so they can show a value for these requests.
           </p>
+          <GearedWeb.CostViz.priced id="by-type-priced" priced={@priced} class="mt-1" />
         </.card>
 
         <.card id="by-age" title="Cost per request by session age">

@@ -4,7 +4,7 @@ defmodule GearedWeb.DashboardLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.Health
+  alias Geared.Analytics.{Allocation, Health}
   alias GearedWeb.{Charts, CostViz, Metrics}
 
   @token_types [
@@ -73,6 +73,9 @@ defmodule GearedWeb.DashboardLive do
       sessions_by: values(series.rows, :sessions),
       tokens_by: values(series.rows, :tokens),
       cost_by: values(series.rows, :cost),
+      by_team: Allocation.split(s.cost_by_team, s.headline.cost, &elem(&1, 0), &elem(&1, 1)),
+      by_model: Allocation.split(s.models, s.headline.cost, & &1.model, & &1.cost),
+      priced: Analytics.priced(filters),
       token_total: s.tokens |> Map.values() |> Enum.sum(),
       tool_calls: Enum.sum_by(s.tool_results, & &1.calls),
       tool_failures: Enum.sum_by(s.tool_results, & &1.failures),
@@ -168,6 +171,7 @@ defmodule GearedWeb.DashboardLive do
           }
         />
       </section>
+      <CostViz.priced id="spend-priced" priced={@priced} class="-mt-3" />
 
       <section id="trends" class="grid gap-3 lg:grid-cols-3">
         <.card id="trend-sessions" title="Sessions">
@@ -255,24 +259,22 @@ defmodule GearedWeb.DashboardLive do
 
         <.card id="models" title="Models">
           <.rows rows={
-            for m <- @s.models do
-              {"#{m.model || "unknown"} · #{agent_label(m.agent)}",
-               if(m.cost, do: usd(m.cost), else: "not priced"), compact(m.tokens), nil,
-               m.model &&
-                 Filters.path(@range, @access, "/sessions", model: m.model, agent: m.agent)}
-            end
+            for m <- @by_model.rows do
+              {"#{m.model} · #{agent_label(m.agent)}", cost_text(m.cost), compact(m.tokens), nil,
+               Filters.path(@range, @access, "/sessions", model: m.model, agent: m.agent)}
+            end ++ [unassigned(@by_model, "–")]
           } />
-          <.empty :if={@s.models == []} />
+          <CostViz.coverage id="model-coverage" noun="Models" coverage={@by_model.coverage} />
         </.card>
 
         <.card id="cost-by-team" title="Cost by team">
           <.rows rows={
-            for {team, cost} <- @s.cost_by_team do
-              {team || "no team.name", usd(cost), share_label(cost, @s.headline.cost), nil,
-               team && Filters.path(@range, @access, "/sessions", team: team)}
-            end
+            for {team, cost} <- @by_team.rows do
+              {team, cost_text(cost), share_label(cost, @s.headline.cost), nil,
+               Filters.path(@range, @access, "/sessions", team: team)}
+            end ++ [unassigned(@by_team, share_label(@by_team.unassigned, @s.headline.cost))]
           } />
-          <.empty :if={@s.cost_by_team == []} />
+          <CostViz.coverage id="team-coverage" noun="Teams" coverage={@by_team.coverage} />
         </.card>
 
         <.card id="tool-errors" title="Tool errors">
@@ -334,7 +336,7 @@ defmodule GearedWeb.DashboardLive do
                 {t.requests} req
               </dd>
               <dd class="w-24 text-right text-xs tabular-nums">
-                {if t.cost, do: usd(t.cost), else: "not priced"}
+                {cost_text(t.cost)}
               </dd>
             </div>
           </dl>
@@ -388,9 +390,7 @@ defmodule GearedWeb.DashboardLive do
                 </td>
                 <td class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
                 <td class="py-2.5 pr-4 text-muted-foreground">{ago(row.last_seen)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {if row.cost, do: usd(row.cost), else: "–"}
-                </td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{cost_text(row.cost)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{compact(row.tokens)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {int(row.measures["lines_added"])}
@@ -495,6 +495,9 @@ defmodule GearedWeb.DashboardLive do
 
   defp budget_share(burn),
     do: " of the #{usd(burn.budget)} budget, #{round(burn.spent / burn.budget * 100)}%"
+
+  # The last row of an allocation card: the spend without a team or model.
+  defp unassigned(allocation, extra), do: {"Unassigned", usd(allocation.unassigned), extra, nil}
 
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v
