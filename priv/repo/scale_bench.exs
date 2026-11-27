@@ -212,6 +212,25 @@ pages = [
        f.until
      )
    end},
+  # The change impact reads up to 6 weeks on each side of a change. The
+  # change is `days` before the end, at most 6 weeks.
+  {"/changes (impact)", fn f ->
+     days = min(DateTime.diff(f.until, f.since, :day), 42)
+     at = DateTime.add(f.until, -days * 86_400)
+     a = %Geared.Annotations.Annotation{id: 0, at: at, team: team}
+     Geared.Annotations.Impact.estimate(a, access, [a], f.until)
+   end},
+  # The chart of parallel sessions on the people page, and the drivers
+  # page, read the whole weeks of the window.
+  {"/people (parallel)", fn f ->
+     weeks = max(div(DateTime.diff(f.until, f.since, :day), 7), 1)
+     rows = Geared.Analytics.Drivers.team_weeks(access, weeks, f.until)
+     Geared.Analytics.Drivers.trend(for r <- rows, r.parallel && r.leverage, do: {r.parallel, r.leverage})
+   end},
+  {"/drivers", fn f ->
+     weeks = max(div(DateTime.diff(f.until, f.since, :day), 7), 1)
+     access |> Geared.Analytics.Drivers.team_weeks(weeks, f.until) |> Geared.Analytics.Drivers.matrix()
+   end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
   # A lead: the person rows of every person of the view.

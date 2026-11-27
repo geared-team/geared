@@ -772,6 +772,34 @@ The usage page shows agent time and human steering time by weekday and hour of d
 
 The calendar follows the minimum group of the page. It has no view for one person. The minimum group applies to the whole view, not to each cell, so one cell can hold the time of one person.
 
+## Parallel sessions and practice drivers
+
+### Parallel sessions
+
+The team view of the people page (`/people?view=team`) shows a chart: each dot is one team in one week. The x axis is the average number of sessions that run at the same time while a person is active. The y axis is Leverage. The color is the escape rate of the deliveries of the team week, in four bands of one hue. A smoothed trend with its 95% band shows from 20 team weeks with a delivery.
+
+- **Run time:** a session runs from a human prompt through its turn and through the wait after it, when the wait is 15 minutes or less. This is the human interval of "Habit, seats and supervision load".
+- **Active time:** a person is active while at least one of their sessions runs.
+- **Parallel sessions of a team week:** the run time of all sessions of its people divided by their active time. It is 1 when each person works in one session at a time, and 2 when each person always has two sessions that run.
+- **Trend:** a local linear smoother with tricube weights over 75% of the points, and a band from 200 bootstrap samples of the team weeks.
+- **Minimum group:** a team week with fewer than 5 people has no dot. A team week without a delivery has no Leverage, so it has no dot.
+
+The supervision load counts a different number: the daily peak of sessions in a turn at the same time. The internal thread of the Codex terminal UI is a session without a marker, so it adds a little run time.
+
+### Practice drivers
+
+The page `/drivers` shows which practices go with better outcomes. Only admins and leads can open it, as for the team views of the people page. A lead sees their own teams.
+
+Each cell is the Spearman rank correlation of one practice and one outcome over the team weeks of the period (4, 13 or 26 weeks, the default is 13), with a 95% interval from the Fisher transform with the variance 1.06 / (n - 3). Click a cell to see the team weeks behind it. The page says "Correlation, not proof".
+
+- **Outcomes:** Leverage, Cost and Slip of each team week, with the rules of the overview.
+- **Practices:** the share of human turns in plan mode, the MCP servers that each session used (tool names `mcp__<server>__…`), the share of tool approvals by a rule, the relay share of the steering and relay turns (see "Turn classes"), the median own length of the prompts (as the bucket of the client) and the parallel sessions. The plan mode, relay and prompt length need 50 human turns in the team week.
+- **CLAUDE.md size:** not collected. The client sends only a hash of `CLAUDE.md`, so the row says "Not collected".
+- **Color:** blue for a positive correlation, magenta for a negative one, three steps each by the size of rho. A positive correlation is not good or bad: a higher Cost is worse, a higher Leverage is better.
+- **Blank cell:** fewer than 30 team weeks with both values, no variation, or an interval that includes 0. The cell shows n.
+
+Limits: the weeks of one team are not independent, so the interval is too narrow. A third factor, such as the kind of work or the size of the team, can drive both values. Data from OpenTelemetry alone has no turn features, so its plan mode, relay and prompt length rows stay blank. The demo data has 4 teams and 28 days, so the page shows "Not enough data".
+
 ## Changes: before and after
 
 The changes page answers the question "did the change help?". Examples: "we switched the default model to Opus 5.5 on the 3rd", "we rolled out CLAUDE.md v2", "team Platform started using the review skill".
@@ -807,6 +835,20 @@ Rules:
 - **Overlap:** when another change falls inside the windows, the page shows a warning. Two changes overlap when one of them is for all teams, or when both are for the same team.
 
 The comparison shows what changed in the same period. It does not show that the change caused it.
+
+### Change impact by week
+
+Below the comparison, the page shows the weekly Leverage, Cost and Slip of the team of the change against a comparison group: a difference in differences. Each metric has its own chart.
+
+- **Weeks:** 7-day weeks from the time of the change, at most 6 before and 6 after it. Only complete weeks count. A week after the change must end before now, and a week before it must start after the first data.
+- **Comparison teams:** the other teams that you may see, without the teams that have their own change in these weeks. A lead gets no numbers of a team outside their teams. A change for all teams has no comparison group, so the page shows no estimate.
+- **Team weeks:** the numbers of each team in each week come from the same rules as the overview (`Geared.Analytics.TeamWeeks`). A team week with fewer than 5 people is not in the means (see "Minimum group").
+- **Chart:** the mean of the team with the change, and the mean of the comparison teams moved to the same level before the change. The gap after the change is the effect.
+- **Effect:** the change of the mean of the team with the change from before to after, minus the same change of the comparison teams.
+- **Band:** the 2.5% and 97.5% quantiles of the effect over 2,000 bootstrap samples. Each sample draws the team weeks of each of the four groups again, with replacement. The seed is fixed, so the band is the same at each load.
+- **Not enough data:** each of the four groups (with and without the change, before and after) needs 3 team weeks with a value, and the comparison group needs 2 teams. Below this size, one team week can move the effect by its whole value.
+
+Limits: the estimate assumes that both groups would move in parallel without the change. The weeks of one team are not independent, so the band is too narrow when a team has a trend of its own. Another change in the same weeks shows a warning.
 
 ## Savings estimates
 
@@ -909,6 +951,7 @@ Where the rules apply:
 
 - **Overview:** the rows by team, with "Other teams". When the total is hidden, the page shows a notice and the leverage map instead of the three answers, the modes, the attention, the work types, the spend flow and the findings. The change from the previous period shows only when the previous total is not hidden.
 - **Leverage map:** each week on its own. A team with fewer than 5 people in a week has no dot, and the small teams together get an "Other teams" dot when they are large enough.
+- **Change impact, parallel sessions and drivers:** each team week on its own. A team week with fewer than 5 people has no numbers, and these views have no "Other teams" group.
 - **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 or rule 4 hides its total. The notice links to the same page for each team that the viewer may choose. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
 - **People page:** the rows by team and the team rows of the supervision load follow rule 1. The count of active people and the chart of active people per week are a total over the teams of the view, and rules 2 and 4 apply to them. Only a lead or an admin opens this page, and they may see every person of the page. So these rules hide no number on this page today. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them. The table of Leverage, Cost and Slip by person and the person map follow the role rules, not the minimum group. The agent fleet is a total over the teams of the view, so rules 2 and 4 apply to it.
 - **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.
@@ -997,11 +1040,12 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Skills (`/skills`):** adoption of each skill by team with a weekly trend, installed and used skills, the lifecycle of each skill, sessions with a skill against other sessions, and the skills of each person (see "Skills").
 - **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** Leverage, Cost and Slip for each person in a table that sorts on each column, the map of human hours and deliveries for each person, active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. The team view (`/people?view=team`) has the agent fleet. Only a lead or an admin opens the page. A member goes to their own person page.
+- **People (`/people`):** Leverage, Cost and Slip for each person in a table that sorts on each column, the map of human hours and deliveries for each person, active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. The team view (`/people?view=team`) has the agent fleet and the parallel sessions against Leverage by team week (see "Parallel sessions"). Only a lead or an admin opens the page. A member goes to their own person page.
 - **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, the same three numbers for each of the last 8 weeks, their agent profile, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests. A member opens only their own person page.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. The spend of the month against the budget, the activity calendar (see "Cost charts"), tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
-- **Changes (`/changes`):** the changes that people marked, and the numbers before and after the selected change (see "Changes: before and after").
+- **Changes (`/changes`):** the changes that people marked, the numbers before and after the selected change, and its impact by week against the comparison teams (see "Changes: before and after").
+- **Drivers (`/drivers`):** the rank correlation of practices and outcomes over team weeks, for admins and leads (see "Practice drivers").
 - **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
 - **Session (`/sessions/:id`):** the anatomy of the session (see "Session anatomy"), then the table of its prompts, model requests, tool calls, decisions and errors, with a running cost.
 - **Attention (`/attention`):** the attention flow and the escape rate by relay share (see "Attention flow").

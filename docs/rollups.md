@@ -1,6 +1,6 @@
 # Rollups: design
 
-This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups. Section 12 adds the day rows and the first links of pull requests. Section 14 has the timings of the flow charts, the attention page and the labels page. Section 16 has the human segments, the old and the new human hours, and their timings.
+This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups. Section 12 adds the day rows and the first links of pull requests. Section 14 has the timings of the flow charts, the attention page and the labels page. Section 16 has the human segments, the old and the new human hours, and their timings. Section 17 has the skills page. Section 18 has the cost charts, and section 19 the per-person numbers. Section 20 has the timings of the team weeks: the change impact, the parallel sessions and the drivers page.
 
 ## 1. Measured timings
 
@@ -530,7 +530,6 @@ The new cards alone, from `priv/repo/scale_bench.exs`, median of 3 runs after a 
 The model row is the whole `/outcomes` load plus `main_models/2`, in a run at a high load. Alone, `main_models/2` took 87 ms at 30 days and 340 ms at 90 days on `geared_scale_phasec`, before the rebase onto the human segments.
 
 In the calendar card, the human steering query takes 340 to 450 ms at 30 days and 1.8 to 2.6 s at 90 days. The agent time query takes about 300 ms and 760 ms. A first version read the engaged spans of `session_spans` for the human layer: 230 ms at 30 days and 580 to 870 ms at 90 days. The spans also have the time while the agent runs, which the agent layer already shows, so the layer now reads only the waits. A rollup of the waits by person and hour would make the card faster. It is not built, because the card does not hold up the page.
-||||||| parent of 8027e51 (docs: Describe the per-person numbers and record the people page timings)
 
 
 ## 19. Per-person numbers on the people pages
@@ -567,3 +566,32 @@ One run of `priv/repo/scale_bench.exs` with 5 runs for each cell, under the same
 | `/people` | 2,496 ms | 8,921 ms |
 | `/people?view=team` | 1,937 ms | 6,446 ms |
 | `/people/:person` | 4,322 ms | 5,249 ms |
+
+## 20. Team weeks: change impact, parallel sessions and drivers
+
+The change impact on `/changes`, the chart of parallel sessions on `/people` and the page `/drivers` read one row for each team and week (`Geared.Analytics.TeamWeeks`). The rows come from the rollups and from the pull request tables, in six queries that run at the same time. Each query groups its rows by team and week, so the number of queries does not grow with the number of weeks:
+
+- `session_hours` (with `hours: true`): the spend, the sessions and the people of each team week.
+- `session_spans`: the human time, cut at the week edges, with `Timing.human_sql/0` and `Timing.union_seconds/2`, and the run time of the sessions for the parallel sessions.
+- `session_turns`: one count for each distinct feature tuple. Elixir classifies each tuple once (`TurnClasses.classify/2`).
+- `session_hour_decisions`: the approvals by a person and by a rule.
+- `session_hour_tools`: the distinct MCP servers of each session. The query reads only the tool rows that start with `mcp__`. The first version counted the servers over all tool rows and took 4.8 s at 13 weeks.
+- `pull_requests` and `direct_deliveries`: the deliveries, with the team and the mode of their session, as `Geared.Analytics.Overview` finds them.
+
+The weeks start at a whole UTC hour, so each hour row falls into one week. The day rows have no day column, so these queries read the hour rows.
+
+A test compares the outcomes of one week with `Analytics.overview/1`.
+
+Timings on `geared_scale_phasec`, from `priv/repo/scale_bench.exs`: median of 3 runs after a warm-up run, with the 15 s timeout. The laptop had a load average of 11 to 18 from other work during the runs, so the numbers are high. Under the same load, the comparison of `/changes` without the impact took 10 s at 30 days and 34 s at 90 days, against 2.4 s in section 11.
+
+| Work | 30 days | 90 days |
+|---|---|---|
+| Change impact (`Impact.estimate/4`, 10 weeks at 30 days, 12 weeks at 90 days) | 1.4 s | 1.5 s |
+| Parallel sessions on `/people` (4 and 12 weeks, with the trend) | 0.53 s | 1.5 s |
+| `/drivers` (4 and 12 weeks, the matrix) | 0.42 s | 1.3 s |
+
+- `TeamWeeks.rows/4` alone took 0.21 s for 4 weeks and 1.3 s for 13 weeks in a run with a load average of 12.
+- The change impact reads up to 12 weeks for each change, so its time does not depend on the range of the page. It adds to the comparison of `/changes`.
+- The bootstrap of the impact (3 metrics, 2,000 samples) and of the trend (200 samples of 24 fits) takes less than 0.1 s.
+- The slowest queries at 13 weeks: the hour rows of `session_hours` (1.2 s), the MCP servers (1.1 s), the turns (0.8 s) and the human time (0.5 s), at the same time.
+- The demo data has 4 teams and 28 days: at most 16 team weeks, and fewer with 5 people. So the drivers page shows "Not enough data" there, and the change impact shows "Not enough data" for the platform change.
