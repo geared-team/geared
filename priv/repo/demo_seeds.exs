@@ -346,11 +346,15 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           }
         end
 
-      # People approve `mix test` by hand in some Claude Code sessions.
+      # The time of the typed prompt i of the session.
+      prompt_at = fn i -> DateTime.add(start, trunc(i / (hours * 3 + 1) * hours * 3600)) end
+
+      # People approve `mix test` by hand in some Claude Code sessions. As in
+      # real captures, a decision comes in a turn: after the first prompt.
       prompts =
         for i <- 1..3, agent == "claude_code", not autonomous, :rand.uniform() < 0.3 do
           %{
-            "timeUnixNano" => nanos.(DateTime.add(start, i * 300)),
+            "timeUnixNano" => nanos.(DateTime.add(prompt_at.(1), i * 60)),
             "body" => %{"stringValue" => "claude_code.tool_decision"},
             "attributes" =>
               ids ++
@@ -368,7 +372,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
       typed =
         for i <- 1..max(1, trunc(hours * 3)), not autonomous do
           %{
-            "timeUnixNano" => nanos.(DateTime.add(start, trunc(i / (hours * 3 + 1) * hours * 3600))),
+            "timeUnixNano" => nanos.(prompt_at.(i)),
             "body" => %{"stringValue" => "#{agent}.user_prompt"},
             "attributes" =>
               ids ++ [attr.("prompt_length", if(:rand.uniform() < 0.25, do: 8, else: trunc(uniform.(40, 600))))]
