@@ -51,16 +51,41 @@ defmodule Geared.Ingest do
   stored, because it has the command output. Returns the number of rows.
   """
   def hook(body, headers, team \\ nil) do
-    rows =
+    {rows, lists} =
       body
       |> Hook.rows(headers)
       |> Enum.map(&put_team(&1, team))
       |> Enum.map(&put_session_team/1)
+      |> Enum.map_reduce([], &take_skills/2)
 
     count = Activity.insert(Event, rows)
+
+    Repo.insert_all("session_skills", lists,
+      on_conflict: :nothing,
+      conflict_target: [:session_id, :list]
+    )
+
     if count > 0, do: Activity.broadcast("hook")
     count
   end
+
+  # The installed skills of a session start go to `session_skills`, one row
+  # for each session and list, so the skills page reads a narrow table
+  # (`Geared.Analytics.Skills`). The event keeps the hashes.
+  defp take_skills(%{kind: "session_config", data: %{"skills" => skills} = data} = row, lists) do
+    list = :crypto.hash(:sha256, Jason.encode!(skills)) |> Base.encode16(case: :lower)
+
+    skill_list = %{
+      session_id: row.session_id,
+      time: row.time,
+      list: binary_part(list, 0, 16),
+      skills: skills
+    }
+
+    {%{row | data: Map.delete(data, "skills")}, [skill_list | lists]}
+  end
+
+  defp take_skills(row, lists), do: {row, lists}
 
   # Hook processes do not always get OTEL_RESOURCE_ATTRIBUTES. The team then
   # comes from the OpenTelemetry rows of the same session.

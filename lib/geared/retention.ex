@@ -5,8 +5,9 @@ defmodule Geared.Retention do
 
   Rules:
 
-  - Raw rows are `events`, `metric_points` and `otlp_payloads`. An event or
-    a metric point is old when its `time` is before the limit. A payload is
+  - Raw rows are `events`, `metric_points`, `session_skills` and
+    `otlp_payloads`. An event, a metric point or a skill list is old when
+    its `time` is before the limit. A payload is
     old when Geared received it before the limit and no row comes from it
     any more.
   - Geared keeps the links between sessions and pull requests (`pull_request`
@@ -71,6 +72,11 @@ defmodule Geared.Retention do
         ),
       metric_points:
         batches(from(p in "metric_points", where: p.time < ^limit, select: p.id), "metric_points"),
+      session_skills:
+        batches(
+          from(s in "session_skills", where: s.time < ^limit, select: s.id),
+          "session_skills"
+        ),
       otlp_payloads:
         batches(
           from(p in "otlp_payloads",

@@ -109,6 +109,16 @@ defmodule Geared.RetentionTest do
       request(at)
       human_seconds(at)
       hook(%{"hook_event_name" => "Stop"}, at)
+
+      hook(
+        %{
+          "hook_event_name" => "SessionStart",
+          "geared_config" => %{
+            "skills" => [%{"name" => "review-#{DateTime.to_unix(at)}", "scope" => "project"}]
+          }
+        },
+        at
+      )
     end
 
     hook(
@@ -131,7 +141,8 @@ defmodule Geared.RetentionTest do
 
     payloads = Repo.aggregate("otlp_payloads", :count)
 
-    assert %{events: 2, metric_points: 1, otlp_payloads: 0} = Retention.run(now)
+    assert %{events: 3, metric_points: 1, session_skills: 1, otlp_payloads: 0} =
+             Retention.run(now)
 
     kinds =
       from(e in Geared.Activity.Event, select: {e.kind, e.time}, order_by: [e.kind, e.time])
@@ -142,10 +153,12 @@ defmodule Geared.RetentionTest do
                {"commit", outside},
                {"pull_request", outside},
                {"request", inside},
+               {"session_config", inside},
                {"turn_end", inside}
              ])
 
     assert times(Geared.Activity.MetricPoint) == [inside]
+    assert times("session_skills") == [DateTime.to_naive(inside)]
 
     # The payloads were received now, so they are not old yet. A payload
     # that is old and has no rows left goes.
