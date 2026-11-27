@@ -217,6 +217,16 @@ defmodule Geared.Ingest.HookTest do
 
     assert DateTime.to_unix(time) == two_hours_ago
 
+    # A new client sends milliseconds, and the same limits apply.
+    millis = DateTime.to_unix(DateTime.utc_now(), :millisecond) - 7_200_123
+
+    assert [%{time: time}] = Hook.rows(commit, Map.put(@headers, "x-geared-time", "#{millis}"))
+    assert DateTime.to_unix(time, :millisecond) == millis
+
+    old = DateTime.to_unix(DateTime.utc_now(), :millisecond) - 31 * 86_400_000
+    assert [%{time: time}] = Hook.rows(commit, Map.put(@headers, "x-geared-time", "#{old}"))
+    assert abs(DateTime.diff(time, DateTime.utc_now())) < 5
+
     future = DateTime.add(DateTime.utc_now(), 86_400) |> DateTime.to_unix()
     assert [%{time: time}] = Hook.rows(commit, Map.put(@headers, "x-geared-time", "#{future}"))
     assert abs(DateTime.diff(time, DateTime.utc_now())) < 5

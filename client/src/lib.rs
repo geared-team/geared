@@ -346,12 +346,14 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
                 .unwrap_or_else(|_| ".".into())
         });
 
-    // The time of the event, so an event that waits in the queue keeps it.
-    let secs = SystemTime::now()
+    // The time of the event in Unix milliseconds, so an event that waits in
+    // the queue keeps it, and a hook time and an OpenTelemetry time of the
+    // same second keep their order.
+    let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_millis())
         .unwrap_or(0);
-    let mut headers = json!({ "x-geared-agent": opts.agent, "x-geared-time": secs.to_string() });
+    let mut headers = json!({ "x-geared-agent": opts.agent, "x-geared-time": millis.to_string() });
     if let Some(team) = &opts.team {
         headers["x-geared-team"] = json!(team);
     }

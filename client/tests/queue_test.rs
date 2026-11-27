@@ -479,7 +479,9 @@ fn queues_events_in_order_with_the_headers_of_the_request() {
     assert_eq!(header("x-geared-agent"), Some("claude_code"));
     assert_eq!(header("x-geared-team"), Some("platform"));
     assert_eq!(header("authorization"), Some("Bearer gt_abc"));
-    assert!(header("x-geared-time").unwrap().parse::<u64>().is_ok());
+    // Unix milliseconds: 13 digits until the year 2286.
+    let time = header("x-geared-time").unwrap().parse::<u64>().unwrap();
+    assert!((1_700_000_000_000..10_000_000_000_000).contains(&time));
     assert!(body.contains("\"tool_use_id\":\"toolu_1\""));
 }
 

@@ -296,6 +296,8 @@ The `client` folder has the Geared client, a small Rust program. It works like t
 4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
 5. Only one sync runs at a time. Geared ignores an event that it already has, so a second send is safe.
 
+The client puts the time of each event in the `x-geared-time` header, in Unix milliseconds, when it queues the event. So a hook time and an OpenTelemetry time keep their order also in the same second. Geared also accepts the Unix seconds of older clients: it reads a value under 10^11 as seconds. A time more than 30 days old or more than 5 minutes in the future is not trusted, and Geared uses the time of arrival.
+
 Older clients sent the command and the output of `git commit` and `gh pr create`. Geared still accepts that shape, reads the SHA and the URL from it with the same rules, and stores nothing else.
 
 The fields that the client sends. A field with a fixed list of values sends `other` for a value that is not in the list, so it never carries free text.

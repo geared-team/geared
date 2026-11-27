@@ -19,8 +19,10 @@ defmodule Geared.Ingest.Hook do
   - `x-geared-head`: the SHA of `HEAD` after the command.
   - `x-geared-team`: the team, the same as `team.name` in the OpenTelemetry
     resource attributes.
-  - `x-geared-time`: the time of the event in Unix seconds. The client sets
-    it when it queues the event, so a late event keeps its time.
+  - `x-geared-time`: the time of the event in Unix milliseconds. Older
+    clients send Unix seconds, and Geared reads a value under 10^11 as
+    seconds. The client sets it when it queues the event, so a late event
+    keeps its time.
 
   Three lifecycle events also count:
 
@@ -401,13 +403,16 @@ defmodule Geared.Ingest.Hook do
   defp own_session("codex"), do: %{"own_session" => true}
   defp own_session(_agent), do: %{}
 
-  # A time more than 30 days old or in the future is not trusted.
+  # Unix milliseconds, or Unix seconds from an older client: 10^11 seconds
+  # is the year 5138, and 10^11 milliseconds is 1973. A time more than 30
+  # days old or more than 5 minutes in the future is not trusted.
   defp event_time(value) do
     now = DateTime.utc_now()
 
     with true <- is_binary(value),
-         {secs, ""} <- Integer.parse(value),
-         {:ok, time} <- DateTime.from_unix(secs),
+         {n, ""} <- Integer.parse(value),
+         {:ok, time} <-
+           DateTime.from_unix(n, if(n < 100_000_000_000, do: :second, else: :millisecond)),
          true <- DateTime.diff(now, time) in -300..(30 * 86_400) do
       DateTime.add(time, 0, :microsecond)
     else
