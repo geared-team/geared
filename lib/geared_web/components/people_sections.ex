@@ -25,19 +25,30 @@ defmodule GearedWeb.PeopleSections do
 
   @doc """
   The rows of `Geared.Analytics.People.numbers/1` sorted by `key` in `dir`
-  (`"asc"` or `"desc"`). A row without a value sorts last in both
-  directions, and the row without a person is always last.
+  (`"asc"` or `"desc"`). For a ratio column, a row with a small sample sorts
+  after the rows with a stable sample, so a ratio from 2 deliveries does not
+  lead the table. A row without a value sorts last in both directions, and
+  the row without a person is always last.
   """
   def sort(rows, key, dir) do
-    field = if key == "person", do: :person, else: field(key)
+    {field, small} = if key == "person", do: {:person, nil}, else: column(key)
     {known, unknown} = Enum.split_with(rows, &(&1.person != nil))
     {valued, empty} = Enum.split_with(known, &(Map.fetch!(&1, field) != nil))
 
-    Enum.sort_by(valued, &Map.fetch!(&1, field), if(dir == "asc", do: :asc, else: :desc)) ++
+    {small_rows, stable} =
+      Enum.split_with(valued, &(small != nil and Geared.Analytics.People.small_sample(&1)[small]))
+
+    order = if dir == "asc", do: :asc, else: :desc
+
+    Enum.sort_by(stable, &Map.fetch!(&1, field), order) ++
+      Enum.sort_by(small_rows, &Map.fetch!(&1, field), order) ++
       Enum.sort_by(empty, & &1.person) ++ unknown
   end
 
-  defp field(key), do: @columns |> List.keyfind(key, 0) |> elem(2)
+  defp column(key) do
+    {_, _, field, _, small} = List.keyfind(@columns, key, 0)
+    {field, small}
+  end
 
   attr :rows, :list, required: true
   attr :teams, :map, required: true, doc: "person => team"
