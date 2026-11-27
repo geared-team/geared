@@ -3,7 +3,8 @@ defmodule GearedWeb.PeopleLive do
   The people of the teams of the viewer: Leverage, Cost and Slip of each
   person, adoption, seats and the supervision load. The team view
   (`view=team`) has the agent fleet. Only a lead or an admin opens the
-  page: a member goes to their own person page.
+  page: a member goes to their own person page. The table sorts by name
+  until the viewer picks a column, so the page does not open on a rank.
   """
 
   use GearedWeb, :live_view
@@ -31,8 +32,11 @@ defmodule GearedWeb.PeopleLive do
   @impl true
   def handle_params(params, _uri, socket) do
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    sort = if params["sort"] in PeopleSections.sort_keys(), do: params["sort"], else: "leverage"
-    dir = if params["dir"] == "asc", do: "asc", else: "desc"
+    sort = if params["sort"] in PeopleSections.sort_keys(), do: params["sort"], else: "person"
+
+    dir =
+      if params["dir"] in ~w(asc desc), do: params["dir"], else: PeopleSections.default_dir(sort)
+
     view = if params["view"] == "team", do: "team", else: "people"
 
     authorize(socket, params, :person, fn socket ->

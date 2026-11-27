@@ -24,6 +24,10 @@ defmodule GearedWeb.PeopleSections do
   @doc "The sort keys of the people table."
   def sort_keys, do: ["person" | Enum.map(@columns, &elem(&1, 0))]
 
+  @doc "The first direction of a sort key: names from A to Z, numbers from the largest."
+  def default_dir("person"), do: "asc"
+  def default_dir(_key), do: "desc"
+
   @doc """
   The rows of `Geared.Analytics.People.numbers/1` sorted by `key` in `dir`
   (`"asc"` or `"desc"`). For a ratio column, a row with a small sample sorts
@@ -116,7 +120,13 @@ defmodule GearedWeb.PeopleSections do
   attr :href, :any, required: true
 
   defp sort_link(assigns) do
-    next = if assigns.sort == assigns.key and assigns.dir == "desc", do: "asc", else: "desc"
+    next =
+      cond do
+        assigns.sort != assigns.key -> default_dir(assigns.key)
+        assigns.dir == "desc" -> "asc"
+        true -> "desc"
+      end
+
     assigns = assign(assigns, next: next)
 
     ~H"""

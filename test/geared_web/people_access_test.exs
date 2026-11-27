@@ -102,6 +102,15 @@ defmodule GearedWeb.PeopleAccessTest do
 
   defp people(rows), do: rows |> Enum.map(& &1.person) |> Enum.sort()
 
+  defp row_ids(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#person-numbers-table tbody tr")
+    |> Enum.map(&LazyHTML.attribute(&1, "id"))
+    |> List.flatten()
+  end
+
   test "a member gets only their own numbers and their own person page", %{member: member} do
     assert people(People.numbers(filters(member))) == ["wendy@acme.com"]
     # Another person in the params changes nothing.
@@ -172,17 +181,23 @@ defmodule GearedWeb.PeopleAccessTest do
 
     assert %{spend: 21.0} = Enum.find(rows, &(&1.person == "pat@acme.com"))
 
-    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/people?sort=spend&dir=desc")
+    conn = log_in_user(build_conn(), admin)
 
-    order =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("#person-numbers-table tbody tr")
-      |> Enum.map(&LazyHTML.attribute(&1, "id"))
-      |> List.flatten()
+    # The table opens sorted by name, and an output column stays a choice.
+    {:ok, view, _} = live(conn, ~p"/people")
+    assert has_element?(view, "#sort-person .hero-chevron-up-micro")
+    assert has_element?(view, ~s(#sort-leverage[href*="sort=leverage"][href*="dir=desc"]))
 
-    assert order == [
+    assert row_ids(view) == [
+             "person-numbers-arno@acme.com",
+             "person-numbers-pat@acme.com",
+             "person-numbers-wally@acme.com",
+             "person-numbers-wendy@acme.com"
+           ]
+
+    {:ok, view, _} = live(conn, ~p"/people?sort=spend&dir=desc")
+
+    assert row_ids(view) == [
              "person-numbers-pat@acme.com",
              "person-numbers-arno@acme.com",
              "person-numbers-wally@acme.com",
