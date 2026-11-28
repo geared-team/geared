@@ -47,6 +47,52 @@ defmodule Geared.Ingest.NormalizeTest do
     assert Normalize.skill_name(String.duplicate("a", 80)) == String.duplicate("a", 64)
   end
 
+  test "an MCP tool has one name for every agent and signal" do
+    tool = fn name, attrs ->
+      Normalize.event(%{name: name, attributes: attrs}).data["tool"]
+    end
+
+    params = &Jason.encode!(%{"mcp_server_name" => &1, "mcp_tool_name" => &2})
+
+    # Claude Code with OTEL_LOG_TOOL_DETAILS=1, in a result and a decision.
+    for name <- ["claude_code.tool_result", "claude_code.tool_decision"] do
+      assert tool.(name, %{
+               "tool_name" => "mcp_tool",
+               "tool_parameters" => params.("my server", "search.docs")
+             }) == "mcp__my_server__search_docs"
+    end
+
+    # Without the details the placeholder stays, an MCP call without a name.
+    assert tool.("claude_code.tool_result", %{"tool_name" => "mcp_tool"}) == "mcp_tool"
+
+    assert tool.("claude_code.tool_result", %{
+             "tool_name" => "mcp_tool",
+             "tool_parameters" => params.("", "search")
+           }) == "mcp_tool"
+
+    # Older Claude Code and the hooks send the full name already.
+    assert tool.("claude_code.tool_result", %{"tool_name" => "mcp__github__get_issue"}) ==
+             "mcp__github__get_issue"
+
+    # Codex: the server is a separate attribute, empty for its own tools.
+    assert tool.("codex.tool_result", %{"tool_name" => "get_issue", "mcp_server" => "github"}) ==
+             "mcp__github__get_issue"
+
+    assert tool.("codex.tool_result", %{
+             "tool_name" => "github__get_issue",
+             "mcp_server" => "github"
+           }) == "mcp__github__get_issue"
+
+    assert "codex_logs" |> events() |> kind("tool_result") |> Enum.map(& &1.data["tool"]) ==
+             ["exec_command", "exec"]
+
+    # A Bash call keeps its name, also with other tool parameters.
+    assert tool.("claude_code.tool_result", %{
+             "tool_name" => "Bash",
+             "tool_parameters" => ~s({"full_command":"ls"})
+           }) == "Bash"
+  end
+
   test "Claude Code requests keep the cost that Claude Code reports" do
     [request] = "claude_logs" |> events() |> kind("request")
 
