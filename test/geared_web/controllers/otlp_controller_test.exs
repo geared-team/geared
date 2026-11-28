@@ -15,11 +15,14 @@ defmodule GearedWeb.OtlpControllerTest do
     conn |> put_req_header("content-type", "application/x-protobuf") |> post(path, body)
   end
 
+  # The rows are a set. Some rows differ only in their value, because the
+  # allowlist drops the attribute that tells them apart, so the sort uses
+  # the whole row.
   defp rows(schema) do
     schema
     |> Repo.all()
     |> Enum.map(&Map.drop(&1, [:__meta__, :id, :payload_id]))
-    |> Enum.sort_by(&{&1.name, &1.time, &1.attributes})
+    |> Enum.sort()
   end
 
   test "stores the raw payload and its derived rows", %{conn: conn} do
