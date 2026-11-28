@@ -28,9 +28,8 @@ defmodule GearedWeb.OverviewLive do
 
   defp load(socket) do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
-    period = Analytics.period(filters)
-
-    overview = period.overview
+    report = Leverage.report_data(filters, nil, DateRange.query(socket.assigns.range))
+    overview = report.period.overview
     teams = Allocation.split(overview.teams, overview.total.spend, & &1.team, & &1.spend)
 
     assign(socket,
@@ -39,7 +38,7 @@ defmodule GearedWeb.OverviewLive do
       teams: teams,
       # The team rows end with the row of the spend without a team.
       team_rows: teams.rows ++ [Enum.find(overview.teams, &is_nil(&1.team)) || unassigned(teams)],
-      report: Leverage.report_data(filters, period, DateRange.query(socket.assigns.range))
+      report: report
     )
   end
 

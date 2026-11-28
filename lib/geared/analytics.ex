@@ -221,12 +221,17 @@ defmodule Geared.Analytics do
     windows = [filters | if(window, do: [window], else: [])]
     days = if window, do: Map.new(windows, &{&1, day_windows(&1)}), else: %{}
 
-    human =
-      Geared.Analytics.Timing.human_seconds_windows(
-        filters,
-        Enum.map(windows, &{&1.since, &1.until}) ++
-          Overview.trail_windows(filters) ++ Enum.flat_map(Map.values(days), &Map.values/1)
-      )
+    %{human: human, baseline: baseline} =
+      concurrently(%{
+        human: fn ->
+          Geared.Analytics.Timing.human_seconds_windows(
+            filters,
+            Enum.map(windows, &{&1.since, &1.until}) ++
+              Overview.trail_windows(filters) ++ Enum.flat_map(Map.values(days), &Map.values/1)
+          )
+        end,
+        baseline: fn -> baseline(filters) end
+      })
 
     with_days = fn w ->
       case days[w] do
@@ -239,8 +244,11 @@ defmodule Geared.Analytics do
       end
     end
 
-    overview = overview(filters, with_days.(filters))
-    previous = if window, do: overview(window, with_days.(window)).total
+    %{overview: overview, previous: previous} =
+      concurrently(%{
+        overview: fn -> overview(filters, with_days.(filters)) end,
+        previous: fn -> if window, do: overview(window, with_days.(window)).total end
+      })
 
     %{
       overview: overview,
@@ -249,10 +257,26 @@ defmodule Geared.Analytics do
       context: %{
         github: Geared.Outcomes.status(),
         coverage: overview.coverage,
-        baseline: baseline(filters),
+        baseline: baseline,
         intervals: intervals(overview.total, previous)
       }
     }
+  end
+
+  @doc """
+  Runs the functions of the map `funs` at the same time and returns a map
+  from each key to the result of its function. Each function runs in a
+  task, so it keeps the store and the organization of the caller
+  (`Geared.ClickHouse`) and the Ecto sandbox of a test.
+  """
+  def concurrently(funs) when is_map(funs) do
+    funs
+    |> Task.async_stream(fn {key, fun} -> {key, fun.()} end,
+      timeout: :infinity,
+      ordered: false,
+      max_concurrency: max(map_size(funs), 1)
+    )
+    |> Map.new(fn {:ok, pair} -> pair end)
   end
 
   # The UTC days of the window, cut at its ends, as a map from the day to

@@ -18,24 +18,33 @@ defmodule GearedWeb.Leverage do
   `who` names the person in the text: "you" or their name.
   """
   def report_data(filters, period \\ nil, range_query \\ %{}, who \\ nil) do
-    period = period || Analytics.period(filters)
+    first =
+      Analytics.concurrently(%{
+        period: fn -> period || Analytics.period(filters) end,
+        attention: fn -> Analytics.attention(filters) end,
+        work_types: fn -> Analytics.work_types(filters) end,
+        cost: fn -> cost_data(filters, range_query) end,
+        priced: fn -> Analytics.priced(filters) end,
+        synced: fn -> GearedWeb.Freshness.pull_requests() end
+      })
 
-    %{
+    period = first.period
+
+    second =
+      Analytics.concurrently(%{
+        findings: fn -> Analytics.findings(filters, period.overview, who || "people") end,
+        trails: fn -> trails(filters, period.human) end,
+        modes: fn -> Analytics.mode_split(filters, period.overview.total) end
+      })
+
+    first
+    |> Map.merge(second)
+    |> Map.merge(%{
       answers: Answers.answers(period.overview.total, period.previous, period.context),
-      findings:
-        filters
-        |> Analytics.findings(period.overview, who || "people")
-        |> Enum.map(&with_range(&1, range_query)),
+      findings: Enum.map(second.findings, &with_range(&1, range_query)),
       map_who: who || "a team",
-      trails: trails(filters, period.human),
-      attention: Analytics.attention(filters),
-      work_types: Analytics.work_types(filters),
-      modes: Analytics.mode_split(filters, period.overview.total),
-      cost: cost_data(filters, range_query),
-      priced: Analytics.priced(filters),
-      links: links(filters, range_query),
-      synced: GearedWeb.Freshness.pull_requests()
-    }
+      links: links(filters, range_query)
+    })
   end
 
   # The lists behind the three answers: the sessions of the spend, and the

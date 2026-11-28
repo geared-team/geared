@@ -33,17 +33,27 @@ defmodule Geared.Analytics.Trim do
   for one person.
   """
   def findings(filters, overview \\ nil, who \\ "people") do
-    overview = overview || Analytics.overview(filters)
+    data =
+      Analytics.concurrently(%{
+        overview: fn -> overview || Analytics.overview(filters) end,
+        savings: fn -> Savings.estimates(filters).rules end,
+        permissions: fn -> permission_prompts(filters, who) end,
+        tool_results: fn -> Analytics.tool_results(filters) end,
+        tokens: fn -> Analytics.tokens(filters) end,
+        long_sessions: fn -> long_session_numbers(filters) end
+      })
+
+    overview = data.overview
     coverage = overview.coverage
     hooks_ok? = coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
-    savings = Map.new(Savings.estimates(filters).rules, &{&1.id, saving(&1, filters)})
+    savings = Map.new(data.savings, &{&1.id, saving(&1, filters)})
 
     [
       hook_coverage(coverage),
-      permission_prompts(filters, who),
-      tool_failures(Analytics.tool_results(filters), filters),
-      context(Analytics.tokens(filters), savings.long, filters),
-      hooks_ok? && long_sessions(filters),
+      data.permissions,
+      tool_failures(data.tool_results, filters),
+      context(data.tokens, savings.long, filters),
+      hooks_ok? && long_sessions(data.long_sessions, filters),
       hooks_ok? && spend_without_commit(overview.total, filters),
       model_choice(savings.model),
       skills(savings.skills),
@@ -194,7 +204,29 @@ defmodule Geared.Analytics.Trim do
 
   # Spend and merged pull requests of sessions longer than the limit,
   # compared with all sessions. At least 5 long sessions.
-  defp long_sessions(filters) do
+  defp long_sessions(s, filters) do
+    if s.long >= 5 and s.spend > 0 and s.delivered > 0 do
+      long_spend = s.long_spend / s.spend
+      long_delivered = s.long_delivered / s.delivered
+
+      if long_spend - long_delivered >= 0.2 do
+        finding(
+          "long-sessions",
+          "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
+          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
+          view("/delivery", filters)
+        )
+      end
+    end
+  end
+
+  @doc """
+  The numbers of the long sessions finding: the sessions with spend in the
+  filters, the `long` ones (over #{@long_session_hours} h), their `spend`
+  and `long_spend`, and the sessions with a merged pull request
+  (`delivered` and `long_delivered`).
+  """
+  def long_session_numbers(filters) do
     [s] =
       Rollups.all(
         "session_hours",
@@ -217,19 +249,7 @@ defmodule Geared.Analytics.Trim do
         [@long_session_hours]
       )
 
-    if s.long >= 5 and s.spend > 0 and s.delivered > 0 do
-      long_spend = s.long_spend / s.spend
-      long_delivered = s.long_delivered / s.delivered
-
-      if long_spend - long_delivered >= 0.2 do
-        finding(
-          "long-sessions",
-          "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
-          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
-          view("/delivery", filters)
-        )
-      end
-    end
+    s
   end
 
   # At least 40% of the spend in sessions without a commit or a pull request.
