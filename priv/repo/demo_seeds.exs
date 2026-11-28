@@ -330,6 +330,20 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               _ -> trunc(uniform.(100, 1_500))
             end
           command = Enum.random(["mix test", "git status", "mix format", "npm test", "ls"])
+          failed = :rand.uniform() <= fail
+
+          # Claude Code sends an error category with a failed call. Codex
+          # sends none.
+          error_type =
+            if failed and agent == "claude_code" do
+              case tool do
+                "Bash" -> "ShellError"
+                "Read" -> Enum.random(["Error:ENOENT", "Error:EISDIR"])
+                "Edit" -> Enum.random(["InputValidationError", "Error:ENOENT"])
+                "WebFetch" -> Enum.random(["AxiosError", "AbortError", "Error:ETIMEDOUT"])
+                _ -> "McpError"
+              end
+            end
 
           %{
             "timeUnixNano" => nanos.(DateTime.add(start, i * 300)),
@@ -339,10 +353,10 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                 [
                   attr.("tool_name", tool),
                   attr.("tool_use_id", "#{id}-t#{i}"),
-                  attr.("success", :rand.uniform() > fail),
+                  attr.("success", not failed),
                   attr.("tool_result_size_bytes", bytes),
                   attr.("tool_parameters", Jason.encode!(%{"full_command" => command}))
-                ]
+                ] ++ if(error_type, do: [attr.("error_type", error_type)], else: [])
           }
         end
 
