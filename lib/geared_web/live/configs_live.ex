@@ -170,7 +170,7 @@ defmodule GearedWeb.ConfigsLive do
             total={length(@groups)}
           />
         </div>
-        <div :if={@groups != []} class="overflow-x-auto">
+        <div :if={@groups != []} class="relative overflow-x-auto">
           <table id="config-groups-table" class="w-full min-w-[760px] text-sm">
             <thead>
               <tr>
@@ -269,7 +269,7 @@ defmodule GearedWeb.ConfigsLive do
         <div :if={@rows != []} class="mb-3">
           <Table.tools for="configs-table" export="configs" range={@range} total={@table.total} />
         </div>
-        <div class="overflow-x-auto">
+        <div class="relative overflow-x-auto">
           <table :if={@rows != []} id="configs-table" class="w-full min-w-[860px] text-sm">
             <thead>
               <tr>
