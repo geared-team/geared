@@ -18,7 +18,9 @@ defmodule GearedWeb.ExportController do
     "people" => {GearedWeb.PeopleLive, :person, "30d"},
     "mcp-servers" => {GearedWeb.McpLive, :team, "30d"},
     "mcp-tools" => {GearedWeb.McpLive, :team, "30d"},
-    "tool-failures" => {GearedWeb.ToolFailuresLive, :person, "30d"}
+    "tool-failures" => {GearedWeb.ToolFailuresLive, :person, "30d"},
+    "configs" => {GearedWeb.ConfigsLive, :team, "30d"},
+    "config-groups" => {GearedWeb.ConfigsLive, :team, "30d"}
   }
 
   def show(conn, %{"table" => name} = params) do

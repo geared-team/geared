@@ -27,7 +27,7 @@ defmodule GearedWeb.SessionsLive do
     {"No commit", "no_commit"}
   ]
   @filters ~w(agent mode outcome)
-  @dims ~w(skill config approval tool_error error_kind tool mcp_server model repo mode outcome)
+  @dims ~w(skill config config_group approval tool_error error_kind tool mcp_server model repo mode outcome)
 
   @doc "The columns of the table and of its CSV export."
   def columns do
@@ -70,6 +70,7 @@ defmodule GearedWeb.SessionsLive do
     sources = [
       {"skill", &Skills.session_ids(filters, &1)},
       {"config", &Configs.session_ids(filters, &1)},
+      {"config_group", &Configs.group_session_ids(filters, &1)},
       {"approval", &approval_sessions(filters, &1)},
       {"tool_error", &Analytics.tool_error_sessions(filters, &1)},
       {"tool", &Analytics.tool_sessions(filters, &1)},
