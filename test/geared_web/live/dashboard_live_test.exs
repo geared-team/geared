@@ -1,10 +1,8 @@
 defmodule GearedWeb.DashboardLiveTest do
-  use GearedWeb.ConnCase, async: true
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
   import Geared.Fixtures
-
-  @moduletag :pull_requests
 
   test "shows new telemetry without a reload", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/usage?range=all")

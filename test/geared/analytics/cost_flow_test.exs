@@ -1,7 +1,5 @@
 defmodule Geared.Analytics.CostFlowTest do
-  use Geared.DataCase, async: true
-
-  @moduletag :pull_requests
+  use Geared.DataCase, async: true, group: :pull_requests
 
   import Geared.SankeyAssertions
 

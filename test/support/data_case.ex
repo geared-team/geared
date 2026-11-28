@@ -12,6 +12,14 @@ defmodule Geared.DataCase do
   PostgreSQL, you can even run database tests asynchronously
   by setting `use Geared.DataCase, async: true`, although
   this option is not recommended for other databases.
+
+  An async module that inserts pull requests sets
+  `group: :pull_requests`. Async tests share URLs, and a test transaction
+  never commits. Two tests that insert the same URL at the same time wait
+  on each other in the unique index until the end of a test, and two
+  tests that insert two URLs in opposite order end in a deadlock. ExUnit
+  runs the modules of one group one at a time, and next to the other
+  async modules, so no test waits on another.
   """
 
   use ExUnit.CaseTemplate
@@ -38,10 +46,6 @@ defmodule Geared.DataCase do
   def setup_sandbox(tags) do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Geared.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
-
-    # A module that inserts pull requests takes their lock before any other
-    # row (see `Geared.Fixtures.lock_pull_requests/0`).
-    if tags[:pull_requests], do: Geared.Fixtures.lock_pull_requests()
   end
 
   @doc """

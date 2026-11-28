@@ -2,8 +2,6 @@ defmodule Geared.NotifyTest do
   # Changes the global time zone in one test.
   use GearedWeb.ConnCase, async: false
 
-  @moduletag :pull_requests
-
   import Phoenix.LiveViewTest
 
   alias Geared.{Ingest, Notify}

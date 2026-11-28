@@ -1,7 +1,5 @@
 defmodule Geared.Annotations.ImpactTest do
-  use Geared.DataCase, async: true
-
-  @moduletag :pull_requests
+  use Geared.DataCase, async: true, group: :pull_requests
 
   import Geared.Fixtures, only: [week_of_work: 4]
 

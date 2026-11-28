@@ -4,9 +4,7 @@ defmodule Geared.Outcomes.DeploymentsTest do
   # three commits of elixir-lang/elixir-lang.github.com, from November 2026.
   # José Valim pushed eea4063 and e4d0d57 to main without a pull request.
   # 329bb94 is the squash commit of pull request 1862.
-  use Geared.DataCase, async: true
-
-  @moduletag :pull_requests
+  use Geared.DataCase, async: true, group: :pull_requests
 
   alias Geared.{Analytics, Ingest}
   alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery}

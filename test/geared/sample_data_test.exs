@@ -2,8 +2,6 @@ defmodule Geared.SampleDataTest do
   # The load locks the data tables, so this module does not run with others.
   use Geared.DataCase, async: false
 
-  @moduletag :pull_requests
-
   # Each test loads the full demo data, about 16 s on an idle machine.
   @moduletag timeout: 180_000
 

@@ -1,5 +1,5 @@
 defmodule Geared.Analytics.DeliveryTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :pull_requests
 
   alias Geared.{Analytics, Ingest}
   alias Geared.Outcomes.PullRequest

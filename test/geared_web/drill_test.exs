@@ -4,9 +4,7 @@ defmodule GearedWeb.DrillTest do
   as chips, and the team filter takes several teams.
   """
 
-  use GearedWeb.ConnCase, async: true
-
-  @moduletag :pull_requests
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
