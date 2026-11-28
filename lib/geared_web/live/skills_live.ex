@@ -306,7 +306,7 @@ defmodule GearedWeb.SkillsLive do
           navigate={@link.(s.name)}
           class="mt-1 inline-block text-accent-ink hover:underline"
         >
-          {s.sessions} {if s.sessions == 1, do: "session", else: "sessions"}
+          {sessions_text(s.sessions)}
         </.link>
       </li>
     </ul>

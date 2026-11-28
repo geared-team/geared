@@ -53,6 +53,10 @@ defmodule GearedWeb.Format do
   def duration(seconds) when seconds < 3600, do: "#{round(seconds / 60)} min"
   def duration(seconds), do: "#{Float.round(seconds / 3600, 1)} h"
 
+  @doc "A count of sessions with its noun: \"1 session\", \"3 sessions\"."
+  def sessions_text(1), do: "1 session"
+  def sessions_text(n), do: "#{int(n)} sessions"
+
   def share(_part, total) when total == nil or total == 0, do: 0
   def share(part, total), do: Float.round(100 * (part || 0) / total, 1)
 

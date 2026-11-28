@@ -48,11 +48,32 @@ defmodule GearedWeb.DrillTest do
 
   defp doc(view), do: view |> render() |> LazyHTML.from_fragment()
 
-  # The text and the link of the element of `selector`.
+  # The count in the text and the link of the element of `selector`.
   defp count_link(view, selector) do
     node = view |> doc() |> LazyHTML.query(selector)
     [href] = LazyHTML.attribute(node, "href")
-    {node |> LazyHTML.text() |> String.trim() |> String.to_integer(), href}
+    [count] = Regex.run(~r/\d+/, LazyHTML.text(node))
+    {String.to_integer(count), href}
+  end
+
+  # Claude Code events of one session, in one payload.
+  defp claude_events(session, events) do
+    records =
+      for {name, attrs} <- events do
+        %{
+          "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
+          "body" => %{"stringValue" => name},
+          "attributes" => [
+            attr("session.id", session),
+            attr("tool_use_id", "#{session}-#{System.unique_integer([:positive])}")
+            | Enum.map(attrs, fn {k, v} -> attr(to_string(k), v) end)
+          ]
+        }
+      end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]
+    })
   end
 
   defp sessions_stat(view) do
@@ -98,6 +119,41 @@ defmodule GearedWeb.DrillTest do
       assert session_rows(list) == count
       assert has_element?(list, "#filters-chips", "Configuration")
     end
+  end
+
+  test "the approvals by hand open their sessions, and the link counts sessions, not approvals",
+       %{conn: conn} do
+    approve =
+      {"claude_code.tool_decision",
+       [tool_name: "Bash", decision: "accept", source: "user_temporary"]}
+
+    claude_events("p1", [approve, approve, approve])
+    claude_events("p2", [approve])
+
+    {:ok, view, _html} = live(conn, ~p"/permissions")
+    assert has_element?(view, "#permission-table td", "4")
+
+    {count, href} = count_link(view, "#permission-table td a")
+    assert count == 2
+
+    {:ok, list, _html} = live(conn, href)
+    assert session_rows(list) == 2
+  end
+
+  test "the failed calls of a tool open their sessions, and the link counts sessions",
+       %{conn: conn} do
+    fail = {"claude_code.tool_result", [tool_name: "Bash", success: "false"]}
+    claude_events("f1", [fail, fail])
+    claude_events("f2", [fail, {"claude_code.tool_result", [tool_name: "Bash", success: "true"]}])
+
+    {:ok, view, _html} = live(conn, ~p"/usage")
+    assert has_element?(view, "#tool-errors dd", "3 / 4")
+
+    {count, href} = count_link(view, "#tool-errors dt a")
+    assert count == 2
+
+    {:ok, list, _html} = live(conn, href)
+    assert session_rows(list) == 2
   end
 
   test "the sessions of a repository open as a list with the same sessions", %{conn: conn} do

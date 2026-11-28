@@ -180,7 +180,7 @@ defmodule GearedWeb.ContextLive do
               </span>
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
-              {rule.sessions} {if rule.sessions == 1, do: "session", else: "sessions"}
+              {sessions_text(rule.sessions)}
             </p>
             <p class="mt-3 text-sm text-muted-foreground">{assumptions(rule.id, @thresholds)}</p>
             <ul :if={rule.top != []} class="mt-3 divide-y divide-border text-sm">

@@ -488,13 +488,19 @@ defmodule Geared.Analytics do
     |> Map.new()
   end
 
-  @doc "Calls and failures of each tool in the filters."
+  @doc """
+  Calls and failures of each tool in the filters, and `failed_sessions`,
+  the main sessions with a failed call of the tool
+  (`tool_error_sessions/2`).
+  """
   def tool_results(filters) do
     Rollups.all(
       "session_hour_tools",
       filters,
       """
-      SELECT tool, sum(calls) AS calls, sum(failures) AS failures FROM rows
+      SELECT tool, sum(calls) AS calls, sum(failures) AS failures,
+        count(DISTINCT root) FILTER (WHERE failures > 0) AS failed_sessions
+      FROM rows
       GROUP BY tool HAVING sum(calls) > 0
       ORDER BY 3 DESC, 2 DESC
       """

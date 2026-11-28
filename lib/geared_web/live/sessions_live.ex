@@ -85,7 +85,8 @@ defmodule GearedWeb.SessionsLive do
   end
 
   # `approval` is a tool and an optional command prefix: "Bash git status".
-  # A tool name has no space.
+  # A tool name has no space. A tool alone is the row of the tool without a
+  # known command on the permissions page.
   defp approval_sessions(filters, approval) do
     case String.split(approval, " ", parts: 2) do
       [tool, command] -> Permissions.session_ids(filters, tool, command)

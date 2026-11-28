@@ -98,6 +98,11 @@ defmodule GearedWeb.DashboardLive do
 
   defp values(rows, key), do: Map.new(rows, &{{&1.bucket, &1.agent}, &1[key] || 0})
 
+  # The label links to the sessions with a failed call, so it names them
+  # and their count. The value counts calls.
+  defp tool_label(%{tool: nil}), do: "unknown tool"
+  defp tool_label(t), do: "#{t.tool} · #{sessions_text(t.failed_sessions)}"
+
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
 
@@ -294,11 +299,13 @@ defmodule GearedWeb.DashboardLive do
           </p>
           <.rows rows={
             for t <- Enum.take(Enum.filter(@s.tool_results, &(&1.failures > 0)), 8) do
-              {t.tool || "unknown tool", "#{t.failures} / #{t.calls}",
-               share_label(t.failures, t.calls), nil,
+              {tool_label(t), "#{t.failures} / #{t.calls}", share_label(t.failures, t.calls), nil,
                t.tool && Filters.path(@range, @access, "/sessions", tool_error: t.tool)}
             end
           } />
+          <p class="mt-3 text-xs text-muted-foreground">
+            A tool opens its sessions with a failed call. The numbers count calls.
+          </p>
         </.card>
 
         <.card id="decisions" title="Edit decisions">
