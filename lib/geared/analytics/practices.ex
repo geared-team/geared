@@ -212,44 +212,43 @@ defmodule Geared.Analytics.Practices do
     )
   end
 
-  # The engaged spans cut at the window, for each person (`who`, or the
-  # session without a person). `n` is the count of spans that run from a
-  # point `t` of the person to the next point. `share` and `overlap` sum
-  # the pieces before `t`: the seconds divided by `n`, and the seconds
-  # with `n` above 1. A span runs from one point to another, so its part
-  # of a sum is the difference of the sums at its end and at its start.
-  # The joins match equal points, and no span meets each other span.
+  # The engaged spans cut at the window, for each person (`who`, a hash of
+  # the person, or of the session without one). Each span gives a point at
+  # its start (+1) and at its end (-1). In the order of the points, `n` is
+  # the count of the spans that run from a point to the next one, and an
+  # end comes before a start at the same time, so two spans that only
+  # touch do not overlap. `share` and `overlap` sum the pieces before a
+  # point: the seconds divided by `n`, and the seconds with `n` above 1.
+  # The part of a span is the sum at its end minus the sum at its start,
+  # so one sort gives all spans, with no join of a span to the others.
   defp span_signals(filters) do
     Rollups.all(
       "session_spans",
       filters,
       """
       , w AS (
-        SELECT root, person IS NOT NULL AS named, coalesce(lower(person), 'session:' || root) AS who,
+        SELECT root, person IS NOT NULL AS named,
+          hashtextextended(coalesce(lower(person), 'session:' || root), 0) AS who,
           greatest(started_at, $1) AS s, least(ended_at, $2) AS f
         FROM rows WHERE ended_at > $1 AND started_at < $2
       ),
-      e AS (
-        SELECT who, t, sum(d) AS d
-        FROM (SELECT who, s AS t, 1 AS d FROM w UNION ALL SELECT who, f, -1 FROM w) x
-        GROUP BY who, t
-      ),
+      e AS (SELECT root, named, who, s AS t, 1 AS d FROM w UNION ALL SELECT root, named, who, f, -1 FROM w),
       n AS (
-        SELECT who, t, lead(t) OVER o AS next, sum(d) OVER o AS n
-        FROM e WINDOW o AS (PARTITION BY who ORDER BY t)
+        SELECT root, named, who, t, d, sum(d) OVER o AS n,
+          extract(epoch FROM lead(t) OVER o - t)::float8 AS seconds
+        FROM e WINDOW o AS (PARTITION BY who ORDER BY t, d, root ROWS UNBOUNDED PRECEDING)
       ),
       c AS (
-        SELECT who, t,
-          coalesce(sum(extract(epoch FROM next - t) / n) FILTER (WHERE n > 0) OVER b, 0) AS share,
-          coalesce(sum(extract(epoch FROM next - t)) FILTER (WHERE n > 1) OVER b, 0) AS overlap
-        FROM n WINDOW b AS (PARTITION BY who ORDER BY t ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+        SELECT root, named, d,
+          coalesce(sum(seconds / n) FILTER (WHERE n > 0) OVER b, 0) AS share,
+          coalesce(sum(seconds) FILTER (WHERE n > 1) OVER b, 0) AS overlap
+        FROM n WINDOW b AS (
+          PARTITION BY who ORDER BY t, d, root ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        )
       )
-      SELECT w.root, sum(cf.share - cs.share) AS seconds,
-        CASE WHEN bool_or(w.named) THEN bool_or(cf.overlap > cs.overlap) END AS parallel
-      FROM w
-      JOIN c cs ON cs.who = w.who AND cs.t = w.s
-      JOIN c cf ON cf.who = w.who AND cf.t = w.f
-      GROUP BY w.root
+      SELECT root, sum(-d * share) AS seconds,
+        CASE WHEN bool_or(named) THEN sum(-d * overlap) > 0 END AS parallel
+      FROM c GROUP BY root
       """
     )
   end
