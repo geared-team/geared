@@ -179,7 +179,7 @@ defmodule GearedWeb.ChangesLive do
         </:subtitle>
       </.page_header>
 
-      <div class="grid items-start gap-3 lg:grid-cols-3">
+      <div class="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
         <div class="space-y-3">
           <.card
             :if={@team_options != []}
