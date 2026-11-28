@@ -291,7 +291,7 @@ defmodule GearedWeb.Layouts do
           this.search = this.el.querySelector("#nav-search")
           this.onClick = (e) => {
             if (e.target.closest("[data-sidebar-toggle]")) this.collapse(!this.collapsed())
-            if (e.target.closest("[data-sidebar-search]")) { this.collapse(false); this.search.focus() }
+            if (e.target.closest("[data-sidebar-search]")) { this.collapse(false, false); this.search.focus() }
           }
           this.onInput = (e) => e.target === this.search && this.filter(this.search.value)
           this.onSearchKey = (e) => {
@@ -314,7 +314,7 @@ defmodule GearedWeb.Layouts do
             } else if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) {
               if (getComputedStyle(this.el).visibility === "hidden") return
               e.preventDefault()
-              this.collapse(false)
+              this.collapse(false, false)
               this.search.focus()
             }
           }
@@ -322,21 +322,29 @@ defmodule GearedWeb.Layouts do
           this.el.addEventListener("input", this.onInput)
           this.el.addEventListener("keydown", this.onSearchKey)
           window.addEventListener("keydown", this.onKey)
+          // A drawer that is open when the screen gets wide closes, so the
+          // page does not stay inert.
+          this.wide = matchMedia("(width >= 64rem)")
+          this.onWide = (e) => e.matches && this.el.hasAttribute("data-open") && this.js().exec(this.el.dataset.close)
+          this.wide.addEventListener("change", this.onWide)
           this.recent()
         },
         updated() { this.recent() },
         destroyed() {
           window.removeEventListener("keydown", this.onKey)
+          this.wide.removeEventListener("change", this.onWide)
           this.filter("")
         },
         // The expand button shows only in the collapsed sidebar (app.css).
         collapsed() { return this.el.querySelector("#nav-expand").offsetParent !== null },
-        collapse(collapsed) {
+        // Only the collapse and expand buttons keep the choice. The search
+        // opens the sidebar for this page.
+        collapse(collapsed, remember = true) {
           if (collapsed === this.collapsed()) return
           const moveFocus = document.activeElement?.closest("[data-sidebar-toggle]")
           const state = collapsed ? "collapsed" : "expanded"
           root.setAttribute("data-sidebar", state)
-          store.set(STATE, state)
+          if (remember) store.set(STATE, state)
           if (moveFocus) this.el.querySelector(collapsed ? "#nav-expand" : "#nav-collapse").focus()
         },
         link(path) {
