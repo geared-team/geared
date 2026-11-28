@@ -329,7 +329,8 @@ defmodule Geared.Ingest.Normalize do
   every agent: `mcp__<server>__<tool>`, the name that Claude Code gives
   the model and sends in its hooks. The names come from:
 
-  - Claude Code before v2.1: `tool_name` is already `mcp__<server>__<tool>`.
+  - Older Claude Code versions and the hooks: `tool_name` is already
+    `mcp__<server>__<tool>`.
   - Claude Code now: `tool_name` is the placeholder `mcp_tool` for a
     server that a person added, and `tool_parameters` has
     `mcp_server_name` and `mcp_tool_name` only with

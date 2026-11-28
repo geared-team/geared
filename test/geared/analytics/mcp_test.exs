@@ -126,10 +126,14 @@ defmodule Geared.Analytics.McpTest do
     assert Geared.Analytics.tool_sessions(filters(), "mcp__github__create_pr") == ["m1"]
   end
 
-  test "a window longer than a month has weekly buckets" do
+  test "a window longer than a month has weekly buckets, and a long window has fewer bars" do
     until = DateTime.utc_now()
-    assert Mcp.buckets(%{since: DateTime.add(until, -90 * 86_400), until: until}) == {:week, 13}
-    assert Mcp.buckets(%{since: DateTime.add(until, -7 * 86_400), until: until}) == {:day, 7}
-    assert Mcp.buckets(%{since: DateTime.add(until, -3600), until: until}) == {:day, 1}
+    window = &%{since: DateTime.add(until, -&1), until: until}
+
+    assert Mcp.buckets(window.(3600)) == {1, 1}
+    assert Mcp.buckets(window.(31 * 86_400)) == {1, 31}
+    assert Mcp.buckets(window.(90 * 86_400)) == {7, 13}
+    assert Mcp.buckets(window.(182 * 86_400)) == {7, 26}
+    assert Mcp.buckets(window.(3 * 365 * 86_400)) == {49, 23}
   end
 end

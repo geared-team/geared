@@ -18,7 +18,7 @@ defmodule GearedWeb.ConfigsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, selected: MapSet.new(), form: group_form())}
+    {:ok, assign(socket, selected: MapSet.new(), form: group_form(), saved: 0)}
   end
 
   defp number_columns,
@@ -110,7 +110,7 @@ defmodule GearedWeb.ConfigsLive do
       {:ok, group} ->
         {:noreply,
          socket
-         |> assign(selected: MapSet.new(), form: group_form())
+         |> assign(selected: MapSet.new(), form: group_form(), saved: socket.assigns.saved + 1)
          |> put_flash(:info, "Saved the group #{group.name}.")
          |> load(socket.assigns.range.query)}
 
@@ -248,7 +248,9 @@ defmodule GearedWeb.ConfigsLive do
           class="mb-4 flex flex-wrap items-end gap-3"
         >
           <div class="w-full max-w-xs">
+            <%!-- A new ID after a save gives an empty field, also when it has the focus. --%>
             <.input
+              id={"group-name-#{@saved}"}
               field={@form[:name]}
               type="text"
               label="Name the selected configurations"

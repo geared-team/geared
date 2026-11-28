@@ -266,7 +266,10 @@ defmodule GearedWeb.Metrics do
   end
 
   @doc "Whether a base of `n` events is too small: the value gets the low confidence label."
-  def low_confidence?(n), do: n < @low_confidence[:events]
+  def low_confidence?(n), do: n < low_confidence_events()
+
+  @doc "The base count under which a value is low confidence."
+  def low_confidence_events, do: @low_confidence[:events]
 
   @doc "The text of the low confidence label: \"Low confidence: 1 delivery\"."
   def low_confidence_text(1, unit), do: "Low confidence: 1 #{singular(unit)}"

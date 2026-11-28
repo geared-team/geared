@@ -99,6 +99,14 @@ defmodule GearedWeb.ToolFailuresLiveTest do
     assert session_ids(sessions) == ["session-s1", "session-s2"]
   end
 
+  test "the MCP report without MCP calls names the missing tool details", %{conn: conn} do
+    session("e1", "web", "ana@acme.com", [{"Bash", true, nil}])
+
+    {:ok, view, _html} = live(conn, ~p"/mcp?range=all")
+    assert has_element?(view, "#mcp-servers", "No MCP call with a server name")
+    assert has_element?(view, "#mcp-gap")
+  end
+
   test "the MCP report links each count to its rows", %{conn: conn} do
     session("m1", "web", "ana@acme.com", [
       {"mcp__github__get_issue", true, nil},
@@ -111,7 +119,7 @@ defmodule GearedWeb.ToolFailuresLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/mcp")
 
-    assert has_element?(view, "#mcp-unnamed", "1 MCP calls in 1 sessions have no server name")
+    assert has_element?(view, "#mcp-unnamed", "1 MCP call in 1 session has no server name")
 
     assert has_element?(
              view,

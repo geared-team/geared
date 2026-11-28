@@ -47,7 +47,7 @@ defmodule GearedWeb.McpLive do
         %{key: "sessions", label: "Sessions", numeric: true, csv: & &1.sessions},
         %{key: "people", label: "People", numeric: true, csv: & &1.people},
         %{key: "tokens", label: "Result tokens", numeric: true, csv: & &1.tokens},
-        %{key: "cost", label: "Result cost (USD)", numeric: true, csv: & &1.cost}
+        %{key: "cost", label: "#{Metrics.name(:result_cost)}, USD", numeric: true, csv: & &1.cost}
       ]
   end
 
@@ -110,7 +110,12 @@ defmodule GearedWeb.McpLive do
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <p :if={@page.unnamed.calls > 0} id="mcp-unnamed" class="text-xs text-muted-foreground">
-        {Table.count(@page.unnamed.calls)} MCP calls in {Table.count(@page.unnamed.sessions)} sessions have no server name. Claude Code sends the names only with OTEL_LOG_TOOL_DETAILS=1.
+        {count(@page.unnamed.calls, "MCP call")} in {count(@page.unnamed.sessions, "session")} {if @page.unnamed.calls ==
+                                                                                                     1,
+                                                                                                   do:
+                                                                                                     "has",
+                                                                                                   else:
+                                                                                                     "have"} no server name. Claude Code sends the names only with OTEL_LOG_TOOL_DETAILS=1.
         <.link id="mcp-health" navigate={~p"/health"} class="underline hover:text-foreground">
           Health shows who does not send the tool details.
         </.link>
@@ -158,9 +163,11 @@ defmodule GearedWeb.McpLive do
       </.card>
 
       <p class="text-xs text-muted-foreground">
-        {Metrics.label(:tool_failure_rate)}. A rate from fewer than 10 calls has the low confidence label. Result tokens: the size of the results that Claude Code sends, with {Geared.Analytics.Context.bytes_per_token()} bytes for each token. {Metrics.label(
+        {Metrics.label(:tool_failure_rate)}. A rate from fewer than {Metrics.low_confidence_events()} calls has the low confidence label. Result tokens: the size of the results that Claude Code sends, with {Geared.Analytics.Context.bytes_per_token()} bytes for each token. {Metrics.label(
           :result_cost
-        )}. "Not collected": no call of the tool sent a result size. The trend shows the calls of each {@page.bucket} of the range, oldest first.
+        )}. "Not collected": no call of the tool sent a result size. The trend shows the calls of each {bucket(
+          @page.bucket
+        )} of the range, oldest first.
       </p>
     </Layouts.app>
     """
@@ -171,7 +178,7 @@ defmodule GearedWeb.McpLive do
   attr :rows, :list, required: true
   attr :range, :map, required: true
   attr :access, :map, required: true
-  attr :bucket, :atom, required: true
+  attr :bucket, :integer, required: true
   attr :table, Table, default: nil
   attr :columns, :list, default: nil
 
@@ -252,7 +259,7 @@ defmodule GearedWeb.McpLive do
                 id={"#{@id}-#{dom(row)}-trend"}
                 weeks={row.trend}
                 max={Enum.max(row.trend, fn -> 0 end)}
-                label={"Calls per #{@bucket}"}
+                label={"Calls per #{bucket(@bucket)}"}
               />
             </td>
           </tr>
@@ -261,6 +268,13 @@ defmodule GearedWeb.McpLive do
     </div>
     """
   end
+
+  defp bucket(1), do: "day"
+  defp bucket(7), do: "week"
+  defp bucket(days), do: "#{div(days, 7)} weeks"
+
+  defp count(1, noun), do: "1 #{noun}"
+  defp count(n, noun), do: "#{Table.count(n)} #{noun}s"
 
   defp dom(row), do: String.replace(row.name || row.server, ~r/[^\w-]/, "-")
 

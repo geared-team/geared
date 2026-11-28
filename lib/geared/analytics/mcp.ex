@@ -20,8 +20,9 @@ defmodule Geared.Analytics.Mcp do
     server are in every request. The data has no size for either, so the
     cost is a lower bound. It is nil when no call has a size.
   - Trend: the calls of each day of the window, or of each week for a
-    window longer than #{31} days. The first bucket starts at the start of
-    the window.
+    window longer than #{31} days. A window longer than #{26} weeks has
+    buckets of several weeks, so a trend has at most #{31} bars. The first
+    bucket starts at the start of the window.
   """
 
   alias Geared.Analytics
@@ -32,6 +33,7 @@ defmodule Geared.Analytics.Mcp do
   @placeholder "mcp_tool"
   @day 86_400
   @daily_days 31
+  @max_weeks 26
 
   @doc """
   The server and tool of a tool name: `{server, tool}` for
@@ -51,12 +53,14 @@ defmodule Geared.Analytics.Mcp do
 
   def parse(_tool), do: nil
 
-  @doc "The trend buckets of the filters: `{:day | :week, count}`."
+  @doc "The trend buckets of the filters: `{days in a bucket, count}`."
   def buckets(%{since: since, until: until}) do
     days = DateTime.diff(until, since) / @day
-    unit = if days <= @daily_days, do: :day, else: :week
-    size = if unit == :day, do: 1, else: 7
-    {unit, max(ceil(days / size), 1)}
+
+    size =
+      if days <= @daily_days, do: 1, else: 7 * ceil(ceil(days / 7) / @max_weeks)
+
+    {size, max(ceil(days / size), 1)}
   end
 
   @doc """
@@ -67,13 +71,12 @@ defmodule Geared.Analytics.Mcp do
   row also has `tools`, its number of tools with a call.
   """
   def page(filters) do
-    {unit, n} = buckets(filters)
-    size = if unit == :day, do: @day, else: 7 * @day
+    {days, n} = buckets(filters)
 
     %{stats: stats, trend: trend, cost: cost} =
       Analytics.concurrently(%{
         stats: fn -> stats(filters) end,
-        trend: fn -> trend(filters, size, n) end,
+        trend: fn -> trend(filters, days * @day, n) end,
         cost: fn -> cost(filters) end
       })
 
@@ -89,7 +92,7 @@ defmodule Geared.Analytics.Mcp do
         |> Enum.sort_by(&{-&1.calls, &1.server}),
       tools: Enum.sort_by(tools, &{-&1.calls, &1.name}),
       unnamed: Enum.find(unnamed, &is_nil(&1.tool)) || empty(),
-      bucket: unit
+      bucket: days
     }
   end
 
