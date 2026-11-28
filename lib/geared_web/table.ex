@@ -265,55 +265,73 @@ defmodule GearedWeb.Table do
         <.icon name="hero-arrow-down-tray-micro" class="size-4" />
         Export {count(@total)} {if @total == 1, do: "row", else: "rows"} as CSV
       </.button>
-      <span id={"#{@for}-copy"} phx-hook=".CopyTable" phx-update="ignore" data-table={@for}>
-        <.button type="button">
-          <.icon name="hero-clipboard-document-micro" class="size-4" />
-          <span data-label>Copy as text</span>
-        </.button>
-      </span>
-      <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyTable">
-        // Copies the rows on the page as a Markdown table. When the browser
-        // refuses the clipboard, the text shows selected in a box instead.
-        export default {
-          mounted() {
-            this.el.querySelector("button").addEventListener("click", () => this.copy())
-          },
-          markdown() {
-            const table = document.getElementById(this.el.dataset.table)
-            // A header shows in capitals with CSS, so it uses the source text.
-            const text = (cell) =>
-              (cell.tagName === "TH" ? cell.textContent : cell.innerText)
-                .replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")
-            const rows = [...table.querySelectorAll("tr")].map((tr) => [...tr.cells].map(text))
-            const line = (cells) => `| ${cells.join(" | ")} |`
-            const [head, ...body] = rows
-            return [line(head), line(head.map(() => "---")), ...body.map(line)].join("\n")
-          },
-          copy() {
-            const markdown = this.markdown()
-            const label = this.el.querySelector("[data-label]")
-            const done = () => {
-              label.textContent = "Copied"
-              setTimeout(() => (label.textContent = "Copy as text"), 2000)
-            }
-            const select = () => {
-              let box = this.el.querySelector("textarea")
-              if (!box) {
-                box = document.createElement("textarea")
-                box.readOnly = true
-                box.className = "mt-2 block h-40 w-full max-w-xl rounded-lg border border-input bg-card p-2 font-mono text-xs"
-                this.el.appendChild(box)
-              }
-              box.value = markdown
-              box.select()
-              label.textContent = "Press Ctrl+C or ⌘C"
-            }
-            if (navigator.clipboard) navigator.clipboard.writeText(markdown).then(done, select)
-            else select()
-          }
-        }
-      </script>
+      <.copy id={"#{@for}-copy"} table={@for} />
     </div>
+    """
+  end
+
+  @doc """
+  "Copy as text": copies the Markdown of the table with the DOM ID
+  `table`, or the text of the element with the DOM ID `text`. The button
+  reads the element at the click, so the text follows each patch of the
+  page.
+  """
+  attr :id, :string, required: true
+  attr :table, :string, default: nil
+  attr :text, :string, default: nil
+
+  def copy(assigns) do
+    ~H"""
+    <span id={@id} phx-hook=".CopyTable" phx-update="ignore" data-table={@table} data-text={@text}>
+      <.button type="button">
+        <.icon name="hero-clipboard-document-micro" class="size-4" />
+        <span data-label>Copy as text</span>
+      </.button>
+    </span>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyTable">
+      // Copies the rows of a table as a Markdown table, or the text of an
+      // element. When the browser refuses the clipboard, the text shows
+      // selected in a box instead.
+      export default {
+        mounted() {
+          this.el.querySelector("button").addEventListener("click", () => this.copy())
+        },
+        markdown() {
+          if (this.el.dataset.text) return document.getElementById(this.el.dataset.text).textContent
+          const table = document.getElementById(this.el.dataset.table)
+          // A header shows in capitals with CSS, so it uses the source text.
+          const text = (cell) =>
+            (cell.tagName === "TH" ? cell.textContent : cell.innerText)
+              .replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")
+          const rows = [...table.querySelectorAll("tr")].map((tr) => [...tr.cells].map(text))
+          const line = (cells) => `| ${cells.join(" | ")} |`
+          const [head, ...body] = rows
+          return [line(head), line(head.map(() => "---")), ...body.map(line)].join("\n")
+        },
+        copy() {
+          const markdown = this.markdown()
+          const label = this.el.querySelector("[data-label]")
+          const done = () => {
+            label.textContent = "Copied"
+            setTimeout(() => (label.textContent = "Copy as text"), 2000)
+          }
+          const select = () => {
+            let box = this.el.querySelector("textarea")
+            if (!box) {
+              box = document.createElement("textarea")
+              box.readOnly = true
+              box.className = "mt-2 block h-40 w-full max-w-xl rounded-lg border border-input bg-card p-2 font-mono text-xs"
+              this.el.appendChild(box)
+            }
+            box.value = markdown
+            box.select()
+            label.textContent = "Press Ctrl+C or ⌘C"
+          }
+          if (navigator.clipboard) navigator.clipboard.writeText(markdown).then(done, select)
+          else select()
+        }
+      }
+    </script>
     """
   end
 end
