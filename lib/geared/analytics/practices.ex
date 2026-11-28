@@ -30,16 +30,17 @@ defmodule Geared.Analytics.Practices do
   """
 
   alias Geared.Rollups
+  alias Geared.Analytics.{TeamWeeks, Timing}
 
   @practices [
-    {"plan", "Plan mode"},
-    {"subagents", "Subagents"},
-    {"skill", "A skill"},
-    {"parallel", "Parallel sessions"},
-    {"mcp", "An MCP server"}
+    {:plan, "Plan mode"},
+    {:subagents, "Subagents"},
+    {:skill, "A skill"},
+    {:parallel, "Parallel sessions"},
+    {:mcp, "An MCP server"}
   ]
 
-  def all, do: @practices
+  def all, do: Enum.map(@practices, fn {key, label} -> {Atom.to_string(key), label} end)
 
   @doc """
   The practices of `person` in `team`, next to the team median. `filters`
@@ -68,7 +69,7 @@ defmodule Geared.Analytics.Practices do
       sessions: MapSet.size(own.base),
       people: map_size(people),
       rows:
-        for {practice, label} <- @practices do
+        for {practice, label} <- all() do
           shares = for {_, p} <- people, s = share(p, practice), s != nil, do: s
           {share, known} = share_known(own, practice)
 
@@ -121,79 +122,135 @@ defmodule Geared.Analytics.Practices do
         """
       )
 
-    turns =
-      Rollups.all(
-        "session_turns",
-        filters,
-        """
-        SELECT lower(person) AS person, team, root,
-          bool_or(permission_mode IS NOT NULL OR plan_approvals + plan_rejections > 0) AS known,
-          bool_or(permission_mode = 'plan' OR plan_approvals + plan_rejections > 0) AS plan
-        FROM rows WHERE interactive AND person IS NOT NULL AND started_at >= $1 AND started_at < $2
-        GROUP BY 1, 2, 3
-        """
-      )
-
-    models =
-      Rollups.all(
-        "session_hour_models",
-        filters,
-        """
-        SELECT lower(person) AS person, team, root, true AS known,
-          bool_or(thread = 'subagent') AS subagents
-        FROM rows WHERE person IS NOT NULL GROUP BY 1, 2, 3
-        """
-      )
-
-    tools =
-      Rollups.all(
-        "session_hour_tools",
-        filters,
-        """
-        SELECT lower(person) AS person, team, root, true AS known,
-          bool_or(tool = 'Skill') AS skill, bool_or(starts_with(tool, 'mcp__')) AS mcp
-        FROM rows WHERE person IS NOT NULL GROUP BY 1, 2, 3
-        """
-      )
-
-    spans =
-      Rollups.all(
-        "session_spans",
-        filters,
-        """
-        , w AS (
-          SELECT lower(person) AS person, team, root, started_at, ended_at FROM rows
-          WHERE person IS NOT NULL AND ended_at > $1 AND started_at < $2
-        )
-        SELECT a.person, a.team, a.root, true AS known, bool_or(b.root IS NOT NULL) AS parallel
-        FROM w a LEFT JOIN w b ON b.person = a.person AND b.root <> a.root
-          AND b.started_at < a.ended_at AND a.started_at < b.ended_at
-        GROUP BY 1, 2, 3
-        """
-      )
-
-    signals =
-      for {rows, names} <- [
-            {turns, [:plan]},
-            {models, [:subagents]},
-            {tools, [:skill, :mcp]},
-            {spans, [:parallel]}
-          ],
-          rows = rows |> Enum.filter(& &1.known) |> Enum.group_by(&{&1.person, &1.team}),
-          name <- names,
-          do: {name, rows}
+    signals = signals(filters)
 
     base
     |> Enum.group_by(&{&1.person, &1.team}, & &1.root)
     |> Map.new(fn {key, roots} ->
       practices =
-        Map.new(signals, fn {name, by_key} ->
-          rows = Map.get(by_key, key, [])
-          flagged = for r <- rows, Map.fetch!(r, name), do: r.root
-          {Atom.to_string(name), {MapSet.new(rows, & &1.root), MapSet.new(flagged)}}
+        Map.new(@practices, fn {name, _} ->
+          known = for root <- roots, Map.has_key?(signals[root] || %{}, name), do: root
+          flagged = for root <- known, signals[root][name], do: root
+          {Atom.to_string(name), {MapSet.new(known), MapSet.new(flagged)}}
         end)
 
       {key, Map.put(practices, :base, MapSet.new(roots))}
     end)
+  end
+
+  @doc """
+  The signals of each session in the filters, as a map from the main
+  session (`root`) to a map with a key for each signal that the session
+  carries. A key is missing when the session does not carry the signal.
+
+  - `plan`, `subagents`, `skill`, `mcp` and `parallel`: whether the
+    session has the practice, with the rules of the module doc. Only a
+    session with a person has `parallel`.
+  - `prompt_length`: the median own length of the prompts of the
+    interactive turns, as the index of `TeamWeeks.prompt_buckets/0`, as
+    `TeamWeeks` does for a team week.
+  - `human_seconds`: the human time of the session in the window. While
+    `n` sessions of one person run at the same time, each one gets `1/n`
+    of the time. So the seconds of the sessions of a person add up to the
+    human time of the person (`Geared.Analytics.Timing`). A session
+    without a person counts alone.
+  """
+  def signals(filters) do
+    [turns, models, tools, spans] =
+      [&turn_signals/1, &model_signals/1, &tool_signals/1, &span_signals/1]
+      |> Task.async_stream(& &1.(filters), timeout: :infinity)
+      |> Enum.map(fn {:ok, rows} -> rows end)
+
+    sessions = fn rows, fun ->
+      Map.new(rows, fn r ->
+        {r.root, r |> fun.() |> Enum.reject(&is_nil(elem(&1, 1))) |> Map.new()}
+      end)
+    end
+
+    [
+      sessions.(turns, &[plan: if(&1.known, do: &1.plan), prompt_length: &1.prompt_length]),
+      sessions.(models, &[subagents: &1.subagents]),
+      sessions.(tools, &[skill: &1.skill, mcp: &1.mcp]),
+      sessions.(spans, &[parallel: &1.parallel, human_seconds: Timing.float(&1.seconds)])
+    ]
+    |> Enum.reduce(%{}, &Map.merge(&2, &1, fn _root, a, b -> Map.merge(a, b) end))
+  end
+
+  defp turn_signals(filters) do
+    Rollups.all(
+      "session_turns",
+      filters,
+      """
+      SELECT root,
+        bool_or(permission_mode IS NOT NULL OR plan_approvals + plan_rejections > 0) AS known,
+        bool_or(permission_mode = 'plan' OR plan_approvals + plan_rejections > 0) AS plan,
+        percentile_disc(0.5) WITHIN GROUP (ORDER BY array_position($9::text[], own_length))
+          AS prompt_length
+      FROM rows WHERE interactive AND started_at >= $1 AND started_at < $2
+      GROUP BY root
+      """,
+      [TeamWeeks.prompt_buckets()]
+    )
+  end
+
+  defp model_signals(filters) do
+    Rollups.all(
+      "session_hour_models",
+      filters,
+      "SELECT root, bool_or(thread = 'subagent') AS subagents FROM rows GROUP BY root"
+    )
+  end
+
+  defp tool_signals(filters) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      """
+      SELECT root, bool_or(tool = 'Skill') AS skill, bool_or(starts_with(tool, 'mcp__')) AS mcp
+      FROM rows GROUP BY root
+      """
+    )
+  end
+
+  # The engaged spans cut at the window, for each person (`who`, or the
+  # session without a person). `n` is the count of spans that run from a
+  # point `t` of the person to the next point. `share` and `overlap` sum
+  # the pieces before `t`: the seconds divided by `n`, and the seconds
+  # with `n` above 1. A span runs from one point to another, so its part
+  # of a sum is the difference of the sums at its end and at its start.
+  # The joins match equal points, and no span meets each other span.
+  defp span_signals(filters) do
+    Rollups.all(
+      "session_spans",
+      filters,
+      """
+      , w AS (
+        SELECT root, person IS NOT NULL AS named, coalesce(lower(person), 'session:' || root) AS who,
+          greatest(started_at, $1) AS s, least(ended_at, $2) AS f
+        FROM rows WHERE ended_at > $1 AND started_at < $2
+      ),
+      e AS (
+        SELECT who, t, sum(d) AS d
+        FROM (SELECT who, s AS t, 1 AS d FROM w UNION ALL SELECT who, f, -1 FROM w) x
+        GROUP BY who, t
+      ),
+      n AS (
+        SELECT who, t, lead(t) OVER o AS next, sum(d) OVER o AS n
+        FROM e WINDOW o AS (PARTITION BY who ORDER BY t)
+      ),
+      c AS (
+        SELECT who, t,
+          coalesce(sum(extract(epoch FROM next - t) / n) FILTER (WHERE n > 0) OVER b, 0) AS share,
+          coalesce(sum(extract(epoch FROM next - t)) FILTER (WHERE n > 1) OVER b, 0) AS overlap
+        FROM n WINDOW b AS (PARTITION BY who ORDER BY t ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+      )
+      SELECT w.root, sum(cf.share - cs.share) AS seconds,
+        CASE WHEN bool_or(w.named) THEN bool_or(cf.overlap > cs.overlap) END AS parallel
+      FROM w
+      JOIN c cs ON cs.who = w.who AND cs.t = w.s
+      JOIN c cf ON cf.who = w.who AND cf.t = w.f
+      GROUP BY w.root
+      """
+    )
   end
 end

@@ -56,21 +56,30 @@ defmodule Geared.Analytics.Attention do
       filters,
       """
       SELECT type, count(*) AS sessions, sum(cost) AS spend FROM (
-        SELECT CASE
-            WHEN bool_or(committed) THEN 'code'
-            WHEN sum(tool_calls) = 0 THEN 'chat'
-            WHEN sum(edit_calls) > 0 THEN 'code'
-            WHEN sum(web_calls) * 3 >= sum(tool_calls) THEN 'research'
-            WHEN sum(shell_calls) > 0 THEN 'operations'
-            ELSE 'reading'
-          END AS type,
-          sum(cost) AS cost
+        SELECT #{work_type_sql()} AS type, sum(cost) AS cost
         FROM rows GROUP BY root HAVING sum(events) > 0
       ) s
       GROUP BY type
       """
     )
     |> Enum.sort_by(&{-&1.sessions, &1.type})
+  end
+
+  @doc """
+  SQL for the work type of a session (`work_types/1`), an aggregate over
+  the `session_hours` rows of one main session.
+  """
+  def work_type_sql do
+    """
+    CASE
+      WHEN bool_or(committed) THEN 'code'
+      WHEN sum(tool_calls) = 0 THEN 'chat'
+      WHEN sum(edit_calls) > 0 THEN 'code'
+      WHEN sum(web_calls) * 3 >= sum(tool_calls) THEN 'research'
+      WHEN sum(shell_calls) > 0 THEN 'operations'
+      ELSE 'reading'
+    END
+    """
   end
 
   @edit ~w(Edit Write MultiEdit NotebookEdit apply_patch)
