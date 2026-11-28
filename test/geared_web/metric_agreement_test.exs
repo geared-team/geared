@@ -190,6 +190,25 @@ defmodule GearedWeb.MetricAgreementTest do
     assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) deliveries/) ==
              autonomous
 
+    # The review shows the same numbers, and its Markdown copy too.
+    {:ok, review, _} = live(conn, ~p"/review?range=30d")
+    assert number(text(review, "#review-period-approvals_by_hand"), ~r/^ ?([\d,]+)/) == approvals
+    assert number(text(review, "#review-period-deliveries"), ~r/^ ?([\d,]+)/) == deliveries
+
+    assert number(text(review, "#review-period-interactive_deliveries"), ~r/^ ?([\d,]+)/) ==
+             interactive
+
+    assert number(text(review, "#review-period-pull_requests"), ~r/^ ?([\d,]+)/) == pull_requests
+    assert money(text(review, "#review-period-spend"), ~r/\$([\d,]+\.\d\d)/) == spend
+
+    assert text(review, "#review-period-leverage") =~
+             String.trim(text(overview, "#ratio .text-5xl"))
+
+    markdown = text(review, "#review-markdown")
+
+    assert markdown =~
+             "| #{GearedWeb.Metrics.label(:spend)} | $#{:erlang.float_to_binary(spend, decimals: 2)}"
+
     # The labels of the overview and the person page come from the registry.
     {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d")
 

@@ -167,6 +167,16 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :human_hours
     },
+    tool_failure_rate: %{
+      name: "Tool failure rate",
+      base: "share of the tool calls that failed",
+      short: "share of tool calls",
+      unit: "percent",
+      format: &__MODULE__.percent/1,
+      direction: :down,
+      rate: true,
+      count: :tool_calls
+    },
     median_size: %{
       name: "Median size of a delivery",
       base:

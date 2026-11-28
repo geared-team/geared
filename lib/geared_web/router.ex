@@ -41,6 +41,7 @@ defmodule GearedWeb.Router do
       live "/waste", WasteLive
       live "/attention", AttentionLive
       live "/labels", LabelsLive
+      live "/review", ReviewLive
     end
 
     live_session :leads, on_mount: [{GearedWeb.UserAuth, :require_lead}] do
