@@ -265,15 +265,21 @@ defmodule Geared.Analytics.Stats do
   The share `sum(w * hits) / sum(w * trials)` of `treated` minus that of
   `control`, with the interval of Newcombe's method at `z`. Nil when a
   group has no trials.
+
+  The Wilson interval of a group uses its effective count of trials,
+  `sum(w * trials)^2 / sum(w^2 * trials)`. Weights that scale a small group
+  up do not make its share more certain: with one weight for all items,
+  the effective count is the count of trials.
   """
   def rate_difference(treated, control, hits, trials, z) do
     count = fn group, f -> Enum.sum_by(group, fn {s, w} -> w * f.(s) end) end
+    effective = fn group, n -> n * n / Enum.sum_by(group, fn {s, w} -> w * w * trials.(s) end) end
     {nt, nc} = {count.(treated, trials), count.(control, trials)}
 
     if nt > 0 and nc > 0 do
       {pt, pc} = {count.(treated, hits) / nt, count.(control, hits) / nc}
-      {lt, ut} = wilson(pt, nt, z)
-      {lc, uc} = wilson(pc, nc, z)
+      {lt, ut} = wilson(pt, effective.(treated, nt), z)
+      {lc, uc} = wilson(pc, effective.(control, nc), z)
       d = pt - pc
 
       %{

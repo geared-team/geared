@@ -1,7 +1,7 @@
 defmodule Geared.Analytics.SessionDriversTest do
   use ExUnit.Case, async: true
 
-  alias Geared.Analytics.SessionDrivers
+  alias Geared.Analytics.{SessionDrivers, Stats}
 
   # `n` sessions of work type `type` with the practice `flag` (true, false
   # or nil for no signal), each with `deliveries` and `escapes` and a cost
@@ -97,6 +97,24 @@ defmodule Geared.Analytics.SessionDriversTest do
       # includes 0.
       assert delivery.difference == 0.0
       assert delivery.low < 0 and delivery.high > 0
+    end
+
+    test "a small side keeps its own count of trials in the interval" do
+      # One work type: 300 sessions with the skill, 30 escaped, against 30
+      # without, 9 escaped. The 30 sessions have the weight 10, but the
+      # interval is the plain Newcombe interval of 300 and 30 deliveries.
+      rows =
+        sessions(270, "code", true) ++
+          sessions(30, "code", true, escapes: 1) ++
+          sessions(21, "code", false) ++ sessions(9, "code", false, escapes: 1)
+
+      %{effects: %{escape_rate: e}} = SessionDrivers.compare(rows, :skill)
+      {lt, ut} = Stats.wilson(0.1, 300, 1.96)
+      {lc, uc} = Stats.wilson(0.3, 30, 1.96)
+
+      assert_in_delta e.difference, -0.2, 1.0e-9
+      assert_in_delta e.low, -0.2 - :math.sqrt((0.1 - lt) ** 2 + (uc - 0.3) ** 2), 1.0e-9
+      assert_in_delta e.high, -0.2 + :math.sqrt((ut - 0.1) ** 2 + (0.3 - lc) ** 2), 1.0e-9
     end
 
     test "a prompt band compares with the other bands, a session without prompts with none" do
