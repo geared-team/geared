@@ -47,7 +47,7 @@ defmodule GearedWeb.DriversLiveTest do
     assert has_element?(view, "#not-proof", "Correlation, not proof")
     assert has_element?(view, "#not-enough")
     assert has_element?(view, "#cell-claude_md-leverage", "Not collected")
-    assert has_element?(view, "header a[href='/drivers']")
+    assert has_element?(view, "#sidebar a[href='/drivers']")
   end
 
   test "a click on a cell shows the scatter of its team weeks", %{conn: conn} do
@@ -125,6 +125,6 @@ defmodule GearedWeb.DriversLiveTest do
     assert error =~ "admin or a lead"
 
     {:ok, view, _} = live(conn, ~p"/changes")
-    refute has_element?(view, "header a[href='/drivers']")
+    refute has_element?(view, "#sidebar a[href='/drivers']")
   end
 end
