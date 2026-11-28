@@ -1,0 +1,232 @@
+defmodule Geared.Analytics.Mcp do
+  @moduledoc """
+  The MCP servers and tools that the agents call, from the tool rows of
+  the rollups (`session_hour_tools`).
+
+  - Names: ingest gives every MCP call the name `mcp__<server>__<tool>`
+    (`Geared.Ingest.Normalize.tool_name/1`). Without
+    OTEL_LOG_TOOL_DETAILS=1, Claude Code sends only the placeholder
+    `mcp_tool` for a server that a person added. These calls have no
+    server and no tool, and the page counts them as unnamed.
+  - Calls and failures: the tool results of OpenTelemetry. A hook row has
+    sizes and no result, so it adds no call.
+  - Sessions and people: the main sessions and the people with a call.
+  - Result tokens: the result size that Claude Code sends
+    (`tool_result_size_bytes`), divided by
+    `Geared.Analytics.Context.bytes_per_token/0`. The result cost is an
+    estimate at list prices: the result enters the context once, at the
+    cache write price of the model with the most requests of the session.
+    Later requests read the result again, and the tool definitions of the
+    server are in every request. The data has no size for either, so the
+    cost is a lower bound. It is nil when no call has a size.
+  - Trend: the calls of each day of the window, or of each week for a
+    window longer than #{31} days. The first bucket starts at the start of
+    the window.
+  """
+
+  alias Geared.Analytics
+  alias Geared.Activity.Prices
+  alias Geared.Analytics.Context
+  alias Geared.Rollups
+
+  @placeholder "mcp_tool"
+  @day 86_400
+  @daily_days 31
+
+  @doc """
+  The server and tool of a tool name: `{server, tool}` for
+  `mcp__<server>__<tool>`, `:unnamed` for the placeholder of Claude Code,
+  and nil for a tool that is not an MCP tool. The tool keeps any later
+  `__`, because a tool name can have one. A name without a server or a
+  tool is not an MCP name.
+  """
+  def parse(@placeholder), do: :unnamed
+
+  def parse("mcp__" <> rest) do
+    case String.split(rest, "__", parts: 2) do
+      [server, tool] when server != "" and tool != "" -> {server, tool}
+      _ -> nil
+    end
+  end
+
+  def parse(_tool), do: nil
+
+  @doc "The trend buckets of the filters: `{:day | :week, count}`."
+  def buckets(%{since: since, until: until}) do
+    days = DateTime.diff(until, since) / @day
+    unit = if days <= @daily_days, do: :day, else: :week
+    size = if unit == :day, do: 1, else: 7
+    {unit, max(ceil(days / size), 1)}
+  end
+
+  @doc """
+  The MCP report of the filters: one row for each server (`servers`) and
+  each tool (`tools`), and the `unnamed` calls. A row has `calls`,
+  `failures`, `sessions`, `people`, `sized` (calls with a result size),
+  `tokens`, `cost` and `trend` (calls per bucket, oldest first). A server
+  row also has `tools`, its number of tools with a call.
+  """
+  def page(filters) do
+    {unit, n} = buckets(filters)
+    size = if unit == :day, do: @day, else: 7 * @day
+
+    %{stats: stats, trend: trend, cost: cost} =
+      Analytics.concurrently(%{
+        stats: fn -> stats(filters) end,
+        trend: fn -> trend(filters, size, n) end,
+        cost: fn -> cost(filters) end
+      })
+
+    rows = Enum.map(stats, &row(&1, trend, cost, n))
+    {named, unnamed} = Enum.split_with(rows, &(&1.server != nil))
+    {servers, tools} = Enum.split_with(named, &is_nil(&1.tool))
+    counts = Enum.frequencies_by(tools, & &1.server)
+
+    %{
+      servers:
+        servers
+        |> Enum.map(&Map.put(&1, :tools, Map.get(counts, &1.server, 0)))
+        |> Enum.sort_by(&{-&1.calls, &1.server}),
+      tools: Enum.sort_by(tools, &{-&1.calls, &1.name}),
+      unnamed: Enum.find(unnamed, &is_nil(&1.tool)) || empty(),
+      bucket: unit
+    }
+  end
+
+  defp empty,
+    do: %{calls: 0, failures: 0, sessions: 0, people: 0, sized: 0, tokens: nil, cost: nil}
+
+  @doc "The main sessions with a call of a tool of `server`."
+  def session_ids(filters, server) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      """
+      SELECT DISTINCT root AS id FROM rows
+      WHERE calls > 0 AND starts_with(tool, 'mcp__') AND split_part(tool, '__', 2) = $9
+      """,
+      [server]
+    )
+    |> Enum.map(& &1.id)
+  end
+
+  # The MCP rows of the window: named tools and the placeholder. `server`
+  # is empty for the placeholder.
+  @mcp_rows """
+  , t AS (
+    SELECT tool, split_part(tool, '__', 2) AS server, root, person, hour, calls, failures,
+      result_calls, result_bytes
+    FROM rows
+    WHERE tool = '#{@placeholder}' OR (starts_with(tool, 'mcp__') AND split_part(tool, '__', 2) <> '')
+  )
+  """
+
+  defp stats(filters) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      @mcp_rows <>
+        """
+        SELECT server, CASE WHEN grouping(tool) = 0 THEN tool END AS tool,
+          sum(calls)::bigint AS calls, sum(failures)::bigint AS failures,
+          count(DISTINCT root) FILTER (WHERE calls > 0) AS sessions,
+          count(DISTINCT person) FILTER (WHERE calls > 0) AS people,
+          sum(result_calls)::bigint AS sized
+        FROM t GROUP BY GROUPING SETS ((server, tool), (server))
+        HAVING sum(calls) > 0
+        """
+    )
+  end
+
+  # Calls per bucket, for each tool and each server. A partial first hour
+  # starts before the window, so it belongs to the first bucket.
+  defp trend(filters, size, n) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      @mcp_rows <>
+        """
+        , b AS (
+          SELECT *, least(greatest(floor(extract(epoch FROM hour - $1::timestamp) / $9)::int, 0), $10 - 1) AS bucket
+          FROM t
+        )
+        SELECT server, CASE WHEN grouping(tool) = 0 THEN tool END AS tool, bucket,
+          sum(calls)::bigint AS calls
+        FROM b GROUP BY GROUPING SETS ((server, tool, bucket), (server, bucket))
+        """,
+      [size, n]
+    )
+    |> Enum.group_by(&{&1.server, &1.tool}, &{&1.bucket, &1.calls})
+    |> Map.new(fn {key, pairs} -> {key, Map.new(pairs)} end)
+  end
+
+  # The result bytes of each tool and server for each model, the model
+  # with the most requests of the session.
+  defp cost(filters) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      @mcp_rows <>
+        """
+        , m AS (
+          SELECT DISTINCT ON (root) root, model FROM (
+            SELECT root, model, sum(requests) AS n FROM models
+            WHERE thread <> 'overhead' AND model IS NOT NULL GROUP BY 1, 2
+          ) q ORDER BY root, n DESC, model
+        )
+        SELECT t.server, CASE WHEN grouping(t.tool) = 0 THEN t.tool END AS tool, m.model,
+          sum(t.result_bytes)::bigint AS bytes
+        FROM t LEFT JOIN m USING (root) WHERE t.result_calls > 0
+        GROUP BY GROUPING SETS ((t.server, t.tool, m.model), (t.server, m.model))
+        """,
+      [],
+      also: [models: "session_hour_models"]
+    )
+    |> Enum.group_by(&{&1.server, &1.tool}, &{&1.model, &1.bytes})
+  end
+
+  defp row(stat, trend, cost, n) do
+    key = {stat.server, stat.tool}
+    by_bucket = Map.get(trend, key, %{})
+    parts = Map.get(cost, key, [])
+    bytes = Enum.sum_by(parts, &elem(&1, 1))
+    {server, tool} = names(stat)
+
+    %{
+      server: server,
+      tool: tool,
+      name: tool && "mcp__#{server}__#{tool}",
+      calls: stat.calls,
+      failures: stat.failures,
+      sessions: stat.sessions,
+      people: stat.people,
+      sized: stat.sized,
+      tokens: if(stat.sized > 0, do: div(bytes, Context.bytes_per_token())),
+      cost: if(stat.sized > 0, do: price(parts)),
+      trend: for(b <- 0..(n - 1), do: Map.get(by_bucket, b, 0))
+    }
+  end
+
+  # The placeholder has an empty server, and its server row is the only
+  # row of the unnamed calls.
+  defp names(%{server: ""}), do: {nil, nil}
+
+  defp names(%{server: server, tool: nil}), do: {server, nil}
+
+  defp names(%{tool: tool}) do
+    {server, name} = parse(tool)
+    {server, name}
+  end
+
+  # The cache write price of the result tokens. Nil when no model of the
+  # sized calls has a price, so an unpriced cost is never $0.
+  defp price(parts) do
+    priced =
+      for {model, bytes} <- parts,
+          split =
+            Prices.split(model, %{"cache_creation_tokens" => bytes / Context.bytes_per_token()}),
+          do: split |> Map.values() |> Enum.sum()
+
+    if priced != [], do: Enum.sum(priced)
+  end
+end

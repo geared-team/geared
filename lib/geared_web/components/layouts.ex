@@ -449,7 +449,12 @@ defmodule GearedWeb.Layouts do
        [{"People", "/people"}, {"Attention", "/attention"}, {"Skills", "/skills"}]},
       {"cost", "Cost", [{"Usage", "/usage"}, {"Context", "/context"}]},
       {"tooling", "Tooling",
-       [{"Permissions", "/permissions"}, {"Configs", "/configs"}, {"Health", "/health"}] ++
+       [
+         {"Permissions", "/permissions"},
+         {"Configs", "/configs"},
+         {"MCP", "/mcp"},
+         {"Health", "/health"}
+       ] ++
          drivers}
     ]
     |> Enum.map(fn {id, label, pages} ->

@@ -34,10 +34,15 @@ defmodule Geared.Analytics.TrimTest do
       agent: nil
     }
 
-    ids = Analytics.findings(filters) |> Enum.map(& &1.id)
+    findings = Analytics.findings(filters)
+    ids = Enum.map(findings, & &1.id)
 
     assert "tool-WebFetch" in ids
     refute "tool-Read" in ids
+
+    # The finding opens the failures of the tool by error kind.
+    assert %{link: "/tool-failures?range=all&tool=WebFetch"} =
+             Enum.find(findings, &(&1.id == "tool-WebFetch"))
   end
 
   defp small_opus_session(id) do

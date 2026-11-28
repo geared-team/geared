@@ -24,7 +24,7 @@ defmodule Geared.Analytics.Trim do
   alias Geared.Analytics.{Permissions, Savings}
 
   @long_session_hours 4
-  @person_pages ["/context"]
+  @person_pages ["/context", "/tool-failures"]
 
   @doc """
   The findings for the filters. `overview` is `Geared.Analytics.overview/1`
@@ -73,7 +73,7 @@ defmodule Geared.Analytics.Trim do
 
   # The link to a page of data for the period, team and person of the
   # filters. A page that does not filter by person becomes the person page.
-  defp view(path, filters) do
+  defp view(path, filters, dims \\ []) do
     days = round(DateTime.diff(filters.until, filters.since) / 86_400)
     person = filters[:person]
     person_page? = person != nil and path not in @person_pages
@@ -84,6 +84,7 @@ defmodule Geared.Analytics.Trim do
         team: filters[:chosen_teams] && Enum.join(filters.chosen_teams, ","),
         person: if(not person_page?, do: person)
       ]
+      |> Kernel.++(dims)
       |> Enum.reject(fn {_, v} -> is_nil(v) end)
 
     path =
@@ -181,7 +182,7 @@ defmodule Geared.Analytics.Trim do
         "tool-#{t.tool}",
         "#{t.tool || "A tool"} fails #{round(t.failures / t.calls * 100)}% of the time",
         "#{t.failures} of #{t.calls} calls failed. Each failure costs a model turn to recover.",
-        view("/usage", filters)
+        view("/tool-failures", filters, tool: t.tool)
       )
     end)
   end

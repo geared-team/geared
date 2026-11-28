@@ -306,7 +306,7 @@ defmodule GearedWeb.CoreComponents do
 
   attr :unit, :string,
     required: true,
-    values: ["turns", "deliveries", "sessions", "human hours", "pull requests"]
+    values: ["turns", "deliveries", "sessions", "human hours", "pull requests", "calls"]
 
   attr :class, :string, default: nil
 
