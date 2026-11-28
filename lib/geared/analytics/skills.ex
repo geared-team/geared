@@ -47,7 +47,7 @@ defmodule Geared.Analytics.Skills do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Prices, SessionFacts}
-  alias Geared.Analytics.Context
+  alias Geared.Analytics.{Context, Stats}
   alias Geared.Ingest.Normalize
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
@@ -402,62 +402,14 @@ defmodule Geared.Analytics.Skills do
       skill: skill,
       sessions: length(treated),
       comparable: comparable,
-      leverage: if(enough?, do: relative(treated, control, & &1.deliveries, & &1.hours)),
-      cost: if(enough?, do: relative(treated, control, & &1.cost, & &1.deliveries)),
-      slip: if(enough?, do: rate_difference(treated, control))
+      leverage:
+        if(enough?, do: Stats.relative(treated, control, & &1.deliveries, & &1.hours, @z)),
+      cost: if(enough?, do: Stats.relative(treated, control, & &1.cost, & &1.deliveries, @z)),
+      slip:
+        if(enough?,
+          do: Stats.rate_difference(treated, control, & &1.escapes, & &1.deliveries, @z)
+        )
     }
-  end
-
-  # A ratio of sums over weighted sessions, and its variance by the delta
-  # method.
-  defp ratio(group, num, den) do
-    total = Enum.sum_by(group, fn {s, w} -> w * den.(s) end)
-
-    if total > 0 do
-      r = Enum.sum_by(group, fn {s, w} -> w * num.(s) end) / total
-      var = Enum.sum_by(group, fn {s, w} -> w * w * (num.(s) - r * den.(s)) ** 2 end) / total ** 2
-      {r, var}
-    end
-  end
-
-  # The skill sessions against the comparison sessions, as a share above
-  # (positive) or below the comparison value, with a 90% band.
-  defp relative(treated, control, num, den) do
-    with {rt, vt} <- ratio(treated, num, den),
-         {rc, vc} when rc > 0 <- ratio(control, num, den) do
-      d = rt / rc - 1
-      se = :math.sqrt(vt / rc ** 2 + rt ** 2 * vc / rc ** 4)
-      %{value: rt, comparison: rc, difference: d, low: d - @z * se, high: d + @z * se}
-    else
-      _ -> nil
-    end
-  end
-
-  # The escape rate of the skill sessions minus that of the comparison
-  # sessions, in shares, with a 90% band by Newcombe's method.
-  defp rate_difference(treated, control) do
-    count = fn group, f -> Enum.sum_by(group, fn {s, w} -> w * f.(s) end) end
-    {nt, nc} = {count.(treated, & &1.deliveries), count.(control, & &1.deliveries)}
-    {pt, pc} = {count.(treated, & &1.escapes) / nt, count.(control, & &1.escapes) / nc}
-    {lt, ut} = wilson(pt, nt)
-    {lc, uc} = wilson(pc, nc)
-    d = pt - pc
-
-    %{
-      value: pt,
-      comparison: pc,
-      difference: d,
-      low: d - :math.sqrt((pt - lt) ** 2 + (uc - pc) ** 2),
-      high: d + :math.sqrt((ut - pt) ** 2 + (pc - lc) ** 2)
-    }
-  end
-
-  @doc "The Wilson score interval of a share `p` of `n` trials, at 90%."
-  def wilson(p, n) do
-    z2 = @z * @z
-    center = (p + z2 / (2 * n)) / (1 + z2 / n)
-    half = @z * :math.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / (1 + z2 / n)
-    {center - half, center + half}
   end
 
   # The interactive main Claude Code sessions of the window, with their
@@ -504,9 +456,12 @@ defmodule Geared.Analytics.Skills do
     end)
   end
 
-  # Merged pull requests with their first link, and direct pushes, in the
-  # window, with the fields of `Deployments.escaped?/2`.
-  defp deliveries(filters) do
+  @doc """
+  The deliveries of the window with their session: merged pull requests
+  with their first link, and direct pushes, with the fields of
+  `Deployments.escaped?/2`.
+  """
+  def deliveries(filters) do
     prs =
       from(p in PullRequest,
         left_join: dp in "delivery_production",
