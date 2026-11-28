@@ -141,6 +141,7 @@ defmodule Geared.Analytics.SessionDrivers do
     end
 
     {yes, no} = {by_type.(true), by_type.(false)}
+    count = fn by -> by |> Map.values() |> Enum.sum_by(&length/1) end
     treated = for {type, ss} <- yes, Map.has_key?(no, type), s <- ss, do: {s, 1.0}
 
     control =
@@ -151,7 +152,7 @@ defmodule Geared.Analytics.SessionDrivers do
           do: {s, w}
 
     sides = %{with: side(treated), without: side(control)}
-    gate = gate(sides)
+    gate = gate(sides, %{with: count.(yes), without: count.(no)})
 
     Map.merge(sides, %{
       key: practice,
@@ -186,9 +187,15 @@ defmodule Geared.Analytics.SessionDrivers do
     }
   end
 
-  defp gate(sides) do
+  # When both sides need as many, the side with fewer sessions before the
+  # match names the need: with no session with a practice, both sides are
+  # empty, and the sessions with it are missing.
+  defp gate(sides, signal) do
     need = fn key, min ->
-      Enum.max(for {side, s} <- sides, do: {min - Map.fetch!(s, key), side})
+      {n, _, side} =
+        Enum.max(for {side, s} <- sides, do: {min - Map.fetch!(s, key), -signal[side], side})
+
+      {n, side}
     end
 
     case {need.(:sessions, @min_sessions), need.(:deliveries, @min_deliveries)} do

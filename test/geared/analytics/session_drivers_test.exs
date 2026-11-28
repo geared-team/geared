@@ -35,6 +35,10 @@ defmodule Geared.Analytics.SessionDriversTest do
 
       assert effects == %{}
 
+      # No session with the practice: both sides are empty after the match,
+      # and the sessions with it are missing.
+      assert %{gate: {:sessions, 30, :with}} = SessionDrivers.compare(without, :skill)
+
       assert %{gate: :ok} =
                SessionDrivers.compare(sessions(1, "code", true) ++ with_ ++ without, :skill)
 
