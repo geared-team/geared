@@ -19,6 +19,18 @@ defmodule Geared.Notify do
     webhook, when the spend of today is far above normal by the rule of the
     usage chart (`Geared.Analytics.Burn.spike_today/2`) and at least the
     minimum of `config :geared, :spike_alert`.
+  - A tool failure alert is due at most once a day for each team, when a
+    tool of the team fails much more often than before
+    (`Geared.Analytics.Alerts.tool_failures/2`). It names each such tool.
+  - A silence alert is due once for each silence of a source of a team: an
+    agent and OpenTelemetry or the hook that sent enough events and then
+    nothing for some time (`Geared.Analytics.Alerts.sources/2`). The
+    period of the alert is the source and the time of its last event, so a
+    long silence sends one message, and a source that sends again and then
+    stops sends a new one.
+  - The tool failure and silence alerts go to the webhook of the team,
+    else to the webhook for all teams. Their gates and windows are in
+    `config :geared, :tool_failure_alert` and `:silence_alert`.
   - `due/1` decides which messages to send, from the settings, the spend,
     the clock and the rows in `notify_sent`. `record/3` keeps the result of
     each send. `run/1` sends the due messages and records the results.
@@ -37,8 +49,9 @@ defmodule Geared.Notify do
   require Logger
 
   alias Geared.{Analytics, Repo, Rollups}
-  alias Geared.Analytics.Burn
+  alias Geared.Analytics.{Alerts, Burn}
   alias Geared.Notify.{Digest, Setting, Slack}
+  alias GearedWeb.Format
 
   @thresholds [80, 100]
   @spike_alert Application.compile_env!(:geared, :spike_alert)
@@ -296,10 +309,16 @@ defmodule Geared.Notify do
     settings = list_settings()
     global = Enum.find(settings, &is_nil(&1.team))
 
+    # A silence alert has the silence as its period, so its rows are the
+    # ones of the silences that can still pass the gate.
+    silence_since = DateTime.add(now, -(Alerts.silence_config()[:baseline_days] + 1) * 86_400)
+
     sent =
       Repo.all(
         from s in "notify_sent",
-          where: s.period in ^[clock.week, clock.month, clock.day],
+          where:
+            s.period in ^[clock.week, clock.month, clock.day] or
+              (s.kind == "silence" and s.sent_at >= ^silence_since),
           select: {s.kind, s.team, s.period, s.threshold}
       )
       |> MapSet.new()
@@ -350,7 +369,38 @@ defmodule Geared.Notify do
         message("spike", s.team, clock.day, 0, s, fn -> spike_alert(s.team, spike) end)
       end
 
-    for m <- digests ++ alerts ++ forecasts ++ spikes,
+    # The tool failure and silence alerts of a team go to the webhook of the
+    # team, else to the webhook for all teams, as the budget alerts do. The
+    # rows of sessions without a team go to the webhook for all teams.
+    owner = fn team ->
+      own = team && Enum.find(settings, &(&1.team == team and &1.slack_webhook))
+      own || (global && global.slack_webhook && global)
+    end
+
+    # Without a webhook, no query runs.
+    webhooks? = Enum.any?(settings, & &1.slack_webhook)
+    jumps = if webhooks?, do: Alerts.tool_failures(%{teams: :all}, now), else: []
+    sources = if webhooks?, do: Alerts.sources(%{teams: :all}, now), else: []
+
+    tools =
+      for {team, rows} <- jumps |> Enum.filter(& &1.jump) |> Enum.group_by(& &1.team),
+          o = owner.(team),
+          o,
+          unsent?.("tool_failures", team, clock.day) do
+        message("tool_failures", team, clock.day, 0, o, fn -> tool_alert(team, rows) end)
+      end
+
+    silences =
+      for source <- sources,
+          source.silent,
+          o = owner.(source.team),
+          o do
+        message("silence", source.team, silence_period(source), 0, o, fn ->
+          silence_alert(source)
+        end)
+      end
+
+    for m <- digests ++ alerts ++ forecasts ++ spikes ++ tools ++ silences,
         Setting.sendable?(m.setting, now),
         not MapSet.member?(sent, {m.kind, m.team, m.period, m.threshold}) do
       Map.update!(m, :payload, & &1.())
@@ -429,26 +479,77 @@ defmodule Geared.Notify do
     )
   end
 
+  defp tool_alert(team, rows) do
+    c = Alerts.tool_config()
+
+    lines =
+      Enum.map_join(rows, " ", fn r ->
+        "#{r.tool} failed #{pct(r.rate)} of #{r.calls} calls in the last #{c[:window_hours]} hours, up from #{pct(r.before_rate)} of #{r.before_calls} calls in the #{c[:baseline_days]} days before."
+      end)
+
+    link =
+      case rows do
+        [r] ->
+          {"/sessions", [tool_error: r.tool], "Open the sessions with failed #{r.tool} calls"}
+
+        _ ->
+          {"/usage", [], "Open the usage page"}
+      end
+
+    payload(team, "Tool failure alert: #{rows_who(team)}: #{lines}", link, "24h")
+  end
+
+  # A silence is one period: the source and the time of its last event. A
+  # source that sends again and then stops is a new silence.
+  defp silence_period(s),
+    do: "#{s.agent} #{s.source} #{s.last |> DateTime.truncate(:second) |> DateTime.to_iso8601()}"
+
+  defp silence_alert(s) do
+    source = if s.source == "hook", do: "hook", else: "OpenTelemetry"
+
+    payload(
+      s.team,
+      "Silence alert: #{rows_who(s.team)}: #{Format.agent_label(s.agent)} sent no #{source} events since #{Calendar.strftime(s.last, "%Y-%m-%d %H:%M")} UTC, after #{s.events} events in the #{Alerts.silence_config()[:baseline_days]} days before. Check the agent setup on the machines of the team.",
+      {"/health", [], "Open the health page"},
+      "7d"
+    )
+  end
+
   defp who(nil), do: "All teams"
   defp who(team), do: "Team #{team}"
 
-  # The Slack message of an alert, with a link to the usage page of the team.
-  defp payload(team, text) do
-    query = URI.encode_query(Enum.reject([range: "30d", team: team], &is_nil(elem(&1, 1))))
-    url = GearedWeb.Endpoint.url() <> "/usage?" <> query
+  # A tool failure or silence alert has one team, or the sessions without
+  # a team.
+  defp rows_who(nil), do: "Sessions without a team"
+  defp rows_who(team), do: who(team)
+
+  defp pct(share), do: "#{round(share * 100)}%"
+
+  # The Slack message of an alert, with a link `{path, dims, label}` to a
+  # page of the team for `range`.
+  defp payload(
+         team,
+         text,
+         {path, dims, label} \\ {"/usage", [], "Open the usage page"},
+         range \\ "30d"
+       ) do
+    query =
+      URI.encode_query(Enum.reject([range: range, team: team] ++ dims, &is_nil(elem(&1, 1))))
+
+    url = GearedWeb.Endpoint.url() <> path <> "?" <> query
 
     %{
       text: text <> " " <> url,
       blocks: [
         %{
           type: "section",
-          text: %{type: "mrkdwn", text: "#{Digest.escape(text)}\n<#{url}|Open the usage page>"}
+          text: %{type: "mrkdwn", text: "#{Digest.escape(text)}\n<#{url}|#{label}>"}
         }
       ]
     }
   end
 
-  defp usd(n), do: GearedWeb.Format.usd(n)
+  defp usd(n), do: Format.usd(n)
 
   # The digest week (the date of the last Monday 09:00) and the month of
   # `now`, in the dashboard time zone. Postgres converts the times, so

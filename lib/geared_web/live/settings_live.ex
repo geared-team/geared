@@ -188,6 +188,9 @@ defmodule GearedWeb.SettingsLive do
     )
   end
 
+  defp tool_alert, do: Geared.Analytics.Alerts.tool_config()
+  defp silence_alert, do: Geared.Analytics.Alerts.silence_config()
+
   defp reset_form(socket),
     do: assign(socket, form: to_form(Notify.change_setting(%Notify.Setting{}, %{})))
 
@@ -200,7 +203,15 @@ defmodule GearedWeb.SettingsLive do
         <:subtitle>
           Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. It also sends one alert a month when the forecast for the month passes the budget, and at most one alert a day when the spend of the day is far above normal and at least {usd(
             Application.get_env(:geared, :spike_alert)[:min_usd]
-          )}. Times are in the {Analytics.timezone()} time zone.
+          )}. A team gets at most one alert a day when a tool fails {tool_alert()[:min_points]} or more percentage points more often in the last {tool_alert()[
+            :window_hours
+          ]} hours than in the {tool_alert()[:baseline_days]} days before, with at least {tool_alert()[
+            :min_calls
+          ]} calls in both and {tool_alert()[:min_failures]} failures. A team also gets one alert when an agent stops sending OpenTelemetry or hook events for {silence_alert()[
+            :silent_hours
+          ]} hours, after at least {silence_alert()[:min_events]} events in the {silence_alert()[
+            :baseline_days
+          ]} days before. Times are in the {Analytics.timezone()} time zone.
         </:subtitle>
         <:actions>
           <.button
