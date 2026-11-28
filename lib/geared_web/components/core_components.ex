@@ -329,12 +329,13 @@ defmodule GearedWeb.CoreComponents do
   attr :id, :string, default: nil
   attr :change, :map, required: true
   attr :class, :string, default: nil
+  attr :title, :string, default: "Change from the previous period"
 
   def change(assigns) do
     ~H"""
     <span
       id={@id}
-      title="Change from the previous period"
+      title={@title}
       class={[
         "whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
         change_class(@change.verdict),
