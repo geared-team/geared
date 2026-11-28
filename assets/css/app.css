@@ -21,6 +21,20 @@
 /* Use the data attribute for dark mode  */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
+/* The collapsed sidebar of GearedWeb.Layouts: icons only, from the lg
+   breakpoint. The viewer can collapse or expand it. Without a choice, it
+   is collapsed below the xl breakpoint, where the pages need the width.
+   The head script of root.html.heex sets the choice before the first
+   paint, so the page does not flash the wrong width. */
+@custom-variant collapsed {
+  @media (width >= 64rem) {
+    &:where([data-sidebar=collapsed] *) { @slot; }
+  }
+  @media (64rem <= width < 80rem) {
+    &:where(:root:not([data-sidebar]) *) { @slot; }
+  }
+}
+
 /* Make LiveView wrapper divs transparent for layout */
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
