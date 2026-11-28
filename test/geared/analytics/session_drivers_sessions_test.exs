@@ -45,6 +45,23 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     })
   end
 
+  # A hook prompt with the permission mode and the own length of the turn.
+  defp hook_prompt(id, hours_ago, mode, own_length) do
+    at = DateTime.add(DateTime.utc_now(), -hours_ago * 3600)
+
+    Ingest.hook(
+      %{
+        "session_id" => id,
+        "hook_event_name" => "UserPromptSubmit",
+        "prompt_id" => "#{id}-p",
+        "prompt_origin" => "human",
+        "permission_mode" => mode,
+        "own_length" => own_length
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+  end
+
   defp merged(session, number) do
     Ingest.hook(
       %{
@@ -76,6 +93,8 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     session("a2", "ana@acme.dev", 3, ["Read"], 300)
     session("a3", "ana@acme.dev", 27, ["Read"])
     merged("a1", 1)
+    hook_prompt("a1", 3, "plan", "100-499")
+    hook_prompt("a3", 27, "default", "20-99")
 
     now = DateTime.utc_now()
 
@@ -94,8 +113,12 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     assert %{skill: true, parallel: true} = rows["a1"].signals
     assert %{skill: false, parallel: true} = rows["a2"].signals
     assert %{parallel: false} = rows["a3"].signals
-    # No turn sends a permission mode, so plan mode is not known.
-    refute Map.has_key?(rows["a1"].signals, :plan)
+    # The prompt length is the index of its bucket: 100-499 is the medium
+    # band, 20-99 the short band. a2 sends no permission mode, so plan
+    # mode is not known for it.
+    assert %{plan: true, prompt_length: 3} = rows["a1"].signals
+    assert %{plan: false, prompt_length: 2} = rows["a3"].signals
+    refute Map.has_key?(rows["a2"].signals, :plan)
 
     # While a1 and a2 run, each one gets half of the time. So the sessions
     # add up to the human time of ana.

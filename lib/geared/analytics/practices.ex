@@ -184,7 +184,7 @@ defmodule Geared.Analytics.Practices do
       SELECT root,
         bool_or(permission_mode IS NOT NULL OR plan_approvals + plan_rejections > 0) AS known,
         bool_or(permission_mode = 'plan' OR plan_approvals + plan_rejections > 0) AS plan,
-        percentile_disc(0.5) WITHIN GROUP (ORDER BY array_position($9::text[], own_length))
+        percentile_disc(0.5) WITHIN GROUP (ORDER BY array_position($9::text[], own_length) - 1)
           AS prompt_length
       FROM rows WHERE interactive AND started_at >= $1 AND started_at < $2
       GROUP BY root
