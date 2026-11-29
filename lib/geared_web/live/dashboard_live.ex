@@ -273,7 +273,7 @@ defmodule GearedWeb.DashboardLive do
         <.card id="models" title="Models">
           <.rows rows={
             for m <- @by_model.rows do
-              {"#{m.model} · #{agent_label(m.agent)}", cost_text(m.cost), compact(m.tokens), nil,
+              {"#{m.model} · #{agent_label(m.agent)}", usd(m.cost), compact(m.tokens), nil,
                Filters.path(@range, @access, "/sessions", model: m.model, agent: m.agent)}
             end ++ [unassigned(@by_model, "–")]
           } />
@@ -283,7 +283,7 @@ defmodule GearedWeb.DashboardLive do
         <.card id="cost-by-team" title="Cost by team">
           <.rows rows={
             for {team, cost} <- @by_team.rows do
-              {team, cost_text(cost), share_label(cost, @s.headline.cost), nil,
+              {team, usd(cost), share_label(cost, @s.headline.cost), nil,
                Filters.path(@range, @access, "/sessions", team: team)}
             end ++ [unassigned(@by_team, share_label(@by_team.unassigned, @s.headline.cost))]
           } />
@@ -351,7 +351,7 @@ defmodule GearedWeb.DashboardLive do
                 {t.requests} req
               </dd>
               <dd class="w-24 text-right text-xs tabular-nums">
-                {cost_text(t.cost)}
+                {usd(t.cost)}
               </dd>
             </div>
           </dl>
@@ -405,7 +405,7 @@ defmodule GearedWeb.DashboardLive do
                 </td>
                 <td class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
                 <td class="py-2.5 pr-4 text-muted-foreground">{ago(row.last_seen)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{cost_text(row.cost)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.cost)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{compact(row.tokens)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {int(row.measures["lines_added"])}

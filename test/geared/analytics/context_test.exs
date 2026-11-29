@@ -77,6 +77,10 @@ defmodule Geared.Analytics.ContextTest do
     assert_in_delta split |> Map.values() |> Enum.sum(), 0.037, 1.0e-9
   end
 
+  test "a window without requests costs 0 for each type, and not an unknown cost", %{filters: f} do
+    assert f |> Analytics.cost_by_type() |> Map.values() |> Enum.uniq() == [0.0]
+  end
+
   test "splits cost into main thread, each subagent type and overhead", %{t0: t0, filters: f} do
     request = fn session, email, id, cost, attrs ->
       log(

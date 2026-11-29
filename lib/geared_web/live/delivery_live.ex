@@ -85,7 +85,7 @@ defmodule GearedWeb.DeliveryLive do
                   </.link>
                   <span :if={!stage_dims(stage.key)}>{stage.sessions}</span>
                   <span class="text-muted-foreground">
-                    · {share_label(stage.sessions, @top)} · {cost_text(stage.cost)}
+                    · {share_label(stage.sessions, @top)} · {usd(stage.cost)}
                   </span>
                 </span>
               </div>
@@ -213,7 +213,7 @@ defmodule GearedWeb.DeliveryLive do
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{a.prs}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{percent(a.merge_rate)}</td>
-                <td class="py-2.5 text-right tabular-nums">{cost_text(a.cost)}</td>
+                <td class="py-2.5 text-right tabular-nums">{usd(a.cost)}</td>
               </tr>
               <.unassigned_row id="agent-unassigned" cost={@d.agents.unassigned} columns={4} />
             </tbody>
@@ -256,7 +256,7 @@ defmodule GearedWeb.DeliveryLive do
                 <td class="py-2.5 pr-4 text-right tabular-nums">{r.prs}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{r.merged}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{percent(r.merge_rate)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{cost_text(r.cost)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{usd(r.cost)}</td>
                 <td class="py-2.5 text-xs text-muted-foreground">{source(r)}</td>
               </tr>
               <.unassigned_row

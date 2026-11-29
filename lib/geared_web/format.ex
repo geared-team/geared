@@ -24,15 +24,15 @@ defmodule GearedWeb.Format do
   def int(nil), do: "0"
   def int(n), do: n |> round() |> Integer.to_string()
 
-  def usd(nil), do: "$0.00"
-  def usd(n), do: "$" <> :erlang.float_to_binary(n * 1.0, decimals: 2)
-
   @doc """
-  A cost in USD. Nil is a cost that Geared does not know, such as the
-  requests of a model without a list price: "not priced", never $0.
+  Money in USD with 2 decimals. Nil is a cost that Geared does not know,
+  such as the requests of a model without a list price: "not priced",
+  never $0. A cost above 0 and under one cent shows "<$0.01", never
+  "$0.00".
   """
-  def cost_text(nil), do: "not priced"
-  def cost_text(n), do: usd(n)
+  def usd(nil), do: "not priced"
+  def usd(n) when n > 0 and n < 0.01, do: "<$0.01"
+  def usd(n), do: "$" <> :erlang.float_to_binary(n * 1.0, decimals: 2)
 
   @doc "Axis labels: whole dollars above $100, three decimals below $0.10."
   def usd_short(n) when n >= 100, do: "$#{round(n)}"

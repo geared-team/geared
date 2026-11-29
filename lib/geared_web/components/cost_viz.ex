@@ -16,6 +16,7 @@ defmodule GearedWeb.CostViz do
   use GearedWeb, :html
 
   alias Geared.Analytics.{ActivityCalendar, CostQuality}
+  alias GearedWeb.Metrics
 
   ## Coverage
 
@@ -420,7 +421,9 @@ defmodule GearedWeb.CostViz do
               <td class="py-1 pr-3 text-right tabular-nums">
                 {pct(d.escape)} ({d.escaped})
               </td>
-              <td class="py-1 pr-3 text-right tabular-nums">{usd(d.cost_per_delivery)}</td>
+              <td class="py-1 pr-3 text-right tabular-nums">
+                {Metrics.format(:cost_per_change, d.cost_per_delivery)}
+              </td>
               <td class="py-1">
                 <.low_confidence :if={d.low_confidence} n={d.deliveries} unit="deliveries" />
                 <span :if={!d.low_confidence}>{CostQuality.quadrant_label(d.quadrant)}</span>
@@ -448,7 +451,7 @@ defmodule GearedWeb.CostViz do
         true -> ""
       end
 
-    "#{name(d.name, nil)}: #{d.deliveries} deliveries, #{d.escaped} escaped (#{pct(d.escape)}), #{usd(d.cost_per_delivery)} per delivery.#{quadrant}"
+    "#{name(d.name, nil)}: #{d.deliveries} deliveries, #{d.escaped} escaped (#{pct(d.escape)}), #{Metrics.format(:cost_per_change, d.cost_per_delivery)} per delivery.#{quadrant}"
   end
 
   # Each dot gets its name on its right, else on its left. A label that
