@@ -30,15 +30,16 @@ defmodule Geared.Analytics.Trim do
   The findings for the filters. `overview` is `Geared.Analytics.overview/1`
   for the same filters, when the caller has it already. `who` names the
   people of the filters in the text: "people" for a team, "you" or a name
-  for one person.
+  for one person. `tool_results` is `Geared.Analytics.tool_results/1` for
+  the same filters, when the caller has it already.
   """
-  def findings(filters, overview \\ nil, who \\ "people") do
+  def findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil) do
     data =
       Analytics.concurrently(%{
         overview: fn -> overview || Analytics.overview(filters) end,
         savings: fn -> Savings.estimates(filters).rules end,
         permissions: fn -> permission_prompts(filters, who) end,
-        tool_results: fn -> Analytics.tool_results(filters) end,
+        tool_results: fn -> tool_results || Analytics.tool_results(filters) end,
         tokens: fn -> Analytics.tokens(filters) end,
         long_sessions: fn -> long_session_numbers(filters) end
       })

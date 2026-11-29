@@ -1,7 +1,10 @@
 defmodule GearedWeb.AttentionLive do
   @moduledoc """
   Where human hours go (`Geared.Analytics.AttentionFlow`): the attention
-  Sankey and the Slip of the delivering sessions by their relay share.
+  Sankey, the Slip of the delivering sessions by their relay share, and
+  the cards that moved here from the home page: the session modes, human
+  attention and the work types (`GearedWeb.Leverage.attention_cards/1`).
+  They load after the flow, so the page is not slower.
   """
 
   use GearedWeb, :live_view
@@ -10,7 +13,7 @@ defmodule GearedWeb.AttentionLive do
 
   alias Geared.Analytics
   alias Geared.Analytics.{AttentionFlow, TurnClasses}
-  alias GearedWeb.Viz
+  alias GearedWeb.{Leverage, Viz}
 
   @impl true
   def mount(_params, _session, socket), do: {:ok, socket}
@@ -27,12 +30,16 @@ defmodule GearedWeb.AttentionLive do
     flow = Task.async(fn -> AttentionFlow.flow(filters) end)
     overview = Analytics.overview(filters)
 
-    assign(socket,
+    socket
+    |> assign(
       autonomous_deliveries: overview.total.autonomous_deliveries,
       approvals: Analytics.Permissions.approvals_by_hand(filters),
       flow: Task.await(flow, :infinity),
       synced: GearedWeb.Freshness.pull_requests()
     )
+    |> assign_async(:cards, fn ->
+      {:ok, %{cards: Leverage.attention_data(filters, overview.total)}}
+    end)
   end
 
   @impl true
@@ -106,6 +113,20 @@ defmodule GearedWeb.AttentionLive do
           Agent running: the time inside a turn, while the agent works, until 15 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. A person can leave the desk during a turn, so this value can still be too high. Steering, relaying and other: the wait after a turn, up to 15 minutes, goes to the human action that ends it. The wait includes the time that the person reads and checks the agent output. Steering is a plan, a correction, an answer or an instruction. Relaying is a continue, a retry or an error paste. Geared finds relaying from the shape of the prompt, so it is a heuristic. Other is a housekeeping or unclassified prompt, or the end of the session. A wait at the end of the period goes to the class of its prompt after the period. A wait before a prompt that an agent started is not human time. When a person works in parallel sessions, each instant goes to the highest activity in the order steering, relaying, other, agent running, split evenly across the sessions with that activity. The even split is a guess. So no hour counts twice, and each column adds up to the human hours. The hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of their repository. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence.
         </p>
       </.card>
+
+      <.async_result :let={cards} assign={@cards}>
+        <:loading>
+          <div id="attention-cards-loading" class="py-6 text-center text-sm text-muted-foreground">
+            Loading the cards...
+          </div>
+        </:loading>
+        <Leverage.attention_cards
+          attention={cards.attention}
+          work_types={cards.work_types}
+          modes={cards.modes}
+          link={false}
+        />
+      </.async_result>
 
       <.card id="relay-slip" title="Slip by relay share">
         <.empty :if={@flow.bands == []}>No delivered sessions with turns in this period.</.empty>

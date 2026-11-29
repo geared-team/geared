@@ -191,7 +191,10 @@ defmodule Geared.Analytics do
   defdelegate person_numbers(filters), to: People, as: :numbers
   defdelegate leverage_trail(filters, human \\ %{}), to: Overview
   defdelegate total_spend(filters), to: Overview
-  defdelegate findings(filters, overview \\ nil, who \\ "people"), to: Trim
+
+  defdelegate findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil),
+    to: Trim
+
   defdelegate attention(filters), to: Attention
   defdelegate work_types(filters), to: Attention
   defdelegate mode_split(filters, total), to: Modes, as: :split
@@ -213,13 +216,12 @@ defmodule Geared.Analytics do
   (`Geared.Analytics.Timing.human_seconds_windows/2`), so the cards of the
   home page do not read the spans again. The same query reads the human
   seconds of each UTC day of both windows, for the interval of a change
-  (`intervals/2`). Without a previous window there is no change, so it
-  reads no days.
+  (`intervals/2`) and the week by week chart of the home page.
   """
   def period(filters) do
     window = previous_window(filters)
     windows = [filters | if(window, do: [window], else: [])]
-    days = if window, do: Map.new(windows, &{&1, day_windows(&1)}), else: %{}
+    days = Map.new(windows, &{&1, day_windows(&1)})
 
     %{human: human, baseline: baseline} =
       concurrently(%{

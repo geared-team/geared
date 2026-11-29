@@ -183,6 +183,9 @@ defmodule Geared.Accounts do
 
   def list_teams, do: Repo.all(from t in Team, order_by: t.name)
 
+  @doc "Whether an admin made a team. The team breakdowns show only then."
+  def teams?, do: Repo.exists?(Team)
+
   def get_team!(id), do: Repo.get!(Team, id)
 
   def change_team(attrs \\ %{}), do: Team.changeset(%Team{}, attrs)

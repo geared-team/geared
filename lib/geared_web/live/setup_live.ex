@@ -197,7 +197,7 @@ defmodule GearedWeb.SetupLive do
         <% else %>
           <p id="received" class="flex items-center gap-2 text-sm">
             <span class="inline-block size-2 rounded-full bg-success glow" /> Geared received data.
-            <.link navigate={~p"/"} class="font-medium underline">Open the overview</.link>
+            <.link navigate={~p"/"} class="font-medium underline">Open the home page</.link>
             to see the session.
           </p>
         <% end %>

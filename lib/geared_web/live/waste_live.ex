@@ -104,8 +104,8 @@ defmodule GearedWeb.WasteLive do
           >
             All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
           </.button>
-          <.button navigate={Filters.path(@range, @access, "/")} variant="ghost">
-            <.icon name="hero-arrow-left-micro" class="size-4" /> Overview
+          <.button navigate={Filters.path(@range, @access, "/usage")} variant="ghost">
+            <.icon name="hero-arrow-left-micro" class="size-4" /> Usage
           </.button>
         </:actions>
       </.page_header>

@@ -117,7 +117,7 @@ defmodule GearedWeb.SessionLive do
             navigate={~p"/?#{DateRange.query(@range)}"}
             variant="ghost"
           >
-            <.icon name="hero-arrow-left-micro" class="size-4" /> Overview
+            <.icon name="hero-arrow-left-micro" class="size-4" /> Home
           </.button>
         </:actions>
       </.page_header>

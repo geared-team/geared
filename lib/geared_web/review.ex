@@ -1,15 +1,14 @@
 defmodule GearedWeb.Review do
   @moduledoc """
-  The review of the teams of the filters, for `GearedWeb.ReviewLive`, in
-  three fixed sections:
+  The review of the teams of the filters, for the home page
+  (`GearedWeb.HomeLive`):
 
   - Signals: the verdicts that passed their gates: a change of Leverage,
-    the cost per change or the escape rate that is better or worse, a tool
-    failure jump, a silent source, a spike
-    day and a forecast over the budget. The last four use the rules of the
-    alerts (`Geared.Notify`, `Geared.Analytics.Alerts`), so the page and
-    the alerts agree.
-  - Focus: the 3 largest trim findings (`Geared.Analytics.Trim`).
+    the cost per change or the escape rate that is better or worse
+    (`period/5`), and a tool failure jump, a silent source, a spike day and
+    a forecast over the budget (`alert_signals/3`). The alert signals use
+    the rules of the alerts (`Geared.Notify`, `Geared.Analytics.Alerts`),
+    so the page and the alerts agree.
   - Metrics: the metrics of the registry (`GearedWeb.Metrics`), each with
     its value, its base counts, its change and its low confidence label.
     Each value links to the rows behind it.
@@ -17,7 +16,8 @@ defmodule GearedWeb.Review do
   The period view reviews the window of the page against the window of
   the same length before it. Leverage, the cost per change and the escape
   rate come from `GearedWeb.Answers`, with the interval of the change, as
-  on the overview. The other changes use only the count gate.
+  in the three answers of the home page. The other changes use only the
+  count gate.
 
   The month view shows the calendar month of the end of the window and the
   2 months before, side by side, in the dashboard time zone. Each month
@@ -28,7 +28,7 @@ defmodule GearedWeb.Review do
 
   alias Geared.{Analytics, Repo}
   alias Geared.Analytics.{Alerts, Burn, Permissions}
-  alias GearedWeb.{Answers, Filters, Format, Leverage, Metrics}
+  alias GearedWeb.{Answers, Filters, Format, Metrics}
 
   @metrics ~w(leverage interactive_deliveries deliveries human_hours cost_per_change spend escape_rate pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
 
@@ -36,7 +36,7 @@ defmodule GearedWeb.Review do
   # of these.
   @totals ~w(interactive_deliveries deliveries human_hours spend pull_requests sessions approvals_by_hand agent_time)a
 
-  # The metrics of the three answers of the overview.
+  # The metrics of the three answers of the home page.
   @answers %{leverage: :ratio, cost_per_change: :friction, escape_rate: :slip}
 
   # The list behind each metric: the page and the clicked dimension.
@@ -58,27 +58,35 @@ defmodule GearedWeb.Review do
   def metrics, do: @metrics
 
   @doc """
-  The review of the window of `filters` against the window of the same
-  length before it. `range_query` is the window in the URL of the links
-  (`GearedWeb.DateRange.query/1`), and `label` names the window.
+  The numbers of the window of `filters` and of the window of the same
+  length before it, for `period/5`. They do not depend on
+  `Geared.Analytics.period/1`, so a page can load both at the same time.
   """
-  def period(filters, range_query, label, now \\ DateTime.utc_now()) do
+  def extras(filters) do
     previous = Analytics.previous_window(filters)
 
-    %{period: period, now: now_extra, before: before_extra} =
-      Analytics.concurrently(%{
-        period: fn -> Analytics.period(filters) end,
-        now: fn -> extra(filters) end,
-        before: fn -> previous && extra(previous) end
-      })
+    Analytics.concurrently(%{
+      now: fn -> extra(filters) end,
+      before: fn -> previous && extra(previous) end
+    })
+  end
 
+  @doc """
+  The review of the window of `filters` against the window of the same
+  length before it, from `period` (`Geared.Analytics.period/1`) and
+  `extras` (`extras/1`). `range_query` is the window in the URL of the
+  links (`GearedWeb.DateRange.query/1`), and `label` names the window.
+  `compared` names the window before, or is nil when the data does not
+  cover it. It has no signals of the alert rules (`alert_signals/3`).
+  """
+  def period(filters, range_query, label, period, extras) do
     total = period.overview.total
     answers = Answers.answers(total, period.previous, period.context)
-    row = row(total, now_extra)
-    before = period.previous && before_extra && row(period.previous, before_extra)
+    row = row(total, extras.now)
+    before = period.previous && extras.before && row(period.previous, extras.before)
 
     # An answer that Geared cannot know, such as Leverage without a GitHub
-    # token, shows "–" as on the overview.
+    # token, shows "–" as on the home page.
     cells =
       Map.new(@metrics, fn m ->
         cell =
@@ -96,17 +104,19 @@ defmodule GearedWeb.Review do
       end)
 
     days = round(DateTime.diff(filters.until, filters.since) / 86_400)
+    compared = if before, do: "the #{days(days)} before"
 
     %{
       view: :period,
+      answers: answers,
+      compared: compared,
       window:
         if(before,
-          do: "#{label}, compared with the #{days(days)} before.",
+          do: "#{label}, compared with #{compared}.",
           else: "#{label}. The data does not cover the #{days(days)} before, so no change shows."
         ),
       columns: [%{id: "period", label: label, partial: false, cells: cells}],
-      signals: signals(filters, cells, range_query, now),
-      findings: findings(filters, period.overview, range_query)
+      signals: metric_signals(cells)
     }
   end
 
@@ -122,13 +132,13 @@ defmodule GearedWeb.Review do
       months
       |> Map.new(fn m ->
         w = Map.merge(filters, %{since: m.since, until: m.until})
-        {m.key, fn -> %{overview: Analytics.overview(w), extra: extra(w)} end}
+        {m.key, fn -> %{total: Analytics.overview(w).total, extra: extra(w)} end}
       end)
       |> Analytics.concurrently()
 
-    rows = Map.new(numbers, fn {key, n} -> {key, row(n.overview.total, n.extra)} end)
+    rows = Map.new(numbers, fn {key, n} -> {key, row(n.total, n.extra)} end)
 
-    # Leverage without a GitHub token is "–", as on the overview.
+    # Leverage without a GitHub token is "–", as on the home page.
     no_token? = Geared.Outcomes.status() == :no_token
 
     columns =
@@ -155,22 +165,15 @@ defmodule GearedWeb.Review do
           id: m.key,
           label: Calendar.strftime(m.first, "%B %Y") <> if(m.partial, do: " (to date)", else: ""),
           partial: m.partial,
-          cells: cells,
-          filters: w,
-          range_query: range_query,
-          overview: numbers[m.key].overview
+          cells: cells
         }
       end
-
-    newest = List.last(columns)
 
     %{
       view: :month,
       window:
         "#{Enum.map_join(columns, ", ", & &1.label)}. Each month compares with the month before. A month to date has no change of its totals.",
-      columns: Enum.map(columns, &Map.take(&1, [:id, :label, :partial, :cells])),
-      signals: signals(newest.filters, newest.cells, newest.range_query, now),
-      findings: findings(newest.filters, newest.overview, newest.range_query)
+      columns: columns
     }
   end
 
@@ -289,9 +292,14 @@ defmodule GearedWeb.Review do
     }
   end
 
-  # The signals of the window of `filters`. The alert rules look back from
-  # the end of the window.
-  defp signals(filters, cells, range_query, now) do
+  @doc """
+  The signals of the alert rules for the window of `filters`, at `now`: a
+  tool failure jump, a silent source, a spike day and a forecast over the
+  budget. The rules look back from the end of the window. The silent
+  source rule reads the raw events, so a page loads these signals once and
+  not again after each ingest.
+  """
+  def alert_signals(filters, range_query, now \\ DateTime.utc_now()) do
     live? = abs(DateTime.diff(now, filters.until)) < 60
 
     found =
@@ -302,14 +310,13 @@ defmodule GearedWeb.Review do
         burn: fn -> if live?, do: Burn.burn(filters, now) end
       })
 
-    metric_signals(cells) ++
-      tool_signals(found.tools, range_query, filters) ++
+    tool_signals(found.tools, range_query, filters) ++
       source_signals(found.sources, range_query, filters) ++
       spike_signals(found.spikes, filters) ++
       budget_signals(found.burn, range_query, filters)
   end
 
-  # Only the three answers of the overview give a signal: in the period
+  # Only the three answers of the home page give a signal: in the period
   # view their change also passes the bootstrap interval. The other
   # changes show in the table with the count gate only, which is too weak
   # for a signal.
@@ -419,17 +426,12 @@ defmodule GearedWeb.Review do
 
   defp pct(share), do: "#{round(share * 100)}%"
 
-  defp findings(filters, overview, range_query) do
-    filters
-    |> Analytics.findings(overview)
-    |> Enum.take(3)
-    |> Enum.map(&Leverage.with_range(&1, range_query))
-  end
-
   @doc """
-  The review as Markdown, for "Copy as text": the title, the window, the
-  three sections and a table of the metrics with one column for each
-  window. Links are absolute.
+  The home page as Markdown, for "Copy as text": the title, the window,
+  the overall answer, the signals, the focus and a table of the metrics
+  with one column for each window. `review` has `window`, `answer`,
+  `signals`, `findings` and `metrics`, the result of `period/5` or
+  `months/3`. Links are absolute.
   """
   def markdown(review, title) do
     base = GearedWeb.Endpoint.url()
@@ -447,11 +449,12 @@ defmodule GearedWeb.Review do
         list -> Enum.map_join(list, "\n", &"- **#{&1.title}**: #{&1.detail} #{link.(&1.link)}")
       end
 
-    head = ["Metric" | Enum.map(review.columns, & &1.label)]
+    columns = review.metrics.columns
+    head = ["Metric" | Enum.map(columns, & &1.label)]
 
     rows =
       for m <- @metrics do
-        [Metrics.label(m) | Enum.map(review.columns, &cell_text(&1.cells[m]))]
+        [Metrics.label(m) | Enum.map(columns, &cell_text(&1.cells[m]))]
       end
 
     table =
@@ -464,11 +467,13 @@ defmodule GearedWeb.Review do
       [
         "# #{title}",
         review.window,
+        review.answer,
         "## Signals",
         signals,
         "## Focus",
         focus,
         "## Metrics",
+        review.metrics.window,
         table
       ],
       "\n\n"

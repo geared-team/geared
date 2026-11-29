@@ -1,8 +1,8 @@
 defmodule Geared.Analytics.Alerts do
   @moduledoc """
   The conditions of the tool failure and silence alerts. `Geared.Notify`
-  sends an alert when a condition passes its gate, and the review page
-  (`GearedWeb.ReviewLive`) shows the same rows with their numbers, so the
+  sends an alert when a condition passes its gate, and the home page
+  (`GearedWeb.HomeLive`) shows the same rows with their numbers, so the
   page and the alerts agree. The gates count events and windows, never
   people. The thresholds are in config, with a version.
 

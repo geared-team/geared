@@ -1,9 +1,11 @@
 defmodule GearedWeb.Leverage do
   @moduledoc """
-  The leverage report: the three answers, the leverage map, the cost flow,
-  human attention, work types and trim findings. The home page shows it for
-  everyone or one team, and the person page shows it for one person, from
-  the same functions, so the two never disagree.
+  The leverage report of the person page: the three answers, the leverage
+  map, the cost flow, human attention and work types. The home page uses
+  the same answers, links and trim findings. The usage page shows the cost
+  flow (`money/1`) and the attention page shows human attention, work
+  types and the session modes (`attention_cards/1`) for everyone or one
+  team, from the same functions, so the pages never disagree.
   """
 
   use GearedWeb, :html
@@ -23,8 +25,7 @@ defmodule GearedWeb.Leverage do
         period: fn -> period || Analytics.period(filters) end,
         attention: fn -> Analytics.attention(filters) end,
         work_types: fn -> Analytics.work_types(filters) end,
-        cost: fn -> cost_data(filters, range_query) end,
-        priced: fn -> Analytics.priced(filters) end,
+        money: fn -> money_data(filters, range_query) end,
         synced: fn -> GearedWeb.Freshness.pull_requests() end
       })
 
@@ -47,13 +48,35 @@ defmodule GearedWeb.Leverage do
     })
   end
 
-  # The lists behind the three answers: the sessions of the spend, and the
-  # merged and the escaped pull requests. The pull request table has no
-  # person filter, so a person page has no pull request links. The answers
-  # count deliveries merged in the period, also direct pushes, and the
-  # table has the pull requests with a link in the period, so the counts
-  # can differ.
-  defp links(filters, range_query) do
+  @doc """
+  The data of `attention_cards/1`: human attention, work types and the
+  session modes. `total` is the total of `Geared.Analytics.overview/1`.
+  """
+  def attention_data(filters, total) do
+    Analytics.concurrently(%{
+      attention: fn -> Analytics.attention(filters) end,
+      work_types: fn -> Analytics.work_types(filters) end,
+      modes: fn -> Analytics.mode_split(filters, total) end
+    })
+  end
+
+  @doc "The data of `money/1`: the cost flow and the share of priced tokens."
+  def money_data(filters, range_query) do
+    Analytics.concurrently(%{
+      cost: fn -> cost_data(filters, range_query) end,
+      priced: fn -> Analytics.priced(filters) end
+    })
+  end
+
+  @doc """
+  The lists behind the three answers: the sessions of the spend, and the
+  merged and the escaped pull requests. The pull request table has no
+  person filter, so a person page has no pull request links. The answers
+  count deliveries merged in the period, also direct pushes, and the
+  table has the pull requests with a link in the period, so the counts
+  can differ.
+  """
+  def links(filters, range_query) do
     prs = fn dims ->
       if is_nil(filters[:person]),
         do: GearedWeb.Filters.path(range_query, filters, "/outcomes#pull-requests", dims)
@@ -115,7 +138,6 @@ defmodule GearedWeb.Leverage do
   defp trails(filters, human), do: Analytics.leverage_trail(filters, human)
 
   attr :report, :map, required: true
-  attr :trim, :boolean, default: true, doc: "false when the page shows `trim/1` itself"
   slot :after_answers, doc: "content under the three answers"
 
   def report(assigns) do
@@ -150,7 +172,62 @@ defmodule GearedWeb.Leverage do
 
     {render_slot(@after_answers)}
 
-    <.card id="modes" title="Interactive and autonomous sessions" synced={@report.synced}>
+    <.card id="leverage" title="Leverage map: last 4 weeks" synced={@report.synced}>
+      <div class="mx-auto max-w-3xl">
+        <Viz.leverage_map id="leverage-map" trails={@report.trails} />
+      </div>
+      <p class="mt-2 text-xs text-muted-foreground">
+        Each dot is one week of work by {@report.map_who}: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a dot on a steeper ray gets more changes from each hour. The largest dot is this week.
+      </p>
+    </.card>
+
+    <.money cost={@report.money.cost} priced={@report.money.priced} synced={@report.synced} />
+
+    <.attention_cards
+      attention={@report.attention}
+      work_types={@report.work_types}
+      modes={@report.modes}
+      synced={@report.synced}
+    />
+    """
+  end
+
+  @doc "The cost waterfall and the money flow: where the spend went, down to lasting code."
+  attr :cost, :map, required: true, doc: "`cost` of `money_data/2`"
+  attr :priced, :map, required: true, doc: "`priced` of `money_data/2`"
+  attr :synced, :map, default: nil, doc: "as on `GearedWeb.CoreComponents.card/1`"
+
+  def money(assigns) do
+    ~H"""
+    <.card id="waterfall" title="From spend to lasting code" synced={@synced}>
+      <CostViz.waterfall
+        :if={@cost.total > 0}
+        id="spend-waterfall"
+        steps={Analytics.CostFlow.waterfall(@cost.rows, @cost.href)}
+      />
+      <.empty :if={@cost.total == 0}>No spend in this period.</.empty>
+      <CostViz.priced id="waterfall-priced" priced={@priced} class="mt-2" />
+      <p class="mt-2 text-xs text-muted-foreground">
+        Select an orange step to see its sessions, as in the flow below. These steps are measured spend. The savings on the Context page are estimates of what a change in work could save, and Geared never adds them to these numbers.
+      </p>
+    </.card>
+
+    <.card id="flow" title="Where the money went" synced={@synced}>
+      <.cost_flow cost={@cost} />
+    </.card>
+    """
+  end
+
+  @doc "The session modes, human attention and the work types of the sessions."
+  attr :attention, :map, required: true
+  attr :work_types, :list, required: true
+  attr :modes, :map, required: true
+  attr :synced, :map, default: nil, doc: "as on `GearedWeb.CoreComponents.card/1`"
+  attr :link, :boolean, default: true, doc: "false on the attention page itself"
+
+  def attention_cards(assigns) do
+    ~H"""
+    <.card id="modes" title="Interactive and autonomous sessions" synced={@synced}>
       <div class="space-y-3">
         <.mode_bar
           :for={
@@ -162,8 +239,8 @@ defmodule GearedWeb.Leverage do
           }
           id={"modes-#{key}"}
           label={label}
-          interactive={@report.modes.interactive[key]}
-          autonomous={@report.modes.autonomous[key]}
+          interactive={@modes.interactive[key]}
+          autonomous={@modes.autonomous[key]}
           format={format}
         />
       </div>
@@ -176,56 +253,31 @@ defmodule GearedWeb.Leverage do
       </p>
     </.card>
 
-    <.card id="leverage" title="Leverage map: last 4 weeks" synced={@report.synced}>
-      <div class="mx-auto max-w-3xl">
-        <Viz.leverage_map id="leverage-map" trails={@report.trails} />
-      </div>
-      <p class="mt-2 text-xs text-muted-foreground">
-        Each dot is one week of work by {@report.map_who}: human hours across, deliveries of interactive sessions up (merged pull requests and direct pushes). The rays are ratios: a dot on a steeper ray gets more changes from each hour. The largest dot is this week.
-      </p>
-    </.card>
-
-    <.card id="waterfall" title="From spend to lasting code" synced={@report.synced}>
-      <CostViz.waterfall
-        :if={@report.cost.total > 0}
-        id="spend-waterfall"
-        steps={Analytics.CostFlow.waterfall(@report.cost.rows, @report.cost.href)}
-      />
-      <.empty :if={@report.cost.total == 0}>No spend in this period.</.empty>
-      <CostViz.priced id="waterfall-priced" priced={@report.priced} class="mt-2" />
-      <p class="mt-2 text-xs text-muted-foreground">
-        Select an orange step to see its sessions, as in the flow below. These steps are measured spend. The savings on the Context page are estimates of what a change in work could save, and Geared never adds them to these numbers.
-      </p>
-    </.card>
-
-    <.card id="flow" title="Where the money went" synced={@report.synced}>
-      <.cost_flow cost={@report.cost} />
-    </.card>
-
     <div class="grid gap-3 lg:grid-cols-2">
       <.card id="attention" title="Human attention">
         <.rows rows={[
-          {"Prompts", "#{@report.attention.prompts}", nil, nil},
+          {"Prompts", "#{@attention.prompts}", nil, nil},
           {"Short prompts (under #{Geared.Analytics.Timing.short_threshold()} characters)",
-           "#{@report.attention.short_prompts}",
-           share_label(@report.attention.short_prompts, @report.attention.prompts), nil},
-          {Metrics.name(:approvals_by_hand), "#{@report.attention.approvals}",
-           if(@report.attention.approvals_per_session,
-             do: "#{Float.round(@report.attention.approvals_per_session, 1)} / session"
+           "#{@attention.short_prompts}", share_label(@attention.short_prompts, @attention.prompts),
+           nil},
+          {Metrics.name(:approvals_by_hand), "#{@attention.approvals}",
+           if(@attention.approvals_per_session,
+             do: "#{Float.round(@attention.approvals_per_session, 1)} / session"
            ), nil},
           {"Agents waiting for a person",
-           if(@report.attention.waits > 0,
-             do: "#{Float.round(@report.attention.wait_hours, 1)} h",
+           if(@attention.waits > 0,
+             do: "#{Float.round(@attention.wait_hours, 1)} h",
              else: "–"
            ),
-           if(@report.attention.median_wait_seconds,
-             do: "median #{duration(@report.attention.median_wait_seconds)}"
+           if(@attention.median_wait_seconds,
+             do: "median #{duration(@attention.median_wait_seconds)}"
            ), nil}
         ]} />
         <p class="mt-3 text-xs text-muted-foreground">
           A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
         </p>
         <.link
+          :if={@link}
           id="attention-link"
           navigate={~p"/attention"}
           class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
@@ -235,29 +287,29 @@ defmodule GearedWeb.Leverage do
       </.card>
       <.card id="work-types" title="What the sessions did">
         <.rows rows={
-          for w <- @report.work_types do
+          for w <- @work_types do
             {String.capitalize(w.type), "#{w.sessions} sessions",
              if(w.spend, do: usd(w.spend), else: "–"), nil}
           end
         } />
-        <.empty :if={@report.work_types == []} />
+        <.empty :if={@work_types == []} />
         <p class="mt-3 text-xs text-muted-foreground">
           From the tool calls of each session: code edits or commits, web reads (research), shell commands (operations), file reads only (reading), or no tools (chat).
         </p>
       </.card>
     </div>
-
-    <.trim :if={@trim} findings={@report.findings} synced={@report.synced} />
     """
   end
 
-  @doc "The trim findings of the report: what to change, with links to the data."
+  @doc "The trim findings: what to change, with links to the data."
   attr :findings, :list, required: true
-  attr :synced, :map, required: true, doc: "the long sessions finding reads merged pull requests"
+  attr :title, :string, default: "Trim: what to change"
+  attr :synced, :map, default: nil, doc: "the long sessions finding reads merged pull requests"
+  slot :inner_block, doc: "content under the findings"
 
   def trim(assigns) do
     ~H"""
-    <.card id="trim" title="Trim: what to change" synced={@synced}>
+    <.card id="trim" title={@title} synced={@synced}>
       <ul :if={@findings != []} class="divide-y divide-border">
         <li :for={f <- @findings} id={"finding-#{f.id}"} class="flex items-start gap-3 py-3">
           <.icon name="hero-wrench-screwdriver" class="mt-0.5 size-4 shrink-0 text-accent-ink" />
@@ -282,6 +334,7 @@ defmodule GearedWeb.Leverage do
         </li>
       </ul>
       <.empty :if={@findings == []}>Nothing to trim in this period.</.empty>
+      {render_slot(@inner_block)}
     </.card>
     """
   end
@@ -313,7 +366,7 @@ defmodule GearedWeb.Leverage do
       <.pill_group>
         <button
           :for={{dim, label} <- @dims}
-          id={"cost-by-#{dim}"}
+          id={"cost-dim-#{dim}"}
           type="button"
           aria-pressed={to_string(dim == :type)}
           class="cost-dim rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-primary"

@@ -5,7 +5,7 @@ defmodule GearedWeb.DashboardLive do
 
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{Allocation, Health}
-  alias GearedWeb.{Charts, CostViz, Metrics}
+  alias GearedWeb.{Charts, CostViz, Leverage, Metrics}
 
   @token_types [
     {"input_tokens", "Input", "var(--tok-1)"},
@@ -40,6 +40,7 @@ defmodule GearedWeb.DashboardLive do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access, now: now)
     %{since: since, until: until} = filters
     days = DateRange.days(socket.assigns.range, now: now)
+    range_query = DateRange.query(socket.assigns.range)
 
     bucket =
       cond do
@@ -91,6 +92,10 @@ defmodule GearedWeb.DashboardLive do
       cursor? = "cursor" in agents and filters[:agent] in [nil, "cursor"]
 
       {:ok, %{cursor_gap: if(cursor?, do: Health.gap(Map.put(filters, :agent, "cursor"), :otel))}}
+    end)
+    # The cost waterfall and the money flow moved here from the home page.
+    |> assign_async(:money, fn ->
+      {:ok, %{money: Leverage.money_data(filters, range_query)}}
     end)
     |> assign_async(:calendar, fn ->
       {:ok, %{calendar: Analytics.ActivityCalendar.calendar(filters)}}
@@ -244,6 +249,13 @@ defmodule GearedWeb.DashboardLive do
           <.budget_months budgets={budgets} />
         </.async_result>
       </.card>
+
+      <.async_result :let={money} assign={@money}>
+        <:loading>
+          <.card id="money-loading" title="From spend to lasting code"><.loading_card /></.card>
+        </:loading>
+        <Leverage.money cost={money.cost} priced={money.priced} synced={@synced} />
+      </.async_result>
 
       <.card id="activity-calendar" title="When agents and people work">
         <.async_result :let={calendar} assign={@calendar}>

@@ -285,7 +285,7 @@ defmodule GearedWeb.PersonLive do
         </p>
       </.card>
 
-      <Leverage.report report={@report} trim={false}>
+      <Leverage.report report={@report}>
         <:after_answers>
           <p id="cost-median" class="text-sm text-muted-foreground">
             Cost is an estimate at API list prices, next to the delivered work: {usd(@total.spend)} for {@total.deliveries} deliveries.

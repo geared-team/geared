@@ -2,7 +2,7 @@ defmodule Geared.Notify.Digest do
   @moduledoc """
   The weekly digest of one team, or of all teams when the team is nil: the
   three answers of the home page for the last 7 days, the top 3 trim
-  findings and a link to the overview.
+  findings and a link to the home page.
 
   The answers come from `Geared.Analytics.period/1` and
   `GearedWeb.Answers.answers/3`, the same functions as the home page, so the
@@ -78,7 +78,7 @@ defmodule Geared.Notify.Digest do
         "The last 7 days, compared with the 7 days before.",
         answers,
         "What to change:\n" <> findings,
-        "Open the overview: #{digest.url}"
+        "Open the home page: #{digest.url}"
       ]
       |> List.flatten(),
       "\n\n"
@@ -116,7 +116,7 @@ defmodule Geared.Notify.Digest do
         %{type: "divider"},
         section("*What to change*"),
         findings,
-        section("<#{digest.url}|Open the overview>")
+        section("<#{digest.url}|Open the home page>")
       ]
       |> List.flatten()
       |> Enum.reject(&is_nil/1)

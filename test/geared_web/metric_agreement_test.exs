@@ -137,18 +137,24 @@ defmodule GearedWeb.MetricAgreementTest do
   test "the pages agree on the shared metrics of one seed, with labels from the registry",
        %{conn: conn} do
     seed(DateTime.utc_now(:second))
+    # The by-team view of home shows once an admin made teams.
+    for team <- ~w(platform mobile), do: {:ok, _} = Geared.Accounts.create_team(%{name: team})
 
-    {:ok, overview, _} = live(conn, ~p"/?range=30d")
+    {:ok, home, _} = live(conn, ~p"/?range=30d")
     {:ok, attention, _} = live(conn, ~p"/attention?range=30d")
     {:ok, permissions, _} = live(conn, ~p"/permissions?range=30d")
     {:ok, usage, _} = live(conn, ~p"/usage?range=30d")
     {:ok, outcomes, _} = live(conn, ~p"/outcomes?range=30d")
+    # The money cards of /usage and the attention cards of /attention load
+    # after the page.
+    render_async(attention)
+    render_async(usage)
 
     approvals = number(text(permissions, "#total-by-hand"), ~r/([\d,]+)/)
     assert approvals == 32
 
     assert number(
-             text(overview, "#attention"),
+             text(attention, "#attention"),
              ~r/Approvals by hand (?:[\d.]+ \/ session )?([\d,]+)/
            ) == approvals
 
@@ -160,15 +166,15 @@ defmodule GearedWeb.MetricAgreementTest do
 
     spend = money(text(usage, "#stat-cost"), ~r/\$([\d,]+\.\d\d)/)
     assert spend > 0
-    assert money(text(overview, "#friction"), ~r/spent \$([\d,]+\.\d\d)/) == spend
-    assert money(text(overview, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+    assert money(text(home, "#friction"), ~r/spent \$([\d,]+\.\d\d)/) == spend
+    assert money(text(usage, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
 
-    deliveries = number(text(overview, "#friction"), ~r/for ([\d,]+) changes/)
+    deliveries = number(text(home, "#friction"), ~r/for ([\d,]+) changes/)
     assert deliveries > 0
 
     by_team =
       for row <-
-            overview
+            home
             |> render()
             |> LazyHTML.from_fragment()
             |> LazyHTML.query("[id^=by-team-] td:nth-child(2)") do
@@ -178,7 +184,7 @@ defmodule GearedWeb.MetricAgreementTest do
     assert Enum.sum(by_team) == deliveries
 
     [interactive, autonomous] =
-      Regex.run(~r/Deliveries\s*([\d,]+)\s*·\s*([\d,]+)/, text(overview, "#modes-deliveries"),
+      Regex.run(~r/Deliveries\s*([\d,]+)\s*·\s*([\d,]+)/, text(attention, "#modes-deliveries"),
         capture: :all_but_first
       )
       |> Enum.map(&String.to_integer/1)
@@ -188,8 +194,8 @@ defmodule GearedWeb.MetricAgreementTest do
     assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) deliveries/) ==
              autonomous
 
-    # The review shows the same numbers, and its Markdown copy too.
-    {:ok, review, _} = live(conn, ~p"/review?range=30d")
+    # The metrics of home show the same numbers, and its Markdown copy too.
+    review = home
     assert number(text(review, "#review-period-approvals_by_hand"), ~r/^ ?([\d,]+)/) == approvals
     assert number(text(review, "#review-period-deliveries"), ~r/^ ?([\d,]+)/) == deliveries
 
@@ -200,29 +206,33 @@ defmodule GearedWeb.MetricAgreementTest do
     assert money(text(review, "#review-period-spend"), ~r/\$([\d,]+\.\d\d)/) == spend
 
     assert text(review, "#review-period-leverage") =~
-             String.trim(text(overview, "#ratio .text-5xl"))
+             String.trim(text(home, "#ratio .text-4xl"))
 
-    markdown = text(review, "#review-markdown")
+    # The base counts of the three numbers are those of the metrics.
+    assert text(home, "#ratio-base") =~ "#{interactive} deliveries"
+    assert text(home, "#friction-base") =~ "for #{deliveries} deliveries"
+
+    markdown = text(review, "#home-markdown")
 
     assert markdown =~
              "| #{GearedWeb.Metrics.label(:spend)} | $#{:erlang.float_to_binary(spend, decimals: 2)}"
 
-    # The labels of the overview and the person page come from the registry.
+    # The labels of home and the person page come from the registry.
     {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d")
 
-    for view <- [overview, person],
+    for view <- [home, person],
         {id, metric} <- [ratio: :leverage, friction: :cost_per_change, slip: :escape_rate] do
       assert has_element?(view, "##{id}-metric", GearedWeb.Metrics.label(metric))
     end
 
     assert has_element?(
-             overview,
+             home,
              "#by-team-head-interactive_deliveries",
              "Interactive deliveries"
            )
 
     assert has_element?(
-             overview,
+             home,
              "#by-team-head-leverage",
              "interactive deliveries per human hour"
            )

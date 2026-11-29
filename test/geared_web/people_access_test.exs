@@ -128,6 +128,25 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(own, "#profile-models", "claude-opus-5-5")
   end
 
+  test "the Leverage map of home shows a member only their own dot, and a lead each person of their teams",
+       %{member: member, lead: lead} do
+    dots = fn user ->
+      {:ok, home, _} = live(log_in_user(build_conn(), user), ~p"/")
+
+      home
+      |> element("#leverage-map")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("title")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.split(":") |> hd()))
+      |> Enum.filter(&String.contains?(&1, "@"))
+      |> Enum.sort()
+    end
+
+    assert dots.(member) == ["wendy@acme.com"]
+    assert dots.(lead) == ["pat@acme.com", "wally@acme.com", "wendy@acme.com"]
+  end
+
   test "a person page names who can see it", %{lead: lead, member: member} do
     lead_name = lead.email |> String.split("@") |> hd()
 
@@ -217,7 +236,7 @@ defmodule GearedWeb.PeopleAccessTest do
 
     {:ok, home, _} = live(log_in_user(build_conn(), admin), ~p"/")
     assert has_element?(home, "#finding-permission-WebFetch", "People approved WebFetch")
-    assert has_element?(home, "#leverage", "Each dot is one week of work by a team:")
+    assert has_element?(home, "#leverage", "Each dot is one person in this period")
   end
 
   test "a member sees the team numbers of a team of one person, and still only their own person page" do

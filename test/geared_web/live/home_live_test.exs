@@ -1,4 +1,4 @@
-defmodule GearedWeb.OverviewLiveTest do
+defmodule GearedWeb.HomeLiveTest do
   use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
@@ -33,15 +33,71 @@ defmodule GearedWeb.OverviewLiveTest do
     :ok
   end
 
-  test "the overview answers the three questions and draws the maps", %{conn: conn} do
+  test "home answers the question, with the three numbers and the breakdown", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
+    assert has_element?(view, "#overall", "No change to compare yet")
     assert has_element?(view, "#ratio")
     assert has_element?(view, "#friction", "$2.50")
     assert has_element?(view, "#slip")
     assert has_element?(view, "#leverage-map")
-    assert has_element?(view, "#cost-sankey-type")
+    assert has_element?(view, "#weeks")
+    assert has_element?(view, "#review-period-spend", "$2.50")
     refute has_element?(view, "#connect-first")
+
+    # The money cards moved to the usage page.
+    refute has_element?(view, "#cost-sankey-type")
+    # Teams in the data are not enough: the by-team view waits for an admin.
+    refute has_element?(view, "#by-team")
+  end
+
+  test "the 3 months view shows calendar months, and the copy follows the view", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/?view=month")
+
+    assert has_element?(view, "#view-month[aria-current]")
+    month = Calendar.strftime(Date.utc_today(), "%B %Y")
+    assert has_element?(view, "#review-table th", month)
+    assert has_element?(view, "#home-markdown", "# Monthly review: all teams")
+
+    view |> element("#view-period") |> render_click()
+    assert has_element?(view, "#home-markdown", "# Review: all teams")
+    refute has_element?(view, "#review-table th", month)
+  end
+
+  test "the weeks add the edge day of both periods and show only whole weeks" do
+    day = fn d, deliveries, escaped ->
+      %{
+        day: Date.add(~D[2026-11-01], d),
+        deliveries: deliveries,
+        interactive: deliveries,
+        escaped: escaped,
+        spend: 10.0 * deliveries,
+        hours: 1.0
+      }
+    end
+
+    # 15 days: the period has days 7 to 14, the period before days 0 to 7.
+    now = for d <- 7..14, do: day.(d, 2, 0)
+    before = for d <- 0..7, do: day.(d, 1, if(d == 7, do: 1, else: 0))
+
+    # Day 0 is not in a whole week.
+    assert [first, last] = GearedWeb.HomeLive.weeks(now, before)
+    assert {first.until, last.until} == {~D[2026-11-08], ~D[2026-11-15]}
+    # Day 7 is in both periods: 2 + 1 deliveries, 1 escaped, in 2 hours.
+    assert first.leverage == 9 / 8
+    assert first.slip == 1 / 9
+    assert first.cost == 10.0
+    assert last.leverage == 2.0
+    assert first.few and not last.few
+    # 7 human hours are too few for Leverage.
+    assert last.few_leverage
+  end
+
+  test "an old review link opens home with the same query", %{conn: conn} do
+    assert redirected_to(get(conn, "/review?view=month&team=platform")) ==
+             "/?range=7d&team=platform&view=month"
+
+    assert redirected_to(get(conn, "/review?range=90d")) == "/?range=90d"
   end
 
   test "the cost answer and the cost flow show the same spend", %{conn: conn} do
@@ -74,9 +130,11 @@ defmodule GearedWeb.OverviewLiveTest do
     })
 
     {:ok, view, _html} = live(conn, ~p"/")
-
     assert has_element?(view, "#friction", "$2.51")
-    assert has_element?(view, "#cost-waste", "of $2.51")
+
+    {:ok, usage, _html} = live(conn, ~p"/usage")
+    render_async(usage)
+    assert has_element?(usage, "#cost-waste", "of $2.51")
   end
 
   # A session with a human prompt, a turn of `human_seconds` and one merged
@@ -163,6 +221,7 @@ defmodule GearedWeb.OverviewLiveTest do
 
   test "Leverage shows deliveries per human hour with 2 decimals", %{conn: conn} do
     deliveries("lev", 40, [10], DateTime.add(DateTime.utc_now(), -86_400), 1800)
+    {:ok, _team} = Geared.Accounts.create_team(%{name: "platform"})
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d")
 
@@ -233,7 +292,7 @@ defmodule GearedWeb.OverviewLiveTest do
     assert has_element?(view, "#friction", "$2.50")
   end
 
-  test "a waste node of the cost flow links to its sessions", %{conn: conn} do
+  test "a waste node of the cost flow on the usage page links to its sessions", %{conn: conn} do
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
@@ -258,7 +317,8 @@ defmodule GearedWeb.OverviewLiveTest do
       ]
     })
 
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/usage")
+    render_async(view)
     assert has_element?(view, "#cost-waste", "$2.50")
 
     href =
@@ -278,7 +338,7 @@ defmodule GearedWeb.OverviewLiveTest do
            )
   end
 
-  test "without agent data, the overview points to the setup page", %{conn: conn} do
+  test "without agent data, home points to the setup page", %{conn: conn} do
     Geared.Repo.delete_all(Geared.Activity.Event)
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, ~s(#connect-first a[href="/setup"]))

@@ -142,7 +142,7 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#modes-sessions")
   end
 
-  test "the overview and a view without a viewer show a team of one person", %{conn: conn} do
+  test "home and a view without a viewer show a team of one person", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/")
     assert has_element?(view, "#answers")
 
