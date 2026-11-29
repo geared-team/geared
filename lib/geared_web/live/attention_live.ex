@@ -30,7 +30,8 @@ defmodule GearedWeb.AttentionLive do
     assign(socket,
       autonomous_deliveries: overview.total.autonomous_deliveries,
       approvals: Analytics.Permissions.approvals_by_hand(filters),
-      flow: Task.await(flow, :infinity)
+      flow: Task.await(flow, :infinity),
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -53,6 +54,7 @@ defmodule GearedWeb.AttentionLive do
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
+      <GearedWeb.Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
 
       <.card id="attention-flow" title="Human hours">
         <p id="attention-total" class="text-sm">

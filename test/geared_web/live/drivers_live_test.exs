@@ -1,7 +1,5 @@
 defmodule GearedWeb.DriversLiveTest do
-  use GearedWeb.ConnCase, async: true
-
-  @moduletag :pull_requests
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures

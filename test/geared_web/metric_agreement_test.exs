@@ -1,8 +1,6 @@
 defmodule GearedWeb.MetricAgreementTest do
   use GearedWeb.ConnCase, async: false
 
-  @moduletag :pull_requests
-
   import Phoenix.LiveViewTest
 
   alias Geared.{Fixtures, Ingest}

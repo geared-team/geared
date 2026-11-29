@@ -1,7 +1,5 @@
 defmodule GearedWeb.OutcomesLiveTest do
-  use GearedWeb.ConnCase, async: true
-
-  @moduletag :pull_requests
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
   alias Geared.Activity
@@ -91,8 +89,6 @@ defmodule GearedWeb.OutcomesLiveTest do
         empty = %{pr: pr, commits: [], reviews: [], files: [], check_runs: []}
         Geared.Outcomes.pull_request_attrs(pr["html_url"], "elixir-nx/nx", "human", empty)
       end
-
-    Geared.Fixtures.lock_pull_requests()
 
     Geared.Outcomes.upsert([agent | human])
 

@@ -97,8 +97,9 @@ defmodule GearedWeb.PermissionsLive do
                 <td class="py-2.5 pr-4">{row.tool || "unknown tool"}</td>
                 <td class="py-2.5 pr-4 font-mono text-xs">{row.command || "–"}</td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                  {row.by_user}
                   <.link
-                    :if={row.by_user > 0 and row.tool}
+                    :if={row.sessions > 0 and row.tool}
                     navigate={
                       Filters.path(@range, @access, "/sessions",
                         agent: row.agent,
@@ -106,11 +107,10 @@ defmodule GearedWeb.PermissionsLive do
                       )
                     }
                     title="Open the sessions with these approvals"
-                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                    class="block text-muted-foreground underline decoration-border underline-offset-2 hover:text-accent-ink"
                   >
-                    {row.by_user}
+                    {sessions_text(row.sessions)}
                   </.link>
-                  <span :if={row.by_user == 0 or !row.tool}>{row.by_user}</span>
                 </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {row.rejected_by_user}
@@ -134,7 +134,7 @@ defmodule GearedWeb.PermissionsLive do
 
       <section id="permission-notes" class="max-w-3xl space-y-2 text-sm text-muted-foreground">
         <p>
-          A count of approvals by hand opens the sessions that had them.
+          Under each count of approvals by hand, the number of sessions with these approvals opens the list of those sessions.
         </p>
         <p>
           By hand: a person answered the prompt, also when they stopped the tool call. By a rule: the configuration or a hook decided without a person.

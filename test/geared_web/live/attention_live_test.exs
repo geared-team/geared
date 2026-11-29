@@ -3,12 +3,9 @@ defmodule GearedWeb.AttentionLiveTest do
   # at the same time as others.
   use GearedWeb.ConnCase, async: false
 
-  @moduletag :pull_requests
-
   import Phoenix.LiveViewTest
 
   setup do
-    Geared.Fixtures.lock_pull_requests()
     at = DateTime.add(DateTime.utc_now(), -3600)
 
     for {event, offset, extra} <- [

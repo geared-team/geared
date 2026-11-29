@@ -5,9 +5,7 @@ defmodule GearedWeb.PeopleAccessTest do
   those teams, and an admin sees everyone.
   """
 
-  use GearedWeb.ConnCase, async: true
-
-  @moduletag :pull_requests
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures

@@ -42,7 +42,8 @@ defmodule GearedWeb.DriversLive do
         if(plan.known == 0 or Enum.all?(rows, &is_nil(&1.plan_share)),
           do: Geared.Analytics.Health.gap(filters, :permission_mode)
         ),
-      selected: nil
+      selected: nil,
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -70,6 +71,8 @@ defmodule GearedWeb.DriversLive do
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
+
+      <GearedWeb.Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
 
       <.card id="session-drivers" title="Sessions with and without each practice">
         <div class="mb-3 flex flex-wrap items-center gap-2">

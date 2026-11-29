@@ -93,6 +93,7 @@ defmodule GearedWeb.PeopleLive do
         nil ->
           socket
           |> assign(team: team, table: table(params), view: view)
+          |> assign(synced: GearedWeb.Freshness.pull_requests())
           |> load()
           |> load_parallel()
 
@@ -225,7 +226,7 @@ defmodule GearedWeb.PeopleLive do
       <.card id="fleet" title="Agent fleet">
         <PeopleSections.fleet fleet={@fleet} bucket={@bucket} />
       </.card>
-      <.card :if={@parallel} id="parallel" title="Parallel sessions and Leverage">
+      <.card :if={@parallel} id="parallel" title="Parallel sessions and Leverage" synced={@synced}>
         <p class="mb-2 text-sm text-muted-foreground">
           Each dot is one team in one week: the average number of sessions that run at the same time while a person is active, against the deliveries per human hour.
         </p>
@@ -300,7 +301,7 @@ defmodule GearedWeb.PeopleLive do
         </.card>
       </div>
 
-      <.card id="person-numbers" title="Leverage, Cost and Slip by person">
+      <.card id="person-numbers" title="Leverage, Cost and Slip by person" synced={@synced}>
         <div :if={@numbers != []} class="mb-3">
           <Table.tools
             for="person-numbers-table"
@@ -326,7 +327,7 @@ defmodule GearedWeb.PeopleLive do
         />
       </.card>
 
-      <.card id="person-map" title="Human hours and deliveries by person">
+      <.card id="person-map" title="Human hours and deliveries by person" synced={@synced}>
         <div class="mx-auto max-w-3xl">
           <PeopleViz.person_map id="person-map-chart" people={PeopleSections.map_points(@numbers)} />
         </div>
@@ -398,7 +399,11 @@ defmodule GearedWeb.PeopleLive do
         </p>
       </.card>
 
-      <.card id="loom" title={"Session loom: #{DateRange.trailing(@range, "7 days")}"}>
+      <.card
+        id="loom"
+        title={"Session loom: #{DateRange.trailing(@range, "7 days")}"}
+        synced={@synced}
+      >
         <Viz.loom id="session-loom" rows={@loom_rows} since={@loom_since} until={@loom_until} />
         <p class="mt-2 text-xs text-muted-foreground">
           Each thread is a session, stacked when a person runs sessions in parallel. The color is the agent: violet for Claude Code, cyan for Codex, pink for Gemini CLI, blue for Cursor and gray for OpenCode. Ticks are commits, diamonds are links to pull requests that merged.

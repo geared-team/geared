@@ -77,6 +77,7 @@ defmodule GearedWeb.DashboardLive do
       by_model: Allocation.split(s.models, s.headline.cost, & &1.model, & &1.cost),
       priced: Analytics.priced(filters),
       token_total: s.tokens |> Map.values() |> Enum.sum(),
+      synced: GearedWeb.Freshness.pull_requests(),
       tool_calls: Enum.sum_by(s.tool_results, & &1.calls),
       tool_failures: Enum.sum_by(s.tool_results, & &1.failures),
       unpriced: Enum.any?(s.models, &(is_nil(&1.cost) and &1.tokens > 0)),
@@ -97,6 +98,9 @@ defmodule GearedWeb.DashboardLive do
   end
 
   defp values(rows, key), do: Map.new(rows, &{{&1.bucket, &1.agent}, &1[key] || 0})
+
+  # The label links to the sessions with a failed call, so it names them
+  # and their count. The value counts calls.
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
@@ -170,6 +174,7 @@ defmodule GearedWeb.DashboardLive do
             @s.headline.lines_added &&
               "+#{int(@s.headline.lines_added)} / -#{int(@s.headline.lines_removed)} lines"
           }
+          synced={@s.headline.lines_added && @synced}
         />
       </section>
       <CostViz.priced id="spend-priced" priced={@priced} class="-mt-3" />
@@ -268,7 +273,7 @@ defmodule GearedWeb.DashboardLive do
         <.card id="models" title="Models">
           <.rows rows={
             for m <- @by_model.rows do
-              {"#{m.model} · #{agent_label(m.agent)}", cost_text(m.cost), compact(m.tokens), nil,
+              {"#{m.model} · #{agent_label(m.agent)}", usd(m.cost), compact(m.tokens), nil,
                Filters.path(@range, @access, "/sessions", model: m.model, agent: m.agent)}
             end ++ [unassigned(@by_model, "–")]
           } />
@@ -278,7 +283,7 @@ defmodule GearedWeb.DashboardLive do
         <.card id="cost-by-team" title="Cost by team">
           <.rows rows={
             for {team, cost} <- @by_team.rows do
-              {team, cost_text(cost), share_label(cost, @s.headline.cost), nil,
+              {team, usd(cost), share_label(cost, @s.headline.cost), nil,
                Filters.path(@range, @access, "/sessions", team: team)}
             end ++ [unassigned(@by_team, share_label(@by_team.unassigned, @s.headline.cost))]
           } />
@@ -299,6 +304,9 @@ defmodule GearedWeb.DashboardLive do
                t.tool && Filters.path(@range, @access, "/tool-failures", tool: t.tool)}
             end
           } />
+          <p class="mt-3 text-xs text-muted-foreground">
+            A tool opens its sessions with a failed call. The numbers count calls.
+          </p>
         </.card>
 
         <.card id="decisions" title="Edit decisions">
@@ -344,7 +352,7 @@ defmodule GearedWeb.DashboardLive do
                 {t.requests} req
               </dd>
               <dd class="w-24 text-right text-xs tabular-nums">
-                {cost_text(t.cost)}
+                {usd(t.cost)}
               </dd>
             </div>
           </dl>
@@ -398,7 +406,7 @@ defmodule GearedWeb.DashboardLive do
                 </td>
                 <td class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
                 <td class="py-2.5 pr-4 text-muted-foreground">{ago(row.last_seen)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{cost_text(row.cost)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.cost)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{compact(row.tokens)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {int(row.measures["lines_added"])}

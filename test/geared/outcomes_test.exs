@@ -5,9 +5,7 @@ defmodule Geared.OutcomesTest do
   here calls GitHub: see `Geared.Outcomes.ExternalTest` for that.
   """
 
-  use Geared.DataCase, async: true
-
-  @moduletag :pull_requests
+  use Geared.DataCase, async: true, group: :pull_requests
 
   alias Geared.{Analytics, Ingest, Outcomes}
   alias Geared.Activity
@@ -42,8 +40,6 @@ defmodule Geared.OutcomesTest do
   # Stores a pull request from the list response, as the sync stores it.
   defp store(number, kind) do
     responses = %{pr: listed(number), commits: [], reviews: [], files: [], check_runs: []}
-
-    Geared.Fixtures.lock_pull_requests()
 
     Outcomes.upsert([
       Outcomes.pull_request_attrs("#{@nx}/#{number}", "elixir-nx/nx", kind, responses)
@@ -119,8 +115,6 @@ defmodule Geared.OutcomesTest do
                rubber_stamp: true,
                issue_keys: []
              } = attrs
-
-      Geared.Fixtures.lock_pull_requests()
 
       Outcomes.upsert([attrs])
       assert %PullRequest{author_kind: "human", ci_failed: true} = Repo.one!(PullRequest)
@@ -463,8 +457,6 @@ defmodule Geared.OutcomesTest do
 
       kafka = Enum.find(fixture("kafka_pulls.json"), &(&1["number"] == 24398))
       responses = %{pr: kafka, commits: [], reviews: [], files: [], check_runs: []}
-
-      Geared.Fixtures.lock_pull_requests()
 
       Outcomes.upsert([
         Outcomes.pull_request_attrs(kafka["html_url"], "apache/kafka", "human", responses)

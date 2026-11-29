@@ -49,6 +49,7 @@ defmodule GearedWeb.SessionLive do
               do: socket.assigns.anatomy,
               else: Geared.Analytics.SessionAnatomy.build(id)
             ),
+          synced: GearedWeb.Freshness.pull_requests(),
           page: page,
           pages: pages,
           rows: with_running_cost(session.list, before)
@@ -151,7 +152,7 @@ defmodule GearedWeb.SessionLive do
         />
       </section>
 
-      <.card :if={@anatomy} id="anatomy" title="Anatomy">
+      <.card :if={@anatomy} id="anatomy" title="Anatomy" synced={@synced}>
         <GearedWeb.Anatomy.anatomy id="anatomy-chart" anatomy={@anatomy} />
       </.card>
 

@@ -1,7 +1,5 @@
 defmodule GearedWeb.OverviewLiveTest do
-  use GearedWeb.ConnCase, async: true
-
-  @moduletag :pull_requests
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
 

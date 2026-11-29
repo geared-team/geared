@@ -42,6 +42,13 @@ defmodule GearedWeb.MetricsTest do
     assert Metrics.format(:leverage, 0.126) == "0.13 / h"
   end
 
+  test "money under one cent never shows $0.00, and an unknown cost shows the unpriced mark" do
+    assert GearedWeb.Format.usd(0.0009) == "<$0.01"
+    assert GearedWeb.Format.usd(0.01) == "$0.01"
+    assert GearedWeb.Format.usd(0.0) == "$0.00"
+    assert GearedWeb.Format.usd(nil) == "not priced"
+  end
+
   test "the low confidence label counts the base of each metric" do
     row = %{deliveries: 12, autonomous_deliveries: 4, human_hours: 30.0, sized: 3}
 

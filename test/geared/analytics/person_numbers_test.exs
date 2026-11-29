@@ -1,7 +1,5 @@
 defmodule Geared.Analytics.PersonNumbersTest do
-  use Geared.DataCase, async: true
-
-  @moduletag :pull_requests
+  use Geared.DataCase, async: true, group: :pull_requests
 
   alias Geared.{Analytics, Ingest}
   alias Geared.Analytics.{Overview, People, Timing}

@@ -45,12 +45,12 @@ defmodule GearedWeb.ContextLive do
 
     assign(socket,
       threads: threads,
-      thread_total: Enum.sum_by(threads, & &1.cost),
+      thread_total: Enum.sum_by(threads, &(&1.cost || 0)),
       savings: Savings.estimates(filters),
       thresholds: Savings.thresholds(),
       by_type: by_type,
       priced: Analytics.priced(filters),
-      type_total: by_type |> Map.values() |> Enum.sum(),
+      type_total: by_type |> Map.values() |> Enum.sum_by(&(&1 || 0)),
       ages: Analytics.cost_by_age(filters),
       tools: Analytics.context_by_tool(filters) |> Enum.take(12),
       skills: Analytics.skills(filters)
@@ -87,7 +87,7 @@ defmodule GearedWeb.ContextLive do
             for {key, label, color} <- @types do
               {label, usd(@by_type[key]), share_label(@by_type[key], @type_total), color}
             end ++
-              if(@by_type["unpriced"] > 0,
+              if((@by_type["unpriced"] || 0) > 0,
                 do: [
                   {"Models without a list price", usd(@by_type["unpriced"]),
                    share_label(@by_type["unpriced"], @type_total), nil}
@@ -180,7 +180,7 @@ defmodule GearedWeb.ContextLive do
               </span>
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
-              {rule.sessions} {if rule.sessions == 1, do: "session", else: "sessions"}
+              {sessions_text(rule.sessions)}
             </p>
             <p class="mt-3 text-sm text-muted-foreground">{assumptions(rule.id, @thresholds)}</p>
             <ul :if={rule.top != []} class="mt-3 divide-y divide-border text-sm">

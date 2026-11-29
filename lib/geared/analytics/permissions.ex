@@ -9,6 +9,8 @@ defmodule Geared.Analytics.Permissions do
   sent one (`Geared.Rollups`). Each decision counts in one column:
   approved by hand (`by_user`), approved by a rule (`automatic`), rejected
   by hand or rejected by a rule. A rule is the configuration or a hook.
+  `sessions` counts the main sessions with an approval by hand of the
+  row, the sessions of `session_ids/3`.
   """
   def permissions(filters) do
     Rollups.all(
@@ -16,7 +18,8 @@ defmodule Geared.Analytics.Permissions do
       filters,
       """
       SELECT agent, tool, command, sum(by_user) AS by_user, sum(automatic) AS automatic,
-        sum(rejected_by_user) AS rejected_by_user, sum(rejected_by_rule) AS rejected_by_rule
+        sum(rejected_by_user) AS rejected_by_user, sum(rejected_by_rule) AS rejected_by_rule,
+        count(DISTINCT root) FILTER (WHERE by_user > 0) AS sessions
       FROM rows GROUP BY agent, tool, command
       ORDER BY 4 DESC, sum(decisions) DESC
       """
@@ -24,8 +27,9 @@ defmodule Geared.Analytics.Permissions do
   end
 
   @doc """
-  The main sessions with an approval by hand of `tool` in `permissions/1`,
-  and of `command` when it is not nil.
+  The main sessions with an approval by hand of `tool` and `command` in
+  `permissions/1`. A nil command is the row of the tool calls without a
+  known command, so the sessions are the sessions of one row.
   """
   def session_ids(filters, tool, command) do
     Rollups.all(
@@ -33,7 +37,7 @@ defmodule Geared.Analytics.Permissions do
       filters,
       """
       SELECT DISTINCT root AS id FROM rows
-      WHERE tool = $9 AND ($10::text IS NULL OR command = $10) AND by_user > 0
+      WHERE tool = $9 AND command IS NOT DISTINCT FROM $10::text AND by_user > 0
       """,
       [tool, command]
     )

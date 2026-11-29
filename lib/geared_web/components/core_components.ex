@@ -201,10 +201,15 @@ defmodule GearedWeb.CoreComponents do
     """
   end
 
-  @doc "Renders a card with a title."
+  @doc """
+  Renders a card with a title. A card that uses pull request data on a
+  page with other sources passes `synced`, and shows its own freshness
+  line (`GearedWeb.Freshness`).
+  """
   attr :id, :string, required: true
   attr :title, :string, required: true
   attr :class, :any, default: nil
+  attr :synced, :map, default: nil, doc: "the result of `GearedWeb.Freshness.pull_requests/1`"
   slot :inner_block, required: true
 
   def card(assigns) do
@@ -214,6 +219,12 @@ defmodule GearedWeb.CoreComponents do
         {@title}
       </h2>
       {render_slot(@inner_block)}
+      <GearedWeb.Freshness.pull_requests_line
+        :if={@synced}
+        id={"#{@id}-synced"}
+        data={@synced}
+        class="mt-3"
+      />
     </section>
     """
   end
@@ -228,6 +239,7 @@ defmodule GearedWeb.CoreComponents do
   attr :hint, :string, default: nil
   attr :change, :map, default: nil
   attr :href, :string, default: nil, doc: "the list of the rows behind the value"
+  attr :synced, :map, default: nil, doc: "as on `card/1`, for a value with pull request data"
 
   def stat(assigns) do
     ~H"""
@@ -249,6 +261,12 @@ defmodule GearedWeb.CoreComponents do
         <.change :if={@change} change={@change} />
       </div>
       <div :if={@hint} class="mt-2 text-xs text-muted-foreground">{@hint}</div>
+      <GearedWeb.Freshness.pull_requests_line
+        :if={@synced}
+        id={"#{@id}-synced"}
+        data={@synced}
+        class="mt-2"
+      />
     </div>
     """
   end

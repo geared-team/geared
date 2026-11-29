@@ -3,8 +3,6 @@ defmodule Geared.RollupsTest do
   # transaction, so tests that run the job do not run at the same time.
   use Geared.DataCase, async: false
 
-  @moduletag :pull_requests
-
   alias Geared.{Analytics, Ingest, Repo, Rollups}
   alias Geared.Analytics.{Savings, Supervision, TurnClasses}
 

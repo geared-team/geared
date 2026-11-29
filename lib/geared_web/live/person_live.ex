@@ -268,7 +268,7 @@ defmodule GearedWeb.PersonLive do
         </.card>
       </section>
 
-      <Leverage.trim findings={@report.findings} />
+      <Leverage.trim findings={@report.findings} synced={@report.synced} />
 
       <.card :if={@views} id="viewed-by" title="Viewed by: last 30 days">
         <ul :if={@views != []} class="divide-y divide-border text-sm">
@@ -303,6 +303,7 @@ defmodule GearedWeb.PersonLive do
           {DateRange.trailing_title(@range, "#{trend_weeks(@range)} weeks")}
         </h2>
         <PeopleSections.trend weeks={@weeks} />
+        <GearedWeb.Freshness.pull_requests_line id="trend-synced" data={@report.synced} />
       </section>
 
       <.card id="profile" title="Agent profile">
@@ -324,7 +325,7 @@ defmodule GearedWeb.PersonLive do
         <Supervision.note />
       </.card>
 
-      <.card id="loom" title="Sessions">
+      <.card id="loom" title="Sessions" synced={@report.synced}>
         <Viz.loom id="person-loom" rows={@loom} since={@since} until={@until} labels={false} />
         <p class="mt-2 text-xs text-muted-foreground">
           Each thread is a session, stacked when sessions run in parallel. Ticks are commits, diamonds are links to pull requests that merged.
@@ -348,7 +349,7 @@ defmodule GearedWeb.PersonLive do
       </.card>
 
       <div class="grid gap-3">
-        <.card id="prs" title="Agent pull requests">
+        <.card id="prs" title="Agent pull requests" synced={@report.synced}>
           <table class="w-full text-sm">
             <thead>
               <tr>

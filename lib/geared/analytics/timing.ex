@@ -170,6 +170,11 @@ defmodule Geared.Analytics.Timing do
   only the people of two or more teams need a second union.
   Each window must be a whole number of pieces, which holds when the
   windows only touch or nest at their ends, as on the home page.
+
+  The query gives the pieces in whole microseconds, the unit of a
+  timestamp, so the sums over the pieces are exact. A window gives the
+  same number for any cut into pieces, so two pages that cut it
+  differently show the same number.
   """
   def human_seconds_windows(filters, windows) do
     bounds =
@@ -203,10 +208,10 @@ defmodule Geared.Analytics.Timing do
         , u AS (#{union_seconds("SELECT * FROM h", ["ps", "team", "who"])}),
         multi AS (SELECT ps, who FROM u GROUP BY ps, who HAVING count(*) > 1),
         names AS (SELECT DISTINCT who, person FROM h)
-        SELECT ps, false AS total, team, NULL AS person, sum(seconds) AS seconds
+        SELECT ps, false AS total, team, NULL AS person, (sum(seconds) * 1000000)::bigint AS micros
         FROM u GROUP BY ps, team
         UNION ALL
-        SELECT ps, true, NULL, names.person, sum(seconds) FROM (
+        SELECT ps, true, NULL, names.person, (sum(seconds) * 1000000)::bigint FROM (
           SELECT ps, who, seconds FROM u WHERE NOT EXISTS
             (SELECT 1 FROM multi m WHERE m.ps = u.ps AND m.who = u.who)
           UNION ALL
@@ -232,16 +237,20 @@ defmodule Geared.Analytics.Timing do
 
       {window,
        %{
-         total: inside |> Enum.filter(& &1.total) |> Enum.sum_by(&float(&1.seconds)),
-         teams: sum_by_key(for(%{total: false} = r <- inside, do: {r.team, r.seconds})),
-         people: sum_by_key(for(%{total: true} = r <- inside, do: {r.person, r.seconds}))
+         total: inside |> Enum.filter(& &1.total) |> Enum.sum_by(& &1.micros) |> seconds(),
+         teams: sum_by_key(for(%{total: false} = r <- inside, do: {r.team, r.micros})),
+         people: sum_by_key(for(%{total: true} = r <- inside, do: {r.person, r.micros}))
        }}
     end)
   end
 
   defp sum_by_key(pairs) do
-    Enum.reduce(pairs, %{}, fn {k, v}, acc -> Map.update(acc, k, float(v), &(&1 + float(v))) end)
+    pairs
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {k, micros} -> {k, micros |> Enum.sum() |> seconds()} end)
   end
+
+  defp seconds(micros), do: micros / 1_000_000
 
   @doc """
   The human seconds in the filters for each item of `aways`, as a map. A

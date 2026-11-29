@@ -142,7 +142,8 @@ defmodule GearedWeb.ConfigsLive do
       columns: columns(),
       admin?: admin?(socket.assigns.current_scope),
       gap: if(page.configs == [], do: Geared.Analytics.Health.gap(filters, :config)),
-      min: Configs.min_sessions()
+      min: Configs.min_sessions(),
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -239,7 +240,7 @@ defmodule GearedWeb.ConfigsLive do
         </p>
       </.card>
 
-      <.card id="configs" title={"#{Table.count(@table.total)} configurations"}>
+      <.card id="configs" title={"#{Table.count(@table.total)} configurations"} synced={@synced}>
         <.form
           :if={@admin? and @rows != []}
           for={@form}

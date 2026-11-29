@@ -1,8 +1,6 @@
 defmodule Geared.Analytics.SkillsTest do
   use Geared.DataCase, async: false
 
-  @moduletag :pull_requests
-
   alias Geared.{Ingest, Rollups}
   alias Geared.Analytics.Skills
 
