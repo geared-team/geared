@@ -167,6 +167,37 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :human_hours
     },
+    tool_calls: %{
+      name: "Tool calls",
+      base: "tool results that the agents report",
+      short: "tool results",
+      unit: "calls",
+      format: &Format.int/1,
+      direction: :neutral,
+      rate: false,
+      count: :calls
+    },
+    tool_failure_rate: %{
+      name: "Failure rate",
+      base: "share of the tool calls that failed",
+      short: "share of the calls",
+      unit: "percent",
+      format: &__MODULE__.percent_tenths/1,
+      direction: :down,
+      rate: true,
+      count: :calls
+    },
+    result_cost: %{
+      name: "Result cost (estimate, API list price)",
+      base:
+        "the result tokens at the cache write price of the session model. Later reads and the tool definitions are not in the data, so it is a lower bound",
+      short: "result tokens, lower bound",
+      unit: "USD",
+      format: &Format.usd/1,
+      direction: :neutral,
+      rate: false,
+      count: :sized
+    },
     median_size: %{
       name: "Median size of a delivery",
       base:
@@ -195,6 +226,7 @@ defmodule GearedWeb.Metrics do
 
   def per_hour(v), do: "#{Format.deliveries_per_hour(v)} / h"
   def percent(share), do: "#{round(share * 100)}%"
+  def percent_tenths(share), do: "#{:erlang.float_to_binary(share * 100.0, decimals: 1)}%"
   def hours(h), do: "#{:erlang.float_to_binary(h * 1.0, decimals: 1)} h"
   def lines(n) when round(n) == 1, do: "1 line"
   def lines(n), do: "#{round(n)} lines"
@@ -233,6 +265,12 @@ defmodule GearedWeb.Metrics do
     low_confidence(metric, row) != nil or (is_number(count) and count < @low_confidence[:events])
   end
 
+  @doc "Whether a base of `n` events is too small: the value gets the low confidence label."
+  def low_confidence?(n), do: n < low_confidence_events()
+
+  @doc "The base count under which a value is low confidence."
+  def low_confidence_events, do: @low_confidence[:events]
+
   @doc "The text of the low confidence label: \"Low confidence: 1 delivery\"."
   def low_confidence_text(1, unit), do: "Low confidence: 1 #{singular(unit)}"
   def low_confidence_text(n, unit), do: "Low confidence: #{n} #{unit}"
@@ -242,6 +280,7 @@ defmodule GearedWeb.Metrics do
   defp singular("sessions"), do: "session"
   defp singular("human hours"), do: "human hour"
   defp singular("pull requests"), do: "pull request"
+  defp singular("calls"), do: "call"
 
   @doc """
   The change of `metric` from `before` to `now`, as `%{text, verdict}`, or

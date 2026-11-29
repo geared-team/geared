@@ -35,6 +35,8 @@ defmodule GearedWeb.Router do
       live "/health", HealthLive
       live "/context", ContextLive
       live "/skills", SkillsLive
+      live "/mcp", McpLive
+      live "/tool-failures", ToolFailuresLive
       live "/outcomes", OutcomesLive
       live "/delivery", DeliveryLive
       live "/changes", ChangesLive

@@ -455,6 +455,17 @@ defmodule Geared.Analytics do
     |> Enum.map(& &1.id)
   end
 
+  @doc "The main sessions with a call of `tool`, as in `tool_results/1`."
+  def tool_sessions(filters, tool) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND calls > 0",
+      [tool]
+    )
+    |> Enum.map(& &1.id)
+  end
+
   @doc "The main sessions with a failed call of `tool`, as in `tool_results/1`."
   def tool_error_sessions(filters, tool) do
     Rollups.all(

@@ -491,32 +491,44 @@ defmodule GearedWeb.PeopleViz do
     """
   end
 
-  @doc "A bar for each week: its active days, from 0 to 7. Oldest first."
+  @doc """
+  A bar for each value, oldest first: by default the active days of each
+  week, from 0 to 7. `max` is the value of a full bar, and `label` names
+  the values.
+  """
   attr :id, :string, required: true
   attr :weeks, :list, required: true
+  attr :max, :integer, default: 7
+  attr :label, :string, default: "Active days per week"
 
   def sparkline(assigns) do
-    assigns = assign(assigns, :bars, Enum.with_index(assigns.weeks))
+    full = max(assigns.max, 1)
+
+    assigns =
+      assign(assigns,
+        bars: for({v, i} <- Enum.with_index(assigns.weeks), do: {i, max(v / full * 16, 1), v}),
+        width: length(assigns.weeks) * 6
+      )
 
     ~H"""
     <svg
       id={@id}
-      width="48"
+      width={@width}
       height="16"
-      viewBox="0 0 48 16"
+      viewBox={"0 0 #{@width} 16"}
       role="img"
-      aria-label={"Active days per week, last #{length(@weeks)} weeks: #{Enum.join(@weeks, ", ")}"}
+      aria-label={"#{@label}, #{length(@weeks)} bars: #{Enum.join(@weeks, ", ")}"}
       class="inline-block shrink-0 align-middle"
     >
-      <title>Active days per week, oldest first: {Enum.join(@weeks, ", ")}</title>
+      <title>{@label}, oldest first: {Enum.join(@weeks, ", ")}</title>
       <rect
-        :for={{days, i} <- @bars}
+        :for={{i, height, v} <- @bars}
         x={i * 6}
-        y={16 - max(days / 7 * 16, 1)}
+        y={16 - height}
         width="4"
-        height={max(days / 7 * 16, 1)}
+        height={height}
         rx="1"
-        fill={if(days > 0, do: "var(--chart-2)", else: "var(--border)")}
+        fill={if(v > 0, do: "var(--chart-2)", else: "var(--border)")}
       />
     </svg>
     """

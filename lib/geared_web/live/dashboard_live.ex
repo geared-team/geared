@@ -296,7 +296,7 @@ defmodule GearedWeb.DashboardLive do
             for t <- Enum.take(Enum.filter(@s.tool_results, &(&1.failures > 0)), 8) do
               {t.tool || "unknown tool", "#{t.failures} / #{t.calls}",
                share_label(t.failures, t.calls), nil,
-               t.tool && Filters.path(@range, @access, "/sessions", tool_error: t.tool)}
+               t.tool && Filters.path(@range, @access, "/tool-failures", tool: t.tool)}
             end
           } />
         </.card>

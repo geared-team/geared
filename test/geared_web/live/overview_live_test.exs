@@ -207,14 +207,15 @@ defmodule GearedWeb.OverviewLiveTest do
 
     assert has_element?(
              team,
-             ~s(#finding-tool-WebFetch > a[href="/usage?range=30d&team=platform"])
+             ~s(#finding-tool-WebFetch > a[href="/tool-failures?range=30d&team=platform&tool=WebFetch"])
            )
 
     {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev?range=30d")
 
+    # The failures page filters by person, so the link keeps the person.
     assert has_element?(
              person,
-             ~s(#finding-tool-WebFetch > a[href="/people/ana%40acme.dev?range=30d"])
+             ~s(#finding-tool-WebFetch > a[href="/tool-failures?range=30d&person=ana%40acme.dev&tool=WebFetch"])
            )
   end
 

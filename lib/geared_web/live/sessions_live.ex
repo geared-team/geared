@@ -17,7 +17,7 @@ defmodule GearedWeb.SessionsLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{Configs, Delivery, Permissions, SessionList, Skills}
+  alias Geared.Analytics.{Configs, Delivery, Mcp, Permissions, SessionList, Skills, ToolFailures}
   alias GearedWeb.Table
 
   @modes [{"Interactive", "interactive"}, {"Autonomous", "autonomous"}]
@@ -27,7 +27,7 @@ defmodule GearedWeb.SessionsLive do
     {"No commit", "no_commit"}
   ]
   @filters ~w(agent mode outcome)
-  @dims ~w(skill config approval tool_error model repo mode outcome)
+  @dims ~w(skill config config_group approval tool_error error_kind tool mcp_server model repo mode outcome)
 
   @doc "The columns of the table and of its CSV export."
   def columns do
@@ -70,8 +70,17 @@ defmodule GearedWeb.SessionsLive do
     sources = [
       {"skill", &Skills.session_ids(filters, &1)},
       {"config", &Configs.session_ids(filters, &1)},
+      {"config_group", &Configs.group_session_ids(filters, &1)},
       {"approval", &approval_sessions(filters, &1)},
       {"tool_error", &Analytics.tool_error_sessions(filters, &1)},
+      {"tool", &Analytics.tool_sessions(filters, &1)},
+      {"mcp_server", &Mcp.session_ids(filters, &1)},
+      {"error_kind",
+       &ToolFailures.session_ids(
+         filters,
+         GearedWeb.ToolFailuresLive.scope(tool_scope(params)),
+         &1
+       )},
       {"model", &Analytics.model_sessions(filters, &1)},
       {"repo", &Delivery.repo_session_ids(filters, &1)}
     ]
@@ -83,6 +92,11 @@ defmodule GearedWeb.SessionsLive do
       [first | rest] -> rest |> Enum.reduce(first, &MapSet.intersection/2) |> MapSet.to_list()
     end
   end
+
+  # The failures of an error kind are those of the tool or the MCP server
+  # of the same link.
+  defp tool_scope(params),
+    do: %{"tool" => params["tool_error"], "mcp_server" => params["mcp_server"]}
 
   # `approval` is a tool and an optional command prefix: "Bash git status".
   # A tool name has no space.

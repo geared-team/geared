@@ -22,8 +22,12 @@ defmodule GearedWeb.Filters do
   @dimensions %{
     "skill" => "Skill",
     "config" => "Configuration",
+    "config_group" => "Configuration group",
     "approval" => "Approved by hand",
     "tool_error" => "Tool errors",
+    "error_kind" => "Error kind",
+    "tool" => "Tool",
+    "mcp_server" => "MCP server",
     "model" => "Model",
     "repo" => "Repository",
     "mode" => "Mode",
