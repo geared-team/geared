@@ -3,30 +3,24 @@ defmodule GearedWeb.ReviewLive do
   The review of a team (`GearedWeb.Review`): signals, focus and metrics,
   for the window of the page or for 3 calendar months side by side
   (`view=month`). The page opens on 7 days, because a review is weekly.
-  "Copy as text" copies the review as Markdown.
+  "Copy as text" copies the review as Markdown. A review is read once, so
+  the page does not load again after each ingest.
   """
 
   use GearedWeb, :live_view
 
   on_mount {GearedWeb.DateRange, "7d"}
 
-  alias Geared.Activity
   alias GearedWeb.{Metrics, Review, Table}
 
   @impl true
-  def mount(_params, _session, socket) do
-    if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, socket}
-  end
+  def mount(_params, _session, socket), do: {:ok, socket}
 
   @impl true
   def handle_params(params, _uri, socket) do
     socket = assign(socket, view: if(params["view"] == "month", do: :month, else: :period))
     authorize(socket, params, :team, &load/1)
   end
-
-  @impl true
-  def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
     %{range: range, access: access, view: view} = socket.assigns
