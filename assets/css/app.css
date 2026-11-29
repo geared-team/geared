@@ -35,6 +35,15 @@
   }
 }
 
+/* The tree of the sidebar. A closed branch sets these properties (the
+   closed_rules of GearedWeb.Layouts). They are in the base layer, so the
+   collapsed sidebar still hides the lists with a utility. */
+@layer base {
+  [data-nav-pages] { display: var(--nav-pages, block); }
+  [data-nav-chevron] { rotate: var(--nav-chevron, 0deg); transition: rotate 150ms; }
+  @media (prefers-reduced-motion: reduce) { [data-nav-chevron] { transition: none; } }
+}
+
 /* Make LiveView wrapper divs transparent for layout */
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
