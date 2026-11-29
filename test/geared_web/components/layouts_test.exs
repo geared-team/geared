@@ -30,6 +30,15 @@ defmodule GearedWeb.LayoutsTest do
         do: assert(has_element?(view, "#sidebar ##{id}"))
   end
 
+  test "a visitor who is not logged in sees no sidebar", %{conn: conn} do
+    # With a person, Geared no longer runs open (`Geared.Accounts.Scope.open/0`).
+    user_fixture()
+    {:ok, view, _} = live(conn, ~p"/users/log-in")
+
+    refute has_element?(view, "#sidebar")
+    refute has_element?(view, "#nav-menu-button")
+  end
+
   test "a lead sees the drivers page but not the admin pages", %{conn: conn} do
     {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "lead")), ~p"/drivers")
 

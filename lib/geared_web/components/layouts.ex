@@ -71,6 +71,7 @@ defmodule GearedWeb.Layouts do
     ~H"""
     <div class="lg:flex">
       <aside
+        :if={@current_scope}
         id="sidebar"
         aria-label="Sidebar"
         phx-hook=".Sidebar"
@@ -243,6 +244,7 @@ defmodule GearedWeb.Layouts do
         <header id="top" class="sticky top-0 z-30 bg-background/80 backdrop-blur">
           <div class="flex items-center gap-2 border-b border-border px-4 py-2 lg:hidden">
             <button
+              :if={@current_scope}
               id="nav-menu-button"
               type="button"
               aria-label="Open the menu"
