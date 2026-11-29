@@ -30,6 +30,13 @@ defmodule GearedWeb.LayoutsTest do
            )
 
     refute has_element?(view, "#nav-outcomes-toggle[aria-current]")
+
+    # Only the other branches can close.
+    assert has_element?(view, "#nav-cost[data-current]")
+    refute has_element?(view, "#nav-outcomes[data-current]")
+    assert has_element?(view, "#nav-closed-rules", ~s([id="nav-outcomes"]))
+    refute has_element?(view, "#nav-closed-rules", ~s([id="nav-cost"]))
+
     assert has_element?(view, "#nav-cost-pages #nav-link-usage[aria-current=page]")
     refute has_element?(view, "#nav-link-context[aria-current]")
     refute has_element?(view, "#nav-drill")
