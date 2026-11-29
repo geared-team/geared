@@ -526,6 +526,9 @@ defmodule Geared.NotifyTest do
     record_all(due, :sent, now)
     tool_calls("platform", "claude_code", "p3", "Edit", ~U[2026-11-20 13:00:00Z], 30, 20)
     assert kind(Notify.due(~U[2026-11-20 14:00:00Z]), "tool_failures") == []
+
+    # The jump is still in the window after midnight: no second message.
+    assert kind(Notify.due(~U[2026-11-21 00:05:00Z]), "tool_failures") == []
   end
 
   test "the silence alert fires once for each silence of each source" do

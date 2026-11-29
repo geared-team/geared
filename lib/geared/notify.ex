@@ -19,8 +19,9 @@ defmodule Geared.Notify do
     webhook, when the spend of today is far above normal by the rule of the
     usage chart (`Geared.Analytics.Burn.spike_today/2`) and at least the
     minimum of `config :geared, :spike_alert`.
-  - A tool failure alert is due at most once a day for each team, when a
-    tool of the team fails much more often than before
+  - A tool failure alert is due at most once a day for each team, and not
+    in the window of the jump (24 hours) after the last one, when a tool
+    of the team fails much more often than before
     (`Geared.Analytics.Alerts.tool_failures/2`). It names each such tool.
   - A silence alert is due once for each silence of a source of a team: an
     agent and OpenTelemetry or the hook that sent enough events and then
@@ -382,11 +383,19 @@ defmodule Geared.Notify do
     jumps = if webhooks?, do: Alerts.tool_failures(%{teams: :all}, now), else: []
     sources = if webhooks?, do: Alerts.sources(%{teams: :all}, now), else: []
 
+    # The window of a jump is longer than the part of a day after it, so a
+    # team that got a tool failure alert in the window gets no other one.
+    muted =
+      if jumps == [],
+        do: MapSet.new(),
+        else: recent_teams("tool_failures", Alerts.tool_config()[:window_hours], now)
+
     tools =
       for {team, rows} <- jumps |> Enum.filter(& &1.jump) |> Enum.group_by(& &1.team),
           o = owner.(team),
           o,
-          unsent?.("tool_failures", team, clock.day) do
+          unsent?.("tool_failures", team, clock.day),
+          not MapSet.member?(muted, team) do
         message("tool_failures", team, clock.day, 0, o, fn -> tool_alert(team, rows) end)
       end
 
@@ -405,6 +414,16 @@ defmodule Geared.Notify do
         not MapSet.member?(sent, {m.kind, m.team, m.period, m.threshold}) do
       Map.update!(m, :payload, & &1.())
     end
+  end
+
+  # The teams with a sent message of `kind` in the last `hours`.
+  defp recent_teams(kind, hours, now) do
+    since = DateTime.add(now, -hours * 3600)
+
+    Repo.all(
+      from s in "notify_sent", where: s.kind == ^kind and s.sent_at > ^since, select: s.team
+    )
+    |> MapSet.new()
   end
 
   defp message(kind, team, period, threshold, setting, payload) do

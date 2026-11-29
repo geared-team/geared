@@ -203,7 +203,9 @@ defmodule GearedWeb.SettingsLive do
         <:subtitle>
           Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. It also sends one alert a month when the forecast for the month passes the budget, and at most one alert a day when the spend of the day is far above normal and at least {usd(
             Application.get_env(:geared, :spike_alert)[:min_usd]
-          )}. A team gets at most one alert a day when a tool fails {tool_alert()[:min_points]} or more percentage points more often in the last {tool_alert()[
+          )}. A team gets at most one alert in {tool_alert()[:window_hours]} hours when a tool fails {tool_alert()[
+            :min_points
+          ]} or more percentage points more often in the last {tool_alert()[
             :window_hours
           ]} hours than in the {tool_alert()[:baseline_days]} days before, with at least {tool_alert()[
             :min_calls
