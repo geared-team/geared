@@ -335,7 +335,6 @@ defmodule GearedWeb.Layouts do
             if (branch) this.branch(branch)
             if (e.target.closest("[data-sidebar-toggle]")) this.collapse(!this.collapsed())
             if (expand) { this.peek(); this.el.querySelector(expand.dataset.sidebarExpand)?.focus() }
-            if (this.peeked && e.target.closest("a[href]")) this.unpeek()
           }
           this.onInput = (e) => e.target === this.search && this.filter(this.search.value)
           this.onSearchKey = (e) => {
@@ -383,6 +382,7 @@ defmodule GearedWeb.Layouts do
           this.wide.removeEventListener("change", this.onWide)
           this.xl.removeEventListener("change", this.onXl)
           this.filter("")
+          if (this.peeked) this.unpeek()
         },
         // The expand button shows only in the collapsed sidebar (app.css).
         collapsed() { return this.el.querySelector("#nav-expand").offsetParent !== null },
@@ -397,8 +397,8 @@ defmodule GearedWeb.Layouts do
           if (moveFocus) this.el.querySelector(collapsed ? "#nav-expand" : "#nav-collapse").focus()
           this.sync()
         },
-        // An icon of the collapsed sidebar opens it until the viewer follows
-        // a link. Then the sidebar is as it was before.
+        // An icon of the collapsed sidebar opens it until the viewer opens
+        // another page. Then the sidebar is as it was before.
         peek() {
           if (!this.collapsed()) return
           this.peeked = { before: root.getAttribute("data-sidebar") }
