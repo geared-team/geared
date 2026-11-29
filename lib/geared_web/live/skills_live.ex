@@ -40,7 +40,8 @@ defmodule GearedWeb.SkillsLive do
       page: page,
       a: page.aggregates,
       grid: Enum.take(Enum.filter(page.aggregates.skills, &(&1.used > 0)), @grid_rows),
-      member?: filters.visible != :all
+      member?: filters.visible != :all,
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -86,14 +87,18 @@ defmodule GearedWeb.SkillsLive do
         </.card>
       </div>
 
-      <.card id="skills-impact" title="Sessions with the skill against other sessions">
+      <.card
+        id="skills-impact"
+        title="Sessions with the skill against other sessions"
+        synced={@synced}
+      >
         <.impact
           rows={Enum.filter(@a.impact, &(&1.sessions > 0))}
           link={sessions_link(@range, @access)}
         />
       </.card>
 
-      <.card id="skills-cost" title="What each skill costs">
+      <.card id="skills-cost" title="What each skill costs" synced={@synced}>
         <.cost rows={@a.cost} link={sessions_link(@range, @access)} />
       </.card>
 

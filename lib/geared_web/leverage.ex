@@ -148,7 +148,7 @@ defmodule GearedWeb.Leverage do
 
     {render_slot(@after_answers)}
 
-    <.card id="modes" title="Interactive and autonomous sessions">
+    <.card id="modes" title="Interactive and autonomous sessions" synced={@report.synced}>
       <div class="space-y-3">
         <.mode_bar
           :for={
@@ -174,7 +174,7 @@ defmodule GearedWeb.Leverage do
       </p>
     </.card>
 
-    <.card id="leverage" title="Leverage map: last 4 weeks">
+    <.card id="leverage" title="Leverage map: last 4 weeks" synced={@report.synced}>
       <div class="mx-auto max-w-3xl">
         <Viz.leverage_map id="leverage-map" trails={@report.trails} />
       </div>
@@ -183,7 +183,7 @@ defmodule GearedWeb.Leverage do
       </p>
     </.card>
 
-    <.card id="waterfall" title="From spend to lasting code">
+    <.card id="waterfall" title="From spend to lasting code" synced={@report.synced}>
       <CostViz.waterfall
         :if={@report.cost.total > 0}
         id="spend-waterfall"
@@ -196,7 +196,7 @@ defmodule GearedWeb.Leverage do
       </p>
     </.card>
 
-    <.card id="flow" title="Where the money went">
+    <.card id="flow" title="Where the money went" synced={@report.synced}>
       <.cost_flow cost={@report.cost} />
     </.card>
 
@@ -245,16 +245,17 @@ defmodule GearedWeb.Leverage do
       </.card>
     </div>
 
-    <.trim :if={@trim} findings={@report.findings} />
+    <.trim :if={@trim} findings={@report.findings} synced={@report.synced} />
     """
   end
 
   @doc "The trim findings of the report: what to change, with links to the data."
   attr :findings, :list, required: true
+  attr :synced, :map, required: true, doc: "the long sessions finding reads merged pull requests"
 
   def trim(assigns) do
     ~H"""
-    <.card id="trim" title="Trim: what to change">
+    <.card id="trim" title="Trim: what to change" synced={@synced}>
       <ul :if={@findings != []} class="divide-y divide-border">
         <li :for={f <- @findings} id={"finding-#{f.id}"} class="flex items-start gap-3 py-3">
           <.icon name="hero-wrench-screwdriver" class="mt-0.5 size-4 shrink-0 text-accent-ink" />

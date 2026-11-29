@@ -40,7 +40,8 @@ defmodule GearedWeb.DriversLive do
               :permission_mode
             )
         ),
-      selected: nil
+      selected: nil,
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -66,6 +67,8 @@ defmodule GearedWeb.DriversLive do
           The rank correlation of each practice with Leverage, Cost and Slip, over the weeks of each team.
         </:subtitle>
       </.page_header>
+
+      <GearedWeb.Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
 
       <.card id="drivers" title="Practices against outcomes">
         <div class="mb-3 flex flex-wrap items-center gap-2">

@@ -29,7 +29,8 @@ defmodule GearedWeb.ConfigsLive do
     assign(socket,
       configs: configs,
       gap: if(configs == [], do: Geared.Analytics.Health.gap(filters, :config)),
-      min: Geared.Analytics.Configs.min_sessions()
+      min: Geared.Analytics.Configs.min_sessions(),
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -48,7 +49,7 @@ defmodule GearedWeb.ConfigsLive do
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
-      <.card id="configs" title="Configurations">
+      <.card id="configs" title="Configurations" synced={@synced}>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>

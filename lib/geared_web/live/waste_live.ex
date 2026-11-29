@@ -78,7 +78,9 @@ defmodule GearedWeb.WasteLive do
         rows: page.rows,
         cost: page.cost,
         table: table,
-        columns: columns()
+        columns: columns(),
+        # Only the code sessions with no commit come without pull request data.
+        synced: if(kind != "no_commit_code", do: GearedWeb.Freshness.pull_requests())
       )
     end)
   end
@@ -113,6 +115,7 @@ defmodule GearedWeb.WasteLive do
       <.card
         id="waste-sessions"
         title={"#{Table.count(@table.total)} sessions, #{if @cost, do: usd(@cost), else: "–"}"}
+        synced={@synced}
       >
         <div class="mb-3">
           <Table.tools for="waste-table" export="waste" range={@range} total={@table.total} />

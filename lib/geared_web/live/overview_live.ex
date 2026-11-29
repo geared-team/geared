@@ -66,7 +66,7 @@ defmodule GearedWeb.OverviewLive do
 
       <Leverage.report report={@report} />
 
-      <.card id="by-team" title="By team">
+      <.card id="by-team" title="By team" synced={@report.synced}>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>

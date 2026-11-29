@@ -66,7 +66,8 @@ defmodule GearedWeb.ChangesLive do
       gate: gate,
       status: comparison && Annotations.status(comparison, overlaps, impact, gate),
       team_options: team_options,
-      known: known(socket, team_options)
+      known: known(socket, team_options),
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -255,7 +256,12 @@ defmodule GearedWeb.ChangesLive do
         </div>
 
         <div class="space-y-3 lg:col-span-2">
-          <.card :if={@selected} id="comparison" title="What changed in the same period">
+          <.card
+            :if={@selected}
+            id="comparison"
+            title="What changed in the same period"
+            synced={@synced}
+          >
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <h2 class="text-xl font-bold">
@@ -390,7 +396,12 @@ defmodule GearedWeb.ChangesLive do
             </div>
           </.card>
 
-          <.card :if={@impact && @impact.status == :ok} id="impact" title="Change impact by week">
+          <.card
+            :if={@impact && @impact.status == :ok}
+            id="impact"
+            title="Change impact by week"
+            synced={@synced}
+          >
             <.impact impact={@impact} />
           </.card>
 
