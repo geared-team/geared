@@ -6,7 +6,7 @@ defmodule GearedWeb.LayoutsTest do
   import Geared.Fixtures
 
   @groups %{
-    "outcomes" => ~w(overview delivery outcomes changes review),
+    "outcomes" => ~w(delivery outcomes changes),
     "people" => ~w(people sessions attention skills),
     "cost" => ~w(usage context),
     "tooling" => ~w(permissions configs mcp health drivers),
@@ -106,6 +106,23 @@ defmodule GearedWeb.LayoutsTest do
 
       refute has_element?(view, "#nav-link-#{parent}[aria-current]")
     end
+  end
+
+  test "home is a leaf above the groups, with an icon for the collapsed sidebar", %{conn: conn} do
+    {:ok, view, _} = live(admin(conn), ~p"/")
+
+    assert has_element?(
+             view,
+             ~s(#nav-top li[data-nav-label=home] #nav-link-home[aria-current=page])
+           )
+
+    assert has_element?(view, "#nav-link-home .hero-home")
+    refute has_element?(view, "#nav-top [data-nav-branch]")
+    refute has_element?(view, "#nav-tree [aria-current=true]")
+    refute has_element?(view, "#nav-tree #nav-link-home")
+
+    {:ok, view, _} = live(admin(conn), ~p"/usage")
+    refute has_element?(view, "#nav-link-home[aria-current]")
   end
 
   test "a workspace page opens the workspace branch", %{conn: conn} do

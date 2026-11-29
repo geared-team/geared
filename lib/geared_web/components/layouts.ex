@@ -11,6 +11,10 @@ defmodule GearedWeb.Layouts do
   # and other static content.
   embed_templates "layouts/*"
 
+  # The pages without a group, above the groups, each with its icon for the
+  # collapsed sidebar.
+  @nav_top [{"Home", "/", "hero-home"}]
+
   # The icon of each group in the collapsed sidebar. A group without an
   # entry gets the last icon.
   @group_icons %{
@@ -56,7 +60,11 @@ defmodule GearedWeb.Layouts do
     scope = assigns.current_scope
     workspace = %{id: "workspace", label: "Workspace", pages: nav_tail(scope)}
     groups = nav_groups(scope) ++ [workspace]
-    {leaf, drill} = nav_place(current, for(g <- groups, {_, path} <- g.pages, do: path))
+
+    leaves =
+      for({_, path, _} <- @nav_top, do: path) ++ for(g <- groups, {_, path} <- g.pages, do: path)
+
+    {leaf, drill} = nav_place(current, leaves)
 
     groups =
       for group <- groups do
@@ -67,7 +75,7 @@ defmodule GearedWeb.Layouts do
       end
 
     assigns =
-      assign(assigns, current: current, leaf: leaf, drill: drill, groups: groups)
+      assign(assigns, current: current, leaf: leaf, drill: drill, top: @nav_top, groups: groups)
 
     ~H"""
     <div class="lg:flex">
@@ -150,6 +158,25 @@ defmodule GearedWeb.Layouts do
           <style id="nav-closed-rules">
             <%= raw(closed_rules(@groups)) %>
           </style>
+          <ul id="nav-top" class="mb-1 space-y-1">
+            <li :for={{label, path, icon} <- @top} data-nav-label={String.downcase(label)}>
+              <.link
+                id={"nav-link-#{slug(label)}"}
+                navigate={path}
+                aria-current={path == @current && "page"}
+                phx-click={close_drawer()}
+                class={[
+                  branch_row(),
+                  "group/toggle relative rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground",
+                  "collapsed:mx-auto collapsed:size-10 collapsed:justify-center collapsed:p-0 collapsed:aria-[current=page]:shadow-[inset_2px_0_0_var(--primary)]"
+                ]}
+              >
+                <.icon name={icon} class="size-4 shrink-0 collapsed:size-5" />
+                <span class="min-w-0 flex-1 truncate collapsed:sr-only">{label}</span>
+                <.rail_tip>{label}</.rail_tip>
+              </.link>
+            </li>
+          </ul>
           <ul id="nav-tree" class="space-y-1">
             <li
               :for={group <- @groups}
@@ -708,19 +735,18 @@ defmodule GearedWeb.Layouts do
   end
 
   # The pages, grouped by the question that they answer. Each group is a
-  # branch of the tree and each page is a leaf. The drivers page is for
-  # admins and leads (`GearedWeb.UserAuth`).
+  # branch of the tree and each page is a leaf. The home page is above the
+  # groups (`@nav_top`). The drivers page is for admins and leads
+  # (`GearedWeb.UserAuth`).
   defp nav_groups(scope) do
     drivers = if lead?(scope), do: [{"Drivers", "/drivers"}], else: []
 
     [
       {"outcomes", "Outcomes",
        [
-         {"Overview", "/"},
          {"Delivery", "/delivery"},
          {"Outcomes", "/outcomes"},
-         {"Changes", "/changes"},
-         {"Review", "/review"}
+         {"Changes", "/changes"}
        ]},
       {"people", "People",
        [
