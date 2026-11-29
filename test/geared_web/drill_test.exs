@@ -140,7 +140,7 @@ defmodule GearedWeb.DrillTest do
     assert session_rows(list) == 2
   end
 
-  test "the failed calls of a tool open their sessions, and the link counts sessions",
+  test "the failed calls of a tool open their failures by kind with the same count",
        %{conn: conn} do
     fail = {"claude_code.tool_result", [tool_name: "Bash", success: "false"]}
     claude_events("f1", [fail, fail])
@@ -149,11 +149,11 @@ defmodule GearedWeb.DrillTest do
     {:ok, view, _html} = live(conn, ~p"/usage")
     assert has_element?(view, "#tool-errors dd", "3 / 4")
 
-    {count, href} = count_link(view, "#tool-errors dt a")
-    assert count == 2
+    [href] = view |> doc() |> LazyHTML.query("#tool-errors dt a") |> LazyHTML.attribute("href")
+    assert href =~ "/tool-failures?"
 
-    {:ok, list, _html} = live(conn, href)
-    assert session_rows(list) == 2
+    {:ok, kinds, _html} = live(conn, href)
+    assert has_element?(kinds, "#tool-failures", "3 failures")
   end
 
   test "the sessions of a repository open as a list with the same sessions", %{conn: conn} do

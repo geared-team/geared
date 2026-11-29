@@ -1,5 +1,7 @@
 defmodule Geared.Analytics.ToolFailuresTest do
-  use Geared.DataCase, async: true
+  # Rollups.run/0 and Rollups.backfill/0 take one advisory lock for all
+  # sandboxes, so the modules that call them run one at a time.
+  use Geared.DataCase, async: true, group: :rollup_lock
 
   alias Geared.{Analytics, Ingest}
   alias Geared.Analytics.ToolFailures
