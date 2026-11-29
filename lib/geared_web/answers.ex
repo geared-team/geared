@@ -44,6 +44,49 @@ defmodule GearedWeb.Answers do
     }
   end
 
+  @names [ratio: "Leverage", friction: "Cost", slip: "Slip"]
+
+  @doc """
+  The overall answer of the home page in one sentence, from the values and
+  the change verdicts of the three answers. `before` names the previous
+  period, for example "the 30 days before". The tone is:
+
+  - `:better`: at least one number is better and none is worse.
+  - `:worse`: at least one number is worse and none is better.
+  - `:mixed`: one number is better and another is worse.
+  - `:noise`: every change is within noise.
+  - `:none`: no number has a change.
+  """
+  def overall(answers, before) do
+    parts = for {key, name} <- @names, do: {name, answers[key]}
+    verdicts = for {_, %{change: %{verdict: v}}} <- parts, do: v
+
+    tone =
+      cond do
+        verdicts == [] -> :none
+        :better in verdicts and :worse in verdicts -> :mixed
+        :better in verdicts -> :better
+        :worse in verdicts -> :worse
+        true -> :noise
+      end
+
+    %{tone: tone, text: "#{lead(tone, before)}: #{join(Enum.map(parts, &part/1))}."}
+  end
+
+  defp lead(:better, before), do: "Yes, more than in #{before}"
+  defp lead(:worse, before), do: "Less than in #{before}"
+  defp lead(:mixed, before), do: "Mixed against #{before}"
+  defp lead(:noise, before), do: "About as much as in #{before}"
+  defp lead(:none, _before), do: "No change to compare yet"
+
+  defp part({name, %{value: "–"}}), do: "#{name} has no value"
+  defp part({name, %{change: nil, value: value}}), do: "#{name} is #{value}"
+
+  defp part({name, %{change: change, value: value}}),
+    do: "#{name} is #{Metrics.verdict_word(change.verdict)} at #{value}"
+
+  defp join([a, b, c]), do: "#{a}, #{b} and #{c}"
+
   @fields %{leverage: :ratio, cost_per_change: :spend_per_delivery, escape_rate: :escape}
 
   # The metric, its change and its low confidence label. An answer without

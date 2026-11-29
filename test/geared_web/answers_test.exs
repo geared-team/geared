@@ -180,4 +180,60 @@ defmodule GearedWeb.AnswersTest do
     assert a.friction.caveat =~ "undercounted"
     assert a.ratio.change == nil
   end
+
+  describe "the overall answer" do
+    # 20 deliveries in each period, so only the interval decides the verdict.
+    defp overall(before, intervals) do
+      now = numbers(deliveries: 20, human_hours: 10.0, escape: 0.05)
+      before = Map.merge(%{now | escape: 0.1}, before)
+
+      now
+      |> Answers.answers(before, Map.put(context(), :intervals, intervals))
+      |> Answers.overall("the 30 days before")
+    end
+
+    test "says yes when a number got better and none got worse" do
+      o = overall(%{ratio: 1.0}, %{leverage: {0.5, 1.5}})
+
+      assert o.tone == :better
+
+      assert o.text ==
+               "Yes, more than in the 30 days before: Leverage is better at 2.00 / h, Cost is within noise at $50.00 and Slip is within noise at 5%."
+    end
+
+    test "says less when a number got worse and none got better" do
+      o = overall(%{spend_per_delivery: 25.0}, %{cost_per_change: {0.5, 1.5}})
+
+      assert o.tone == :worse
+      assert o.text =~ "Less than in the 30 days before: "
+      assert o.text =~ "Cost is worse at $50.00"
+    end
+
+    test "says mixed when one number got better and a guardrail got worse" do
+      o =
+        overall(%{ratio: 1.0, spend_per_delivery: 25.0}, %{
+          leverage: {0.5, 1.5},
+          cost_per_change: {0.5, 1.5}
+        })
+
+      assert o.tone == :mixed
+      assert o.text =~ "Mixed against the 30 days before: Leverage is better"
+    end
+
+    test "says about as much when every change is within noise" do
+      o = overall(%{ratio: 1.0}, %{})
+
+      assert o.tone == :noise
+      assert o.text =~ "About as much as in the 30 days before: Leverage is within noise"
+    end
+
+    test "says there is nothing to compare without a previous period, and names a number without a value" do
+      o = numbers(deliveries: 0) |> Answers.answers(nil, context()) |> Answers.overall(nil)
+
+      assert o.tone == :none
+
+      assert o.text ==
+               "No change to compare yet: Leverage has no value, Cost has no value and Slip has no value."
+    end
+  end
 end
