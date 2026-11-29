@@ -239,6 +239,7 @@ defmodule GearedWeb.CoreComponents do
   attr :hint, :string, default: nil
   attr :change, :map, default: nil
   attr :href, :string, default: nil, doc: "the list of the rows behind the value"
+  attr :synced, :map, default: nil, doc: "as on `card/1`, for a value with pull request data"
 
   def stat(assigns) do
     ~H"""
@@ -260,6 +261,12 @@ defmodule GearedWeb.CoreComponents do
         <.change :if={@change} change={@change} />
       </div>
       <div :if={@hint} class="mt-2 text-xs text-muted-foreground">{@hint}</div>
+      <GearedWeb.Freshness.pull_requests_line
+        :if={@synced}
+        id={"#{@id}-synced"}
+        data={@synced}
+        class="mt-2"
+      />
     </div>
     """
   end

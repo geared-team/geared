@@ -77,6 +77,7 @@ defmodule GearedWeb.DashboardLive do
       by_model: Allocation.split(s.models, s.headline.cost, & &1.model, & &1.cost),
       priced: Analytics.priced(filters),
       token_total: s.tokens |> Map.values() |> Enum.sum(),
+      synced: GearedWeb.Freshness.pull_requests(),
       tool_calls: Enum.sum_by(s.tool_results, & &1.calls),
       tool_failures: Enum.sum_by(s.tool_results, & &1.failures),
       unpriced: Enum.any?(s.models, &(is_nil(&1.cost) and &1.tokens > 0)),
@@ -175,6 +176,7 @@ defmodule GearedWeb.DashboardLive do
             @s.headline.lines_added &&
               "+#{int(@s.headline.lines_added)} / -#{int(@s.headline.lines_removed)} lines"
           }
+          synced={@s.headline.lines_added && @synced}
         />
       </section>
       <CostViz.priced id="spend-priced" priced={@priced} class="-mt-3" />
