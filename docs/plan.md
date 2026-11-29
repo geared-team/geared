@@ -45,7 +45,7 @@ Both audiences use the same code and the same data model. The mode changes the a
 
 ## 2. Principles
 
-1. **Teams, not people, for managers.** Managers see aggregates for groups of at least 5 developers. Nobody sees a ranking of people. A developer always sees their own data.
+1. **Coaching, not surveillance.** A lead sees the data of their teams, for a team of any size. Nobody sees a ranking of people. A developer always sees their own data and who can see it (`docs/vision.md`, rule 8).
 2. **Agent-neutral.** Claude Code and Codex data go into one model at the ingest boundary. Charts do not have branches for each agent.
 3. **Trends first.** Every number shows its change compared to the previous period. Totals alone do not show if something improves.
 4. **Honest labels.** Geared labels estimates as estimates. Lines of code are volume, not value.
