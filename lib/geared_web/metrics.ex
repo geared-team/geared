@@ -198,6 +198,26 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :sized
     },
+    delivery_rate: %{
+      name: "Delivery rate",
+      base: "share of the sessions with a delivery",
+      short: "sessions with a delivery",
+      unit: "percent",
+      format: &__MODULE__.percent/1,
+      direction: :up,
+      rate: true,
+      count: :sessions
+    },
+    human_time_per_delivery: %{
+      name: "Human time per delivery",
+      base: "human hours of the sessions per delivered change",
+      short: "human hours per delivery",
+      unit: "hours",
+      format: &__MODULE__.hours/1,
+      direction: :down,
+      rate: false,
+      count: :deliveries
+    },
     median_size: %{
       name: "Median size of a delivery",
       base:
@@ -340,6 +360,26 @@ defmodule GearedWeb.Metrics do
       {:ok, nil} -> true
     end
   end
+
+  @doc """
+  The interval `{low, high}` of a difference of `metric`, in the unit of
+  `change/4`: percentage points for a rate, else percent of the comparison
+  value. For example \"−4.1 to +2.0 pts\".
+  """
+  def interval_text(metric, {low, high}) do
+    if get(metric).rate,
+      do: "#{signed(low * 100, 1)} to #{signed(high * 100, 1)} pts",
+      else: "#{signed(low * 100, 0)}% to #{signed(high * 100, 0)}%"
+  end
+
+  defp signed(v, d) do
+    r = Float.round(v * 1.0, d)
+    text = if d == 0, do: "#{abs(trunc(r))}", else: :erlang.float_to_binary(abs(r), decimals: d)
+    sign(r) <> text
+  end
+
+  defp sign(v) when v < 0, do: "−"
+  defp sign(_v), do: "+"
 
   @doc "The word of a verdict: color is never the only signal."
   def verdict_word(:better), do: "better"

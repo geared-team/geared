@@ -1,0 +1,216 @@
+defmodule Geared.Analytics.SessionDrivers do
+  @moduledoc """
+  Which practices go with better outcomes, from the sessions: for each
+  practice, the sessions of the window with the practice against the
+  sessions without it. The unit is a session, not a team week
+  (`Geared.Analytics.Drivers`), so one team or a new install gets an
+  answer.
+
+  - Sessions: the interactive main sessions of all agents with an event in
+    the window, inside the filters. The signals come from
+    `Geared.Analytics.Practices.signals/1`. A session without the signal of
+    a practice is on neither side of that practice, so a missing signal is
+    not "without".
+  - Practices: plan mode, subagents, a skill and parallel sessions, and
+    three bands of the median prompt length of the session: short (under
+    100 characters), medium (100 to 499) and long (500 or more). A band
+    compares its sessions with the sessions of the other two bands.
+  - Work type: some practices go with some tasks, for example plan mode
+    with code. So the sessions without the practice count with the work
+    type mix (`Geared.Analytics.Attention.work_type_sql/0`) of the sessions
+    with it: a session without the practice has the weight of the sessions
+    with it of its work type, divided by the sessions without it of that
+    work type. A work type with sessions on one side only drops out.
+  - Metrics of each side: the delivery rate (the share of the sessions
+    with a delivery), the cost per delivered change (spend of the sessions
+    per delivery), the escape rate of the deliveries and the human time per
+    delivery. A delivery is a merged pull request with the session as its
+    first link, or a direct push of the session, in the window
+    (`Geared.Analytics.Skills.deliveries/1`).
+  - Gate: values and counts always show. An effect needs
+    #{30} sessions and #{10} deliveries on each side, after the work types
+    without a match drop out. A gate counts sessions and deliveries, never
+    people.
+  - Interval: 95%, by the delta method for the two ratios and by
+    Newcombe's method with Wilson intervals for the two shares
+    (`Geared.Analytics.Stats`).
+
+  People choose a practice for some tasks and not for others, and the work
+  type catches only part of that. So a difference is a correlation, not a
+  cause.
+  """
+
+  alias Geared.Rollups
+  alias Geared.Analytics.{Attention, Practices, Skills, Stats}
+  alias Geared.Outcomes.Deployments
+
+  @min_sessions 30
+  @min_deliveries 10
+  @z 1.96
+
+  @practices [
+    {:plan, "Plan mode"},
+    {:subagents, "Subagents"},
+    {:skill, "A skill"},
+    {:parallel, "Parallel sessions"},
+    {:short_prompts, "Short prompts"},
+    {:medium_prompts, "Medium prompts"},
+    {:long_prompts, "Long prompts"}
+  ]
+
+  # The bands of the prompt length, as indexes of
+  # `Geared.Analytics.TeamWeeks.prompt_buckets/0`.
+  @bands %{short_prompts: 0..2, medium_prompts: 3..3, long_prompts: 4..5}
+
+  @metrics [:delivery_rate, :cost_per_change, :escape_rate, :human_time_per_delivery]
+
+  def practices, do: @practices
+  def metrics, do: @metrics
+  def min_sessions, do: @min_sessions
+  def min_deliveries, do: @min_deliveries
+
+  @doc "The comparison of each practice (`compare/2`) over the sessions of the filters."
+  def table(filters) do
+    sessions = sessions(filters)
+    for {practice, _label} <- @practices, do: compare(sessions, practice)
+  end
+
+  @doc """
+  The sessions of the module doc, each with `root`, `type` (the work type),
+  `cost`, `hours` (human hours), `deliveries`, `delivered` (1 with a
+  delivery, else 0), `escapes` and `signals` (`Practices.signals/1`).
+  """
+  def sessions(filters) do
+    [base, signals, deliveries] =
+      [&base/1, &Practices.signals/1, &Skills.deliveries/1]
+      |> Task.async_stream(& &1.(filters), timeout: :infinity)
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    deploy_repos = Deployments.deploy_repos()
+    by_session = Enum.group_by(deliveries, & &1.session_id)
+
+    for r <- base do
+      ds = Map.get(by_session, r.root, [])
+      signals = Map.get(signals, r.root, %{})
+
+      %{
+        root: r.root,
+        type: r.type,
+        cost: r.cost,
+        hours: Map.get(signals, :human_seconds, 0.0) / 3600,
+        deliveries: length(ds),
+        delivered: if(ds == [], do: 0, else: 1),
+        escapes: Enum.count(ds, &Deployments.escaped?(&1, deploy_repos)),
+        signals: signals
+      }
+    end
+  end
+
+  defp base(filters) do
+    Rollups.all(
+      "session_hours",
+      filters,
+      """
+      SELECT root, #{Attention.work_type_sql()} AS type, coalesce(sum(cost), 0)::float8 AS cost
+      FROM rows GROUP BY root HAVING coalesce(sum(events) FILTER (WHERE interactive), 0) > 0
+      """
+    )
+  end
+
+  @doc """
+  The sessions with `practice` against the sessions without it, with the
+  work types of the module doc. Returns `key`, `label`, `known` (the
+  sessions with the signal), `dropped` (the sessions of work types with
+  one side only), `with` and `without` (each with `sessions`, `deliveries`
+  and the `values` of each metric, nil when its base is 0), `gate` and
+  `effects`.
+
+  `gate` is `:ok` when each side has the minimum sessions and deliveries,
+  else `{:sessions, n, side}` or `{:deliveries, n, side}`: the side
+  (`:with` or `:without`) that needs the most, and how many more. `effects` has a difference with its `low` and `high` for each
+  metric (`Geared.Analytics.Stats`) only when the gate is `:ok`, and is
+  empty otherwise.
+  """
+  def compare(sessions, practice) do
+    flagged = for s <- sessions, f <- [flag(practice, s.signals)], f != nil, do: {f, s}
+
+    by_type = fn side ->
+      for {^side, s} <- flagged, reduce: %{} do
+        acc -> Map.update(acc, s.type, [s], &[s | &1])
+      end
+    end
+
+    {yes, no} = {by_type.(true), by_type.(false)}
+    count = fn by -> by |> Map.values() |> Enum.sum_by(&length/1) end
+    treated = for {type, ss} <- yes, Map.has_key?(no, type), s <- ss, do: {s, 1.0}
+
+    control =
+      for {type, ss} <- no,
+          Map.has_key?(yes, type),
+          w = length(yes[type]) / length(ss),
+          s <- ss,
+          do: {s, w}
+
+    sides = %{with: side(treated), without: side(control)}
+    gate = gate(sides, %{with: count.(yes), without: count.(no)})
+
+    Map.merge(sides, %{
+      key: practice,
+      label: label(practice),
+      known: length(flagged),
+      dropped: length(flagged) - length(treated) - length(control),
+      gate: gate,
+      effects: if(gate == :ok, do: effects(treated, control), else: %{})
+    })
+  end
+
+  defp label(practice), do: Enum.find_value(@practices, fn {k, l} -> k == practice && l end)
+
+  defp flag(practice, signals) when is_map_key(@bands, practice) do
+    if i = signals[:prompt_length], do: i in @bands[practice]
+  end
+
+  defp flag(practice, signals), do: signals[practice]
+
+  defp side(group) do
+    value = fn num, den -> with {r, _} <- Stats.ratio(group, num, den), do: r end
+
+    %{
+      sessions: length(group),
+      deliveries: Enum.sum_by(group, fn {s, _} -> s.deliveries end),
+      values: %{
+        delivery_rate: value.(& &1.delivered, fn _ -> 1 end),
+        cost_per_change: value.(& &1.cost, & &1.deliveries),
+        escape_rate: value.(& &1.escapes, & &1.deliveries),
+        human_time_per_delivery: value.(& &1.hours, & &1.deliveries)
+      }
+    }
+  end
+
+  # When both sides need as many, the side with fewer sessions before the
+  # match names the need: with no session with a practice, both sides are
+  # empty, and the sessions with it are missing.
+  defp gate(sides, signal) do
+    need = fn key, min ->
+      {n, _, side} =
+        Enum.max(for {side, s} <- sides, do: {min - Map.fetch!(s, key), -signal[side], side})
+
+      {n, side}
+    end
+
+    case {need.(:sessions, @min_sessions), need.(:deliveries, @min_deliveries)} do
+      {{n, side}, _} when n > 0 -> {:sessions, n, side}
+      {_, {n, side}} when n > 0 -> {:deliveries, n, side}
+      _ -> :ok
+    end
+  end
+
+  defp effects(t, c) do
+    %{
+      delivery_rate: Stats.rate_difference(t, c, & &1.delivered, fn _ -> 1 end, @z),
+      cost_per_change: Stats.relative(t, c, & &1.cost, & &1.deliveries, @z),
+      escape_rate: Stats.rate_difference(t, c, & &1.escapes, & &1.deliveries, @z),
+      human_time_per_delivery: Stats.relative(t, c, & &1.hours, & &1.deliveries, @z)
+    }
+  end
+end

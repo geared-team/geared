@@ -116,6 +116,26 @@ defmodule GearedWeb.DriversLiveTest do
     assert has_element?(view, "#drivers", "1 team weeks")
   end
 
+  test "the session comparison shows the counts, the gate and a missing signal, inside the team filter",
+       %{conn: conn} do
+    sessions([{"web", "ana@acme.com"}, {"api", "bo@acme.com"}])
+    conn = log_in_user(conn, user_fixture(role: "admin"))
+    {:ok, view, _} = live(conn, ~p"/drivers")
+
+    assert has_element?(view, "#sessions-not-proof", "Correlation, not a cause")
+    assert has_element?(view, "#work-type-rule", "work type mix")
+    # The capture sends no permission mode, so plan mode is not collected.
+    assert has_element?(view, "#not-collected-plan")
+    # No session runs in parallel with another, so the sessions have no
+    # match on the other side, and the verdict waits for more sessions.
+    assert has_element?(view, "#dropped-parallel", "2 sessions left out")
+    assert has_element?(view, "#gate-parallel", "Needs 30 more sessions")
+    refute has_element?(view, "[id^='effect-']")
+
+    {:ok, view, _} = live(conn, ~p"/drivers?team=web")
+    assert has_element?(view, "#dropped-parallel", "1 session left out")
+  end
+
   test "a member cannot open the page and has no link to it", %{conn: conn} do
     conn = log_in_user(conn, user_fixture(role: "member", teams: ["web"]))
 

@@ -255,13 +255,17 @@ pages = [
        for r <- rows, r.parallel && r.leverage, do: {r.parallel, r.leverage}
      )
    end},
+  # The session comparison runs next to the team weeks, as in the LiveView.
   {"/drivers",
    fn f ->
      weeks = max(div(DateTime.diff(f.until, f.since, :day), 7), 1)
+     sessions = Task.async(fn -> Geared.Analytics.SessionDrivers.table(f) end)
 
      access
      |> Geared.Analytics.Drivers.team_weeks(weeks, f.until)
      |> Geared.Analytics.Drivers.matrix()
+
+     Task.await(sessions, :infinity)
    end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
