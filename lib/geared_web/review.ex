@@ -128,6 +128,9 @@ defmodule GearedWeb.Review do
 
     rows = Map.new(numbers, fn {key, n} -> {key, row(n.overview.total, n.extra)} end)
 
+    # Leverage without a GitHub token is "–", as on the overview.
+    no_token? = Geared.Outcomes.status() == :no_token
+
     columns =
       for [before, m] <- Enum.chunk_every(months, 2, 1, :discard) do
         row = rows[m.key]
@@ -145,7 +148,7 @@ defmodule GearedWeb.Review do
                 {change, Metrics.low_confidence(metric, row)}
               end)
 
-            {metric, cell}
+            {metric, if(metric == :leverage and no_token?, do: %{cell | value: "–"}, else: cell)}
           end)
 
         %{
@@ -178,20 +181,21 @@ defmodule GearedWeb.Review do
       Repo.query!(
         """
         SELECT to_char(m, 'YYYY-MM'), m::date, (m + interval '1 month' - interval '1 day')::date,
-          m AT TIME ZONE $2, (m + interval '1 month') AT TIME ZONE $2
+          m AT TIME ZONE $2, (m + interval '1 month') AT TIME ZONE $2,
+          least((m + interval '1 month' - interval '1 day')::date, ($3::timestamptz AT TIME ZONE $2)::date)
         FROM generate_series(date_trunc('month', $1::date::timestamp) - interval '3 months',
           date_trunc('month', $1::date::timestamp), interval '1 month') m
         """,
-        [to, Analytics.timezone()]
+        [to, Analytics.timezone(), now]
       )
 
-    for [key, first, last, since, stop] <- rows do
+    for [key, first, last, since, stop, so_far] <- rows do
       partial = DateTime.compare(stop, now) == :gt
 
       %{
         key: key,
         first: first,
-        last: if(partial, do: Enum.min([last, DateTime.to_date(now)], Date), else: last),
+        last: if(partial, do: so_far, else: last),
         since: since,
         until: if(partial, do: now, else: stop),
         partial: partial
