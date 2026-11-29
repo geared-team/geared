@@ -3,26 +3,36 @@ defmodule GearedWeb.LayoutsTest do
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
+  import Geared.Fixtures
 
   @groups %{
-    "outcomes" => ~w(overview delivery outcomes changes),
-    "people" => ~w(people attention skills),
+    "outcomes" => ~w(overview delivery outcomes changes review),
+    "people" => ~w(people sessions attention skills),
     "cost" => ~w(usage context),
-    "tooling" => ~w(permissions configs drivers),
+    "tooling" => ~w(permissions configs mcp health drivers),
     "workspace" => ~w(setup settings admin)
   }
 
-  test "an admin sees every group with its pages and the group of the page", %{conn: conn} do
-    {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/usage")
+  defp admin(conn), do: log_in_user(conn, user_fixture(role: "admin"))
+
+  test "an admin sees every branch with its pages, and the branch of the page is open", %{
+    conn: conn
+  } do
+    {:ok, view, _} = live(admin(conn), ~p"/usage")
 
     for {group, pages} <- @groups,
         page <- pages,
-        do: assert(has_element?(view, "#nav-#{group} #nav-link-#{page}"))
+        do: assert(has_element?(view, "#nav-#{group}-pages #nav-link-#{page}"))
 
-    assert has_element?(view, "#nav-cost-heading[aria-current=true]")
-    refute has_element?(view, "#nav-outcomes-heading[aria-current]")
-    assert has_element?(view, "#nav-cost #nav-link-usage[aria-current=page]")
+    assert has_element?(
+             view,
+             "#nav-cost-toggle[aria-current=true][aria-expanded=true][aria-controls=nav-cost-pages]"
+           )
+
+    refute has_element?(view, "#nav-outcomes-toggle[aria-current]")
+    assert has_element?(view, "#nav-cost-pages #nav-link-usage[aria-current=page]")
     refute has_element?(view, "#nav-link-context[aria-current]")
+    refute has_element?(view, "#nav-drill")
     assert has_element?(view, "#nav-menu-button[aria-controls=sidebar]")
     assert has_element?(view, "#page #range-row")
 
@@ -42,9 +52,9 @@ defmodule GearedWeb.LayoutsTest do
   test "a lead sees the drivers page but not the admin pages", %{conn: conn} do
     {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "lead")), ~p"/drivers")
 
-    assert has_element?(view, "#nav-tooling-heading[aria-current=true]")
-    assert has_element?(view, "#nav-tooling #nav-link-drivers[aria-current=page]")
-    assert has_element?(view, "#nav-workspace #nav-link-setup")
+    assert has_element?(view, "#nav-tooling-toggle[aria-current=true]")
+    assert has_element?(view, "#nav-tooling-pages #nav-link-drivers[aria-current=page]")
+    assert has_element?(view, "#nav-workspace-pages #nav-link-setup")
     refute has_element?(view, "#nav-link-settings")
     refute has_element?(view, "#nav-link-admin")
   end
@@ -53,30 +63,49 @@ defmodule GearedWeb.LayoutsTest do
     {:ok, view, _} = live(log_in_user(conn, user_fixture()), ~p"/changes")
 
     # The changes page has no range, so it names its path.
-    assert has_element?(view, "#nav-outcomes-heading[aria-current=true]")
-    assert has_element?(view, "#nav-outcomes #nav-link-changes[aria-current=page]")
-    assert has_element?(view, "#nav-tooling #nav-link-permissions")
+    assert has_element?(view, "#nav-outcomes-toggle[aria-current=true]")
+    assert has_element?(view, "#nav-outcomes-pages #nav-link-changes[aria-current=page]")
+    assert has_element?(view, "#nav-tooling-pages #nav-link-permissions")
     refute has_element?(view, "#nav-link-drivers")
     refute has_element?(view, "#nav-link-admin")
     refute has_element?(view, "#nav-link-settings")
-    assert has_element?(view, "#nav-link-setup")
     refute has_element?(view, "#range-row")
+
+    # The workspace branch of a member has one page.
+    assert has_element?(view, "#nav-workspace-toggle[aria-controls=nav-workspace-pages]")
+    assert has_element?(view, "#nav-workspace-pages #nav-link-setup")
   end
 
-  test "a drill page marks the group of the page above it", %{conn: conn} do
-    {:ok, view, _} =
-      live(log_in_user(conn, user_fixture(role: "admin")), ~p"/people/ana@acme.com")
+  test "a drill page shows as a child of the page above it", %{conn: conn} do
+    conn = admin(conn)
+    Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
-    assert has_element?(view, "#nav-people-heading[aria-current=true]")
-    refute has_element?(view, "#nav-link-people[aria-current]")
-    refute has_element?(view, "#nav-workspace-heading[aria-current]")
+    for {path, group, parent, label} <- [
+          {~p"/people/#{"ana@acme.dev"}", "people", "people", "ana"},
+          {~p"/sessions/00000000-0000-4000-8000-000000000001", "people", "sessions", "00000000"},
+          {~p"/tool-failures", "tooling", "mcp", "Tool failures"},
+          {~p"/waste", "cost", "usage", "Waste"},
+          {~p"/labels", "people", "attention", "Labels"}
+        ] do
+      {:ok, view, _} = live(conn, path)
+
+      assert has_element?(view, "#nav-#{group}-toggle[aria-current=true][aria-expanded=true]")
+
+      assert has_element?(
+               view,
+               "#nav-#{group}-pages li[data-nav-label=#{parent}] #nav-drill[aria-current=page]",
+               label
+             )
+
+      refute has_element?(view, "#nav-link-#{parent}[aria-current]")
+    end
   end
 
-  test "a workspace page marks the workspace group", %{conn: conn} do
-    {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/settings")
+  test "a workspace page opens the workspace branch", %{conn: conn} do
+    {:ok, view, _} = live(admin(conn), ~p"/settings")
 
-    assert has_element?(view, "#nav-workspace-heading[aria-current=true]")
+    assert has_element?(view, "#nav-workspace-toggle[aria-current=true]")
     assert has_element?(view, "#nav-link-settings[aria-current=page]")
-    refute has_element?(view, "#nav-outcomes-heading[aria-current]")
+    refute has_element?(view, "#nav-outcomes-toggle[aria-current]")
   end
 end

@@ -53,20 +53,21 @@ defmodule GearedWeb.Layouts do
 
   def app(assigns) do
     current = assigns.current_path || (assigns.range && assigns.range.path)
-    tail = nav_tail(assigns.current_scope)
-
-    workspace = %{
-      id: "workspace",
-      label: "Workspace",
-      pages: tail,
-      current?: List.keymember?(tail, section(current), 1)
-    }
+    scope = assigns.current_scope
+    workspace = %{id: "workspace", label: "Workspace", pages: nav_tail(scope)}
+    groups = nav_groups(scope) ++ [workspace]
+    {leaf, drill} = nav_place(current, for(g <- groups, {_, path} <- g.pages, do: path))
 
     groups =
-      for group <- nav_groups(assigns.current_scope, current) ++ [workspace],
-          do: Map.put(group, :icon, Map.get(@group_icons, group.id, "hero-squares-2x2"))
+      for group <- groups do
+        Map.merge(group, %{
+          icon: Map.get(@group_icons, group.id, "hero-squares-2x2"),
+          current?: List.keymember?(group.pages, leaf, 1)
+        })
+      end
 
-    assigns = assign(assigns, current: current, groups: groups)
+    assigns =
+      assign(assigns, current: current, leaf: leaf, drill: drill, groups: groups)
 
     ~H"""
     <div class="lg:flex">
@@ -75,7 +76,6 @@ defmodule GearedWeb.Layouts do
         id="sidebar"
         aria-label="Sidebar"
         phx-hook=".Sidebar"
-        data-current={@current}
         data-close={close_drawer()}
         class={[
           "peer fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-border bg-card",
@@ -131,85 +131,125 @@ defmodule GearedWeb.Layouts do
         <button
           id="nav-search-button"
           type="button"
-          data-sidebar-search
+          data-sidebar-expand="#nav-search"
           aria-label="Find a page"
-          title="Find a page (/)"
-          class="mx-auto mb-3 hidden size-10 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground collapsed:grid"
+          class="group/toggle relative mx-auto mb-3 hidden size-10 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground collapsed:grid"
         >
           <.icon name="hero-magnifying-glass" class="size-5" />
+          <.rail_tip>Find a page (/)</.rail_tip>
         </button>
 
         <nav
           id="nav"
           aria-label="Pages"
-          class="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-4 collapsed:space-y-1 collapsed:overflow-visible collapsed:px-0"
+          class="min-h-0 flex-1 overflow-y-auto px-3 pb-4 collapsed:overflow-visible collapsed:px-0"
         >
-          <div id="nav-recent-box" phx-update="ignore" class="collapsed:hidden">
-            <div data-recent hidden>
-              <h2 class={[heading(), "flex"]}>
-                <.icon name="hero-clock-micro" class="size-3.5 shrink-0" /> Recent
-              </h2>
-              <ul id="nav-recent" class="space-y-0.5"></ul>
-            </div>
-          </div>
           <p id="nav-empty" class="hidden px-3 text-sm text-muted-foreground">
             No page has this name.
           </p>
-          <.nav_section
-            :for={group <- @groups}
-            id={group.id}
-            label={group.label}
-            icon={group.icon}
-            current={group.current?}
-          >
-            <ul class="space-y-0.5">
-              <li :for={{label, path} <- group.pages} data-nav-label={String.downcase(label)}>
-                <.link
-                  id={"nav-link-#{slug(label)}"}
-                  navigate={path}
-                  data-nav-path={path}
-                  aria-current={path == @current && "page"}
-                  phx-click={close_drawer()}
-                  class={nav_link()}
+          <style id="nav-closed-rules">
+            <%= raw(closed_rules(@groups)) %>
+          </style>
+          <ul id="nav-tree" class="space-y-1">
+            <li
+              :for={group <- @groups}
+              id={"nav-#{group.id}"}
+              data-nav-branch
+              data-current={group.current?}
+            >
+              <button
+                id={"nav-#{group.id}-toggle"}
+                type="button"
+                data-nav-toggle={group.id}
+                aria-expanded="true"
+                aria-controls={"nav-#{group.id}-pages"}
+                aria-current={group.current? && "true"}
+                phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+                class={[
+                  branch_row(),
+                  "group/toggle relative w-full rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=true]:text-foreground",
+                  "collapsed:mx-auto collapsed:size-10 collapsed:justify-center collapsed:p-0 collapsed:aria-[current=true]:bg-muted collapsed:aria-[current=true]:shadow-[inset_2px_0_0_var(--primary)]",
+                  group.current? && "cursor-default hover:bg-transparent collapsed:cursor-pointer"
+                ]}
+              >
+                <.icon name={group.icon} class="size-4 shrink-0 collapsed:size-5" />
+                <span class="min-w-0 flex-1 truncate text-left collapsed:sr-only">{group.label}</span>
+                <span
+                  data-nav-chevron
+                  aria-hidden="true"
+                  class={["grid place-items-center collapsed:hidden", group.current? && "opacity-40"]}
                 >
-                  {label}
-                </.link>
-              </li>
-            </ul>
-          </.nav_section>
+                  <.icon name="hero-chevron-down-micro" class="size-4" />
+                </span>
+                <.rail_tip>{group.label}</.rail_tip>
+              </button>
+              <ul id={"nav-#{group.id}-pages"} data-nav-pages class={[leaves(), "collapsed:hidden"]}>
+                <li
+                  :for={{label, path} <- group.pages}
+                  data-nav-label={String.downcase(label)}
+                  class="group/leaf"
+                >
+                  <.link
+                    id={"nav-link-#{slug(label)}"}
+                    navigate={path}
+                    aria-current={path == @current && "page"}
+                    phx-click={close_drawer()}
+                    class={nav_link()}
+                  >
+                    <span class="block truncate">{label}</span>
+                  </.link>
+                  <ul :if={@drill && path == @leaf} id="nav-drill-pages" class={leaves()}>
+                    <li>
+                      <.link
+                        id="nav-drill"
+                        navigate={@current}
+                        aria-current="page"
+                        title={@drill}
+                        phx-click={close_drawer()}
+                        class={nav_link()}
+                      >
+                        <span class="block truncate">{@drill}</span>
+                      </.link>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+          </ul>
         </nav>
 
         <div class="flex items-center gap-1 border-t border-border p-3 collapsed:flex-col collapsed:px-0">
-          <.nav_section
-            id="account"
-            label="Account"
-            icon="hero-user-circle"
-            up
-            heading={false}
-            class="min-w-0 flex-1 collapsed:flex-none"
-          >
-            <div class="space-y-2 collapsed:p-2">
-              <p
-                :if={@current_scope && @current_scope.user}
-                id="current-user"
-                class="truncate px-1 text-xs text-muted-foreground"
+          <div id="sidebar-account" class="min-w-0 flex-1 space-y-2 collapsed:hidden">
+            <p
+              :if={@current_scope.user}
+              id="current-user"
+              class="truncate px-1 text-xs text-muted-foreground"
+            >
+              {@current_scope.user.email}
+            </p>
+            <div class="flex items-center gap-1">
+              <.theme_toggle id="theme-toggle" />
+              <.link
+                :if={@current_scope.user}
+                id="log-out"
+                href={~p"/users/log-out"}
+                method="delete"
+                class="ml-auto rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
               >
-                {@current_scope.user.email}
-              </p>
-              <div class="flex items-center gap-1">
-                <.theme_toggle id="theme-toggle" />
-                <.link
-                  :if={@current_scope && @current_scope.user}
-                  id="log-out"
-                  href={~p"/users/log-out"}
-                  method="delete"
-                  class="ml-auto rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                >
-                  Log out
-                </.link>
-              </div>
+                Log out
+              </.link>
             </div>
-          </.nav_section>
+          </div>
+          <button
+            id="nav-account-button"
+            type="button"
+            data-sidebar-expand="#theme-toggle button"
+            aria-label="Account"
+            class="group/toggle relative hidden size-10 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground collapsed:grid"
+          >
+            <.icon name="hero-user-circle" class="size-5" />
+            <.rail_tip>Account</.rail_tip>
+          </button>
           <button
             id="nav-collapse"
             type="button"
@@ -225,10 +265,10 @@ defmodule GearedWeb.Layouts do
             type="button"
             data-sidebar-toggle
             aria-label="Expand the sidebar"
-            title="Expand the sidebar"
-            class="hidden size-10 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground collapsed:grid"
+            class="group/toggle relative hidden size-10 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground collapsed:grid"
           >
             <.icon name="hero-chevron-double-right-micro" class="size-4" />
+            <.rail_tip>Expand the sidebar</.rail_tip>
           </button>
         </div>
       </aside>
@@ -272,12 +312,10 @@ defmodule GearedWeb.Layouts do
 
     <.flash_group flash={@flash} />
     <script :type={Phoenix.LiveView.ColocatedHook} name=".Sidebar">
-      // The sidebar of GearedWeb.Layouts: the collapsed state and the recent
-      // pages of this browser, the page search, and the keys of the drawer.
+      // The sidebar of GearedWeb.Layouts: the collapsed state and the closed
+      // branches of this browser, the page search, and the keys of the drawer.
       const STATE = "geared:sidebar"
-      const RECENT = "geared:recent"
-      const KEEP = 6
-      const SHOW = 3
+      const TREE = "geared:tree"
       const root = document.documentElement
       const store = {
         get(key) { try { return localStorage.getItem(key) } catch (_) { return null } },
@@ -292,8 +330,12 @@ defmodule GearedWeb.Layouts do
         mounted() {
           this.search = this.el.querySelector("#nav-search")
           this.onClick = (e) => {
+            const branch = e.target.closest("[data-nav-toggle]")
+            const expand = e.target.closest("[data-sidebar-expand]")
+            if (branch) this.branch(branch)
             if (e.target.closest("[data-sidebar-toggle]")) this.collapse(!this.collapsed())
-            if (e.target.closest("[data-sidebar-search]")) { this.collapse(false, false); this.search.focus() }
+            if (expand) { this.peek(); this.el.querySelector(expand.dataset.sidebarExpand)?.focus() }
+            if (this.peeked && e.target.closest("a[href]")) this.unpeek()
           }
           this.onInput = (e) => e.target === this.search && this.filter(this.search.value)
           this.onSearchKey = (e) => {
@@ -316,7 +358,7 @@ defmodule GearedWeb.Layouts do
             } else if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) {
               if (getComputedStyle(this.el).visibility === "hidden") return
               e.preventDefault()
-              this.collapse(false, false)
+              this.peek()
               this.search.focus()
             }
           }
@@ -329,59 +371,85 @@ defmodule GearedWeb.Layouts do
           this.wide = matchMedia("(width >= 64rem)")
           this.onWide = (e) => e.matches && this.el.hasAttribute("data-open") && this.js().exec(this.el.dataset.close)
           this.wide.addEventListener("change", this.onWide)
-          this.recent()
+          // Without a choice, the sidebar collapses below this width.
+          this.xl = matchMedia("(width >= 80rem)")
+          this.onXl = () => this.sync()
+          this.xl.addEventListener("change", this.onXl)
+          this.sync()
         },
-        updated() { this.recent() },
+        updated() { this.sync() },
         destroyed() {
           window.removeEventListener("keydown", this.onKey)
           this.wide.removeEventListener("change", this.onWide)
+          this.xl.removeEventListener("change", this.onXl)
           this.filter("")
         },
         // The expand button shows only in the collapsed sidebar (app.css).
         collapsed() { return this.el.querySelector("#nav-expand").offsetParent !== null },
-        // Only the collapse and expand buttons keep the choice. The search
-        // opens the sidebar for this page.
+        // Only the collapse and expand buttons keep the choice.
         collapse(collapsed, remember = true) {
+          if (remember) this.peeked = null
           if (collapsed === this.collapsed()) return
           const moveFocus = document.activeElement?.closest("[data-sidebar-toggle]")
           const state = collapsed ? "collapsed" : "expanded"
           root.setAttribute("data-sidebar", state)
           if (remember) store.set(STATE, state)
           if (moveFocus) this.el.querySelector(collapsed ? "#nav-expand" : "#nav-collapse").focus()
+          this.sync()
         },
-        link(path) {
-          return this.el.querySelector(`#nav section a[data-nav-path="${CSS.escape(path)}"]`)
+        // An icon of the collapsed sidebar opens it until the viewer follows
+        // a link. Then the sidebar is as it was before.
+        peek() {
+          if (!this.collapsed()) return
+          this.peeked = { before: root.getAttribute("data-sidebar") }
+          this.collapse(false, false)
         },
-        // Each page of the navigation that the viewer opens goes first in the
-        // list. A page that is not in the navigation of this viewer, such as
-        // a drill page or a page of another role, does not show.
-        recent() {
-          const current = this.el.dataset.current
-          let paths
-          try { paths = JSON.parse(store.get(RECENT) || "[]") } catch (_) { paths = [] }
-          if (!Array.isArray(paths)) paths = []
-          if (current && this.link(current)) {
-            paths = [current, ...paths.filter((p) => p !== current)].slice(0, KEEP)
-            store.set(RECENT, JSON.stringify(paths))
+        unpeek() {
+          const { before } = this.peeked
+          this.peeked = null
+          before == null ? root.removeAttribute("data-sidebar") : root.setAttribute("data-sidebar", before)
+        },
+        // A branch opens or closes in place, and the browser keeps the
+        // choice. The branch of the current page is always open. In the
+        // collapsed sidebar, a group icon opens the sidebar and the branch.
+        branch(button) {
+          const id = button.dataset.navToggle
+          if (this.collapsed()) {
+            this.peek()
+            this.open(id, true)
+          } else if (!button.closest("[data-nav-branch]").hasAttribute("data-current")) {
+            this.open(id, this.closed().has(id))
           }
-          const links = paths.filter((p) => p !== current).map((p) => this.link(p)).filter(Boolean).slice(0, SHOW)
-          const list = this.el.querySelector("#nav-recent")
-          list.replaceChildren(...links.map((a) => {
-            const copy = a.cloneNode(true)
-            copy.id = a.id.replace("nav-link-", "nav-recent-link-")
-            copy.removeAttribute("aria-current")
-            const li = document.createElement("li")
-            li.append(copy)
-            return li
-          }))
-          this.el.querySelector("[data-recent]").hidden = links.length === 0
+        },
+        // The closed branches are in an attribute of the root, which the head
+        // script of root.html.heex sets before the first paint. A style of
+        // the layout hides the list of each closed branch.
+        closed() {
+          return new Set((root.getAttribute("data-nav-closed") || "").split(" ").filter(Boolean))
+        },
+        open(id, open) {
+          const closed = this.closed()
+          open ? closed.delete(id) : closed.add(id)
+          const value = [...closed].join(" ")
+          value ? root.setAttribute("data-nav-closed", value) : root.removeAttribute("data-nav-closed")
+          store.set(TREE, value || null)
+          this.sync()
+        },
+        // aria-expanded says if the pages of a branch show. The closed
+        // branches, the search and the collapsed sidebar hide them with styles.
+        sync() {
+          for (const button of this.el.querySelectorAll("[data-nav-toggle]")) {
+            const list = document.getElementById(button.getAttribute("aria-controls"))
+            button.setAttribute("aria-expanded", String(!!list && getComputedStyle(list).display !== "none"))
+          }
         },
         matches() {
-          return [...this.el.querySelectorAll("li[data-nav-label] a")].filter((a) => a.offsetParent !== null)
+          return [...this.el.querySelectorAll("li[data-nav-label] > a")].filter((a) => a.offsetParent !== null)
         },
-        // The search hides the pages whose name does not have the text, with
-        // a style sheet. The server can render the list again at any time,
-        // and the sheet still applies to the new elements.
+        // The search hides the pages whose name does not have the text, and
+        // the branches without such a page. It opens the other branches. It
+        // uses a style sheet, so the server can render the list again at any
+        // time, and the remembered branches show again when the text clears.
         filter(text) {
           const q = text.trim().toLowerCase().replace(/["\\]/g, "")
           if (!sheet) {
@@ -391,56 +459,29 @@ defmodule GearedWeb.Layouts do
           const has = `li[data-nav-label*="${q}"]`
           sheet.replaceSync(q === "" ? "" : `
             #sidebar li[data-nav-label]:not([data-nav-label*="${q}"]) { display: none }
-            #sidebar section[data-nav-group]:has(li[data-nav-label]):not(:has(${has})) { display: none }
-            #nav-recent-box { display: none }
+            #sidebar [data-nav-branch]:not(:has(${has})) { display: none }
+            #sidebar [data-nav-branch] { --nav-pages: block !important; --nav-chevron: 0deg !important }
             #sidebar:not(:has(${has})) #nav-empty { display: block }
           `)
+          this.sync()
         },
       }
     </script>
     """
   end
 
-  attr :id, :string, required: true
-  attr :label, :string, required: true
-  attr :icon, :string, required: true
-  attr :current, :boolean, default: false
-  attr :up, :boolean, default: false, doc: "opens the flyout of the collapsed sidebar upward"
-  attr :heading, :boolean, default: true, doc: "shows the heading in the open sidebar"
-  attr :class, :any, default: nil
   slot :inner_block, required: true
 
-  # A group of the sidebar. In the collapsed sidebar, only the icon shows,
-  # and the group opens beside it on hover or when a link has the focus.
-  defp nav_section(assigns) do
+  # The name of an icon of the collapsed sidebar, beside the icon, on hover
+  # and on keyboard focus. The button around it has the group/toggle class.
+  defp rail_tip(assigns) do
     ~H"""
-    <section id={"nav-#{@id}"} data-nav-group class={["group/nav relative", @class]}>
-      <h2
-        id={"nav-#{@id}-heading"}
-        tabindex="-1"
-        aria-current={@current && "true"}
-        class={[
-          heading(),
-          if(@heading, do: "flex", else: "hidden collapsed:flex"),
-          "collapsed:mx-auto collapsed:size-10 collapsed:justify-center collapsed:rounded-lg collapsed:p-0 collapsed:text-muted-foreground collapsed:group-hover/nav:bg-muted collapsed:group-hover/nav:text-foreground collapsed:group-focus-within/nav:bg-muted",
-          @current &&
-            "text-foreground collapsed:bg-muted collapsed:text-foreground collapsed:shadow-[inset_2px_0_0_var(--primary)]"
-        ]}
-      >
-        <.icon name={@icon} class="size-3.5 shrink-0 collapsed:size-5" />
-        <span class="collapsed:sr-only">{@label}</span>
-      </h2>
-      <div class={[
-        "collapsed:pointer-events-none collapsed:absolute collapsed:left-full collapsed:z-50 collapsed:pl-2 collapsed:opacity-0 collapsed:transition-opacity",
-        "collapsed:group-hover/nav:pointer-events-auto collapsed:group-hover/nav:opacity-100 collapsed:group-focus-within/nav:pointer-events-auto collapsed:group-focus-within/nav:opacity-100",
-        if(@up, do: "collapsed:bottom-0", else: "collapsed:top-0")
-      ]}>
-        <div class="collapsed:w-56 collapsed:rounded-xl collapsed:border collapsed:border-border collapsed:bg-card collapsed:p-1 collapsed:shadow-[0_24px_60px_-24px_rgb(27_16_48/0.35)] dark:collapsed:shadow-[0_24px_60px_-20px_rgb(0_0_0/0.7)]">
-          <p aria-hidden="true" class={[heading(), "hidden pt-1.5 collapsed:flex"]}>{@label}</p>
-          {render_slot(@inner_block)}
-        </div>
-      </div>
-    </section>
+    <span
+      aria-hidden="true"
+      class="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background opacity-0 shadow-lg transition-opacity collapsed:block collapsed:group-hover/toggle:opacity-100 collapsed:group-focus-visible/toggle:opacity-100"
+    >
+      {render_slot(@inner_block)}
+    </span>
     """
   end
 
@@ -666,10 +707,10 @@ defmodule GearedWeb.Layouts do
     """
   end
 
-  # The pages, grouped by the question that they answer. The drivers page
-  # is for admins and leads (`GearedWeb.UserAuth`). Drill pages, such as a
-  # person, a session, the waste sessions and the labels, have no entry.
-  defp nav_groups(scope, current) do
+  # The pages, grouped by the question that they answer. Each group is a
+  # branch of the tree and each page is a leaf. The drivers page is for
+  # admins and leads (`GearedWeb.UserAuth`).
+  defp nav_groups(scope) do
     drivers = if lead?(scope), do: [{"Drivers", "/drivers"}], else: []
 
     [
@@ -682,7 +723,12 @@ defmodule GearedWeb.Layouts do
          {"Review", "/review"}
        ]},
       {"people", "People",
-       [{"People", "/people"}, {"Attention", "/attention"}, {"Skills", "/skills"}]},
+       [
+         {"People", "/people"},
+         {"Sessions", "/sessions"},
+         {"Attention", "/attention"},
+         {"Skills", "/skills"}
+       ]},
       {"cost", "Cost", [{"Usage", "/usage"}, {"Context", "/context"}]},
       {"tooling", "Tooling",
        [
@@ -693,9 +739,7 @@ defmodule GearedWeb.Layouts do
        ] ++
          drivers}
     ]
-    |> Enum.map(fn {id, label, pages} ->
-      %{id: id, label: label, pages: pages, current?: List.keymember?(pages, section(current), 1)}
-    end)
+    |> Enum.map(fn {id, label, pages} -> %{id: id, label: label, pages: pages} end)
   end
 
   # The settings and admin pages are for admins (`GearedWeb.UserAuth`).
@@ -704,10 +748,45 @@ defmodule GearedWeb.Layouts do
     [{"Setup", "/setup"} | admin]
   end
 
-  # The first segment of the path: a drill page, such as `/people/ana`,
-  # marks the group of the page above it.
-  defp section(nil), do: nil
-  defp section(path), do: "/" <> (path |> String.split("/", trim: true) |> List.first(""))
+  # Drill pages have no entry of their own. The tree shows a drill page as
+  # a child of the page above it, with a short label. A path below a page,
+  # such as `/people/ana@acme.dev`, is a child of that page and its label
+  # is the name before the @ or the first 8 characters of the id. These
+  # pages have their own path, so they name the page above them.
+  @drill_parents %{
+    "/tool-failures" => {"/mcp", "Tool failures"},
+    "/waste" => {"/usage", "Waste"},
+    "/labels" => {"/attention", "Labels"}
+  }
+
+  # The leaf of the current page and the label of its drill child, or nil.
+  defp nav_place(nil, _leaves), do: {nil, nil}
+
+  defp nav_place(path, leaves) do
+    case {path in leaves, Map.fetch(@drill_parents, path), String.split(path, "/", trim: true)} do
+      {true, _, _} -> {path, nil}
+      {_, {:ok, {parent, label}}, _} -> {parent, label}
+      {_, _, [first, id]} -> {"/" <> first, short_label(id)}
+      _ -> {nil, nil}
+    end
+  end
+
+  defp short_label(id) do
+    case id |> URI.decode() |> String.split("@", parts: 2) do
+      [name, _domain] -> name
+      [id] -> String.slice(id, 0, 8)
+    end
+  end
+
+  # One rule for each branch that the viewer can close: the head script of
+  # root.html.heex and the .Sidebar hook keep the closed branches in the
+  # `data-nav-closed` attribute of the root. The branch of the current page
+  # has no rule, so it is always open.
+  defp closed_rules(groups) do
+    for %{current?: false, id: id} <- groups, into: "" do
+      ~s(:root[data-nav-closed~="#{id}"] [id="nav-#{id}"] { --nav-pages: none; --nav-chevron: -90deg }\n)
+    end
+  end
 
   defp slug(label), do: String.downcase(label)
 
@@ -733,15 +812,22 @@ defmodule GearedWeb.Layouts do
     |> JS.pop_focus()
   end
 
-  defp heading,
-    do:
-      "items-center gap-2 px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground outline-none"
+  # A row of a branch: the group icon, its name and the chevron.
+  defp branch_row,
+    do: "flex items-center gap-2.5 px-3 py-1.5 text-[13px] font-semibold"
 
+  # The pages under a branch, or under a leaf, with a thin guide line below
+  # the icon of the row above.
+  defp leaves, do: "ml-5 mt-0.5 space-y-0.5 border-l border-border pl-2"
+
+  # A leaf. The current leaf, and the leaf above the current drill page,
+  # have the text color. A bar on the guide line marks the current page.
   defp nav_link,
     do: [
-      "relative block rounded-lg py-1.5 pl-8 pr-3 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground collapsed:pl-3",
-      "aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground",
-      "aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-1.5 aria-[current=page]:before:left-0 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
+      "relative block rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground",
+      "group-has-[[aria-current=page]]/leaf:font-medium group-has-[[aria-current=page]]/leaf:text-foreground",
+      "aria-[current=page]:bg-muted",
+      "aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-1 aria-[current=page]:before:-left-[9px] aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
     ]
 
   defp lead?(%{role: role}), do: role in ["admin", "lead"]
