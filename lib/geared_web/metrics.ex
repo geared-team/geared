@@ -178,14 +178,14 @@ defmodule GearedWeb.Metrics do
       count: :calls
     },
     tool_failure_rate: %{
-      name: "Failure rate",
+      name: "Tool failure rate",
       base: "share of the tool calls that failed",
       short: "share of the calls",
       unit: "percent",
       format: &__MODULE__.percent_tenths/1,
       direction: :down,
       rate: true,
-      count: :calls
+      count: :tool_calls
     },
     result_cost: %{
       name: "Result cost (estimate, API list price)",

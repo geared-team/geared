@@ -163,6 +163,7 @@ defmodule Geared.Analytics.Overview do
       deliveries: count,
       direct: Enum.count(deliveries, &(&1.kind == :direct)),
       autonomous_deliveries: autonomous,
+      interactive: count - autonomous,
       human_hours: hours,
       spend: spend,
       ratio: if(count > autonomous and hours > 0, do: (count - autonomous) / hours),

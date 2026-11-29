@@ -678,7 +678,8 @@ defmodule GearedWeb.Layouts do
          {"Overview", "/"},
          {"Delivery", "/delivery"},
          {"Outcomes", "/outcomes"},
-         {"Changes", "/changes"}
+         {"Changes", "/changes"},
+         {"Review", "/review"}
        ]},
       {"people", "People",
        [{"People", "/people"}, {"Attention", "/attention"}, {"Skills", "/skills"}]},

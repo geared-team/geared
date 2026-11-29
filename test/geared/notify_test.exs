@@ -442,6 +442,132 @@ defmodule Geared.NotifyTest do
     assert kind(Notify.due(~U[2026-11-21 12:00:00Z]), "spike") == []
   end
 
+  # OpenTelemetry tool calls of `agent` in session `id` of `team`: `n`
+  # calls a second apart from `at`, the first `failures` of them failed.
+  defp tool_calls(team, agent, id, tool, at, n, failures) do
+    records =
+      for i <- 1..n do
+        %{
+          "timeUnixNano" => nanos(DateTime.add(at, i)),
+          "body" => %{"stringValue" => "#{agent}.tool_result"},
+          "attributes" => [
+            attr("session.id", id),
+            attr("user.email", "#{id}@acme.com"),
+            attr("tool_name", tool),
+            attr("tool_use_id", "#{id}-#{tool}-#{DateTime.to_unix(at)}-#{i}"),
+            attr("success", "#{i > failures}")
+          ]
+        }
+      end
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [%{"logRecords" => records}]
+        }
+      ]
+    })
+  end
+
+  # `n` hook notifications of session `id`, a minute apart from `at`.
+  defp hook_events(id, at, n) do
+    for i <- 1..n do
+      Ingest.hook(%{"session_id" => id, "hook_event_name" => "Notification"}, %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(at, i * 60), :millisecond)}"
+      })
+    end
+  end
+
+  test "the tool failure alert gates on calls, failures and the rise, once a day for each team" do
+    setting(%{"team" => "platform", "slack_webhook" => @webhook})
+    setting(%{"slack_webhook" => @webhook <> "all"})
+    now = ~U[2026-11-20 12:00:00Z]
+    before = ~U[2026-11-16 10:00:00Z]
+    today = ~U[2026-11-20 09:00:00Z]
+
+    # Bash: 5% of 100 calls before, 40% of 30 calls today.
+    tool_calls("platform", "claude_code", "p1", "Bash", before, 100, 5)
+    tool_calls("platform", "claude_code", "p2", "Bash", today, 30, 12)
+    # Read: 10 calls today, under the 20 calls of the gate.
+    tool_calls("platform", "claude_code", "p1", "Read", before, 50, 0)
+    tool_calls("platform", "claude_code", "p2", "Read", today, 10, 8)
+    # Edit: a rise of 13 points from only 4 failures.
+    tool_calls("platform", "claude_code", "p1", "Edit", before, 50, 0)
+    tool_calls("platform", "claude_code", "p2", "Edit", today, 30, 4)
+    # Grep: 8 failures, but the 40 calls before also failed 25%.
+    tool_calls("platform", "claude_code", "p1", "Grep", before, 40, 10)
+    tool_calls("platform", "claude_code", "p2", "Grep", today, 25, 8)
+    # Data has no webhook of its own, so its alert goes to the one for all
+    # teams. WebFetch has no calls before, so it has no jump.
+    tool_calls("data", "codex", "d1", "Bash", before, 100, 0)
+    tool_calls("data", "codex", "d2", "Bash", today, 20, 20)
+    tool_calls("data", "codex", "d2", "WebFetch", today, 40, 40)
+
+    rows = Geared.Analytics.Alerts.tool_failures(%{teams: :all}, now)
+
+    assert for(r <- rows, r.jump, do: {r.team, r.tool}) == [
+             {"data", "Bash"},
+             {"platform", "Bash"}
+           ]
+
+    due = kind(Notify.due(now), "tool_failures")
+    assert [%{team: "data", webhook: data_hook}, %{team: "platform", webhook: @webhook} = p] = due
+    assert data_hook == @webhook <> "all"
+    assert p.period == "2026-11-20"
+
+    assert p.payload.text =~
+             "Tool failure alert: Team platform: Bash failed 40% of 30 calls in the last 24 hours, up from 5% of 100 calls in the 7 days before."
+
+    assert p.payload.text =~ "/sessions?range=24h&team=platform&tool_error=Bash"
+
+    # More failures on the same day send no second message.
+    record_all(due, :sent, now)
+    tool_calls("platform", "claude_code", "p3", "Edit", ~U[2026-11-20 13:00:00Z], 30, 20)
+    assert kind(Notify.due(~U[2026-11-20 14:00:00Z]), "tool_failures") == []
+
+    # The jump is still in the window after midnight: no second message.
+    assert kind(Notify.due(~U[2026-11-21 00:05:00Z]), "tool_failures") == []
+  end
+
+  test "the silence alert fires once for each silence of each source" do
+    setting(%{"team" => "platform", "slack_webhook" => @webhook})
+    now = ~U[2026-11-20 12:00:00Z]
+    old = ~U[2026-11-15 18:00:00Z]
+
+    # Claude Code and Codex of platform send OpenTelemetry until 15
+    # November. The hook of the Claude Code session sends again yesterday.
+    tool_calls("platform", "claude_code", "c1", "Read", old, 60, 0)
+    tool_calls("platform", "codex", "x1", "Read", old, 60, 0)
+    hook_events("c1", old, 55)
+    hook_events("c1", ~U[2026-11-19 09:00:00Z], 1)
+    # Data sent only 10 events, under the gate.
+    tool_calls("data", "claude_code", "d1", "Read", old, 10, 0)
+    setting(%{"team" => "data", "slack_webhook" => @webhook <> "data"})
+
+    due = kind(Notify.due(now), "silence")
+
+    assert [
+             %{team: "platform", period: "claude_code otel 2026-11-15T18:01:00Z"} = claude,
+             %{team: "platform", period: "codex otel 2026-11-15T18:01:00Z"}
+           ] = due
+
+    assert claude.payload.text =~
+             "Silence alert: Team platform: Claude Code sent no OpenTelemetry events since 2026-11-15 18:01 UTC, after 60 events in the 7 days before."
+
+    # A silence that goes on sends nothing more.
+    record_all(due, :sent, now)
+    assert kind(Notify.due(~U[2026-11-21 12:00:00Z]), "silence") == []
+
+    # Claude Code sends again and stops: a new silence. The hook still sends.
+    tool_calls("platform", "claude_code", "c2", "Read", ~U[2026-11-21 13:00:00Z], 60, 0)
+    hook_events("c1", ~U[2026-11-24 09:00:00Z], 1)
+
+    assert [%{period: "claude_code otel 2026-11-21T13:01:00Z"}] =
+             kind(Notify.due(~U[2026-11-25 14:00:00Z]), "silence")
+  end
+
   test "each past month keeps the budget that it had" do
     {:ok, _} =
       Notify.save_setting(

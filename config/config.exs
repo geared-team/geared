@@ -66,6 +66,26 @@ config :geared, :reach_gate, version: 1, percent: 50
 # `min_usd` of spend that day. Raise the version when a value changes.
 config :geared, :spike_alert, version: 1, min_usd: 50.0
 
+# A tool failure alert (`Geared.Analytics.Alerts`) compares the failure
+# rate of each tool of a team in the last `window_hours` with the
+# `baseline_days` before. It needs `min_calls` calls in both windows,
+# `min_failures` failures in the window and a rise of at least
+# `min_points` percentage points. Raise the version when a value changes.
+config :geared, :tool_failure_alert,
+  version: 1,
+  window_hours: 24,
+  baseline_days: 7,
+  min_calls: 20,
+  min_failures: 5,
+  min_points: 10
+
+# A silence alert (`Geared.Analytics.Alerts`): an agent and source
+# (OpenTelemetry or the hook) of a team sent `min_events` events or more
+# in the `baseline_days` before the last `silent_hours`, and nothing in the
+# last `silent_hours`. 96 hours is longer than a long weekend. Raise the
+# version when a value changes.
+config :geared, :silence_alert, version: 1, silent_hours: 96, baseline_days: 7, min_events: 50
+
 # Configure LiveView
 config :phoenix_live_view,
   # the attribute set on all root tags. Used for Phoenix.LiveView.ColocatedCSS.

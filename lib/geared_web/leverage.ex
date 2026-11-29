@@ -66,11 +66,13 @@ defmodule GearedWeb.Leverage do
     }
   end
 
-  # The links of a finding open the same window as the page, also a custom
-  # range that `Geared.Analytics.Trim` cannot name.
-  defp with_range(finding, range_query) when range_query == %{}, do: finding
+  @doc """
+  The finding with links that open the window of `range_query`, also a
+  custom range that `Geared.Analytics.Trim` cannot name.
+  """
+  def with_range(finding, range_query) when range_query == %{}, do: finding
 
-  defp with_range(finding, range_query) do
+  def with_range(finding, range_query) do
     finding
     |> Map.update!(:link, &range_link(&1, range_query))
     |> Map.update!(:savings, fn
