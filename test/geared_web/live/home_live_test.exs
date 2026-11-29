@@ -95,7 +95,7 @@ defmodule GearedWeb.HomeLiveTest do
 
   test "an old review link opens home with the same query", %{conn: conn} do
     assert redirected_to(get(conn, "/review?view=month&team=platform")) ==
-             "/?range=7d&team=platform&view=month"
+             "/?view=month&team=platform&range=7d"
 
     assert redirected_to(get(conn, "/review?range=90d")) == "/?range=90d"
   end

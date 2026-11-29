@@ -50,7 +50,9 @@ defmodule GearedWeb.HomeLive do
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket, false)}
 
-  # `full?` also loads the alert signals and the month view.
+  # `full?` also loads the alert signals and the month view. A page without
+  # its data gets no ingest (`GearedWeb.DateRange`), so a reload always
+  # follows a full load.
   defp load(socket, full?) do
     %{range: range, access: access, view: view} = socket.assigns
     filters = DateRange.filters(range, access)
@@ -345,7 +347,7 @@ defmodule GearedWeb.HomeLive do
           The chart needs at least one whole week. Select a longer range.
         </.empty>
         <p class="mt-2 text-xs text-muted-foreground">
-          Each point is one week, from this period and the period before it: the same data as the change of each number. A hollow point has fewer than {Metrics.low_confidence_events()} deliveries, or {Metrics.low_confidence_events()} human hours for Leverage, so it is low confidence.
+          Each point is one week of this period, and of the period before it when the data covers it: the same data as the change of each number. A hollow point has fewer than {Metrics.low_confidence_events()} deliveries, or {Metrics.low_confidence_events()} human hours for Leverage, so it is low confidence.
         </p>
       </.card>
 

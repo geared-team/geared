@@ -9,11 +9,9 @@ defmodule GearedWeb.ReviewController do
   use GearedWeb, :controller
 
   def show(conn, params) do
-    query =
-      if Enum.any?(~w(range from to), &Map.has_key?(params, &1)),
-        do: params,
-        else: Map.put(params, "range", "7d")
+    range = if Enum.any?(~w(range from to), &Map.has_key?(params, &1)), do: [], else: ["range=7d"]
+    query = Enum.reject([conn.query_string | range], &(&1 == ""))
 
-    redirect(conn, to: "/?" <> URI.encode_query(query))
+    redirect(conn, to: "/?" <> Enum.join(query, "&"))
   end
 end
