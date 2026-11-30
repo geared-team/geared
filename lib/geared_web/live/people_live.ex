@@ -1,8 +1,8 @@
 defmodule GearedWeb.PeopleLive do
   @moduledoc """
-  The people of the teams of the viewer: Leverage, Cost and Slip of each
-  person, adoption, seats and the supervision load. The team view
-  (`view=team`) has the agent fleet. Only a lead or an admin opens the
+  Every person of the org: the ratios of each person, adoption, seats and
+  the supervision load. The fleet view (`view=team`) has the agent fleet.
+  The team cards show only when the org uses teams. Only a lead or an admin opens the
   page: a member goes to their own person page. The table sorts by name
   until the viewer picks a column, so the page does not open on a rank.
   """
