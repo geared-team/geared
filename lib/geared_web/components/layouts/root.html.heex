@@ -65,25 +65,6 @@
     </script>
   </head>
   <body>
-    <div
-      :if={assigns[:sample_data?]}
-      id="sample-data-bar"
-      class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-warning/40 bg-warning/15 px-4 py-2 text-center text-sm font-medium text-foreground"
-    >
-      <span>
-        Sample data: these pages show made-up data of 22 people at acme.dev, next to your own data.
-      </span>
-      <.link
-        :if={assigns[:current_scope] && @current_scope.role == "admin"}
-        id="remove-sample-data"
-        href={~p"/sample-data"}
-        method="delete"
-        data-confirm="Remove the sample data? Your own data stays."
-        class="underline"
-      >
-        Remove sample data
-      </.link>
-    </div>
     {@inner_content}
   </body>
 </html>
