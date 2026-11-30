@@ -39,6 +39,9 @@ defmodule GearedWeb.Format do
     "$" <> group(whole) <> "." <> cents
   end
 
+  @doc "Whole dollars with grouped thousands: \"$8,784\"."
+  def usd_whole(n), do: "$" <> group(Integer.to_string(round(n)))
+
   defp group(digits) do
     digits
     |> String.reverse()

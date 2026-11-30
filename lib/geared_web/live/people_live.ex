@@ -39,7 +39,7 @@ defmodule GearedWeb.PeopleLive do
       %{key: nil, label: "Team", numeric: false, csv: & &1.team},
       %{
         key: "leverage",
-        label: "Leverage (deliveries per human hour)",
+        label: "Changes per human hour",
         numeric: true,
         csv: & &1.ratio
       },
@@ -49,7 +49,12 @@ defmodule GearedWeb.PeopleLive do
         numeric: true,
         csv: & &1.spend_per_delivery
       },
-      %{key: "slip", label: "Slip (%)", numeric: true, csv: &(&1.escape && &1.escape * 100)},
+      %{
+        key: "slip",
+        label: "Reverted or failed share (%)",
+        numeric: true,
+        csv: &(&1.escape && &1.escape * 100)
+      },
       %{key: "size", label: "Median size (lines)", numeric: true, csv: & &1.median_size},
       %{key: "deliveries", label: "Deliveries", numeric: true, csv: & &1.deliveries},
       %{key: "hours", label: "Human hours", numeric: true, csv: & &1.human_hours},
@@ -229,12 +234,17 @@ defmodule GearedWeb.PeopleLive do
       <.card id="fleet" title="Agent fleet">
         <PeopleSections.fleet fleet={@fleet} bucket={@bucket} />
       </.card>
-      <.card :if={@parallel} id="parallel" title="Parallel sessions and Leverage" synced={@synced}>
+      <.card
+        :if={@parallel}
+        id="parallel"
+        title="Parallel sessions and changes per human hour"
+        synced={@synced}
+      >
         <p class="mb-2 text-sm text-muted-foreground">
           Each dot is {if @teams?, do: "one team in one week", else: "one week"}: the average number of sessions that run at the same time while a person is active, against the deliveries per human hour.
         </p>
         <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>Escape rate:</span>
+          <span>Reverted or failed share:</span>
           <span
             :for={{{_, label}, i} <- Enum.with_index(escape_bands())}
             class="flex items-center gap-1.5"
@@ -253,7 +263,7 @@ defmodule GearedWeb.PeopleLive do
         <StatViz.scatter
           :if={@parallel != []}
           id="parallel-chart"
-          label="Parallel sessions and Leverage by team week"
+          label="Parallel sessions and changes per human hour by week"
           points={parallel_points(@parallel)}
           trend={@parallel_trend}
           x_label="sessions at the same time while a person is active"
@@ -304,7 +314,7 @@ defmodule GearedWeb.PeopleLive do
         </.card>
       </div>
 
-      <.card id="person-numbers" title="Leverage, Cost and Slip by person" synced={@synced}>
+      <.card id="person-numbers" title="The numbers of each person" synced={@synced}>
         <div :if={@numbers != []} class="mb-3">
           <Table.tools
             for="person-numbers-table"
@@ -335,7 +345,7 @@ defmodule GearedWeb.PeopleLive do
           <PeopleViz.person_map id="person-map-chart" people={PeopleSections.map_points(@numbers)} />
         </div>
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is a person in the period: human hours across, deliveries of interactive sessions up. The rays are the ratios of the leverage map: a person on a steeper ray gets more changes from each hour. The color is the escape rate. A ring is low confidence. The table above has the values.
+          Each dot is a person in the period: human hours across, deliveries of interactive sessions up. The rays show changes per human hour: a person on a steeper ray gets more changes from each hour. The color is the reverted or failed share. A ring is low confidence. The table above has the values.
         </p>
       </.card>
 
@@ -509,7 +519,7 @@ defmodule GearedWeb.PeopleLive do
           </p>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_days()} days to the end of the range: {Stages.cuts_text()}. Lapsed: active before, but not in these {Stages.window_days()} days. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_days()} days. Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. The names show only to the leads of the team and to the admins. Stage rules version {Stages.version()}.
+          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_days()} days to the end of the range: {Stages.cuts_text()}. Lapsed: active before, but not in these {Stages.window_days()} days. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_days()} days. Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. Only admins and leads see the names. Stage rules version {Stages.version()}.
         </p>
       </.card>
 

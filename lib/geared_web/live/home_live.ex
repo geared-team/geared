@@ -72,7 +72,7 @@ defmodule GearedWeb.HomeLive do
     once =
       if full?,
         do: %{
-          alerts: fn -> Review.alert_signals(filters, range_query) end,
+          alerts: fn -> Review.alert_signals(filters, range_query, socket.assigns.teams?) end,
           months: fn -> if view == :month, do: Review.months(filters, range.to) end
         },
         else: %{}
@@ -267,7 +267,10 @@ defmodule GearedWeb.HomeLive do
                 name={signal_icon(s.tone)}
                 class={["mt-0.5 size-4 shrink-0", signal_color(s.tone)]}
               />
-              <span class="min-w-0 flex-1">{s.text}</span>
+              <span class="min-w-0 flex-1">
+                {s.text}
+                <span class="block text-xs tabular-nums text-muted-foreground">{s.numbers}</span>
+              </span>
               <.link
                 navigate={s.href}
                 class="shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
@@ -278,7 +281,7 @@ defmodule GearedWeb.HomeLive do
           </ul>
           <.empty :if={@signals == []}>No signal passed its gate in this window.</.empty>
           <p class="mt-3 text-xs text-muted-foreground">
-            A signal is a verdict, so it waits for evidence: a move in the changes per human hour, the cost per change or the reverted or failed share that is not within noise, a tool that fails much more often than before, an agent that stops sending, a day of spend far above normal, or a forecast over the budget. The alerts to Slack use the same rules.
+            A signal shows only when a move is larger than noise. The Slack alerts use the same rules.
           </p>
         </.card>
 
@@ -485,13 +488,10 @@ defmodule GearedWeb.HomeLive do
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span id={"#{@id}-value"} class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
-          {@cell.value}
+          {Metrics.big(@metric, @cell.raw)}
         </span>
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
       </div>
-      <p id={"#{@id}-metric"} class="mt-2 text-xs text-muted-foreground">
-        {Metrics.label(@metric)}
-      </p>
       <dl :if={@lines != []} class="mt-3 space-y-2 border-t border-border pt-3">
         <div :for={{m, c} <- @lines} id={"#{@id}-#{m}"}>
           <dt class="text-xs text-muted-foreground" title={Metrics.label(m)}>{Metrics.name(m)}</dt>
@@ -530,6 +530,15 @@ defmodule GearedWeb.HomeLive do
       <p :if={@answer && @answer[:caveat]} class="mt-2 flex gap-2 text-xs text-warning">
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.caveat}
       </p>
+      <details id={"#{@id}-how"} class="group mt-3 text-xs text-muted-foreground">
+        <summary class="cursor-pointer select-none list-none hover:text-foreground">
+          <.icon
+            name="hero-chevron-right-micro"
+            class="size-3.5 transition-transform group-open:rotate-90"
+          /> How is this counted?
+        </summary>
+        <p id={"#{@id}-metric"} class="mt-1.5">{Metrics.label(@metric)}</p>
+      </details>
       <.link
         id={"#{@id}-link"}
         navigate={@cell.href}
