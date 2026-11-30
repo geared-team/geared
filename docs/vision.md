@@ -79,6 +79,7 @@ These rules decide what goes into the product. A screen that breaks a rule chang
 7. **Show the data, gate the verdict.** Values always show, for a team of any size. Only colors, effects, ranks and alerts wait for evidence.
 8. **Coaching, not surveillance.** A person sees their own page and who can see it. Admins and leads see every person. Nobody gets a ranking or a score of people.
 9. **No upkeep to get value.** Every page works with the data that the agents send and no list that a person must maintain. Teams, budgets per team and named groups are options on top.
+10. **Plain words, simple charts.** Labels say what a number is in plain words ("Delivered per hour of your people", not "Leverage"). A chart is a number, a bar or a line that a reader understands in a few seconds. Maps, waterfalls, flows and scatter plots need a strong reason, and a plain table is often better.
 
 ## What Geared is not
 
