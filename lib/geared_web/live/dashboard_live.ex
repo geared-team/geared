@@ -12,8 +12,10 @@ defmodule GearedWeb.DashboardLive do
   5. The budget by month, the spend by person with the Unassigned row (the
      rows of the page, with pages and a CSV export), by team when the org
      uses teams, the models with the unpriced mark, the seats, the costliest
-     sessions and the spend by issue key of the agent pull requests. The
-     spend by issue reads pull requests older than the raw rows, as the
+     sessions, the cost by repository or by agent (`split`, `repo` by
+     default) with the Unassigned row (`Geared.Analytics.Delivery.cost_split/1`)
+     and the spend by issue key of the agent pull requests. The cost split
+     and the spend by issue read data older than the raw rows, as the
      delivery page does, so all time starts at 1970.
 
   A member sees the totals, not the spend or the names of other people.
@@ -75,7 +77,11 @@ defmodule GearedWeb.DashboardLive do
       params,
       :team,
       &(&1
-        |> assign(agent: blank(params["agent"]), table: table(params))
+        |> assign(
+          agent: blank(params["agent"]),
+          table: table(params),
+          split: if(params["split"] == "agent", do: "agent", else: "repo")
+        )
         |> load())
     )
   end
@@ -87,6 +93,9 @@ defmodule GearedWeb.DashboardLive do
     %{range: range, access: access} = socket.assigns
     now = DateTime.utc_now()
     filters = DateRange.filters(range, access, now: now)
+    # The cost split and the spend by issue read data older than the raw
+    # rows, as the delivery page does, so all time starts at 1970.
+    pr_filters = DateRange.filters(range, access, now: now, all_since: ~U[1970-01-01 00:00:00Z])
     days = DateRange.days(range, now: now)
     range_query = DateRange.query(range)
 
@@ -136,8 +145,10 @@ defmodule GearedWeb.DashboardLive do
     # These cards load after the others, so the page is not slower.
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
     |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
+    |> assign_async(:cost_split, fn ->
+      {:ok, %{cost_split: Analytics.Delivery.cost_split(pr_filters)}}
+    end)
     |> assign_async(:issues, fn ->
-      pr_filters = DateRange.filters(range, access, now: now, all_since: ~U[1970-01-01 00:00:00Z])
       {:ok, %{issues: Outcomes.spend_by_issue(pr_filters)}}
     end)
     |> assign_async(:findings, fn ->
@@ -390,6 +401,34 @@ defmodule GearedWeb.DashboardLive do
         </.card>
       </div>
 
+      <.card
+        id="cost-split"
+        title={"Spend by #{if @split == "agent", do: "agent", else: "repository"}"}
+      >
+        <nav id="split-switch" aria-label="Split" class="mb-3">
+          <.pill_group>
+            <.pill
+              :for={{key, label} <- [{"repo", "Repository"}, {"agent", "Agent"}]}
+              id={"split-#{key}"}
+              active={@split == key}
+              patch={Table.with_query(@range, split: key)}
+            >
+              {label}
+            </.pill>
+          </.pill_group>
+        </nav>
+        <.async_result :let={c} assign={@cost_split}>
+          <:loading><.loading_card /></:loading>
+          <.split_table
+            split={@split}
+            allocation={if @split == "agent", do: c.agents, else: c.repos}
+            total={c.total}
+            range={@range}
+            access={@access}
+          />
+        </.async_result>
+      </.card>
+
       <.card id="issues" title="Spend by issue">
         <.async_result :let={issues} assign={@issues}>
           <:loading><.loading_card /></:loading>
@@ -522,6 +561,78 @@ defmodule GearedWeb.DashboardLive do
         Public holidays count as normal days. <.link navigate={~p"/settings"} class="underline">Set a holiday region</.link>.
       </span>
     </p>
+    """
+  end
+
+  attr :split, :string, required: true
+  attr :allocation, :map, required: true
+  attr :total, :float, required: true
+  attr :range, :map, required: true
+  attr :access, :map, required: true
+
+  # The cost by repository or by agent, with the Unassigned row last.
+  defp split_table(assigns) do
+    ~H"""
+    <div class="overflow-x-auto">
+      <table id="cost-split-table" class="w-full text-sm">
+        <thead>
+          <tr>
+            <.th>{if @split == "agent", do: "Agent", else: "Repository"}</.th>
+            <.th numeric>Sessions</.th>
+            <.th numeric>Cost, USD</.th>
+            <.th numeric>Share</.th>
+          </tr>
+        </thead>
+        <tbody class="text-xs">
+          <tr
+            :for={row <- @allocation.rows}
+            id={"cost-split-#{String.replace(row.name, ~r/[^\w-]/, "-")}"}
+            class="border-t border-border"
+          >
+            <td class="py-2.5 pr-4 text-sm">
+              <.link
+                :if={@split == "repo"}
+                navigate={Filters.path(@range, @access, "/sessions", repo: row.name)}
+                class="hover:text-accent-ink"
+              >
+                {row.name}
+              </.link>
+              <span :if={@split == "agent"}>{agent_label(row.name)}</span>
+            </td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{row.sessions}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.cost)}</td>
+            <td class="py-2.5 text-right tabular-nums">{share_label(row.cost, @total)}</td>
+          </tr>
+          <tr id="cost-split-unassigned" class="border-t border-border text-muted-foreground">
+            <td class="py-2.5 pr-4 text-sm">Unassigned</td>
+            <td class="py-2.5 pr-4 text-right">–</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(@allocation.unassigned)}</td>
+            <td class="py-2.5 text-right tabular-nums">
+              {share_label(@allocation.unassigned, @total)}
+            </td>
+          </tr>
+          <tr id="cost-split-total" class="border-t border-border font-medium">
+            <td class="py-2.5 pr-4 text-sm">All sessions</td>
+            <td class="py-2.5 pr-4 text-right"></td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(@total)}</td>
+            <td class="py-2.5 text-right"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <CostViz.coverage
+      id="split-coverage"
+      noun={if @split == "agent", do: "Agents", else: "Repositories"}
+      coverage={@allocation.coverage}
+    />
+    <p class="mt-3 text-xs text-muted-foreground">
+      The whole cost of each session with an event in this range, so it can differ from the spend above.
+    </p>
+    <.how id="cost-split-how">
+      <p>
+        The cost of a session includes its requests before the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the cost of the sessions without a repository or an agent.
+      </p>
+    </.how>
     """
   end
 

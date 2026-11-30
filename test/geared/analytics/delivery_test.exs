@@ -113,6 +113,17 @@ defmodule Geared.Analytics.DeliveryTest do
     assert_in_delta d.lead_times.to_first_commit, 3.0, 0.05
     assert_in_delta d.lead_times.commit_to_pr, 1.0, 0.05
     assert_in_delta d.lead_times.pr_to_merge, 2.0, 0.01
+
+    # The cost split has the numbers of the old repository and agent
+    # tables (commit 12eb10b): s2 has no repository, so its $1.00 is
+    # Unassigned, and the repository covers $2.00 of the $3.00.
+    split = Analytics.Delivery.cost_split(@all)
+    assert split.total == 3.0
+    assert [%{name: "acme/api", sessions: 1, cost: 2.0}] = split.repos.rows
+    assert split.repos.unassigned == 1.0
+    assert_in_delta split.repos.coverage, 2 / 3, 1.0e-9
+    assert [%{name: "claude_code", sessions: 2, cost: 3.0}] = split.agents.rows
+    assert split.agents.unassigned == 0.0 and split.agents.coverage == 1.0
   end
 
   # A model request of `session` with a team and a person.
@@ -172,6 +183,14 @@ defmodule Geared.Analytics.DeliveryTest do
 
     assert Analytics.Delivery.repo_session_ids(@all, "acme/web") == ["s1"]
     assert Analytics.Delivery.repo_session_ids(@all, "acme/api") == ["s2"]
+
+    split = Analytics.Delivery.cost_split(@all)
+    rows = Map.new(split.repos.rows, &{&1.name, &1})
+    assert %{sessions: 1, cost: 2.0} = rows["acme/web"]
+    assert %{sessions: 1, cost: 1.0} = rows["acme/api"]
+    assert split.repos.unassigned == 4.0
+    # The rows have the highest cost first.
+    assert Enum.map(split.repos.rows, & &1.name) == ["acme/web", "acme/api"]
   end
 
   test "counts the whole cost of a session, also the requests before the window" do
@@ -184,6 +203,9 @@ defmodule Geared.Analytics.DeliveryTest do
 
     for filters <- [%{window | teams: ["platform"]}, Map.put(window, :person, "ana@acme.dev")] do
       assert [%{sessions: 1, cost: 3.0} | _] = Analytics.delivery(filters).funnel
+
+      assert %{total: 3.0, agents: %{rows: [%{cost: 3.0}]}} =
+               Analytics.Delivery.cost_split(filters)
     end
   end
 end

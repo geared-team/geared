@@ -14,6 +14,13 @@ defmodule Geared.Analytics.Delivery do
     repository where it started: the first session start or prompt hook
     row with a repository (`Geared.Ingest.Hook`). The hook keeps only
     GitHub repositories.
+  - The cost split (`cost_split/1`) by repository and by agent ends with
+    the Unassigned spend (`Geared.Analytics.Allocation`): the cost of the
+    sessions without a repository or an agent. The cost of a session is its
+    whole cost, also of the requests before the window, and it is split
+    evenly across the repositories that it worked in
+    (`Geared.Analytics.Query.split_cost/2`). The rows and Unassigned add up
+    to the cost of all sessions of the window.
   - A session without hook rows can be a session without the hook. Hook
     coverage compares the sessions with an OpenTelemetry commit count with
     the sessions that also have a hook commit.
@@ -30,6 +37,7 @@ defmodule Geared.Analytics.Delivery do
   import Geared.Analytics.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.Event
+  alias Geared.Analytics.Allocation
   alias Geared.Outcomes.{DirectDelivery, PullRequest}
 
   def delivery(filters) do
@@ -59,6 +67,41 @@ defmodule Geared.Analytics.Delivery do
         |> lead_times(commits, prs)
         |> Map.put(:to_production, to_production(deliveries(prs, ids)))
     }
+  end
+
+  @doc """
+  The cost of the sessions of the window by repository and by agent, the
+  spend page shows it. Returns `%{total, repos, agents}`: `total` is the
+  cost of all sessions, and `repos` and `agents` are allocations
+  (`Geared.Analytics.Allocation.split/4`) of rows with `name`, `sessions`
+  and `cost`. The rows have the highest cost first.
+  """
+  def cost_split(filters) do
+    sessions = sessions(filters)
+    ids = Map.keys(sessions)
+    costs = session_costs(ids)
+    total = stage(:all, "Sessions", ids, costs).cost || 0.0
+    {work, start} = session_repos(commits(ids), links(ids), starts(ids))
+    pairs = work ++ start
+    repo_cost = split_cost(pairs, costs)
+
+    repos =
+      for {repo, ps} <- Enum.group_by(pairs, &elem(&1, 1)),
+          do: %{name: repo, sessions: length(ps), cost: repo_cost[repo]}
+
+    agents =
+      for {agent, ids} <- Enum.group_by(ids, &sessions[&1].agent) do
+        priced = for id <- ids, c = costs[id], do: c
+        %{name: agent, sessions: length(ids), cost: if(priced != [], do: Enum.sum(priced))}
+      end
+
+    split = fn rows ->
+      rows
+      |> Enum.sort_by(&{-(&1.cost || 0), &1.name})
+      |> Allocation.split(total, & &1.name, & &1.cost)
+    end
+
+    %{total: total, repos: split.(repos), agents: split.(agents)}
   end
 
   @doc """
