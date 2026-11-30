@@ -268,8 +268,8 @@ defmodule Geared.Analytics do
   @doc """
   Runs the functions of the map `funs` at the same time and returns a map
   from each key to the result of its function. Each function runs in a
-  task, so it keeps the store and the organization of the caller
-  (`Geared.ClickHouse`) and the Ecto sandbox of a test.
+  task, which keeps the callers chain of the caller, so the task uses the
+  Ecto sandbox of a test.
   """
   def concurrently(funs) when is_map(funs) do
     funs
