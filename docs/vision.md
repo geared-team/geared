@@ -95,16 +95,19 @@ The navigation follows the loop. Today it has 20 pages and about 120 cards. The 
 | Group | Page | Question | Made from |
 |---|---|---|---|
 | | **Home** | Are the agents paying off? | Overview and Review |
-| **Human time** | Adoption | Who uses the agents, and how? | People (team view) |
+| | **Delivery** | Does agent work ship and last? | Delivery and Outcomes |
+| **People** | Adoption | Who uses the agents, and how? | People |
 | | Attention | Where does human attention go? | Attention, cards from Overview, Usage and People |
-| **Spend** | Spend | What do we spend, and do we stay in budget? | Usage (spend part), money cards from Overview |
+| | Sessions | Which sessions, with filters? | Sessions (the list behind every drill) |
+| **Cost** | Spend | What do we spend, and do we stay in budget? | Usage (spend part), money cards from Overview |
 | | Context | What does the money pay for? | Context |
-| **Delivered** | Delivery | Does agent work ship and last?  | Done (Nov 30, 2026): one Delivery page at `/delivery`. It asks "Does agent work ship and last?" and answers with the delivered changes, the reverted or failed count and the code kept, from the same source as Home (`GearedWeb.Answers.delivery/3`). Three charts: from session to production, what happened to the agent pull requests (bars in place of the Sankey) and code kept by days after the merge. Then deliveries by repository, agent and human pull requests, verification signals, review load, the findings and one pull request table with an agent and repository switch. The scatter plot, By agent and By repository went. `/outcomes` redirects with its query. Next: spend by issue goes to Spend, and hook coverage goes to Data health |
 | **Improve** | Practices | Which ways of working pay off? | Drivers, configuration groups (skill impact next) |
 | | Toolset | Which skills, MCP servers and tools help, fail or cost too much? | MCP, Skills (use and cost), tool failures |
 | | Permissions | Where do agents wait for a person? | Permissions, edit decisions from Usage |
 | | Changes | Did our change help? | Changes |
-| **Workspace** | Setup, Data health, Alerts and budgets, Admin | | Setup, Health, Settings, Admin |
+| **Workspace** | Setup, Data health, Settings, Admin | | Setup, Health, Settings, Admin |
+
+The group names are plain nouns. A group is not named after one of its pages, and a group with one page becomes a top entry (Delivery).
 
 Drill pages are not in the navigation as pages of their own. The sidebar tree shows them under their parent when the reader is on them: a person under Adoption, a session under its list, tool failures under Toolset, waste under Context, turn labels under Attention.
 
@@ -125,8 +128,8 @@ Every page has the same order, so a reader learns one layout.
 |---|---|---|
 | Overview | 9 | Done (Nov 29, 2026): Home at `/`. It opens with the question, one sentence with the overall answer (`GearedWeb.Answers.overall/2`), the three numbers with their change, base counts and low confidence label, and one freshness line. Next (Nov 30, 2026): the cards change from Leverage, Cost and Slip to the totals Delivered, Spend and Human time, with the ratios on a second line. Then signals, focus (the top 3 findings and a link to all), the Leverage map with one dot for each person, the three numbers week by week, and By team only when an admin made teams (`Geared.Accounts.teams?/0`). The cost waterfall and the money flow moved to `/usage` until Spend exists. Human attention, work types and session modes moved to `/attention`. A member sees only their own dot on the map. |
 | Review | 3 | Done (Nov 29, 2026): merged into Home. Signals and focus are sections of Home. The metrics table is the rows of Home, for the range or for 3 calendar months (`view=month`). Copy as text copies the answer, the signals, the focus and the table of the view. `/review` redirects to `/` with its query, and opens 7 days when the link has no range. The alert signals load once for each visit, not after each ingest. |
-| Usage | 19 | Becomes Spend. Keeps cost with its change, budget and forecast, budget by month, cost by person (by team when teams exist) with the Unassigned row, models with the unpriced mark, and the costliest sessions. Tool errors go to Toolset. Edit decisions and permission prompts go to Permissions. Active time and "When agents and people work" go to Attention. The token tiles move into Context. Recent sessions go: the sessions list has them. |
-| People | 14 | Becomes Adoption. Keeps active people per week with the stages, the person table, the person map and people who offer help. By team shows only when teams exist. Turn classes and supervision load go to Attention. Seats go to Spend. |
+| Usage | 19 | Done (Nov 30, 2026): Spend at `/spend`, and `/usage` redirects. It answers with the spend, its change and the forecast against the budget. Spend by day or week as bars, the budget this month, spend by person with the Unassigned row as the main table (admins and leads), the budget by month, spend by team when teams exist, models with the unpriced mark, the costliest sessions and the seats. The waterfall became a table of steps on Context. The money flow, the tiles and the recent sessions went. Next: tool errors go to Toolset, and the cost split by repository and agent comes back from Delivery |
+| People | 14 | Done (Nov 30, 2026): Adoption at `/adoption`, and `/people` redirects. Person pages keep `/people/:person`. The person map became small bars in the person table, which also shows the stage. The session loom, the second people table, the agent fleet view and the parallel sessions chart went. Turn classes and supervision load moved to Attention, seats to Spend |
 | Attention | 2 | Keeps the human hours flow. Receives the cards above. The escape rate by relay share goes to Practices. |
 | Context | 6 | Keeps its cards. The skills card goes to Toolset. Receives the token tiles. |
 | Delivery and Outcomes | 9 and 13 | Become one Delivery page: the path from session to production, deliveries and production, code survival, verification signals, agent and human pull requests, review load, and one pull request table with an agent and repository switch. Spend by issue goes to Spend. Hook coverage goes to Data health and shows inline only when it is low. |
@@ -149,7 +152,7 @@ Every page has the same order, so a reader learns one layout.
 
 ## Open questions
 
-1. Does the adoption manager need Adoption as its own group, or is it correct under Human time?
+1. Does the adoption manager need Adoption as its own group, or is it correct under People?
 
 ## Decisions
 
@@ -157,3 +160,4 @@ Every page has the same order, so a reader learns one layout.
 - Nov 30, 2026: Home leads with three totals: Delivered (with the escaped count), Spend and Human time. The ratios Leverage, cost per change and escape rate move to a second line with their bases. Totals have a value from the first day, do not jump on small bases and add up from a person to the org.
 - Nov 30, 2026: people first is built. Teams turn on only when an admin creates a team or adds a person to a team. Every role reads the org totals. Admins and leads see every person and every session. A member sees their own person page and no session or name of another person.
 - Nov 30, 2026: Practices stays for admins and leads, as Drivers was.
+- Nov 30, 2026: the nav groups are People, Cost, Improve and Workspace, with Home and Delivery as top entries. The groups are not named after the three totals, because a page and its group then have the same name.
