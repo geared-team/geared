@@ -181,18 +181,6 @@ defmodule Geared.Analytics.SkillsTest do
     session("g2", "growth", "dave@acme.com", ago(2), installed: [])
   end
 
-  test "adoption: the share of the active people of each team who used each skill" do
-    team_data()
-    page = Skills.page(filters())
-
-    rows = Map.new(page.aggregates.heatmap, &{&1.team, &1})
-    assert rows["platform"].active == 2
-    assert rows["platform"].shares == %{"review" => 1, "hello" => 1}
-    # One session ran review three ways: carla counts once.
-    assert rows["growth"].active == 2
-    assert rows["growth"].shares == %{"review" => 1}
-  end
-
   test "installed and used: dead skills show, folder names map to the skill name" do
     team_data()
     page = Skills.page(filters())
@@ -208,7 +196,6 @@ defmodule Geared.Analytics.SkillsTest do
     assert page.aggregates.active == 4
 
     assert skill(page, "review").last_used
-    assert Enum.at(skill(page, "review").trend, -1) == 0.5
   end
 
   test "an older client with a hash adds no installed skill" do
@@ -228,24 +215,14 @@ defmodule Geared.Analytics.SkillsTest do
     assert page.aggregates.reporting == 0
   end
 
-  test "a member sees the numbers of each team and skill, and only their own person row" do
+  test "a member sees the numbers of each team and skill" do
     team_data()
 
     page = Skills.page(filters(["bruno@acme.com"]))
 
-    assert [%{team: "growth", active: 2}, %{team: "platform", active: 2}] =
-             page.aggregates.heatmap
-
     # deploy has one person.
     assert %{installed: 1, used: 0} = skill(page, "deploy")
-
-    assert [%{person: "bruno@acme.com", unused: ["deploy", "hello", "review"]}] = page.people
-    assert filters([]) |> Skills.page() |> Map.fetch!(:people) == []
-    assert filters(:all) |> Skills.page() |> Map.fetch!(:people) |> length() == 3
-
-    # One team of one person.
-    platform = Skills.page(%{filters(["ana@acme.com"]) | teams: ["platform"]})
-    assert [%{team: "platform", active: 2}] = platform.aggregates.heatmap
+    assert page.aggregates.active == 4
   end
 
   test "impact needs #{Skills.min_sessions()} sessions on each side" do

@@ -209,6 +209,17 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :sized
     },
+    skill_cost: %{
+      name: "Skill cost (estimate, API list price)",
+      base:
+        "the skill text when the skill runs and in each later request of the session, plus the skill description in every request. The agent can shorten the context before, so it is an upper bound",
+      short: "skill text and description, upper bound",
+      unit: "USD",
+      format: &Format.usd/1,
+      direction: :neutral,
+      rate: false,
+      count: :runs
+    },
     delivery_rate: %{
       name: "Delivery rate",
       base: "share of the sessions with a delivery",

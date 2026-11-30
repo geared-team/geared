@@ -173,8 +173,12 @@ defmodule Geared.Analytics.Trim do
     end)
   end
 
-  # Tools with at least 20 calls that fail 10% of the time or more.
-  defp tool_failures(tool_results, filters) do
+  @doc """
+  The findings of the tools with at least 20 calls that fail 10% of the
+  time or more, from `Geared.Analytics.tool_results/1`. The toolset page
+  shows them too.
+  """
+  def tool_failures(tool_results, filters) do
     tool_results
     |> Enum.filter(&(&1.calls >= 20 and &1.failures / &1.calls >= 0.1))
     |> Enum.take(3)
