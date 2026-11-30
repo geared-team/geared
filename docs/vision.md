@@ -99,8 +99,8 @@ The navigation follows the loop. Today it has 20 pages and about 120 cards. The 
 | | Attention | Where does human attention go? | Attention, cards from Overview, Usage and People |
 | **Spend** | Spend | What do we spend, and do we stay in budget? | Usage (spend part), money cards from Overview |
 | | Context | What does the money pay for? | Context |
-| **Delivered** | Delivery | Does agent work ship and last? | Delivery and Outcomes |
-| **Improve** | Practices | Which ways of working pay off? | Drivers, skill impact, configuration groups |
+| **Delivered** | Delivery | Does agent work ship and last?  | Done (Nov 30, 2026): one Delivery page at `/delivery`. It asks "Does agent work ship and last?" and answers with the delivered changes, the reverted or failed count and the code kept, from the same source as Home (`GearedWeb.Answers.delivery/3`). Three charts: from session to production, what happened to the agent pull requests (bars in place of the Sankey) and code kept by days after the merge. Then deliveries by repository, agent and human pull requests, verification signals, review load, the findings and one pull request table with an agent and repository switch. The scatter plot, By agent and By repository went. `/outcomes` redirects with its query. Next: spend by issue goes to Spend, and hook coverage goes to Data health |
+| **Improve** | Practices | Which ways of working pay off? | Drivers, configuration groups (skill impact next) |
 | | Toolset | Which skills, MCP servers and tools help, fail or cost too much? | MCP, Skills (use and cost), tool failures |
 | | Permissions | Where do agents wait for a person? | Permissions, edit decisions from Usage |
 | | Changes | Did our change help? | Changes |
@@ -130,8 +130,8 @@ Every page has the same order, so a reader learns one layout.
 | Attention | 2 | Keeps the human hours flow. Receives the cards above. The escape rate by relay share goes to Practices. |
 | Context | 6 | Keeps its cards. The skills card goes to Toolset. Receives the token tiles. |
 | Delivery and Outcomes | 9 and 13 | Become one Delivery page: the path from session to production, deliveries and production, code survival, verification signals, agent and human pull requests, review load, and one pull request table with an agent and repository switch. Spend by issue goes to Spend. Hook coverage goes to Data health and shows inline only when it is low. |
-| Drivers, Configs, skill impact | 3, 2, 1 | Become Practices: one comparison of sessions with and without a practice, skill or configuration group, with one gate and one interval. The team-week view stays below it. |
-| MCP, Skills, tool failures | 2, 6, 1 | Become Toolset: skills, MCP servers and tools with use, failures and cost. Tool failures stay a drill page. |
+| Drivers, Configs, skill impact | 3, 2, 1 | Done (Nov 30, 2026): Practices at `/practices`, for admins and leads. One comparison of sessions with and without a practice or a named configuration group, with one gate (30 sessions and 10 deliveries on each side) and one 95% interval. The answer names the clearest difference. The team-week view stays below it, per team only when teams exist, else for the org. The matrix and the scatter became sorted range tables. `/drivers` and `/configs` redirect with their query. Next: skill impact joins as one more comparison |
+| MCP, Skills, tool failures | 2, 6, 1 | Done (Nov 30, 2026): Toolset at `/toolset`. It answers with the tool with the most failures and the failures of all tools. A kind switch shows tools, MCP servers or skills, each with bars of the most failures or of use, bars of the highest cost and one table. A failure count opens the tool failures drill with the same filters. `/mcp` and `/skills` redirect with their query and kind. The adoption grid, Lifecycle and Skills of each person went. Next: tool errors move in from Usage, the skills card moves in from Context, and skill impact moves to Practices |
 | Permissions | 5 | Keeps its cards and receives edit decisions. |
 | Changes | 5 | Stays. |
 | Health | 2 | Moves to Workspace as Data health. Every empty card links to it. |
@@ -150,10 +150,10 @@ Every page has the same order, so a reader learns one layout.
 ## Open questions
 
 1. Does the adoption manager need Adoption as its own group, or is it correct under Human time?
-2. Does Practices stay lead-only, as Drivers is today, or does every member see it?
 
 ## Decisions
 
 - Nov 29, 2026: teams are optional and off by default. Pages report for the org and by person. Admins and leads see every person. A member sees the org totals and their own page.
 - Nov 30, 2026: Home leads with three totals: Delivered (with the escaped count), Spend and Human time. The ratios Leverage, cost per change and escape rate move to a second line with their bases. Totals have a value from the first day, do not jump on small bases and add up from a person to the org.
 - Nov 30, 2026: people first is built. Teams turn on only when an admin creates a team or adds a person to a team. Every role reads the org totals. Admins and leads see every person and every session. A member sees their own person page and no session or name of another person.
+- Nov 30, 2026: Practices stays for admins and leads, as Drivers was.
