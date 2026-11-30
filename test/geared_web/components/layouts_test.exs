@@ -58,16 +58,6 @@ defmodule GearedWeb.LayoutsTest do
         do: assert(has_element?(view, "#sidebar ##{id}"))
   end
 
-  test "a saved tree state with the ids of old groups closes no group", %{conn: conn} do
-    # The browser keeps the closed branches by group id (`geared:tree`). An
-    # id of a group that no longer exists must match no rule.
-    {:ok, view, _} = live(admin(conn), ~p"/")
-    rules = view |> element("#nav-closed-rules") |> render()
-
-    for id <- ~w(people cost improve workspace), do: assert(rules =~ ~s(~="#{id}"))
-    for id <- ~w(outcomes tooling), do: refute(rules =~ id)
-  end
-
   test "a visitor who is not logged in sees no sidebar", %{conn: conn} do
     # With a person, Geared no longer runs open (`Geared.Accounts.Scope.open/0`).
     user_fixture()

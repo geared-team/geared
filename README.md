@@ -891,7 +891,13 @@ GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused GEARED_GITHUB_SYNC=off PORT
 
 ### Sample data of older versions
 
-Geared shows only real telemetry. Older versions could load the demo data into an instance as sample data, and kept the keys of its rows in the `sample_data` table. The migration `RemoveSampleData` deletes these rows and drops the table: the rows of the sample sessions in each table with a `session_id` column, the rows with the kept IDs in the other tables, and the seats whose count did not change. Rows that arrived after the load stay.
+Geared shows only real telemetry. Older versions could load the demo data into an instance as sample data, and kept the keys of its rows in the `sample_data` table. The migration `RemoveSampleData` deletes these rows and drops the table. It deletes:
+
+- the rows of the sample sessions in each table with a `session_id` column, rollup rows included;
+- the rows with the kept IDs in the other tables;
+- the seats whose count did not change after the load.
+
+Rows that arrived after the load stay. Pull requests of `acme/*` that a GitHub sync added after the load are not in the keys, so they stay too.
 
 ## Scale
 

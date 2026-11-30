@@ -93,7 +93,7 @@ defmodule GearedWeb.HealthLiveTest do
 
     assert has_element?(view, "#summary-otel", "1 of 2 people")
     assert has_element?(view, "#summary-skills", "0 of 1 people")
-    assert has_element?(view, "#answer-text", "1 of 2 people send OpenTelemetry")
+    assert has_element?(view, "#answer-text", "1 of 2 people send OpenTelemetry and")
   end
 
   defp commit_count(session) do
@@ -152,7 +152,6 @@ defmodule GearedWeb.HealthLiveTest do
 
       assert has_element?(view, "#hook-coverage-value", "50.0%")
       assert has_element?(view, "#hook-coverage-base", "1 of 2 Claude Code sessions")
-      assert has_element?(view, "#answer-text", "1 of 2 Claude Code sessions with a commit")
     end
   end
 end

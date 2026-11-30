@@ -4,8 +4,8 @@ defmodule GearedWeb.HealthLive do
   It follows the page anatomy of `docs/vision.md`:
 
   1. The question, as the title.
-  2. The answer: how many people send OpenTelemetry and the hook, the
-     hook coverage and the age of the newest event, then one freshness
+  2. The answer: one sentence with how many people send OpenTelemetry
+     and the hook, and the age of the newest event, then one freshness
      line.
   3. Breakdown, two charts: the people who send each signal
      (`Geared.Analytics.Health`), and the hook coverage
@@ -43,7 +43,7 @@ defmodule GearedWeb.HealthLive do
       rows: rows,
       summary: summary,
       coverage: coverage,
-      answer: answer(summary, coverage, socket.assigns.range.data_until)
+      answer: answer(summary, socket.assigns.range.data_until)
     )
   end
 
@@ -57,30 +57,19 @@ defmodule GearedWeb.HealthLive do
   def hook_coverage(filters), do: Delivery.hook_coverage(Map.put(filters, :person, nil))
 
   @doc """
-  The answer sentence: the people who send OpenTelemetry and the hook, the
-  hook coverage, and the age of the newest event (`data_until` of
-  `GearedWeb.Freshness.events/1`).
+  The answer sentence: the people who send OpenTelemetry and the hook, and
+  the age of the newest event (`data_until` of `GearedWeb.Freshness.events/1`).
   """
-  def answer(summary, coverage, data_until) do
-    [people_words(summary.otel, summary.hook), coverage_words(coverage), age_words(data_until)]
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join(" ")
-  end
+  def answer(summary, data_until),
+    do: people_words(summary.otel, summary.hook) <> age_words(data_until) <> "."
 
-  defp people_words({_, 0}, {_, 0}),
-    do: "No person sends data yet, so Geared cannot tell who sends OpenTelemetry or the hook."
+  defp people_words({_, 0}, {_, 0}), do: "No person sends OpenTelemetry or the hook yet"
 
   defp people_words({otel, otel_of}, {hook, hook_of}),
-    do:
-      "#{otel} of #{otel_of} people send OpenTelemetry, and #{hook} of #{hook_of} people send the hook."
+    do: "#{otel} of #{otel_of} people send OpenTelemetry and #{hook} of #{hook_of} send the hook"
 
-  defp coverage_words(%{otel_sessions: 0}), do: nil
-
-  defp coverage_words(%{otel_sessions: n, with_hook: h}),
-    do: "#{h} of #{n} Claude Code sessions with a commit also sent the commit through the hook."
-
-  defp age_words(%{at: %DateTime{} = at}), do: "The newest event arrived #{ago(at)}."
-  defp age_words(_data_until), do: nil
+  defp age_words(%{at: %DateTime{} = at}), do: ", and the newest event arrived #{ago(at)}"
+  defp age_words(_data_until), do: ""
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
