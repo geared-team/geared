@@ -121,7 +121,7 @@ defmodule Geared.Analytics do
     })
   end
 
-  # The agent pull requests of the window, by the rule of the outcomes page
+  # The agent pull requests of the window, by the rule of the delivery page
   # (`Geared.Analytics.Outcomes`): a link in the window. The lines are the
   # additions and deletions that the GitHub sync read, nil before a sync.
   # The commits come from the commit events, as on the delivery page.

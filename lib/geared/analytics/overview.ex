@@ -109,7 +109,7 @@ defmodule Geared.Analytics.Overview do
     days = human[:days] && days(human.days, deliveries, spend_rows, deploy_repos)
 
     %{
-      total: Map.put(total, :days, days),
+      total: Map.merge(total, %{days: days, repos: repos(deliveries, deploy_repos)}),
       teams: team_rows,
       coverage: Delivery.hook_coverage(filters)
     }
@@ -135,6 +135,27 @@ defmodule Geared.Analytics.Overview do
         hours: seconds / 3600
       }
     end
+  end
+
+  # The deliveries of each repository, with the rule that decides there
+  # whether a delivery was reverted or failed: the production rule for a
+  # repository with production deployments, else the merge rule.
+  defp repos(deliveries, deploy_repos) do
+    deliveries
+    |> Enum.group_by(& &1.repo)
+    |> Enum.map(fn {repo, list} ->
+      deployed = MapSet.member?(deploy_repos, repo)
+
+      %{
+        repo: repo,
+        deliveries: length(list),
+        direct: Enum.count(list, &(&1.kind == :direct)),
+        deployed: deployed,
+        reached: if(deployed, do: Enum.count(list, & &1.reached_at)),
+        escaped: Enum.count(list, &Deployments.escaped?(&1, deploy_repos))
+      }
+    end)
+    |> Enum.sort_by(&{not &1.deployed, -&1.deliveries, &1.repo})
   end
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
@@ -177,6 +198,7 @@ defmodule Geared.Analytics.Overview do
         if(checked != [],
           do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
         ),
+      survival_checked: length(checked),
       rework:
         if(rework_known != [],
           do: Enum.count(rework_known, &(&1.commits_after_open > 0)) / length(rework_known)

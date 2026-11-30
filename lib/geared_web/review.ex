@@ -49,15 +49,15 @@ defmodule GearedWeb.Review do
 
   # The list behind each metric: the page and the clicked dimension.
   @targets %{
-    leverage: {"/outcomes#pull-requests", slip: "merged"},
-    interactive_deliveries: {"/outcomes#pull-requests", slip: "merged"},
-    deliveries: {"/outcomes#pull-requests", slip: "merged"},
+    leverage: {"/delivery#pull-requests", slip: "merged"},
+    interactive_deliveries: {"/delivery#pull-requests", slip: "merged"},
+    deliveries: {"/delivery#pull-requests", slip: "merged"},
     human_hours: {"/attention", []},
     cost_per_change: {"/sessions", []},
     spend: {"/sessions", []},
-    escape_rate: {"/outcomes#pull-requests", escaped: "1"},
-    escaped: {"/outcomes#pull-requests", escaped: "1"},
-    pull_requests: {"/outcomes#pull-requests", []},
+    escape_rate: {"/delivery#pull-requests", escaped: "1"},
+    escaped: {"/delivery#pull-requests", escaped: "1"},
+    pull_requests: {"/delivery#pull-requests", []},
     sessions: {"/sessions", []},
     approvals_by_hand: {"/permissions", []},
     tool_failure_rate: {"/usage", []},

@@ -745,7 +745,6 @@ defmodule GearedWeb.Layouts do
       {"outcomes", "Outcomes",
        [
          {"Delivery", "/delivery"},
-         {"Outcomes", "/outcomes"},
          {"Changes", "/changes"}
        ]},
       {"people", "People",

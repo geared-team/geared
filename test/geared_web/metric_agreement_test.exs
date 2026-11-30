@@ -147,7 +147,7 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, attention, _} = live(conn, ~p"/attention?range=30d")
     {:ok, permissions, _} = live(conn, ~p"/permissions?range=30d")
     {:ok, usage, _} = live(conn, ~p"/usage?range=30d")
-    {:ok, outcomes, _} = live(conn, ~p"/outcomes?range=30d")
+    {:ok, delivery, _} = live(conn, ~p"/delivery?range=30d")
     # The money cards of /usage and the attention cards of /attention load
     # after the page.
     render_async(attention)
@@ -163,7 +163,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert number(text(attention, "#attention-approvals"), ~r/([\d,]+)/) == approvals
 
-    pull_requests = number(text(outcomes, "#stat-opened"), ~r/Agent pull requests\D*([\d,]+)/)
+    pull_requests = number(text(delivery, "#stat-opened"), ~r/Agent pull requests\D*([\d,]+)/)
     assert pull_requests > 0
     assert number(text(usage, "#stat-output"), ~r/[\d,]+ \/ ([\d,]+)/) == pull_requests
 
@@ -188,6 +188,24 @@ defmodule GearedWeb.MetricAgreementTest do
     assert number(escaped, ~r/(\d+)\s*of/) == 1
     assert escaped =~ "of #{deliveries} changes"
     assert number(text(home, "#review-period-escaped"), ~r/^ ?(\d+)/) == 1
+
+    # The answer of /delivery says the same delivered and reverted or
+    # failed counts, and its table by repository adds up to them.
+    answer = text(delivery, "#overall")
+    assert number(answer, ~r/delivered ([\d,]+) changes/) == deliveries
+    assert answer =~ "1 of #{deliveries} (#{round(100 / deliveries)}%) were reverted or failed"
+
+    production =
+      for td <-
+            delivery
+            |> render()
+            |> LazyHTML.from_fragment()
+            |> LazyHTML.query("[id^=production-] td:nth-child(2)") do
+        td |> LazyHTML.text() |> String.trim() |> String.to_integer()
+      end
+
+    assert Enum.sum(production) == deliveries
+    assert has_element?(delivery, "#answer-base", GearedWeb.Metrics.label(:deliveries))
     assert text(home, "#review-period-escape_rate") =~ "1 of #{deliveries} changes"
     assert text(home, "#review-period-escape_rate") =~ "#{round(100 / deliveries)}%"
 
