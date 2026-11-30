@@ -1,16 +1,26 @@
 defmodule Geared.Analytics.SessionDrivers do
   @moduledoc """
-  Which practices go with better outcomes, from the sessions: for each
-  practice, the sessions of the window with the practice against the
-  sessions without it. The unit is a session, not a team week
-  (`Geared.Analytics.Drivers`), so one team or a new install gets an
-  answer.
+  Which ways of working go with better outcomes, from the sessions: for
+  each comparison, the sessions of the window with a practice or a named
+  configuration group against the sessions without it. The unit is a
+  session, not a team week (`Geared.Analytics.Drivers`), so one team or a
+  new install gets an answer.
+
+  A comparison (`practice/1`, `config_group/1`) is a map with `key`,
+  `label`, `kind` and `flag`: a function of a session that returns true
+  (with), false (without) or nil (no signal). Every comparison gets the
+  same gate, the same interval and the same metrics, so a new kind, for
+  example one skill, needs only its flag.
 
   - Sessions: the interactive main sessions of all agents with an event in
     the window, inside the filters. The signals come from
     `Geared.Analytics.Practices.signals/1`. A session without the signal of
     a practice is on neither side of that practice, so a missing signal is
     not "without".
+  - Configuration groups: the sessions with a fingerprint
+    (`Geared.Analytics.Configs`) of the group against the sessions with
+    other fingerprints only. A session without a fingerprint in the window
+    has no signal.
   - Practices: plan mode, subagents, a skill and parallel sessions, and
     three bands of the median prompt length of the session: short (under
     100 characters), medium (100 to 499) and long (500 or more). A band
@@ -41,7 +51,7 @@ defmodule Geared.Analytics.SessionDrivers do
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.{Attention, Practices, Skills, Stats}
+  alias Geared.Analytics.{Attention, Configs, Practices, Skills, Stats}
   alias Geared.Outcomes.Deployments
 
   @min_sessions 30
@@ -64,25 +74,48 @@ defmodule Geared.Analytics.SessionDrivers do
 
   @metrics [:delivery_rate, :cost_per_change, :escape_rate, :human_time_per_delivery]
 
-  def practices, do: @practices
   def metrics, do: @metrics
   def min_sessions, do: @min_sessions
   def min_deliveries, do: @min_deliveries
 
-  @doc "The comparison of each practice (`compare/2`) over the sessions of the filters."
-  def table(filters) do
+  @doc """
+  The comparisons (`compare/2`) of each practice and of each named
+  configuration group of `groups`, over the sessions of the filters.
+  """
+  def table(filters, groups \\ []) do
     sessions = sessions(filters)
-    for {practice, _label} <- @practices, do: compare(sessions, practice)
+    rows = Enum.map(@practices, &practice(elem(&1, 0))) ++ Enum.map(groups, &config_group/1)
+    for row <- rows, do: compare(sessions, row)
+  end
+
+  @doc "The comparison of a practice of the module doc."
+  def practice(key) do
+    label = Enum.find_value(@practices, fn {k, l} -> k == key && l end)
+    %{key: key, label: label, kind: :practice, flag: &flag(key, &1.signals)}
+  end
+
+  @doc "The comparison of a named configuration group (`Geared.Analytics.Configs.Group`)."
+  def config_group(group) do
+    fingerprints = MapSet.new(group.fingerprints)
+
+    %{
+      key: "group-#{group.id}",
+      label: group.name,
+      kind: :config_group,
+      group: group,
+      flag: fn s -> if s.configs != [], do: Enum.any?(s.configs, &(&1 in fingerprints)) end
+    }
   end
 
   @doc """
   The sessions of the module doc, each with `root`, `type` (the work type),
   `cost`, `hours` (human hours), `deliveries`, `delivered` (1 with a
-  delivery, else 0), `escapes` and `signals` (`Practices.signals/1`).
+  delivery, else 0), `escapes`, `signals` (`Practices.signals/1`) and
+  `configs` (the fingerprints of the session in the window).
   """
   def sessions(filters) do
-    [base, signals, deliveries] =
-      [&base/1, &Practices.signals/1, &Skills.deliveries/1]
+    [base, signals, deliveries, configs] =
+      [&base/1, &Practices.signals/1, &Skills.deliveries/1, &Configs.fingerprints/1]
       |> Task.async_stream(& &1.(filters), timeout: :infinity)
       |> Enum.map(fn {:ok, result} -> result end)
 
@@ -101,7 +134,8 @@ defmodule Geared.Analytics.SessionDrivers do
         deliveries: length(ds),
         delivered: if(ds == [], do: 0, else: 1),
         escapes: Enum.count(ds, &Deployments.escaped?(&1, deploy_repos)),
-        signals: signals
+        signals: signals,
+        configs: Map.get(configs, r.root, [])
       }
     end
   end
@@ -118,8 +152,9 @@ defmodule Geared.Analytics.SessionDrivers do
   end
 
   @doc """
-  The sessions with `practice` against the sessions without it, with the
-  work types of the module doc. Returns `key`, `label`, `known` (the
+  The sessions with the practice or group of `row` (`practice/1`,
+  `config_group/1`) against the sessions without it, with the work types
+  of the module doc. Returns the fields of `row` but `flag`, `known` (the
   sessions with the signal), `dropped` (the sessions of work types with
   one side only), `with` and `without` (each with `sessions`, `deliveries`
   and the `values` of each metric, nil when its base is 0), `gate` and
@@ -131,8 +166,8 @@ defmodule Geared.Analytics.SessionDrivers do
   metric (`Geared.Analytics.Stats`) only when the gate is `:ok`, and is
   empty otherwise.
   """
-  def compare(sessions, practice) do
-    flagged = for s <- sessions, f <- [flag(practice, s.signals)], f != nil, do: {f, s}
+  def compare(sessions, row) do
+    flagged = for s <- sessions, f <- [row.flag.(s)], f != nil, do: {f, s}
 
     by_type = fn side ->
       for {^side, s} <- flagged, reduce: %{} do
@@ -154,17 +189,16 @@ defmodule Geared.Analytics.SessionDrivers do
     sides = %{with: side(treated), without: side(control)}
     gate = gate(sides, %{with: count.(yes), without: count.(no)})
 
-    Map.merge(sides, %{
-      key: practice,
-      label: label(practice),
+    row
+    |> Map.delete(:flag)
+    |> Map.merge(sides)
+    |> Map.merge(%{
       known: length(flagged),
       dropped: length(flagged) - length(treated) - length(control),
       gate: gate,
       effects: if(gate == :ok, do: effects(treated, control), else: %{})
     })
   end
-
-  defp label(practice), do: Enum.find_value(@practices, fn {k, l} -> k == practice && l end)
 
   defp flag(practice, signals) when is_map_key(@bands, practice) do
     if i = signals[:prompt_length], do: i in @bands[practice]

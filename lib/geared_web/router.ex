@@ -31,7 +31,6 @@ defmodule GearedWeb.Router do
       live "/sessions", SessionsLive
       live "/sessions/:id", SessionLive
       live "/permissions", PermissionsLive
-      live "/configs", ConfigsLive
       live "/health", HealthLive
       live "/context", ContextLive
       live "/toolset", ToolsetLive
@@ -44,7 +43,7 @@ defmodule GearedWeb.Router do
     end
 
     live_session :leads, on_mount: [{GearedWeb.UserAuth, :require_lead}] do
-      live "/drivers", DriversLive
+      live "/practices", PracticesLive
     end
 
     live_session :admin, on_mount: [{GearedWeb.UserAuth, :require_admin}] do
@@ -56,6 +55,8 @@ defmodule GearedWeb.Router do
     get "/mcp", ToolsetController, :mcp
     get "/skills", ToolsetController, :skills
     get "/outcomes", OutcomesController, :show
+    get "/drivers", PracticesController, :show
+    get "/configs", PracticesController, :show
     get "/export/:table", ExportController, :show
 
     post "/sample-data", SampleDataController, :create

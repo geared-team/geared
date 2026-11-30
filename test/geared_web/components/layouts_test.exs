@@ -9,7 +9,7 @@ defmodule GearedWeb.LayoutsTest do
     "outcomes" => ~w(delivery changes),
     "people" => ~w(people sessions attention),
     "cost" => ~w(usage context),
-    "tooling" => ~w(permissions configs toolset health drivers),
+    "tooling" => ~w(permissions toolset health practices),
     "workspace" => ~w(setup settings admin)
   }
 
@@ -56,11 +56,11 @@ defmodule GearedWeb.LayoutsTest do
     refute has_element?(view, "#nav-menu-button")
   end
 
-  test "a lead sees the drivers page but not the admin pages", %{conn: conn} do
-    {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "lead")), ~p"/drivers")
+  test "a lead sees the practices page but not the admin pages", %{conn: conn} do
+    {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "lead")), ~p"/practices")
 
     assert has_element?(view, "#nav-tooling-toggle[aria-current=true]")
-    assert has_element?(view, "#nav-tooling-pages #nav-link-drivers[aria-current=page]")
+    assert has_element?(view, "#nav-tooling-pages #nav-link-practices[aria-current=page]")
     assert has_element?(view, "#nav-workspace-pages #nav-link-setup")
     refute has_element?(view, "#nav-link-settings")
     refute has_element?(view, "#nav-link-admin")
@@ -73,7 +73,7 @@ defmodule GearedWeb.LayoutsTest do
     assert has_element?(view, "#nav-outcomes-toggle[aria-current=true]")
     assert has_element?(view, "#nav-outcomes-pages #nav-link-changes[aria-current=page]")
     assert has_element?(view, "#nav-tooling-pages #nav-link-permissions")
-    refute has_element?(view, "#nav-link-drivers")
+    refute has_element?(view, "#nav-link-practices")
     refute has_element?(view, "#nav-link-admin")
     refute has_element?(view, "#nav-link-settings")
     refute has_element?(view, "#range-row")

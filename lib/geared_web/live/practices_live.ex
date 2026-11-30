@@ -1,0 +1,914 @@
+defmodule GearedWeb.PracticesLive do
+  @moduledoc """
+  Which ways of working pay off? The page follows the page anatomy of
+  `docs/vision.md`:
+
+  1. The question, as the title.
+  2. The answer: one sentence (`answer/1`) with the clearest difference
+     of all comparisons and metrics, and one freshness
+     line.
+  3. Breakdown: the difference of each comparison from the sessions
+     without it, sorted, with its 95% interval as a range, and the weeks
+     of each team (of the org when the org does not use teams) with the
+     rank correlation of each practice with each outcome.
+  4. What the data shows: the differences whose interval excludes 0.
+  5. Rows: one table of the comparisons with all metrics.
+
+  A comparison is a practice or a named configuration group
+  (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
+  (#{30} sessions and #{10} deliveries on each side) and one interval
+  (95%). Below the rows, admins name sets of configurations as groups.
+
+  Only admins and leads can open the page (`GearedWeb.UserAuth`), as for
+  the drivers page before it. Only admins name or delete groups.
+  """
+
+  use GearedWeb, :live_view
+
+  on_mount {GearedWeb.DateRange, "90d"}
+
+  alias Geared.Analytics
+  alias Geared.Analytics.{Configs, Drivers, SessionDrivers}
+  alias GearedWeb.{Metrics, Table}
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok,
+     assign(socket,
+       metric: hd(SessionDrivers.metrics()),
+       selected: MapSet.new(),
+       form: group_form(),
+       saved: 0
+     )}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    authorize(socket, params, :team, &load/1)
+  end
+
+  defp load(socket) do
+    %{range: range, access: access, teams?: teams?} = socket.assigns
+    filters = DateRange.filters(range, access)
+    weeks = max(round(DateRange.days(range) / 7), 1)
+    groups = Configs.list_groups()
+
+    data =
+      Analytics.concurrently(%{
+        comparison: fn -> SessionDrivers.table(filters, groups) end,
+        weeks: fn ->
+          Drivers.team_weeks(access, weeks, filters.until, if(teams?, do: :team, else: :org))
+        end,
+        configs: fn -> Configs.configs(filters) end,
+        synced: fn -> GearedWeb.Freshness.pull_requests() end
+      })
+
+    plan = Enum.find(data.comparison, &(&1.key == :plan))
+    mode_gap? = plan.known == 0 or Enum.all?(data.weeks, &is_nil(&1.plan_share))
+    config_gap? = data.configs == []
+
+    socket
+    |> assign(
+      comparison: data.comparison,
+      team_weeks: length(data.weeks),
+      cells: Drivers.matrix(data.weeks),
+      configs: data.configs,
+      synced: data.synced,
+      admin?: admin?(socket.assigns.current_scope)
+    )
+    # The gap lines load after the cards, so they do not hold the page.
+    |> assign_async([:mode_gap, :config_gap], fn ->
+      {:ok,
+       %{
+         mode_gap: if(mode_gap?, do: Geared.Analytics.Health.gap(filters, :permission_mode)),
+         config_gap: if(config_gap?, do: Geared.Analytics.Health.gap(filters, :config))
+       }}
+    end)
+  end
+
+  @impl true
+  def handle_event("metric", %{"metric" => name}, socket) do
+    metric = Enum.find(SessionDrivers.metrics(), socket.assigns.metric, &(to_string(&1) == name))
+    {:noreply, assign(socket, metric: metric)}
+  end
+
+  def handle_event("toggle", %{"fingerprint" => fp}, socket) do
+    selected = socket.assigns.selected
+
+    selected =
+      if MapSet.member?(selected, fp),
+        do: MapSet.delete(selected, fp),
+        else: MapSet.put(selected, fp)
+
+    {:noreply, assign(socket, selected: selected)}
+  end
+
+  def handle_event(event, params, socket) when event in ["save_group", "delete_group"] do
+    if admin?(socket.assigns.current_scope),
+      do: admin_event(event, params, socket),
+      else: {:noreply, put_flash(socket, :error, "Only an admin can name or delete groups.")}
+  end
+
+  defp admin_event("save_group", %{"group" => %{"name" => name}}, socket) do
+    attrs = %{name: name, fingerprints: MapSet.to_list(socket.assigns.selected)}
+
+    case Configs.create_group(attrs) do
+      {:ok, group} ->
+        {:noreply,
+         socket
+         |> assign(selected: MapSet.new(), form: group_form(), saved: socket.assigns.saved + 1)
+         |> put_flash(:info, "Saved the group #{group.name}.")
+         |> load()}
+
+      {:error, changeset} ->
+        {:noreply,
+         assign(socket, form: to_form(Map.put(changeset, :action, :insert), as: :group))}
+    end
+  end
+
+  defp admin_event("delete_group", %{"id" => id}, socket) do
+    Configs.delete_group(id)
+    {:noreply, load(socket)}
+  end
+
+  defp admin?(%{role: "admin"}), do: true
+  defp admin?(_scope), do: false
+
+  defp group_form, do: to_form(Configs.change_group(), as: :group)
+
+  ## The answer and the findings
+
+  @doc """
+  The answer sentence of the page, from the comparisons
+  (`Geared.Analytics.SessionDrivers.table/2`). It names the clearest
+  difference of `findings/1`. Without one, it says how many comparisons
+  passed the gate, or what the gate needs.
+  """
+  def answer(rows) do
+    case findings(rows) do
+      [%{row: row, metric: metric, effect: effect} | _] ->
+        base = Metrics.get(metric).count
+
+        "The clearest difference is for #{subject(row)}: " <>
+          "#{String.downcase(Metrics.name(metric))} " <>
+          "#{Metrics.format(metric, row.with.values[metric])} with it and " <>
+          "#{Metrics.format(metric, row.without.values[metric])} without it " <>
+          "(95% interval #{Metrics.interval_text(metric, {effect.low, effect.high})}), " <>
+          "from #{count(Map.fetch!(row.with, base), unit(base))} with it and " <>
+          "#{Map.fetch!(row.without, base)} without it."
+
+      [] ->
+        case Enum.count(rows, &(&1.gate == :ok)) do
+          0 ->
+            "No practice or configuration group has enough data for a verdict yet. " <>
+              "A comparison needs #{SessionDrivers.min_sessions()} sessions and " <>
+              "#{SessionDrivers.min_deliveries()} deliveries on each side."
+
+          n ->
+            "No practice or configuration group shows a clear difference yet: " <>
+              "#{n} of #{length(rows)} have enough data, and each 95% interval includes 0."
+        end
+    end
+  end
+
+  @doc """
+  The differences of the comparisons in each metric whose 95% interval
+  excludes 0, the clearest first: the largest distance of the interval
+  from 0 for its width.
+  """
+  def findings(rows) do
+    for metric <- SessionDrivers.metrics(),
+        row <- rows,
+        effect = row.effects[metric],
+        effect != nil and effect.high > effect.low,
+        effect.low > 0 or effect.high < 0 do
+      %{
+        id: "finding-#{row.key}-#{metric}",
+        row: row,
+        metric: metric,
+        effect: effect,
+        score: abs(effect.low + effect.high) / (effect.high - effect.low),
+        change: change(row, metric),
+        text:
+          "#{name(row)}: " <>
+            "#{String.downcase(Metrics.name(metric))} " <>
+            "#{Metrics.format(metric, row.with.values[metric])} with it, " <>
+            "#{Metrics.format(metric, row.without.values[metric])} without it."
+      }
+    end
+    |> Enum.sort_by(&(-&1.score))
+  end
+
+  defp subject(%{kind: :config_group, label: label}), do: "the configuration group “#{label}”"
+  defp subject(%{label: label}), do: String.downcase(label)
+
+  defp name(%{kind: :config_group, label: label}), do: "Configuration group “#{label}”"
+  defp name(%{label: label}), do: label
+
+  defp change(row, metric) do
+    effect = row.effects[metric]
+
+    effect &&
+      Metrics.change(metric, row.with.values[metric], row.without.values[metric],
+        interval: {effect.low, effect.high}
+      )
+  end
+
+  defp unit(:sessions), do: "session"
+  defp unit(:deliveries), do: "delivery"
+
+  defp count(1, unit), do: "1 #{unit}"
+  defp count(n, "delivery"), do: "#{n} deliveries"
+  defp count(n, unit), do: "#{n} #{unit}s"
+
+  ## Export
+
+  @doc "The columns of the comparison table and of its CSV export."
+  def columns do
+    side = fn label, side, key ->
+      %{key: nil, label: label, numeric: true, csv: &Map.fetch!(Map.fetch!(&1, side), key)}
+    end
+
+    [
+      %{key: nil, label: "Comparison", numeric: false, csv: & &1.label},
+      %{key: nil, label: "Kind", numeric: false, csv: &kind/1},
+      side.("Sessions with", :with, :sessions),
+      side.("Deliveries with", :with, :deliveries),
+      side.("Sessions without", :without, :sessions),
+      side.("Deliveries without", :without, :deliveries),
+      %{key: nil, label: "Enough data", numeric: false, csv: &(&1.gate == :ok)}
+    ] ++
+      Enum.flat_map(SessionDrivers.metrics(), fn m ->
+        name = Metrics.name(m)
+        effect = fn key -> &(&1.effects[m] && Map.fetch!(&1.effects[m], key)) end
+
+        [
+          %{key: nil, label: "#{name} with", numeric: true, csv: & &1.with.values[m]},
+          %{key: nil, label: "#{name} without", numeric: true, csv: & &1.without.values[m]},
+          %{key: nil, label: "#{name} difference", numeric: true, csv: effect.(:difference)},
+          %{key: nil, label: "#{name} 95% low", numeric: true, csv: effect.(:low)},
+          %{key: nil, label: "#{name} 95% high", numeric: true, csv: effect.(:high)}
+        ]
+      end)
+  end
+
+  @doc "The columns of the configuration list and of its CSV export."
+  def config_columns do
+    [
+      %{key: nil, label: "Fingerprint", numeric: false, csv: & &1.fingerprint},
+      %{key: nil, label: "Files", numeric: false, csv: &files/1},
+      %{key: nil, label: "First seen", numeric: false, csv: & &1.first_seen},
+      %{key: nil, label: "Sessions", numeric: true, csv: & &1.sessions}
+    ]
+  end
+
+  @doc """
+  All rows of the comparison table, or of the configuration list with
+  `table=configs`, for the CSV export. Only admins and leads get them.
+  """
+  def export(range, %{visible: :all} = access, params) do
+    filters = DateRange.filters(range, access)
+
+    case params["table"] do
+      "configs" ->
+        {:ok, "configs", config_columns(), Configs.configs(filters)}
+
+      _ ->
+        {:ok, "practices", columns(), SessionDrivers.table(filters, Configs.list_groups())}
+    end
+  end
+
+  def export(_range, _access, _params), do: :error
+
+  defp kind(%{kind: :config_group}), do: "configuration group"
+  defp kind(_row), do: "practice"
+
+  defp files(c), do: c.parts |> Map.keys() |> Enum.sort() |> Enum.join(", ")
+
+  ## Render
+
+  @impl true
+  def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+
+  def render(assigns) do
+    assigns =
+      assign(assigns,
+        answer: answer(assigns.comparison),
+        findings: findings(assigns.comparison),
+        groups: Enum.filter(assigns.comparison, &(&1.kind == :config_group))
+      )
+
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
+      <.page_header eyebrow="Practices">
+        Which ways of working pay off?
+      </.page_header>
+
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
+
+      <section id="answers" class="space-y-3">
+        <p
+          id="overall"
+          class="flex max-w-4xl gap-3 text-lg font-medium leading-snug text-balance"
+        >
+          {@answer}
+        </p>
+        <div
+          id="freshness"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+        >
+          <span>{DateRange.label(@range)}</span>
+          <GearedWeb.Freshness.events_line
+            :if={@range.data_until}
+            id="practices-data-until"
+            data={@range.data_until}
+          />
+          <GearedWeb.Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
+        </div>
+      </section>
+
+      <.card id="session-drivers" title="Difference from the sessions without it">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <.pill_group>
+            <button
+              :for={m <- SessionDrivers.metrics()}
+              id={"metric-#{m}"}
+              type="button"
+              phx-click="metric"
+              phx-value-metric={m}
+              aria-pressed={to_string(@metric == m)}
+              class={[
+                "rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] transition",
+                if(@metric == m,
+                  do: "bg-primary text-primary-foreground shadow-primary",
+                  else: "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )
+              ]}
+            >
+              {Metrics.name(m)}
+            </button>
+          </.pill_group>
+          <span
+            id="sessions-not-proof"
+            class="rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning"
+          >
+            Correlation, not a cause
+          </span>
+        </div>
+        <.differences id="differences" rows={@comparison} metric={@metric} />
+        <GearedWeb.HealthLive.gap
+          :if={Enum.find(@comparison, &(&1.key == :plan)).known == 0}
+          id="sessions-mode-gap"
+          signal={:permission_mode}
+          gap={@mode_gap.result}
+        />
+        <p id="work-type-rule" class="mt-3 text-xs text-muted-foreground">
+          Each row compares the interactive sessions with a practice or a configuration group against the sessions without it, inside the filters. The sessions without it count with the work type mix of the sessions with it, so the task mix does not decide the answer. A difference needs {SessionDrivers.min_sessions()} sessions and {SessionDrivers.min_deliveries()} deliveries on each side, and it has a color only when its 95% interval excludes 0. People choose a practice for some tasks and not for others, so a difference is a correlation, not a cause.
+        </p>
+      </.card>
+
+      <.card :if={@findings != []} id="findings" title="What the data shows">
+        <ul class="divide-y divide-border">
+          <li :for={f <- @findings} id={f.id} class="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+            <span class="min-w-0 flex-1">{f.text}</span>
+            <.change change={f.change} title="Difference from the sessions without it" />
+            <.link
+              :if={f.row.kind == :config_group}
+              navigate={Filters.path(@range, @access, "/sessions", config_group: f.row.label)}
+              class="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
+            >
+              See sessions
+            </.link>
+          </li>
+        </ul>
+      </.card>
+
+      <.card
+        id="drivers"
+        title={
+          if(@teams?,
+            do: "Team weeks: practices and outcomes",
+            else: "Weeks: practices and outcomes"
+          )
+        }
+      >
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <span
+            id="not-proof"
+            class="rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning"
+          >
+            Correlation, not proof
+          </span>
+          <span id="weeks-count" class="text-xs text-muted-foreground">
+            {count(@team_weeks, if(@teams?, do: "team week", else: "week"))} in this range.
+          </span>
+        </div>
+        <.correlations
+          id="correlations"
+          cells={@cells}
+          unit={if(@teams?, do: "team weeks", else: "weeks")}
+        />
+        <GearedWeb.HealthLive.gap
+          id="drivers-mode-gap"
+          signal={:permission_mode}
+          gap={@mode_gap.result}
+        />
+        <p class="mt-3 text-xs text-muted-foreground">
+          {if @teams?,
+            do: "The data has one row for each team and week.",
+            else: "The data has one row for each week of the whole org."} The value goes from −1 to +1: near +1, the weeks with more of the practice had more of the outcome. Near 0, the two do not move together. The range is the 95% interval of this rank correlation. Weeks of one team are not independent, so the interval is too narrow.
+        </p>
+      </.card>
+
+      <.card id="practice-rows" title="All comparisons">
+        <div class="mb-3">
+          <Table.tools
+            for="session-comparison"
+            export="practices"
+            range={@range}
+            total={length(@comparison)}
+          />
+        </div>
+        <.comparison rows={@comparison} range={@range} access={@access} admin?={@admin?} />
+      </.card>
+
+      <.card id="configurations" title="Configuration groups">
+        <p class="text-sm text-muted-foreground">
+          The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. Sessions with the same files have the same configuration. {if @admin?,
+            do:
+              "Select configurations and name them as a group. The group then shows in the comparisons above.",
+            else:
+              "An admin can name a set of configurations as a group. The group then shows in the comparisons above."}
+        </p>
+        <p :if={@groups != []} id="group-names" class="mt-2 text-sm">
+          Named groups: {Enum.map_join(@groups, ", ", & &1.label)}.
+        </p>
+        <button
+          :if={@configs != []}
+          id="show-configs"
+          type="button"
+          phx-click={JS.toggle(to: "#configs-body")}
+          class="mt-3 text-sm font-medium text-accent-ink hover:underline"
+        >
+          Show or hide the {count(length(@configs), "configuration")}
+        </button>
+        <div id="configs-body" class="mt-4 hidden">
+          <.form
+            :if={@admin?}
+            for={@form}
+            id="group-form"
+            phx-submit="save_group"
+            class="mb-4 flex flex-wrap items-end gap-3"
+          >
+            <div class="w-full max-w-xs">
+              <%!-- A new ID after a save gives an empty field, also when it has the focus. --%>
+              <.input
+                id={"group-name-#{@saved}"}
+                field={@form[:name]}
+                type="text"
+                label="Name the selected configurations"
+                placeholder="With the security MCP"
+              />
+            </div>
+            <.button id="save-group" disabled={MapSet.size(@selected) == 0} class="mb-2">
+              Save group of {MapSet.size(@selected)}
+            </.button>
+            <p
+              :for={msg <- Enum.map(@form[:fingerprints].errors, &translate_error/1)}
+              class="mb-2 text-xs text-destructive"
+            >
+              {String.capitalize(msg)}.
+            </p>
+          </.form>
+          <div class="mb-3">
+            <Table.tools for="configs-table" export="configs" range={@range} total={length(@configs)} />
+          </div>
+          <div class="relative max-h-[28rem] overflow-auto">
+            <table id="configs-table" class="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr>
+                  <.th :if={@admin?}><span class="sr-only">Select</span></.th>
+                  <.th :for={c <- config_columns()} numeric={c.numeric}>{c.label}</.th>
+                </tr>
+              </thead>
+              <tbody class="text-xs">
+                <tr :for={c <- @configs} id={"config-#{c.fingerprint}"} class="border-t border-border">
+                  <td :if={@admin?} class="py-2.5 pr-3">
+                    <input
+                      id={"select-#{c.fingerprint}"}
+                      type="checkbox"
+                      phx-click="toggle"
+                      phx-value-fingerprint={c.fingerprint}
+                      checked={MapSet.member?(@selected, c.fingerprint)}
+                      aria-label={"Select #{c.fingerprint}"}
+                      class="size-4 rounded border-input accent-[var(--primary)]"
+                    />
+                  </td>
+                  <td class="py-2.5 pr-4 font-mono">{c.fingerprint}</td>
+                  <td class="py-2.5 pr-4 text-muted-foreground">{files(c)}</td>
+                  <td class="py-2.5 pr-4 text-muted-foreground">{ago(c.first_seen)}</td>
+                  <td class="py-2.5 text-right tabular-nums">
+                    <.link
+                      id={"config-#{c.fingerprint}-sessions"}
+                      navigate={Filters.path(@range, @access, "/sessions", config: c.fingerprint)}
+                      class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                    >
+                      {c.sessions}
+                    </.link>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <.empty :if={@configs == []}>
+          No configuration yet. The SessionStart hook from the setup page sends it.
+        </.empty>
+        <GearedWeb.HealthLive.gap
+          id="configs-gap"
+          signal={:config}
+          gap={@config_gap.result}
+        />
+      </.card>
+    </Layouts.app>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :rows, :list, required: true
+  attr :metric, :atom, required: true
+
+  # The difference of each comparison in `metric`, sorted from the best to
+  # the worst, with its interval as a range around 0. The comparisons
+  # without a difference follow, with what they need.
+  defp differences(assigns) do
+    %{rows: rows, metric: metric} = assigns
+    sign = if Metrics.get(metric).direction == :down, do: -1, else: 1
+    {shown, waiting} = Enum.split_with(rows, &(&1.effects[metric] != nil))
+    shown = Enum.sort_by(shown, &(-sign * &1.effects[metric].difference))
+
+    reach =
+      shown
+      |> Enum.flat_map(&[abs(&1.effects[metric].low), abs(&1.effects[metric].high)])
+      |> Enum.max(fn -> 0.0 end)
+      |> max(0.01)
+
+    assigns =
+      assign(assigns,
+        shown: shown,
+        waiting: waiting,
+        reach: reach,
+        rate: Metrics.get(metric).rate
+      )
+
+    ~H"""
+    <div id={@id} class="space-y-1">
+      <div
+        :if={@shown != []}
+        class="grid grid-cols-[minmax(8rem,14rem)_1fr_minmax(7rem,12rem)] gap-x-4 text-[11px] text-muted-foreground"
+      >
+        <span />
+        <div class="flex justify-between tabular-nums">
+          <span>{axis(-@reach, @rate)}</span><span>0</span><span>{axis(@reach, @rate)}</span>
+        </div>
+        <span />
+      </div>
+      <div
+        :for={row <- @shown}
+        id={"difference-#{row.key}"}
+        class="grid grid-cols-[minmax(8rem,14rem)_1fr_minmax(7rem,12rem)] items-center gap-x-4 border-t border-border py-2 text-sm"
+      >
+        <span class="truncate" title={row.label}>{row.label}</span>
+        <.range_bar
+          point={row.effects[@metric].difference}
+          low={row.effects[@metric].low}
+          high={row.effects[@metric].high}
+          reach={@reach}
+          verdict={change(row, @metric).verdict}
+        />
+        <span class="text-xs tabular-nums">
+          <.change
+            id={"effect-#{row.key}-#{@metric}"}
+            change={change(row, @metric)}
+            title="Difference from the sessions without it"
+          />
+          <span class="mt-0.5 block text-[11px] text-muted-foreground">
+            95%: {Metrics.interval_text(
+              @metric,
+              {row.effects[@metric].low, row.effects[@metric].high}
+            )}
+          </span>
+        </span>
+      </div>
+      <div
+        :for={row <- @waiting}
+        id={"difference-#{row.key}"}
+        class="grid grid-cols-[minmax(8rem,14rem)_1fr] items-center gap-x-4 border-t border-border py-2 text-sm"
+      >
+        <span class="truncate text-muted-foreground" title={row.label}>{row.label}</span>
+        <span class="text-xs text-muted-foreground">{waiting_text(row)}</span>
+      </div>
+    </div>
+    """
+  end
+
+  defp waiting_text(%{known: 0}), do: "Not collected: no session in this range sends this signal."
+  defp waiting_text(%{gate: :ok}), do: "No difference: a side has no value."
+  defp waiting_text(%{gate: gate}), do: gate_text(gate)
+
+  defp axis(v, true), do: "#{if v < 0, do: "−", else: "+"}#{round(abs(v) * 100)} pts"
+  defp axis(v, false), do: "#{if v < 0, do: "−", else: "+"}#{round(abs(v) * 100)}%"
+
+  attr :point, :float, required: true
+  attr :low, :float, required: true
+  attr :high, :float, required: true
+  attr :reach, :float, required: true
+  attr :verdict, :atom, required: true
+
+  # A value and its interval on an axis from -reach to +reach, with 0 in
+  # the middle.
+  defp range_bar(assigns) do
+    x = fn v -> (50 + v / assigns.reach * 50) |> max(0) |> min(100) end
+
+    assigns =
+      assign(assigns,
+        left: x.(assigns.low),
+        width: max(x.(assigns.high) - x.(assigns.low), 0.5),
+        at: x.(assigns.point)
+      )
+
+    ~H"""
+    <div class="relative h-5 w-full">
+      <div class="absolute inset-y-0 left-1/2 w-px bg-border" />
+      <div
+        class={["absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full", range_class(@verdict)]}
+        style={"left: #{@left}%; width: #{@width}%"}
+      />
+      <div
+        class={[
+          "absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card",
+          dot_class(@verdict)
+        ]}
+        style={"left: #{@at}%"}
+      />
+    </div>
+    """
+  end
+
+  defp range_class(:better), do: "bg-success/35"
+  defp range_class(:worse), do: "bg-destructive/35"
+  defp range_class(_verdict), do: "bg-muted-foreground/25"
+
+  defp dot_class(:better), do: "bg-success"
+  defp dot_class(:worse), do: "bg-destructive"
+  defp dot_class(_verdict), do: "bg-muted-foreground"
+
+  attr :id, :string, required: true
+  attr :cells, :map, required: true
+  attr :unit, :string, required: true
+
+  # The cells with enough weeks, sorted by the strength of the correlation,
+  # each with its interval as a range on -1 to +1. The cells with too few
+  # weeks are one line.
+  defp correlations(assigns) do
+    min = Drivers.min_team_weeks()
+
+    {small, enough} =
+      assigns.cells
+      |> Enum.map(fn {{practice, outcome}, cell} -> Map.merge(cell, pair(practice, outcome)) end)
+      |> Enum.split_with(&(&1.status == :small))
+
+    enough =
+      Enum.sort_by(enough, fn c -> {c.status != :ok, -abs(c.rho || 0.0), c.practice_label} end)
+
+    assigns = assign(assigns, enough: enough, small: length(small), min: min)
+
+    ~H"""
+    <div id={@id}>
+      <p
+        :if={@enough == []}
+        id="not-enough"
+        class="mb-3 flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground"
+      >
+        <.icon name="hero-information-circle-micro" class="mt-0.5 size-4 shrink-0" />
+        <span>
+          Not enough data: a pair of a practice and an outcome needs {@min} {@unit} with both values. Choose a longer range, or wait for more data.
+        </span>
+      </p>
+      <div :if={@enough != []} class="overflow-x-auto">
+        <table class="w-full min-w-[640px] text-sm">
+          <thead>
+            <tr>
+              <.th>Practice</.th>
+              <.th>Outcome</.th>
+              <.th numeric>{String.capitalize(@unit)}</.th>
+              <.th>−1 to +1</.th>
+              <.th numeric>Value</.th>
+            </tr>
+          </thead>
+          <tbody class="text-xs">
+            <tr
+              :for={c <- @enough}
+              id={"cell-#{c.practice}-#{c.outcome}"}
+              class="border-t border-border"
+            >
+              <td class="py-2 pr-4">{c.practice_label}</td>
+              <td class="py-2 pr-4 text-muted-foreground">{Metrics.name(c.metric)}</td>
+              <td class="py-2 pr-4 text-right tabular-nums">{c.n}</td>
+              <td class="w-1/4 min-w-32 py-2 pr-4">
+                <.range_bar
+                  :if={c.rho}
+                  point={c.rho}
+                  low={c.low}
+                  high={c.high}
+                  reach={1.0}
+                  verdict={correlation_verdict(c)}
+                />
+              </td>
+              <td class="py-2 text-right tabular-nums">
+                <span :if={c.rho}>
+                  {signed(c.rho)}
+                  <span class="block text-[11px] text-muted-foreground">
+                    95%: {signed(c.low)} to {signed(c.high)}
+                  </span>
+                </span>
+                <span :if={!c.rho} class="text-muted-foreground">No variation</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p :if={@small > 0 and @enough != []} class="mt-2 text-xs text-muted-foreground">
+        {@small} more pairs have fewer than {@min} {@unit} with both values.
+      </p>
+    </div>
+    """
+  end
+
+  defp pair(practice, outcome) do
+    %{
+      practice: practice,
+      outcome: outcome,
+      practice_label: Enum.find_value(Drivers.practices(), fn {k, l} -> k == practice && l end),
+      metric: Keyword.fetch!(Drivers.outcomes(), outcome)
+    }
+  end
+
+  # A correlation is better when the outcome moves in its good direction
+  # with the practice, and only when its interval excludes 0.
+  defp correlation_verdict(%{status: :ok, rho: rho, metric: metric}) do
+    if rho > 0 == (Metrics.get(metric).direction == :up), do: :better, else: :worse
+  end
+
+  defp correlation_verdict(_cell), do: :noise
+
+  defp signed(v) when v >= 0, do: "+" <> :erlang.float_to_binary(v * 1.0, decimals: 2)
+  defp signed(v), do: "−" <> :erlang.float_to_binary(abs(v) * 1.0, decimals: 2)
+
+  attr :rows, :list, required: true
+  attr :range, :map, required: true
+  attr :access, :map, required: true
+  attr :admin?, :boolean, required: true
+
+  defp comparison(assigns) do
+    assigns = assign(assigns, metrics: SessionDrivers.metrics())
+
+    ~H"""
+    <div class="overflow-x-auto">
+      <table id="session-comparison" class="w-full min-w-[880px] text-xs">
+        <thead>
+          <tr>
+            <.th>Practice or group</.th>
+            <.th :for={metric <- @metrics}>
+              {Metrics.name(metric)}
+              <span class="block font-normal normal-case tracking-normal">
+                {Metrics.short(metric)}
+              </span>
+            </.th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :for={row <- @rows} id={"practice-#{row.key}"} class="border-t border-border align-top">
+            <td class="w-56 py-3 pr-4">
+              <div class="flex items-start justify-between gap-2">
+                <div class="font-medium">{row.label}</div>
+                <button
+                  :if={@admin? and row.kind == :config_group}
+                  id={"delete-group-#{row.group.id}"}
+                  type="button"
+                  phx-click="delete_group"
+                  phx-value-id={row.group.id}
+                  data-confirm={"Delete the group #{row.label}? The configurations stay."}
+                  class="rounded p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                  aria-label={"Delete the group #{row.label}"}
+                >
+                  <.icon name="hero-trash-micro" class="size-4" />
+                </button>
+              </div>
+              <div class="text-muted-foreground">{detail(row)}</div>
+              <div :if={row.known > 0} class="mt-1 space-y-0.5 text-muted-foreground tabular-nums">
+                <div>
+                  With:
+                  <.link
+                    :if={row.kind == :config_group}
+                    navigate={Filters.path(@range, @access, "/sessions", config_group: row.label)}
+                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                  >
+                    {count(row.with.sessions, "session")}
+                  </.link>
+                  <span :if={row.kind != :config_group}>{count(row.with.sessions, "session")}</span>, {count(
+                    row.with.deliveries,
+                    "delivery"
+                  )}
+                </div>
+                <div>
+                  Without: {count(row.without.sessions, "session")}, {count(
+                    row.without.deliveries,
+                    "delivery"
+                  )}
+                </div>
+                <div :if={row.dropped > 0} id={"dropped-#{row.key}"}>
+                  {count(row.dropped, "session")} left out: no session of their work type on the other side.
+                </div>
+              </div>
+              <span
+                :if={row.known > 0 and row.gate != :ok}
+                id={"gate-#{row.key}"}
+                class="mt-1.5 inline-block rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+              >
+                {gate_text(row.gate)}
+              </span>
+            </td>
+            <td
+              :if={row.known == 0}
+              id={"not-collected-#{row.key}"}
+              colspan={length(@metrics)}
+              class="py-3 text-muted-foreground"
+            >
+              Not collected: no session in this range sends this signal.
+            </td>
+            <td
+              :for={metric <- @metrics}
+              :if={row.known > 0}
+              id={"cell-#{row.key}-#{metric}"}
+              class="py-3 pr-4"
+            >
+              <.side label="With" metric={metric} side={row.with} />
+              <.side label="Without" metric={metric} side={row.without} />
+              <div :if={change(row, metric)} class="mt-1">
+                <.change change={change(row, metric)} title="Difference from the sessions without it" />
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :metric, :atom, required: true
+  attr :side, :map, required: true
+
+  defp side(assigns) do
+    value = assigns.side.values[assigns.metric]
+    base = Metrics.get(assigns.metric).count
+    n = Map.fetch!(assigns.side, base)
+
+    assigns =
+      assign(assigns,
+        value: value,
+        low: value != nil and Metrics.low_confidence?(n),
+        n: n,
+        unit: Atom.to_string(base)
+      )
+
+    ~H"""
+    <div class="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+      <span class="w-14 text-muted-foreground">{@label}</span>
+      <span class="font-medium">{Metrics.format(@metric, @value)}</span>
+      <.low_confidence :if={@low} n={@n} unit={@unit} />
+    </div>
+    """
+  end
+
+  defp detail(%{kind: :config_group, group: g}),
+    do: "Configuration group of #{count(length(g.fingerprints), "configuration")}"
+
+  defp detail(%{key: :short_prompts}), do: "Median prompt under 100 characters"
+  defp detail(%{key: :medium_prompts}), do: "Median prompt of 100 to 499 characters"
+  defp detail(%{key: :long_prompts}), do: "Median prompt of 500 characters or more"
+  defp detail(_row), do: nil
+
+  defp gate_text({kind, n, side}) do
+    unit =
+      case {kind, n} do
+        {:sessions, 1} -> "session"
+        {:sessions, _} -> "sessions"
+        {:deliveries, 1} -> "delivery"
+        {:deliveries, _} -> "deliveries"
+      end
+
+    "Needs #{n} more #{unit} #{side} it"
+  end
+end

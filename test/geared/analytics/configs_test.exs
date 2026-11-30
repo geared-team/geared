@@ -80,7 +80,7 @@ defmodule Geared.Analytics.ConfigsTest do
     %{since: DateTime.add(until, -30 * 86_400), until: until, teams: :all}
   end
 
-  test "a named group sums its sessions and pull requests once, and the rest is one row" do
+  test "a resumed session has each of its fingerprints, and a group has the sessions of all of them" do
     a = "aaaaaaaaaaaaaaaa"
     b = "bbbbbbbbbbbbbbbb"
     c = "cccccccccccccccc"
@@ -93,25 +93,18 @@ defmodule Geared.Analytics.ConfigsTest do
     merged!(1)
     merged!(2)
 
-    fp = Map.new(Configs.configs(filters()), &{&1.parts["CLAUDE.md"], &1.fingerprint})
+    configs = Configs.configs(filters())
+    fp = Map.new(configs, &{&1.parts["CLAUDE.md"], &1.fingerprint})
 
-    {:ok, group} =
-      Configs.create_group(%{name: "new rules", fingerprints: [fp[a], fp[b], "gone"]})
+    # The pull request that s1 and s2 share counts once for a.
+    assert %{sessions: 2, merged: 2, spend_per_change: 2.0} =
+             Enum.find(configs, &(&1.fingerprint == fp[a]))
 
-    {:ok, other} = Configs.create_group(%{name: "only c", fingerprints: [fp[c]]})
+    by_session = Configs.fingerprints(filters())
+    assert Enum.sort(by_session["s2"]) == Enum.sort([fp[a], fp[b]])
+    assert by_session["s3"] == [fp[c]]
 
-    %{groups: [new, only_c]} = Configs.page(filters(), [group, other])
-
-    assert %{group: ^group, sessions: 2, merged: 2} = new
-    assert Enum.sort(new.fingerprints) == Enum.sort([fp[a], fp[b]])
-    # (1 + 3) / 2 sessions, and 4 over the 2 distinct pull requests.
-    assert new.spend_per_session == 2.0
-    assert new.spend_per_change == 2.0
-    assert %{sessions: 1, merged: 0, spend_per_session: 8.0, spend_per_change: nil} = only_c
-
-    %{groups: [^new, rest]} = Configs.page(filters(), [group])
-    assert %{group: nil, sessions: 1, fingerprints: [_]} = rest
-
+    {:ok, _} = Configs.create_group(%{name: "new rules", fingerprints: [fp[a], fp[b], "gone"]})
     assert Enum.sort(Configs.group_session_ids(filters(), "new rules")) == ["s1", "s2"]
     assert Configs.group_session_ids(filters(), "no such group") == []
   end

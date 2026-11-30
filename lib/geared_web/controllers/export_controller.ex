@@ -18,8 +18,8 @@ defmodule GearedWeb.ExportController do
     "people" => {GearedWeb.PeopleLive, :person, "30d"},
     "toolset" => {GearedWeb.ToolsetLive, :team, "30d"},
     "tool-failures" => {GearedWeb.ToolFailuresLive, :person, "30d"},
-    "configs" => {GearedWeb.ConfigsLive, :team, "30d"},
-    "config-groups" => {GearedWeb.ConfigsLive, :team, "30d"}
+    "configs" => {GearedWeb.PracticesLive, :team, "90d"},
+    "practices" => {GearedWeb.PracticesLive, :team, "90d"}
   }
 
   def show(conn, %{"table" => name} = params) do
