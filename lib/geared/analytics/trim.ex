@@ -77,7 +77,13 @@ defmodule Geared.Analytics.Trim do
     |> Enum.filter(&is_map/1)
   end
 
-  defp hooks_ok?(coverage),
+  @doc """
+  Whether the hook coverage (`Geared.Analytics.Delivery.hook_coverage/1`)
+  is high enough for the rules that need hook data: at least 80% of the
+  Claude Code sessions with a commit sent it through the hook, or no such
+  session. The delivery page warns below it.
+  """
+  def hooks_ok?(coverage),
     do: coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
 
   defp upcase_first(text) do

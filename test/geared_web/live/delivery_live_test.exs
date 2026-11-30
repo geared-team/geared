@@ -224,7 +224,27 @@ defmodule GearedWeb.DeliveryLiveTest do
     {:ok, view, _html} = live(conn, ~p"/delivery")
 
     assert has_element?(view, "#finding-hook-coverage", "1 of 1")
-    assert has_element?(view, "#coverage", "0.0%")
+    assert has_element?(view, "#coverage-warning", "Only 0 of 1 Claude Code sessions")
+    refute has_element?(view, "#coverage")
+
+    # With the hook commit, the coverage is full, and the line goes.
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "s1",
+        "tool_use_id" => "toolu_s1",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[main a07bb86] x"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "git@github.com:acme/api.git",
+        "x-geared-head" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96"
+      }
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+    refute has_element?(view, "#coverage-warning")
+    refute has_element?(view, "#finding-hook-coverage")
   end
 
   test "a direct push in a repository without deployments shows the merge rule", %{conn: conn} do

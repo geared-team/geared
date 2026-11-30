@@ -12,7 +12,10 @@ defmodule GearedWeb.DeliveryLive do
   3. Breakdown, three charts: the path from session to production, what
      happened to the agent pull requests, and the code kept by days after
      the merge. Then the deliveries by repository, agent and human pull
-     requests, verification signals, review load and hook coverage.
+     requests, verification signals and review load. The page warns in
+     one line under the answer when the hook coverage is low
+     (`Geared.Analytics.Trim.hooks_ok?/1`). The coverage itself is on the
+     data health page.
   4. What to do: the findings of the delivery rules
      (`Geared.Analytics.Trim.delivery_findings/2`).
   5. Rows: one pull request table with an agent and a repository switch,
@@ -248,6 +251,17 @@ defmodule GearedWeb.DeliveryLive do
         <p id="answer-base" class="max-w-4xl text-xs text-muted-foreground">
           {Metrics.label(:deliveries)}. {Metrics.label(:escaped)}. {Metrics.label(:code_kept)}.
         </p>
+        <p
+          :if={!Trim.hooks_ok?(@coverage)}
+          id="coverage-warning"
+          class="flex max-w-4xl gap-2 text-xs text-warning"
+        >
+          <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />
+          <span>
+            Only {@coverage.with_hook} of {@coverage.otel_sessions} Claude Code sessions with a commit sent it through the hook, so these numbers miss commits.
+            <.link navigate={~p"/setup"} class="underline">Install the hook</.link>
+          </span>
+        </p>
         <div id="freshness" class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
         </div>
@@ -259,71 +273,60 @@ defmodule GearedWeb.DeliveryLive do
         </p>
       </section>
 
-      <div class="grid gap-3 lg:grid-cols-3">
-        <.card id="funnel" title="From session to production" class="lg:col-span-2">
-          <div class="space-y-3">
-            <div :for={stage <- @d.funnel}>
-              <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
-                <span>{stage.label}</span>
-                <span id={"funnel-#{stage.key}"} class="text-xs tabular-nums">
-                  <.link
-                    :if={stage_dims(stage.key)}
-                    navigate={Filters.path(@range, @access, "/sessions", stage_dims(stage.key))}
-                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
-                  >
-                    {stage.sessions}
-                  </.link>
-                  <span :if={!stage_dims(stage.key)}>{stage.sessions}</span>
-                  <span class="text-muted-foreground">
-                    · {share_label(stage.sessions, @top)} · {usd(stage.cost)}
-                  </span>
+      <.card id="funnel" title="From session to production">
+        <div class="space-y-3">
+          <div :for={stage <- @d.funnel}>
+            <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
+              <span>{stage.label}</span>
+              <span id={"funnel-#{stage.key}"} class="text-xs tabular-nums">
+                <.link
+                  :if={stage_dims(stage.key)}
+                  navigate={Filters.path(@range, @access, "/sessions", stage_dims(stage.key))}
+                  class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                >
+                  {stage.sessions}
+                </.link>
+                <span :if={!stage_dims(stage.key)}>{stage.sessions}</span>
+                <span class="text-muted-foreground">
+                  · {share_label(stage.sessions, @top)} · {usd(stage.cost)}
                 </span>
-              </div>
-              <div class="h-3 overflow-hidden rounded-sm bg-muted">
-                <div
-                  class="h-full rounded-sm bg-accent-ink"
-                  style={"width: #{share(stage.sessions, @top)}%"}
-                />
-              </div>
+              </span>
+            </div>
+            <div class="h-3 overflow-hidden rounded-sm bg-muted">
+              <div
+                class="h-full rounded-sm bg-accent-ink"
+                style={"width: #{share(stage.sessions, @top)}%"}
+              />
             </div>
           </div>
-          <dl id="lead-times" class="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-4">
-            <div
-              :for={
-                {id, label, value, hint} <- [
-                  {"lead-first-commit", "Session start to first commit",
-                   @d.lead_times.to_first_commit, nil},
-                  {"lead-commit-pr", "First commit to pull request", @d.lead_times.commit_to_pr,
-                   "pull requests with an agent commit"},
-                  {"lead-pr-merge", "Pull request to merge", @d.lead_times.pr_to_merge, nil},
-                  {"lead-production", "First commit to production", @d.lead_times.to_production,
-                   "repositories with production deployments"}
-                ]
-              }
-              id={id}
-            >
-              <dt class="text-xs text-muted-foreground">{label}</dt>
-              <dd class="mt-1 text-xl font-semibold tabular-nums">{hours(value)}</dd>
-              <dd class="text-[11px] text-muted-foreground">
-                median{if hint, do: ", #{hint}"}
-              </dd>
-            </div>
-          </dl>
-          <p class="mt-4 text-xs text-muted-foreground">
-            Sessions with an event in this range. Cost is the token cost of the sessions in each step, at API list price. Codex cost is estimated from tokens and list prices.
-          </p>
-          <CostViz.priced id="funnel-priced" priced={@priced} class="mt-1" />
-        </.card>
-
-        <.card id="coverage" title="Hook coverage">
-          <div class="text-5xl font-bold leading-none tracking-tight">
-            {share_label(@coverage.with_hook, @coverage.otel_sessions)}
+        </div>
+        <dl id="lead-times" class="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-4">
+          <div
+            :for={
+              {id, label, value, hint} <- [
+                {"lead-first-commit", "Session start to first commit", @d.lead_times.to_first_commit,
+                 nil},
+                {"lead-commit-pr", "First commit to pull request", @d.lead_times.commit_to_pr,
+                 "pull requests with an agent commit"},
+                {"lead-pr-merge", "Pull request to merge", @d.lead_times.pr_to_merge, nil},
+                {"lead-production", "First commit to production", @d.lead_times.to_production,
+                 "repositories with production deployments"}
+              ]
+            }
+            id={id}
+          >
+            <dt class="text-xs text-muted-foreground">{label}</dt>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{hours(value)}</dd>
+            <dd class="text-[11px] text-muted-foreground">
+              median{if hint, do: ", #{hint}"}
+            </dd>
           </div>
-          <p class="mt-3 text-sm text-muted-foreground">
-            {@coverage.with_hook} of {@coverage.otel_sessions} Claude Code sessions with a commit in OpenTelemetry also sent the commit through the hook. Codex sends no commit count, so it is not in this number.
-          </p>
-        </.card>
-      </div>
+        </dl>
+        <p class="mt-4 text-xs text-muted-foreground">
+          Sessions with an event in this range. Cost is the token cost of the sessions in each step, at API list price. Codex cost is estimated from tokens and list prices.
+        </p>
+        <CostViz.priced id="funnel-priced" priced={@priced} class="mt-1" />
+      </.card>
 
       <Leverage.trim :if={@findings != []} findings={@findings} title="What to do" />
 
