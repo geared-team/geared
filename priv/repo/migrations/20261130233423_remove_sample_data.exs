@@ -71,5 +71,6 @@ defmodule Geared.Repo.Migrations.RemoveSampleData do
     |> List.flatten()
   end
 
-  defp exists?(repo, table), do: repo.query!("SELECT to_regclass($1::text)", [table]).rows != [[nil]]
+  defp exists?(repo, table),
+    do: repo.query!("SELECT to_regclass($1::text)", [table]).rows != [[nil]]
 end

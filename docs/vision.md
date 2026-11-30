@@ -74,12 +74,13 @@ These rules decide what goes into the product. A screen that breaks a rule chang
 2. **One question per page, one page per question.** The title of a page is its question. When two pages answer the same question, they become one page.
 3. **Answer, then evidence.** A page opens with its answer: one sentence with the number, its change and its base. The breakdown comes next, then the rows.
 4. **No dead ends.** Every page ends in an action (the findings of its area) or in rows (a drill with the same filters). A chart without a next step is decoration.
-5. **Fewer, deeper pages.** The navigation has at most 12 pages. Detail lives in drill pages that keep the filters, not in more top-level pages.
+5. **Fewer, deeper pages.** The navigation has at most 12 pages, not counted the Workspace pages. Detail lives in drill pages that keep the filters, not in more top-level pages.
 6. **One definition per metric.** Every number comes from `GearedWeb.Metrics`, so two pages never show two values for one metric.
 7. **Show the data, gate the verdict.** Values always show, for a team of any size. Only colors, effects, ranks and alerts wait for evidence.
 8. **Coaching, not surveillance.** A person sees their own page and who can see it. Admins and leads see every person. Nobody gets a ranking or a score of people.
 9. **No upkeep to get value.** Every page works with the data that the agents send and no list that a person must maintain. Teams, budgets per team and named groups are options on top.
 10. **Plain words, simple charts.** Labels say what a number is in plain words ("Delivered per human hour", not "Leverage"). A chart is a number, a bar or a line that a reader understands in a few seconds. Maps, waterfalls, flows and scatter plots need a strong reason, and a plain table is often better.
+11. **Only real telemetry.** Geared shows only the data that agents send. The product has no sample data. The demo seed is a development tool.
 
 ## What Geared is not
 
@@ -137,9 +138,9 @@ Every page has the same order, so a reader learns one layout.
 | MCP, Skills, tool failures | 2, 6, 1 | Done (Nov 30, 2026): Toolset at `/toolset`. It answers with the tool with the most failures and the failures of all tools. A kind switch shows tools, MCP servers or skills, each with bars of the most failures or of use, bars of the highest cost and one table. A failure count opens the tool failures drill with the same filters. `/mcp` and `/skills` redirect with their query and kind. The adoption grid, Lifecycle and Skills of each person went. Next: tool errors move in from Usage, the skills card moves in from Context, and skill impact moves to Practices |
 | Permissions | 5 | Keeps its cards and receives edit decisions. |
 | Changes | 5 | Stays. |
-| Health | 2 | Moves to Workspace as Data health. Every empty card links to it. |
+| Health | 2 | Done (Nov 30, 2026): Data health at `/data-health` in Workspace, and `/health` redirects. It answers "Can we trust the numbers?" with the people who send OpenTelemetry and the hook and the age of the newest event. Cards: the people who send each signal, the hook coverage (the same source as Delivery and its finding) and the signals of each person. Every empty card links to it |
 | Admin and Setup | 4 and 3 | Done (Nov 30, 2026): one ingest token for the org is the default, made on Setup without a team name. The admin page lists people first. Teams are an optional section. An admin can remove a team, and its tokens keep working without a team. |
-| Labels | 2 | Becomes a drill from Attention and from the person page. |
+| Labels | 2 | Done (Nov 30, 2026): a drill page of Attention at `/labels`, with no nav entry. The tree shows it under Attention |
 | Person page | 8 | Stays a drill page. It opens with the coaching summary: stage, practices against the median of everyone (of the team when teams are on) and the person's totals. |
 
 ## How we know it works
@@ -161,3 +162,4 @@ Every page has the same order, so a reader learns one layout.
 - Nov 30, 2026: people first is built. Teams turn on only when an admin creates a team or adds a person to a team. Every role reads the org totals. Admins and leads see every person and every session. A member sees their own person page and no session or name of another person.
 - Nov 30, 2026: Practices stays for admins and leads, as Drivers was.
 - Nov 30, 2026: the nav groups are People, Cost, Improve and Workspace, with Home and Delivery as top entries. The groups are not named after the three totals, because a page and its group then have the same name.
+- Nov 30, 2026: the sample data feature is removed. A migration deletes the sample rows that an install loaded and keeps all other rows.
