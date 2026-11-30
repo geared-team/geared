@@ -284,7 +284,7 @@ defmodule GearedWeb.ToolsetLiveTest do
       :ok
     end
 
-    test "show installed and run, cost and the comparison to a lead" do
+    test "show installed and run and cost to a lead, without the comparison" do
       lead = user_fixture(role: "lead", teams: ["design"])
       {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/toolset?kind=skill")
 
@@ -293,8 +293,7 @@ defmodule GearedWeb.ToolsetLiveTest do
       assert has_element?(view, "#toolset-table-deploy-unused", "Not used")
       assert has_element?(view, "#toolset-table-review-cost", "Not collected")
       assert has_element?(view, "#toolset-table-review-sessions", "1")
-      assert has_element?(view, "#impact-review-cost", "Too few sessions")
-      assert has_element?(view, "#verdict-review", "Too few sessions")
+      refute has_element?(view, "#skills-impact")
     end
   end
 end

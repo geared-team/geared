@@ -77,7 +77,7 @@ defmodule Geared.Analytics.SkillsTest do
                     "body" => %{"stringValue" => "claude_code.api_request"},
                     "attributes" =>
                       common ++
-                        [attr("request_id", "r-#{id}"), attr("cost_usd", opts[:cost] || 1.0)]
+                        [attr("request_id", "r-#{id}"), attr("cost_usd", 1.0)]
                   }
                 ] ++ runs
             }
@@ -103,33 +103,6 @@ defmodule Geared.Analytics.SkillsTest do
       %{"session_id" => id, "hook_event_name" => "Stop"},
       Map.put(headers, "x-geared-time", "#{DateTime.to_unix(at) + human_seconds}")
     )
-
-    for number <- Keyword.get(opts, :prs, []), do: merged(id, number, opts[:reverted])
-  end
-
-  defp merged(session, number, reverted) do
-    Ingest.hook(
-      %{
-        "session_id" => session,
-        "tool_use_id" => "t-#{session}-#{number}",
-        "pr_urls" => ["https://github.com/acme/api/pull/#{number}"]
-      },
-      %{"x-geared-agent" => "claude_code"}
-    )
-
-    now = DateTime.utc_now(:second)
-
-    Geared.Fixtures.pull_request!(%{
-      url: "https://github.com/acme/api/pull/#{number}",
-      repo: "acme/api",
-      number: number,
-      state: "merged",
-      opened_at: DateTime.add(now, -86_400),
-      merged_at: DateTime.add(now, -3600),
-      closed_at: DateTime.add(now, -3600),
-      reverted_at: if(reverted, do: DateTime.add(now, -600)),
-      synced_at: now
-    })
   end
 
   defp filters(visible \\ :all) do
@@ -223,52 +196,6 @@ defmodule Geared.Analytics.SkillsTest do
     # deploy has one person.
     assert %{installed: 1, used: 0} = skill(page, "deploy")
     assert page.aggregates.active == 4
-  end
-
-  test "impact needs #{Skills.min_sessions()} sessions on each side" do
-    n = Skills.min_sessions()
-
-    # Sessions with review cost $1 for one merged pull request. The others
-    # cost $2 for one, and one in five of their pull requests was reverted.
-    for i <- 1..(n - 1) do
-      session("s#{i}", "platform", "p#{rem(i, 6)}@acme.com", ago(6),
-        runs: [{:activated, "review"}],
-        cost: 1.0,
-        prs: [i]
-      )
-
-      session("c#{i}", "platform", "p#{rem(i, 6)}@acme.com", ago(6),
-        cost: 2.0,
-        prs: [1000 + i],
-        reverted: rem(i, 5) == 0
-      )
-    end
-
-    [review] = Skills.page(filters()).aggregates.impact
-    assert %{skill: "review", sessions: 29, leverage: nil, cost: nil, slip: nil} = review
-
-    session("s#{n}", "platform", "p0@acme.com", ago(6),
-      runs: [{:activated, "review"}],
-      cost: 1.0,
-      prs: [n]
-    )
-
-    session("c#{n}", "platform", "p0@acme.com", ago(6),
-      cost: 2.0,
-      prs: [1000 + n],
-      reverted: true
-    )
-
-    [review] = Skills.page(filters()).aggregates.impact
-    assert review.sessions == n and review.comparable == n
-    assert_in_delta review.cost.value, 1.0, 1.0e-9
-    assert_in_delta review.cost.comparison, 2.0, 1.0e-9
-    assert_in_delta review.cost.difference, -0.5, 1.0e-9
-    # Same sessions of 10 min with one delivery each: the same leverage.
-    assert_in_delta review.leverage.difference, 0.0, 1.0e-9
-    # 0 of 30 against 6 of 30 escaped.
-    assert_in_delta review.slip.difference, -6 / 30, 1.0e-9
-    assert review.slip.low < review.slip.difference and review.slip.difference < review.slip.high
   end
 
   describe "cost" do
@@ -403,34 +330,10 @@ defmodule Geared.Analytics.SkillsTest do
       # 400 bytes are 100 tokens, in 3 requests: 100 x 3 x $0.10 / 1M.
       review = cost("review")
       assert_in_delta review.overhead, 3.0e-5, 1.0e-12
-      assert review.verdict == :not_used and review.per_load == nil
+      assert review.per_load == nil
 
       # No session with deploy sent a description length.
-      assert %{overhead: nil, verdict: :not_used} = cost("deploy")
-    end
-
-    test "verdict: from the bands of the impact" do
-      band = fn low, high -> %{low: low, high: high} end
-      straddle = band.(-0.1, 0.1)
-      used = %{sessions: 3}
-      impact = %{leverage: straddle, cost: straddle, slip: straddle}
-
-      assert Skills.verdict(%{sessions: 0}, nil) == :not_used
-      assert Skills.verdict(used, nil) == :too_few
-      assert Skills.verdict(used, %{leverage: nil, cost: nil, slip: nil}) == :too_few
-      assert Skills.verdict(used, impact) == :no_gain
-
-      # Leverage is better higher, Cost and Slip lower.
-      assert Skills.verdict(used, %{impact | leverage: band.(-0.5, -0.1)}) == :loss
-      assert Skills.verdict(used, %{impact | cost: band.(0.1, 0.5)}) == :loss
-      assert Skills.verdict(used, %{impact | slip: band.(0.01, 0.1)}) == :loss
-      assert Skills.verdict(used, %{impact | leverage: band.(0.1, 0.5)}) == :pays_off
-      assert Skills.verdict(used, %{impact | cost: band.(-0.5, -0.1)}) == :pays_off
-
-      # A gain does not hide a loss of Slip, and Slip alone is not a gain.
-      loss = %{impact | cost: band.(-0.5, -0.1), slip: band.(0.01, 0.1)}
-      assert Skills.verdict(used, loss) == :loss
-      assert Skills.verdict(used, %{impact | slip: band.(-0.1, -0.01)}) == :no_gain
+      assert %{overhead: nil} = cost("deploy")
     end
   end
 end

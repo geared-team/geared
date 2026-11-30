@@ -109,6 +109,57 @@ defmodule GearedWeb.PracticesLiveTest do
     assert has_element?(view, "#dropped-parallel", "1 session left out")
   end
 
+  # A Skill tool call of `skill` in the session of `sessions/1` for `email`.
+  defp skill_run(team, email, skill) do
+    at = DateTime.add(DateTime.utc_now(), -14 * 86_400 + 60)
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.tool_result"},
+                  "attributes" => [
+                    attr("session.id", "#{team}-#{email}"),
+                    attr("user.email", email),
+                    attr("tool_use_id", "skill-#{email}"),
+                    attr("tool_name", "Skill"),
+                    attr("success", "true"),
+                    attr("tool_parameters", Jason.encode!(%{"skill_name" => skill}))
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  test "each skill that sessions ran is one more comparison with the same gate", %{conn: conn} do
+    sessions([{"web", "ana@acme.com"}, {"api", "bo@acme.com"}])
+    skill_run("web", "ana@acme.com", "review")
+    conn = admin(conn)
+
+    {:ok, view, _} = live(conn, ~p"/practices")
+    assert has_element?(view, "#practice-skill-review", "Sessions that ran this skill")
+    assert has_element?(view, "#gate-skill-review", "Needs")
+
+    assert has_element?(
+             view,
+             "#sessions-skill-review[href*='/sessions?'][href*='skill=review']"
+           )
+
+    assert has_element?(view, "#waiting-skills", "1 skill without enough data")
+    assert has_element?(view, "#difference-skill-review", "review: Needs")
+
+    assert get(conn, ~p"/export/practices").resp_body =~ "review,skill,"
+  end
+
   test "a member cannot open the page or export its rows, and has no link to it", %{conn: conn} do
     conn = log_in_user(conn, user_fixture(role: "member", teams: ["web"]))
 

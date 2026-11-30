@@ -10,7 +10,7 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
 
   # One interactive Claude Code session of `email`: a prompt `hours_ago`
   # hours before now, a model request `seconds` later and one call of each
-  # tool in `tools`.
+  # tool in `tools`. A tool "Skill:name" is a Skill tool call of the skill.
   defp session(id, email, hours_ago, tools, seconds \\ 600) do
     at = DateTime.add(DateTime.utc_now(), -hours_ago * 3600)
 
@@ -28,11 +28,24 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
         record.("api_request", seconds, [attr("request_id", "r-#{id}"), attr("cost_usd", "2.0")])
       ] ++
         for {tool, i} <- Enum.with_index(tools) do
-          record.("tool_result", 30 + i, [
-            attr("tool_name", tool),
-            attr("success", "true"),
-            attr("tool_use_id", "#{id}-#{i}")
-          ])
+          skill =
+            case tool do
+              "Skill:" <> name ->
+                [attr("tool_parameters", Jason.encode!(%{"skill_name" => name}))]
+
+              _ ->
+                []
+            end
+
+          record.(
+            "tool_result",
+            30 + i,
+            [
+              attr("tool_name", hd(String.split(tool, ":"))),
+              attr("success", "true"),
+              attr("tool_use_id", "#{id}-#{i}")
+            ] ++ skill
+          )
         end
 
     Ingest.ingest("logs", %{
@@ -84,6 +97,31 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
       closed_at: DateTime.add(now, -3600),
       synced_at: now
     })
+  end
+
+  defp filters do
+    now = DateTime.utc_now()
+    %{since: DateTime.add(now, -7 * 86_400), until: now, teams: :all, person: nil, agent: nil}
+  end
+
+  test "table/2: each skill that a session ran is a comparison of the sessions that ran it" do
+    session("k1", "ana@acme.dev", 3, ["Skill:review", "Edit"])
+    session("k2", "bo@acme.dev", 4, ["Skill:review", "Skill:deploy", "Edit"])
+    session("k3", "cy@acme.dev", 5, ["Edit"])
+    # k4 has no tool call, so it has no signal of a skill.
+    session("k4", "di@acme.dev", 6, [])
+    merged("k1", 1)
+
+    rows = SessionDrivers.table(filters())
+    review = Enum.find(rows, &(&1.key == "skill-review"))
+    deploy = Enum.find(rows, &(&1.key == "skill-deploy"))
+
+    # review has the most sessions, so it comes first of the skills.
+    assert Enum.find_index(rows, &(&1 == review)) < Enum.find_index(rows, &(&1 == deploy))
+    assert %{kind: :skill, label: "review", known: 3} = review
+    assert %{with: %{sessions: 2, deliveries: 1}, without: %{sessions: 1}} = review
+    assert %{known: 3, with: %{sessions: 1}, without: %{sessions: 2}} = deploy
+    assert {:sessions, _, _} = review.gate
   end
 
   test "sessions/1: the work type, the signals, the deliveries and the human time of each session" do

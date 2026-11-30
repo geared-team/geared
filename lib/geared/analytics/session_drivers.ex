@@ -6,7 +6,7 @@ defmodule Geared.Analytics.SessionDrivers do
   session, not a team week (`Geared.Analytics.Drivers`), so one team or a
   new install gets an answer.
 
-  A comparison (`practice/1`, `config_group/1`) is a map with `key`,
+  A comparison (`practice/1`, `skill/1`, `config_group/1`) is a map with `key`,
   `label`, `kind` and `flag`: a function of a session that returns true
   (with), false (without) or nil (no signal). Every comparison gets the
   same gate, the same interval and the same metrics, so a new kind, for
@@ -17,6 +17,10 @@ defmodule Geared.Analytics.SessionDrivers do
     `Geared.Analytics.Practices.signals/1`. A session without the signal of
     a practice is on neither side of that practice, so a missing signal is
     not "without".
+  - Skills: one comparison for each skill that a session of the window
+    ran (`Geared.Analytics.Skills.by_root/1`): the sessions that ran the
+    skill against the other sessions. The signal is the same as for the
+    practice "A skill": a tool call in the session.
   - Configuration groups: the sessions with a fingerprint
     (`Geared.Analytics.Configs`) of the group against the sessions with
     other fingerprints only. A session without a fingerprint in the window
@@ -79,12 +83,23 @@ defmodule Geared.Analytics.SessionDrivers do
   def min_deliveries, do: @min_deliveries
 
   @doc """
-  The comparisons (`compare/2`) of each practice and of each named
-  configuration group of `groups`, over the sessions of the filters.
+  The comparisons (`compare/2`) of each practice, of each skill that a
+  session ran (the most sessions first) and of each named configuration
+  group of `groups`, over the sessions of the filters.
   """
   def table(filters, groups \\ []) do
     sessions = sessions(filters)
-    rows = Enum.map(@practices, &practice(elem(&1, 0))) ++ Enum.map(groups, &config_group/1)
+
+    skills =
+      sessions
+      |> Enum.flat_map(&MapSet.to_list(&1.skills))
+      |> Enum.frequencies()
+      |> Enum.sort_by(fn {name, n} -> {-n, name} end)
+      |> Enum.map(&skill(elem(&1, 0)))
+
+    rows =
+      Enum.map(@practices, &practice(elem(&1, 0))) ++ skills ++ Enum.map(groups, &config_group/1)
+
     for row <- rows, do: compare(sessions, row)
   end
 
@@ -92,6 +107,19 @@ defmodule Geared.Analytics.SessionDrivers do
   def practice(key) do
     label = Enum.find_value(@practices, fn {k, l} -> k == key && l end)
     %{key: key, label: label, kind: :practice, flag: &flag(key, &1.signals)}
+  end
+
+  @doc """
+  The comparison of one skill: the sessions that ran it against the other
+  sessions with the signal of the practice "A skill".
+  """
+  def skill(name) do
+    %{
+      key: "skill-" <> String.replace(name, ~r/[^\w-]/, "-"),
+      label: name,
+      kind: :skill,
+      flag: fn s -> if Map.has_key?(s.signals, :skill), do: MapSet.member?(s.skills, name) end
+    }
   end
 
   @doc "The comparison of a named configuration group (`Geared.Analytics.Configs.Group`)."
@@ -110,12 +138,19 @@ defmodule Geared.Analytics.SessionDrivers do
   @doc """
   The sessions of the module doc, each with `root`, `type` (the work type),
   `cost`, `hours` (human hours), `deliveries`, `delivered` (1 with a
-  delivery, else 0), `escapes`, `signals` (`Practices.signals/1`) and
-  `configs` (the fingerprints of the session in the window).
+  delivery, else 0), `escapes`, `signals` (`Practices.signals/1`),
+  `configs` (the fingerprints of the session in the window) and `skills`
+  (the names of the skills that the session ran, `Skills.by_root/1`).
   """
   def sessions(filters) do
-    [base, signals, deliveries, configs] =
-      [&base/1, &Practices.signals/1, &Skills.deliveries/1, &Configs.fingerprints/1]
+    [base, signals, deliveries, configs, skills] =
+      [
+        &base/1,
+        &Practices.signals/1,
+        &Skills.deliveries/1,
+        &Configs.fingerprints/1,
+        &Skills.by_root/1
+      ]
       |> Task.async_stream(& &1.(filters), timeout: :infinity)
       |> Enum.map(fn {:ok, result} -> result end)
 
@@ -135,7 +170,8 @@ defmodule Geared.Analytics.SessionDrivers do
         delivered: if(ds == [], do: 0, else: 1),
         escapes: Enum.count(ds, &Deployments.escaped?(&1, deploy_repos)),
         signals: signals,
-        configs: Map.get(configs, r.root, [])
+        configs: Map.get(configs, r.root, []),
+        skills: Map.get(skills, r.root, MapSet.new())
       }
     end
   end

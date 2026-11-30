@@ -20,8 +20,8 @@ defmodule GearedWeb.ToolsetLive do
      call count opens its sessions, and a failure count opens
      `/tool-failures` with the same filters.
 
-  The skills also have the comparison of the sessions with and without
-  each skill, in a card of its own, so that it can move to another page.
+  The comparison of the sessions with and without each skill is on the
+  practices page (`GearedWeb.PracticesLive`).
 
   Tools and MCP servers come from `Geared.Analytics.Mcp`, skills from
   `Geared.Analytics.Skills`. `/mcp` and `/skills` redirect here
@@ -120,8 +120,7 @@ defmodule GearedWeb.ToolsetLive do
           runs: c.loads,
           cost: if(c.spend || c.overhead, do: c.total),
           per_run: c.per_load,
-          last_used: s.last_used,
-          verdict: c.verdict
+          last_used: s.last_used
         }
       end
 
@@ -238,8 +237,6 @@ defmodule GearedWeb.ToolsetLive do
       a: a,
       installed: Enum.take(a.skills, @chart_rows),
       loads: loads,
-      impact: Enum.filter(a.impact, &(&1.sessions > 0)),
-      verdicts: Map.new(rows, &{&1.name, &1.verdict}),
       cost_bars:
         for r <- Enum.take(by_cost, @chart_rows) do
           %{
@@ -252,8 +249,7 @@ defmodule GearedWeb.ToolsetLive do
                 skill: r.name
               )
           }
-        end,
-      synced: GearedWeb.Freshness.pull_requests()
+        end
     )
   end
 
@@ -420,15 +416,6 @@ defmodule GearedWeb.ToolsetLive do
           bucket={@bucket}
         />
         <.skill_notes :if={@kind == "skill"} a={@a} />
-      </.card>
-
-      <.card
-        :if={@kind == "skill"}
-        id="skills-impact"
-        title="Sessions with the skill against other sessions"
-        synced={@synced}
-      >
-        <.impact rows={@impact} verdicts={@verdicts} link={sessions_link(@range, @access)} />
       </.card>
     </Layouts.app>
     """
@@ -834,145 +821,4 @@ defmodule GearedWeb.ToolsetLive do
 
   defp count(1, noun), do: "1 #{noun}"
   defp count(n, noun), do: "#{Table.count(n)} #{noun}s"
-
-  ## Impact
-
-  @metrics [
-    {:leverage, :leverage, "Higher is better."},
-    {:cost, :cost_per_change, "Lower is better."},
-    {:slip, :escape_rate, "Lower is better."}
-  ]
-
-  attr :rows, :list, required: true
-  attr :verdicts, :map, required: true
-  attr :link, :any, required: true
-
-  defp impact(assigns) do
-    assigns = assign(assigns, metrics: @metrics)
-
-    ~H"""
-    <div :if={@rows != []} class="overflow-x-auto">
-      <table id="impact" class="w-full min-w-[640px] text-xs">
-        <thead>
-          <tr>
-            <.th>Skill</.th>
-            <.th numeric>Sessions</.th>
-            <.th :for={{_key, metric, hint} <- @metrics}>
-              {Metrics.name(metric)}
-              <span class="block font-normal normal-case tracking-normal">{hint}</span>
-            </.th>
-            <.th>Verdict</.th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr :for={row <- @rows} class="border-t border-border">
-            <td class="py-2 pr-4 font-medium">
-              <.link navigate={@link.(row.skill)} class="hover:text-accent-ink hover:underline">
-                {row.skill}
-              </.link>
-            </td>
-            <td class="py-2 pr-4 text-right tabular-nums">{row.sessions} / {row.comparable}</td>
-            <td :for={{key, _metric, _hint} <- @metrics} class="py-2 pr-4">
-              <.dot id={"impact-#{row.skill}-#{key}"} metric={key} value={Map.get(row, key)} />
-            </td>
-            <td class="py-2">
-              <span
-                id={"verdict-#{row.skill}"}
-                class={[
-                  "whitespace-nowrap rounded px-1.5 py-0.5",
-                  verdict_class(@verdicts[row.skill])
-                ]}
-              >
-                {verdict_label(@verdicts[row.skill])}
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <.empty :if={@rows == []}>No skill runs in this period.</.empty>
-    <p class="mt-3 text-xs text-muted-foreground">
-      Each dot is the difference from the interactive Claude Code sessions without the skill, with the same mix of teams, with a 90% band. The middle line is no difference. {Metrics.name(
-        :leverage
-      )} and {Metrics.name(:cost_per_change)} show the difference in percent, {Metrics.name(
-        :escape_rate
-      )} in percentage points. A difference needs {Skills.min_sessions()} sessions and {Skills.min_deliveries()} deliveries on each side. Sessions with a skill can have other tasks, so a difference is not a cause.
-    </p>
-    <p class="mt-2 text-xs text-muted-foreground">
-      Loss: a band is fully on the bad side. Pays off: the band of {Metrics.name(:leverage)} or {Metrics.name(
-        :cost_per_change
-      )} is fully on the good side. No gain found: there are enough sessions, but no band shows a loss or a gain.
-    </p>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :metric, :atom, required: true
-  attr :value, :map, default: nil
-
-  defp dot(%{value: nil} = assigns) do
-    ~H"""
-    <span id={@id} class="text-muted-foreground">Too few sessions</span>
-    """
-  end
-
-  defp dot(assigns) do
-    {w, h} = {160, 18}
-    v = assigns.value
-    # Percent for the two ratios, percentage points for the escape rate.
-    scale = if assigns.metric == :slip, do: 0.25, else: 1.0
-    clamp = fn x -> x |> max(-scale) |> min(scale) end
-    x = fn d -> w / 2 + clamp.(d) / scale * (w / 2 - 6) end
-    unit = if assigns.metric == :slip, do: " points", else: "%"
-    fmt = fn d -> "#{if d > 0, do: "+"}#{round(d * 100)}#{unit}" end
-
-    assigns =
-      assign(assigns,
-        w: w,
-        h: h,
-        cx: x.(v.difference),
-        x1: x.(v.low),
-        x2: x.(v.high),
-        label: fmt.(v.difference),
-        band: "#{fmt.(v.low)} to #{fmt.(v.high)}"
-      )
-
-    ~H"""
-    <span id={@id} class="inline-flex items-center gap-2">
-      <svg width={@w} height={@h} role="img" aria-label={"#{@label}, band #{@band}"}>
-        <title>{@label}, 90% band {@band}</title>
-        <line x1={@w / 2} x2={@w / 2} y1="1" y2={@h - 1} stroke="var(--border)" stroke-width="1" />
-        <line
-          x1={@x1}
-          x2={@x2}
-          y1={@h / 2}
-          y2={@h / 2}
-          stroke="var(--chart-1)"
-          stroke-opacity="0.3"
-          stroke-width="6"
-          stroke-linecap="round"
-        />
-        <circle
-          cx={@cx}
-          cy={@h / 2}
-          r="4"
-          fill="var(--chart-1)"
-          stroke="var(--card)"
-          stroke-width="2"
-        />
-      </svg>
-      <span class="w-16 tabular-nums">{@label}</span>
-    </span>
-    """
-  end
-
-  defp verdict_label(:not_used), do: "Not used"
-  defp verdict_label(:loss), do: "Loss"
-  defp verdict_label(:pays_off), do: "Pays off"
-  defp verdict_label(:no_gain), do: "No gain found"
-  defp verdict_label(_too_few), do: "Too few sessions"
-
-  defp verdict_class(:pays_off), do: "bg-success/15 text-success"
-  defp verdict_class(v) when v in [:loss, :not_used], do: "bg-warning/15 text-warning"
-  defp verdict_class(_verdict), do: "bg-muted text-muted-foreground"
 end

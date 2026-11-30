@@ -14,8 +14,8 @@ defmodule GearedWeb.PracticesLive do
   4. What the data shows: the differences whose interval excludes 0.
   5. Rows: one table of the comparisons with all metrics.
 
-  A comparison is a practice or a named configuration group
-  (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
+  A comparison is a practice, a skill that sessions ran, or a named
+  configuration group (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
   (#{30} sessions and #{10} deliveries on each side) and one interval
   (95%). Below the rows, admins name sets of configurations as groups.
 
@@ -200,9 +200,11 @@ defmodule GearedWeb.PracticesLive do
   end
 
   defp subject(%{kind: :config_group, label: label}), do: "the configuration group “#{label}”"
+  defp subject(%{kind: :skill, label: label}), do: "the skill “#{label}”"
   defp subject(%{label: label}), do: String.downcase(label)
 
   defp name(%{kind: :config_group, label: label}), do: "Configuration group “#{label}”"
+  defp name(%{kind: :skill, label: label}), do: "Skill “#{label}”"
   defp name(%{label: label}), do: label
 
   defp change(row, metric) do
@@ -281,6 +283,7 @@ defmodule GearedWeb.PracticesLive do
   def export(_range, _access, _params), do: :error
 
   defp kind(%{kind: :config_group}), do: "configuration group"
+  defp kind(%{kind: :skill}), do: "skill"
   defp kind(_row), do: "practice"
 
   defp files(c), do: c.parts |> Map.keys() |> Enum.sort() |> Enum.join(", ")
@@ -373,8 +376,8 @@ defmodule GearedWeb.PracticesLive do
             <span class="min-w-0 flex-1">{f.text}</span>
             <.change change={f.change} title="Difference from the sessions without it" />
             <.link
-              :if={f.row.kind == :config_group}
-              navigate={Filters.path(@range, @access, "/sessions", config_group: f.row.label)}
+              :if={sessions_dims(f.row)}
+              navigate={Filters.path(@range, @access, "/sessions", sessions_dims(f.row))}
               class="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
             >
               See sessions
@@ -545,6 +548,7 @@ defmodule GearedWeb.PracticesLive do
     %{rows: rows, metric: metric} = assigns
     sign = if Metrics.get(metric).direction == :down, do: -1, else: 1
     {shown, waiting} = Enum.split_with(rows, &(&1.effects[metric] != nil))
+    {waiting_skills, waiting} = Enum.split_with(waiting, &(&1.kind == :skill))
     shown = Enum.sort_by(shown, &(-sign * &1.effects[metric].difference))
 
     reach =
@@ -557,6 +561,7 @@ defmodule GearedWeb.PracticesLive do
       assign(assigns,
         shown: shown,
         waiting: waiting,
+        waiting_skills: waiting_skills,
         reach: reach,
         rate: Metrics.get(metric).rate
       )
@@ -607,6 +612,16 @@ defmodule GearedWeb.PracticesLive do
       >
         <span class="truncate text-muted-foreground" title={row.label}>{row.label}</span>
         <span class="text-xs text-muted-foreground">{waiting_text(row)}</span>
+      </div>
+      <div :if={@waiting_skills != []} id="waiting-skills" class="border-t border-border py-2">
+        <.how
+          summary={"#{count(length(@waiting_skills), "skill")} without enough data"}
+          class=""
+        >
+          <p :for={row <- @waiting_skills} id={"difference-#{row.key}"}>
+            {row.label}: {waiting_text(row)}
+          </p>
+        </.how>
       </div>
     </div>
     """
@@ -806,6 +821,14 @@ defmodule GearedWeb.PracticesLive do
                 </button>
               </div>
               <div class="text-muted-foreground">{detail(row)}</div>
+              <.link
+                :if={row.kind == :skill}
+                id={"sessions-#{row.key}"}
+                navigate={Filters.path(@range, @access, "/sessions", sessions_dims(row))}
+                class="text-accent-ink hover:underline"
+              >
+                See sessions
+              </.link>
               <div :if={row.known > 0} class="mt-1 space-y-0.5 text-muted-foreground tabular-nums">
                 <div>
                   With:
@@ -891,6 +914,13 @@ defmodule GearedWeb.PracticesLive do
     </div>
     """
   end
+
+  # The sessions list of a comparison: a configuration group or a skill.
+  defp sessions_dims(%{kind: :config_group, label: label}), do: [config_group: label]
+  defp sessions_dims(%{kind: :skill, label: label}), do: [skill: label]
+  defp sessions_dims(_row), do: nil
+
+  defp detail(%{kind: :skill}), do: "Sessions that ran this skill"
 
   defp detail(%{kind: :config_group, group: g}),
     do: "Configuration group of #{count(length(g.fingerprints), "configuration")}"
