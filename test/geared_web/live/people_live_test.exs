@@ -117,6 +117,9 @@ defmodule GearedWeb.PeopleLiveTest do
 
     {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#habit", "last 28 days")
+    assert has_element?(view, "#habit-line", "days on which each person worked")
+    assert has_element?(view, "#habit-how summary", "How are stages counted?")
+    assert has_element?(view, "#habit-how", "An active day has a human prompt")
 
     # A person link opens the same window, so the person page shows the same numbers.
     assert has_element?(view, ~s(#person-numbers-table a[href*="range=30d"]))
