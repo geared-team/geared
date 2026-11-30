@@ -366,7 +366,7 @@ defmodule GearedWeb.ContextLive do
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
           A loaded skill stays in the context, so every later request of the session pays to read it again. Claude Code reports the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1.
-          <.link navigate={~p"/skills"} class="underline">The skills page</.link>
+          <.link navigate={~p"/toolset?kind=skill"} class="underline">The toolset page</.link>
           shows which skills people have installed and run, and what each skill costs.
         </p>
       </.card>
