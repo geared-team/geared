@@ -25,7 +25,8 @@ defmodule Geared.Analytics.Overview do
     after it reached production, or in a failed or rolled back deployment.
     The other repositories use the merge rule: reverted on the default
     branch, or the checks on the merge commit (or the pushed commit)
-    failed.
+    failed. `escaped` is the count of the escaped deliveries, and `escape`
+    is that count divided by the deliveries, so the two always agree.
   - The size of a delivery is the lines added plus the lines deleted of a
     merged pull request. A direct push has no line counts, so
     `median_size` is the median over the merged pull requests of
@@ -138,6 +139,7 @@ defmodule Geared.Analytics.Overview do
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
     count = length(deliveries)
+    escaped = Enum.count(deliveries, &Deployments.escaped?(&1, deploy_repos))
     autonomous = Enum.count(deliveries, &(&1.mode == :autonomous))
     deployed = Enum.filter(deliveries, &MapSet.member?(deploy_repos, &1.repo))
 
@@ -180,8 +182,8 @@ defmodule Geared.Analytics.Overview do
           do: Enum.count(rework_known, &(&1.commits_after_open > 0)) / length(rework_known)
         ),
       rejected: if(resolved != [], do: (length(resolved) - length(merged)) / length(resolved)),
-      escape:
-        if(count > 0, do: Enum.count(deliveries, &Deployments.escaped?(&1, deploy_repos)) / count),
+      escaped: escaped,
+      escape: if(count > 0, do: escaped / count),
       escape_rules: %{production: length(deployed), merge: count - length(deployed)},
       production: %{
         deliveries: length(deployed),

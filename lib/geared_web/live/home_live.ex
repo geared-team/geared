@@ -5,12 +5,15 @@ defmodule GearedWeb.HomeLive do
 
   1. The question, as the title.
   2. The answer: one sentence (`GearedWeb.Answers.overall/2`) and the
-     three numbers, Leverage, Cost and Slip, with their change, base counts
-     and low confidence label. One freshness line for the page.
+     three totals, Delivered, Spend and Human time, with their change. The
+     ratios that give the verdict are a second line under the totals, with
+     their base counts and low confidence label: the changes per human
+     hour and the reverted or failed count under Delivered, the cost per change under Spend. One freshness
+     line for the page.
   3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
   4. Focus: the top 3 trim findings, with a link to all of them.
-  5. Breakdown: the Leverage map with a dot for each person, the three
-     numbers week by week, and the numbers by team when an admin made
+  5. Breakdown: the map of changes per human hour with a dot for each person, the three
+     totals week by week, and the numbers by team when an admin made
      teams (`Geared.Accounts.teams?/0`).
   6. Rows: the metrics of the registry for the window, or for 3 calendar
      months side by side (`view=month`), with "Copy as text".
@@ -29,6 +32,14 @@ defmodule GearedWeb.HomeLive do
   alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleSections, PeopleViz, Review, Table}
 
   @focus 3
+
+  # The three totals: the metric, the ratios of its second line, the answer
+  # of `GearedWeb.Answers.answers/3` with its caveats, and the link.
+  @totals [
+    {:deliveries, [:leverage, :escaped], :ratio, "Open the merged pull requests"},
+    {:spend, [:cost_per_change], nil, "Open the sessions"},
+    {:human_hours, [], nil, "Open human attention"}
+  ]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -103,8 +114,7 @@ defmodule GearedWeb.HomeLive do
       synced: first.synced,
       teams?: first.teams?,
       review: review,
-      overall: Answers.overall(review.answers, review.compared),
-      links: Leverage.links(filters, range_query),
+      overall: Answers.overall(overview.total, review.answers),
       findings: Enum.map(second.findings, &Leverage.with_range(&1, range_query)),
       people: visible_people(second.people, access.visible),
       weeks: weeks(overview.total.days, period.previous && period.previous.days),
@@ -125,12 +135,9 @@ defmodule GearedWeb.HomeLive do
   the period and of the period before (`total.days` of
   `Geared.Analytics.overview/2`). The days group into weeks back from the
   newest day, and only whole weeks show. A day at the edge of both periods
-  adds up. Each week has its last day, its three numbers (nil without a
-  base) and whether each number is low confidence.
+  adds up. Each week has its last day and its three totals.
   """
   def weeks(days, previous_days) do
-    few = &(&1 < Metrics.low_confidence_events())
-
     ((days || []) ++ (previous_days || []))
     |> Enum.group_by(& &1.day)
     |> Enum.map(fn {day, rows} ->
@@ -143,15 +150,12 @@ defmodule GearedWeb.HomeLive do
     |> Enum.reverse()
     |> Enum.map(fn week ->
       sum = &Enum.sum_by(week, fn d -> Map.fetch!(d, &1) end)
-      {deliveries, interactive, hours} = {sum.(:deliveries), sum.(:interactive), sum.(:hours)}
 
       %{
         until: hd(week).day,
-        leverage: if(hours > 0, do: interactive / hours),
-        cost: if(deliveries > 0, do: sum.(:spend) / deliveries),
-        slip: if(deliveries > 0, do: sum.(:escaped) / deliveries),
-        few_leverage: few.(interactive) or few.(hours),
-        few: few.(deliveries)
+        deliveries: sum.(:deliveries),
+        spend: sum.(:spend),
+        human_hours: sum.(:hours)
       }
     end)
   end
@@ -191,6 +195,7 @@ defmodule GearedWeb.HomeLive do
       assign(assigns,
         signals: signals(assigns),
         metrics: metrics(assigns),
+        totals: @totals,
         focus:
           if(assigns.all_findings?,
             do: assigns.findings,
@@ -228,29 +233,14 @@ defmodule GearedWeb.HomeLive do
           <span>{@overall.text}</span>
         </p>
         <div class="grid gap-3 lg:grid-cols-3">
-          <.score
-            id="ratio"
-            label="Leverage"
-            answer={@review.answers.ratio}
-            cell={hd(@review.columns).cells.leverage}
-            href={@links.ratio}
-            link="Open the merged pull requests"
-          />
-          <.score
-            id="friction"
-            label="Cost"
-            answer={@review.answers.friction}
-            cell={hd(@review.columns).cells.cost_per_change}
-            href={@links.friction}
-            link="Open the sessions"
-          />
-          <.score
-            id="slip"
-            label="Slip"
-            answer={@review.answers.slip}
-            cell={hd(@review.columns).cells.escape_rate}
-            href={@links.slip}
-            link="Open the escaped pull requests"
+          <.total
+            :for={{metric, ratios, answer, link} <- @totals}
+            id={"total-#{metric}"}
+            metric={metric}
+            cells={hd(@review.columns).cells}
+            ratios={ratios}
+            answer={answer && @review.answers[answer]}
+            link={link}
           />
         </div>
         <div
@@ -290,7 +280,7 @@ defmodule GearedWeb.HomeLive do
           </ul>
           <.empty :if={@signals == []}>No signal passed its gate in this window.</.empty>
           <p class="mt-3 text-xs text-muted-foreground">
-            A signal is a verdict, so it waits for evidence: a change of the three numbers that is not within noise, a tool that fails much more often than before, an agent that stops sending, a day of spend far above normal, or a forecast over the budget. The alerts to Slack use the same rules.
+            A signal is a verdict, so it waits for evidence: a move in the changes per human hour, the cost per change or the reverted or failed share that is not within noise, a tool that fails much more often than before, an agent that stops sending, a day of spend far above normal, or a forecast over the budget. The alerts to Slack use the same rules.
           </p>
         </.card>
 
@@ -308,12 +298,12 @@ defmodule GearedWeb.HomeLive do
         </Leverage.trim>
       </div>
 
-      <.card id="leverage" title="Leverage by person">
+      <.card id="leverage" title="Changes per human hour, by person">
         <div class="mx-auto max-w-3xl">
           <PeopleViz.person_map id="leverage-map" people={PeopleSections.map_points(@people)} />
         </div>
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is one person in this period: human hours across, deliveries of interactive sessions up. The rays are Leverage: a dot on a steeper ray gets more changes from each hour. The color is the escape rate of the person, so the map also shows Slip.
+          Each dot is one person in this period: human hours across, deliveries of interactive sessions up. The rays show changes per human hour: a dot on a steeper ray gets more changes from each hour. The color is the share of the changes of the person that were reverted or failed.
           <span :if={@access.visible != :all}>
             You see only your own dot. Admins and leads see every person.
           </span>
@@ -329,17 +319,15 @@ defmodule GearedWeb.HomeLive do
 
       <.card id="weeks" title="Week by week">
         <div :if={@weeks != []} class="grid gap-6 lg:grid-cols-3">
-          <div :for={{key, name, metric} <- weekly()} id={"weeks-#{key}"}>
-            <h3 class="text-sm font-medium">{name}</h3>
+          <div :for={{metric, _, _, _} <- @totals} id={"weeks-#{metric}"}>
+            <h3 class="text-sm font-medium">{Metrics.name(metric)}</h3>
             <p class="text-xs text-muted-foreground">{Metrics.short(metric)}</p>
             <PeopleViz.trend_line
-              id={"weeks-#{key}-chart"}
-              label={"#{name} week by week"}
-              points={
-                for w <- @weeks,
-                    do: {w.until, w[key], if(key == :leverage, do: w.few_leverage, else: w.few)}
-              }
+              id={"weeks-#{metric}-chart"}
+              label={"#{Metrics.name(metric)} week by week"}
+              points={for w <- @weeks, do: {w.until, w[metric], false}}
               format={&Metrics.format(metric, &1)}
+              axis_format={axis_format(metric)}
             />
           </div>
         </div>
@@ -347,7 +335,7 @@ defmodule GearedWeb.HomeLive do
           The chart needs at least one whole week. Select a longer range.
         </.empty>
         <p class="mt-2 text-xs text-muted-foreground">
-          Each point is one week of this period, and of the period before it when the data covers it: the same data as the change of each number. A hollow point has fewer than {Metrics.low_confidence_events()} deliveries, or {Metrics.low_confidence_events()} human hours for Leverage, so it is low confidence.
+          Each point is one week of this period, and of the period before it when the data covers it: the same data as the change of each total.
         </p>
       </.card>
 
@@ -412,7 +400,7 @@ defmodule GearedWeb.HomeLive do
         </div>
         <CostViz.coverage id="team-coverage" noun="Teams" coverage={@teams.coverage} />
         <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Delivered counts the deliveries of all sessions. Leverage counts only the interactive deliveries, because an autonomous session has no human hours. The token cost per delivered change divides all agent spend at API list price by the deliveries, so work that did not ship counts too. Unassigned is the work of sessions without a team.
+          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Delivered counts the deliveries of all sessions. Changes per human hour counts only the interactive deliveries, because an autonomous session has no human hours. The cost per change divides all agent spend at API list price by the deliveries, so work that did not ship counts too. Unassigned is the work of sessions without a team.
         </p>
       </.card>
 
@@ -473,72 +461,93 @@ defmodule GearedWeb.HomeLive do
     """
   end
 
-  defp weekly do
-    [
-      {:leverage, "Leverage", :leverage},
-      {:cost, "Cost", :cost_per_change},
-      {:slip, "Slip", :escape_rate}
-    ]
-  end
-
   attr :id, :string, required: true
-  attr :label, :string, required: true
-  attr :answer, :map, required: true, doc: "an answer of `GearedWeb.Answers.answers/3`"
-  attr :cell, :map, required: true, doc: "the cell of the metric in `GearedWeb.Review.period/5`"
-  attr :href, :string, default: nil, doc: "the list behind the answer"
+  attr :metric, :atom, required: true, doc: "the total, a metric of `GearedWeb.Metrics`"
+  attr :cells, :map, required: true, doc: "the cells of `GearedWeb.Review.period/5`"
+  attr :ratios, :list, required: true, doc: "the metrics of the second line"
+  attr :answer, :map, default: nil, doc: "an answer of `GearedWeb.Answers.answers/3`"
   attr :link, :string, required: true
 
-  # One of the three numbers: the value and its change, the base counts, the
-  # metric with its base and the low confidence label, then the sentence.
-  defp score(assigns) do
+  # One of the three totals: the value and its change, the metric with its
+  # base, then the ratios of the second line with their base counts, change
+  # and low confidence label. A ratio that Geared cannot know ("–") does
+  # not show. When the answer has no value, its sentence says why, for
+  # example that Geared needs a GitHub token.
+  defp total(assigns) do
+    assigns =
+      assign(assigns,
+        cell: assigns.cells[assigns.metric],
+        lines: for(m <- assigns.ratios, assigns.cells[m].value != "–", do: {m, assigns.cells[m]})
+      )
+
     ~H"""
     <div id={@id} class="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5">
-      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">{@label}</div>
-      <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
-          {@answer.value}
-        </span>
-        <.change :if={@answer.change} id={"#{@id}-change"} change={@answer.change} />
+      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">
+        {Metrics.name(@metric)}
       </div>
-      <p :if={@cell.detail} id={"#{@id}-base"} class="mt-2 text-sm tabular-nums">
-        {@cell.detail}
-        <.low_confidence
-          :if={@answer.low_confidence}
-          id={"#{@id}-low-confidence"}
-          n={elem(@answer.low_confidence, 0)}
-          unit={elem(@answer.low_confidence, 1)}
-          class="ml-1"
-        />
+      <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span id={"#{@id}-value"} class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
+          {@cell.value}
+        </span>
+        <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
+      </div>
+      <p id={"#{@id}-metric"} class="mt-2 text-xs text-muted-foreground">
+        {Metrics.label(@metric)}
       </p>
-      <p id={"#{@id}-metric"} class="mt-1 text-xs text-muted-foreground">
-        {Metrics.label(@answer.metric)}
+      <dl :if={@lines != []} class="mt-3 space-y-2 border-t border-border pt-3">
+        <div :for={{m, c} <- @lines} id={"#{@id}-#{m}"}>
+          <dt class="text-xs text-muted-foreground" title={Metrics.label(m)}>{Metrics.name(m)}</dt>
+          <dd class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span class="text-lg font-semibold tabular-nums">{c.value}</span>
+            <span :if={c.detail} class="text-sm tabular-nums">{c.detail}</span>
+            <.change :if={c.change} id={"#{@id}-#{m}-change"} change={c.change} />
+            <.low_confidence
+              :if={c.low_confidence}
+              id={"#{@id}-#{m}-low-confidence"}
+              n={elem(c.low_confidence, 0)}
+              unit={elem(c.low_confidence, 1)}
+            />
+          </dd>
+        </div>
+      </dl>
+      <p
+        :if={@answer && @answer.value == "–"}
+        id={"#{@id}-hint"}
+        class="mt-3 border-t border-border pt-3 text-xs text-muted-foreground"
+      >
+        {@answer.sentence}
       </p>
-      <p :if={@answer[:size]} id={"#{@id}-size"} class="mt-2 text-xs">
+      <p :if={@answer && @answer[:size]} id={"#{@id}-size"} class="mt-2 text-xs">
         <span class="text-muted-foreground">{Metrics.name(:median_size)}:</span>
         <span class="font-semibold tabular-nums">{@answer.size.value}</span>
         <.change :if={@answer.size.change} change={@answer.size.change} class="ml-1" />
       </p>
       <p
-        :if={@answer[:size] && @answer.size.warning}
+        :if={@answer && @answer[:size] && @answer.size.warning}
         id={"#{@id}-size-warning"}
         class="mt-2 flex gap-2 text-xs text-warning"
       >
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.size.warning}
       </p>
-      <p :if={@answer[:caveat]} class="mt-2 flex gap-2 text-xs text-warning">
+      <p :if={@answer && @answer[:caveat]} class="mt-2 flex gap-2 text-xs text-warning">
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.caveat}
       </p>
-      <p class="mt-3 text-xs text-muted-foreground">{@answer.sentence}</p>
       <.link
-        :if={@href}
         id={"#{@id}-link"}
-        navigate={@href}
+        navigate={@cell.href}
         class="mt-auto pt-3 text-sm font-medium text-accent-ink hover:underline"
       >
         {@link} <.icon name="hero-arrow-right-micro" class="size-4" />
       </.link>
     </div>
     """
+  end
+
+  # Money on an axis has whole dollars, so the ticks fit.
+  defp axis_format(metric) do
+    if Metrics.get(metric).unit == "USD",
+      do: &GearedWeb.Format.usd_short/1,
+      else: &Metrics.format(metric, &1)
   end
 
   attr :cell, :map, required: true

@@ -30,7 +30,9 @@ defmodule GearedWeb.Review do
   alias Geared.Analytics.{Alerts, Burn, Permissions}
   alias GearedWeb.{Answers, Filters, Format, Metrics}
 
-  @metrics ~w(leverage interactive_deliveries deliveries human_hours cost_per_change spend escape_rate pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
+  # The three totals of the home page and the escaped count lead, then the
+  # ratios under them.
+  @metrics ~w(deliveries escaped spend human_hours leverage cost_per_change escape_rate interactive_deliveries pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
 
   # The metrics that add up over a window. A part of a month has no change
   # of these.
@@ -38,6 +40,12 @@ defmodule GearedWeb.Review do
 
   # The metrics of the three answers of the home page.
   @answers %{leverage: :ratio, cost_per_change: :friction, escape_rate: :slip}
+
+  # The escaped count is the escape rate as a count, so its change and low
+  # confidence label are those of the escape rate. A count of escapes rises
+  # with the deliveries, so its own change would read worse when only the
+  # deliveries grew.
+  @judged_by %{escaped: :escape_rate}
 
   # The list behind each metric: the page and the clicked dimension.
   @targets %{
@@ -48,6 +56,7 @@ defmodule GearedWeb.Review do
     cost_per_change: {"/sessions", []},
     spend: {"/sessions", []},
     escape_rate: {"/outcomes#pull-requests", escaped: "1"},
+    escaped: {"/outcomes#pull-requests", escaped: "1"},
     pull_requests: {"/outcomes#pull-requests", []},
     sessions: {"/sessions", []},
     approvals_by_hand: {"/permissions", []},
@@ -76,8 +85,7 @@ defmodule GearedWeb.Review do
   length before it, from `period` (`Geared.Analytics.period/1`) and
   `extras` (`extras/1`). `range_query` is the window in the URL of the
   links (`GearedWeb.DateRange.query/1`), and `label` names the window.
-  `compared` names the window before, or is nil when the data does not
-  cover it. It has no signals of the alert rules (`alert_signals/3`).
+  It has no signals of the alert rules (`alert_signals/3`).
   """
   def period(filters, range_query, label, period, extras) do
     total = period.overview.total
@@ -104,15 +112,13 @@ defmodule GearedWeb.Review do
       end)
 
     days = round(DateTime.diff(filters.until, filters.since) / 86_400)
-    compared = if before, do: "the #{days(days)} before"
 
     %{
       view: :period,
       answers: answers,
-      compared: compared,
       window:
         if(before,
-          do: "#{label}, compared with #{compared}.",
+          do: "#{label}, compared with the #{days(days)} before.",
           else: "#{label}. The data does not cover the #{days(days)} before, so no change shows."
         ),
       columns: [%{id: "period", label: label, partial: false, cells: cells}],
@@ -240,6 +246,8 @@ defmodule GearedWeb.Review do
   def value(:cost_per_change, r), do: r.spend_per_delivery
   def value(:spend, r), do: r.spend
   def value(:escape_rate, r), do: r[:escape]
+  def value(:escaped, %{deliveries: 0}), do: nil
+  def value(:escaped, r), do: r.escaped
   def value(:pull_requests, r), do: r.pull_requests
   def value(:sessions, r), do: r.sessions
   def value(:approvals_by_hand, r), do: r.approvals
@@ -255,10 +263,13 @@ defmodule GearedWeb.Review do
   defp detail(:cost_per_change, r),
     do: "#{Format.usd(r.spend)} for #{count(r.deliveries, "delivery", "deliveries")}"
 
-  defp detail(:escape_rate, %{deliveries: 0}), do: "no delivery"
+  defp detail(metric, %{deliveries: 0}) when metric in [:escape_rate, :escaped],
+    do: "no delivery"
 
   defp detail(:escape_rate, r),
-    do: "#{round(r.escape * r.deliveries)} of #{count(r.deliveries, "delivery", "deliveries")}"
+    do: "#{r.escaped} of #{count(r.deliveries, "delivery", "deliveries")}"
+
+  defp detail(:escaped, r), do: "of #{count(r.deliveries, "delivery", "deliveries")}"
 
   defp detail(:tool_failure_rate, r),
     do: "#{GearedWeb.Table.count(r.tool_failures)} of #{count(r.tool_calls, "call", "calls")}"
@@ -280,7 +291,7 @@ defmodule GearedWeb.Review do
   end
 
   defp cell(metric, row, range_query, filters, judge) do
-    {change, low} = judge.(metric)
+    {change, low} = judge.(Map.get(@judged_by, metric, metric))
     {target, dims} = @targets[metric]
 
     %{

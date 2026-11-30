@@ -33,13 +33,26 @@ defmodule GearedWeb.HomeLiveTest do
     :ok
   end
 
-  test "home answers the question, with the three numbers and the breakdown", %{conn: conn} do
+  test "home answers the question, with the three totals and the breakdown", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    assert has_element?(view, "#overall", "No change to compare yet")
-    assert has_element?(view, "#ratio")
-    assert has_element?(view, "#friction", "$2.50")
-    assert has_element?(view, "#slip")
+    # Only OpenTelemetry and no linked pull request: Spend and Human time still
+    # answer, and Delivered names the next step.
+    assert has_element?(view, "#overall", "Agents used $2.50 and 0.0 h of your people.")
+    assert has_element?(view, "#overall", "Install the hook")
+    assert has_element?(view, "#total-spend-value", "$2.50")
+    assert has_element?(view, "#total-spend-metric", "at API list price")
+    assert has_element?(view, "#total-deliveries-value", "0")
+    assert has_element?(view, "#total-deliveries-hint", "Install the hook")
+    assert has_element?(view, "#total-human_hours")
+    # A ratio with a base of 0 does not show, and no headline is a dash.
+    refute has_element?(view, "#total-deliveries-leverage")
+    refute has_element?(view, "#total-deliveries-escaped")
+    refute has_element?(view, "#total-spend-cost_per_change")
+
+    for m <- ~w(deliveries spend human_hours),
+        do: refute(has_element?(view, "#total-#{m}-value", "–"))
+
     assert has_element?(view, "#leverage-map")
     assert has_element?(view, "#weeks")
     assert has_element?(view, "#review-period-spend", "$2.50")
@@ -80,17 +93,12 @@ defmodule GearedWeb.HomeLiveTest do
     now = for d <- 7..14, do: day.(d, 2, 0)
     before = for d <- 0..7, do: day.(d, 1, if(d == 7, do: 1, else: 0))
 
-    # Day 0 is not in a whole week.
-    assert [first, last] = GearedWeb.HomeLive.weeks(now, before)
-    assert {first.until, last.until} == {~D[2026-11-08], ~D[2026-11-15]}
-    # Day 7 is in both periods: 2 + 1 deliveries, 1 escaped, in 2 hours.
-    assert first.leverage == 9 / 8
-    assert first.slip == 1 / 9
-    assert first.cost == 10.0
-    assert last.leverage == 2.0
-    assert first.few and not last.few
-    # 7 human hours are too few for Leverage.
-    assert last.few_leverage
+    # Day 0 is not in a whole week. Day 7 is in both periods: 2 + 1
+    # deliveries in 2 hours.
+    assert GearedWeb.HomeLive.weeks(now, before) == [
+             %{until: ~D[2026-11-08], deliveries: 9, spend: 90.0, human_hours: 8.0},
+             %{until: ~D[2026-11-15], deliveries: 14, spend: 140.0, human_hours: 7.0}
+           ]
   end
 
   test "an old review link opens home with the same query", %{conn: conn} do
@@ -130,7 +138,7 @@ defmodule GearedWeb.HomeLiveTest do
     })
 
     {:ok, view, _html} = live(conn, ~p"/")
-    assert has_element?(view, "#friction", "$2.51")
+    assert has_element?(view, "#total-spend-value", "$2.51")
 
     {:ok, usage, _html} = live(conn, ~p"/usage")
     render_async(usage)
@@ -214,9 +222,9 @@ defmodule GearedWeb.HomeLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d")
 
-    assert has_element?(view, "#ratio-size", "45 lines")
-    assert has_element?(view, "#ratio-size", "↓ 63%")
-    assert has_element?(view, "#ratio-size-warning", "The median size fell by 63%")
+    assert has_element?(view, "#total-deliveries-size", "45 lines")
+    assert has_element?(view, "#total-deliveries-size", "↓ 63%")
+    assert has_element?(view, "#total-deliveries-size-warning", "The median size fell by 63%")
   end
 
   test "Leverage shows deliveries per human hour with 2 decimals", %{conn: conn} do
@@ -225,7 +233,7 @@ defmodule GearedWeb.HomeLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d")
 
-    assert has_element?(view, "#ratio", "4.00 / h")
+    assert has_element?(view, "#total-deliveries-leverage", "4.00 / h")
     assert has_element?(view, "#by-team-platform", "4.00")
 
     {:ok, people, _html} = live(conn, ~p"/people?range=7d")
@@ -281,7 +289,7 @@ defmodule GearedWeb.HomeLiveTest do
     yesterday = Date.utc_today() |> Date.add(-1) |> Date.to_iso8601()
 
     {:ok, view, _html} = live(conn, ~p"/?#{%{from: yesterday, to: yesterday, team: "platform"}}")
-    refute has_element?(view, "#friction", "$2.50")
+    refute has_element?(view, "#total-spend-value", "$2.50")
     assert has_element?(view, ~s(#date-range[data-custom="true"]))
     refute has_element?(view, ~s(#range-30d[aria-current]))
 
@@ -289,7 +297,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, ~s(a[href*="from=#{yesterday}"]), "All teams")
 
     {:ok, view, _html} = live(conn, ~p"/?#{%{from: yesterday, to: today}}")
-    assert has_element?(view, "#friction", "$2.50")
+    assert has_element?(view, "#total-spend-value", "$2.50")
   end
 
   test "a waste node of the cost flow on the usage page links to its sessions", %{conn: conn} do
