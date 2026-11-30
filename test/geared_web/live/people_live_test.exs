@@ -140,8 +140,6 @@ defmodule GearedWeb.PeopleLiveTest do
            |> LazyHTML.from_fragment()
            |> LazyHTML.query("#supervision-table tbody tr")
            |> Enum.count() == 9
-
-    assert has_element?(view, "#modes-sessions")
   end
 
   test "home and a view without a viewer show a team of one person", %{conn: conn} do

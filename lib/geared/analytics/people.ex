@@ -205,42 +205,6 @@ defmodule Geared.Analytics.People do
     end)
   end
 
-  @doc """
-  The sessions of each person in the window, with start, end and agent, and
-  the times of their commits and of the links to pull requests that merged.
-  For the session loom. A subagent thread is part of its main session.
-  """
-  def loom(filters) do
-    sessions =
-      Rollups.all(
-        "session_hours",
-        filters,
-        """
-        SELECT root AS id, person, max(agent) AS agent, min(first) AS start, max(last) AS finish
-        FROM rows WHERE events > 0 GROUP BY root, person
-        """
-      )
-      |> Enum.map(&%{&1 | start: utc(&1.start), finish: utc(&1.finish)})
-
-    ids = Enum.map(sessions, & &1.id)
-
-    marks =
-      from(e in Event,
-        left_join: p in Geared.Outcomes.PullRequest,
-        on: e.kind == "pull_request" and p.url == fragment("?->>'url'", e.data),
-        where:
-          e.session_id in ^ids and
-            (e.kind == "commit" or (e.kind == "pull_request" and p.state == "merged")),
-        select: {e.session_id, e.kind, e.time}
-      )
-      |> Repo.all()
-      |> Enum.group_by(&elem(&1, 0), fn {_, kind, time} -> {kind, time} end)
-
-    sessions
-    |> Enum.map(&Map.put(&1, :marks, Map.get(marks, &1.id, [])))
-    |> Enum.group_by(& &1.person)
-  end
-
   # The versioned threshold of the low confidence label (`config.exs`).
   @low_confidence Application.compile_env!(:geared, :low_confidence)
   @min_deliveries @low_confidence[:events]
@@ -373,19 +337,24 @@ defmodule Geared.Analytics.People do
   end
 
   @doc """
-  The median cost per delivered change of the people of `team` in the
-  filters, over the people with a delivery, and the count of those people:
-  `%{median, people}`. The person filter goes away. A nil team gives the
-  median over everyone in the teams of the filters.
+  The medians of the ratios of the people of `team` in the filters, for
+  the coaching summary of the person page: `%{leverage: %{median, people},
+  cost_per_change: %{median, people}}`. Each median is over the people with
+  a value, and `people` is their count. The person filter goes away, and
+  the sessions without a person do not count. A nil team gives the medians
+  over everyone in the teams of the filters. No rank: the result has no
+  value of another person.
   """
-  def team_cost(filters, team) do
-    costs =
+  def medians(filters, team) do
+    rows =
       %{filters | person: nil, teams: if(team, do: [team], else: filters.teams)}
       |> Overview.by_person()
-      |> Enum.map(& &1.spend_per_delivery)
-      |> Enum.reject(&is_nil/1)
+      |> Enum.filter(& &1.person)
 
-    %{median: Practices.median(costs), people: length(costs)}
+    Map.new([leverage: :ratio, cost_per_change: :spend_per_delivery], fn {metric, field} ->
+      values = for r <- rows, v = Map.fetch!(r, field), v != nil, do: v
+      {metric, %{median: Practices.median(values), people: length(values)}}
+    end)
   end
 
   @doc "The agent pull requests from the sessions of one person, newest first."

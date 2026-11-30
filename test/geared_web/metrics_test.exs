@@ -60,12 +60,12 @@ defmodule GearedWeb.MetricsTest do
   test "the low confidence label counts the base of each metric" do
     row = %{deliveries: 12, autonomous_deliveries: 4, human_hours: 30.0, sized: 3}
 
-    assert Metrics.low_confidence(:leverage, row) == {8, "deliveries"}
+    assert Metrics.low_confidence(:leverage, row) == {8, "changes"}
     assert Metrics.low_confidence(:cost_per_change, row) == nil
     assert Metrics.low_confidence(:median_size, row) == {3, "pull requests"}
 
     hours = %{row | autonomous_deliveries: 0, human_hours: 9.7}
     assert Metrics.low_confidence(:leverage, hours) == {9, "human hours"}
-    assert Metrics.low_confidence_text(1, "deliveries") == "Low confidence: 1 delivery"
+    assert Metrics.low_confidence_text(1, "changes") == "Low confidence: 1 change"
   end
 end

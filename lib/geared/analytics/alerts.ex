@@ -19,6 +19,12 @@ defmodule Geared.Analytics.Alerts do
     the `baseline_days` before the last `silent_hours`, and no event in the
     last `silent_hours`. The team of an event is the team of its session,
     as in `Geared.Rollups`. A session without a team gives team nil.
+
+  Both conditions take `by`: `:team` checks each team on its own, and
+  `:org` checks the whole org as one group with team nil, for an org that
+  does not use teams (`Geared.Accounts.teams?/0`). With `:org`, the team
+  names that old tokens still send do not split a condition, and the gate
+  counts the events of all teams together.
   """
 
   alias Geared.{Repo, Rollups}
@@ -33,20 +39,21 @@ defmodule Geared.Analytics.Alerts do
   @doc """
   The calls and failures of each team and tool in the window before `now`
   and in the baseline before it, for the teams of `filters` (`:all` or a
-  list). Each row has `team`, `tool`, `calls`, `failures`, `rate`,
-  `before_calls`, `before_failures`, `before_rate` (nil without calls) and
-  `jump`, true when the row passes the gate. Rows with a jump come first.
+  list), grouped `by` `:team` or `:org`. Each row has `team`, `tool`,
+  `calls`, `failures`, `rate`, `before_calls`, `before_failures`,
+  `before_rate` (nil without calls) and `jump`, true when the row passes
+  the gate. Rows with a jump come first.
   """
-  def tool_failures(filters, now) do
+  def tool_failures(filters, now, by \\ :team) do
     window = DateTime.add(now, -@tool[:window_hours] * 3600)
     base = Map.merge(filters, %{person: nil, agent: nil})
 
     %{now: current, before: before} =
       Geared.Analytics.concurrently(%{
-        now: fn -> tools(Map.merge(base, %{since: window, until: now})) end,
+        now: fn -> tools(Map.merge(base, %{since: window, until: now}), by) end,
         before: fn ->
           since = DateTime.add(window, -@tool[:baseline_days] * 86_400)
-          tools(Map.merge(base, %{since: since, until: window}))
+          tools(Map.merge(base, %{since: since, until: window}), by)
         end
       })
 
@@ -78,7 +85,7 @@ defmodule Geared.Analytics.Alerts do
   defp rate(%{calls: 0}), do: nil
   defp rate(%{calls: calls, failures: failures}), do: failures / calls
 
-  defp tools(filters) do
+  defp tools(filters, by) do
     Rollups.all(
       "session_hour_tools",
       filters,
@@ -87,17 +94,28 @@ defmodule Geared.Analytics.Alerts do
       FROM rows WHERE tool IS NOT NULL GROUP BY 1, 2 HAVING sum(calls) > 0
       """
     )
-    |> Map.new(&{{&1.team, &1.tool}, %{calls: &1.calls, failures: &1.failures}})
+    |> Enum.reduce(%{}, fn r, acc ->
+      Map.update(
+        acc,
+        {group(by, r.team), r.tool},
+        %{calls: r.calls, failures: r.failures},
+        &%{calls: &1.calls + r.calls, failures: &1.failures + r.failures}
+      )
+    end)
   end
+
+  defp group(:team, team), do: team
+  defp group(:org, _team), do: nil
 
   @doc """
   The sources of the teams of `filters` with events in the baseline or
-  since, at `now`. Each row has `team`, `agent`, `source` (`"otel"` or
-  `"hook"`), `events` (in the baseline), `last` (the newest event) and
-  `silent`, true when the row passes the gate. One grouped query reads the
-  events of the window once. Silent rows come first.
+  since, at `now`, grouped `by` `:team` or `:org`. Each row has `team`,
+  `agent`, `source` (`"otel"` or `"hook"`), `events` (in the baseline),
+  `last` (the newest event) and `silent`, true when the row passes the
+  gate. One grouped query reads the events of the window once. Silent rows
+  come first.
   """
-  def sources(filters, now) do
+  def sources(filters, now, by \\ :team) do
     quiet = DateTime.add(now, -@silence[:silent_hours] * 3600)
     since = DateTime.add(quiet, -@silence[:baseline_days] * 86_400)
     teams = if filters.teams == :all, do: nil, else: filters.teams
@@ -112,13 +130,14 @@ defmodule Geared.Analytics.Alerts do
         ),
         f AS (#{SessionFacts.merged_sql("SELECT session_id FROM e")}),
         s AS (
-          SELECT coalesce(f.otel_team, f.team) AS team, e.agent, e.source, sum(e.n)::bigint AS n,
-            max(e.last) AS last
-          FROM e LEFT JOIN f USING (session_id) GROUP BY 1, 2, 3
+          SELECT coalesce(f.otel_team, f.team) AS team, e.agent, e.source, e.n, e.last
+          FROM e LEFT JOIN f USING (session_id)
         )
-        SELECT team, agent, source, n, last FROM s WHERE $4::text[] IS NULL OR team = ANY($4)
+        SELECT CASE WHEN $5 THEN team END, agent, source, sum(n)::bigint, max(last) FROM s
+        WHERE $4::text[] IS NULL OR team = ANY($4)
+        GROUP BY 1, 2, 3
         """,
-        [since, quiet, now, teams]
+        [since, quiet, now, teams, by == :team]
       )
 
     for [team, agent, source, n, last] <- rows do

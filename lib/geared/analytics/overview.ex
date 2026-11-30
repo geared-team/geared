@@ -414,47 +414,4 @@ defmodule Geared.Analytics.Overview do
     |> Map.delete(:team)
     |> Map.put(:person, person)
   end
-
-  @doc "The windows `{since, until}` of the leverage map: the last `weeks` weeks, oldest first."
-  def trail_windows(filters, weeks \\ 4) do
-    for k <- (weeks - 1)..0//-1 do
-      until = DateTime.add(filters.until, -k * 7 * 86_400)
-      {DateTime.add(until, -7 * 86_400), until}
-    end
-  end
-
-  @doc """
-  Human hours and deliveries of each team for each of the last 4 weeks,
-  oldest first, for the leverage map. `human` maps a window of
-  `trail_windows/1` to its human seconds, when the caller has them already
-  (`Geared.Analytics.Timing.human_seconds_windows/2`).
-  """
-  def leverage_trail(filters, human \\ %{}) do
-    for {since, until} = key <- trail_windows(filters) do
-      window = %{filters | since: since, until: until}
-      {until, trail_teams(window, human[key])}
-    end
-    |> Enum.flat_map(fn {until, teams} ->
-      for {team, hours, deliveries} <- teams,
-          do: %{team: team, until: until, hours: hours, deliveries: deliveries}
-    end)
-    |> Enum.group_by(& &1.team)
-  end
-
-  # The teams of `overview/1` for one window, with only the human hours and
-  # the deliveries of interactive sessions.
-  defp trail_teams(filters, human) do
-    delivered = merged_prs(filters) ++ direct_deliveries(filters)
-    owners = session_teams(Enum.map(delivered, & &1.session_id))
-    deliveries = deliveries(delivered, filters, owners)
-    human = human || Timing.human_seconds(filters)
-
-    [Map.keys(human.teams), Map.keys(spend(filters)), Enum.map(deliveries, & &1.team)]
-    |> Enum.concat()
-    |> Enum.uniq()
-    |> Enum.map(fn team ->
-      {team, Map.get(human.teams, team, 0.0) / 3600,
-       Enum.count(deliveries, &(&1.team == team and &1.mode != :autonomous))}
-    end)
-  end
 end

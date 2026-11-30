@@ -3,8 +3,9 @@ defmodule GearedWeb.Review do
   The review of the teams of the filters, for the home page
   (`GearedWeb.HomeLive`):
 
-  - Signals: the verdicts that passed their gates: a change of Leverage,
-    the cost per change or the escape rate that is better or worse
+  - Signals: the verdicts that passed their gates: a change of the
+    changes per human hour, the cost per change or the reverted or failed
+    share that is better or worse
     (`period/5`), and a tool failure jump, a silent source, a spike day and
     a forecast over the budget (`alert_signals/3`). The alert signals use
     the rules of the alerts (`Geared.Notify`, `Geared.Analytics.Alerts`),
@@ -256,6 +257,13 @@ defmodule GearedWeb.Review do
   def value(:tool_failure_rate, r), do: r.tool_failures / r.tool_calls
   def value(:agent_time, r), do: r.agent_seconds
 
+  @doc """
+  The escaped cell of `period/5` as a line under Delivered: "2 of 40
+  changes reverted or failed". Nil without a delivered change.
+  """
+  def escaped_line(%{raw: nil}), do: nil
+  def escaped_line(cell), do: "#{cell.value} #{cell.detail} reverted or failed"
+
   # The base counts next to a value: the data always shows.
   defp detail(:leverage, r),
     do:
@@ -312,16 +320,18 @@ defmodule GearedWeb.Review do
   tool failure jump, a silent source, a spike day and a forecast over the
   budget. The rules look back from the end of the window. The silent
   source rule reads the raw events, so a page loads these signals once and
-  not again after each ingest. With `teams?`, a signal of a team names the
-  team.
+  not again after each ingest. With `teams?`, the rules check each team and
+  a signal of a team names the team. Without it, the rules check the whole
+  org, as the alerts do.
   """
   def alert_signals(filters, range_query, teams?, now \\ DateTime.utc_now()) do
     live? = abs(DateTime.diff(now, filters.until)) < 60
+    by = if teams?, do: :team, else: :org
 
     found =
       Analytics.concurrently(%{
-        tools: fn -> Alerts.tool_failures(filters, filters.until) end,
-        sources: fn -> Alerts.sources(filters, filters.until) end,
+        tools: fn -> Alerts.tool_failures(filters, filters.until, by) end,
+        sources: fn -> Alerts.sources(filters, filters.until, by) end,
         spikes: fn -> Burn.spike_days(filters) end,
         burn: fn -> if live?, do: Burn.burn(filters, now) end
       })

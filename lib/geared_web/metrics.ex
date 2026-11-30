@@ -322,7 +322,7 @@ defmodule GearedWeb.Metrics do
   The low confidence label of `metric` in `row`, a row of
   `Geared.Analytics.Overview`, as `{count, unit}`, or nil when the base is
   large enough (`Geared.Analytics.People.small_sample/1`). Leverage names
-  its deliveries, or its human hours when the deliveries are enough.
+  its changes, or its human hours when the changes are enough.
   """
   def low_confidence(metric, row) do
     key = @small[metric]
@@ -333,12 +333,12 @@ defmodule GearedWeb.Metrics do
     interactive = row.deliveries - row.autonomous_deliveries
 
     if interactive < @low_confidence[:events],
-      do: {interactive, "deliveries"},
+      do: {interactive, "changes"},
       else: {floor(row.human_hours), "human hours"}
   end
 
   defp low_count(:median_size, row), do: {row.sized, "pull requests"}
-  defp low_count(_metric, row), do: {row.deliveries, "deliveries"}
+  defp low_count(_metric, row), do: {row.deliveries, "changes"}
 
   @doc """
   Whether the change of `metric` has too few base events in `row`: the
@@ -362,6 +362,7 @@ defmodule GearedWeb.Metrics do
 
   defp singular("turns"), do: "turn"
   defp singular("deliveries"), do: "delivery"
+  defp singular("changes"), do: "change"
   defp singular("sessions"), do: "session"
   defp singular("human hours"), do: "human hour"
   defp singular("pull requests"), do: "pull request"

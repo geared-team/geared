@@ -392,7 +392,7 @@ defmodule GearedWeb.ChangesLive do
               >
                 <summary class="cursor-pointer font-medium">How Geared compares</summary>
                 <p class="mt-2">
-                  These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says within noise. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), no change has color. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
+                  These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says within noise. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), no change has color. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the reverted or failed share of the after window can be low at first.
                   <span :if={@selected.repo}>
                     The repository is a label. The numbers cover the whole team.
                   </span>
@@ -676,7 +676,7 @@ defmodule GearedWeb.ChangesLive do
     """
   end
 
-  # The metrics with a method, by method, as "Leverage, Cost and Slip".
+  # The metrics with a method, by method, as "Changes per human hour and Cost per change".
   defp methods(metrics) do
     for method <- [:comparison, :own_history],
         labels = for(m <- metrics, m.method == method, do: m.label),
@@ -777,7 +777,7 @@ defmodule GearedWeb.ChangesLive do
   defp min_text do
     m = Comparison.minimums()
 
-    "#{m.sessions} sessions for the session numbers, #{m.deliveries} deliveries for Leverage, Cost and Slip, and #{m.prs} pull requests for the other numbers"
+    "#{m.sessions} sessions for the session numbers, #{m.deliveries} changes for the changes per human hour, the cost per change and the reverted or failed share, and #{m.prs} pull requests for the other numbers"
   end
 
   defp row_id({side, key}), do: "#{side}-#{key}"

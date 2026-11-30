@@ -27,7 +27,7 @@ defmodule GearedWeb.AnswersTest do
 
   defp context(github \\ :ok, coverage \\ @full), do: %{github: github, coverage: coverage}
 
-  test "a full period gives a ratio, a cost per change and a survival, with changes" do
+  test "a full period gives a ratio and a cost per change, with changes" do
     now = numbers(deliveries: 20, human_hours: 10.0)
     before = %{now | ratio: 1.0, spend_per_delivery: 100.0}
     intervals = %{leverage: {0.5, 1.5}, cost_per_change: {-70.0, -30.0}}
@@ -39,7 +39,6 @@ defmodule GearedWeb.AnswersTest do
     assert a.ratio.low_confidence == nil
     assert a.friction.value == "$50.00"
     assert a.friction.change == %{text: "↓ 50%", verdict: :better}
-    assert a.slip.sentence =~ "80% of the merged agent code is still in the default branch"
   end
 
   test "a change is within noise when its interval includes 0 or a period has few events" do
@@ -55,8 +54,8 @@ defmodule GearedWeb.AnswersTest do
     assert change.(now, %{before | deliveries: 9}, %{leverage: {0.5, 1.5}}).verdict == :noise
 
     few = Answers.answers(numbers([]), nil, context())
-    assert few.ratio.low_confidence == {8, "deliveries"}
-    assert few.friction.low_confidence == {8, "deliveries"}
+    assert few.ratio.low_confidence == {8, "changes"}
+    assert few.friction.low_confidence == {8, "changes"}
 
     short = Answers.answers(numbers(deliveries: 20, human_hours: 9.5), nil, context())
     assert short.ratio.low_confidence == {9, "human hours"}
@@ -106,7 +105,6 @@ defmodule GearedWeb.AnswersTest do
 
     assert no_merge.ratio.value == "–"
     assert no_merge.friction.value == "–"
-    assert no_merge.friction.sentence =~ "Agents spent $400.00 and delivered no agent change"
 
     no_human = Answers.answers(numbers(human_hours: 0.0, ratio: nil), nil, context())
     assert no_human.ratio.value == "8 delivered"
@@ -115,11 +113,11 @@ defmodule GearedWeb.AnswersTest do
     no_cost = Answers.answers(numbers(spend: 0.0, spend_per_delivery: nil), nil, context())
     assert no_cost.friction.value == "–"
 
-    nothing = Answers.answers(numbers(survival: nil, rework: nil, rejected: nil), nil, context())
+    nothing = Answers.answers(numbers([]), nil, context())
     assert nothing.slip.value == "–"
   end
 
-  test "the answers name the repositories with deployment data and the escape rule" do
+  test "the answer of the changes per human hour names the repositories with deployment data" do
     deployed =
       numbers(
         direct: 3,
@@ -132,52 +130,29 @@ defmodule GearedWeb.AnswersTest do
     assert a.ratio.sentence =~ "3 deliveries reached the default branch without a pull request"
     assert a.ratio.sentence =~ "4 of 5 changes in acme/web reached production"
     assert a.ratio.sentence =~ "1 other repository has no deployment data"
-    assert a.friction.sentence =~ "4 of 5 changes in acme/web reached production"
-    assert a.slip.sentence =~ "25% of the deliveries escaped: for the 5 in repositories"
 
     none =
       numbers(production: %{deliveries: 0, reached: 0, repos: [], repos_without: ["acme/api"]})
 
     assert Answers.answers(none, nil, context()).ratio.sentence =~ "cannot see which changes"
-
-    merge_only = numbers(escape: 0.5, escape_rules: %{production: 0, merge: 2})
-
-    assert Answers.answers(merge_only, nil, context()).slip.sentence =~
-             "escaped: reverted, or failed the checks on the merge commit"
   end
 
-  test "Slip compares the revert shares of agent and human changes only when both are known" do
-    baseline = %{agent: %{reverted: 0.04}, human: %{reverted: 0.02}}
-    a = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, baseline))
-
-    assert a.slip.sentence =~
-             "Agent changes were reverted 4% of the time, human changes 2%."
-
-    no_humans = %{agent: %{reverted: 0.04}, human: %{reverted: nil}}
-    b = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, no_humans))
-    refute b.slip.sentence =~ "human"
-  end
-
-  test "Slip shows the escape rate, and a dash with a caveat when no change was delivered" do
-    rules = %{production: 0, merge: 8}
-    now = numbers(escape: 0.05, escape_rules: rules)
-    a = Answers.answers(now, numbers(escape: 0.1, escape_rules: rules), context())
+  test "the reverted or failed share has a value and a change, and a dash without a delivery" do
+    now = numbers(escape: 0.05)
+    a = Answers.answers(now, numbers(escape: 0.1), context())
 
     assert a.slip.value == "5%"
-    assert a.slip.sentence =~ "5% of the deliveries escaped"
     assert a.slip.change == %{text: "↓ 5.0 pts", verdict: :noise}
 
-    b = Answers.answers(numbers(deliveries: 0), nil, context())
+    b = Answers.answers(numbers(deliveries: 0, escape: nil), nil, context())
     assert b.slip.value == "–"
-    assert b.slip.caveat =~ "no escape rate"
-    assert b.slip.sentence =~ "80% of the merged agent code"
+    assert b.slip.change == nil
   end
 
   test "a hook missing on some machines adds a caveat, and no previous period gives no change" do
     a = Answers.answers(numbers([]), nil, context(:ok, %{otel_sessions: 4, with_hook: 3}))
 
     assert a.ratio.caveat =~ "Only 3 of 4"
-    assert a.friction.caveat =~ "undercounted"
     assert a.ratio.change == nil
   end
 

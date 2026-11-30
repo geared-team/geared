@@ -179,7 +179,6 @@ defmodule Geared.Analytics do
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters, human \\ nil), to: Overview
   defdelegate people(filters), to: People
-  defdelegate loom(filters), to: People
   defdelegate seats(filters, seats, now), to: People
   defdelegate adoption(filters, extra \\ []), to: People
   defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
@@ -188,7 +187,6 @@ defmodule Geared.Analytics do
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate person_numbers(filters), to: People, as: :numbers
-  defdelegate leverage_trail(filters, human \\ %{}), to: Overview
   defdelegate total_spend(filters), to: Overview
 
   defdelegate findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil),
@@ -210,8 +208,8 @@ defmodule Geared.Analytics do
   The previous total is nil when the data does not cover the whole previous
   window, so a change is never computed from part of a window.
 
-  `human` has the human seconds of the window, of the previous window and
-  of the weeks of the leverage map, from one query
+  `human` has the human seconds of the window and of the previous window,
+  from one query
   (`Geared.Analytics.Timing.human_seconds_windows/2`), so the cards of the
   home page do not read the spans again. The same query reads the human
   seconds of each UTC day of both windows, for the interval of a change
@@ -228,7 +226,7 @@ defmodule Geared.Analytics do
           Geared.Analytics.Timing.human_seconds_windows(
             filters,
             Enum.map(windows, &{&1.since, &1.until}) ++
-              Overview.trail_windows(filters) ++ Enum.flat_map(Map.values(days), &Map.values/1)
+              Enum.flat_map(Map.values(days), &Map.values/1)
           )
         end,
         baseline: fn -> baseline(filters) end

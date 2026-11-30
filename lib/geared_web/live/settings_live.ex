@@ -356,23 +356,11 @@ defmodule GearedWeb.SettingsLive do
         </.card>
 
         <.card id="digest-preview" title="Test digest">
-          <div :if={@digest} class="space-y-4">
-            <p class="font-medium">{@digest.title}</p>
-            <div :for={a <- @digest.answers} class="text-sm">
-              <p class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">
-                {a.label} · {a.value}
-                <.change :if={a.change} change={a.change} />
-              </p>
-              <p class="mt-1">{a.sentence}</p>
-            </div>
-            <ul class="divide-y divide-border text-sm">
-              <li :for={f <- @digest.findings} class="py-2">
-                <p class="font-medium">{f.title}</p>
-                <p class="text-muted-foreground">{f.detail}</p>
-              </li>
-            </ul>
-            <.empty :if={@digest.findings == []}>Nothing to trim this week.</.empty>
-          </div>
+          <pre
+            :if={@digest}
+            id="digest-text"
+            class="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed"
+          >{Geared.Notify.Digest.text(@digest)}</pre>
           <.empty :if={!@digest}>
             Press "Send a test digest" to see the digest that Geared sends on Monday.
           </.empty>

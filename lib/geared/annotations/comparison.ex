@@ -185,8 +185,8 @@ defmodule Geared.Annotations.Comparison do
       row(
         %{
           key: :ratio,
-          per: "deliveries",
-          label: "Leverage: deliveries per human hour",
+          per: "changes",
+          label: label(:leverage),
           unit: :ratio,
           better: :up
         },
@@ -197,8 +197,8 @@ defmodule Geared.Annotations.Comparison do
       row(
         %{
           key: :friction,
-          per: "deliveries",
-          label: "Cost: spend per delivery",
+          per: "changes",
+          label: label(:cost_per_change),
           unit: :usd,
           better: :down
         },
@@ -207,7 +207,7 @@ defmodule Geared.Annotations.Comparison do
         @min_deliveries
       ),
       row(
-        %{key: :slip, per: "deliveries", label: "Slip: escape rate", unit: :share, better: :down},
+        %{key: :slip, per: "changes", label: label(:escape_rate), unit: :share, better: :down},
         pair(sides.total, & &1.escape),
         deliveries,
         @min_deliveries
@@ -350,4 +350,6 @@ defmodule Geared.Annotations.Comparison do
     |> Map.fetch!(:survival_by_age)
     |> Map.new(fn {age, share} -> {age, %{share: share, prs: counts[age]}} end)
   end
+
+  defp label(metric), do: "#{GearedWeb.Metrics.name(metric)}: #{GearedWeb.Metrics.short(metric)}"
 end

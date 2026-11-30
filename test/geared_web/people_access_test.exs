@@ -126,7 +126,7 @@ defmodule GearedWeb.PeopleAccessTest do
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people/wally@acme.com")
 
     {:ok, own, _} = live(conn, ~p"/people/wendy@acme.com")
-    assert has_element?(own, "#trend-leverage")
+    assert has_element?(own, "#trend-chart-leverage")
     assert has_element?(own, "#profile-models", "claude-opus-5-5")
   end
 
@@ -199,11 +199,14 @@ defmodule GearedWeb.PeopleAccessTest do
              "You approved WebFetch by hand 5 times."
            )
 
-    assert has_element?(own, "#leverage", "Each dot is one week of work by you:")
+    assert has_element?(own, "#answer-text", "You delivered")
+    assert has_element?(own, ~s(#own-labels[href^="/labels?"]))
 
     {:ok, wendy, _} = live(log_in_user(build_conn(), lead), ~p"/people/wendy@acme.com")
     assert has_element?(wendy, "#finding-permission-WebFetch", "Wendy approved WebFetch")
-    assert has_element?(wendy, "#leverage", "Each dot is one week of work by wendy:")
+    assert has_element?(wendy, "#answer-text", "Wendy delivered")
+    # Labels shows only the turns of the login, so only the own page links it.
+    refute has_element?(wendy, "#own-labels")
 
     {:ok, home, _} = live(log_in_user(build_conn(), admin), ~p"/")
     assert has_element?(home, "#finding-permission-WebFetch", "People approved WebFetch")
@@ -308,7 +311,7 @@ defmodule GearedWeb.PeopleAccessTest do
     text = LazyHTML.text(row)
     assert length(String.split(text, "↓ 50%")) == 3
     assert length(String.split(text, "↓ 50%, within noise")) == 2
-    assert text =~ "Low confidence: 1 delivery"
+    assert text =~ "Low confidence: 1 change"
     refute text =~ "better"
   end
 end

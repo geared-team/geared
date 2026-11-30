@@ -279,11 +279,51 @@ defmodule GearedWeb.MetricAgreementTest do
 
     for metric <- ~w(deliveries spend human_hours)a do
       assert has_element?(home, "#total-#{metric}-metric", GearedWeb.Metrics.label(metric))
+      assert has_element?(person, "#total-#{metric}-metric", GearedWeb.Metrics.label(metric))
     end
 
-    for {id, metric} <- [ratio: :leverage, friction: :cost_per_change, slip: :escape_rate] do
-      assert has_element?(person, "##{id}-metric", GearedWeb.Metrics.label(metric))
+    for metric <- ~w(leverage cost_per_change)a do
+      assert has_element?(person, "#ratio-#{metric}-metric", GearedWeb.Metrics.name(metric))
     end
+
+    # The totals of a person page are the row of the person on /adoption,
+    # and the people add up to the totals of home.
+    totals =
+      for who <- ~w(ana bo) do
+        {:ok, page, _} = live(conn, ~p"/people/#{who <> "@acme.dev"}?range=30d")
+
+        page_totals = %{
+          deliveries: number(text(page, "#total-deliveries-value"), ~r/([\d,]+)/),
+          spend: money(text(page, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/),
+          hours: money(text(page, "#total-human_hours-value"), ~r/([\d.]+) h/)
+        }
+
+        [row] =
+          adoption
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("#person-numbers-#{who}\\@acme\\.dev")
+          |> Enum.to_list()
+
+        # Person, team and stage come first, then Delivered, Human time and
+        # Spend.
+        [_, _, _, d, h, sp | _] = row |> LazyHTML.query("td") |> Enum.map(&LazyHTML.text/1)
+        assert page_totals.deliveries == number(d, ~r/([\d,]+)/)
+        assert page_totals.hours == money(h, ~r/([\d.]+) h/)
+        assert page_totals.spend == money(sp, ~r/\$([\d,]+\.\d\d)/)
+
+        assert text(page, "#total-deliveries-extra") =~
+                 ~r/^ ?\d+ of #{page_totals.deliveries} changes reverted or failed/
+
+        page_totals
+      end
+
+    assert Enum.sum_by(totals, & &1.deliveries) == deliveries
+    assert_in_delta Enum.sum_by(totals, & &1.spend), spend, 0.01 * length(totals)
+
+    assert_in_delta Enum.sum_by(totals, & &1.hours),
+                    money(hours, ~r/([\d.]+) h/),
+                    0.1 * length(totals)
 
     assert has_element?(
              home,
