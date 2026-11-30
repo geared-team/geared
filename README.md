@@ -139,7 +139,7 @@ Geared compares the email of a member with `user.email` in the data. The two mus
   - `SMTP_HOST`: the SMTP server, for example `smtp.example.com`.
   - `SMTP_PORT`: the port. The default is 587.
   - `SMTP_USERNAME` and `SMTP_PASSWORD`: the login for the SMTP server.
-  - `GEARED_MAIL_FROM`: the sender address. The default is `geared@localhost`.
+  - `GEARED_MAIL_FROM`: the sender, as an address (`login@example.com`) or a name and an address (`Geared <login@example.com>`). The default is `Geared <geared@localhost>`.
 
 Without `SMTP_HOST`, production writes each email to the log, with the link. A person who can read the log can log in as the receiver of the email, so set `SMTP_HOST` on a shared server.
 
