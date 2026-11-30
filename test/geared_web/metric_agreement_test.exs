@@ -147,6 +147,7 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, attention, _} = live(conn, ~p"/attention?range=30d")
     {:ok, permissions, _} = live(conn, ~p"/permissions?range=30d")
     {:ok, usage, _} = live(conn, ~p"/spend?range=30d")
+    {:ok, context, _} = live(conn, ~p"/context?range=30d")
     {:ok, outcomes, _} = live(conn, ~p"/outcomes?range=30d")
     # The money cards of /usage and the attention cards of /attention load
     # after the page.
@@ -170,7 +171,8 @@ defmodule GearedWeb.MetricAgreementTest do
     spend = money(text(usage, "#stat-cost"), ~r/\$([\d,]+\.\d\d)/)
     assert spend > 0
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
-    assert money(text(usage, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+    assert money(text(context, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+    assert text(context, "#answer-text") =~ "Context read again cost $"
 
     deliveries = number(text(home, "#total-deliveries-value"), ~r/([\d,]+)/)
     assert deliveries > 0

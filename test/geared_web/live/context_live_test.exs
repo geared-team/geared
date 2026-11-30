@@ -41,6 +41,17 @@ defmodule GearedWeb.ContextLiveTest do
     assert has_element?(context, "#savings-combined", "$1.25")
   end
 
+  test "the answer and the token tiles show the context read again", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/context?range=7d")
+
+    # 5 requests read 1,000,000 tokens of context each.
+    assert has_element?(view, "#tokens-cache_read", "5.0M")
+    assert has_element?(view, "#tokens-output", "75.0k")
+    # The requests have no cost, so the answer says so, never $0.
+    assert has_element?(view, "#answer-text", "No model request had a cost in the last 7 days.")
+    assert has_element?(view, "#cost-waste", "No spend in this period.")
+  end
+
   test "a request without a stored cost is unpriced in the split too", %{conn: conn} do
     # Ingested before its model had a price, so the request has no cost.
     Geared.Activity.insert(Geared.Activity.Event, [
