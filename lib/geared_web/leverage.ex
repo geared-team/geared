@@ -79,7 +79,7 @@ defmodule GearedWeb.Leverage do
   def links(filters, range_query) do
     prs = fn dims ->
       if is_nil(filters[:person]),
-        do: GearedWeb.Filters.path(range_query, filters, "/outcomes#pull-requests", dims)
+        do: GearedWeb.Filters.path(range_query, filters, "/delivery#pull-requests", dims)
     end
 
     %{

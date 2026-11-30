@@ -46,7 +46,7 @@ defmodule Geared.Analytics.Trim do
 
     overview = data.overview
     coverage = overview.coverage
-    hooks_ok? = coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
+    hooks_ok? = hooks_ok?(coverage)
     savings = Map.new(data.savings, &{&1.id, saving(&1, filters)})
 
     [
@@ -63,6 +63,22 @@ defmodule Geared.Analytics.Trim do
     |> List.flatten()
     |> Enum.filter(&is_map/1)
   end
+
+  @doc """
+  The findings of the delivery page, from the same rules as `findings/4`:
+  hook coverage and long sessions. `overview` is `Geared.Analytics.overview/1`
+  for the same filters.
+  """
+  def delivery_findings(filters, overview) do
+    [
+      hook_coverage(overview.coverage),
+      hooks_ok?(overview.coverage) && long_sessions(long_session_numbers(filters), filters)
+    ]
+    |> Enum.filter(&is_map/1)
+  end
+
+  defp hooks_ok?(coverage),
+    do: coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
 
   defp upcase_first(text) do
     {first, rest} = String.split_at(text, 1)
@@ -216,7 +232,7 @@ defmodule Geared.Analytics.Trim do
           "long-sessions",
           "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
           "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
-          view("/delivery", filters)
+          view("/sessions", filters, sort: "duration")
         )
       end
     end

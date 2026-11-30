@@ -1,9 +1,9 @@
 defmodule Geared.Analytics.Delivery do
   @moduledoc """
-  What agent sessions delivered: commits, pull requests and merges. The data
-  comes from OpenTelemetry (sessions, cost, the commit count), the agent
-  hook (commits with SHA and repository, pull request URLs) and GitHub (the
-  state of each pull request).
+  How agent sessions turn into commits, pull requests and merges, and how
+  long each step takes. The data comes from OpenTelemetry (sessions, cost,
+  the commit count), the agent hook (commits with SHA and repository, pull
+  request URLs) and GitHub (the state of each pull request).
 
   Rules:
 
@@ -12,33 +12,25 @@ defmodule Geared.Analytics.Delivery do
   - The repository of a session: the repositories of its commits and pull
     requests that a hook reported. A session without them takes the
     repository where it started: the first session start or prompt hook
-    row with a repository (`Geared.Ingest.Hook`). The
-    hook keeps only GitHub repositories. Each repository row says how many
-    of its sessions come from each source.
-  - The repository and agent tables end with the Unassigned spend
-    (`Geared.Analytics.Allocation`): the cost of the sessions without a
-    repository or an agent. The rows and Unassigned add up to the cost of
-    all sessions.
+    row with a repository (`Geared.Ingest.Hook`). The hook keeps only
+    GitHub repositories.
   - A session without hook rows can be a session without the hook. Hook
     coverage compares the sessions with an OpenTelemetry commit count with
     the sessions that also have a hook commit.
-  - The cost of a session is split evenly across the repositories that it
-    worked in (`Geared.Analytics.Query.split_cost/2`).
   - Codex cost is estimated from tokens and list prices. A model without a
     price has no cost: nil, never zero.
-  - A delivery is a merged pull request or a direct push of the sessions
-    (`Geared.Outcomes.Deployments`). Production numbers exist only for
-    repositories with a successful production deployment. Lead time to
-    production starts at the first agent commit of the delivery: the
-    first hook commit of a pull request, or the pushed commit.
+  - Lead time to production starts at the first agent commit of a merged
+    pull request or a direct push of the sessions
+    (`Geared.Outcomes.Deployments`): the first hook commit of a pull
+    request, or the pushed commit. Only repositories with a successful
+    production deployment have it.
   """
 
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.Event
-  alias Geared.Analytics.Allocation
-  alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
+  alias Geared.Outcomes.{DirectDelivery, PullRequest}
 
   def delivery(filters) do
     sessions = sessions(filters)
@@ -55,30 +47,23 @@ defmodule Geared.Analytics.Delivery do
     merged =
       for l <- links, MapSet.member?(merged_urls, l.url), into: MapSet.new(), do: l.session_id
 
-    deliveries = deliveries(prs, ids)
-    pairs = session_repos(commits, links, starts(ids))
-    all = stage(:all, "Sessions", ids, costs)
-    total = all.cost || 0.0
-
     %{
       funnel: [
-        all,
+        stage(:all, "Sessions", ids, costs),
         stage(:committed, "With a commit", committed, costs),
         stage(:pull_request, "In a pull request", in_pr, costs),
         stage(:merged, "In a merged pull request", merged, costs)
       ],
-      repos: repos(pairs, commits, links, prs, costs, total),
-      agents: agents(sessions, committed, links, prs, costs, total),
       lead_times:
-        sessions |> lead_times(commits, prs) |> Map.put(:to_production, to_production(deliveries)),
-      production: production(deliveries),
-      coverage: coverage(filters, committed)
+        sessions
+        |> lead_times(commits, prs)
+        |> Map.put(:to_production, to_production(deliveries(prs, ids)))
     }
   end
 
   @doc """
-  The sessions of the repository row of `delivery/1`: the sessions with a
-  commit or a pull request link in `repo`, and the sessions without them
+  The sessions of a repository, for the sessions list: the sessions with
+  a commit or a pull request link in `repo`, and the sessions without them
   that started in `repo`.
   """
   def repo_session_ids(filters, repo) do
@@ -105,65 +90,6 @@ defmodule Geared.Analytics.Delivery do
       sessions: Enum.count(ids),
       cost: if(priced != [], do: Enum.sum(priced))
     }
-  end
-
-  defp repos({work, start}, commits, links, prs, costs, total) do
-    pairs = work ++ start
-    cost = split_cost(pairs, costs)
-    count = fn list, repo -> Enum.count(list, &(elem(&1, 1) == repo)) end
-
-    pairs
-    |> Enum.map(&elem(&1, 1))
-    |> Enum.uniq()
-    |> Enum.map(fn repo ->
-      repo_prs = links |> Enum.filter(&(&1.repo == repo)) |> Enum.map(& &1.url) |> Enum.uniq()
-      states = Enum.map(repo_prs, &(prs[&1] && prs[&1].state))
-
-      %{
-        repo: repo,
-        sessions: count.(pairs, repo),
-        from_work: count.(work, repo),
-        from_start: count.(start, repo),
-        commits: commits |> Enum.filter(&(&1.repo == repo)) |> Enum.uniq_by(& &1.sha) |> length(),
-        prs: length(repo_prs),
-        merged: Enum.count(states, &(&1 == "merged")),
-        merge_rate: merge_rate(states),
-        cost: cost[repo]
-      }
-    end)
-    |> Enum.sort_by(&{-&1.commits, -&1.prs, -&1.sessions})
-    |> Allocation.split(total, & &1.repo, & &1.cost)
-  end
-
-  defp agents(sessions, committed, links, prs, costs, total) do
-    sessions
-    |> Enum.group_by(fn {_id, s} -> s.agent end, fn {id, _s} -> id end)
-    |> Enum.map(fn {agent, ids} ->
-      set = MapSet.new(ids)
-      urls = for l <- links, MapSet.member?(set, l.session_id), uniq: true, do: l.url
-      states = Enum.map(urls, &(prs[&1] && prs[&1].state))
-      priced = for id <- ids, c = costs[id], do: c
-
-      %{
-        agent: agent,
-        sessions: length(ids),
-        committed: Enum.count(ids, &MapSet.member?(committed, &1)),
-        prs: length(urls),
-        merged: Enum.count(states, &(&1 == "merged")),
-        merge_rate: merge_rate(states),
-        cost: if(priced != [], do: Enum.sum(priced))
-      }
-    end)
-    |> Enum.sort_by(&(-&1.sessions))
-    |> Allocation.split(total, & &1.agent, & &1.cost)
-  end
-
-  # Merged divided by merged or closed. Open and not synced pull requests
-  # are not in the rate.
-  defp merge_rate(states) do
-    merged = Enum.count(states, &(&1 == "merged"))
-    resolved = merged + Enum.count(states, &(&1 == "closed"))
-    if resolved > 0, do: merged / resolved
   end
 
   # Median hours for three steps: session start to its first commit, the
@@ -264,27 +190,6 @@ defmodule Geared.Analytics.Delivery do
     )
   end
 
-  # Deliveries by repository, with the rule that decides escape there.
-  defp production(deliveries) do
-    deploy_repos = Deployments.deploy_repos()
-
-    deliveries
-    |> Enum.group_by(& &1.repo)
-    |> Enum.map(fn {repo, list} ->
-      deployed = MapSet.member?(deploy_repos, repo)
-
-      %{
-        repo: repo,
-        deliveries: length(list),
-        direct: Enum.count(list, & &1.direct),
-        deployed: deployed,
-        reached: if(deployed, do: Enum.count(list, & &1.reached_at)),
-        escaped: Enum.count(list, &Deployments.escaped?(&1, deploy_repos))
-      }
-    end)
-    |> Enum.sort_by(&{not &1.deployed, -&1.deliveries})
-  end
-
   defp min_time(rows), do: rows |> Enum.map(& &1.time) |> Enum.min(DateTime)
   defp hours(from, to), do: max(DateTime.diff(to, from), 0) / 3600
 
@@ -319,23 +224,6 @@ defmodule Geared.Analytics.Delivery do
       )
 
     c
-  end
-
-  # The sessions with an OpenTelemetry commit count in the window, and how
-  # many of them sent a hook commit at any time.
-  defp coverage(filters, committed) do
-    with_otel_commits =
-      Rollups.all(
-        "session_hours",
-        filters,
-        "SELECT session_id FROM rows GROUP BY session_id HAVING sum(m_commits) > 0"
-      )
-      |> Enum.map(& &1.session_id)
-
-    %{
-      otel_sessions: length(with_otel_commits),
-      with_hook: Enum.count(with_otel_commits, &MapSet.member?(committed, &1))
-    }
   end
 
   # The sessions with a row in the window. A subagent thread is part of its

@@ -37,7 +37,6 @@ defmodule GearedWeb.Router do
       live "/skills", SkillsLive
       live "/mcp", McpLive
       live "/tool-failures", ToolFailuresLive
-      live "/outcomes", OutcomesLive
       live "/delivery", DeliveryLive
       live "/changes", ChangesLive
       live "/waste", WasteLive
@@ -55,6 +54,7 @@ defmodule GearedWeb.Router do
     end
 
     get "/review", ReviewController, :show
+    get "/outcomes", OutcomesController, :show
     get "/export/:table", ExportController, :show
 
     post "/sample-data", SampleDataController, :create

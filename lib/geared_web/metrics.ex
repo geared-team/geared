@@ -108,6 +108,17 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :deliveries
     },
+    code_kept: %{
+      name: "Code kept",
+      base:
+        "share of the lines that the merged agent pull requests added that are still in the main branch",
+      short: "added lines still in the main branch",
+      unit: "percent",
+      format: &__MODULE__.percent/1,
+      direction: :up,
+      rate: true,
+      count: :survival_checked
+    },
     spend: %{
       name: "Spend",
       base: "what all model requests cost at API list price",

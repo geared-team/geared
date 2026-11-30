@@ -131,10 +131,10 @@ defmodule Geared.Analytics.SlipFlow do
     "production" => {"Reached production", :neutral},
     "not_deployed" => {"Not in production yet", :neutral},
     "no_deploy_data" => {"No deployment data", :neutral},
-    "held" => {"Held", :neutral},
+    "held" => {"Not reverted or failed", :neutral},
     "reverted" => {"Reverted", :waste},
     "rolled_back" => {"Rolled back", :waste},
-    "failed_checks" => {"Escaped by failed checks", :waste},
+    "failed_checks" => {"Failed checks after the merge", :waste},
     "not_merged" => {"Not merged", :carry}
   }
 

@@ -6,7 +6,7 @@ defmodule GearedWeb.LayoutsTest do
   import Geared.Fixtures
 
   @groups %{
-    "outcomes" => ~w(delivery outcomes changes),
+    "outcomes" => ~w(delivery changes),
     "people" => ~w(people sessions attention skills),
     "cost" => ~w(usage context),
     "tooling" => ~w(permissions configs mcp health drivers),

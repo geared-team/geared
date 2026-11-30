@@ -156,21 +156,7 @@ defmodule GearedWeb.DrillTest do
     assert has_element?(kinds, "#tool-failures", "3 failures")
   end
 
-  test "the sessions of a repository open as a list with the same sessions", %{conn: conn} do
-    hook("r1", "git commit -m a", "[main a1b2c3d] a")
-    hook("r2", "git commit -m b", "[main b2c3d4e] b")
-    hook("r3", "git commit -m c", "[main c3d4e5f] c", "git@github.com:acme/api.git")
-
-    {:ok, view, _html} = live(conn, ~p"/delivery")
-    {count, href} = count_link(view, "#repo-acme-web a")
-    assert count == 2
-
-    {:ok, list, _html} = live(conn, href)
-    assert session_rows(list) == 2
-    refute has_element?(list, "#session-r3")
-  end
-
-  test "the escaped and the merged pull requests of the Slip flow open in the table", %{
+  test "the reverted or failed and the merged pull requests open in the table", %{
     conn: conn
   } do
     now = DateTime.utc_now(:second)
@@ -192,9 +178,9 @@ defmodule GearedWeb.DrillTest do
       })
     end
 
-    {:ok, view, _html} = live(conn, ~p"/outcomes")
+    {:ok, view, _html} = live(conn, ~p"/delivery")
 
-    for {selector, expected} <- [{"#slip-escaped-link", 1}, {"#slip-merged-link", 2}] do
+    for {selector, expected} <- [{"#step-escaped-link", 1}, {"#step-merged-link", 2}] do
       {count, href} = count_link(view, selector)
       assert count == expected
       assert URI.parse(href).fragment == "pull-requests"
@@ -203,9 +189,6 @@ defmodule GearedWeb.DrillTest do
       assert pull_request_rows(table) == expected
       assert has_element?(table, "#pull-request-filters-chips")
     end
-
-    # A node of the Sankey has the same link rule.
-    assert has_element?(view, ~s(#slip-sankey-count a[href*="slip=reverted"]))
   end
 
   test "the chips show the filters, and each one or all of them go away", %{conn: conn} do
@@ -257,7 +240,7 @@ defmodule GearedWeb.DrillTest do
       assert has_element?(view, ~s(#unknown-team a[href="/usage"]), "Show all teams")
 
       # New data does not load the page of a team without data.
-      {:ok, view, _html} = live(conn, ~p"/outcomes?team=nope")
+      {:ok, view, _html} = live(conn, ~p"/delivery?team=nope")
       send(view.pid, {:ingested, %{}})
       assert has_element?(view, "#unknown-team")
     end

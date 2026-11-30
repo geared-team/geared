@@ -101,7 +101,7 @@ defmodule GearedWeb.ExportControllerTest do
       end
     )
 
-    {:ok, view, _html} = live(conn, ~p"/outcomes?sort=pull_request&dir=asc")
+    {:ok, view, _html} = live(conn, ~p"/delivery?sort=pull_request&dir=asc")
     assert has_element?(view, "#pull-request-pager", "Showing 1 to 50 of 52")
     assert has_element?(view, "#pull-request-table-export", "Export 52 rows as CSV")
 

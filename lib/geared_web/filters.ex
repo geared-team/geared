@@ -6,7 +6,7 @@ defmodule GearedWeb.Filters do
     `agent`. `team` holds one team or several teams with commas
     (`team=web,api`, `Geared.Accounts.team_names/1`).
   - Dimensions: the filter of the thing that the reader clicked, for
-    example `skill` on `/sessions` or `slip` on `/outcomes`. A list page
+    example `skill` on `/sessions` or `slip` on `/delivery`. A list page
     names the dimensions that it applies.
 
   `path/4` is the one builder of drill links: the target page with the
@@ -33,7 +33,7 @@ defmodule GearedWeb.Filters do
     "mode" => "Mode",
     "outcome" => "Outcome",
     "slip" => "Step",
-    "escaped" => "Escaped"
+    "escaped" => "Reverted or failed"
   }
 
   @doc """
@@ -42,7 +42,7 @@ defmodule GearedWeb.Filters do
   `range` is a `GearedWeb.DateRange` or its query (`DateRange.query/1`),
   and `access` can be the analytics filters, which hold the access.
   A nil value is no filter. `target` can have a fragment:
-  `"/outcomes#pull-requests"`.
+  `"/delivery#pull-requests"`.
   """
   def path(range, access, target, dims \\ []) do
     query =

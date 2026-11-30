@@ -103,6 +103,46 @@ defmodule GearedWeb.Answers do
     "Agents delivered #{changes(total.deliveries)} for #{Metrics.format(:spend, total.spend)} and #{Metrics.format(:human_hours, total.human_hours)} of your people.#{cost}"
   end
 
+  @doc """
+  The answer of the delivery page, from the overview total of the window,
+  the total of the period before (or nil) and the context of `answers/3`.
+  `lead` says the delivered changes, `change` is their change of
+  `GearedWeb.Metrics.change/4` (or nil), and `rest` says how many were
+  reverted or failed and how much code the merged pull requests kept (or
+  nil). Without a delivery, `lead` says why and what to do.
+  """
+  def delivery(%{deliveries: 0} = now, previous, context),
+    do: %{lead: ratio(now, previous, context).sentence, change: nil, rest: nil}
+
+  def delivery(now, previous, _context) do
+    change =
+      previous &&
+        Metrics.change(:deliveries, now.deliveries, previous.deliveries,
+          noise: Metrics.few?(:deliveries, now) or Metrics.few?(:deliveries, previous)
+        )
+
+    kept =
+      now.survival &&
+        "#{Metrics.format(:code_kept, now.survival)} of the lines that #{pull_requests(now.survival_checked)} added are still in the main branch."
+
+    rest =
+      [
+        "#{now.escaped} of #{now.deliveries} (#{Metrics.format(:escape_rate, now.escape)}) were reverted or failed.",
+        kept
+      ]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" ")
+
+    %{
+      lead: "Agents delivered #{changes(now.deliveries)} to the main branch.",
+      change: change,
+      rest: rest
+    }
+  end
+
+  defp pull_requests(1), do: "1 merged agent pull request"
+  defp pull_requests(n), do: "#{n} merged agent pull requests"
+
   # The ratios with a change: what got better or worse, then the ratios
   # whose change is within noise.
   defp moves([]), do: nil

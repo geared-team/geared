@@ -1,6 +1,6 @@
 defmodule Geared.Analytics.Outcomes do
   @moduledoc """
-  Pull request outcomes for the outcomes page.
+  Pull request outcomes for the delivery page.
 
   Rules:
 
