@@ -174,6 +174,9 @@ defmodule GearedWeb.PersonLive do
       # Without changes per human hour, the answer says why, as on the
       # home page.
       hint: if(ratio.value == "–", do: ratio.sentence),
+      # Without a GitHub token, Geared cannot know which changes merged, so
+      # the page shows no changes per human hour, as the home page.
+      github?: period.context.github != :no_token,
       findings: Enum.map(data.findings, &Leverage.with_range(&1, range_query))
     )
   end
@@ -293,7 +296,8 @@ defmodule GearedWeb.PersonLive do
                 <p :if={@cells[m].detail} class="text-xs tabular-nums text-muted-foreground">
                   {@cells[m].detail}
                 </p>
-                <p id={"ratio-#{m}-median"} class="mt-1.5 text-sm">
+                <%!-- A value that Geared cannot know has nothing to compare. --%>
+                <p :if={@cells[m].value != "–"} id={"ratio-#{m}-median"} class="mt-1.5 text-sm">
                   {String.capitalize(median_of(@team))}:
                   <%= if @medians[m].median do %>
                     <span class="font-semibold tabular-nums">
@@ -383,7 +387,8 @@ defmodule GearedWeb.PersonLive do
         title={"#{Metrics.name(:leverage)}: #{DateRange.trailing(@range, "#{trend_weeks(@range)} weeks")}"}
         synced={@synced}
       >
-        <PeopleSections.trend weeks={@weeks} />
+        <PeopleSections.trend :if={@github?} weeks={@weeks} />
+        <p :if={!@github?} id="trend-hint" class="text-sm text-muted-foreground">{@hint}</p>
       </.card>
 
       <.card id="recent" title="Recent sessions">
