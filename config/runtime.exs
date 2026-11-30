@@ -143,7 +143,13 @@ if config_env() == :prod do
         verify: :verify_peer,
         cacerts: :public_key.cacerts_get(),
         server_name_indication: String.to_charlist(smtp_host),
-        depth: 99
+        depth: 99,
+        # Accept a wildcard certificate, such as *.resend.com for
+        # smtp.resend.com. Erlang checks host names without wildcards
+        # unless it gets the HTTPS rules.
+        customize_hostname_check: [
+          match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
+        ]
       ]
   else
     config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Logger, log_full_email: true
