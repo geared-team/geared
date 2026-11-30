@@ -13,6 +13,8 @@ defmodule GearedWeb.ToolsetLive do
      people who installed and ran each skill and the highest cost. For
      tools, the most failures card starts with the tool errors: the failed
      calls of all tools and the API errors, as the spend page showed them.
+     For skills, a third card has the Skill tool loads and the size of
+     each skill text in the context, as the context page showed them.
   4. The tool failure findings (`Geared.Analytics.Trim.tool_failures/2`).
   5. One `GearedWeb.Table` of the kind, with export and drill links. A
      call count opens its sessions, and a failure count opens
@@ -101,7 +103,11 @@ defmodule GearedWeb.ToolsetLive do
 
   # The rows of a kind, and the report that they come from.
   defp rows("skill", filters) do
-    page = Skills.page(filters)
+    [page, loads] =
+      [&Skills.page/1, &Analytics.skills/1]
+      |> Task.async_stream(& &1.(filters), timeout: :infinity)
+      |> Enum.map(fn {:ok, result} -> result end)
+
     cost = Map.new(page.aggregates.cost, &{&1.skill, &1})
 
     rows =
@@ -119,7 +125,7 @@ defmodule GearedWeb.ToolsetLive do
         }
       end
 
-    %{rows: rows, skills: page}
+    %{rows: rows, skills: page, loads: loads}
   end
 
   defp rows(kind, filters) do
@@ -224,13 +230,14 @@ defmodule GearedWeb.ToolsetLive do
     |> assign_kind(kind, data.kind, filters)
   end
 
-  defp assign_kind(socket, "skill", %{rows: rows, skills: page}, _filters) do
+  defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, _filters) do
     by_cost = rows |> Enum.filter(&(&1.cost && &1.cost > 0)) |> Enum.sort_by(&(-&1.cost))
     a = page.aggregates
 
     assign(socket,
       a: a,
       installed: Enum.take(a.skills, @chart_rows),
+      loads: loads,
       impact: Enum.filter(a.impact, &(&1.sessions > 0)),
       verdicts: Map.new(rows, &{&1.name, &1.verdict}),
       cost_bars:
@@ -371,6 +378,9 @@ defmodule GearedWeb.ToolsetLive do
               do: Metrics.label(:skill_cost),
               else: Metrics.label(:result_cost)}. A bar opens the sessions.
           </p>
+        </.card>
+        <.card :if={@kind == "skill"} id="skill-loads" title="Skill text in the context">
+          <.loads loads={@loads} />
         </.card>
       </div>
 
@@ -544,6 +554,48 @@ defmodule GearedWeb.ToolsetLive do
     <p class="mt-3 text-xs text-muted-foreground">
       The people who have the skill installed, and the people who ran it in the period. The link opens the sessions that ran the skill. The table has all skills.
     </p>
+    """
+  end
+
+  attr :loads, :list, required: true
+
+  # The Skill tool loads of each skill and the size of the skill text that
+  # each load adds to the context (`Geared.Analytics.Context.skills/1`).
+  defp loads(assigns) do
+    ~H"""
+    <div class="overflow-x-auto">
+      <table id="skill-loads-table" class="w-full text-sm">
+        <thead>
+          <tr>
+            <.th>Skill</.th>
+            <.th numeric>Loads</.th>
+            <.th numeric>Sessions</.th>
+            <.th numeric>Tokens per load</.th>
+          </tr>
+        </thead>
+        <tbody class="text-xs">
+          <tr
+            :for={s <- @loads}
+            id={"skill-loads-#{dom(s.skill || "unnamed")}"}
+            class="border-t border-border"
+          >
+            <td class="py-2.5 pr-4 text-sm">{s.skill || "skill with no name in the data"}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{s.loads}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{s.sessions}</td>
+            <td class="py-2.5 text-right tabular-nums">{compact(s.tokens_per_load)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <.empty :if={@loads == []}>No skill loads in this period.</.empty>
+    <p class="mt-3 text-xs text-muted-foreground">
+      A loaded skill stays in the context, so every later request of the session reads it again.
+    </p>
+    <.how id="skill-loads-how">
+      <p>
+        A load is a call of the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1. The table above counts runs, which also include slash commands, so its numbers can be higher.
+      </p>
+    </.how>
     """
   end
 

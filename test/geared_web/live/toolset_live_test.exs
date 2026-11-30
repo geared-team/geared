@@ -245,6 +245,38 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert length(rows) == 3
   end
 
+  test "the skill loads show the loads, sessions and tokens per load of the context data",
+       %{conn: conn} do
+    for {id, i} <- [{"l1", 0}, {"l1", 1}, {"l2", 2}] do
+      ingest("design", [
+        %{
+          "timeUnixNano" =>
+            "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3600 + i), :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_result"},
+          "attributes" => [
+            attr("session.id", id),
+            attr("user.email", "ana@acme.com"),
+            attr("tool_use_id", "#{id}-#{i}"),
+            attr("tool_name", "Skill"),
+            attr("success", "true"),
+            attr("tool_parameters", Jason.encode!(%{"skill_name" => "review"})),
+            attr("tool_result_size_bytes", "8000")
+          ]
+        }
+      ])
+    end
+
+    tokens = div(8000, Geared.Analytics.Context.bytes_per_token())
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=skill")
+    assert has_element?(view, "#skill-loads-review td", "3")
+    assert has_element?(view, "#skill-loads-review td", "2")
+    assert has_element?(view, "#skill-loads-review td", GearedWeb.Format.compact(tokens))
+
+    {:ok, context, _html} = live(conn, ~p"/context")
+    refute has_element?(context, "#skills")
+  end
+
   describe "skills" do
     setup do
       skill_session("w1", "wren@acme.com", ["review", "deploy"], ["review"])

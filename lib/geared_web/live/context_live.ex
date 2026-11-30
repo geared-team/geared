@@ -67,8 +67,7 @@ defmodule GearedWeb.ContextLive do
       waste: CostFlow.waste(flow),
       steps: CostFlow.waterfall(flow, &Filters.path(range_query, filters, "/waste", kind: &1)),
       ages: Analytics.cost_by_age(filters),
-      tools: Analytics.context_by_tool(filters) |> Enum.take(12),
-      skills: Analytics.skills(filters)
+      tools: Analytics.context_by_tool(filters) |> Enum.take(12)
     )
     |> assign_async(:findings, fn ->
       {:ok, %{findings: Leverage.area_findings(filters, ["/context"], range_query)}}
@@ -337,37 +336,6 @@ defmodule GearedWeb.ContextLive do
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
           The output of each tool call enters the context and stays until the agent compacts it. Tokens are estimated as {Context.bytes_per_token()} bytes each.
-        </p>
-      </.card>
-
-      <.card id="skills" title="Skills">
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Skill</.th>
-                <.th numeric>Loads</.th>
-                <.th numeric>Sessions</.th>
-                <.th numeric>Tokens per load</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr :for={s <- @skills} class="border-t border-border">
-                <td class="py-2.5 pr-4 text-sm">
-                  {s.skill || "skill with no name in the data"}
-                </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{s.loads}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{s.sessions}</td>
-                <td class="py-2.5 text-right tabular-nums">{compact(s.tokens_per_load)}</td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@skills == []}>No skill loads in this period.</.empty>
-        </div>
-        <p class="mt-3 text-xs text-muted-foreground">
-          A loaded skill stays in the context, so every later request of the session pays to read it again. Claude Code reports the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1.
-          <.link navigate={~p"/toolset?kind=skill"} class="underline">The toolset page</.link>
-          shows which skills people have installed and run, and what each skill costs.
         </p>
       </.card>
     </Layouts.app>
