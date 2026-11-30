@@ -173,7 +173,7 @@ defmodule GearedWeb.PracticesLiveTest do
       {:ok, view, _} = live(conn, ~p"/practices")
       render_async(view)
       assert has_element?(view, "#configs-gap", "Configuration: missing for 1 of 1 people.")
-      assert has_element?(view, ~s(#configs-gap a[href="/health"]))
+      assert has_element?(view, ~s(#configs-gap a[href="/data-health"]))
     end
 
     test "an admin names selected configurations, and the group joins the comparisons" do

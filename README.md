@@ -35,7 +35,6 @@ With Podman, write `podman compose` in place of `docker compose`. `podman compos
 
 - Nobody logs in, because Geared runs open until the first person exists. Every visitor has the access of an admin, so the overview shows the numbers of your team of one person. The port listens only on 127.0.0.1, so other machines cannot open Geared. To add a login, see "Add the first admin".
 - OpenTelemetry alone shows the session, its cost, tokens, prompts, tool calls and human attention. The Geared client adds commits and pull request links, so Leverage, Cost per change and Slip get numbers (see "What the Geared client adds").
-- To see full pages before your own data arrives, click "Load sample data" on the setup page (see "Sample data").
 - To stop Geared, run `docker compose down`. To also delete all data, run `docker compose down -v`.
 
 The times of this path on a Mac, with Podman 4.8 in a QEMU machine with 4 CPUs and Compose v2.23, in three runs from empty volumes:
@@ -890,22 +889,15 @@ GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused GEARED_GITHUB_SYNC=off PORT=4001 mix phx.server
 ```
 
-### Sample data
+### Sample data of older versions
 
-An admin can load the same data into a new instance, to see full pages before their own data arrives:
+Geared shows only real telemetry. Older versions could load the demo data into an instance as sample data, and kept the keys of its rows in the `sample_data` table. The migration `RemoveSampleData` deletes these rows and drops the table. It deletes:
 
-1. Open the setup page.
-2. Click "Load sample data". The button shows only while Geared has no data. The load took 16 s in the container.
-3. To remove the data, click "Remove sample data" in the bar at the top of each page. The removal took 0.1 s.
+- the rows of the sample sessions in each table with a `session_id` column, rollup rows included;
+- the rows with the kept IDs in the other tables;
+- the seats whose count did not change after the load.
 
-The rules:
-
-- `Geared.SampleData` runs `priv/repo/demo_seeds.exs` in one transaction. The transaction locks the data tables, so no other row arrives during the load, and every row in them at the end is sample data. A load that fails leaves nothing.
-- Geared keeps the keys of the sample rows in the `sample_data` table: the session IDs, the IDs of the rows in the tables without a `session_id` column, and the seat counts.
-- The removal deletes the rows of the sample sessions in each table with a `session_id` column, rollup rows included, and the rows with the kept IDs in the other tables. Rows that arrived after the load stay. A seat stays when an admin changed its count.
-- While the sample data is loaded, each page shows a bar that says so. The setup page does not count the sample sessions as the first event of an agent.
-- The weekly digest and the budget alerts do not mark the sample data. Remove it before you turn them on.
-- The sample repositories are `acme/*`. A GitHub sync while the sample data is loaded can add pull requests of these repositories that the removal does not know. Remove the sample data before you set `GEARED_GITHUB_TOKEN`, because the token also starts the hourly sync.
+Rows that arrived after the load stay. Pull requests of `acme/*` that a GitHub sync added after the load are not in the keys, so they stay too.
 
 ## Scale
 
@@ -1042,7 +1034,7 @@ The long tables (sessions, waste, the pull requests of `/outcomes` and the peopl
 - **Labels (`/labels`):** the opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
 - **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), cost and quality for each agent, model or repository (see "Cost charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
 - **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
-- **Setup (`/setup`):** the first token, the command for each agent, the first event, the "Load sample data" button, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
+- **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.
 - **First admin (`/first-admin/<code>`):** adds the first admin with the setup code from the log. It gives 404 after the first person exists.

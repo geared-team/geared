@@ -100,7 +100,7 @@ defmodule GearedWeb.PeopleFirstTest do
 
   # The pages with a team filter. /waste needs a kind and /practices a lead.
   @pages ~w(/ /spend /adoption /sessions /permissions /practices /context
-            /toolset /toolset?kind=mcp /toolset?kind=skill /tool-failures /delivery /attention /changes /health
+            /toolset /toolset?kind=mcp /toolset?kind=skill /tool-failures /delivery /attention /changes /data-health
             /waste?kind=no_commit)
 
   describe "an org without teams" do

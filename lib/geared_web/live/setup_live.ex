@@ -21,7 +21,6 @@ defmodule GearedWeb.SetupLive do
      socket
      |> assign(form: to_form(%{"token" => ""}), new_token: nil)
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
-     |> assign(sample_sessions: Geared.SampleData.session_ids())
      |> load_seen()}
   end
 
@@ -71,9 +70,7 @@ defmodule GearedWeb.SetupLive do
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load_seen(socket)}
 
-  # The sample sessions are not the first event of an agent.
-  defp load_seen(socket),
-    do: assign(socket, seen: Activity.last_seen(socket.assigns.sample_sessions))
+  defp load_seen(socket), do: assign(socket, seen: Activity.last_seen())
 
   @impl true
   def render(assigns) do
@@ -153,23 +150,6 @@ defmodule GearedWeb.SetupLive do
           <p class="mt-2 text-sm text-muted-foreground">
             Nothing after a minute? Make sure that the machine of the agent can open {@url}. When this server has tokens, make sure that the command has the token.
           </p>
-          <div
-            :if={@current_scope.role == "admin" and @sample_sessions == []}
-            id="sample-data"
-            class="mt-3 flex flex-wrap items-center gap-3 text-sm"
-          >
-            <.link
-              id="load-sample-data"
-              href={~p"/sample-data"}
-              method="post"
-              class="rounded-lg border border-border px-3 py-1.5 font-medium transition hover:bg-muted"
-            >
-              Load sample data
-            </.link>
-            <span class="text-muted-foreground">
-              Made-up data of 22 people in 4 teams, to see full pages before your own sessions arrive. A bar on every page marks it, and you can remove it at any time. Your own data stays.
-            </span>
-          </div>
         <% else %>
           <p id="received" class="flex items-center gap-2 text-sm">
             <span class="inline-block size-2 rounded-full bg-success glow" /> Geared received data.
