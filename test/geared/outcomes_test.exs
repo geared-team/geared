@@ -435,7 +435,7 @@ defmodule Geared.OutcomesTest do
     end
 
     test "spend by issue splits each session across the keys of its pull requests" do
-      issues = Analytics.outcomes(@all).issues
+      issues = Geared.Analytics.Outcomes.spend_by_issue(@all)
       by_key = Map.new(issues, &{&1.key, &1})
 
       # Session a: nx#1904 (no key) and nx#1906 (two keys), so $1 for each

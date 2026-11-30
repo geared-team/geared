@@ -12,8 +12,7 @@ defmodule GearedWeb.DeliveryLive do
   3. Breakdown, three charts: the path from session to production, what
      happened to the agent pull requests, and the code kept by days after
      the merge. Then the deliveries by repository, agent and human pull
-     requests, verification signals, review load, spend by issue and hook
-     coverage.
+     requests, verification signals, review load and hook coverage.
   4. What to do: the findings of the delivery rules
      (`Geared.Analytics.Trim.delivery_findings/2`).
   5. Rows: one pull request table with an agent and a repository switch,
@@ -491,40 +490,6 @@ defmodule GearedWeb.DeliveryLive do
           </.card>
         </div>
       </div>
-
-      <.card id="issues" title="Spend by issue">
-        <div :if={@o.issues != []} class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Issue</.th>
-                <.th numeric>Pull requests</.th>
-                <.th numeric>Merged</.th>
-                <.th numeric>Spend, USD</.th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                :for={issue <- Enum.take(@o.issues, 12)}
-                class="border-t border-border transition-colors hover:bg-muted"
-              >
-                <td class={["py-2 pr-4 text-xs", is_nil(issue.key) && "text-muted-foreground"]}>
-                  {issue.key || "No issue key"}
-                </td>
-                <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.prs}</td>
-                <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.merged}</td>
-                <td class="py-2 text-right text-xs tabular-nums">
-                  {if issue.cost, do: usd(issue.cost), else: "–"}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <.empty :if={@o.issues == []}>No agent pull requests in this range.</.empty>
-        <p class="mt-3 text-xs text-muted-foreground">
-          Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests.
-        </p>
-      </.card>
 
       <.card id="pull-requests" title="Pull requests">
         <div class="mb-3 flex flex-wrap items-center gap-3">

@@ -184,7 +184,12 @@ defmodule GearedWeb.DeliveryLiveTest do
 
     assert has_element?(view, "#baseline", "Human, 2")
     assert has_element?(view, "#verification", "CI failed before the merge")
-    assert has_element?(view, "#issues", "No issue key")
+    refute has_element?(view, "#issues")
+
+    # The spend by issue moved to the spend page, with the same rows.
+    {:ok, spend, _html} = live(conn, ~p"/spend?range=all")
+    render_async(spend, 5_000)
+    assert has_element?(spend, "#issue-none", "No issue key")
   end
 
   test "warns when a session reports a commit but sent no hook call", %{conn: conn} do

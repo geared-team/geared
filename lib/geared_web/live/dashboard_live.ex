@@ -11,8 +11,10 @@ defmodule GearedWeb.DashboardLive do
   4. The findings of the area.
   5. The budget by month, the spend by person with the Unassigned row (the
      rows of the page, with pages and a CSV export), by team when the org
-     uses teams, the models with the unpriced mark, the seats and the costliest
-     sessions.
+     uses teams, the models with the unpriced mark, the seats, the costliest
+     sessions and the spend by issue key of the agent pull requests. The
+     spend by issue reads pull requests older than the raw rows, as the
+     delivery page does, so all time starts at 1970.
 
   A member sees the totals, not the spend or the names of other people.
   """
@@ -22,7 +24,7 @@ defmodule GearedWeb.DashboardLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics, Seats}
-  alias Geared.Analytics.{Allocation, Health, Overview}
+  alias Geared.Analytics.{Allocation, Health, Outcomes, Overview}
   alias GearedWeb.{Answers, Charts, CostViz, Leverage, Metrics, PageAnswer, Table}
 
   @impl true
@@ -134,6 +136,10 @@ defmodule GearedWeb.DashboardLive do
     # These cards load after the others, so the page is not slower.
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
     |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
+    |> assign_async(:issues, fn ->
+      pr_filters = DateRange.filters(range, access, now: now, all_since: ~U[1970-01-01 00:00:00Z])
+      {:ok, %{issues: Outcomes.spend_by_issue(pr_filters)}}
+    end)
     |> assign_async(:findings, fn ->
       {:ok, %{findings: Leverage.area_findings(filters, ["/spend"], range_query)}}
     end)
@@ -383,6 +389,49 @@ defmodule GearedWeb.DashboardLive do
           </p>
         </.card>
       </div>
+
+      <.card id="issues" title="Spend by issue">
+        <.async_result :let={issues} assign={@issues}>
+          <:loading><.loading_card /></:loading>
+          <div :if={issues != []} class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr>
+                  <.th>Issue</.th>
+                  <.th numeric>Pull requests</.th>
+                  <.th numeric>Merged</.th>
+                  <.th numeric>Spend, USD</.th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  :for={issue <- Enum.take(issues, 12)}
+                  id={"issue-#{issue.key || "none"}"}
+                  class="border-t border-border transition-colors hover:bg-muted"
+                >
+                  <td class={["py-2 pr-4 text-xs", is_nil(issue.key) && "text-muted-foreground"]}>
+                    {issue.key || "No issue key"}
+                  </td>
+                  <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.prs}</td>
+                  <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.merged}</td>
+                  <td class="py-2 text-right text-xs tabular-nums">
+                    {if issue.cost, do: usd(issue.cost), else: "–"}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <.empty :if={issues == []}>No agent pull requests in this range.</.empty>
+        </.async_result>
+        <p class="mt-3 text-xs text-muted-foreground">
+          The spend of the sessions of the agent pull requests, by the issue key of each pull request.
+        </p>
+        <.how id="issues-how">
+          <p>
+            Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests.
+          </p>
+        </.how>
+      </.card>
 
       <%!-- A member sees the org totals, not the sessions of other people. --%>
       <.card :if={@access.visible == :all} id="top-sessions" title="Sessions with the highest cost">
