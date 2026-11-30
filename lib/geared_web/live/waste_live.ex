@@ -78,7 +78,7 @@ defmodule GearedWeb.WasteLive do
         rows: page.rows,
         cost: page.cost,
         table: table,
-        columns: columns(),
+        columns: Enum.filter(columns(), &(&1.key != "team" or socket.assigns.teams?)),
         # Only the code sessions with no commit come without pull request data.
         synced: if(kind != "no_commit_code", do: GearedWeb.Freshness.pull_requests())
       )
@@ -143,7 +143,7 @@ defmodule GearedWeb.WasteLive do
                 </td>
                 <td class="py-2.5 pr-4 text-sm">{String.capitalize(row.type || "–")}</td>
                 <td class="py-2.5 pr-4 text-sm">{agent_label(row.agent)}</td>
-                <td class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
+                <td :if={@teams?} class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
                 <td class="py-2.5 text-right tabular-nums">{usd(row.cost)}</td>
               </tr>
             </tbody>

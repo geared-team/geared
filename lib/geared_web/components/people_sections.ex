@@ -54,7 +54,7 @@ defmodule GearedWeb.PeopleSections do
   end
 
   attr :rows, :list, required: true
-  attr :teams, :map, required: true, doc: "person => team"
+  attr :teams, :map, default: nil, doc: "person => team, nil without teams"
   attr :sort, :string, required: true
   attr :dir, :string, required: true
   attr :href, :any, required: true, doc: "sort key and direction => the URL of the page"
@@ -72,7 +72,7 @@ defmodule GearedWeb.PeopleSections do
             <.th>
               <.sort_link key="person" label="Person" sort={@sort} dir={@dir} href={@href} />
             </.th>
-            <.th>Team</.th>
+            <.th :if={@teams}>Team</.th>
             <.th :for={{key, metric, _} <- @columns} numeric>
               <span title={Metrics.label(metric)}>
                 <.sort_link
@@ -102,7 +102,7 @@ defmodule GearedWeb.PeopleSections do
               </.link>
               <span :if={!row.person} class="text-muted-foreground">No person in the data</span>
             </td>
-            <td class="py-2.5 pr-4">{@teams[row.person] || "–"}</td>
+            <td :if={@teams} class="py-2.5 pr-4">{@teams[row.person] || "–"}</td>
             <td
               :for={{key, metric, field} <- @columns}
               class="py-2.5 pr-4 text-right tabular-nums last:pr-0"

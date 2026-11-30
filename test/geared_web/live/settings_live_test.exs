@@ -9,7 +9,7 @@ defmodule GearedWeb.SettingsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/settings")
 
     view
-    |> form("#setting-form", setting: %{team: "", budget_usd: "200", slack_webhook: @webhook})
+    |> form("#setting-form", setting: %{budget_usd: "200", slack_webhook: @webhook})
     |> render_submit()
 
     row = "#setting-#{Geared.Notify.get_setting(nil).id}"
@@ -24,7 +24,7 @@ defmodule GearedWeb.SettingsLiveTest do
 
     # A failed save builds the form from the stored row, so check that path too.
     view
-    |> form("#setting-form", setting: %{team: "", budget_usd: "-5", slack_webhook: ""})
+    |> form("#setting-form", setting: %{budget_usd: "-5", slack_webhook: ""})
     |> render_submit()
 
     assert has_element?(view, "#setting-form", "must be greater than 0")

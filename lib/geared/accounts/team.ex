@@ -1,7 +1,9 @@
 defmodule Geared.Accounts.Team do
   @moduledoc """
   A team. Its name is the `team.name` value on the stored rows, so a team
-  named `platform` owns the rows with `team.name=platform`.
+  named `platform` owns the rows with `team.name=platform`. Teams are
+  optional. `admin_made` is true for a team that an admin made on the
+  admin page (`Geared.Accounts.teams?/0`).
   """
 
   use Ecto.Schema
@@ -9,6 +11,7 @@ defmodule Geared.Accounts.Team do
 
   schema "teams" do
     field :name, :string
+    field :admin_made, :boolean, default: false
     many_to_many :users, Geared.Accounts.User, join_through: "team_members"
 
     timestamps(type: :utc_datetime)

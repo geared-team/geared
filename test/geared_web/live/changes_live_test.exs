@@ -26,7 +26,6 @@ defmodule GearedWeb.ChangesLiveTest do
       annotation: %{
         local_at: "2026-11-25T14:05",
         title: "Default model is Opus 5.5",
-        team: "",
         rollout_kind: "model",
         rollout_name: "claude-haiku-5-5"
       }

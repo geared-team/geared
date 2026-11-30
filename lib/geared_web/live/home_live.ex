@@ -13,8 +13,8 @@ defmodule GearedWeb.HomeLive do
   3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
   4. Focus: the top 3 trim findings, with a link to all of them.
   5. Breakdown: the map of changes per human hour with a dot for each person, the three
-     totals week by week, and the numbers by team when an admin made
-     teams (`Geared.Accounts.teams?/0`).
+     totals week by week, and the numbers by team when the org uses teams
+     (`teams?` of `GearedWeb.Access`).
   6. Rows: the metrics of the registry for the window, or for 3 calendar
      months side by side (`view=month`), with "Copy as text".
 
@@ -27,7 +27,7 @@ defmodule GearedWeb.HomeLive do
 
   on_mount {GearedWeb.DateRange, "30d"}
 
-  alias Geared.{Accounts, Activity, Analytics}
+  alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{Allocation, Overview, People}
   alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleSections, PeopleViz, Review, Table}
 
@@ -83,7 +83,6 @@ defmodule GearedWeb.HomeLive do
           period: fn -> Analytics.period(filters) end,
           extras: fn -> Review.extras(filters) end,
           synced: fn -> GearedWeb.Freshness.pull_requests() end,
-          teams?: fn -> Accounts.teams?() end,
           no_data?: fn -> is_nil(Analytics.first_time()) end
         })
       )
@@ -112,7 +111,6 @@ defmodule GearedWeb.HomeLive do
     |> assign(
       no_data?: first.no_data?,
       synced: first.synced,
-      teams?: first.teams?,
       review: review,
       overall: Answers.overall(overview.total, review.answers),
       findings: Enum.map(second.findings, &Leverage.with_range(&1, range_query)),
@@ -125,8 +123,7 @@ defmodule GearedWeb.HomeLive do
     |> then(&assign(&1, markdown: markdown(&1.assigns)))
   end
 
-  # A member sees only their own dot. Admins and leads see every person of
-  # their teams.
+  # A member sees only their own dot. Admins and leads see every person.
   defp visible_people(rows, :all), do: rows
   defp visible_people(rows, visible), do: Enum.filter(rows, &(&1.person in visible))
 
@@ -178,13 +175,14 @@ defmodule GearedWeb.HomeLive do
   defp metrics(%{review: review}), do: review
 
   defp title(%{view: view, range: range, access: access}) do
-    teams = if access.chosen_teams, do: Enum.join(access.chosen_teams, ", "), else: "all teams"
+    title =
+      case view do
+        :month -> "Monthly review"
+        :period when range.key == "7d" -> "Weekly review"
+        :period -> "Review"
+      end
 
-    case view do
-      :month -> "Monthly review: #{teams}"
-      :period when range.key == "7d" -> "Weekly review: #{teams}"
-      :period -> "Review: #{teams}"
-    end
+    if access.chosen_teams, do: "#{title}: #{Enum.join(access.chosen_teams, ", ")}", else: title
   end
 
   @impl true

@@ -34,27 +34,34 @@ defmodule GearedWeb.PeopleLiveTest do
     conn: conn
   } do
     {:ok, view, _} = live(conn, ~p"/people")
-
     assert has_element?(view, "#seats-claude_code", "3")
-    assert has_element?(view, "#supervision-table", "probe")
     assert has_element?(view, "#supervision-table a", "redacted-user.email")
+    refute has_element?(view, "#supervision-table", "probe")
+
+    Geared.AccountsFixtures.team_fixture("probe")
+    {:ok, view, _} = live(conn, ~p"/people")
+    assert has_element?(view, "#supervision-table", "probe")
 
     # A session without a team has no roster.
     assert has_element?(view, "#habit-none", "No roster")
   end
 
-  test "a team of one person shows its numbers", %{conn: conn} do
+  test "one person shows their numbers, with one row for everyone without teams", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/people")
 
     assert has_element?(view, "#stat-active", "1")
     assert has_element?(view, "#chart-weekly")
-    assert has_element?(view, "#by-team-probe", "1")
+    refute has_element?(view, "#by-team")
     assert has_element?(view, "#habit-none")
     refute has_element?(view, "#habit-none", "Fewer than")
 
     # Fewer turns than the minimum show the mix with the low confidence label.
     assert has_element?(view, "#turn-classes-none [style*=width]")
     assert has_element?(view, "#turn-classes-none-low-confidence", "Low confidence")
+
+    Geared.AccountsFixtures.team_fixture("probe")
+    {:ok, view, _} = live(conn, ~p"/people")
+    assert has_element?(view, "#by-team-probe", "1")
   end
 
   test "a past range moves the cards of a fixed length to the end of the range", %{conn: conn} do
@@ -113,6 +120,7 @@ defmodule GearedWeb.PeopleLiveTest do
       )
     end
 
+    Geared.AccountsFixtures.team_fixture("big")
     {:ok, view, _} = live(conn, ~p"/people")
 
     # The first turn of each person says too little, so 5 of 50 turns are
@@ -130,7 +138,7 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(
              view,
              "#who-can-see",
-             "Who can see this page: everyone with access to this server."
+             "Everyone with access to this server can see this page."
            )
 
     assert view

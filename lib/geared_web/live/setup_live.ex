@@ -19,8 +19,7 @@ defmodule GearedWeb.SetupLive do
 
     {:ok,
      socket
-     |> assign(form: to_form(%{"team" => "", "token" => ""}))
-     |> assign(token_form: to_form(%{"team" => ""}, as: :new_token), new_token: nil)
+     |> assign(form: to_form(%{"token" => ""}), new_token: nil)
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
      |> assign(sample_sessions: Geared.SampleData.session_ids())
      |> load_seen()}
@@ -40,41 +39,30 @@ defmodule GearedWeb.SetupLive do
         |> then(&if(&1.host == "localhost", do: %{&1 | host: "127.0.0.1"}, else: &1))
         |> URI.to_string()
 
-    cfg = Map.merge(%{team: "", token: ""}, socket.assigns[:cfg] || %{})
+    cfg = Map.merge(%{token: ""}, socket.assigns[:cfg] || %{})
     {:noreply, assign(socket, url: url, cfg: Map.put(cfg, :url, url))}
   end
 
   @impl true
-  def handle_event("change", %{"team" => team, "token" => token}, socket) do
-    team = team |> String.trim() |> String.replace(~r/[^A-Za-z0-9_.-]/, "-")
+  def handle_event("change", %{"token" => token}, socket) do
     token = token |> String.trim() |> String.replace(~r/[^A-Za-z0-9_-]/, "")
 
     {:noreply,
-     assign(socket,
-       cfg: %{socket.assigns.cfg | team: team, token: token},
-       form: to_form(%{"team" => team, "token" => token})
-     )}
+     assign(socket, cfg: %{socket.assigns.cfg | token: token}, form: to_form(%{"token" => token}))}
   end
 
-  def handle_event("make_token", %{"new_token" => %{"team" => team}}, socket) do
+  # The token of the org, without a team.
+  def handle_event("make_token", _params, socket) do
     if socket.assigns.current_scope.role == "admin" do
-      case Accounts.create_team_token(team, %{name: "setup"}) do
-        {:ok, token, record} ->
-          {:noreply,
-           assign(socket,
-             new_token: {record.team.name, token},
-             tokens?: true,
-             cfg: %{socket.assigns.cfg | team: "", token: token},
-             form: to_form(%{"team" => "", "token" => token})
-           )}
+      {:ok, token, _record} = Accounts.create_ingest_token(nil, %{name: "setup"})
 
-        # The team name is the only input, so every error belongs to it.
-        {:error, changeset} ->
-          errors = for {_field, error} <- changeset.errors, do: {:team, error}
-
-          {:noreply,
-           assign(socket, token_form: to_form(%{"team" => team}, as: :new_token, errors: errors))}
-      end
+      {:noreply,
+       assign(socket,
+         new_token: token,
+         tokens?: true,
+         cfg: %{socket.assigns.cfg | token: token},
+         form: to_form(%{"token" => token})
+       )}
     else
       {:noreply, put_flash(socket, :error, "Only an admin can make a token.")}
     end
@@ -100,7 +88,7 @@ defmodule GearedWeb.SetupLive do
 
       <.card id="step-token" title="1. Make an ingest token">
         <p class="text-sm text-muted-foreground">
-          The token decides the team of the data. After the first token, Geared refuses data without a valid token. Make one before other people can reach Geared. A single developer on one machine can skip this step.
+          One token for the whole org is enough. After the first token, Geared refuses data without a valid token. Make one before other people can reach Geared. A single developer on one machine can skip this step.
         </p>
 
         <div
@@ -109,28 +97,22 @@ defmodule GearedWeb.SetupLive do
           class="mt-3 rounded-xl border border-primary/40 bg-primary/5 p-4 text-sm"
         >
           <p>
-            The token for the team <strong>{elem(@new_token, 0)}</strong>. The commands below contain it. Copy it now: Geared shows it only once.
+            The new token. The commands below contain it. Copy it now: Geared shows it only once.
           </p>
-          <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{elem(@new_token, 1)}</code></pre>
+          <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{@new_token}</code></pre>
         </div>
 
-        <.form
+        <.button
           :if={!@new_token and @current_scope.role == "admin"}
-          for={@token_form}
-          id="token-form"
-          phx-submit="make_token"
-          class="mt-3 flex flex-wrap items-end gap-3"
+          id="make-token"
+          variant="primary"
+          phx-click="make_token"
+          class="mt-3"
         >
-          <.input field={@token_form[:team]} label="Team name" placeholder="platform" />
-          <.button variant="primary" class="mb-2">Make a token</.button>
-        </.form>
+          Make a token
+        </.button>
 
-        <.form
-          for={@form}
-          id="team-form"
-          phx-change="change"
-          class="mt-3 grid max-w-2xl gap-3 sm:grid-cols-2"
-        >
+        <.form for={@form} id="token-paste-form" phx-change="change" class="mt-3 max-w-md">
           <.input
             field={@form[:token]}
             label={if @tokens?, do: "Paste a token (required)", else: "Or paste a token (optional)"}
@@ -138,18 +120,12 @@ defmodule GearedWeb.SetupLive do
             autocomplete="off"
             phx-debounce="200"
           />
-          <.input
-            field={@form[:team]}
-            label="Team name, without a token"
-            placeholder="platform"
-            phx-debounce="200"
-          />
         </.form>
         <p class="text-sm text-muted-foreground">
           <%= if @tokens? do %>
             This server has tokens, so it refuses data without a valid token. Paste a token to put it into the commands. An admin makes more tokens on the admin page.
           <% else %>
-            This server has no tokens yet, so it accepts data without a token. The team name is only for a server without tokens.
+            This server has no tokens yet, so it accepts data without a token.
           <% end %>
         </p>
       </.card>
@@ -482,9 +458,8 @@ defmodule GearedWeb.SetupLive do
   # exits 0, so it never fails the tool call.
   @doc false
   def hook_command(agent, c) do
-    team_flag = if c.team == "", do: "", else: " --team #{c.team}"
     token_flag = if c.token == "", do: "", else: " --token #{c.token}"
-    "geared hook --agent #{agent} --server #{c.url}#{team_flag}#{token_flag}"
+    "geared hook --agent #{agent} --server #{c.url}#{token_flag}"
   end
 
   defp claude_vars(c) do
@@ -494,14 +469,11 @@ defmodule GearedWeb.SetupLive do
       {"OTEL_LOGS_EXPORTER", "otlp"},
       {"OTEL_LOG_TOOL_DETAILS", "1"},
       {"OTEL_EXPORTER_OTLP_ENDPOINT", c.url}
-    ] ++ token_var(c.token) ++ team_var(c.team)
+    ] ++ token_var(c.token)
   end
 
   defp token_var(""), do: []
   defp token_var(token), do: [{"OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer #{token}"}]
-
-  defp team_var(""), do: []
-  defp team_var(team), do: [{"OTEL_RESOURCE_ATTRIBUTES", "team.name=#{team}"}]
 
   defp auth_header(c), do: %{"Authorization" => "Bearer #{c.token}"}
 
@@ -516,27 +488,19 @@ defmodule GearedWeb.SetupLive do
   end
 
   defp codex_flags(c) do
-    prefix = Enum.map(team_var(c.team), fn {k, v} -> "#{k}=#{v} " end) |> Enum.join()
-
     """
-    #{prefix}codex \\
+    codex \\
       -c 'otel.exporter=#{codex_exporter(c, "logs")}' \\
       -c 'otel.metrics_exporter=#{codex_exporter(c, "metrics")}'\
     """
   end
 
   defp codex_toml(c) do
-    team_line =
-      if c.team == "",
-        do: "",
-        else:
-          "\n# Also set OTEL_RESOURCE_ATTRIBUTES=team.name=#{c.team} in the shell that starts Codex."
-
     """
     [otel]
     log_user_prompt = false
     exporter = #{codex_exporter(c, "logs")}
-    metrics_exporter = #{codex_exporter(c, "metrics")}#{team_line}\
+    metrics_exporter = #{codex_exporter(c, "metrics")}\
     """
   end
 end

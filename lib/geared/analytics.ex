@@ -344,34 +344,10 @@ defmodule Geared.Analytics do
       do: %{filters | since: since, until: filters.since}
   end
 
-  @doc """
-  The team names that a scope may choose from: all names in the data for
-  `:all`, else the given names.
-  """
-  def teams(:all), do: teams()
-  def teams(names) when is_list(names), do: Enum.sort(names)
-
   @doc "Distinct team names of the sessions, from events and metric points."
   def teams do
     from(f in SessionFacts,
       where: not is_nil(f.team),
-      distinct: true,
-      select: f.team,
-      order_by: f.team
-    )
-    |> Repo.all()
-  end
-
-  @doc """
-  The teams of the sessions of `person`, at any time and for any viewer.
-  A lead sees the rows of their own teams (`Geared.Analytics.Query`), so
-  these teams decide which leads see the person.
-  """
-  def person_teams(person) do
-    sessions = from(f in SessionFacts, where: f.person == ^person, select: f.session_id)
-
-    from(f in SessionFacts,
-      where: f.session_id in subquery(sessions) and not is_nil(f.team),
       distinct: true,
       select: f.team,
       order_by: f.team

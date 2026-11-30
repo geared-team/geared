@@ -85,29 +85,29 @@ defmodule Geared.AnnotationsTest do
     ])
   end
 
-  defp lead(teams), do: %Scope{role: "lead", teams: teams}
-  defp member(teams), do: %Scope{role: "member", teams: teams}
-  @admin %Scope{role: "admin", teams: :all}
+  @lead %Scope{role: "lead"}
+  @member %Scope{role: "member"}
+  @admin %Scope{role: "admin"}
 
   defp attrs(team, at \\ ~N[2026-11-01 09:00:00]),
     do: %{"local_at" => at, "title" => "New model", "team" => team}
 
   describe "access" do
-    test "an admin adds changes for all teams and for any team" do
-      assert {:ok, %Annotation{team: nil}} = Annotations.create(@admin, attrs(""))
-      assert {:ok, %Annotation{team: "api"}} = Annotations.create(@admin, attrs("api"))
-    end
+    test "admins and leads add, edit and remove changes for any team, a member does not" do
+      assert {:ok, %Annotation{team: nil} = all} = Annotations.create(@admin, attrs(""))
+      assert {:ok, %Annotation{team: "api"} = api} = Annotations.create(@lead, attrs("api"))
 
-    test "a lead adds changes only for one of their own teams" do
-      assert {:ok, %Annotation{team: "web"}} = Annotations.create(lead(["web"]), attrs("web"))
-      assert {:error, cs} = Annotations.create(lead(["web"]), attrs("api"))
-      assert %{team: [_]} = errors_on(cs)
-      assert {:error, _} = Annotations.create(lead(["web"]), attrs(""))
-      assert {:error, _} = Annotations.create(member(["web"]), attrs("web"))
+      assert {:error, cs} = Annotations.create(@member, attrs("web"))
+      assert %{title: [_]} = errors_on(cs)
+      assert {:error, _} = Annotations.update(@member, api, %{"title" => "Mine"})
+      assert {:error, :forbidden} = Annotations.delete(@member, all)
+
+      assert {:ok, %{team: "web"}} = Annotations.update(@lead, api, %{"team" => "web"})
+      assert {:ok, _} = Annotations.delete(@lead, all)
       assert [%{team: "web"}] = Repo.all(Annotation)
     end
 
-    test "a person sees all-teams changes and the changes of their teams" do
+    test "a team filter sees all-teams changes and the changes of its teams" do
       {:ok, all} = Annotations.create(@admin, attrs(""))
       {:ok, web} = Annotations.create(@admin, attrs("web"))
       {:ok, api} = Annotations.create(@admin, attrs("api"))
@@ -116,30 +116,6 @@ defmodule Geared.AnnotationsTest do
 
       assert ids.(["web"]) == Enum.sort([all.id, web.id])
       assert ids.(:all) == Enum.sort([all.id, web.id, api.id])
-    end
-
-    test "a lead cannot remove a change of another team or of all teams" do
-      {:ok, all} = Annotations.create(@admin, attrs(""))
-      {:ok, api} = Annotations.create(@admin, attrs("api"))
-      {:ok, web} = Annotations.create(@admin, attrs("web"))
-
-      assert {:error, :forbidden} = Annotations.delete(lead(["web"]), api)
-      assert {:error, :forbidden} = Annotations.delete(lead(["web"]), all)
-      assert {:ok, _} = Annotations.delete(lead(["web"]), web)
-    end
-
-    test "a lead edits a change of their team, but cannot move it to another team" do
-      {:ok, web} = Annotations.create(@admin, attrs("web"))
-      {:ok, api} = Annotations.create(@admin, attrs("api"))
-
-      assert {:ok, %{rollout_kind: "skill", rollout_name: "review"}} =
-               Annotations.update(lead(["web"]), web, %{
-                 "rollout_kind" => "skill",
-                 "rollout_name" => "review"
-               })
-
-      assert {:error, _} = Annotations.update(lead(["web"]), web, %{"team" => "api"})
-      assert {:error, _} = Annotations.update(lead(["web"]), api, %{"title" => "Mine"})
     end
   end
 

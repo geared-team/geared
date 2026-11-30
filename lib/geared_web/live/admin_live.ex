@@ -1,5 +1,9 @@
 defmodule GearedWeb.AdminLive do
-  @moduledoc "Admins invite people, set their roles and teams, and manage teams and ingest tokens."
+  @moduledoc """
+  Admins invite people and set their roles, make ingest tokens, and manage
+  the optional teams. People come first: one token for the org is enough,
+  and teams are an option on top (`Geared.Accounts.teams?/0`).
+  """
 
   use GearedWeb, :live_view
 
@@ -16,9 +20,13 @@ defmodule GearedWeb.AdminLive do
   end
 
   defp load(socket) do
+    users = Accounts.list_users()
+    member_teams = for u <- users, t <- u.teams, into: MapSet.new(), do: t.id
+
     assign(socket,
-      users: Accounts.list_users(),
+      users: users,
       teams: Accounts.list_teams(),
+      member_teams: member_teams,
       tokens: Accounts.list_ingest_tokens()
     )
   end
@@ -51,6 +59,11 @@ defmodule GearedWeb.AdminLive do
     end
   end
 
+  def handle_event("delete_team", %{"id" => id}, socket) do
+    {:ok, _} = Accounts.delete_team(Accounts.get_team!(id))
+    {:noreply, load(socket)}
+  end
+
   def handle_event("set_role", %{"row" => %{"user_id" => id, "role" => role}}, socket) do
     {:ok, _} = Accounts.update_user_role(Accounts.get_user!(id), role)
     {:noreply, load(socket)}
@@ -74,11 +87,10 @@ defmodule GearedWeb.AdminLive do
     {:noreply, load(socket)}
   end
 
-  def handle_event("create_token", %{"token" => %{"team_id" => ""}}, socket),
-    do: {:noreply, put_flash(socket, :error, "Choose a team for the token.")}
+  def handle_event("create_token", %{"token" => params}, socket) do
+    team = if params["team_id"] in [nil, ""], do: nil, else: Accounts.get_team!(params["team_id"])
 
-  def handle_event("create_token", %{"token" => %{"team_id" => team_id} = params}, socket) do
-    case Accounts.create_ingest_token(Accounts.get_team!(team_id), params) do
+    case Accounts.create_ingest_token(team, params) do
       {:ok, token, record} ->
         {:noreply,
          socket
@@ -100,137 +112,41 @@ defmodule GearedWeb.AdminLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/admin"}>
       <.page_header eyebrow="Admin">
-        People and teams
+        People
         <:subtitle>
-          Invite people by email. A lead sees the data of their teams. A member sees the aggregate pages of their teams and their own person page. An admin sees everything.
+          Invite people by email. Admins and leads see every person. A member sees the org totals and their own person page.
         </:subtitle>
       </.page_header>
 
-      <div class="grid gap-6 lg:grid-cols-3">
-        <.card id="invite" title="Invite a person">
-          <.form for={@invite_form} id="invite-form" phx-submit="invite">
+      <.card id="people" title="People">
+        <.form
+          for={@invite_form}
+          id="invite-form"
+          phx-submit="invite"
+          class="mb-4 flex flex-wrap items-end gap-2"
+        >
+          <div class="w-72">
             <.input field={@invite_form[:email]} type="email" label="Email" required />
+          </div>
+          <div class="w-36">
             <.input
               field={@invite_form[:role]}
               type="select"
               label="Role"
               options={Geared.Accounts.User.roles()}
             />
-            <.button variant="primary" class="mt-2">Send the invitation</.button>
-          </.form>
-        </.card>
-
-        <.card id="teams" title="Teams" class="lg:col-span-2">
-          <.form for={@team_form} id="team-form" phx-submit="create_team" class="flex items-end gap-2">
-            <div class="flex-1">
-              <.input
-                field={@team_form[:name]}
-                label="New team, the same as team.name"
-                placeholder="platform"
-              />
-            </div>
-            <.button class="mb-2">Add the team</.button>
-          </.form>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <span
-              :for={team <- @teams}
-              id={"team-#{team.id}"}
-              class="rounded-full border border-border px-3 py-1 text-xs"
-            >
-              {team.name}
-            </span>
-            <.empty :if={@teams == []}>No teams yet.</.empty>
           </div>
-        </.card>
-      </div>
-
-      <.card id="tokens" title="Ingest tokens">
-        <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
-          Agents send a token in <code>Authorization: Bearer &lt;token&gt;</code>. The token decides the team of the data, whatever
-          <code>team.name</code>
-          the agent sends. After the first token, Geared refuses data without a valid token, also when you revoke all tokens.
-        </p>
-
-        <div
-          :if={@new_token}
-          id="new-token"
-          class="mb-4 rounded-xl border border-ring bg-background p-4"
-        >
-          <p class="text-sm">
-            The token for <strong>{elem(@new_token, 0).team.name}</strong>. Copy it now. Geared shows it only once.
-          </p>
-          <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{elem(@new_token, 1)}</code></pre>
-        </div>
-
-        <.form
-          :if={@teams != []}
-          for={@token_form}
-          id="token-form"
-          phx-submit="create_token"
-          class="flex flex-wrap items-end gap-2"
-        >
-          <div class="w-48">
-            <.input
-              field={@token_form[:team_id]}
-              type="select"
-              label="Team"
-              options={[{"Choose a team", ""}] ++ Enum.map(@teams, &{&1.name, &1.id})}
-            />
-          </div>
-          <div class="w-64">
-            <.input field={@token_form[:name]} label="Name" placeholder="laptops" />
-          </div>
-          <.button variant="primary" class="mb-2">Make a token</.button>
+          <.button variant="primary" class="mb-2">Send the invitation</.button>
         </.form>
-        <.empty :if={@teams == []}>Add a team first.</.empty>
 
-        <div :if={@tokens != []} class="mt-4 overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Name</.th>
-                <.th>Team</.th>
-                <.th>Made</.th>
-                <.th>Status</.th>
-                <.th></.th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr :for={t <- @tokens} id={"token-#{t.id}"} class="border-t border-border">
-                <td class="py-2.5 pr-4">{t.name}</td>
-                <td class="py-2.5 pr-4 text-xs">{t.team.name}</td>
-                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
-                  {Calendar.strftime(t.inserted_at, "%Y-%m-%d")}
-                </td>
-                <td class="py-2.5 pr-4 text-xs">
-                  {if t.revoked_at, do: "revoked", else: "active"}
-                </td>
-                <td class="py-2 text-right">
-                  <.button
-                    :if={is_nil(t.revoked_at)}
-                    variant="ghost"
-                    phx-click="revoke_token"
-                    phx-value-id={t.id}
-                    data-confirm={"Revoke #{t.name}? Agents that use it stop sending data."}
-                  >
-                    Revoke
-                  </.button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </.card>
-
-      <.card id="people" title="People">
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table :if={@users != []} class="w-full text-sm">
             <thead>
               <tr>
                 <.th>Email</.th>
                 <.th>Role</.th>
-                <.th>Teams</.th>
                 <.th>Status</.th>
+                <.th :if={@teams != []}>Teams</.th>
                 <.th></.th>
               </tr>
             </thead>
@@ -257,7 +173,10 @@ defmodule GearedWeb.AdminLive do
                     />
                   </.form>
                 </td>
-                <td class="py-2 pr-4">
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
+                  {if user.confirmed_at, do: "active", else: "invited"}
+                </td>
+                <td :if={@teams != []} class="py-2 pr-4">
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span
                       :for={team <- user.teams}
@@ -277,7 +196,6 @@ defmodule GearedWeb.AdminLive do
                     </span>
                   </div>
                   <.form
-                    :if={@teams != []}
                     for={to_form(%{"user_id" => user.id, "team_id" => ""}, as: :row)}
                     id={"member-#{user.id}"}
                     phx-change="add_member"
@@ -300,9 +218,6 @@ defmodule GearedWeb.AdminLive do
                     />
                   </.form>
                 </td>
-                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
-                  {if user.confirmed_at, do: "active", else: "invited"}
-                </td>
                 <td class="py-2 text-right">
                   <.button
                     variant="ghost"
@@ -320,6 +235,127 @@ defmodule GearedWeb.AdminLive do
             Nobody yet. Geared is open to everyone until the first person exists, so invite yourself first, as an admin.
           </.empty>
         </div>
+      </.card>
+
+      <.card id="tokens" title="Ingest tokens">
+        <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
+          Agents send a token in <code>Authorization: Bearer &lt;token&gt;</code>. One token for the org is enough. After the first token, Geared refuses data without a valid token, also when you revoke all tokens.
+          <span :if={@teams != []}>
+            A token with a team puts its data in that team, whatever <code>team.name</code>
+            the agent sends.
+          </span>
+        </p>
+
+        <div
+          :if={@new_token}
+          id="new-token"
+          class="mb-4 rounded-xl border border-ring bg-background p-4"
+        >
+          <p class="text-sm">
+            The token <strong>{elem(@new_token, 0).name}</strong>{if team = elem(@new_token, 0).team,
+              do: " for the team #{team.name}"}. Copy it now. Geared shows it only once.
+          </p>
+          <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{elem(@new_token, 1)}</code></pre>
+        </div>
+
+        <.form
+          for={@token_form}
+          id="token-form"
+          phx-submit="create_token"
+          class="flex flex-wrap items-end gap-2"
+        >
+          <div class="w-64">
+            <.input field={@token_form[:name]} label="Name" placeholder="laptops" />
+          </div>
+          <div :if={@teams != []} class="w-48">
+            <.input
+              field={@token_form[:team_id]}
+              type="select"
+              label="Team (optional)"
+              options={[{"No team", ""}] ++ Enum.map(@teams, &{&1.name, &1.id})}
+            />
+          </div>
+          <.button variant="primary" class="mb-2">Make a token</.button>
+        </.form>
+
+        <div :if={@tokens != []} class="mt-4 overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Name</.th>
+                <.th>Team</.th>
+                <.th>Made</.th>
+                <.th>Status</.th>
+                <.th></.th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={t <- @tokens} id={"token-#{t.id}"} class="border-t border-border">
+                <td class="py-2.5 pr-4">{t.name}</td>
+                <td class="py-2.5 pr-4 text-xs">{if t.team, do: t.team.name, else: "–"}</td>
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
+                  {Calendar.strftime(t.inserted_at, "%Y-%m-%d")}
+                </td>
+                <td class="py-2.5 pr-4 text-xs">
+                  {if t.revoked_at, do: "revoked", else: "active"}
+                </td>
+                <td class="py-2 text-right">
+                  <.button
+                    :if={is_nil(t.revoked_at)}
+                    variant="ghost"
+                    phx-click="revoke_token"
+                    phx-value-id={t.id}
+                    data-confirm={"Revoke #{t.name}? Agents that use it stop sending data."}
+                  >
+                    Revoke
+                  </.button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </.card>
+
+      <.card id="teams" title="Teams (optional)" class="max-w-3xl">
+        <p class="mb-3 text-sm text-muted-foreground">
+          Teams add a team filter and team breakdowns to the pages. They show after you add a team here or put a person in a team.
+        </p>
+        <.form for={@team_form} id="team-form" phx-submit="create_team" class="flex items-end gap-2">
+          <div class="flex-1">
+            <.input
+              field={@team_form[:name]}
+              label="New team, the same as team.name"
+              placeholder="platform"
+            />
+          </div>
+          <.button class="mb-2">Add the team</.button>
+        </.form>
+        <ul :if={@teams != []} class="mt-3 divide-y divide-border text-sm">
+          <li
+            :for={team <- @teams}
+            id={"team-#{team.id}"}
+            class="flex flex-wrap items-center justify-between gap-2 py-2"
+          >
+            <span>
+              {team.name}
+              <span
+                :if={!team.admin_made and !MapSet.member?(@member_teams, team.id)}
+                id={"team-#{team.id}-unused"}
+                class="ml-2 text-xs text-muted-foreground"
+              >
+                Made by the old setup page. It does not turn the team views on.
+              </span>
+            </span>
+            <.button
+              variant="ghost"
+              phx-click="delete_team"
+              phx-value-id={team.id}
+              data-confirm={"Remove the team #{team.name}? Its tokens keep working without a team."}
+            >
+              Remove
+            </.button>
+          </li>
+        </ul>
       </.card>
     </Layouts.app>
     """

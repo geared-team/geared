@@ -112,13 +112,14 @@ defmodule Geared.Analytics.People do
     counts for each team of their stage (`teams` of the stages).
   - `people`: the people of the team in an active stage (tried to daily).
   - `names`: the people in the `lapsed` and `not_started` stages, by
-    stage, in name order. Only a lead or an admin opens the people page,
-    and the filters hold only their teams, so the names go only to the
-    leads of the team and to the admins.
+    stage, in name order. Only a lead or an admin opens the people page.
   - `coverage`: the people of the team roster (`team_members`) in the
     `regular` or `daily` stage, divided by the roster. `:no_roster` when
     the team has no roster.
-  - `persons`: the stage of each person, by lower case email.
+
+  `everyone` is one row of the same shape for all people, each person
+  once, for an org without teams. `persons` is the stage of each person,
+  by lower case email.
   """
   def adoption(filters, extra \\ []) do
     rosters = rosters(filters)
@@ -133,24 +134,24 @@ defmodule Geared.Analytics.People do
       (Map.keys(teams) ++ Map.keys(rosters))
       |> Enum.uniq()
       |> Enum.sort_by(&{is_nil(&1), &1})
-      |> Enum.map(fn team ->
-        ps = Map.get(teams, team, [])
-        counts = Enum.frequencies_by(ps, & &1.stage)
+      |> Enum.map(&row(&1, Map.get(teams, &1, []), coverage(Map.get(rosters, &1), persons)))
 
-        %{
-          team: team,
-          people: Enum.count(ps, &(&1.stage in Stages.active_stages())),
-          stages: Map.new(Stages.stages(), &{&1, Map.get(counts, &1, 0)}),
-          names:
-            Map.new(~w(lapsed not_started), fn stage ->
-              {stage,
-               ps |> Enum.filter(&(&1.stage == stage)) |> Enum.map(& &1.person) |> Enum.sort()}
-            end),
-          coverage: coverage(Map.get(rosters, team), persons)
-        }
-      end)
+    %{teams: rows, everyone: row(nil, Map.values(persons), :no_roster), persons: persons}
+  end
 
-    %{teams: rows, persons: persons}
+  defp row(team, ps, coverage) do
+    counts = Enum.frequencies_by(ps, & &1.stage)
+
+    %{
+      team: team,
+      people: Enum.count(ps, &(&1.stage in Stages.active_stages())),
+      stages: Map.new(Stages.stages(), &{&1, Map.get(counts, &1, 0)}),
+      names:
+        Map.new(~w(lapsed not_started), fn stage ->
+          {stage, ps |> Enum.filter(&(&1.stage == stage)) |> Enum.map(& &1.person) |> Enum.sort()}
+        end),
+      coverage: coverage
+    }
   end
 
   defp coverage(nil, _persons), do: :no_roster
@@ -362,14 +363,12 @@ defmodule Geared.Analytics.People do
   @doc """
   The median cost per delivered change of the people of `team` in the
   filters, over the people with a delivery, and the count of those people:
-  `%{median, people}`. The person filter goes away. A person without a
-  team has no team median.
+  `%{median, people}`. The person filter goes away. A nil team gives the
+  median over everyone in the teams of the filters.
   """
-  def team_cost(_filters, nil), do: %{median: nil, people: 0}
-
   def team_cost(filters, team) do
     costs =
-      %{filters | person: nil, teams: [team]}
+      %{filters | person: nil, teams: if(team, do: [team], else: filters.teams)}
       |> Overview.by_person()
       |> Enum.map(& &1.spend_per_delivery)
       |> Enum.reject(&is_nil/1)

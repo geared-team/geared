@@ -1,8 +1,7 @@
 defmodule GearedWeb.PeopleAccessTest do
   @moduledoc """
   The role rules of the per-person numbers. A member sees only their own
-  numbers, a lead sees each person of their teams with only the data of
-  those teams, and an admin sees everyone.
+  numbers, and admins and leads see everyone.
   """
 
   use GearedWeb.ConnCase, async: true, group: :pull_requests
@@ -128,7 +127,7 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(own, "#profile-models", "claude-opus-5-5")
   end
 
-  test "the Leverage map of home shows a member only their own dot, and a lead each person of their teams",
+  test "the map of home shows a member only their own dot, and a lead every person",
        %{member: member, lead: lead} do
     dots = fn user ->
       {:ok, home, _} = live(log_in_user(build_conn(), user), ~p"/")
@@ -144,19 +143,12 @@ defmodule GearedWeb.PeopleAccessTest do
     end
 
     assert dots.(member) == ["wendy@acme.com"]
-    assert dots.(lead) == ["pat@acme.com", "wally@acme.com", "wendy@acme.com"]
+    assert dots.(lead) == ["arno@acme.com", "pat@acme.com", "wally@acme.com", "wendy@acme.com"]
   end
 
-  test "a person page names who can see it", %{lead: lead, member: member} do
-    lead_name = lead.email |> String.split("@") |> hd()
-
+  test "a person page says who can see it", %{lead: lead, member: member} do
     {:ok, own, _} = live(log_in_user(build_conn(), member), ~p"/people/wendy@acme.com")
-
-    assert has_element?(
-             own,
-             "#who-can-see",
-             "Who can see this page: you, the lead of web (#{lead_name}) and the admins."
-           )
+    assert has_element?(own, "#who-can-see", "You, the admins and the leads can see this page.")
 
     conn = log_in_user(build_conn(), lead)
     {:ok, wendy, _} = live(conn, ~p"/people/wendy@acme.com")
@@ -164,36 +156,12 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(
              wendy,
              "#who-can-see",
-             "Who can see this page: wendy, the lead of web (you) and the admins."
+             "wendy, the admins and the leads can see this page."
            )
 
-    # Pat has data in two teams and no account. The teams come from the data
-    # of Pat, not from the teams of the viewer.
-    api_lead = user_fixture(email: "ali@acme.com", role: "lead", teams: ["api"])
+    # Pat has no account, so Pat cannot open the page.
     {:ok, pat, _} = live(conn, ~p"/people/pat@acme.com")
-
-    assert has_element?(
-             pat,
-             "#who-can-see",
-             "Who can see this page: the lead of api (ali), the lead of web (you) and the admins."
-           )
-
-    {:ok, pat, _} = live(log_in_user(build_conn(), api_lead), ~p"/people/pat@acme.com")
-
-    assert has_element?(
-             pat,
-             "#who-can-see",
-             "the lead of api (you), the lead of web (#{lead_name})"
-           )
-
-    # A lead on their own page shows once, and a lead of another team does
-    # not learn the teams of the person.
-    session("web", "l1", lead.email, 1.0)
-    {:ok, own, _} = live(conn, ~p"/people/#{lead.email}")
-    assert has_element?(own, "#who-can-see", "Who can see this page: you and the admins.")
-
-    {:ok, arno, _} = live(conn, ~p"/people/arno@acme.com")
-    refute has_element?(arno, "#who-can-see")
+    assert has_element?(pat, "#who-can-see", "Admins and leads can see this page.")
   end
 
   test "a person page says you or the person where a team page says people",
@@ -253,29 +221,22 @@ defmodule GearedWeb.PeopleAccessTest do
     assert people(People.numbers(filters(mo))) == []
   end
 
-  test "a lead sees each person of their teams with only the data of their teams", %{lead: lead} do
+  test "a lead sees every person with all their data", %{lead: lead} do
     rows = People.numbers(filters(lead))
-    assert people(rows) == ["pat@acme.com", "wally@acme.com", "wendy@acme.com"]
-    # Pat spent $20 for the api team, which the lead does not lead.
-    assert %{spend: 1.0} = Enum.find(rows, &(&1.person == "pat@acme.com"))
+    assert people(rows) == ["arno@acme.com", "pat@acme.com", "wally@acme.com", "wendy@acme.com"]
+    assert %{spend: 21.0} = Enum.find(rows, &(&1.person == "pat@acme.com"))
 
     conn = log_in_user(build_conn(), lead)
     {:ok, view, _} = live(conn, ~p"/people")
-    assert has_element?(view, "#person-numbers-wally\\@acme\\.com")
-    assert has_element?(view, "#person-numbers-pat\\@acme\\.com", "$1.00")
-    refute has_element?(view, "#person-numbers-table", "arno")
+    assert has_element?(view, "#person-numbers-arno\\@acme\\.com", "$7.00")
     assert has_element?(view, "#person-map-chart")
 
     {:ok, team, _} = live(conn, ~p"/people?view=team")
     assert has_element?(team, "#fleet-chart-sessions")
     assert has_element?(team, "#fleet-subagents", "0")
 
-    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people?team=api")
-
-    # A person of another team has no data on the page of a lead.
     {:ok, arno, _} = live(conn, ~p"/people/arno@acme.com")
-    assert has_element?(arno, "#profile-models", "No model requests")
-    refute render(arno) =~ "$7.00"
+    assert has_element?(arno, "#profile-models", "claude-opus-5-5")
   end
 
   test "an admin sees every person of every team", %{admin: admin} do

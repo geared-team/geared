@@ -62,14 +62,12 @@ defmodule GearedWeb.HealthLiveTest do
     assert has_element?(view, "#summary-otel", "OpenTelemetry: 0 of 1 people send it.")
   end
 
-  test "a lead sees the people of their teams", %{conn: conn} do
-    lead = user_fixture(email: "lea@example.com", role: "lead", teams: ["platform"])
+  test "a lead sees everyone, without a team", %{conn: conn} do
+    lead = user_fixture(email: "lea@example.com", role: "lead")
     {:ok, view, _html} = live(log_in_user(conn, lead), ~p"/health")
 
     assert has_element?(view, row("pia@example.com"))
-    refute has_element?(view, row("bo@example.com"))
-    refute has_element?(view, "#health-people tbody " <> unknown_person())
-    assert has_element?(view, "#summary-otel", "OpenTelemetry: 0 of 2 people send it.")
+    assert has_element?(view, row("bo@example.com"))
   end
 
   test "an admin sees everyone, with missing signals that link the setup", %{conn: conn} do

@@ -114,7 +114,6 @@ defmodule GearedWeb.PeopleLive do
     bucket = if DateRange.days(socket.assigns.range) > 31, do: "week", else: "day"
 
     assign(socket,
-      teams: Analytics.teams(socket.assigns.current_scope.teams),
       bucket: bucket,
       fleet: Profile.fleet(filters, bucket)
     )
@@ -140,6 +139,8 @@ defmodule GearedWeb.PeopleLive do
     numbers = Task.await(numbers, :infinity)
     turn_mix = Analytics.turn_mix(filters)
     %{sort: sort, dir: dir} = socket.assigns.table
+    teams? = socket.assigns.teams?
+    adoption = Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team}))
 
     {number_rows, table} =
       numbers |> PeopleSections.sort(sort, dir) |> Table.slice(socket.assigns.table)
@@ -149,11 +150,13 @@ defmodule GearedWeb.PeopleLive do
       table: table,
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
-      adoption: Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team})),
+      adoption: adoption,
+      # Without teams, the by team tables have one row for everyone.
+      habit_rows: if(teams?, do: adoption.teams, else: [adoption.everyone]),
+      turn_rows: if(teams?, do: turn_mix, else: everyone_turns(turn_mix)),
       helpers: if(Accounts.users?(), do: Accounts.helpers(filters.teams)),
       turn_mix: turn_mix,
-      load_rows: load_rows(load, DateRange.query(socket.assigns.range)),
-      teams: Analytics.teams(socket.assigns.current_scope.teams),
+      load_rows: load_rows(load, DateRange.query(socket.assigns.range), teams?),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
       loom_rows:
@@ -162,7 +165,7 @@ defmodule GearedWeb.PeopleLive do
         |> Enum.map(fn {person, sessions} -> {short(person), sessions} end),
       loom_since: week.since,
       loom_until: now,
-      person_teams: Map.new(p.people, &{&1.person, &1.team}),
+      person_teams: if(teams?, do: Map.new(p.people, &{&1.person, &1.team})),
       numbers: numbers
     )
     |> assign_async(:prompt_gap, fn ->
@@ -221,14 +224,14 @@ defmodule GearedWeb.PeopleLive do
   def render(%{view: "team"} = assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.top range={@range} team={@team} teams={@teams} view={@view} />
+      <.top range={@range} team={@team} access={@access} teams={@known_teams} view={@view} />
 
       <.card id="fleet" title="Agent fleet">
         <PeopleSections.fleet fleet={@fleet} bucket={@bucket} />
       </.card>
       <.card :if={@parallel} id="parallel" title="Parallel sessions and Leverage" synced={@synced}>
         <p class="mb-2 text-sm text-muted-foreground">
-          Each dot is one team in one week: the average number of sessions that run at the same time while a person is active, against the deliveries per human hour.
+          Each dot is {if @teams?, do: "one team in one week", else: "one week"}: the average number of sessions that run at the same time while a person is active, against the deliveries per human hour.
         </p>
         <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span>Escape rate:</span>
@@ -278,7 +281,7 @@ defmodule GearedWeb.PeopleLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.top range={@range} team={@team} teams={@teams} view={@view} />
+      <.top range={@range} team={@team} access={@access} teams={@known_teams} view={@view} />
 
       <div class="grid items-start gap-3 lg:grid-cols-3">
         <.stat
@@ -410,7 +413,7 @@ defmodule GearedWeb.PeopleLive do
         </p>
       </.card>
 
-      <.card id="by-team" title="By team">
+      <.card :if={@teams?} id="by-team" title="By team">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
@@ -442,28 +445,28 @@ defmodule GearedWeb.PeopleLive do
 
       <.card
         id="habit"
-        title={"Adoption stages by team: #{DateRange.trailing(@range, "#{Stages.window_days()} days")}"}
+        title={"Adoption stages#{if @teams?, do: " by team"}: #{DateRange.trailing(@range, "#{Stages.window_days()} days")}"}
       >
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
               <tr>
-                <.th>Team</.th>
+                <.th :if={@teams?}>Team</.th>
                 <.th :for={stage <- Stages.stages()} numeric>{Stages.label(stage)}</.th>
-                <.th numeric>Coverage</.th>
+                <.th :if={@teams?} numeric>Coverage</.th>
               </tr>
             </thead>
             <tbody class="text-xs">
               <tr
-                :for={t <- @adoption.teams}
+                :for={t <- @habit_rows}
                 id={"habit-#{t.team || "none"}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
+                <td :if={@teams?} class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
                 <td :for={stage <- Stages.stages()} class="py-2.5 pr-4 text-right tabular-nums">
                   {t.stages[stage]}
                 </td>
-                <td class="py-2.5 text-right tabular-nums">
+                <td :if={@teams?} class="py-2.5 text-right tabular-nums">
                   <%= case t.coverage do %>
                     <% {covered, roster} -> %>
                       {covered} of {roster}, {round(covered / roster * 100)}%
@@ -474,13 +477,13 @@ defmodule GearedWeb.PeopleLive do
               </tr>
             </tbody>
           </table>
-          <.empty :if={@adoption.teams == []} />
+          <.empty :if={@habit_rows == []} />
         </div>
         <div
           :for={
             {t, stage, names} <-
               for(
-                t <- @adoption.teams,
+                t <- @habit_rows,
                 {stage, names} <- Enum.sort(t.names, :desc),
                 names != [],
                 do: {t, stage, names}
@@ -490,7 +493,9 @@ defmodule GearedWeb.PeopleLive do
           class="mt-4 rounded-xl bg-muted/50 p-3 text-sm"
         >
           <p class="font-medium">
-            {t.team || "no team.name"}, {String.downcase(Stages.label(stage))}: {length(names)}
+            {if @teams?, do: "#{t.team || "no team.name"}, "}{if @teams?,
+              do: String.downcase(Stages.label(stage)),
+              else: Stages.label(stage)}: {length(names)}
           </p>
           <p class="mt-1 text-xs text-muted-foreground">{names_note(stage)}</p>
           <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
@@ -538,12 +543,12 @@ defmodule GearedWeb.PeopleLive do
         </p>
       </.card>
 
-      <.card id="turn-classes" title="Turn classes by team">
+      <.card id="turn-classes" title={"Turn classes#{if @teams?, do: " by team"}"}>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
               <tr>
-                <.th>Team</.th>
+                <.th :if={@teams?}>Team</.th>
                 <.th numeric>Turns</.th>
                 <.th numeric>Agent prompts</.th>
                 <.th>Mix</.th>
@@ -552,12 +557,13 @@ defmodule GearedWeb.PeopleLive do
             </thead>
             <tbody class="text-xs">
               <tr
-                :for={t <- @turn_mix}
+                :for={t <- @turn_rows}
                 id={"turn-classes-#{t.team || "none"}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 text-sm">
-                  {t.team || "no team.name"}
+                <td :if={@teams?} class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">
+                  {t.turns}
                   <.low_confidence
                     :if={t.turns < TurnClasses.min_turns()}
                     id={"turn-classes-#{t.team || "none"}-low-confidence"}
@@ -565,7 +571,6 @@ defmodule GearedWeb.PeopleLive do
                     unit="turns"
                   />
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{t.turns}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{t.agent_prompts}</td>
                 <td class="py-2.5 pr-4">
                   <div class="flex h-2 w-32 overflow-hidden rounded-full bg-muted">
@@ -597,12 +602,16 @@ defmodule GearedWeb.PeopleLive do
           />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team with fewer than {TurnClasses.min_turns()} turns is low confidence. The page shows no total and no person.
+          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A row with fewer than {TurnClasses.min_turns()} turns is low confidence. The page shows no person.
         </p>
       </.card>
 
       <.card id="supervision" title="Supervision load">
-        <Supervision.table id="supervision-table" first="Team and person" rows={@load_rows} />
+        <Supervision.table
+          id="supervision-table"
+          first={if @teams?, do: "Team and person", else: "Person"}
+          rows={@load_rows}
+        />
         <.empty :if={@load_rows == []} />
         <Supervision.note />
       </.card>
@@ -613,7 +622,7 @@ defmodule GearedWeb.PeopleLive do
             <thead>
               <tr>
                 <.th>Person</.th>
-                <.th>Team</.th>
+                <.th :if={@teams?}>Team</.th>
                 <.th>Agents</.th>
                 <.th numeric>Sessions</.th>
                 <.th numeric>Active days</.th>
@@ -633,7 +642,7 @@ defmodule GearedWeb.PeopleLive do
                   </.link>
                   <span :if={!person.person}>unknown (no email in the data)</span>
                 </td>
-                <td class="py-2.5 pr-4">{person.team || "–"}</td>
+                <td :if={@teams?} class="py-2.5 pr-4">{person.team || "–"}</td>
                 <td class="py-2.5 pr-4">{Enum.map_join(person.agents, ", ", &agent_label/1)}</td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {person.sessions}
@@ -669,19 +678,37 @@ defmodule GearedWeb.PeopleLive do
     """
   end
 
-  # A total row for each team, then a row for each of its people.
-  defp load_rows(load, range_query) do
+  # With teams, a total row for each team, then a row for each of its
+  # people. Without teams, a row for each person.
+  defp load_rows(load, range_query, true) do
     teams = Analytics.supervision_teams(load)
 
     Enum.flat_map(teams, fn t ->
-      people = Enum.filter(load, &(&1.team == t.team))
-
       [{t.team || "no team.name", nil, true, t}] ++
-        for r <- people,
-            do:
-              {r.person || "unknown", r.person && ~p"/people/#{r.person}?#{range_query}", false,
-               r}
+        person_rows(Enum.filter(load, &(&1.team == t.team)), range_query)
     end)
+  end
+
+  defp load_rows(load, range_query, false), do: person_rows(load, range_query)
+
+  defp person_rows(rows, range_query) do
+    for r <- rows,
+        do: {r.person || "unknown", r.person && ~p"/people/#{r.person}?#{range_query}", false, r}
+  end
+
+  # The turn classes of all teams as one row. Each turn belongs to one
+  # team, so the counts add up.
+  defp everyone_turns([]), do: []
+
+  defp everyone_turns(rows) do
+    [
+      %{
+        team: nil,
+        turns: Enum.sum_by(rows, & &1.turns),
+        agent_prompts: Enum.sum_by(rows, & &1.agent_prompts),
+        classes: Enum.reduce(rows, %{}, &Map.merge(&2, &1.classes, fn _k, a, b -> a + b end))
+      }
+    ]
   end
 
   defp group_share(t, group) do
@@ -702,22 +729,23 @@ defmodule GearedWeb.PeopleLive do
 
   attr :range, :map, required: true
   attr :team, :string, default: nil
+  attr :access, :map, required: true
   attr :teams, :list, required: true
   attr :view, :string, required: true
 
   defp top(assigns) do
     ~H"""
     <.page_header eyebrow="People">
-      The people of your teams
+      Who uses the agents?
       <:subtitle>
-        Leverage, Cost and Slip for each person, adoption, seats and the supervision load. The team view has the agent fleet.
+        Delivered work, spend and human time for each person, adoption, seats and the supervision load. The fleet view has the agent fleet.
       </:subtitle>
     </.page_header>
 
     <div class="flex flex-wrap items-center gap-2">
       <.pill_group>
         <.pill
-          :for={{key, label} <- [{"people", "People"}, {"team", "Team"}]}
+          :for={{key, label} <- [{"people", "People"}, {"team", "Agent fleet"}]}
           id={"view-#{key}"}
           active={key == @view}
           patch={~p"/people?#{params(@range, @team, key)}"}
@@ -728,7 +756,7 @@ defmodule GearedWeb.PeopleLive do
       <Filters.teams
         :if={@teams != []}
         range={@range}
-        chosen={Geared.Accounts.team_names(@team) || []}
+        chosen={@access.chosen_teams || []}
         teams={@teams}
       />
     </div>

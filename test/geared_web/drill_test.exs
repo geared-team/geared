@@ -210,6 +210,7 @@ defmodule GearedWeb.DrillTest do
 
   test "the chips show the filters, and each one or all of them go away", %{conn: conn} do
     sessions("web", [{"w1", "ana@acme.com"}])
+    team_fixture("web")
 
     {:ok, view, _html} =
       live(conn, ~p"/sessions?range=7d&team=web&person=ana@acme.com&repo=acme/web")
@@ -230,6 +231,7 @@ defmodule GearedWeb.DrillTest do
     setup do
       sessions("web", [{"w1", "ana@acme.com"}, {"w2", "bo@acme.com"}])
       sessions("api", [{"a1", "cy@acme.com"}])
+      team_fixture("web")
       :ok
     end
 
@@ -260,14 +262,15 @@ defmodule GearedWeb.DrillTest do
       assert has_element?(view, "#unknown-team")
     end
 
-    test "a lead cannot add a team that they do not lead", %{conn: conn} do
+    test "a lead in one team picks any team", %{conn: conn} do
       conn = log_in_user(conn, user_fixture(role: "lead", teams: ["web"]))
 
       {:ok, view, _html} = live(conn, ~p"/usage")
-      assert sessions_stat(view) == 2
-      refute has_element?(view, "#team-api")
+      assert sessions_stat(view) == 3
+      assert has_element?(view, "#team-api")
 
-      assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/usage?team=web,api")
+      {:ok, view, _html} = live(conn, ~p"/usage?team=api")
+      assert sessions_stat(view) == 1
     end
   end
 end

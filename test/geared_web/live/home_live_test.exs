@@ -70,10 +70,11 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#view-month[aria-current]")
     month = Calendar.strftime(Date.utc_today(), "%B %Y")
     assert has_element?(view, "#review-table th", month)
-    assert has_element?(view, "#home-markdown", "# Monthly review: all teams")
+    assert has_element?(view, "#home-markdown", "# Monthly review")
 
     view |> element("#view-period") |> render_click()
-    assert has_element?(view, "#home-markdown", "# Review: all teams")
+    assert has_element?(view, "#home-markdown", "# Review")
+    refute has_element?(view, "#home-markdown", "all teams")
     refute has_element?(view, "#review-table th", month)
   end
 
@@ -268,6 +269,7 @@ defmodule GearedWeb.HomeLiveTest do
       ]
     })
 
+    Geared.AccountsFixtures.team_fixture("platform")
     {:ok, team, _html} = live(conn, ~p"/?range=30d&team=platform")
 
     assert has_element?(
@@ -287,6 +289,7 @@ defmodule GearedWeb.HomeLiveTest do
   test "a custom range of days shows only the data of those days", %{conn: conn} do
     today = Date.to_iso8601(Date.utc_today())
     yesterday = Date.utc_today() |> Date.add(-1) |> Date.to_iso8601()
+    Geared.AccountsFixtures.team_fixture("platform")
 
     {:ok, view, _html} = live(conn, ~p"/?#{%{from: yesterday, to: yesterday, team: "platform"}}")
     refute has_element?(view, "#total-spend-value", "$2.50")

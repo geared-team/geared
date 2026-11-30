@@ -1,8 +1,7 @@
 defmodule GearedWeb.HealthLive do
   @moduledoc """
-  Which signals each person sends (`Geared.Analytics.Health`). An admin
-  sees everyone, a lead the people of their teams, and a member only their
-  own row. The page shows only states, versions and times, not use.
+  Which signals each person sends (`Geared.Analytics.Health`). Admins and
+  leads see everyone, and a member only their own row. The page shows only states, versions and times, not use.
 
   `gap/1` is the line that a card shows when it is empty because people
   do not send a signal.
@@ -81,7 +80,10 @@ defmodule GearedWeb.HealthLive do
               >
                 <td class="py-2.5 pr-4 text-sm">
                   {row.person || "Person unknown"}
-                  <span :if={row.teams != []} class="block text-xs text-muted-foreground">
+                  <span
+                    :if={@teams? and row.teams != []}
+                    class="block text-xs text-muted-foreground"
+                  >
                     {Enum.join(row.teams, ", ")}
                   </span>
                 </td>
