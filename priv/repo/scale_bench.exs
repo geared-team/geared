@@ -137,13 +137,14 @@ pages = [
      Analytics.person_pull_requests(f)
      Task.await(extra, :infinity)
    end},
-  {"/delivery", fn f -> Analytics.delivery(f) end},
-  {"/outcomes",
+  {"/delivery",
    fn f ->
+     Analytics.period(f)
+     Analytics.delivery(f)
      Analytics.survival_curve(f)
      rows = f |> Analytics.outcomes() |> Map.fetch!(:rows)
-     Geared.Analytics.CostQuality.quadrant(rows, Geared.Analytics.SlipFlow.flows(rows), :agent)
-     columns = GearedWeb.OutcomesLive.columns()
+     Geared.Analytics.SlipFlow.flows(rows)
+     columns = GearedWeb.DeliveryLive.columns()
      table = GearedWeb.Table.params(%{}, columns, {"opened", "desc"})
      rows |> GearedWeb.Table.sort(table, columns) |> GearedWeb.Table.slice(table)
    end},
@@ -155,14 +156,6 @@ pages = [
    fn f ->
      rows = Geared.Analytics.SessionList.list(f).rows
      GearedWeb.Table.csv(GearedWeb.SessionsLive.columns(), rows)
-   end},
-  # The quadrant with one dot for each model, after a click on "Model".
-  {"/outcomes (model dots)",
-   fn f ->
-     rows = f |> Analytics.outcomes() |> Map.fetch!(:rows)
-     flows = Geared.Analytics.SlipFlow.flows(rows)
-     models = Geared.Analytics.CostQuality.main_models(f, rows)
-     Geared.Analytics.CostQuality.quadrant(rows, flows, :model, models)
    end},
   # The page loads the flow while the overview loads.
   {"/attention",

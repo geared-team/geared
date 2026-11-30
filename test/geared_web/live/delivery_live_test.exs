@@ -58,6 +58,33 @@ defmodule GearedWeb.DeliveryLiveTest do
     assert rows(view) == 3
   end
 
+  test "a member sees the pull requests without sessions or reviewer names", %{conn: conn} do
+    pull_request("c1", "claude_code", "acme/api", 1)
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/1",
+      repo: "acme/api",
+      number: 1,
+      state: "open",
+      opened_at: DateTime.add(DateTime.utc_now(:second), -3600),
+      reviews: 1,
+      reviewers: ["ana"],
+      synced_at: DateTime.utc_now(:second)
+    })
+
+    lead = Geared.AccountsFixtures.user_fixture(role: "lead")
+    member = Geared.AccountsFixtures.user_fixture(role: "member")
+
+    {:ok, view, _html} = conn |> log_in_user(lead) |> live(~p"/delivery")
+    assert has_element?(view, ~s(#pull-request-table a[href="/sessions/c1"]))
+    assert has_element?(view, "#review-load", "ana")
+
+    {:ok, view, _html} = build_conn() |> log_in_user(member) |> live(~p"/delivery")
+    assert has_element?(view, "#pull-request-table", "acme/api#1")
+    refute has_element?(view, ~s(#pull-request-table a[href="/sessions/c1"]))
+    refute has_element?(view, "#review-load", "ana")
+  end
+
   test "shows the time of the last GitHub sync under the answer", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/delivery")
     refute has_element?(view, "#pull-requests-synced")
