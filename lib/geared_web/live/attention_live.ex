@@ -115,7 +115,7 @@ defmodule GearedWeb.AttentionLive do
       <.page_header eyebrow="Attention">
         Where does human attention go?
         <:actions>
-          <.button id="labels-link" navigate={~p"/labels"} variant="ghost">
+          <.button id="labels-link" navigate={~p"/labels?#{DateRange.query(@range)}"} variant="ghost">
             <.icon name="hero-tag-micro" class="size-4" /> Label your turns
           </.button>
         </:actions>
@@ -137,30 +137,6 @@ defmodule GearedWeb.AttentionLive do
             n={@flow.turns}
             unit="turns"
           />
-          <span id="attention-approvals">
-            Approving: {@approvals} approvals by hand. Geared has no time for an approval yet, so this time is in Agent running.
-          </span>
-        </p>
-        <p id="attention-band" class="mt-1 text-sm text-muted-foreground">
-          With a limit of 5 minutes: {hours(@flow.band[300])}. With a limit of 30 minutes: {hours(
-            @flow.band[1800]
-          )}. No study gives one correct limit, so these values show how much the limit of 15 minutes changes the result.
-        </p>
-        <p id="attention-uncapped" class="mt-1 text-sm text-muted-foreground">
-          Agent running without the limit: at most {hours(@flow.uncapped_hours)}. This upper bound counts all the time inside the turns, also when nobody acted for more than 15 minutes.
-        </p>
-        <p
-          :if={@flow.waits.flagged > 0}
-          id="attention-idle"
-          class="mt-1 text-sm text-muted-foreground"
-        >
-          {round(@flow.waits.idle / @flow.waits.flagged * 100)}% of the {@flow.waits.flagged} counted waits in Claude Code sessions with hooks had an idle_prompt notification. Claude Code sends it after about 60 seconds without typing, so in these waits the person was away from the terminal for at least 60 seconds.
-        </p>
-        <p id="attention-autonomous" class="mt-1 text-sm text-muted-foreground">
-          Not in this flow: autonomous sessions, with {@autonomous_deliveries} deliveries{if @flow.autonomous_hours >
-                                                                                               0,
-                                                                                             do:
-                                                                                               " and #{hours(@flow.autonomous_hours)} of agent time in their turns"}. They use no human hours.
         </p>
         <div class="mt-3">
           <Viz.sankey
@@ -173,9 +149,35 @@ defmodule GearedWeb.AttentionLive do
           />
           <.empty :if={@flow.chart.total == 0}>No human hours in this period.</.empty>
         </div>
-        <p class="mt-2 text-xs text-muted-foreground">
-          Agent running: the time inside a turn, while the agent works, until 15 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. A person can leave the desk during a turn, so this value can still be too high. Steering, relaying and other: the wait after a turn, up to 15 minutes, goes to the human action that ends it. The wait includes the time that the person reads and checks the agent output. Steering is a plan, a correction, an answer or an instruction. Relaying is a continue, a retry or an error paste. Geared finds relaying from the shape of the prompt, so it is a heuristic. Other is a housekeeping or unclassified prompt, or the end of the session. A wait at the end of the period goes to the class of its prompt after the period. A wait before a prompt that an agent started is not human time. When a person works in parallel sessions, each instant goes to the highest activity in the order steering, relaying, other, agent running, split evenly across the sessions with that activity. The even split is a guess. So no hour counts twice, and each column adds up to the human hours. The hours of a delivered session split evenly across its deliveries: deliveries that lasted, and deliveries that were reverted or failed by the rule of their repository. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence.
-        </p>
+        <.how id="attention-how">
+          <p id="attention-approvals">
+            Approving: {@approvals} approvals by hand. Geared has no time for an approval yet, so this time is in Agent running.
+          </p>
+
+          <p id="attention-band">
+            With a limit of 5 minutes: {hours(@flow.band[300])}. With a limit of 30 minutes: {hours(
+              @flow.band[1800]
+            )}. No study gives one correct limit, so these values show how much the limit of 15 minutes changes the result.
+          </p>
+          <p id="attention-uncapped">
+            Agent running without the limit: at most {hours(@flow.uncapped_hours)}. This upper bound counts all the time inside the turns, also when nobody acted for more than 15 minutes.
+          </p>
+          <p
+            :if={@flow.waits.flagged > 0}
+            id="attention-idle"
+          >
+            {round(@flow.waits.idle / @flow.waits.flagged * 100)}% of the {@flow.waits.flagged} counted waits in Claude Code sessions with hooks had an idle_prompt notification. Claude Code sends it after about 60 seconds without typing, so in these waits the person was away from the terminal for at least 60 seconds.
+          </p>
+          <p id="attention-autonomous">
+            Not in this flow: autonomous sessions, with {@autonomous_deliveries} deliveries{if @flow.autonomous_hours >
+                                                                                                 0,
+                                                                                               do:
+                                                                                                 " and #{hours(@flow.autonomous_hours)} of agent time in their turns"}. They use no human hours.
+          </p>
+          <p>
+            Agent running: the time inside a turn, while the agent works, until 15 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. A person can leave the desk during a turn, so this value can still be too high. Steering, relaying and other: the wait after a turn, up to 15 minutes, goes to the human action that ends it. The wait includes the time that the person reads and checks the agent output. Steering is a plan, a correction, an answer or an instruction. Relaying is a continue, a retry or an error paste. Geared finds relaying from the shape of the prompt, so it is a heuristic. Other is a housekeeping or unclassified prompt, or the end of the session. A wait at the end of the period goes to the class of its prompt after the period. A wait before a prompt that an agent started is not human time. When a person works in parallel sessions, each instant goes to the highest activity in the order steering, relaying, other, agent running, split evenly across the sessions with that activity. The even split is a guess. So no hour counts twice, and each column adds up to the human hours. The hours of a delivered session split evenly across its deliveries: deliveries that lasted, and deliveries that were reverted or failed by the rule of their repository. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence.
+          </p>
+        </.how>
       </.card>
 
       <.card id="activity-calendar" title="When agents and people work">
@@ -264,8 +266,13 @@ defmodule GearedWeb.AttentionLive do
             </.async_result>
           </div>
           <p class="mt-3 text-xs text-muted-foreground">
-            How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A row with fewer than {TurnClasses.min_turns()} turns is low confidence. The card shows no person.
+            How people work with agents, as a description and not a score.
           </p>
+          <.how id="turn-classes-how">
+            <p>
+              Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A row with fewer than {TurnClasses.min_turns()} turns is low confidence. The card shows no person.
+            </p>
+          </.how>
         </.card>
 
         <.card id="active-time" title="Active time">
@@ -273,11 +280,13 @@ defmodule GearedWeb.AttentionLive do
             {"Keyboard", duration(@measures["human_seconds"]), nil, nil},
             {"Agent", duration(@measures["agent_seconds"]), nil, nil}
           ]} />
-          <p class="mt-3 text-xs text-muted-foreground">
-            Claude Code reports both. Keyboard time is the time a person types. It is not the {String.downcase(
-              Metrics.name(:human_hours)
-            )} of the answer above. Codex reports agent turn time only. Imported transcripts have neither.
-          </p>
+          <.how id="active-time-how">
+            <p>
+              Claude Code reports both. Keyboard time is the time a person types. It is not the {String.downcase(
+                Metrics.name(:human_hours)
+              )} of the answer above. Codex reports agent turn time only. Imported transcripts have neither.
+            </p>
+          </.how>
         </.card>
       </div>
 
@@ -296,7 +305,7 @@ defmodule GearedWeb.AttentionLive do
           rows={@load_rows}
         />
         <.empty :if={@load_rows == []} />
-        <Supervision.note />
+        <.how id="supervision-how"><Supervision.note /></.how>
       </.card>
     </Layouts.app>
     """

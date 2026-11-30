@@ -309,8 +309,13 @@ defmodule GearedWeb.DashboardLive do
           <Table.pager :if={@table.total > 0} id="cost-by-person-pager" table={@table} range={@range} />
           <CostViz.coverage id="person-coverage" noun="People" coverage={@people.coverage} />
           <p class="mt-3 text-xs text-muted-foreground">
-            The spend of each person at API list price, in name order until you pick a column. A person opens their page. Unassigned is the spend of sessions without a person, such as OpenCode sessions.
+            The spend of each person at API list price. A person opens their page.
           </p>
+          <.how id="cost-by-person-how">
+            <p>
+              The rows are in name order until you pick a column. Unassigned is the spend of sessions without a person, such as OpenCode sessions.
+            </p>
+          </.how>
         <% else %>
           <p id="cost-by-person-hidden" class="text-sm text-muted-foreground">
             Only admins and leads see the spend of each person. Your own spend is on <.link
@@ -395,9 +400,11 @@ defmodule GearedWeb.DashboardLive do
           <.empty :if={@seats == []}>
             No paid seats yet. An admin enters them on the settings page.
           </.empty>
-          <p class="mt-3 text-xs text-muted-foreground">
-            Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
-          </p>
+          <.how id="seats-how">
+            <p>
+              Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
+            </p>
+          </.how>
         </.card>
       </div>
 
@@ -521,10 +528,12 @@ defmodule GearedWeb.DashboardLive do
         <span class="font-semibold tabular-nums">{usd(@burn.forecast.end)}</span>
         (80% range {usd(@burn.forecast.low)} to {usd(@burn.forecast.high)}).
       </span>
-      <span :if={!@burn.budget} class="text-muted-foreground">
+    </p>
+    <p :if={!@burn.budget or @agent} id="burn-budget" class="-mt-2 mb-3 text-sm text-muted-foreground">
+      <span :if={!@burn.budget}>
         No budget for this view. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
       </span>
-      <span :if={@agent} class="text-muted-foreground">All agents, because the budget covers all agents.</span>
+      <span :if={@agent}>All agents, because the budget covers all agents.</span>
     </p>
     <CostViz.burnup id="burn" burn={@burn} />
     <p :if={@burn.forecast} id="burn-basis" class="mt-2 text-sm">
@@ -552,15 +561,17 @@ defmodule GearedWeb.DashboardLive do
         </dd>
       </div>
     </dl>
-    <p class="mt-3 text-xs text-muted-foreground">
-      Geared builds the rest of this month 1,000 times from whole weeks of the last {if @burn.forecast,
-        do: @burn.forecast.weeks,
-        else: 8} weeks. The dashed line is the median, and the band holds 80% of the results. Next month and next quarter use a straight line through the last {Analytics.Burn.line_min()} to 12 weekly totals. Their band comes from the spread of the weeks around the line.
-      <span :if={@burn.region}>Public holidays of {@burn.region} count as holidays.</span>
-      <span :if={!@burn.region}>
+    <.how id="burn-how" summary="How is the forecast made?">
+      <p>
+        Geared builds the rest of this month 1,000 times from whole weeks of the last {if @burn.forecast,
+          do: @burn.forecast.weeks,
+          else: 8} weeks. The dashed line is the median, and the band holds 80% of the results. Next month and next quarter use a straight line through the last {Analytics.Burn.line_min()} to 12 weekly totals. Their band comes from the spread of the weeks around the line.
+      </p>
+      <p :if={@burn.region}>Public holidays of {@burn.region} count as holidays.</p>
+      <p :if={!@burn.region}>
         Public holidays count as normal days. <.link navigate={~p"/settings"} class="underline">Set a holiday region</.link>.
-      </span>
-    </p>
+      </p>
+    </.how>
     """
   end
 
@@ -601,7 +612,9 @@ defmodule GearedWeb.DashboardLive do
             </td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{row.sessions}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.cost)}</td>
-            <td class="py-2.5 text-right tabular-nums">{share_label(row.cost, @total)}</td>
+            <td class="py-2.5 text-right tabular-nums">
+              {if row.cost, do: share_label(row.cost, @total), else: "–"}
+            </td>
           </tr>
           <tr id="cost-split-unassigned" class="border-t border-border text-muted-foreground">
             <td class="py-2.5 pr-4 text-sm">Unassigned</td>
@@ -690,9 +703,11 @@ defmodule GearedWeb.DashboardLive do
         </table>
       </div>
     </div>
-    <p :if={@budgets != []} class="mt-3 text-xs text-muted-foreground">
-      Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. The table starts at the first month with data. Geared keeps each budget change from the date under the team name. A month before that date uses the first budget that Geared kept, with a *.
-    </p>
+    <.how :if={@budgets != []} id="budget-months-how">
+      <p>
+        Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. The table starts at the first month with data. Geared keeps each budget change from the date under the team name. A month before that date uses the first budget that Geared kept, with a *.
+      </p>
+    </.how>
     """
   end
 

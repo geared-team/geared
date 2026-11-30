@@ -369,11 +369,14 @@ defmodule GearedWeb.ToolsetLive do
                 else: "No tool with a known result size in this period."
             }
           />
-          <p class="mt-3 text-xs text-muted-foreground">
-            {if @kind == "skill",
-              do: Metrics.label(:skill_cost),
-              else: Metrics.label(:result_cost)}. A bar opens the sessions.
-          </p>
+          <p class="mt-3 text-xs text-muted-foreground">A bar opens the sessions.</p>
+          <.how id="highest-cost-how">
+            <p>
+              {if @kind == "skill",
+                do: Metrics.label(:skill_cost),
+                else: Metrics.label(:result_cost)}.
+            </p>
+          </.how>
         </.card>
         <.card :if={@kind == "skill"} id="skill-loads" title="Skill text in the context">
           <.loads loads={@loads} />
@@ -539,7 +542,7 @@ defmodule GearedWeb.ToolsetLive do
     </ul>
     <.empty :if={@skills == []}>No installed skill and no skill run in this period.</.empty>
     <p class="mt-3 text-xs text-muted-foreground">
-      The people who have the skill installed, and the people who ran it in the period. The link opens the sessions that ran the skill. The table has all skills.
+      The people who have the skill installed, and the people who ran it in the period. The link opens the sessions that ran the skill.
     </p>
     """
   end
@@ -780,18 +783,20 @@ defmodule GearedWeb.ToolsetLive do
       {count(@unnamed.calls, "MCP call")} in {count(@unnamed.sessions, "session")} {if @unnamed.calls ==
                                                                                          1,
                                                                                        do: "has",
-                                                                                       else: "have"} no server name. Claude Code sends the names only with OTEL_LOG_TOOL_DETAILS=1.
-      <.link id="mcp-health" navigate={~p"/health"} class="underline hover:text-foreground">
-        Health shows who does not send the tool details.
+                                                                                       else: "have"} no server name, because Claude Code sends the names only with OTEL_LOG_TOOL_DETAILS=1.
+      <.link id="mcp-health" navigate={~p"/data-health"} class="underline hover:text-foreground">
+        Data health shows who does not send the tool details.
       </.link>
     </p>
-    <p class="mt-3 text-xs text-muted-foreground">
-      {Metrics.label(:tool_failure_rate)}. A rate from fewer than {Metrics.low_confidence_events()} calls has the low confidence label. {Metrics.label(
-        :result_cost
-      )}. "Not collected": no call sent a result size. The trend shows the calls of each {bucket(
-        @bucket
-      )} of the range, oldest first.
-    </p>
+    <.how id="toolset-how">
+      <p>
+        {Metrics.label(:tool_failure_rate)}. A rate from fewer than {Metrics.low_confidence_events()} calls has the low confidence label. {Metrics.label(
+          :result_cost
+        )}. "Not collected": no call sent a result size. The trend shows the calls of each {bucket(
+          @bucket
+        )} of the range, oldest first.
+      </p>
+    </.how>
     """
   end
 
@@ -800,22 +805,24 @@ defmodule GearedWeb.ToolsetLive do
   defp skill_notes(assigns) do
     ~H"""
     <p id="skills-coverage" class="mt-3 text-xs text-muted-foreground">
-      {@a.reporting} of {@a.active} active people sent a list of installed skills. Only they count as installed.
+      {@a.reporting} of {@a.active} active people sent a list of installed skills, and only they count as installed.
       <.link
         :if={@a.reporting < @a.active}
         id="skills-health"
-        navigate={~p"/health"}
+        navigate={~p"/data-health"}
         class="underline hover:text-foreground"
-      >Health shows who does not send the skill list.</.link>
-      <span :if={@a.unnamed > 0} id="skills-unnamed">
-        {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
-      </span>
+      >Data health shows who does not send the skill list.</.link>
     </p>
-    <p class="mt-2 text-xs text-muted-foreground">
-      A run is a run of the skill, by the Skill tool or by a slash command. {Metrics.label(
-        :skill_cost
-      )}. The size of the skill text comes from the Geared client, with {Analytics.Context.bytes_per_token()} bytes for each token. Cost per run is the skill cost divided by the runs. The last run is from the {Skills.weeks()} weeks before the end of the range.
+    <p :if={@a.unnamed > 0} id="skills-unnamed" class="mt-2 text-xs text-muted-foreground">
+      {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
     </p>
+    <.how id="skills-how">
+      <p>
+        A run is a run of the skill, by the Skill tool or by a slash command. {Metrics.label(
+          :skill_cost
+        )}. The size of the skill text comes from the Geared client, with {Analytics.Context.bytes_per_token()} bytes for each token. Cost per run is the skill cost divided by the runs. The last run is from the {Skills.weeks()} weeks before the end of the range.
+      </p>
+    </.how>
     """
   end
 
