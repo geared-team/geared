@@ -16,6 +16,50 @@ defmodule GearedWeb.CostViz do
   use GearedWeb, :html
 
   alias Geared.Analytics.{ActivityCalendar, CostQuality}
+  alias GearedWeb.Metrics
+
+  ## Coverage
+
+  attr :id, :string, required: true
+  attr :noun, :string, required: true, doc: "the rows, for example \"Teams\""
+  attr :coverage, :any, required: true, doc: "the `coverage` of `Allocation.split/4`"
+
+  @doc "The share of the spend that the rows of an allocation table cover."
+  def coverage(assigns) do
+    ~H"""
+    <p :if={@coverage} id={@id} class="mt-3 text-xs text-muted-foreground">
+      {@noun} cover <span class="font-semibold tabular-nums">{round(@coverage * 100)}%</span>
+      of the spend. The Unassigned row has the rest.
+    </p>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :priced, :map, required: true, doc: "`Geared.Analytics.priced/1`"
+  attr :class, :string, default: nil
+
+  @doc """
+  The priced coverage of a spend total: the share of the tokens with a cost
+  at API list price, and the sessions without a cost by agent.
+  """
+  def priced(assigns) do
+    ~H"""
+    <p id={@id} class={["text-xs text-muted-foreground", @class]}>
+      <span :if={@priced.share} id={"#{@id}-share"}>
+        {priced_share(@priced.share)} of the tokens have a cost at API list price.
+      </span>
+      <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
+        {agent_label(u.agent)}: {u.sessions} {if u.sessions == 1,
+          do: "session",
+          else: "sessions"} without a cost.
+      </span>
+    </p>
+    """
+  end
+
+  # A share under 100% never rounds up to 100%.
+  defp priced_share(share) when share < 1 and share >= 0.995, do: ">99%"
+  defp priced_share(share), do: "#{round(share * 100)}%"
 
   ## Waterfall
 
@@ -118,10 +162,10 @@ defmodule GearedWeb.CostViz do
       </div>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>
-          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-warning" />Waste
+          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-warning" />No lasting code
         </span>
         <span>
-          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Not waste
+          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Other spend
         </span>
         <span>
           <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-chart-1" />Total
@@ -144,7 +188,7 @@ defmodule GearedWeb.CostViz do
               <td class="py-1 pr-3">
                 <a :if={b.href} href={b.href} class="underline hover:text-accent-ink">{b.label}</a>
                 <span :if={!b.href}>{b.label}</span>
-                <span :if={b.tone == :waste} class="text-muted-foreground">(waste)</span>
+                <span :if={b.tone == :waste} class="text-muted-foreground">(no lasting code)</span>
                 <span :if={b.parts != []} class="text-muted-foreground">
                   ({Enum.map_join(b.parts, ", ", fn {l, v} -> "#{l}: #{usd(v)}" end)})
                 </span>
@@ -165,7 +209,7 @@ defmodule GearedWeb.CostViz do
 
   defp step_title(b) do
     parts = Enum.map_join(b.parts, "", fn {l, v} -> "\n#{l}: #{usd(v)}" end)
-    waste = if b.tone == :waste, do: ", waste", else: ""
+    waste = if b.tone == :waste, do: ", no lasting code", else: ""
     "#{b.label}: −#{usd(b.value)}, #{round(b.share * 100)}% of all spend#{waste}#{parts}"
   end
 
@@ -212,8 +256,7 @@ defmodule GearedWeb.CostViz do
         mx: q.median_cost && sx.(q.median_cost),
         my: q.median_escape && sy.(q.median_escape),
         xticks: Enum.map(ticks(xmax), &{&1, sx.(&1)}),
-        yticks: Enum.map(ticks(ymax * 100), &{&1, sy.(&1 / 100)}),
-        min: CostQuality.min_deliveries()
+        yticks: Enum.map(ticks(ymax * 100), &{&1, sy.(&1 / 100)})
       )
 
     ~H"""
@@ -223,7 +266,7 @@ defmodule GearedWeb.CostViz do
           viewBox={"0 0 #{@w} #{@h}"}
           class="h-auto w-full min-w-[600px]"
           role="img"
-          aria-label="Cost per delivery against escape rate. The table view below has the values."
+          aria-label="Token cost per merged pull request against escape rate. The table view below has the values."
         >
           <g :for={{v, y} <- @yticks}>
             <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
@@ -254,7 +297,7 @@ defmodule GearedWeb.CostViz do
             font-size="10"
             class="fill-muted-foreground"
           >
-            cost per delivery, USD
+            token cost per merged pull request (variant), USD
           </text>
           <text
             transform={"rotate(-90 14 #{(@top + @bottom) / 2})"}
@@ -317,9 +360,17 @@ defmodule GearedWeb.CostViz do
               cx={d.cx}
               cy={d.cy}
               r={d.r}
-              class="stroke-card transition-opacity group-hover:opacity-100"
+              class={[
+                "transition-opacity group-hover:opacity-100",
+                !d.low_confidence && "stroke-card"
+              ]}
               stroke-width="2"
-              style="fill: var(--chart-1); opacity: 0.75"
+              style={
+                if(d.low_confidence,
+                  do: "fill: var(--card); stroke: var(--chart-1); opacity: 0.9",
+                  else: "fill: var(--chart-1); opacity: 0.75"
+                )
+              }
             />
           </g>
           <text
@@ -338,10 +389,10 @@ defmodule GearedWeb.CostViz do
         </svg>
       </div>
       <.empty :if={@dots == []}>
-        No {unit_name(@unit)} has {@min} deliveries in this range yet.
+        No {unit_name(@unit)} has a delivery with a cost in this range yet.
       </.empty>
       <p :if={@quadrant.listed != []} id={"#{@id}-listed"} class="text-xs text-muted-foreground">
-        Not plotted, fewer than {@min} deliveries or no cost: {Enum.map_join(
+        Not plotted, no delivery or no cost: {Enum.map_join(
           @quadrant.listed,
           ", ",
           &"#{name(&1.name, @unit)} (#{&1.deliveries})"
@@ -357,7 +408,9 @@ defmodule GearedWeb.CostViz do
               <th class="py-1 pr-3 font-medium">{String.capitalize(unit_name(@unit))}</th>
               <th class="py-1 pr-3 text-right font-medium">Deliveries</th>
               <th class="py-1 pr-3 text-right font-medium">Escape rate</th>
-              <th class="py-1 pr-3 text-right font-medium">Cost per delivery</th>
+              <th class="py-1 pr-3 text-right font-medium">
+                Token cost per merged pull request (variant)
+              </th>
               <th class="py-1 font-medium">Quadrant</th>
             </tr>
           </thead>
@@ -368,10 +421,15 @@ defmodule GearedWeb.CostViz do
               <td class="py-1 pr-3 text-right tabular-nums">
                 {pct(d.escape)} ({d.escaped})
               </td>
-              <td class="py-1 pr-3 text-right tabular-nums">{usd(d.cost_per_delivery)}</td>
-              <td class="py-1">{CostQuality.quadrant_label(d.quadrant)}</td>
+              <td class="py-1 pr-3 text-right tabular-nums">
+                {Metrics.format(:cost_per_change, d.cost_per_delivery)}
+              </td>
+              <td class="py-1">
+                <.low_confidence :if={d.low_confidence} n={d.deliveries} unit="deliveries" />
+                <span :if={!d.low_confidence}>{CostQuality.quadrant_label(d.quadrant)}</span>
+              </td>
             </tr>
-            <tr class="border-t border-border text-muted-foreground">
+            <tr :if={@quadrant.median_cost} class="border-t border-border text-muted-foreground">
               <td class="py-1 pr-3">Median</td>
               <td />
               <td class="py-1 pr-3 text-right tabular-nums">{pct(@quadrant.median_escape)}</td>
@@ -386,9 +444,14 @@ defmodule GearedWeb.CostViz do
   end
 
   defp dot_title(d) do
-    quadrant = if d.quadrant, do: " #{CostQuality.quadrant_label(d.quadrant)}.", else: ""
+    quadrant =
+      cond do
+        d.low_confidence -> " Low confidence."
+        d.quadrant -> " #{CostQuality.quadrant_label(d.quadrant)}."
+        true -> ""
+      end
 
-    "#{name(d.name, nil)}: #{d.deliveries} deliveries, #{d.escaped} escaped (#{pct(d.escape)}), #{usd(d.cost_per_delivery)} per delivery.#{quadrant}"
+    "#{name(d.name, nil)}: #{d.deliveries} deliveries, #{d.escaped} escaped (#{pct(d.escape)}), #{Metrics.format(:cost_per_change, d.cost_per_delivery)} per delivery.#{quadrant}"
   end
 
   # Each dot gets its name on its right, else on its left. A label that
@@ -448,7 +511,7 @@ defmodule GearedWeb.CostViz do
     burn = assigns.burn
     f = burn.forecast
     days_in_month = burn.last_day.day
-    ymax = Enum.max([burn.budget || 0, f.high, burn.spent, 1.0]) * 1.1
+    ymax = Enum.max([burn.budget || 0, (f && f.high) || 0, burn.spent, 1.0]) * 1.1
     sx = fn day -> l + day / days_in_month * (w - l - r) end
     sy = fn v -> h - b - v / ymax * (h - t - b) end
     elapsed = burn.elapsed
@@ -469,10 +532,10 @@ defmodule GearedWeb.CostViz do
         path: path,
         area: "#{sx.(0)},#{sy.(0)} #{path} #{x_now},#{sy.(0)}",
         now: {x_now, y_now},
-        forecast: {x_end, sy.(f.end)},
-        band: "#{x_now},#{y_now} #{x_end},#{sy.(f.high)} #{x_end},#{sy.(f.low)}",
+        forecast: f && {x_end, sy.(f.end)},
+        band: f && "#{x_now},#{y_now} #{x_end},#{sy.(f.high)} #{x_end},#{sy.(f.low)}",
         budget_y: burn.budget && sy.(burn.budget),
-        forecast_label_y: label_y(sy.(f.end), burn.budget && sy.(burn.budget)),
+        forecast_label_y: f && label_y(sy.(f.end), burn.budget && sy.(burn.budget)),
         spikes:
           for(
             d <- burn.days,
@@ -520,7 +583,7 @@ defmodule GearedWeb.CostViz do
           >
             {Calendar.strftime(Date.new!(@burn.today.year, @burn.today.month, d), "%b %-d")}
           </text>
-          <polygon points={@band} style="fill: var(--chart-1); opacity: 0.12">
+          <polygon :if={@f} points={@band} style="fill: var(--chart-1); opacity: 0.12">
             <title>
               Forecast range for {Calendar.strftime(@burn.last_day, "%b %-d")}: {usd(@f.low)} to {usd(
                 @f.high
@@ -529,6 +592,7 @@ defmodule GearedWeb.CostViz do
           </polygon>
           <polygon points={@area} style="fill: var(--chart-1); opacity: 0.1" />
           <line
+            :if={@f}
             x1={elem(@now, 0)}
             y1={elem(@now, 1)}
             x2={elem(@forecast, 0)}
@@ -559,7 +623,13 @@ defmodule GearedWeb.CostViz do
               Budget {usd_short(@burn.budget)}
             </text>
           </g>
-          <text x={@right + 6} y={@forecast_label_y} font-size="11" class="fill-muted-foreground">
+          <text
+            :if={@f}
+            x={@right + 6}
+            y={@forecast_label_y}
+            font-size="11"
+            class="fill-muted-foreground"
+          >
             Forecast {usd_short(@f.end)}
           </text>
           <rect
@@ -592,10 +662,10 @@ defmodule GearedWeb.CostViz do
         <span>
           <span class="mr-1 inline-block h-0.5 w-4 align-middle bg-chart-1" />Spend this month
         </span>
-        <span>
+        <span :if={@f}>
           <span class="mr-1 inline-block w-4 border-t-2 border-dashed border-chart-1 align-middle" />Forecast
         </span>
-        <span>
+        <span :if={@f}>
           <span class="mr-1 inline-block h-2.5 w-4 rounded-sm align-middle bg-chart-1/20" />Forecast range
         </span>
         <span :if={@burn.budget}>
@@ -625,8 +695,8 @@ defmodule GearedWeb.CostViz do
               <td class="py-1 pr-3 text-right tabular-nums">{usd(d.total)}</td>
               <td class="py-1">{if d.spike, do: "Far above normal"}</td>
             </tr>
-            <tr class="border-t border-border text-muted-foreground">
-              <td class="py-1 pr-3">Forecast, {Calendar.strftime(@burn.last_day, "%b %-d")}</td>
+            <tr :if={@f} class="border-t border-border text-muted-foreground">
+              <td class="py-1 pr-3">Forecast,{Calendar.strftime(@burn.last_day, "%b %-d")}</td>
               <td />
               <td class="py-1 pr-3 text-right tabular-nums">{usd(@f.end)}</td>
               <td class="py-1">{usd(@f.low)} to {usd(@f.high)}</td>

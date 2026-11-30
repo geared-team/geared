@@ -3,10 +3,11 @@ defmodule GearedWeb.SkillsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Privacy, Skills}
+  on_mount {GearedWeb.DateRange, "30d"}
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
+  alias Geared.{Activity, Analytics}
+  alias Geared.Analytics.Skills
+
   @grid_rows 12
   # The upper limits of the bins of the adoption grid, and their colors.
   @bins [
@@ -19,38 +20,28 @@ defmodule GearedWeb.SkillsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, bins: @bins)}
+    {:ok, assign(socket, bins: @bins)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
-    team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    authorize(socket, params, :team, &(&1 |> assign(range: range, team: team) |> load()))
+    authorize(socket, params, :team, &load/1)
   end
 
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     page = Skills.page(filters)
-    skills = if page.aggregates, do: page.aggregates.skills, else: []
-    shown = Enum.reject(skills, & &1.withheld)
 
     assign(socket,
       page: page,
       a: page.aggregates,
-      shown: shown,
-      hidden: length(skills) - length(shown),
-      grid: Enum.take(Enum.filter(shown, &(&1.used > 0)), @grid_rows),
-      member?: Privacy.visible(filters) != :all,
-      teams: Analytics.teams(socket.assigns.current_scope.teams)
+      grid: Enum.take(Enum.filter(page.aggregates.skills, &(&1.used > 0)), @grid_rows),
+      member?: filters.visible != :all,
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
 
@@ -59,7 +50,7 @@ defmodule GearedWeb.SkillsLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Skills">
         Which skills do people use?
         <:subtitle>
@@ -67,65 +58,49 @@ defmodule GearedWeb.SkillsLive do
         </:subtitle>
       </.page_header>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range}
-            patch={~p"/skills?#{params(key, @team)}"}
-          >
-            {label}
-          </.pill>
-        </.pill_group>
-        <.pill_group :if={@teams != []}>
-          <.pill
-            :for={team <- [nil | @teams]}
-            id={"team-#{team || "all"}"}
-            active={team == @team}
-            patch={~p"/skills?#{params(@range, team)}"}
-          >
-            {team || "All teams"}
-          </.pill>
-        </.pill_group>
-      </div>
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
-      <.card :if={is_nil(@a)} id="skills-withheld" title={Privacy.too_few()}>
-        <p class="text-sm">
-          This view has a team with fewer than {Privacy.min_group_size()} people in the period. Geared shows no team numbers, because they could point at one person. Choose a larger team.
-        </p>
+      <p id="skills-coverage" class="text-xs text-muted-foreground">
+        {@a.reporting} of {@a.active} active people sent a list of installed skills. Only they count as installed.
+        <.link
+          :if={@a.reporting < @a.active}
+          id="skills-health"
+          navigate={~p"/health"}
+          class="underline hover:text-foreground"
+        >Health shows who does not send the skill list.</.link>
+        <span :if={@a.unnamed > 0} id="skills-unnamed">
+          {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
+        </span>
+      </p>
+
+      <.card id="skills-adoption" title="Adoption by team">
+        <.adoption grid={@grid} rows={@a.heatmap} bins={@bins} range={@range} />
       </.card>
 
-      <%= if @a do %>
-        <p id="skills-coverage" class="text-xs text-muted-foreground">
-          {@a.reporting} of {@a.active} active people sent a list of installed skills. Only they count as installed.
-          <span :if={@a.unnamed > 0} id="skills-unnamed">
-            {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
-          </span>
-        </p>
-
-        <.card id="skills-adoption" title="Adoption by team">
-          <.adoption grid={@grid} rows={@a.heatmap} bins={@bins} />
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="skills-installed" title="Installed and used">
+          <.installed skills={@a.skills} link={sessions_link(@range, @access)} />
         </.card>
 
-        <div class="grid gap-3 lg:grid-cols-2">
-          <.card id="skills-installed" title="Installed and used">
-            <.installed skills={@shown} />
-          </.card>
-
-          <.card id="skills-lifecycle" title="Lifecycle">
-            <.lifecycle skills={@shown} />
-          </.card>
-        </div>
-
-        <.card id="skills-impact" title="Sessions with the skill against other sessions">
-          <.impact rows={Enum.filter(@a.impact, &(&1.sessions > 0))} />
+        <.card id="skills-lifecycle" title="Lifecycle">
+          <.lifecycle skills={@a.skills} range={@range} />
         </.card>
+      </div>
 
-        <p :if={@hidden > 0} id="skills-hidden" class="text-xs text-muted-foreground">
-          {@hidden} more skills have fewer than {Privacy.min_group_size()} people. Geared does not show them.
-        </p>
-      <% end %>
+      <.card
+        id="skills-impact"
+        title="Sessions with the skill against other sessions"
+        synced={@synced}
+      >
+        <.impact
+          rows={Enum.filter(@a.impact, &(&1.sessions > 0))}
+          link={sessions_link(@range, @access)}
+        />
+      </.card>
+
+      <.card id="skills-cost" title="What each skill costs" synced={@synced}>
+        <.cost rows={@a.cost} link={sessions_link(@range, @access)} />
+      </.card>
 
       <.card id="skills-people" title={if @member?, do: "Your skills", else: "Skills of each person"}>
         <.people rows={@page.people} />
@@ -134,14 +109,15 @@ defmodule GearedWeb.SkillsLive do
     """
   end
 
-  defp params(range, nil), do: %{range: range}
-  defp params(range, team), do: %{range: range, team: team}
+  # The link of a skill to its sessions.
+  defp sessions_link(range, access), do: &Filters.path(range, access, "/sessions", skill: &1)
 
   ## Adoption grid
 
   attr :grid, :list, required: true
   attr :rows, :list, required: true
   attr :bins, :list, required: true
+  attr :range, :map, required: true
 
   defp adoption(assigns) do
     ~H"""
@@ -151,7 +127,7 @@ defmodule GearedWeb.SkillsLive do
           <tr>
             <.th>Skill</.th>
             <.th :for={row <- @rows}>{row.team || "No team"}</.th>
-            <.th>Last {Skills.trend_weeks()} weeks</.th>
+            <.th>{DateRange.trailing_title(@range, "#{Skills.trend_weeks()} weeks")}</.th>
           </tr>
         </thead>
         <tbody>
@@ -178,7 +154,7 @@ defmodule GearedWeb.SkillsLive do
       </span>
     </div>
     <p class="mt-2 text-xs text-muted-foreground">
-      A team with fewer than {Privacy.min_group_size()} people shows no share. The trend line is the share of all active people of the view, for each week.
+      The trend line is the share of all active people of the view, for each week.
     </p>
     """
   end
@@ -186,12 +162,6 @@ defmodule GearedWeb.SkillsLive do
   attr :row, :map, required: true
   attr :skill, :string, required: true
   attr :bins, :list, required: true
-
-  defp cell(%{row: %{withheld: _}} = assigns) do
-    ~H"""
-    <span class="text-muted-foreground" title={Privacy.too_few()}>–</span>
-    """
-  end
 
   defp cell(assigns) do
     share =
@@ -237,8 +207,8 @@ defmodule GearedWeb.SkillsLive do
   attr :id, :string, required: true
   attr :values, :list, required: true
 
-  # One line of the weekly shares. A week that the minimum group hides is a
-  # gap. The last week has a dot.
+  # One line of the weekly shares. A week without active people is a gap.
+  # The last week has a dot.
   defp sparkline(assigns) do
     {w, h} = {96, 24}
     n = length(assigns.values)
@@ -293,6 +263,7 @@ defmodule GearedWeb.SkillsLive do
   ## Installed and used
 
   attr :skills, :list, required: true
+  attr :link, :any, required: true
 
   defp installed(assigns) do
     assigns =
@@ -334,11 +305,19 @@ defmodule GearedWeb.SkillsLive do
           <.bar value={s.installed} max={@max} color="var(--chart-2)" label="installed" />
           <.bar value={s.used} max={@max} color="var(--chart-1)" label="used" />
         </div>
+        <.link
+          :if={s.sessions > 0}
+          id={"skill-sessions-#{s.name}"}
+          navigate={@link.(s.name)}
+          class="mt-1 inline-block text-accent-ink hover:underline"
+        >
+          {sessions_text(s.sessions)}
+        </.link>
       </li>
     </ul>
     <.empty :if={@skills == []}>No installed skill and no skill run in this period.</.empty>
     <p class="mt-3 text-xs text-muted-foreground">
-      People who have the skill installed, and people who ran it in the period.
+      People who have the skill installed, and people who ran it in the period. The link opens the sessions that ran the skill.
     </p>
     """
   end
@@ -366,6 +345,7 @@ defmodule GearedWeb.SkillsLive do
   ## Lifecycle
 
   attr :skills, :list, required: true
+  attr :range, :map, required: true
 
   defp lifecycle(assigns) do
     ~H"""
@@ -395,7 +375,7 @@ defmodule GearedWeb.SkillsLive do
     </div>
     <.empty :if={@skills == []} />
     <p class="mt-3 text-xs text-muted-foreground">
-      From the last {Skills.weeks()} weeks. The peak week has the most people who ran the skill.
+      From the {DateRange.trailing(@range, "#{Skills.weeks()} weeks")}. The peak week has the most people who ran the skill.
     </p>
     """
   end
@@ -412,6 +392,7 @@ defmodule GearedWeb.SkillsLive do
   ]
 
   attr :rows, :list, required: true
+  attr :link, :any, required: true
 
   defp impact(assigns) do
     assigns = assign(assigns, metrics: @metrics)
@@ -431,7 +412,11 @@ defmodule GearedWeb.SkillsLive do
         </thead>
         <tbody>
           <tr :for={row <- @rows} class="border-t border-border">
-            <td class="py-2 pr-4 font-medium">{row.skill}</td>
+            <td class="py-2 pr-4 font-medium">
+              <.link navigate={@link.(row.skill)} class="hover:text-accent-ink hover:underline">
+                {row.skill}
+              </.link>
+            </td>
             <td class="py-2 pr-4 text-right tabular-nums">{row.sessions} / {row.comparable}</td>
             <td :for={{key, _label, _hint} <- @metrics} class="py-2 pr-4">
               <.dot id={"impact-#{row.skill}-#{key}"} metric={key} value={Map.get(row, key)} />
@@ -506,6 +491,107 @@ defmodule GearedWeb.SkillsLive do
     </span>
     """
   end
+
+  ## Cost
+
+  attr :rows, :list, required: true
+  attr :link, :any, required: true
+
+  defp cost(assigns) do
+    ~H"""
+    <div :if={@rows != []} class="overflow-x-auto">
+      <table id="skill-cost" class="w-full min-w-[720px] text-xs">
+        <thead>
+          <tr>
+            <.th>Skill</.th>
+            <.th numeric>Loads</.th>
+            <.th numeric>People</.th>
+            <.th numeric>Tokens per load</.th>
+            <.th numeric>Load and carry</.th>
+            <.th numeric>Installed overhead</.th>
+            <.th numeric>Cost per load</.th>
+            <.th>Verdict</.th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :for={row <- @rows} id={"cost-#{row.skill}"} class="border-t border-border">
+            <td class="py-2 pr-4 font-medium">
+              <.link navigate={@link.(row.skill)} class="hover:text-accent-ink hover:underline">
+                {row.skill}
+              </.link>
+            </td>
+            <td class="py-2 pr-4 text-right tabular-nums">
+              {row.loads}
+              <span
+                :if={row.spend && row.sized < row.loads}
+                class="block text-muted-foreground"
+                title="The runs with a known size of the skill text"
+              >
+                {row.sized} with a size
+              </span>
+            </td>
+            <td class="py-2 pr-4 text-right tabular-nums">{row.people}</td>
+            <td class="py-2 pr-4 text-right tabular-nums">
+              {if row.tokens, do: compact(row.tokens), else: "–"}
+            </td>
+            <td
+              id={"spend-#{row.skill}"}
+              class={["py-2 pr-4 text-right tabular-nums", !row.spend && "text-muted-foreground"]}
+            >
+              <%= if row.spend do %>
+                {usd_short(row.spend)}
+              <% else %>
+                <span title="Older clients do not send the length of the skill text.">
+                  Not collected
+                </span>
+              <% end %>
+            </td>
+            <td
+              id={"overhead-#{row.skill}"}
+              class={["py-2 pr-4 text-right tabular-nums", !row.overhead && "text-muted-foreground"]}
+            >
+              <%= if row.overhead do %>
+                {usd_short(row.overhead)}
+              <% else %>
+                <span title="Older clients do not send the length of the description.">
+                  Not collected
+                </span>
+              <% end %>
+            </td>
+            <td class="py-2 pr-4 text-right tabular-nums">
+              {if row.per_load, do: usd_short(row.per_load), else: "–"}
+            </td>
+            <td class="py-2">
+              <span
+                id={"verdict-#{row.skill}"}
+                class={["whitespace-nowrap rounded px-1.5 py-0.5", verdict_class(row.verdict)]}
+              >
+                {verdict_label(row.verdict)}
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <.empty :if={@rows == []}>No installed skill and no skill run in this period.</.empty>
+    <p class="mt-3 text-xs text-muted-foreground">
+      All costs are an estimate at list prices, not the cost that the agents report, with {Analytics.Context.bytes_per_token()} bytes for each token. A load is a run of the skill, by the Skill tool or by a slash command. Load: the skill text enters the context, and the next request writes it to the cache. The size comes from the length of the skill text that the Geared client sends for each installed skill. Carry: each later request of the session reads the skill text again, from the hour of the first run. Geared counts every later request, so the carry is an upper bound: the agent can compact the context before. Installed overhead: Claude Code sends the description of each installed skill in every request, also when nobody runs the skill. Cost per load is the full cost divided by the loads.
+    </p>
+    <p class="mt-2 text-xs text-muted-foreground">
+      The verdict comes from the comparison above. Loss: a band of Leverage, Cost or Slip is fully on the bad side. Pays off: a band of Leverage or Cost is fully on the good side. No gain found: there are enough sessions, but no band shows a loss or a gain of Leverage or Cost. A verdict shows what Geared observed in these sessions, not a cause.
+    </p>
+    """
+  end
+
+  defp verdict_label(:not_used), do: "Not used"
+  defp verdict_label(:too_few), do: "Too few sessions"
+  defp verdict_label(:loss), do: "Loss"
+  defp verdict_label(:pays_off), do: "Pays off"
+  defp verdict_label(:no_gain), do: "No gain found"
+
+  defp verdict_class(:pays_off), do: "bg-success/15 text-success"
+  defp verdict_class(v) when v in [:loss, :not_used], do: "bg-warning/15 text-warning"
+  defp verdict_class(_verdict), do: "bg-muted text-muted-foreground"
 
   ## People
 

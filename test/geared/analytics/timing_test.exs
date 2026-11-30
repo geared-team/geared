@@ -267,8 +267,10 @@ defmodule Geared.Analytics.TimingTest do
     at: at,
     filters: f
   } do
-    # Two people, with turns and waits over the ends of the windows.
-    for {session, who, offset} <- [{"w1", "ana@acme.com", 0}, {"w2", "bo@acme.com", 30}] do
+    # Two people, with turns and waits over the ends of the windows. The
+    # times have fractions of a second, so the pieces of a window have
+    # seconds that a float cannot hold exactly.
+    for {session, who, offset} <- [{"w1", "ana@acme.com", 0.1}, {"w2", "bo@acme.com", 30.7}] do
       for s <- [0, 400, 800] do
         prompt(session, at.(s + offset), "user.email": who)
         hook(session, "Stop", at.(s + offset + 300), %{"user_email" => who})
@@ -276,19 +278,21 @@ defmodule Geared.Analytics.TimingTest do
     end
 
     windows = [
-      {at.(-60), at.(350)},
-      {at.(350), at.(700)},
-      {at.(700), at.(1200)},
+      {at.(-60), at.(350.3)},
+      {at.(350.3), at.(700.9)},
+      {at.(700.9), at.(1200)},
       {at.(-60), at.(1200)}
     ]
 
     by_window = Timing.human_seconds_windows(f, windows)
 
+    # The same number, not a close one, so two pages that cut a window
+    # differently show the same number.
     for {since, until} = w <- windows do
       one = Timing.human_seconds(%{f | since: since, until: until})
-      assert_in_delta by_window[w].total, one.total, 1.0e-6
-      assert Map.keys(by_window[w].teams) == Map.keys(one.teams)
-      for {team, v} <- one.teams, do: assert_in_delta(by_window[w].teams[team], v, 1.0e-6)
+      assert by_window[w].total == one.total
+      assert by_window[w].teams == one.teams
+      assert by_window[w].people == one.people
     end
 
     assert by_window[{at.(-60), at.(1200)}].total > 0

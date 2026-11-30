@@ -8,7 +8,9 @@ defmodule Geared.Ingest.Normalize do
   for each agent. Rows that do not map keep `kind` or `measure` as nil.
 
   Token counts follow one rule for all agents: `input_tokens` excludes cache
-  reads and cache writes, which have their own keys.
+  reads and cache writes, which have their own keys. A count is never
+  negative: when an agent reports more cached tokens than input tokens,
+  `input_tokens` is 0, so no estimated cost is below zero.
 
   Claude Code sends `prompt.id` on its prompts, requests, tool results and
   decisions. It is `prompt_id` in `data`, so these rows join to their turn.
@@ -119,7 +121,7 @@ defmodule Geared.Ingest.Normalize do
     # Output tokens include reasoning tokens, so reasoning is not priced again.
     data = %{
       "model" => a["model"],
-      "input_tokens" => int(a["input_token_count"]) - cached - written,
+      "input_tokens" => max(int(a["input_token_count"]) - cached - written, 0),
       "output_tokens" => int(a["output_token_count"]),
       "reasoning_tokens" => int(a["reasoning_token_count"]),
       "cache_read_tokens" => cached,
@@ -139,7 +141,7 @@ defmodule Geared.Ingest.Normalize do
     {"request",
      compact(%{
        "model" => a["model"],
-       "input_tokens" => int(a["input_token_count"]) - cached,
+       "input_tokens" => max(int(a["input_token_count"]) - cached, 0),
        "output_tokens" => int(a["output_token_count"]),
        "reasoning_tokens" => int(a["thoughts_token_count"]),
        "cache_read_tokens" => cached,
@@ -167,7 +169,7 @@ defmodule Geared.Ingest.Normalize do
   defp event_kind(name, a) when name in ["claude_code.tool_result", "codex.tool_result"] do
     {"tool_result",
      compact(%{
-       "tool" => a["tool_name"],
+       "tool" => tool_name(a),
        "success" => a["success"] in [true, "true"],
        "duration_ms" => int(a["duration_ms"]),
        "error_type" => blank_to_nil(a["error_type"]),
@@ -188,7 +190,7 @@ defmodule Geared.Ingest.Normalize do
   defp event_kind(name, a) when name in ["claude_code.tool_decision", "codex.tool_decision"] do
     {"tool_decision",
      compact(%{
-       "tool" => a["tool_name"],
+       "tool" => tool_name(a),
        "decision" => decision(a["decision"]),
        "decided_by" => decided_by(a["source"]),
        "source" => a["source"],
@@ -321,6 +323,48 @@ defmodule Geared.Ingest.Normalize do
   end
 
   defp whole(_v), do: nil
+
+  @doc """
+  The tool name of a tool call or decision. An MCP tool has one name for
+  every agent: `mcp__<server>__<tool>`, the name that Claude Code gives
+  the model and sends in its hooks. The names come from:
+
+  - Older Claude Code versions and the hooks: `tool_name` is already
+    `mcp__<server>__<tool>`.
+  - Claude Code now: `tool_name` is the placeholder `mcp_tool` for a
+    server that a person added, and `tool_parameters` has
+    `mcp_server_name` and `mcp_tool_name` only with
+    OTEL_LOG_TOOL_DETAILS=1 (Claude Code monitoring docs). Without them
+    the name stays `mcp_tool`, an MCP call without a name.
+  - Codex: `mcp_server` names the server of an MCP call, and is empty for
+    other tools (test/support/fixtures/codex_logs.json).
+
+  The server and the tool keep letters, digits, `_` and `-`, and the other
+  characters become `_`, as Claude Code does, so the names of the hooks
+  and of OpenTelemetry match. No capture of an MCP call exists yet.
+  """
+  def tool_name(a) do
+    with json when is_binary(json) <- a["tool_parameters"],
+         {:ok, %{"mcp_server_name" => server, "mcp_tool_name" => tool}} <- Jason.decode(json),
+         true <- present?(server) and present?(tool) do
+      mcp_name(server, tool)
+    else
+      _ ->
+        server = a["mcp_server"]
+        tool = a["tool_name"]
+        if present?(server) and present?(tool), do: mcp_name(server, tool), else: tool
+    end
+  end
+
+  defp present?(v), do: is_binary(v) and String.trim(v) != ""
+
+  defp mcp_name(server, tool) do
+    server = mcp_part(server)
+    tool = tool |> mcp_part() |> String.replace_prefix("mcp__", "")
+    "mcp__#{server}__#{String.replace_prefix(tool, server <> "__", "")}"
+  end
+
+  defp mcp_part(name), do: String.replace(name, ~r/[^A-Za-z0-9_-]/, "_")
 
   # The name of a skill that the Skill tool loaded, from `tool_parameters`,
   # which Claude Code sends with OTEL_LOG_TOOL_DETAILS=1. The key is

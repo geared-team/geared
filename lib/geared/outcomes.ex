@@ -379,6 +379,9 @@ defmodule Geared.Outcomes do
     |> Enum.sum_by(&(&1["endingLine"] - &1["startingLine"] + 1))
   end
 
+  @doc "The time of the last pull request that a GitHub sync stored, or nil."
+  def last_synced_at, do: Repo.one(from p in PullRequest, select: max(p.synced_at))
+
   @doc """
   What the outcome numbers can show: `:no_token` without a GitHub token,
   `:no_links` when no agent pull request is linked yet, else `:ok`.
@@ -532,8 +535,11 @@ defmodule Geared.Outcomes do
   def upsert(rows) do
     fields = rows |> List.first(%{}) |> Map.keys() |> Kernel.--([:url])
 
+    # Two syncs at the same time (the scheduled sync and the button) lock
+    # the rows in the same order, so they wait for each other and do not
+    # deadlock.
     result =
-      Repo.insert_all(PullRequest, rows,
+      Repo.insert_all(PullRequest, Enum.sort_by(rows, & &1.url),
         on_conflict: {:replace, fields},
         conflict_target: :url
       )

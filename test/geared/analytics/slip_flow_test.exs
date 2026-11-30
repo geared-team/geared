@@ -3,7 +3,7 @@ defmodule Geared.Analytics.SlipFlowTest do
   # were recorded from the public GitHub API (see Geared.Outcomes.DeploymentsTest).
   # 329bb94 is the squash commit of pull request 1862, and it reached
   # production.
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :pull_requests
 
   import Geared.SankeyAssertions
 

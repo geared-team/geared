@@ -7,7 +7,9 @@ defmodule GearedWeb.LabelsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.Analytics.{Privacy, TurnClasses, TurnLabels}
+  on_mount {GearedWeb.DateRange, "90d"}
+
+  alias Geared.Analytics.{TurnClasses, TurnLabels}
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -15,17 +17,13 @@ defmodule GearedWeb.LabelsLive do
   end
 
   defp load(socket) do
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -90 * 86_400), until: now})
-
-    withheld = Privacy.withheld?(filters)
+    # The agreement follows the range. The turns to label are always the
+    # recent ones (`TurnLabels.recent/1`).
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     assign(socket,
       turns: if(person = own(socket), do: TurnLabels.recent(person), else: []),
-      withheld: withheld,
-      agreement: if(withheld, do: [], else: TurnLabels.agreement(filters))
+      agreement: TurnLabels.agreement(filters)
     )
   end
 
@@ -63,7 +61,7 @@ defmodule GearedWeb.LabelsLive do
     assigns = assign(assigns, classes: TurnClasses.classes(), version: TurnClasses.version())
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Labels">
         Label your turns
         <:subtitle>
@@ -157,12 +155,8 @@ defmodule GearedWeb.LabelsLive do
 
       <.card id="agreement" title={"Rules and labels: version #{@version}"}>
         <%= cond do %>
-          <% @withheld -> %>
-            <p id="agreement-withheld" class="text-sm">
-              This view has a team with fewer than {Privacy.min_group_size()} people. Choose a larger team.
-            </p>
           <% @agreement == [] -> %>
-            <.empty>No labels of the last 90 days yet.</.empty>
+            <.empty>No labels in this range yet.</.empty>
           <% true -> %>
             <table class="w-full text-sm">
               <thead>
@@ -175,11 +169,11 @@ defmodule GearedWeb.LabelsLive do
               <tbody>
                 <tr :for={a <- @agreement} id={"agreement-#{a.class}"} class="border-t border-border">
                   <td class="py-2 pr-4">{a.name}</td>
-                  <td :if={a.withheld} colspan="2" class="py-2 text-right text-muted-foreground">
-                    {too_few(a.withheld)}
+                  <td :if={a.few_labels} colspan="2" class="py-2 text-right text-muted-foreground">
+                    Fewer than {TurnClasses.min_turns()} labels
                   </td>
-                  <td :if={!a.withheld} class="py-2 pr-4 text-right tabular-nums">{a.labels}</td>
-                  <td :if={!a.withheld} class="py-2 text-right tabular-nums">
+                  <td :if={!a.few_labels} class="py-2 pr-4 text-right tabular-nums">{a.labels}</td>
+                  <td :if={!a.few_labels} class="py-2 text-right tabular-nums">
                     {round(a.agreement * 100)}%
                   </td>
                 </tr>
@@ -187,7 +181,7 @@ defmodule GearedWeb.LabelsLive do
             </table>
         <% end %>
         <p class="mt-3 text-xs text-muted-foreground">
-          For each class of the rules: the labels of the turns in the last 90 days, and the share where the person gave the same class. Only labels of version {@version} count. A class needs {Privacy.min_group_size()} people and {Privacy.min_group_turns()} labels. The page shows no total and no person.
+          For each class of the rules: the labels of the turns in the range, and the share where the person gave the same class. Only labels of version {@version} count. A class needs {TurnClasses.min_turns()} labels. The page shows no total and no person.
         </p>
       </.card>
     </Layouts.app>
@@ -196,9 +190,6 @@ defmodule GearedWeb.LabelsLive do
 
   defp name(class),
     do: Enum.find_value(TurnClasses.classes(), fn {c, n, _} -> c == class && n end)
-
-  defp too_few(:people), do: Privacy.too_few()
-  defp too_few(:turns), do: "Fewer than #{Privacy.min_group_turns()} labels"
 
   # The features of the turn in words, without its text, which Geared
   # never has.

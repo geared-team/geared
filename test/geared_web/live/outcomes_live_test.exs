@@ -1,9 +1,27 @@
 defmodule GearedWeb.OutcomesLiveTest do
-  use GearedWeb.ConnCase, async: true
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
   alias Geared.Activity
   alias Geared.Activity.Event
+
+  test "shows the time of the last GitHub sync next to the button", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/outcomes")
+    refute has_element?(view, "#last-sync")
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/77",
+      repo: "acme/api",
+      number: 77,
+      state: "open",
+      opened_at: DateTime.add(DateTime.utc_now(:second), -86_400),
+      synced_at: DateTime.add(DateTime.utc_now(:second), -12 * 60)
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/outcomes")
+    assert has_element?(view, "#last-sync", "Pull requests synced 12 min ago")
+    refute has_element?(view, "#last-sync", "late")
+  end
 
   test "shows a linked pull request that has no GitHub data yet", %{conn: conn} do
     Activity.insert(Event, [
@@ -80,7 +98,7 @@ defmodule GearedWeb.OutcomesLiveTest do
     assert has_element?(view, "#verification", "CI failed before the merge")
     assert has_element?(view, "#issues", "No issue key")
 
-    # One merged pull request is below the minimum, so it is listed.
+    # One merged pull request has no cost, so it is listed.
     assert has_element?(view, "#quadrant-listed", "Claude Code (1)")
     view |> element("#quadrant-by-repository") |> render_click()
     assert has_element?(view, "#quadrant-listed", "elixir-nx/nx (1)")

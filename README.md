@@ -24,6 +24,7 @@ You need Docker or Podman with Compose. Three commands show your own Claude Code
    CLAUDE_CODE_ENABLE_TELEMETRY=1 \
    OTEL_METRICS_EXPORTER=otlp \
    OTEL_LOGS_EXPORTER=otlp \
+   OTEL_LOG_TOOL_DETAILS=1 \
    OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4000 \
    claude
    ```
@@ -32,7 +33,7 @@ You need Docker or Podman with Compose. Three commands show your own Claude Code
 
 With Podman, write `podman compose` in place of `docker compose`. `podman compose` needs a Compose provider: `docker-compose` or `podman-compose`. The path worked with both, with Compose v2.23 and with podman-compose 1.2.0.
 
-- Nobody logs in, because Geared runs open until the first person exists. Every visitor has the access of an admin, so the overview shows the numbers of your team of one person (see "Minimum group"). The port listens only on 127.0.0.1, so other machines cannot open Geared. To add a login, see "Add the first admin".
+- Nobody logs in, because Geared runs open until the first person exists. Every visitor has the access of an admin, so the overview shows the numbers of your team of one person. The port listens only on 127.0.0.1, so other machines cannot open Geared. To add a login, see "Add the first admin".
 - OpenTelemetry alone shows the session, its cost, tokens, prompts, tool calls and human attention. The Geared client adds commits and pull request links, so Leverage, Cost per change and Slip get numbers (see "What the Geared client adds").
 - To see full pages before your own data arrives, click "Load sample data" on the setup page (see "Sample data").
 - To stop Geared, run `docker compose down`. To also delete all data, run `docker compose down -v`.
@@ -75,8 +76,9 @@ Set these variables before `docker compose up -d` when you need them:
   - Behind a TLS proxy, set `PHX_HOST` to the public host name. The pages then work only on that host.
 - `GEARED_ADMIN_EMAIL`: the first admin (see "Add the first admin").
 - `GEARED_INGEST_URL`: the address that agents send to, if it is not the address of the pages. For example `https://ingest.example.com` next to `https://app.example.com`. The setup page puts it into the agent commands.
-- `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes.
-- `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS`, `GEARED_MIN_GROUP_SIZE` and the SMTP variables: see the sections below.
+- `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes. With a token, Geared reads GitHub every hour.
+- `GEARED_GITHUB_SYNC`: set it to `off` to stop the hourly GitHub sync. The "Sync with GitHub" button still works.
+- `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS` and the SMTP variables: see the sections below.
 
 To change a variable later, set it and run `docker compose up -d` again. Compose starts Geared again with the new value in about 15 s.
 
@@ -123,7 +125,7 @@ You can also use `GEARED_ADMIN_EMAIL`:
 
 - **admin:** sees all data. Invites people, sets their roles and teams, and makes ingest tokens on `/admin`.
 - **lead:** sees the data of their teams: Leverage, Cost and Slip for each person in their teams, the people page, the person pages and the sessions. A person page of a lead shows only the data of the teams of the lead.
-- **member:** sees the aggregate pages of their teams under the minimum group, and only their own person page and sessions. A member who opens the people page goes to their own person page.
+- **member:** sees the aggregate pages of their teams, and only their own person page and sessions. A member who opens the people page goes to their own person page.
 
 A person can be in more than one team. A lead leads all of their teams, because the role is the same for all teams of a person.
 
@@ -149,7 +151,7 @@ Open http://localhost:4000/setup. The page has three steps:
 
 1. Make an ingest token. Enter a team name and click "Make a token". Geared adds the team and shows the token once. The commands on the page contain it. A single developer on one machine can skip this step.
 2. Copy the command for Claude Code or Codex into a terminal. The command sets the variables only for that process, so it changes no file.
-3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview. With fewer than 5 people, the overview shows a notice instead of numbers. A person alone who logs in with the email that the agent sends sees the numbers (see "Minimum group").
+3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview. The overview shows the numbers also for a team of one person.
 
 The commands use the address that your browser used to open Geared. Open Geared with the address that the machines of the agents can reach. When the browser opened `localhost`, the commands use `127.0.0.1`: an agent can try the IPv6 address `::1` first, and Compose publishes the port only on `127.0.0.1`.
 
@@ -207,6 +209,7 @@ To test with one session, set the variables only for that process:
 CLAUDE_CODE_ENABLE_TELEMETRY=1 \
 OTEL_METRICS_EXPORTER=otlp \
 OTEL_LOGS_EXPORTER=otlp \
+OTEL_LOG_TOOL_DETAILS=1 \
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000 \
 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>" \
 claude
@@ -216,7 +219,7 @@ To send data from every session, add the same variables to the `env` block in `~
 
 Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
 
-Set `OTEL_LOG_TOOL_DETAILS=1` to let the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command. The same variable gives the names of the skills of a person, a project or a plugin. Without it, Claude Code sends `custom_skill` instead of the name, and the skills page counts these runs without a name.
+`OTEL_LOG_TOOL_DETAILS=1` lets the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command. The same variable gives the names of the skills of a person, a project or a plugin. Without it, Claude Code sends `custom_skill` instead of the name, and the skills page counts these runs without a name.
 
 ### Codex
 
@@ -323,7 +326,7 @@ The fields that the client sends. A field with a fixed list of values sends `oth
 | `Notification` | `notification_type` | `permission_prompt`, `idle_prompt`, `elicitation_dialog`, `agent_needs_input`, `agent_completed`, `ToolPermission` (Gemini CLI), `other` |
 | `PermissionRequest` | `tool_name` | The tool name |
 | `PostToolUseFailure`, `postToolUseFailure` | `tool_use_id`, `tool_name`, `is_interrupt` | IDs, the tool name and a boolean |
-| `SessionStart`, `sessionStart` | `geared_config` | Hashes of the configuration files, and `skills`: a list of `name`, `scope` (`project` or `personal`) and `folder` (only when it differs from the name). Names only, at most 100 skills of at most 64 characters each. |
+| `SessionStart`, `sessionStart` | `geared_config` | Hashes of the configuration files, and `skills`: a list of `name`, `scope` (`project` or `personal`) and `folder` (only when it differs from the name), `description_bytes` (only when the skill has a description) and `body_bytes` (only when the skill has text after the front matter). Names and lengths only, at most 100 skills of at most 64 characters each. |
 | Cursor `sessionStart`, `sessionEnd` | `is_background_agent` | `true` or `false` |
 | `SessionEnd`, `sessionEnd`, Codex `Interrupt` | | Only the fields of every event. The client does not send the reason, the status, the duration or the error message. |
 | OpenCode `Usage` | `message_id`, `tokens`, `cost` | Numbers from the plugin |
@@ -341,8 +344,10 @@ Build it with `cargo install --path client`. Run `geared status` to see the queu
 To read the pull requests from GitHub:
 
 1. Set `GEARED_GITHUB_TOKEN` to a token that can read pull requests and contents.
-2. Click "Sync with GitHub" on the outcomes page, or run `mix geared.outcomes`.
+2. Wait for the hourly sync, which starts 1 min after Geared starts. To read GitHub now, click "Sync with GitHub" on the outcomes page, or run `mix geared.outcomes`.
 3. In a release, run `bin/geared rpc "Geared.Outcomes.sync()"` while the server runs.
+
+The outcomes page shows the time of the last stored pull request next to the button, for example "Synced 12 min ago". A merged pull request is not read again, so this time does not change when a sync finds nothing new.
 
 Rules of the metrics:
 
@@ -396,8 +401,8 @@ The sync button on the outcomes page and `mix geared.outcomes` read the deliveri
 
 Open http://localhost:4000/settings to set a monthly budget in USD and a Slack incoming webhook for each team, and for all teams.
 
-- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Leverage, Cost and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview. A digest that would point at a team with fewer than 5 people has no numbers (see "Minimum group").
-- **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert. The webhook for all teams follows the minimum group of the month (see "Minimum group").
+- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Leverage, Cost and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview.
+- **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert.
 - **No double sends:** a process checks every 5 minutes for a digest or alert that is due. Geared keeps each sent message in the `notify_sent` table, so a restart does not send a message again. If Geared was stopped on Monday at 09:00, it sends the digest of that week when it starts again. A failed Slack post is tried again 5 minutes later.
 - **Slack errors:** Slack can refuse a webhook for good, for example with 404 `no_service` or 410 `channel_is_archived`. Geared then sends nothing more to that webhook, also no alerts of teams that use it. The settings page shows the error. Save a new webhook to send again. After a 429, Geared waits for the time in the `Retry-After` header. Other errors, such as a 5xx, are tried again 5 minutes later.
 - **Test digest:** the "Send a test digest" button builds the digest and shows it on the page. It sends the digest to Slack only when the setting has a webhook, also after a Slack error. A test digest does not replace the weekly digest.
@@ -436,6 +441,8 @@ The name of a skill is the `name` in the front matter of its `SKILL.md`, else th
 The rules:
 
 - The client sends the name, the scope and the folder name. It never sends the content of a skill or the path of its folder.
+- The client also sends `description_bytes`: the length in bytes of the `description` in the front matter, at most 100,000. It does not send the description text. When the front matter has no description, the client does not send the field.
+- The client also sends `body_bytes`: the length in bytes of the text of `SKILL.md` after the front matter, at most 1,000,000. When the file has no front matter, the client counts the full file. The client does not send the text. When the text is empty, the client does not send the field.
 - The client and the server keep at most 100 skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
 - The client always sends the list, also when it is empty. So Geared can tell a person without skills from an older client.
 - Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the configurations page, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
@@ -458,8 +465,6 @@ Without `OTEL_LOG_TOOL_DETAILS=1`, Claude Code sends a placeholder (`custom_skil
 - **Lifecycle:** for each skill, the first time Geared saw it, the week with the most people who ran it, and the last run, from the last 13 weeks.
 - **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, and in Slip (escape rate) in percentage points, with a 90% band. A delivery is a merged pull request with the session as its first link, or a direct push of the session, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
 - **Skills of each person:** the installed skills, the runs and the installed skills without a run. Leads and admins see each person of their teams. A member sees only their own row.
-
-The minimum group applies to the team columns, to each skill row and to each week of the trend (see "Minimum group").
 
 ## Interactive and autonomous sessions
 
@@ -487,7 +492,7 @@ Leverage counts only the merged changes of interactive sessions. An autonomous s
 
 ## Per-person numbers
 
-A lead sees Leverage, Cost and Slip for each person in their teams, and an admin sees them for everyone. A member sees only their own numbers, and the team numbers under the minimum group.
+A lead sees Leverage, Cost and Slip for each person in their teams, and an admin sees them for everyone. A member sees only their own person numbers, and the team numbers of their teams.
 
 ### Definitions
 
@@ -501,14 +506,16 @@ The numbers of a person have the same definitions as the numbers of a team (see 
 
 The people of a team add up to the team for deliveries, human hours and spend. A person who works for two teams counts in each team, and once in the total. A ratio does not add up: the Leverage of a team is not the mean of the Leverage of its people. For example, 2 changes in 2 h and 1 change in 30 min give a mean of 1.5 per hour, but the team has 3 changes in 2.5 h, 1.2 per hour.
 
-### Small samples
+### Small samples and changes
 
-A count of n deliveries has a relative error of about 1/√n: about 70% for 2 deliveries, 32% for 10 deliveries and 16% for 40 deliveries. So the people pages mark a ratio from a small sample with an asterisk in the table, a ring on the map and a hollow point on the weekly charts:
+A count of n deliveries has a relative error of about 1/√n: about 70% for 2 deliveries, 32% for 10 deliveries and 16% for 40 deliveries. So a ratio from a small base gets a "low confidence" label with its count: in the answers, in the people table, as a ring on the map and as a hollow point on the weekly charts. The threshold is in `config :geared, :low_confidence`, with a version:
 
 - **Leverage:** fewer than 10 deliveries of interactive sessions, or fewer than 10 human hours.
-- **Cost and Slip:** fewer than 10 deliveries.
+- **Cost per change and escape rate:** fewer than 10 deliveries.
 
-The change from the previous period shows only when the data covers the whole previous period, and not for a ratio from a small sample in either period.
+The change from the previous period shows only when the data covers the whole previous period. A rate, such as the escape rate, changes in percentage points. Other values change in percent. The color says better (green) or worse (red), from the direction of the metric, and the text says the same word. A neutral metric, such as spend, has no color. A change is gray and says "within noise" when either period is low confidence. On the overview, the person page and the digest, a change is also within noise when its 95% interval includes 0. The interval comes from 1,000 bootstrap samples of the days of both periods, and each day keeps its deliveries, human hours and spend together. The people table uses only the count rule.
+
+`GearedWeb.Metrics` defines each shared metric once: its name, its base, its formatter, its direction and whether it is a rate. A ratio with a base of 0 shows "–".
 
 ### The people page
 
@@ -543,7 +550,7 @@ The people page shows the habit of each team in the 28 local days that end today
 
 For each team, the page shows how many people are in each band, and the coverage: the people on the team roster in the regular or daily band, divided by the people on the roster. The roster is the members of the team on the admin page. A team without members shows "No roster". The band of a person counts all their active days that the page shows: with a team filter, or for a lead, only the days in those teams. A person counts for each team that they worked for.
 
-A team cell needs at least 5 people (see "Minimum group"). The bands count the people with an active day for the team. The coverage counts the roster. A cell with fewer people shows "Fewer than 5 people", unless the viewer may see every person of the cell (see "Minimum group").
+The bands count the people with an active day for the team. The coverage counts the roster. A cell shows its numbers for any number of people.
 
 ### Seats
 
@@ -637,11 +644,10 @@ Limits:
 - Geared has no capture of a plan approval decision (`ExitPlanMode`), of a cron that starts a prompt, or of `permission_mode_changed`. These rules follow the agent documentation.
 - A hand-back of a subagent or a task notification is not a turn. The page counts these prompts apart, as agent-started prompts inside turns.
 
-Privacy rules:
+Rules for the shares:
 
-- A team cell needs at least 5 people and 50 human turns (see "Minimum group"). Else it shows "Fewer than 5 people" or "Fewer than 50 turns". These cells need 5 people for every viewer, also for an admin (see "Known limits" in "Minimum group").
-- The page shows no total over the teams, so a hidden team cannot come from a subtraction.
-- The page shows no class mix of a person and no order by a class. A member sees only their own turns, so their team cells show no numbers.
+- A team cell shows its shares for any count of turns. Below 50 human turns (`config :geared, :min_turns`), the cell has a low confidence label with the count. A share from fewer turns changes too much from week to week. The number of people does not matter.
+- The page shows no class mix of a person and no order by a class.
 
 ### Labels
 
@@ -651,7 +657,7 @@ No study validates the rules, so a person can label some of their own turns on t
 - The person selects the class that they meant and saves it. Only then does the page show the class of the rules, so the rules do not steer the label.
 - A person can label only their own turns. Geared finds them in `session_turns` by the email of the login, also when the person sends a forged session or time. A session whose person is an account ID and not an email cannot get labels.
 - `turn_labels` stores the session, the start of the turn, the person, the label, the class of the rules and the version of the rules. A second label of a turn replaces the first. "Delete my labels" deletes all labels of the person.
-- The page compares the labels of version 2 with the rules for the teams of the viewer, for the turns of the last 90 days. It shows each class of the rules with the number of labels and the share with the same class. A class needs 5 people and 50 labels (see "Minimum group"). The page shows no total and no person.
+- The page compares the labels of version 2 with the rules for the teams of the viewer, for the turns of the last 90 days. It shows each class of the rules with the number of labels and the share with the same class. A class needs 50 labels, else it shows "Fewer than 50 labels". The page shows no total and no person.
 
 ## Flow charts
 
@@ -662,7 +668,7 @@ Geared draws three flows as Sankey charts (`GearedWeb.Viz.sankey/1`). Each chart
 The overview and the person page follow all spend of the period in dollars (`Geared.Analytics.CostFlow`):
 
 1. All spend: the cost of all model requests.
-2. A breakdown that you select: work type (code, research, operations, reading or chat), team or agent. The team breakdown follows the minimum group: the spend of the small teams goes to "Other teams", and without a large enough "Other teams" the team breakdown is not there (see "Minimum group"). A breakdown by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
+2. A breakdown that you select: work type (code, research, operations, reading or chat), team or agent. A breakdown by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
 3. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
 4. After the merge: still in the default branch, rewritten within 30 days, reverted, or not measured yet.
 
@@ -673,7 +679,7 @@ Waste needs the intent to write code:
 - A reverted pull request. A revert wins over the survival check.
 - The share of added lines that are no longer in the default branch at the last survival check of at most 30 days after the merge. A pull request with only a later check is "not measured yet".
 
-A research, operations, reading or chat session without a commit is not waste. A line above the chart gives the waste in dollars and as a share of all spend. Each waste node links to the page `/waste`, which lists the sessions of that node for the same period and filters, the largest first. The `/waste` page follows the minimum group as the other pages do.
+A research, operations, reading or chat session without a commit is not waste. A line above the chart gives the waste in dollars and as a share of all spend. Each waste node links to the page `/waste`, which lists the sessions of that node for the same period and filters, the largest first.
 
 ### Slip flow
 
@@ -696,7 +702,7 @@ The attention page (`/attention`) follows the human hours of the period (`Geared
 2. Activity:
    - Agent running: the time inside a turn, until 15 minutes after the last human action in the turn. A person can leave the desk during a turn, so this value can still be too high. The page also shows the in-turn time without the limit, as an upper bound.
    - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
-   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Agent running, and the page shows the count of approvals by hand.
+   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Agent running, and the page shows the count of approvals by hand. Every page reads this count from the permission decisions, the same source as `/permissions`.
 3. Session: delivered (a merged agent pull request or a direct push of the session or its Codex threads, at any time), committed only, or no commit.
 4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
 
@@ -708,7 +714,7 @@ Autonomous sessions use no human hours, so they are not in the flow. A line abov
 
 Below the chart, the page shows the escape rate of the delivered sessions in bands of their relay share: relay turns divided by steering and relay turns in the period. This is a correlation, not a cause.
 
-Privacy: the flow needs 5 people and 50 human turns in the period, as the turn classes do. Each band of the relay share needs the same. When one band is too small, the page shows no band, so no band comes from the others and the total. The page is for teams only. It has no view for one person.
+Minimums: the flow and each band of the relay share show their values for any count of turns. Below 50 human turns, as for the turn classes, the flow or the band has a low confidence label with the count. Each band stands alone. The page is for teams only. It has no view for one person.
 
 ### Session anatomy
 
@@ -747,20 +753,22 @@ The outcomes page has one dot for each agent, model or repository (`Geared.Analy
 - Up: the escape rate, by the escape rule of each repository (see "Escape rate").
 - Dot area: the deliveries.
 - A pull request counts for the model with the most spend in its sessions in the period.
-- A unit with fewer than 10 deliveries, or without cost, is listed below the chart and not plotted.
-- The dashed lines are the medians of the plotted dots, and need at least two dots. They split the chart into "cheap and safe", "costly but safe", "cheap but risky" and "costly and risky". A dot at a median is on the cheap or the safe side.
+- A unit without deliveries or without cost has no position. It is listed below the chart and not plotted.
+- A unit with fewer than 10 deliveries is a hollow dot with a low confidence label in its tooltip and in the table view. It has no quadrant.
+- The dashed lines are the medians of the dots with 10 deliveries or more, and need at least two of them. They split the chart into "cheap and safe", "costly but safe", "cheap but risky" and "costly and risky". A dot at a median is on the cheap or the safe side.
 - The pull requests are those of the slip flow, so the dots add up to its escapes. Direct pushes and spend without a pull request are not in this chart.
-
-Agents, models and repositories are not people, so a dot needs no minimum group. A team view follows the minimum group of the page.
 
 ### Budget burn-up
 
 The usage page shows the spend of the current calendar month against the budget (`Geared.Analytics.Burn`). The month and its days are in the dashboard time zone, as for the budget alerts.
 
 - The budget is the setting of the one team of the view, or the setting for all teams. A view of some teams, but not all, has no budget. The budget covers all agents, so this chart ignores the agent filter.
-- Forecast: the average daily spend of the last 7 full days, for each day left in the month. The band goes from the lowest to the highest of these 7 days.
+- A week is 7 full days that end before today. The history starts on the first day with spend. With fewer than 2 full weeks of history, the card shows no forecast and the number of days it has.
+- Forecast for the month end: Geared builds the rest of the month 1,000 times from whole weeks, drawn at random from the last 8 full weeks. A part of a week at the end takes the matching days of one more drawn week. The median is the forecast, and the 10th to 90th percentiles are the band. A fixed seed gives the same forecast for the same data.
+- Public holidays: the settings page has one holiday region for the install, a country and an optional state from `dayoff`. A drawn holiday on a normal day takes the median of the normal days of its weekday. A drawn normal day on a holiday takes the median of the past holidays. Without a region, all days are normal.
+- The card says what a typical week costs: the median of the drawn weeks, from the 10th to the 90th percentile.
+- Next month and next quarter: a least squares line through the last 8 to 12 weekly totals. The band adds the 10th and the 90th percentile of the distances of the weeks from the line, once for each week of the period. The next quarter is the calendar quarter after the current one. With fewer than 8 full weeks, the card says how many more weeks it needs.
 - A day is far above normal when its spend is more than twice the median of the 14 days before it, and more than that median plus 3 times the median absolute deviation of those days. A day after 14 days with a median of zero is not marked. An orange dot marks such a day.
-- The month is a total over the teams of the view, so it follows the minimum group of the month.
 
 ### Activity calendar
 
@@ -770,7 +778,7 @@ The usage page shows agent time and human steering time by weekday and hour of d
 - Human steering: the waits before the prompts, from the end of a turn to the human action that answers it, when the wait is 15 minutes or less (the wait segments of `Geared.Analytics.Timing`). The time while the agent runs is not in this layer, because the agent layer has it. Parallel sessions of one person count once in each hour.
 - A line under the chart gives the share of agent time on Saturday, Sunday, and before 08:00 or from 20:00 on the other days.
 
-The calendar follows the minimum group of the page. It has no view for one person. The minimum group applies to the whole view, not to each cell, so one cell can hold the time of one person.
+The calendar has no view for one person.
 
 ## Parallel sessions and practice drivers
 
@@ -782,7 +790,7 @@ The team view of the people page (`/people?view=team`) shows a chart: each dot i
 - **Active time:** a person is active while at least one of their sessions runs.
 - **Parallel sessions of a team week:** the run time of all sessions of its people divided by their active time. It is 1 when each person works in one session at a time, and 2 when each person always has two sessions that run.
 - **Trend:** a local linear smoother with tricube weights over 75% of the points, and a band from 200 bootstrap samples of the team weeks.
-- **Minimum group:** a small team week has no dot (see "Minimum group"). A team week without a delivery has no Leverage, so it has no dot.
+- **Dots:** a team week without a delivery has no Leverage, so it has no dot.
 
 Limit: a session stops running 15 minutes after the last human action in it, also when its turn goes on. So a person with long turns in the background shows fewer parallel sessions than they run. On the demo data, the cap cuts 13% of the turn time, and on the scale data 35%, because almost all synthetic turns are longer than 15 minutes. The share on real data is not measured.
 
@@ -831,7 +839,7 @@ Rules:
 
 - **Cut at now:** the after window never goes past now. When the after window is not complete, the before window gets the same length, and the page says how many days the windows cover.
 - **Full data:** when the data does not cover the whole before window, the page shows no comparison. The home page uses the same rule.
-- **Minimum sample:** a change shows only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Leverage, Cost, Slip) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows "Sample too small".
+- **Minimum sample:** the values, the samples and the change always show. A change has color only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Leverage, Cost, Slip) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows the change in gray with "too few".
 - **Same age for survival:** older merges had more time to lose lines. So Geared compares survival at one age after the merge: the oldest age where both windows reach the minimum sample.
 - **Escape rate:** recent merges had less time for a revert, so the escape rate of the after window can be low at first. The page says so.
 - **Overlap:** when another change falls inside the windows, the page shows a warning. Two changes overlap when one of them is for all teams, or when both are for the same team.
@@ -840,17 +848,18 @@ The comparison shows what changed in the same period. It does not show that the 
 
 ### Change impact by week
 
-Below the comparison, the page shows the weekly Leverage, Cost and Slip of the team of the change against a comparison group: a difference in differences. Each metric has its own chart.
+Below the comparison, the page shows the weekly Leverage, Cost and Slip of the team of the change against a comparison group: a difference in differences. Without enough comparison teams, the page compares the team with its own weeks before the change. Each metric has its own chart, and the card says which method each metric uses.
 
 - **Weeks:** 7-day weeks from the time of the change, at most 6 before and 6 after it. Only complete weeks count. A week after the change must end before now, and a week before it must start after the first data.
-- **Comparison teams:** the other teams that you may see, without the teams that have their own change in these weeks. A lead gets no numbers of a team outside their teams. A change for all teams has no comparison group, so the page shows no estimate.
-- **Team weeks:** the numbers of each team in each week come from the same rules as the overview (`Geared.Analytics.TeamWeeks`). A small team week is not in the means (see "Minimum group").
-- **Chart:** the mean of the team with the change, and the mean of the comparison teams moved to the same level before the change. The gap after the change is the effect.
-- **Effect:** the change of the mean of the team with the change from before to after, minus the same change of the comparison teams.
-- **Band:** the 2.5% and 97.5% quantiles of the effect over 2,000 bootstrap samples. Each sample draws the team weeks of each of the four groups again, with replacement. The seed is fixed, so the band is the same at each load.
-- **Not enough data:** each of the four groups (with and without the change, before and after) needs 3 team weeks with a value, and the comparison group needs 2 teams. Below this size, one team week can move the effect by its whole value.
+- **Teams with the change:** the team of the change. For a change for all teams, all the team weeks that you may see.
+- **Comparison teams:** the other teams that you may see, without the teams that have their own change in these weeks. A lead gets no numbers of a team outside their teams. A change for all teams has no comparison teams.
+- **Team weeks:** the numbers of each team in each week come from the same rules as the overview (`Geared.Analytics.TeamWeeks`).
+- **Comparison:** each of the four groups (with and without the change, before and after) needs 3 team weeks with a value, and the comparison group needs 2 teams. The effect is the change of the mean of the team with the change from before to after, minus the same change of the comparison teams. The chart shows the comparison teams moved to the same level before the change.
+- **Own history:** when the comparison does not have enough data, the teams with the change need values in 3 calendar weeks before and 3 after. For each team, the page takes its mean after minus its mean before. The effect is the average over the teams, weighted by their team weeks with a value. So the mix of teams in each week cannot move the effect. The bootstrap draws the weeks again within each team. The chart shows the mean before and the mean after as two dashed lines.
+- **Band:** the 2.5% and 97.5% quantiles of the effect over 2,000 bootstrap samples. Each sample draws the team weeks of each group again, with replacement. The seed is fixed, so the band is the same at each load.
+- **Not enough data:** below these sizes, one team week can move the effect by its whole value.
 
-Limits: the estimate assumes that both groups would move in parallel without the change. The weeks of one team are not independent, so the band is too narrow when a team has a trend of its own. Another change in the same weeks shows a warning.
+Limits: the comparison assumes that both groups would move in parallel without the change. The own history also includes everything else that changed in the same weeks, such as the season, team changes or other changes. So it is weaker evidence than a comparison. The weeks of one team are not independent, so the band is too narrow when a team has a trend of its own. Another change in the same weeks shows a warning.
 
 ## Savings estimates
 
@@ -877,7 +886,7 @@ The thresholds come from local Claude Code transcripts: the median session has 2
 GEARED_DEV_DB=geared_demo mix ecto.create
 GEARED_DEV_DB=geared_demo mix ecto.migrate
 GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
-GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused PORT=4001 mix phx.server
+GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused GEARED_GITHUB_SYNC=off PORT=4001 mix phx.server
 ```
 
 ### Sample data
@@ -895,7 +904,7 @@ The rules:
 - The removal deletes the rows of the sample sessions in each table with a `session_id` column, rollup rows included, and the rows with the kept IDs in the other tables. Rows that arrived after the load stay. A seat stays when an admin changed its count.
 - While the sample data is loaded, each page shows a bar that says so. The setup page does not count the sample sessions as the first event of an agent.
 - The weekly digest and the budget alerts do not mark the sample data. Remove it before you turn them on.
-- The sample repositories are `acme/*`. A GitHub sync while the sample data is loaded can add pull requests of these repositories that the removal does not know. Remove the sample data before you set `GEARED_GITHUB_TOKEN` and sync.
+- The sample repositories are `acme/*`. A GitHub sync while the sample data is loaded can add pull requests of these repositories that the removal does not know. Remove the sample data before you set `GEARED_GITHUB_TOKEN`, because the token also starts the hourly sync.
 
 ## Scale
 
@@ -923,54 +932,27 @@ Geared sets `work_mem` to 64 MB for its database connections, so Postgres keeps 
 
 Geared sets `work_mem` to 64 MB in the startup packet when it connects. PgBouncer refuses a startup parameter that it does not know, so set `ignore_startup_parameters = work_mem` in `pgbouncer.ini`. PgBouncer then ignores the value, so also set it on the database role: `ALTER ROLE geared SET work_mem = '64MB'`.
 
-## Minimum group
+## Team size
 
-A team view must not point at one person whom the viewer cannot see. Two settings in `config/config.exs` set the minimums:
+Every page shows its numbers for teams of all sizes, also for a team of one person. Geared hides no number, chart, row or page because a group has few people.
 
-- `config :geared, :min_group_size`: the minimum number of distinct people in a team cell. The default is 5. A cell with fewer people shows "Fewer than 5 people" instead of numbers. The text uses the configured number.
-- `config :geared, :min_group_turns`: the minimum number of human turns for a share of turn classes. The default is 50. A cell with fewer turns shows "Fewer than 50 turns".
+The roles decide what each person sees (see "Roles"):
 
-The people of a team are the distinct people (`user.email`, else the account ID) with a session of the team in the period of the view, after its agent filter. A session without a person adds no one, so a team with only such sessions has 0 people. A team on the team filter without a session in the period also has 0 people, because its pull requests can still count. A team with a delivery or a resolved pull request in the period, but without a session in the period, also has 0 people. So for a member and in the digest, it is a small team on every page, the same as on the overview.
+- A member sees only their own person page and sessions. A member also sees the team numbers of their teams. On a team of two people, these team numbers include the work of the other person.
+- A lead sees the person pages of the people of their teams, and the data of their teams only.
+- An admin sees all data. An install without people has no login, and every visitor has the access of an admin.
 
-A team number never shows a person whom the viewer cannot already see on a person page. So a group shows its numbers when it has 5 or more distinct people, or when the viewer may see every person of the group on a person page. The viewer is the person who is logged in. The roles decide which person pages the viewer may see (see "Roles"):
+Some numbers need a minimum sample, because a ratio or a correlation from few data points changes too much to be useful. These minimums count turns, labels, sessions, deliveries, hours or team weeks, never people. Below a minimum, a value still shows with a low confidence label. Only a verdict waits: the color of a change, an effect, a quadrant or a correlation.
 
-- A member sees only their own person page. A group whose only person is the member shows its numbers. A group with one other person or more keeps the minimum of 5 people. The member counts as one of the 5.
-- A lead sees the person pages of the people of their teams. A lead sees only the data of their teams, so a lead sees all team numbers of their teams, also of a small team.
-- An admin sees all person pages, so an admin sees all team numbers.
-- An install without people has no login, and every visitor has the access of an admin. So every visitor sees all team numbers.
-- A group with 0 people stays small for a member, because its data can come from other people.
-- The digest and the budget alerts go to Slack. They have no viewer, so they keep the minimum of 5 people.
-
-The rules, in `Geared.Analytics.Privacy`. "Small" means fewer than 5 people, and not only people whom the viewer may see:
-
-1. A breakdown by team shows "Fewer than 5 people" for each small team. When these small teams together are not small, one more row, "Other teams", shows their combined numbers. A person in two small teams counts once.
-2. No differencing. A total over teams shows only when no team is small, or when the small teams together are not small. Else the total minus the teams that show would give the numbers of the small teams, so Geared hides the total. For example, a member of two teams sees no total when the other team has one person, but a lead of the same two teams sees the total.
-3. The team filter, the digest of a team and the comparison of a change for a team show a total over their teams. Rule 2 applies to them. So a small team shows no numbers on its own, and the view of all teams shows no total while one small team is alone.
-4. The agent filter shows a total over one agent. The view of all agents minus this view gives the other agents of the same teams, so they are a total too. Rule 2 applies to both totals. So an agent view shows a notice when the other agents of its teams are a small group, for example one person on Codex in a team that uses Claude Code. A team that uses only one agent has no other agents.
-5. A view for one person shows as before: the person page for leads and admins, and the own data of a member. The role rules decide who sees it.
-
-Where the rules apply:
-
-- **Overview:** the rows by team, with "Other teams". When the total is hidden, the page shows a notice and the leverage map instead of the three answers, the modes, the attention, the work types, the spend flow and the findings. The change from the previous period shows only when the previous total is not hidden.
-- **Leverage map:** each week on its own. A team with fewer than 5 people in a week has no dot, and the small teams together get an "Other teams" dot when they are large enough.
-- **Change impact, parallel sessions and drivers:** each team week on its own. A small team week has no numbers, and these views have no "Other teams" group.
-- **Usage, context and cost, delivery, outcomes, configurations and permission prompts:** the whole page shows a notice instead of numbers when rule 2 or rule 4 hides its total. The notice links to the same page for each team that the viewer may choose. The cost by team on the usage page follows rule 1 and lists a small team last, so its place does not compare its cost.
-- **People page:** the rows by team and the team rows of the supervision load follow rule 1. The count of active people and the chart of active people per week are a total over the teams of the view, and rules 2 and 4 apply to them. Only a lead or an admin opens this page, and they may see every person of the page. So these rules hide no number on this page today. The habit bands and the turn classes keep their cell rules. The rows of each person stay, because leads and admins may see them. The table of Leverage, Cost and Slip by person and the person map follow the role rules, not the minimum group. The agent fleet is a total over the teams of the view, so rules 2 and 4 apply to it.
-- **Weekly digest:** the digest of a team, or of all teams, says "Fewer than 5 people" instead of the three answers when rule 2 hides its total. It then has no findings.
-- **Changes:** the comparison shows a notice when the before or the after window is hidden.
-- **Skills:** the team columns of the adoption grid follow rule 1. A skill row shows only when the people who installed or ran the skill are a large enough group for the viewer. A week of the trend shows only when its total over the teams may show. When rule 2 or rule 4 hides the total of the view, the page shows a notice instead of the team numbers, and the own row of the viewer stays.
-- **Budget alerts:** an alert of a team goes to the webhook of that team with its spend, also for a small team, because the team sees its own spend. The webhook for all teams is a view of all teams, and rule 2 applies to it for the current month. So an alert of a small team never goes to the webhook for all teams, and the alert for all teams waits while a small team is alone. A small team without its own webhook gets no alert. Early in a month, when few people have sessions, the alerts on the webhook for all teams can wait until enough people have sessions.
-- **Settings page:** the spend of each team in this month shows only to admins, because only an admin can open the page. The role rules let an admin see all data.
-
-Known limits:
-
-- **Two periods:** the rules compare the groups inside one period. Two views of different periods can give the numbers of a small group by subtraction, for example the last 30 days minus the last 7 days, when a person joined or left between the two. Geared does not hide a period because of another period.
-- **Team rows of an agent view:** rule 4 hides the total of an agent view. The rows by team on the overview of an agent view follow rule 1 for the people of that agent only. A team row of all agents minus the same team row of one agent can give the other agents of that team.
-- **Deliveries from earlier sessions:** a delivery or a resolved pull request in the period can come from a session before the period. The person of that session is not one of the people of the team. So a member who is the only person of a team in the period can see the deliveries of another person of the team.
-- **Turn classes, the attention flow and the labels:** these cells count people and turns, not the people whom the viewer may see. So they need 5 people and 50 human turns also for a lead, an admin and an install without people.
-- **One person with two identities:** Geared counts the email and the account ID as two people. One agent can send `user.email` and another agent only `user.account_id`. Then one person counts twice, and a team can show with fewer real people than the minimum.
-
-A single developer sees all team numbers on their own install, without a login or with a login as an admin. The turn classes, the attention flow, the labels and the Slack digest still need 5 people. To see these numbers on an install for one person, set `GEARED_MIN_GROUP_SIZE` to a lower number, for example `GEARED_MIN_GROUP_SIZE=1`. Then the promise of 5 people does not hold.
+- Turn classes, the attention flow and its relay bands: 50 human turns (`config :geared, :min_turns`), for the low confidence label. The labels use the same number of labels.
+- Turn practices of a team week (plan share, relay share, prompt length): 50 human turns.
+- Skill impact: 30 sessions and 10 deliveries on each side.
+- Person numbers and the answers: a low confidence label marks a ratio from fewer than 10 deliveries, or for Leverage fewer than 10 human hours (`config :geared, :low_confidence`).
+- Cost and quality chart: 10 deliveries for a full dot and its quadrant. A unit with fewer is a hollow dot.
+- Configurations: 5 sessions for each configuration, for the low confidence label.
+- Changes: the color of a change from the before window to the after window needs 10 sessions, 5 deliveries or 5 pull requests in both windows, by metric.
+- Change impact: 3 team weeks in each group and 2 comparison teams, else 3 calendar weeks before and after the change.
+- Practice drivers: 30 team weeks for a cell, and 20 team weeks for a trend. The parallel sessions chart also needs 20 team weeks for a trend.
 
 ## What Geared stores
 
@@ -1038,17 +1020,22 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 
 ## Pages
 
-- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend waterfall and the cost flow (all spend followed to the code that is still in the default branch, with the waste in orange, see "Cost charts" and "Flow charts"), the numbers by team, and "trim" findings that point at something to change. The team numbers and the total follow the minimum group (see "Minimum group").
+Every page opens on the last 30 days. The drivers and labels pages open on the last 90 days, because their statistics need team weeks or labels. The range row at the top of each page changes the window.
+
+The long tables (sessions, waste, the pull requests of `/outcomes` and the people table) show 50 rows for each page, with the total count and page links at the bottom. The page, the sort and the direction are in the URL, so a link gives the same rows. "Export CSV" downloads all rows of the same query, with the same access rules and filters, from `/export/<table>`. The CSV has raw numbers, with the unit in the header, for example "Cost (USD)". "Copy as text" copies the rows of the page as a Markdown table.
+
+- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend waterfall and the cost flow (all spend followed to the code that is still in the default branch, with the waste in orange, see "Cost charts" and "Flow charts"), the numbers by team, and "trim" findings that point at something to change.
 - **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
 - **Skills (`/skills`):** adoption of each skill by team with a weekly trend, installed and used skills, the lifecycle of each skill, sessions with a skill against other sessions, and the skills of each person (see "Skills").
-- **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group of at least 5 sessions.
-- **People (`/people`):** Leverage, Cost and Slip for each person in a table that sorts on each column, the map of human hours and deliveries for each person, active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. The team view (`/people?view=team`) has the agent fleet and the parallel sessions against Leverage by team week (see "Parallel sessions"). Only a lead or an admin opens the page. A member goes to their own person page.
-- **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, the same three numbers for each of the last 8 weeks, their agent profile, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests. A member opens only their own person page.
+- **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group. A group with fewer than 5 sessions has a low confidence label.
+- **People (`/people`):** Leverage, Cost and Slip for each person in a table that sorts on each column and opens sorted by name, the map of human hours and deliveries for each person, active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. The team view (`/people?view=team`) has the agent fleet and the parallel sessions against Leverage by team week (see "Parallel sessions"). Only a lead or an admin opens the page. A member goes to their own person page.
+- **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, the same three numbers for each of the last 8 weeks, their agent profile, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests. A member opens only their own person page. The header names who can open the page: the person when they have an account, the leads of the teams in the data of the person, and the admins. Before the first person exists, everyone with access to the server can open it.
 - **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
 - **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. The spend of the month against the budget, the activity calendar (see "Cost charts"), tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
-- **Changes (`/changes`):** the changes that people marked, the numbers before and after the selected change, and its impact by week against the comparison teams (see "Changes: before and after").
+- **Changes (`/changes`):** the changes that people marked, the numbers before and after the selected change, and its impact by week against the comparison teams or the weeks before the change (see "Changes: before and after").
 - **Drivers (`/drivers`):** the rank correlation of practices and outcomes over team weeks, for admins and leads (see "Practice drivers").
 - **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
+- **Sessions (`/sessions`):** all sessions of the range, with filters for team, person, agent, mode (interactive or autonomous) and outcome (pull request, commit or no commit). Each row shows the start, person, team, agent, duration, human time, cost, commits and pull requests, and links to the session, the person and the team. A member sees only their own sessions. The person page, the waste page and the usage page link here.
 - **Session (`/sessions/:id`):** the anatomy of the session (see "Session anatomy"), then the table of its prompts, model requests, tool calls, decisions and errors, with a running cost.
 - **Attention (`/attention`):** the attention flow and the escape rate by relay share (see "Attention flow").
 - **Labels (`/labels`):** the opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").

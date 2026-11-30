@@ -28,6 +28,15 @@
     </script>
     <script>
       (() => {
+        // The sidebar state and the closed branches of this browser (the
+        // .Sidebar hook in GearedWeb.Layouts).
+        try {
+          const sidebar = localStorage.getItem("geared:sidebar");
+          if (sidebar) document.documentElement.setAttribute("data-sidebar", sidebar);
+          const closed = localStorage.getItem("geared:tree");
+          if (closed) document.documentElement.setAttribute("data-nav-closed", closed);
+        } catch (_) {}
+
         const systemTheme = () => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 
         const setTheme = (theme) => {

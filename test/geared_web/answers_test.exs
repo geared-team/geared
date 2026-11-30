@@ -17,7 +17,9 @@ defmodule GearedWeb.AnswersTest do
         idle_share: 0.25,
         survival: 0.8,
         rework: 0.5,
-        rejected: 0.1
+        rejected: 0.1,
+        median_size: 100,
+        sized: 8
       },
       Map.new(overrides)
     )
@@ -26,14 +28,59 @@ defmodule GearedWeb.AnswersTest do
   defp context(github \\ :ok, coverage \\ @full), do: %{github: github, coverage: coverage}
 
   test "a full period gives a ratio, a cost per change and a survival, with changes" do
-    a = Answers.answers(numbers([]), numbers(ratio: 1.0, spend_per_delivery: 100.0), context())
+    now = numbers(deliveries: 20, human_hours: 10.0)
+    before = %{now | ratio: 1.0, spend_per_delivery: 100.0}
+    intervals = %{leverage: {0.5, 1.5}, cost_per_change: {-70.0, -30.0}}
+    a = Answers.answers(now, before, Map.put(context(), :intervals, intervals))
 
-    assert a.ratio.value == "2.0 / h"
-    assert a.ratio.sentence =~ "8 changes delivered for 4.0 h of human attention"
-    assert a.ratio.delta == {"↑ 100%", :good}
+    assert a.ratio.value == "2.00 / h"
+    assert a.ratio.sentence =~ "20 changes delivered for 10.0 h of human attention"
+    assert a.ratio.change == %{text: "↑ 100%", verdict: :better}
+    assert a.ratio.low_confidence == nil
     assert a.friction.value == "$50.00"
-    assert a.friction.delta == {"↓ 50%", :good}
+    assert a.friction.change == %{text: "↓ 50%", verdict: :better}
     assert a.slip.sentence =~ "80% of the merged agent code is still in the default branch"
+  end
+
+  test "a change is within noise when its interval includes 0 or a period has few events" do
+    now = numbers(deliveries: 20, human_hours: 10.0)
+    before = %{now | ratio: 1.0}
+
+    change = fn now, before, intervals ->
+      Answers.answers(now, before, Map.put(context(), :intervals, intervals)).ratio.change
+    end
+
+    assert change.(now, before, %{leverage: {-0.2, 1.5}}).verdict == :noise
+    assert change.(now, before, %{}).verdict == :noise
+    assert change.(now, %{before | deliveries: 9}, %{leverage: {0.5, 1.5}}).verdict == :noise
+
+    few = Answers.answers(numbers([]), nil, context())
+    assert few.ratio.low_confidence == {8, "deliveries"}
+    assert few.friction.low_confidence == {8, "deliveries"}
+
+    short = Answers.answers(numbers(deliveries: 20, human_hours: 9.5), nil, context())
+    assert short.ratio.low_confidence == {9, "human hours"}
+    assert short.friction.low_confidence == nil
+  end
+
+  test "the median size warns when Leverage rose and the median fell by 25% or more" do
+    before = numbers(ratio: 1.0, median_size: 100, sized: 10)
+    size = fn now, previous -> Answers.answers(now, previous, context()).ratio.size end
+
+    at_25 = size.(numbers(median_size: 75, sized: 10), before)
+    assert at_25.value == "75 lines"
+    assert at_25.change == %{text: "↓ 25%", verdict: :neutral}
+    assert at_25.warning =~ "The median size fell by 25%"
+
+    assert size.(numbers(median_size: 76, sized: 10), before).warning == nil
+    assert size.(numbers(ratio: 1.0, median_size: 50, sized: 10), before).warning == nil
+    assert size.(numbers(ratio: 0.5, median_size: 50, sized: 10), before).warning == nil
+    assert %{change: nil, warning: nil} = size.(numbers(median_size: 50, sized: 10), nil)
+    assert size.(numbers(median_size: nil, sized: 0), before) == nil
+
+    # Both medians need 10 pull requests with line counts.
+    assert %{value: "50 lines", warning: nil} = size.(numbers(median_size: 50, sized: 9), before)
+    assert size.(numbers(median_size: 50, sized: 10), %{before | sized: 9}).warning == nil
   end
 
   test "the ratio names the deliveries of autonomous sessions apart" do
@@ -43,6 +90,7 @@ defmodule GearedWeb.AnswersTest do
 
     all = Answers.answers(numbers(autonomous_deliveries: 8, ratio: nil), nil, context())
     assert all.ratio.value == "8 delivered"
+    assert all.ratio.low_confidence == nil
     assert all.ratio.sentence =~ "all from autonomous sessions"
   end
 
@@ -57,7 +105,8 @@ defmodule GearedWeb.AnswersTest do
       Answers.answers(numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil), nil, context())
 
     assert no_merge.ratio.value == "–"
-    assert no_merge.friction.sentence =~ "delivered no agent change"
+    assert no_merge.friction.value == "–"
+    assert no_merge.friction.sentence =~ "Agents spent $400.00 and delivered no agent change"
 
     no_human = Answers.answers(numbers(human_hours: 0.0, ratio: nil), nil, context())
     assert no_human.ratio.value == "8 delivered"
@@ -116,7 +165,7 @@ defmodule GearedWeb.AnswersTest do
 
     assert a.slip.value == "5%"
     assert a.slip.sentence =~ "5% of the deliveries escaped"
-    assert a.slip.delta
+    assert a.slip.change == %{text: "↓ 5.0 pts", verdict: :noise}
 
     b = Answers.answers(numbers(deliveries: 0), nil, context())
     assert b.slip.value == "–"
@@ -129,6 +178,62 @@ defmodule GearedWeb.AnswersTest do
 
     assert a.ratio.caveat =~ "Only 3 of 4"
     assert a.friction.caveat =~ "undercounted"
-    assert a.ratio.delta == nil
+    assert a.ratio.change == nil
+  end
+
+  describe "the overall answer" do
+    # 20 deliveries in each period, so only the interval decides the verdict.
+    defp overall(before, intervals) do
+      now = numbers(deliveries: 20, human_hours: 10.0, escape: 0.05)
+      before = Map.merge(%{now | escape: 0.1}, before)
+
+      now
+      |> Answers.answers(before, Map.put(context(), :intervals, intervals))
+      |> Answers.overall("the 30 days before")
+    end
+
+    test "says yes when a number got better and none got worse" do
+      o = overall(%{ratio: 1.0}, %{leverage: {0.5, 1.5}})
+
+      assert o.tone == :better
+
+      assert o.text ==
+               "Yes, more than in the 30 days before: Leverage is better at 2.00 / h, Cost is within noise at $50.00 and Slip is within noise at 5%."
+    end
+
+    test "says less when a number got worse and none got better" do
+      o = overall(%{spend_per_delivery: 25.0}, %{cost_per_change: {0.5, 1.5}})
+
+      assert o.tone == :worse
+      assert o.text =~ "Less than in the 30 days before: "
+      assert o.text =~ "Cost is worse at $50.00"
+    end
+
+    test "says mixed when one number got better and a guardrail got worse" do
+      o =
+        overall(%{ratio: 1.0, spend_per_delivery: 25.0}, %{
+          leverage: {0.5, 1.5},
+          cost_per_change: {0.5, 1.5}
+        })
+
+      assert o.tone == :mixed
+      assert o.text =~ "Mixed against the 30 days before: Leverage is better"
+    end
+
+    test "says about as much when every change is within noise" do
+      o = overall(%{ratio: 1.0}, %{})
+
+      assert o.tone == :noise
+      assert o.text =~ "About as much as in the 30 days before: Leverage is within noise"
+    end
+
+    test "says there is nothing to compare without a previous period, and names a number without a value" do
+      o = numbers(deliveries: 0) |> Answers.answers(nil, context()) |> Answers.overall(nil)
+
+      assert o.tone == :none
+
+      assert o.text ==
+               "No change to compare yet: Leverage has no value, Cost has no value and Slip has no value."
+    end
   end
 end

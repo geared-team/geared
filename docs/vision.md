@@ -1,0 +1,151 @@
+# Geared product vision
+
+Status: proposal, Nov 29, 2026. It replaces no other document. `docs/plan.md` lists features. `docs/design/ux-fixes.md` gives the rules for each screen. This document says what the product is for, so that we can decide which features and screens belong in it.
+
+## The vision
+
+**Geared tells an engineering organization if its coding agents pay off, and what to change next.**
+
+Teams adopt Claude Code, Codex and other agents fast. The spend grows every month. The vendor consoles show activity: sessions, tokens, lines and seats. Activity is volume, not value. A leader cannot answer the real questions from activity:
+
+- Do the agents give us more delivered work for the time of our people?
+- What does each delivered change cost?
+- Does the work last, or does it come back as reverts and incidents?
+- Where do we act first?
+
+Geared answers these questions on the servers of the customer, with data that stays there.
+
+## The model: three numbers
+
+Geared measures value with three numbers. Every screen explains one of them or helps to change one of them. DORA did the same for delivery with four keys.
+
+| Number | Question | Definition (registry name) |
+|---|---|---|
+| **Leverage** | Do agents multiply the time of our people? | Delivered changes of interactive sessions per human hour (`leverage`) |
+| **Cost** | What does a delivered change cost? | Token cost at API list price per delivered change (`cost_per_change`) |
+| **Slip** | Does the work last? | Share of delivered changes that escape: reverted, failed checks or rolled back (`escape_rate`) |
+
+The scarce input is human attention, so Leverage divides by human hours, not by seats or sessions. Cost and Slip are the guardrails: Leverage that costs too much or that does not last is not a gain.
+
+## The grain: the org and its people
+
+Geared reports at two grains: the whole org and each person. Teams are optional and off by default.
+
+- **No upkeep.** A person belongs to the org through the data that they send. Nobody keeps a list of teams up to date. Team lists drift, as GitHub teams do in most companies.
+- **Teams are an option.** The team filter and the team breakdowns show only after an admin creates teams. An org that keeps teams current gets them, and an org that does not loses nothing.
+- **Access does not depend on teams.** Admins and leads see every person. A member sees the org totals and their own page, and their page says who can see it.
+
+**Adoption is the input to Leverage.** A person who does not use agents gives no Leverage. So adoption (who uses agents, how often, with which practices) explains Leverage. It is not a fourth number.
+
+## The loop: see, explain, act, prove
+
+Each visit follows one loop. The product has a place for each step and nothing else.
+
+1. **See:** did one of the three numbers move? The home page answers in one view.
+2. **Explain:** why did it move? Break the number down by team, person, practice, tool and cost part.
+3. **Act:** what do we change? A finding names one change, with the numbers behind it and a link to the rows.
+4. **Prove:** did the change help? Mark the change and compare before and after.
+
+Under the loop is **trust**: each number says what data it uses, how fresh the data is and how large the sample is.
+
+## Who uses Geared
+
+All readers enter through the same three numbers. They differ in the grain and in the step of the loop where they spend their time.
+
+| Reader | Main number | Main step | What they need |
+|---|---|---|---|
+| Engineering manager or director (the buyer) | All three, for the org and by person | See, then act | A weekly answer and the top 3 changes |
+| Manager who drives adoption | Leverage, by person | Explain | Who uses agents, how, and who can help others |
+| FinOps | Cost | See | Spend against budget, allocation to people, models and repositories, the forecast |
+| Platform or internal tools engineer | Leverage and Cost, by tool | Act, then prove | Which tools, permissions and settings slow agents or cost too much |
+| Developer | Their own three numbers | Explain | Their own page, compared with the team median, private by default |
+
+## Product rules
+
+These rules decide what goes into the product. A screen that breaks a rule changes or goes.
+
+1. **Three numbers first.** A chart ships only when it explains a move in Leverage, Cost or Slip, or when it leads to an action. A chart that does neither becomes a table column, a drill page or nothing.
+2. **One question per page, one page per question.** The title of a page is its question. When two pages answer the same question, they become one page.
+3. **Answer, then evidence.** A page opens with its answer: one sentence with the number, its change and its base. The breakdown comes next, then the rows.
+4. **No dead ends.** Every page ends in an action (the findings of its area) or in rows (a drill with the same filters). A chart without a next step is decoration.
+5. **Fewer, deeper pages.** The navigation has at most 12 pages. Detail lives in drill pages that keep the filters, not in more top-level pages.
+6. **One definition per metric.** Every number comes from `GearedWeb.Metrics`, so two pages never show two values for one metric.
+7. **Show the data, gate the verdict.** Values always show, for a team of any size. Only colors, effects, ranks and alerts wait for evidence.
+8. **Coaching, not surveillance.** A person sees their own page and who can see it. Admins and leads see every person. Nobody gets a ranking or a score of people.
+9. **No upkeep to get value.** Every page works with the data that the agents send and no list that a person must maintain. Teams, budgets per team and named groups are options on top.
+
+## What Geared is not
+
+- **Not a usage meter.** The vendor consoles count tokens and seats. Geared shows tokens only where they explain Cost.
+- **Not a leaderboard.** No page ranks people.
+- **Not a BI tool.** Geared does not offer custom charts. It answers fixed questions well, and it exports rows for other tools.
+- **Not a lines-of-code counter.** Lines are volume. Geared counts delivered changes and whether they last.
+
+## Information architecture
+
+The navigation follows the loop. Today it has 20 pages and about 120 cards. The target is 10 pages and about 60 cards.
+
+| Group | Page | Question | Made from |
+|---|---|---|---|
+| | **Home** | Are the agents paying off? | Overview and Review |
+| **Leverage** | Adoption | Who uses the agents, and how? | People (team view) |
+| | Attention | Where does human attention go? | Attention, cards from Overview, Usage and People |
+| **Cost** | Spend | What do we spend, and do we stay in budget? | Usage (spend part), money cards from Overview |
+| | Context | What does the money pay for? | Context |
+| **Slip** | Delivery | Does agent work ship and last? | Delivery and Outcomes |
+| **Improve** | Practices | Which ways of working pay off? | Drivers, skill impact, configuration groups |
+| | Toolset | Which skills, MCP servers and tools help, fail or cost too much? | MCP, Skills (use and cost), tool failures |
+| | Permissions | Where do agents wait for a person? | Permissions, edit decisions from Usage |
+| | Changes | Did our change help? | Changes |
+| **Workspace** | Setup, Data health, Alerts and budgets, Admin | | Setup, Health, Settings, Admin |
+
+Drill pages are not in the navigation as pages of their own. The sidebar tree shows them under their parent when the reader is on them: a person under Adoption, a session under its list, tool failures under Toolset, waste under Context, turn labels under Attention.
+
+## Page anatomy
+
+Every page has the same order, so a reader learns one layout.
+
+1. **Question.** The title.
+2. **Answer.** One sentence with the headline number, its change and its base, from the registry. Example: "Spend was $9,224 in the last 30 days, 12% more than the 30 days before. The forecast for November is $11,800, inside the budget of $12,000."
+3. **Breakdown.** At most 3 charts. Each chart says which number it explains: by person, over time or by driver. A breakdown by team shows only when teams exist.
+4. **What to do.** The findings of this area, from the same rules as the home page.
+5. **Rows.** One table with paging, export and drill links.
+6. **Freshness.** One line under the answer for the whole page. A card has its own line only when its source differs from the rest of the page.
+
+## Decisions, page by page
+
+| Page today | Cards | Decision |
+|---|---|---|
+| Overview | 9 | Done (Nov 29, 2026): Home at `/`. It opens with the question, one sentence with the overall answer (`GearedWeb.Answers.overall/2`), the three numbers with their change, base counts and low confidence label, and one freshness line. Then signals, focus (the top 3 findings and a link to all), the Leverage map with one dot for each person, the three numbers week by week, and By team only when an admin made teams (`Geared.Accounts.teams?/0`). The cost waterfall and the money flow moved to `/usage` until Spend exists. Human attention, work types and session modes moved to `/attention`. A member sees only their own dot on the map. |
+| Review | 3 | Done (Nov 29, 2026): merged into Home. Signals and focus are sections of Home. The metrics table is the rows of Home, for the range or for 3 calendar months (`view=month`). Copy as text copies the answer, the signals, the focus and the table of the view. `/review` redirects to `/` with its query, and opens 7 days when the link has no range. The alert signals load once for each visit, not after each ingest. |
+| Usage | 19 | Becomes Spend. Keeps cost with its change, budget and forecast, budget by month, cost by person (by team when teams exist) with the Unassigned row, models with the unpriced mark, and the costliest sessions. Tool errors go to Toolset. Edit decisions and permission prompts go to Permissions. Active time and "When agents and people work" go to Attention. The token tiles move into Context. Recent sessions go: the sessions list has them. |
+| People | 14 | Becomes Adoption. Keeps active people per week with the stages, the person table, the person map and people who offer help. By team shows only when teams exist. Turn classes and supervision load go to Attention. Seats go to Spend. |
+| Attention | 2 | Keeps the human hours flow. Receives the cards above. Slip by relay share goes to Practices. |
+| Context | 6 | Keeps its cards. The skills card goes to Toolset. Receives the token tiles. |
+| Delivery and Outcomes | 9 and 13 | Become one Delivery page: the path from session to production, deliveries and production, code survival, verification signals, agent and human pull requests, review load, and one pull request table with an agent and repository switch. Spend by issue goes to Spend. Hook coverage goes to Data health and shows inline only when it is low. |
+| Drivers, Configs, skill impact | 3, 2, 1 | Become Practices: one comparison of sessions with and without a practice, skill or configuration group, with one gate and one interval. The team-week view stays below it. |
+| MCP, Skills, tool failures | 2, 6, 1 | Become Toolset: skills, MCP servers and tools with use, failures and cost. Tool failures stay a drill page. |
+| Permissions | 5 | Keeps its cards and receives edit decisions. |
+| Changes | 5 | Stays. |
+| Health | 2 | Moves to Workspace as Data health. Every empty card links to it. |
+| Admin and Setup | 4 and 3 | One ingest token for the org is the default. Tokens per team and the team list become options for orgs that create teams. |
+| Labels | 2 | Becomes a drill from Attention and from the person page. |
+| Person page | 8 | Stays a drill page. It opens with the coaching summary: stage, practices against the team median and the person's three numbers. |
+
+## How we know it works
+
+- A manager answers "are the agents paying off, and what do we change?" from Home in under one minute, without a scroll past the findings.
+- Each page passes the anatomy above. A test checks that every page in the navigation has an answer line and a freshness line.
+- The navigation has 12 pages or fewer. The cards drop from about 120 to about 60.
+- The metric agreement test covers Home, Adoption, Spend, Delivery and Permissions.
+- A persona review (`.claude/skills/persona-review`) after the change finds no page that a persona calls "just charts".
+
+## Open questions
+
+1. Is Slip the right name for the third number on Home, or does "Escape rate" read better to a buyer?
+2. Does the adoption manager need Adoption as its own group, or is it correct under Leverage?
+3. Does Practices stay lead-only, as Drivers is today, or does every member see it?
+
+## Decisions
+
+- Nov 29, 2026: teams are optional and off by default. Pages report for the org and by person. Admins and leads see every person. A member sees the org totals and their own page.

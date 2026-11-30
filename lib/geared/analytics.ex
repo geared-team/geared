@@ -20,7 +20,6 @@ defmodule Geared.Analytics do
     Overview,
     People,
     Permissions,
-    Privacy,
     Sessions,
     Supervision,
     Trim
@@ -28,6 +27,7 @@ defmodule Geared.Analytics do
 
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, MetricPoint, SessionFacts}
+  alias Geared.Outcomes.PullRequest
 
   @doc """
   Filters: `since` and `until` (DateTime), `teams` (`:all` or a list) and
@@ -47,6 +47,55 @@ defmodule Geared.Analytics do
     }
   end
 
+  @doc """
+  The priced coverage of the spend of the filters: the `tokens` of all
+  model requests, the `priced_tokens` of the requests with a cost
+  (reported, or estimated from list prices), their `share` (nil without
+  tokens), and for each agent the main sessions of the window that have no
+  cost at any time (`unpriced`, the most first). Cursor sends no tokens and
+  no cost, so its sessions show only in `unpriced`. A row of a session
+  hour adds its tokens in the share of its priced requests.
+  """
+  def priced(filters) do
+    [t] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT coalesce(sum(t), 0) AS tokens,
+          coalesce(sum(t * priced::float8 / requests) FILTER (WHERE requests > 0), 0) AS priced_tokens
+        FROM (SELECT input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens AS t,
+          priced, requests FROM rows) r
+        """
+      )
+
+    # A session without a priced request in the window can have one
+    # outside it, so the candidates go through the cost of all time.
+    candidates =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        SELECT root, max(agent) AS agent FROM rows WHERE events > 0
+        GROUP BY root HAVING sum(priced) = 0
+        """
+      )
+
+    costs = session_costs(Enum.map(candidates, & &1.root))
+
+    unpriced =
+      candidates
+      |> Enum.reject(&Map.has_key?(costs, &1.root))
+      |> Enum.frequencies_by(& &1.agent)
+      |> Enum.map(fn {agent, n} -> %{agent: agent, sessions: n} end)
+      |> Enum.sort_by(&{-&1.sessions, &1.agent})
+
+    Map.merge(t, %{
+      share: if(t.tokens > 0, do: t.priced_tokens / t.tokens),
+      unpriced: unpriced
+    })
+  end
+
   @doc "Headline numbers for one window. The dashboard compares two windows."
   def headline(filters) do
     [h] =
@@ -56,19 +105,46 @@ defmodule Geared.Analytics do
         """
         SELECT count(DISTINCT root) AS sessions, coalesce(sum(cost), 0) AS cost,
           coalesce(sum(estimated_cost), 0) AS estimated_cost,
-          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens
+          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
+          coalesce(sum(commits), 0) AS commits
         FROM rows
         """
       )
 
     measures = measures(filters)
 
-    Map.merge(h, %{
+    h
+    |> Map.merge(pull_request_output(filters))
+    |> Map.merge(%{
       agent_seconds: measures["agent_seconds"] || 0.0,
-      human_seconds: measures["human_seconds"] || 0.0,
-      commits: measures["commits"] || 0.0,
-      pull_requests: measures["pull_requests"] || 0.0
+      human_seconds: measures["human_seconds"] || 0.0
     })
+  end
+
+  # The agent pull requests of the window, by the rule of the outcomes page
+  # (`Geared.Analytics.Outcomes`): a link in the window. The lines are the
+  # additions and deletions that the GitHub sync read, nil before a sync.
+  # The commits come from the commit events, as on the delivery page.
+  defp pull_request_output(filters) do
+    urls =
+      from(e in Event,
+        where: e.kind == "pull_request",
+        distinct: true,
+        select: %{url: fragment("?->>'url'", e.data)}
+      )
+      |> scope(Map.delete(filters, :person))
+      |> person_sessions(filters)
+
+    from(u in subquery(urls),
+      left_join: p in PullRequest,
+      on: p.url == u.url,
+      select: %{
+        pull_requests: count(u.url),
+        lines_added: sum(p.additions),
+        lines_removed: sum(p.deletions)
+      }
+    )
+    |> Repo.one()
   end
 
   @doc """
@@ -106,16 +182,19 @@ defmodule Geared.Analytics do
   defdelegate people(filters), to: People
   defdelegate loom(filters), to: People
   defdelegate seats(filters, seats, now), to: People
-  defdelegate adoption(filters, now), to: People
+  defdelegate adoption(filters, extra \\ []), to: People
   defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
-  defdelegate supervision_teams(rows, visible), to: Supervision, as: :teams
+  defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate person_numbers(filters), to: People, as: :numbers
   defdelegate leverage_trail(filters, human \\ %{}), to: Overview
   defdelegate total_spend(filters), to: Overview
-  defdelegate findings(filters, overview \\ nil), to: Trim
+
+  defdelegate findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil),
+    to: Trim
+
   defdelegate attention(filters), to: Attention
   defdelegate work_types(filters), to: Attention
   defdelegate mode_split(filters, total), to: Modes, as: :split
@@ -130,35 +209,48 @@ defmodule Geared.Analytics do
   The overview of a window, with what `GearedWeb.Answers.answers/3` needs:
   the total of the previous window of the same length, and the context.
   The previous total is nil when the data does not cover the whole previous
-  window, so a change is never computed from part of a window. It is also
-  nil when the minimum group withholds the previous total
-  (`Geared.Analytics.Privacy`), because the change would give it.
+  window, so a change is never computed from part of a window.
 
   `human` has the human seconds of the window, of the previous window and
   of the weeks of the leverage map, from one query
   (`Geared.Analytics.Timing.human_seconds_windows/2`), so the cards of the
-  home page do not read the spans again.
+  home page do not read the spans again. The same query reads the human
+  seconds of each UTC day of both windows, for the interval of a change
+  (`intervals/2`) and the week by week chart of the home page.
   """
   def period(filters) do
     window = previous_window(filters)
+    windows = [filters | if(window, do: [window], else: [])]
+    days = Map.new(windows, &{&1, day_windows(&1)})
 
-    human =
-      Geared.Analytics.Timing.human_seconds_windows(
-        filters,
-        [{filters.since, filters.until}] ++
-          if(window, do: [{window.since, window.until}], else: []) ++
-          Overview.trail_windows(filters)
-      )
+    %{human: human, baseline: baseline} =
+      concurrently(%{
+        human: fn ->
+          Geared.Analytics.Timing.human_seconds_windows(
+            filters,
+            Enum.map(windows, &{&1.since, &1.until}) ++
+              Overview.trail_windows(filters) ++ Enum.flat_map(Map.values(days), &Map.values/1)
+          )
+        end,
+        baseline: fn -> baseline(filters) end
+      })
 
-    overview = overview(filters, human[{filters.since, filters.until}])
+    with_days = fn w ->
+      case days[w] do
+        nil ->
+          human[{w.since, w.until}]
 
-    previous =
-      if window do
-        case overview(window, human[{window.since, window.until}]) do
-          %{withheld: false, total: total} -> total
-          %{withheld: true} -> nil
-        end
+        keys ->
+          day_seconds = Map.new(keys, fn {day, key} -> {day, human[key].total} end)
+          Map.put(human[{w.since, w.until}], :days, day_seconds)
       end
+    end
+
+    %{overview: overview, previous: previous} =
+      concurrently(%{
+        overview: fn -> overview(filters, with_days.(filters)) end,
+        previous: fn -> if window, do: overview(window, with_days.(window)).total end
+      })
 
     %{
       overview: overview,
@@ -167,9 +259,76 @@ defmodule Geared.Analytics do
       context: %{
         github: Geared.Outcomes.status(),
         coverage: overview.coverage,
-        baseline: baseline(filters)
+        baseline: baseline,
+        intervals: intervals(overview.total, previous)
       }
     }
+  end
+
+  @doc """
+  Runs the functions of the map `funs` at the same time and returns a map
+  from each key to the result of its function. Each function runs in a
+  task, so it keeps the store and the organization of the caller
+  (`Geared.ClickHouse`) and the Ecto sandbox of a test.
+  """
+  def concurrently(funs) when is_map(funs) do
+    funs
+    |> Task.async_stream(fn {key, fun} -> {key, fun.()} end,
+      timeout: :infinity,
+      ordered: false,
+      max_concurrency: max(map_size(funs), 1)
+    )
+    |> Map.new(fn {:ok, pair} -> pair end)
+  end
+
+  # The UTC days of the window, cut at its ends, as a map from the day to
+  # its window `{since, until}`.
+  defp day_windows(%{since: since, until: until}) do
+    midnights =
+      Stream.iterate(Date.add(DateTime.to_date(since), 1), &Date.add(&1, 1))
+      |> Stream.map(&DateTime.new!(&1, ~T[00:00:00], "Etc/UTC"))
+      |> Enum.take_while(&(DateTime.compare(&1, until) == :lt))
+
+    bounds = [since | midnights] ++ [until]
+
+    bounds
+    |> Enum.zip(tl(bounds))
+    |> Map.new(fn {s, _u} = key -> {DateTime.to_date(s), key} end)
+  end
+
+  @doc """
+  The 95% bootstrap interval of the change from the previous period of
+  Leverage, Cost per change and Escape rate (`GearedWeb.Metrics`), as a
+  map from the metric to `{low, high}`, or nil without a previous period.
+  Each sample draws the days of each period again with replacement, and a
+  day keeps its deliveries, hours and spend together.
+  """
+  def intervals(_now, nil), do: %{}
+
+  def intervals(now, previous) do
+    stats = [
+      leverage: fn days -> ratio(days, :interactive, :hours) end,
+      cost_per_change: fn days -> ratio(days, :spend, :deliveries) end,
+      escape_rate: fn days -> ratio(days, :escaped, :deliveries) end
+    ]
+
+    groups = %{now: now.days, before: previous.days}
+
+    Map.new(stats, fn {metric, stat} ->
+      change = fn g ->
+        with a when is_number(a) <- stat.(g.now),
+             b when is_number(b) <- stat.(g.before),
+             do: a - b
+      end
+
+      %{low: low, high: high} = Geared.Analytics.Stats.bootstrap(groups, change, 1000)
+      {metric, low && {low, high}}
+    end)
+  end
+
+  defp ratio(days, num, den) do
+    d = Enum.sum_by(days, &Map.fetch!(&1, den))
+    if d > 0, do: Enum.sum_by(days, &Map.fetch!(&1, num)) / d
   end
 
   @doc """
@@ -196,6 +355,23 @@ defmodule Geared.Analytics do
   def teams do
     from(f in SessionFacts,
       where: not is_nil(f.team),
+      distinct: true,
+      select: f.team,
+      order_by: f.team
+    )
+    |> Repo.all()
+  end
+
+  @doc """
+  The teams of the sessions of `person`, at any time and for any viewer.
+  A lead sees the rows of their own teams (`Geared.Analytics.Query`), so
+  these teams decide which leads see the person.
+  """
+  def person_teams(person) do
+    sessions = from(f in SessionFacts, where: f.person == ^person, select: f.session_id)
+
+    from(f in SessionFacts,
+      where: f.session_id in subquery(sessions) and not is_nil(f.team),
       distinct: true,
       select: f.team,
       order_by: f.team
@@ -270,34 +446,46 @@ defmodule Geared.Analytics do
     )
   end
 
+  @doc "The main sessions with requests of `model`, as in the model rows of `summary/1`."
+  def model_sessions(filters, model) do
+    Rollups.all(
+      "session_hour_models",
+      filters,
+      "SELECT DISTINCT root AS id FROM rows WHERE model = $9",
+      [model]
+    )
+    |> Enum.map(& &1.id)
+  end
+
+  @doc "The main sessions with a call of `tool`, as in `tool_results/1`."
+  def tool_sessions(filters, tool) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND calls > 0",
+      [tool]
+    )
+    |> Enum.map(& &1.id)
+  end
+
+  @doc "The main sessions with a failed call of `tool`, as in `tool_results/1`."
+  def tool_error_sessions(filters, tool) do
+    Rollups.all(
+      "session_hour_tools",
+      filters,
+      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND failures > 0",
+      [tool]
+    )
+    |> Enum.map(& &1.id)
+  end
+
   defp cost_by_team(filters) do
     Rollups.all(
       "session_hours",
       filters,
       "SELECT team, sum(cost) AS cost FROM rows WHERE requests > 0 GROUP BY team ORDER BY 2 DESC NULLS LAST"
     )
-    |> cost_min_group(filters)
-    |> Enum.map(fn
-      %{withheld: _} = row -> {row.team, :withheld}
-      row -> {row.team, row.cost}
-    end)
-  end
-
-  # A small team shows no cost (`Geared.Analytics.Privacy`).
-  defp cost_min_group(rows, %{person: person}) when is_binary(person), do: rows
-
-  defp cost_min_group(rows, filters) do
-    other = fn small ->
-      %{cost: rows |> Enum.filter(&(&1.team in small)) |> Enum.sum_by(&(&1.cost || 0))}
-    end
-
-    {rows, _total_shown?} =
-      Privacy.breakdown(rows, Privacy.team_people(filters), other, Privacy.visible(filters))
-
-    # The rows are in cost order, so a small team goes last: its place
-    # would compare its cost with the others.
-    {withheld, shown} = Enum.split_with(rows, &Map.has_key?(&1, :withheld))
-    shown ++ Enum.sort_by(withheld, &(&1.team || "~"))
+    |> Enum.map(&{&1.team, &1.cost})
   end
 
   # Metric points are few, and some have no session (Codex), so the
@@ -313,13 +501,19 @@ defmodule Geared.Analytics do
     |> Map.new()
   end
 
-  @doc "Calls and failures of each tool in the filters."
+  @doc """
+  Calls and failures of each tool in the filters, and `failed_sessions`,
+  the main sessions with a failed call of the tool
+  (`tool_error_sessions/2`).
+  """
   def tool_results(filters) do
     Rollups.all(
       "session_hour_tools",
       filters,
       """
-      SELECT tool, sum(calls) AS calls, sum(failures) AS failures FROM rows
+      SELECT tool, sum(calls) AS calls, sum(failures) AS failures,
+        count(DISTINCT root) FILTER (WHERE failures > 0) AS failed_sessions
+      FROM rows
       GROUP BY tool HAVING sum(calls) > 0
       ORDER BY 3 DESC, 2 DESC
       """
@@ -347,7 +541,8 @@ defmodule Geared.Analytics do
         """
         SELECT session_id, max(agent) AS agent, max(team) AS team, min(first) AS started,
           max(last) AS last_seen, sum(cost) AS cost,
-          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens
+          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
+          coalesce(sum(commits), 0) AS commits
         FROM rows WHERE events > 0 GROUP BY session_id
         ORDER BY max(last) DESC LIMIT 20
         """

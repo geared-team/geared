@@ -70,6 +70,21 @@ defmodule GearedWeb.SettingsLiveTest do
     assert Geared.Retention.raw_days() == nil
   end
 
+  test "saves the holiday region, and a new country starts without a state", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/settings")
+    assert has_element?(view, "#region-state", "No holiday region")
+
+    view |> form("#region-form", region: %{country: "BR"}) |> render_change()
+    view |> form("#region-form", region: %{country: "BR", state: "SP"}) |> render_submit()
+    assert has_element?(view, "#region-state", "São Paulo, Brazil")
+
+    # The state of Brazil does not stay with the United States.
+    view |> form("#region-form", region: %{country: "US", state: "SP"}) |> render_change()
+    refute has_element?(view, "#region-form", "is not a state of this country")
+    view |> form("#region-form") |> render_submit()
+    assert {Geared.Holidays.setting().country, Geared.Holidays.setting().state} == {"US", nil}
+  end
+
   test "saves the paid seats of each agent, and a zero removes an agent", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/settings")
 

@@ -15,9 +15,7 @@ defmodule Geared.Analytics.ActivityCalendar do
   - Overnight and weekend agent time: the share of agent time on Saturday
     and Sunday, and before 08:00 or from 20:00 on the other days.
 
-  The view follows the minimum group of the page
-  (`Geared.Analytics.Privacy.withheld?/1`). There is no calendar of one
-  person.
+  There is no calendar of one person.
   """
 
   alias Geared.{Analytics, Rollups}

@@ -105,7 +105,7 @@ defmodule GearedWeb.CoreComponents do
   attr :errors, :list, default: []
 
   attr :rest, :global,
-    include: ~w(autocomplete disabled maxlength min placeholder readonly required step)
+    include: ~w(autocomplete disabled list maxlength min placeholder readonly required step)
 
   def input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     errors = if Phoenix.Component.used_input?(field), do: field.errors, else: []
@@ -201,10 +201,15 @@ defmodule GearedWeb.CoreComponents do
     """
   end
 
-  @doc "Renders a card with a title."
+  @doc """
+  Renders a card with a title. A card that uses pull request data on a
+  page with other sources passes `synced`, and shows its own freshness
+  line (`GearedWeb.Freshness`).
+  """
   attr :id, :string, required: true
   attr :title, :string, required: true
   attr :class, :any, default: nil
+  attr :synced, :map, default: nil, doc: "the result of `GearedWeb.Freshness.pull_requests/1`"
   slot :inner_block, required: true
 
   def card(assigns) do
@@ -214,19 +219,27 @@ defmodule GearedWeb.CoreComponents do
         {@title}
       </h2>
       {render_slot(@inner_block)}
+      <GearedWeb.Freshness.pull_requests_line
+        :if={@synced}
+        id={"#{@id}-synced"}
+        data={@synced}
+        class="mt-3"
+      />
     </section>
     """
   end
 
   @doc """
-  Renders a headline number. `delta` is `{text, tone}`, where tone is
-  `:good`, `:bad` or `:neutral`.
+  Renders a headline number, with its change from the previous period
+  (`GearedWeb.Metrics.change/4`) when there is one.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true
   attr :value, :string, required: true
   attr :hint, :string, default: nil
-  attr :delta, :any, default: nil
+  attr :change, :map, default: nil
+  attr :href, :string, default: nil, doc: "the list of the rows behind the value"
+  attr :synced, :map, default: nil, doc: "as on `card/1`, for a value with pull request data"
 
   def stat(assigns) do
     ~H"""
@@ -235,38 +248,56 @@ defmodule GearedWeb.CoreComponents do
         {@label}
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
+        <.link
+          :if={@href}
+          navigate={@href}
+          class="text-4xl font-bold leading-none tracking-tight underline decoration-border decoration-2 underline-offset-4 transition hover:text-accent-ink hover:decoration-accent-ink sm:text-5xl"
+        >
+          {@value}
+        </.link>
+        <span :if={!@href} class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
           {@value}
         </span>
-        <span
-          :if={@delta}
-          title="Change from the previous period"
-          class={[
-            "rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
-            delta_class(elem(@delta, 1))
-          ]}
-        >
-          {elem(@delta, 0)}
-        </span>
+        <.change :if={@change} change={@change} />
       </div>
       <div :if={@hint} class="mt-2 text-xs text-muted-foreground">{@hint}</div>
+      <GearedWeb.Freshness.pull_requests_line
+        :if={@synced}
+        id={"#{@id}-synced"}
+        data={@synced}
+        class="mt-2"
+      />
     </div>
     """
   end
 
-  defp delta_class(:good), do: "bg-success/15 text-success"
-  defp delta_class(:bad), do: "bg-warning/15 text-warning"
-  defp delta_class(:neutral), do: "bg-muted text-muted-foreground"
-
-  @doc "Renders label and value rows. Each row is `{label, value, extra, color}`."
+  @doc """
+  Renders label and value rows. Each row is `{label, value, extra, color}`,
+  or `{label, value, extra, color, href}` when the label links to the rows
+  behind the value (`GearedWeb.Filters.path/4`).
+  """
   attr :rows, :list, required: true
 
   def rows(assigns) do
+    assigns =
+      assign(assigns,
+        rows:
+          Enum.map(assigns.rows, fn
+            {label, value, extra, color} -> {label, value, extra, color, nil}
+            row -> row
+          end)
+      )
+
     ~H"""
     <dl class="divide-y divide-border text-sm">
-      <div :for={{label, value, extra, color} <- @rows} class="flex items-center gap-2 py-2">
+      <div :for={{label, value, extra, color, href} <- @rows} class="flex items-center gap-2 py-2">
         <span :if={color} class="inline-block size-2.5 rounded-sm" style={"background: #{color}"} />
-        <dt class="flex-1 truncate">{label}</dt>
+        <dt class="flex-1 truncate">
+          <.link :if={href} navigate={href} class="hover:text-accent-ink hover:underline">
+            {label}
+          </.link>
+          <span :if={!href}>{label}</span>
+        </dt>
         <dd :if={extra} class="w-16 text-right text-xs tabular-nums text-muted-foreground">
           {extra}
         </dd>
@@ -286,6 +317,57 @@ defmodule GearedWeb.CoreComponents do
     </p>
     """
   end
+
+  @doc "Renders the low confidence label of a value with `n` events of its base."
+  attr :id, :string, default: nil
+  attr :n, :integer, required: true
+
+  attr :unit, :string,
+    required: true,
+    values: ["turns", "deliveries", "sessions", "human hours", "pull requests", "calls"]
+
+  attr :class, :string, default: nil
+
+  def low_confidence(assigns) do
+    ~H"""
+    <span
+      id={@id}
+      class={["whitespace-nowrap text-[11px] font-normal text-muted-foreground", @class]}
+    >
+      {GearedWeb.Metrics.low_confidence_text(@n, @unit)}
+    </span>
+    """
+  end
+
+  @doc """
+  Renders a change from the previous period of `GearedWeb.Metrics.change/4`
+  with its word: green for better, red for worse, gray within noise or for
+  a neutral metric.
+  """
+  attr :id, :string, default: nil
+  attr :change, :map, required: true
+  attr :class, :string, default: nil
+  attr :title, :string, default: "Change from the previous period"
+
+  def change(assigns) do
+    ~H"""
+    <span
+      id={@id}
+      title={@title}
+      class={[
+        "whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
+        change_class(@change.verdict),
+        @class
+      ]}
+    >
+      {GearedWeb.Metrics.change_text(@change)}
+    </span>
+    """
+  end
+
+  defp change_class(:better), do: "bg-success/15 text-success"
+  defp change_class(:worse), do: "bg-destructive/15 text-destructive"
+  defp change_class(_verdict), do: "bg-muted text-muted-foreground"
 
   @doc "Renders a filter choice that patches the URL."
   attr :id, :string, default: nil

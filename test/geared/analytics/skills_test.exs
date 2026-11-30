@@ -1,7 +1,7 @@
 defmodule Geared.Analytics.SkillsTest do
   use Geared.DataCase, async: false
 
-  alias Geared.Ingest
+  alias Geared.{Ingest, Rollups}
   alias Geared.Analytics.Skills
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => to_string(v)}}
@@ -228,27 +228,24 @@ defmodule Geared.Analytics.SkillsTest do
     assert page.aggregates.reporting == 0
   end
 
-  test "the minimum group hides small teams, small skill rows and other people" do
-    min_group_size(3)
+  test "a member sees the numbers of each team and skill, and only their own person row" do
     team_data()
 
-    # Two teams of two people: each is small, together they show as one row.
-    page = Skills.page(filters([]))
-    assert [%{withheld: :people}, %{withheld: :people}, other] = page.aggregates.heatmap
-    assert %{team: "Other teams", active: 4, shares: %{"review" => 2}} = other
-    # review has three people, deploy one: only review shows.
-    assert %{withheld: false} = skill(page, "review")
-    assert %{withheld: true} = skill(page, "deploy")
-    assert page.people == []
+    page = Skills.page(filters(["bruno@acme.com"]))
 
-    # A member sees their own row. A lead sees each person.
-    assert [%{person: "bruno@acme.com", unused: ["deploy", "hello", "review"]}] =
-             Skills.page(filters(["bruno@acme.com"])).people
+    assert [%{team: "growth", active: 2}, %{team: "platform", active: 2}] =
+             page.aggregates.heatmap
 
+    # deploy has one person.
+    assert %{installed: 1, used: 0} = skill(page, "deploy")
+
+    assert [%{person: "bruno@acme.com", unused: ["deploy", "hello", "review"]}] = page.people
+    assert filters([]) |> Skills.page() |> Map.fetch!(:people) == []
     assert filters(:all) |> Skills.page() |> Map.fetch!(:people) |> length() == 3
 
-    # One small team alone: the view shows no aggregates.
-    assert %{aggregates: nil} = Skills.page(%{filters(["ana@acme.com"]) | teams: ["platform"]})
+    # One team of one person.
+    platform = Skills.page(%{filters(["ana@acme.com"]) | teams: ["platform"]})
+    assert [%{team: "platform", active: 2}] = platform.aggregates.heatmap
   end
 
   test "impact needs #{Skills.min_sessions()} sessions on each side" do
@@ -295,5 +292,168 @@ defmodule Geared.Analytics.SkillsTest do
     # 0 of 30 against 6 of 30 escaped.
     assert_in_delta review.slip.difference, -6 / 30, 1.0e-9
     assert review.slip.low < review.slip.difference and review.slip.difference < review.slip.high
+  end
+
+  describe "cost" do
+    # List prices per million tokens (config/config.exs), claude-sonnet-5-5:
+    # $0.10 cache read, $2.50 cache write.
+    defp log(name, session, at, attrs) do
+      Ingest.ingest("logs", %{
+        "resourceLogs" => [
+          %{
+            "resource" => %{"attributes" => [attr("team.name", "platform")]},
+            "scopeLogs" => [
+              %{
+                "logRecords" => [
+                  %{
+                    "timeUnixNano" => nanos(at),
+                    "body" => %{"stringValue" => name},
+                    "attributes" =>
+                      [attr("session.id", session), attr("user.email", "ana@acme.com")] ++
+                        Enum.map(attrs, fn {k, v} -> attr(to_string(k), v) end)
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      })
+    end
+
+    defp request(session, at, attrs \\ []) do
+      defaults = [
+        request_id: "#{session}-#{DateTime.to_unix(at, :microsecond)}",
+        model: "claude-sonnet-5-5",
+        cache_read_tokens: 50_000
+      ]
+
+      log("claude_code.api_request", session, at, Keyword.merge(defaults, attrs))
+    end
+
+    defp load(session, at, skill, bytes) do
+      log("claude_code.tool_result", session, at,
+        tool_name: "Skill",
+        tool_use_id: "#{session}-#{skill}-#{DateTime.to_unix(at)}",
+        success: true,
+        tool_result_size_bytes: bytes,
+        tool_parameters: Jason.encode!(%{"skill_name" => skill})
+      )
+    end
+
+    defp activated(session, at, skill),
+      do: log("claude_code.skill_activated", session, at, "skill.name": skill)
+
+    defp installed(session, at, skills) do
+      Ingest.hook(
+        %{
+          "session_id" => session,
+          "hook_event_name" => "SessionStart",
+          "geared_config" => %{"skills" => skills}
+        },
+        %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-team" => "platform",
+          "x-geared-time" => "#{DateTime.to_unix(at)}"
+        }
+      )
+    end
+
+    defp cost(name), do: Enum.find(Skills.page(filters()).aggregates.cost, &(&1.skill == name))
+
+    test "load and carry: each run loads, the session carries from its first run on" do
+      hour = Rollups.floor_hour(DateTime.add(DateTime.utc_now(), -5 * 3600))
+      at = &DateTime.add(hour, &1 * 60)
+
+      installed("c1", at.(-40), [
+        %{"name" => "review", "scope" => "project", "body_bytes" => 40_000}
+      ])
+
+      request("c1", at.(-30))
+      load("c1", at.(5), "review", 22)
+      request("c1", at.(10))
+      load("c1", at.(20), "review", 22)
+      request("c1", at.(30), query_source: "generate_session_title")
+      request("c1", at.(70))
+      # Another session never ran the skill.
+      request("c2", at.(15))
+      request("c2", at.(75))
+
+      # 40,000 bytes are 10,000 tokens. Load: 2 runs x 10,000 x $2.50 / 1M =
+      # $0.05. Carry from the hour of the first run, once for the session:
+      # 2 requests x 10,000 x $0.10 / 1M = $0.002. The request of the hour
+      # before, the overhead request and session c2 do not count.
+      review = cost("review")
+      assert review.loads == 2 and review.sized == 2 and review.tokens == 10_000
+      assert_in_delta review.spend, 0.052, 1.0e-9
+      assert_in_delta review.per_load, 0.026, 1.0e-9
+    end
+
+    test "size: the list of the session, the list of the person, a large result, else unknown" do
+      t0 = ago(5)
+
+      installed("s1", t0, [%{"name" => "deploy", "scope" => "personal", "body_bytes" => 8_000}])
+      request("s1", DateTime.add(t0, 10))
+
+      # A slash command in a session without a list: the list of the person.
+      activated("s2", DateTime.add(t0, 600), "deploy")
+      request("s2", DateTime.add(t0, 610))
+
+      # Claude Code: a short Skill tool result, so no size.
+      load("s3", DateTime.add(t0, 700), "hello", 22)
+      request("s3", DateTime.add(t0, 710))
+
+      # Another agent puts the skill text in the result.
+      load("s4", DateTime.add(t0, 800), "big", 6_000)
+      request("s4", DateTime.add(t0, 810))
+
+      assert %{tokens: 2_000, sized: 1} = cost("deploy")
+      assert %{tokens: 1_500, sized: 1} = cost("big")
+      assert %{spend: nil, tokens: nil, per_load: nil, loads: 1} = cost("hello")
+    end
+
+    test "installed overhead: description tokens times the requests of each session" do
+      t0 = ago(5)
+
+      installed("o1", t0, [
+        %{"name" => "review", "scope" => "project", "description_bytes" => 400},
+        %{"name" => "deploy", "scope" => "project"}
+      ])
+
+      request("o1", DateTime.add(t0, 10))
+      request("o1", DateTime.add(t0, 20), agent_id: "a1")
+      request("o1", DateTime.add(t0, 30))
+
+      # 400 bytes are 100 tokens, in 3 requests: 100 x 3 x $0.10 / 1M.
+      review = cost("review")
+      assert_in_delta review.overhead, 3.0e-5, 1.0e-12
+      assert review.verdict == :not_used and review.per_load == nil
+
+      # No session with deploy sent a description length.
+      assert %{overhead: nil, verdict: :not_used} = cost("deploy")
+    end
+
+    test "verdict: from the bands of the impact" do
+      band = fn low, high -> %{low: low, high: high} end
+      straddle = band.(-0.1, 0.1)
+      used = %{sessions: 3}
+      impact = %{leverage: straddle, cost: straddle, slip: straddle}
+
+      assert Skills.verdict(%{sessions: 0}, nil) == :not_used
+      assert Skills.verdict(used, nil) == :too_few
+      assert Skills.verdict(used, %{leverage: nil, cost: nil, slip: nil}) == :too_few
+      assert Skills.verdict(used, impact) == :no_gain
+
+      # Leverage is better higher, Cost and Slip lower.
+      assert Skills.verdict(used, %{impact | leverage: band.(-0.5, -0.1)}) == :loss
+      assert Skills.verdict(used, %{impact | cost: band.(0.1, 0.5)}) == :loss
+      assert Skills.verdict(used, %{impact | slip: band.(0.01, 0.1)}) == :loss
+      assert Skills.verdict(used, %{impact | leverage: band.(0.1, 0.5)}) == :pays_off
+      assert Skills.verdict(used, %{impact | cost: band.(-0.5, -0.1)}) == :pays_off
+
+      # A gain does not hide a loss of Slip, and Slip alone is not a gain.
+      loss = %{impact | cost: band.(-0.5, -0.1), slip: band.(0.01, 0.1)}
+      assert Skills.verdict(used, loss) == :loss
+      assert Skills.verdict(used, %{impact | slip: band.(-0.1, -0.01)}) == :no_gain
+    end
   end
 end

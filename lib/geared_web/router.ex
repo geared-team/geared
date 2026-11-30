@@ -23,16 +23,20 @@ defmodule GearedWeb.Router do
     pipe_through [:browser, :require_authenticated_user]
 
     live_session :pages, on_mount: [{GearedWeb.UserAuth, :require_authenticated}] do
-      live "/", OverviewLive
+      live "/", HomeLive
       live "/usage", DashboardLive
       live "/people", PeopleLive
       live "/people/:person", PersonLive
       live "/setup", SetupLive
+      live "/sessions", SessionsLive
       live "/sessions/:id", SessionLive
       live "/permissions", PermissionsLive
       live "/configs", ConfigsLive
+      live "/health", HealthLive
       live "/context", ContextLive
       live "/skills", SkillsLive
+      live "/mcp", McpLive
+      live "/tool-failures", ToolFailuresLive
       live "/outcomes", OutcomesLive
       live "/delivery", DeliveryLive
       live "/changes", ChangesLive
@@ -49,6 +53,9 @@ defmodule GearedWeb.Router do
       live "/admin", AdminLive
       live "/settings", SettingsLive
     end
+
+    get "/review", ReviewController, :show
+    get "/export/:table", ExportController, :show
 
     post "/sample-data", SampleDataController, :create
     delete "/sample-data", SampleDataController, :delete

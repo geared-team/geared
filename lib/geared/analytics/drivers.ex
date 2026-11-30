@@ -57,11 +57,8 @@ defmodule Geared.Analytics.Drivers do
   def trend(_pairs), do: nil
 
   @doc "The team weeks of the last `weeks` weeks before `now`, for the filters."
-  def team_weeks(filters, weeks, now \\ DateTime.utc_now()) do
-    filters
-    |> TeamWeeks.rows(TeamWeeks.anchor(now), -weeks, -1)
-    |> Enum.reject(& &1.withheld)
-  end
+  def team_weeks(filters, weeks, now \\ DateTime.utc_now()),
+    do: TeamWeeks.rows(filters, TeamWeeks.anchor(now), -weeks, -1)
 
   @doc """
   One cell for each practice and outcome, as a map from `{practice,

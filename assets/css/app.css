@@ -21,6 +21,29 @@
 /* Use the data attribute for dark mode  */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
+/* The collapsed sidebar of GearedWeb.Layouts: icons only, from the lg
+   breakpoint. The viewer can collapse or expand it. Without a choice, it
+   is collapsed below the xl breakpoint, where the pages need the width.
+   The head script of root.html.heex sets the choice before the first
+   paint, so the page does not flash the wrong width. */
+@custom-variant collapsed {
+  @media (width >= 64rem) {
+    &:where([data-sidebar=collapsed] *) { @slot; }
+  }
+  @media (64rem <= width < 80rem) {
+    &:where(:root:not([data-sidebar]) *) { @slot; }
+  }
+}
+
+/* The tree of the sidebar. A closed branch sets these properties (the
+   closed_rules of GearedWeb.Layouts). They are in the base layer, so the
+   collapsed sidebar still hides the lists with a utility. */
+@layer base {
+  [data-nav-pages] { display: var(--nav-pages, block); }
+  [data-nav-chevron] { rotate: var(--nav-chevron, 0deg); transition: rotate 150ms; }
+  @media (prefers-reduced-motion: reduce) { [data-nav-chevron] { transition: none; } }
+}
+
 /* Make LiveView wrapper divs transparent for layout */
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
@@ -270,3 +293,165 @@ body {
 @utility shadow-primary { box-shadow: 0 6px 20px -6px var(--glow); }
 :where(p, li, dd) code { font-size: 0.8em; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* The calendar of the custom date range (GearedWeb.DatePicker). */
+.dp-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  z-index: 50;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 24px 60px -24px rgb(27 16 48 / 0.35), 0 0 0 1px rgb(27 16 48 / 0.02);
+  text-transform: none;
+  letter-spacing: normal;
+  animation: dp-in 140ms ease-out;
+}
+[data-theme="dark"] .dp-panel { box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.7); }
+@keyframes dp-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .dp-panel { animation: none; } }
+/* On a narrow screen, the picker is static, so the panel hangs from the
+   sticky header across the width of the screen. */
+@media (max-width: 767px) {
+  .dp-panel {
+    top: 100%;
+    left: 0.75rem !important;
+    right: 0.75rem;
+    max-height: calc(100dvh - 8rem);
+    overflow-y: auto;
+    flex-direction: column-reverse;
+  }
+}
+
+.dp-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 11rem;
+  padding: 0.75rem;
+  border-right: 1px solid var(--border);
+}
+@media (max-width: 767px) {
+  .dp-shortcuts {
+    flex-direction: row;
+    overflow-x: auto;
+    min-width: 0;
+    border-right: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+.dp-shortcut {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.6rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 120ms;
+}
+.dp-shortcut:hover:not(:disabled) { background: var(--muted); }
+.dp-shortcut:disabled { opacity: 0.4; cursor: not-allowed; }
+.dp-shortcut-dates { font-size: 0.6875rem; font-weight: 400; color: var(--muted-foreground); }
+
+.dp-main { display: flex; flex-direction: column; padding: 0.75rem 1rem 0.75rem; }
+.dp-months { display: flex; gap: 1.5rem; }
+.dp-month { width: 15.75rem; }
+@media (max-width: 767px) { .dp-month { width: 100%; } }
+.dp-month-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 2.25rem;
+  margin-bottom: 0.25rem;
+}
+.dp-month-name { font-family: var(--font-display); font-weight: 600; font-size: 0.9375rem; }
+.dp-nav, .dp-nav-space { display: grid; place-items: center; width: 2rem; height: 2rem; }
+.dp-nav { border-radius: 0.5rem; color: var(--muted-foreground); transition: background-color 120ms, color 120ms; }
+.dp-nav:hover { background: var(--muted); color: var(--foreground); }
+
+.dp-weekdays, .dp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.dp-weekdays span {
+  height: 1.75rem;
+  display: grid;
+  place-items: center;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.dp-grid { row-gap: 2px; }
+
+/* A day is a full-width cell for the band, with a round face inside. */
+.dp-day {
+  position: relative;
+  height: 2.25rem;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.dp-day > span {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: 0 auto;
+  border-radius: 0.625rem;
+  transition: background-color 100ms, color 100ms;
+}
+.dp-day:hover:not(.is-off, .is-start, .is-end) > span { background: var(--muted); }
+.dp-day.is-today > span::after {
+  content: "";
+  position: absolute;
+  bottom: 0.3rem;
+  width: 0.25rem;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--primary);
+}
+.dp-day.is-off { cursor: not-allowed; color: var(--muted-foreground); opacity: 0.35; }
+
+.dp-day.is-in::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+}
+.dp-day.is-in.is-picking::before { background: color-mix(in oklab, var(--primary) 8%, transparent); }
+.dp-day.is-in.is-row-start::before, .dp-day.is-start::before { border-top-left-radius: 0.625rem; border-bottom-left-radius: 0.625rem; }
+.dp-day.is-in.is-row-end::before, .dp-day.is-end::before { border-top-right-radius: 0.625rem; border-bottom-right-radius: 0.625rem; }
+.dp-day.is-start::before { left: calc(50% - 1.125rem); }
+.dp-day.is-end::before { right: calc(50% - 1.125rem); }
+.dp-day.is-start > span, .dp-day.is-end > span {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+  box-shadow: 0 6px 16px -6px var(--glow);
+}
+.dp-day.is-start.is-today > span::after, .dp-day.is-end.is-today > span::after { background: var(--primary-foreground); }
+.dp-day:focus-visible { outline: none; }
+.dp-day:focus-visible > span { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+.dp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.75rem;
+}
+.dp-summary { color: var(--muted-foreground); }
+.dp-summary strong { color: var(--foreground); font-weight: 600; }
+.dp-tz { color: var(--muted-foreground); font-size: 0.6875rem; }
+.dp-panel[hidden] { display: none; }

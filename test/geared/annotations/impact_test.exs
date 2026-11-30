@@ -1,14 +1,13 @@
 defmodule Geared.Annotations.ImpactTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :pull_requests
 
-  alias Geared.{Ingest, Repo}
+  import Geared.Fixtures, only: [week_of_work: 4]
+
+  alias Geared.Repo
   alias Geared.Analytics.TeamWeeks
   alias Geared.Annotations.{Annotation, Impact}
 
   @week 7 * 86_400
-
-  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
-  defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
 
   defp change(id, team, at), do: %Annotation{id: id, team: team, at: at, title: "change #{id}"}
 
@@ -18,9 +17,12 @@ defmodule Geared.Annotations.ImpactTest do
       %{at: at, span: {DateTime.add(at, -3 * @week), DateTime.add(at, 3 * @week)}}
     end
 
-    test "are the visible teams without the team of the change", %{at: at, span: span} do
+    test "are the visible teams without the team of the change, and none for a change for all teams",
+         %{at: at, span: span} do
       assert Impact.comparison_teams(change(1, "web", at), ~w(api web data), [], span) ==
                ~w(api data)
+
+      assert Impact.comparison_teams(change(1, nil, at), ~w(api web data), [], span) == []
     end
 
     test "leave out a team with its own change in the weeks, but not one with a change outside them",
@@ -48,70 +50,64 @@ defmodule Geared.Annotations.ImpactTest do
              {:error, :not_started}
   end
 
-  # One session with 15 minutes of human time, and a second session of the
-  # same team with `merged` agent pull requests that merge in the same week.
-  # The hook keeps a time only within 30 days, so the links are in a session
-  # without a prompt: their time does not change the human time.
-  defp week_of_work(team, week, merged, anchor) do
-    at = DateTime.add(anchor, week * @week + 7200)
-    id = "#{team}-#{week}"
+  describe "the method of a metric" do
+    # Platform goes from 1, 2, 3 to 4, 6, 8: +4 against its own weeks. The
+    # comparison teams stay flat at 5, so the comparison also gives +4.
+    defp rows(team, values),
+      do: for({v, w} <- Enum.zip(values, -3..2), do: %{team: team, week: w, leverage: v})
 
-    record = fn session, name, time, extra ->
-      %{
-        "timeUnixNano" => nanos(time),
-        "body" => %{"stringValue" => "claude_code.#{name}"},
-        "attributes" =>
-          [attr("session.id", session), attr("user.email", "#{team}@acme.com")] ++ extra
-      }
+    setup do
+      %{treated: rows("platform", [1.0, 2.0, 3.0, 4.0, 6.0, 8.0]), flat: List.duplicate(5.0, 6)}
     end
 
-    Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "resource" => %{"attributes" => [attr("team.name", team)]},
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                record.(id, "user_prompt", at, [attr("prompt_length", "40")]),
-                record.(id, "api_request", DateTime.add(at, 900), [
-                  attr("request_id", "r-#{id}"),
-                  attr("cost_usd", "6.0")
-                ]),
-                record.("#{id}-pr", "api_request", DateTime.add(at, 60), [
-                  attr("request_id", "r-#{id}-pr"),
-                  attr("cost_usd", "0.0")
-                ])
-              ]
-            }
-          ]
-        }
-      ]
-    })
+    test "is the comparison with 2 comparison teams", %{treated: treated, flat: flat} do
+      m = Impact.metric(treated, rows("data", flat) ++ rows("mobile", flat), :leverage, -3..2)
 
-    for n <- 1..merged//1 do
-      number = 100 * (week + 10) + n
-      url = "https://github.com/acme/#{team}/pull/#{number}"
+      assert %{method: :comparison, status: :ok} = m
+      assert_in_delta m.effect, 4.0, 1.0e-9
+      assert %{control: 5.0, expected: 2.0} = List.last(m.series)
+    end
 
-      Ingest.hook(
-        %{
-          "session_id" => "#{id}-pr",
-          "tool_use_id" => "t-#{id}-#{n}",
-          "tool_input" => %{"command" => "gh pr create --fill"},
-          "tool_response" => %{"stdout" => url}
-        },
-        %{"x-geared-agent" => "claude_code"}
-      )
+    test "is own history with 1 comparison team, with a band over the weeks",
+         %{treated: treated, flat: flat} do
+      m = Impact.metric(treated, rows("data", flat), :leverage, -3..2)
 
-      Geared.Fixtures.pull_request!(%{
-        url: url,
-        repo: "acme/#{team}",
-        number: number,
-        state: "merged",
-        opened_at: DateTime.add(at, 3600),
-        merged_at: DateTime.add(at, 7200),
-        closed_at: DateTime.add(at, 7200),
-        synced_at: DateTime.utc_now(:second)
-      })
+      assert %{method: :own_history, status: :ok, control_teams: 1} = m
+      assert_in_delta m.effect, 4.0, 1.0e-9
+      assert m.low < 4.0 and 4.0 < m.high
+      assert {m.mean_before, m.mean_after} == {2.0, 6.0}
+      assert Enum.all?(m.series, &(&1.control == nil and &1.expected == nil))
+    end
+
+    test "is not enough data with fewer than 3 calendar weeks before the change, also with more team weeks",
+         %{treated: treated} do
+      m =
+        Impact.metric(Enum.drop(treated, 1) ++ rows("web", [1.0, 2.0, 3.0]), [], :leverage, -3..2)
+
+      assert %{method: nil, status: :small, effect: nil} = m
+      assert m.counts.treated_before == 5
+      assert m.own_weeks == %{before: 2, after: 3}
+    end
+
+    test "own history takes the shift within each team, so the team mix does not move it" do
+      # Both teams go up by 2. Web has a value only in week -1 and in the
+      # first 2 weeks after, at a level of 100. The pooled means would give
+      # (10 * 3 + 102 * 2) / 5 - (10 * 3 + 100) / 4 = +14.3.
+      treated =
+        rows("platform", [10.0, 10.0, 10.0, 12.0, 12.0, 12.0]) ++
+          [%{team: "web", week: -1, leverage: 100.0}] ++
+          for(w <- 0..1, do: %{team: "web", week: w, leverage: 102.0})
+
+      m = Impact.metric(treated, [], :leverage, -3..2)
+
+      assert %{method: :own_history, own_weeks: %{before: 3, after: 3}} = m
+      assert_in_delta m.effect, 2.0, 1.0e-9
+      assert m.low <= 2.0 and 2.0 <= m.high
+
+      # The lines of the chart: the team means, platform with 6 team weeks
+      # and web with 3.
+      assert_in_delta m.mean_before, (6 * 10.0 + 3 * 100.0) / 9, 1.0e-9
+      assert_in_delta m.mean_after - m.mean_before, 2.0, 1.0e-9
     end
   end
 
@@ -140,7 +136,7 @@ defmodule Geared.Annotations.ImpactTest do
     assert weeks == Enum.to_list(-3..2)
 
     leverage = Enum.find(result.metrics, &(&1.key == :leverage))
-    assert %{status: :ok, effect: effect, low: low, high: high} = leverage
+    assert %{method: :comparison, status: :ok, effect: effect, low: low, high: high} = leverage
     assert_in_delta effect, 4.0, 1.0e-9
     assert low <= 4.0 and high >= 4.0
 
@@ -161,15 +157,38 @@ defmodule Geared.Annotations.ImpactTest do
     assert_in_delta cost.effect, 2.0 - 6.0 - (2.0 - 3.0), 1.0e-9
   end
 
-  test "a lead gets no comparison from teams outside their teams", %{annotation: a} do
+  test "a lead with one comparison team gets own history, without teams outside their teams",
+       %{annotation: a} do
     result = Impact.estimate(a, %{teams: ["platform", "data"], visible: []}, [a])
 
     assert %{status: :ok, control: ["data"]} = result
-    assert %{status: :small, effect: nil, control_teams: 1} = hd(result.metrics)
+
+    # Platform alone: 4 deliveries per hour before, 12 after. $6 for 1
+    # delivery before, for 3 after.
+    [leverage, cost, _slip] = result.metrics
+
+    assert %{method: :own_history, control_teams: 1, mean_before: 4.0, mean_after: 12.0} =
+             leverage
+
+    assert_in_delta leverage.effect, 8.0, 1.0e-9
+    assert_in_delta cost.effect, 2.0 - 6.0, 1.0e-9
   end
 
-  test "a change for all teams has no comparison group", %{annotation: a} do
-    assert %{status: :all_teams} =
-             Impact.estimate(%{a | team: nil}, %{teams: :all, visible: []}, [])
+  test "a change for all teams gets own history over all teams", %{annotation: a} do
+    result = Impact.estimate(%{a | team: nil}, %{teams: :all, visible: []}, [])
+
+    assert %{status: :ok, team: nil, control: []} = result
+
+    # Deliveries per hour, 3 weeks before and 3 after: platform 4 then 12
+    # (+8), data and mobile 8 then 12 (+4). Each team has 6 team weeks.
+    leverage = hd(result.metrics)
+
+    assert %{
+             method: :own_history,
+             counts: %{treated_before: 9, treated_after: 9},
+             own_weeks: %{before: 3, after: 3}
+           } = leverage
+
+    assert_in_delta leverage.effect, (8.0 + 4.0 + 4.0) / 3, 1.0e-9
   end
 end

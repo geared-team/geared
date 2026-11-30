@@ -1,0 +1,304 @@
+defmodule GearedWeb.SessionsLive do
+  @moduledoc """
+  The list of sessions (`Geared.Analytics.SessionList`) as a
+  `GearedWeb.Table`, with filters for the team, the agent, the mode and the
+  outcome, next to the range and the person of the URL. Each row links to
+  its session, person and team. A member sees only their own sessions
+  (`Geared.Accounts.analytics_filters/3`).
+
+  The dimensions of a drill link (`GearedWeb.Filters.path/4`) narrow the
+  list to the sessions behind a count of another page. Each dimension gets
+  its sessions from the module that made the count, so the list has the
+  rows of that count (`drilled/2`).
+  """
+
+  use GearedWeb, :live_view
+
+  on_mount {GearedWeb.DateRange, "30d"}
+
+  alias Geared.Analytics
+  alias Geared.Analytics.{Configs, Delivery, Mcp, Permissions, SessionList, Skills, ToolFailures}
+  alias GearedWeb.Table
+
+  @modes [{"Interactive", "interactive"}, {"Autonomous", "autonomous"}]
+  @outcomes [
+    {"Pull request", "pull_request"},
+    {"Commit, no pull request", "commit"},
+    {"No commit", "no_commit"}
+  ]
+  @filters ~w(agent mode outcome)
+  @dims ~w(skill config config_group approval tool_error error_kind tool mcp_server model repo mode outcome)
+
+  @doc "The columns of the table and of its CSV export."
+  def columns do
+    [
+      %{key: "session_id", label: "Session", numeric: false, csv: & &1.session_id},
+      %{key: "started", label: "Start", numeric: false, csv: & &1.started_local},
+      %{key: "person", label: "Person", numeric: false, csv: & &1.person},
+      %{key: "team", label: "Team", numeric: false, csv: & &1.team},
+      %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
+      %{key: "mode", label: "Mode", numeric: false, csv: &mode_label(&1.mode)},
+      %{key: "duration", label: "Duration (min)", numeric: true, csv: &minutes(&1.duration)},
+      %{key: "human", label: "Human time (min)", numeric: true, csv: &minutes(&1.human)},
+      %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost},
+      %{key: "commits", label: "Commits", numeric: true, csv: & &1.commits},
+      %{key: "pull_requests", label: "Pull requests", numeric: true, csv: & &1.pull_requests}
+    ]
+  end
+
+  @doc "All rows of the page for `params`, for the CSV export."
+  def export(range, access, params) do
+    t = table(params)
+    filters = DateRange.filters(range, access)
+    page = SessionList.list(filters, options(filters, params) ++ [sort: t.sort, dir: t.dir])
+    {:ok, "sessions", columns(), page.rows}
+  end
+
+  defp table(params), do: Table.params(params, columns(), {"started", "desc"})
+
+  defp options(filters, params) do
+    [
+      mode: if(params["mode"] in SessionList.modes(), do: params["mode"]),
+      outcome: if(params["outcome"] in SessionList.outcomes(), do: params["outcome"]),
+      sessions: drilled(filters, params)
+    ]
+  end
+
+  # The sessions of the drill dimensions of `params`, or nil without one.
+  # Several dimensions give the sessions in all of them.
+  defp drilled(filters, params) do
+    sources = [
+      {"skill", &Skills.session_ids(filters, &1)},
+      {"config", &Configs.session_ids(filters, &1)},
+      {"config_group", &Configs.group_session_ids(filters, &1)},
+      {"approval", &approval_sessions(filters, &1)},
+      {"tool_error", &Analytics.tool_error_sessions(filters, &1)},
+      {"tool", &Analytics.tool_sessions(filters, &1)},
+      {"mcp_server", &Mcp.session_ids(filters, &1)},
+      {"error_kind",
+       &ToolFailures.session_ids(
+         filters,
+         GearedWeb.ToolFailuresLive.scope(tool_scope(params)),
+         &1
+       )},
+      {"model", &Analytics.model_sessions(filters, &1)},
+      {"repo", &Delivery.repo_session_ids(filters, &1)}
+    ]
+
+    sets = for {key, ids} <- sources, value = blank(params[key]), do: MapSet.new(ids.(value))
+
+    case sets do
+      [] -> nil
+      [first | rest] -> rest |> Enum.reduce(first, &MapSet.intersection/2) |> MapSet.to_list()
+    end
+  end
+
+  # The failures of an error kind are those of the tool or the MCP server
+  # of the same link.
+  defp tool_scope(params),
+    do: %{"tool" => params["tool_error"], "mcp_server" => params["mcp_server"]}
+
+  # `approval` is a tool and an optional command prefix: "Bash git status".
+  # A tool name has no space. A tool alone is the row of the tool without a
+  # known command on the permissions page.
+  defp approval_sessions(filters, approval) do
+    case String.split(approval, " ", parts: 2) do
+      [tool, command] -> Permissions.session_ids(filters, tool, command)
+      [tool] -> Permissions.session_ids(filters, tool, nil)
+    end
+  end
+
+  defp blank(value) when value in [nil, ""], do: nil
+  defp blank(value) when is_binary(value), do: value
+  defp blank(_value), do: nil
+
+  defp minutes(seconds), do: Float.round(seconds / 60, 1)
+
+  defp mode_label(mode), do: @modes |> Enum.find(&(elem(&1, 1) == mode)) |> elem(0)
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    authorize(socket, params, :person, fn socket ->
+      filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+      opts = options(filters, params)
+
+      {page, table} =
+        Table.fetch(table(params), fn t ->
+          SessionList.list(
+            filters,
+            opts ++ [sort: t.sort, dir: t.dir, limit: Table.limit(t), offset: Table.offset(t)]
+          )
+        end)
+
+      selected = Map.new(@filters, &{&1, params[&1] || ""})
+
+      assign(socket,
+        rows: page.rows,
+        cost: page.cost,
+        table: table,
+        form:
+          to_form(
+            Map.merge(
+              selected,
+              Map.new(Keyword.take(opts, [:mode, :outcome]), fn {k, v} -> {"#{k}", v || ""} end)
+            )
+          ),
+        agents: Analytics.agents()
+      )
+    end)
+  end
+
+  @impl true
+  def handle_event("filter", params, socket) do
+    changes =
+      for key <- @filters, into: %{"page" => nil} do
+        {key, if(params[key] in [nil, ""], do: nil, else: params[key])}
+      end
+
+    {:noreply, push_patch(socket, to: Table.with_query(socket.assigns.range, changes))}
+  end
+
+  @impl true
+  def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
+
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
+      <.page_header eyebrow="Sessions">
+        All sessions
+        <:subtitle>
+          {DateRange.label(@range)}. The start, the duration, the human time and the cost count only the part of each session in this range.
+        </:subtitle>
+      </.page_header>
+
+      <.form
+        for={@form}
+        id="session-filters"
+        phx-change="filter"
+        class="grid grid-cols-2 gap-x-3 sm:grid-cols-3"
+      >
+        <.input
+          field={@form[:agent]}
+          type="select"
+          label="Agent"
+          options={[{"All agents", ""} | Enum.map(@agents, &{agent_label(&1), &1})]}
+        />
+        <.input field={@form[:mode]} type="select" label="Mode" options={[{"All", ""} | modes()]} />
+        <.input
+          field={@form[:outcome]}
+          type="select"
+          label="Outcome"
+          options={[{"All", ""} | outcomes()]}
+        />
+      </.form>
+
+      <Filters.bar
+        range={@range}
+        access={@access}
+        teams={@known_teams}
+        dims={dims()}
+        labels={labels()}
+      />
+
+      <.card
+        id="sessions"
+        title={"#{Table.count(@table.total)} sessions, #{if @cost, do: usd(@cost), else: "–"}"}
+      >
+        <div class="mb-3">
+          <Table.tools for="sessions-table" export="sessions" range={@range} total={@table.total} />
+        </div>
+        <.sessions_table id="sessions-table" rows={@rows} table={@table} range={@range} />
+        <Table.pager id="sessions-pager" table={@table} range={@range} />
+      </.card>
+    </Layouts.app>
+    """
+  end
+
+  defp modes, do: @modes
+  defp outcomes, do: @outcomes
+  defp dims, do: @dims
+
+  defp labels do
+    for {key, list} <- [{"mode", @modes}, {"outcome", @outcomes}],
+        {label, value} <- list,
+        into: %{},
+        do: {{key, value}, label}
+  end
+
+  @doc """
+  The table of sessions rows. With `table`, the headers sort the rows.
+  The person page shows its first rows without it.
+  """
+  attr :id, :string, required: true
+  attr :rows, :list, required: true
+  attr :range, :map, required: true
+  attr :table, Table, default: nil
+
+  def sessions_table(assigns) do
+    assigns = assign(assigns, columns: columns(), query: DateRange.query(assigns.range))
+
+    ~H"""
+    <div class="overflow-x-auto">
+      <table id={@id} class="w-full text-sm">
+        <thead>
+          <tr>
+            <%= for c <- @columns do %>
+              <Table.header :if={@table} column={c} table={@table} range={@range} />
+              <.th :if={!@table} numeric={c.numeric}>{c.label}</.th>
+            <% end %>
+          </tr>
+        </thead>
+        <tbody class="text-xs">
+          <tr
+            :for={row <- @rows}
+            id={"session-#{row.session_id}"}
+            class="border-t border-border transition-colors hover:bg-muted"
+          >
+            <td class="py-2.5 pr-4">
+              <.link
+                navigate={~p"/sessions/#{row.session_id}?#{@query}"}
+                class="font-mono text-xs hover:text-accent-ink"
+              >
+                {String.slice(row.session_id, 0, 8)}
+              </.link>
+            </td>
+            <td class="whitespace-nowrap py-2.5 pr-4 text-muted-foreground">
+              {Calendar.strftime(row.started_local, "%b %-d, %H:%M")}
+            </td>
+            <td class="py-2.5 pr-4">
+              <.link
+                :if={row.person}
+                navigate={~p"/people/#{row.person}?#{@query}"}
+                class="hover:text-accent-ink"
+              >
+                {row.person |> String.split("@") |> hd()}
+              </.link>
+              <span :if={!row.person} class="text-muted-foreground">–</span>
+            </td>
+            <td class="py-2.5 pr-4">
+              <.link
+                :if={row.team}
+                navigate={~p"/?#{Map.put(@query, :team, row.team)}"}
+                class="hover:text-accent-ink"
+              >
+                {row.team}
+              </.link>
+              <span :if={!row.team} class="text-muted-foreground">–</span>
+            </td>
+            <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
+            <td class="py-2.5 pr-4">{mode_label(row.mode)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.duration)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.human)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">
+              {if row.cost, do: usd(row.cost), else: "–"}
+            </td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{row.commits}</td>
+            <td class="py-2.5 text-right tabular-nums">{row.pull_requests}</td>
+          </tr>
+        </tbody>
+      </table>
+      <.empty :if={@rows == []} />
+    </div>
+    """
+  end
+end

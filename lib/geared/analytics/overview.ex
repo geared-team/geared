@@ -26,6 +26,12 @@ defmodule Geared.Analytics.Overview do
     The other repositories use the merge rule: reverted on the default
     branch, or the checks on the merge commit (or the pushed commit)
     failed.
+  - The size of a delivery is the lines added plus the lines deleted of a
+    merged pull request. A direct push has no line counts, so
+    `median_size` is the median over the merged pull requests of
+    interactive sessions with line counts, the deliveries of Leverage, and
+    `sized` is their count. A size does not change Leverage: it shows when
+    Leverage rose only because the changes became smaller.
   - Human attention is the human time of `Geared.Analytics.Timing`: for
     each person, the union of the human segments of their interactive
     sessions in the window. The total is the sum over the people, so a
@@ -35,36 +41,37 @@ defmodule Geared.Analytics.Overview do
     work that did not ship counts too.
   - A number that Geared cannot know is nil, never zero. `Geared.Analytics.Answers`
     turns nil into a sentence that says why.
-  - The team rows follow the minimum group (`Geared.Analytics.Privacy`).
-    `withheld` is true when the total must not show, because it would give
-    the numbers of a small team by subtraction.
   """
 
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.{Delivery, Privacy, Timing}
+  alias Geared.Analytics.{Delivery, Stats, Timing}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   @doc """
   The numbers for one window: `total` and a list of `teams`. `human` is the
   result of `Geared.Analytics.Timing.human_seconds/1` for the window, when
   the caller has it already.
+
+  When `human` also has `days`, a map from each UTC day of the window to
+  its human seconds, `total.days` has one row for each of these days: the
+  deliveries, the deliveries of interactive sessions, the escaped
+  deliveries, the spend and the human hours of the day. The rows add up to
+  the total. `Geared.Analytics.period/1` resamples them for the interval
+  of a change. Without `days`, `total.days` is nil.
   """
   def overview(filters, human \\ nil) do
     deploy_repos = Deployments.deploy_repos()
-    # The minimum group needs the deliveries of all agents
-    # (`Geared.Analytics.Privacy.cells/2`), so the agent filter applies here.
-    all_agents = Map.put(filters, :agent, nil)
-    delivered = merged_prs(all_agents) ++ direct_deliveries(all_agents)
-    resolved = linked_prs(all_agents, :resolved_at)
+    delivered = merged_prs(filters) ++ direct_deliveries(filters)
+    resolved = linked_prs(filters, :resolved_at)
     teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
-    cells = Privacy.cells(filters, team_pairs(delivered ++ resolved, filters, teams))
-    deliveries = delivered |> Enum.filter(&agent?(filters, &1)) |> deliveries(filters, teams)
+    deliveries = deliveries(delivered, filters, teams)
     human = human || Timing.human_seconds(filters)
-    spend = spend(filters)
-    resolved = resolved |> Enum.filter(&agent?(filters, &1)) |> with_team(filters, teams)
+    spend_rows = spend_rows(filters)
+    spend = sum_spend(spend_rows)
+    resolved = with_team(resolved, filters, teams)
 
     names =
       [Map.keys(human.teams), Map.keys(spend), Enum.map(deliveries, & &1.team)]
@@ -72,26 +79,20 @@ defmodule Geared.Analytics.Overview do
       |> Enum.uniq()
       |> Enum.sort_by(&(&1 || "~"))
 
-    team_numbers = fn label, teams ->
-      numbers(
-        label,
-        Enum.filter(deliveries, &(&1.team in teams)),
-        Enum.sum_by(teams, &Map.get(human.teams, &1, 0.0)),
-        Enum.sum_by(teams, &(spend |> Map.get(&1, %{}) |> Map.get(:spend, 0.0))),
-        Enum.sum_by(teams, &(spend |> Map.get(&1, %{}) |> Map.get(:idle, 0.0))),
-        Enum.filter(resolved, &(&1.team in teams)),
-        deploy_repos
-      )
-    end
+    team_rows =
+      Enum.map(names, fn team ->
+        cost = Map.get(spend, team, %{spend: 0.0, idle: 0.0})
 
-    {team_rows, total_shown?} =
-      names
-      |> Enum.map(&team_numbers.(&1, [&1]))
-      |> min_group(
-        filters,
-        Privacy.team_people(filters, cells),
-        &team_numbers.(Privacy.other(), &1)
-      )
+        numbers(
+          team,
+          Enum.filter(deliveries, &(&1.team == team)),
+          Map.get(human.teams, team, 0.0),
+          cost.spend,
+          cost.idle,
+          Enum.filter(resolved, &(&1.team == team)),
+          deploy_repos
+        )
+      end)
 
     total =
       numbers(
@@ -104,38 +105,36 @@ defmodule Geared.Analytics.Overview do
         deploy_repos
       )
 
+    days = human[:days] && days(human.days, deliveries, spend_rows, deploy_repos)
+
     %{
-      total: total,
+      total: Map.put(total, :days, days),
       teams: team_rows,
-      withheld: not total_shown? or Privacy.withheld?(filters, cells),
       coverage: Delivery.hook_coverage(filters)
     }
   end
 
-  # The minimum group of a breakdown by team. A view for one person shows
-  # all rows: the role rules decide who may see it.
-  defp min_group(rows, %{person: person}, _people, _other) when is_binary(person),
-    do: {rows, true}
+  defp days(human_days, deliveries, spend_rows, deploy_repos) do
+    by_day = Enum.group_by(deliveries, &DateTime.to_date(&1.at))
 
-  defp min_group(rows, filters, people, other),
-    do: Privacy.breakdown(rows, people, other, Privacy.visible(filters))
+    spend =
+      Enum.reduce(spend_rows, %{}, fn r, acc ->
+        Map.update(acc, r.day, r.spend, &(&1 + r.spend))
+      end)
 
-  @doc """
-  The team and the agent of each delivery and each resolved pull request
-  in the filters, for all agents, as in `overview/1`, without duplicates.
-  The minimum group counts these teams also without a session in the
-  window (`Geared.Analytics.Privacy.cells/2`).
-  """
-  def delivery_teams(filters) do
-    filters = Map.put(filters, :agent, nil)
-    prs = merged_prs(filters) ++ direct_deliveries(filters) ++ linked_prs(filters, :resolved_at)
-    team_pairs(prs, filters, session_teams(Enum.map(prs, & &1.session_id)))
+    for {day, seconds} <- Enum.sort_by(human_days, &elem(&1, 0), Date) do
+      delivered = Map.get(by_day, day, [])
+
+      %{
+        day: day,
+        deliveries: length(delivered),
+        interactive: Enum.count(delivered, &(&1.mode != :autonomous)),
+        escaped: Enum.count(delivered, &Deployments.escaped?(&1, deploy_repos)),
+        spend: Map.get(spend, day, 0.0),
+        hours: seconds / 3600
+      }
+    end
   end
-
-  defp team_pairs(prs, filters, owners),
-    do: prs |> with_team(filters, owners) |> Enum.map(&{&1.team, &1.agent}) |> Enum.uniq()
-
-  defp agent?(filters, row), do: is_nil(filters[:agent]) or row.agent == filters[:agent]
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
     count = length(deliveries)
@@ -154,16 +153,24 @@ defmodule Geared.Analytics.Overview do
     checked = Enum.filter(merged, &(&1.surviving_lines && &1.additions && &1.additions > 0))
     rework_known = Enum.filter(merged, &(&1.commits_after_open != nil))
 
+    sizes =
+      for %{kind: :pull_request, additions: added, deletions: deleted} = d <- deliveries,
+          d.mode != :autonomous and is_integer(added) and is_integer(deleted),
+          do: added + deleted
+
     %{
       team: team,
       deliveries: count,
       direct: Enum.count(deliveries, &(&1.kind == :direct)),
       autonomous_deliveries: autonomous,
+      interactive: count - autonomous,
       human_hours: hours,
       spend: spend,
       ratio: if(count > autonomous and hours > 0, do: (count - autonomous) / hours),
       spend_per_delivery: if(count > 0 and spend > 0, do: spend / count),
       idle_share: if(spend > 0, do: idle / spend),
+      median_size: Stats.quantile(sizes, 0.5),
+      sized: length(sizes),
       survival:
         if(checked != [],
           do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
@@ -217,6 +224,7 @@ defmodule Geared.Analytics.Overview do
       where: d.committed_at >= ^filters.since and d.committed_at < ^filters.until,
       select: %{
         repo: d.repo,
+        at: d.committed_at,
         session_id: d.session_id,
         agent: d.agent,
         reverted_at: d.reverted_at,
@@ -256,8 +264,10 @@ defmodule Geared.Analytics.Overview do
         select: %{
           url: p.url,
           repo: p.repo,
+          at: p.merged_at,
           state: p.state,
           additions: p.additions,
+          deletions: p.deletions,
           surviving_lines: p.surviving_lines,
           commits_after_open: p.commits_after_open,
           reverted_at: p.reverted_at,
@@ -291,21 +301,31 @@ defmodule Geared.Analytics.Overview do
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
   def total_spend(filters), do: filters |> spend() |> Map.values() |> Enum.sum_by(& &1.spend)
 
-  # The spend of each team, and the spend of sessions without a commit and
-  # without a pull request link (`idle`). A research or operations session
-  # is one of them, so idle spend is not waste by itself. A subagent thread
-  # counts with the commits of its main session.
-  defp spend(filters, group \\ "team") do
+  defp spend(filters, group \\ "team"), do: filters |> spend_rows(group) |> sum_spend()
+
+  # The spend of each team and UTC day, and the spend of sessions without a
+  # commit and without a pull request link (`idle`). A research or
+  # operations session is one of them, so idle spend is not waste by
+  # itself. A subagent thread counts with the commits of its main session.
+  # A row covers one hour or one UTC day, so its first event gives its day.
+  defp spend_rows(filters, group \\ "team") do
     Rollups.all(
       "session_hours",
       filters,
       """
-      SELECT #{group} AS key, coalesce(sum(cost), 0) AS spend,
+      SELECT #{group} AS key, first::date AS day, coalesce(sum(cost), 0) AS spend,
         coalesce(sum(cost) FILTER (WHERE NOT delivered), 0) AS idle
-      FROM rows WHERE requests > 0 GROUP BY #{group}
+      FROM rows WHERE requests > 0 GROUP BY 1, 2
       """
     )
-    |> Map.new(&{&1.key, &1})
+  end
+
+  defp sum_spend(rows) do
+    rows
+    |> Enum.group_by(& &1.key)
+    |> Map.new(fn {key, rs} ->
+      {key, %{spend: Enum.sum_by(rs, & &1.spend), idle: Enum.sum_by(rs, & &1.idle)}}
+    end)
   end
 
   @doc """
@@ -317,8 +337,8 @@ defmodule Geared.Analytics.Overview do
 
   The rows add up to `overview/1` for deliveries, human hours and spend.
   The ratios of the total are not the mean of the ratios of the people.
-  The minimum group does not apply: the role rules decide who may see the
-  rows (`Geared.Accounts.analytics_filters/3`). `human` is the result of
+  The role rules decide who may see the rows
+  (`Geared.Accounts.analytics_filters/3`). `human` is the result of
   `Geared.Analytics.Timing.human_seconds/1` for the window, when the caller
   has it already.
   """
@@ -369,27 +389,13 @@ defmodule Geared.Analytics.Overview do
   def leverage_trail(filters, human \\ %{}) do
     for {since, until} = key <- trail_windows(filters) do
       window = %{filters | since: since, until: until}
-      {until, window |> trail_teams(human[key]) |> trail_min_group(window)}
+      {until, trail_teams(window, human[key])}
     end
     |> Enum.flat_map(fn {until, teams} ->
       for {team, hours, deliveries} <- teams,
           do: %{team: team, until: until, hours: hours, deliveries: deliveries}
     end)
     |> Enum.group_by(& &1.team)
-  end
-
-  # The minimum group of the teams of one week: a small team has no dot,
-  # and the small teams together get one when they are large enough.
-  defp trail_min_group(teams, window) do
-    rows = for {team, hours, deliveries} <- teams, do: %{team: team, h: hours, d: deliveries}
-
-    other = fn small ->
-      rows = Enum.filter(rows, &(&1.team in small))
-      %{h: Enum.sum_by(rows, & &1.h), d: Enum.sum_by(rows, & &1.d)}
-    end
-
-    {rows, _total_shown?} = min_group(rows, window, Privacy.team_people(window), other)
-    for %{h: hours, d: deliveries} = row <- rows, do: {row.team, hours, deliveries}
   end
 
   # The teams of `overview/1` for one window, with only the human hours and

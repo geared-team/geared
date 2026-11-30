@@ -8,6 +8,10 @@ defmodule Geared.Ingest.Hook do
   - The pull request URL of `gh pr create`.
   - The commit SHA and the repository after `git commit`.
 
+  Every row also keeps the GitHub repository of `x-geared-repo` as `repo`,
+  so the first row of a session (`SessionStart`) gives the repository where
+  the session started.
+
   The client sends them as `pr_urls` and `commit_sha`, and the command and
   its output stay on the machine. Older clients sent the command and its
   output, and Geared reads the facts from them (`shell_facts/3`).
@@ -32,8 +36,8 @@ defmodule Geared.Ingest.Hook do
   - `UserPromptSubmit`: the start of a turn, with `prompt_id` and
     `prompt_origin` (`Geared.Analytics.Timing`).
   - `SessionStart`: hashes of the configuration files that the client sends
-    in `geared_config`, for comparing configurations, and the names and
-    scopes of the installed skills (`installed_skills/1`).
+    in `geared_config`, for comparing configurations, and the names,
+    scopes and lengths of the installed skills (`installed_skills/1`).
 
   Other lifecycle events are signal rows (`Geared.Activity.Event.signals/0`):
   `notification`, `permission_request`, `tool_failure`, `session_end`,
@@ -45,7 +49,8 @@ defmodule Geared.Ingest.Hook do
   values from a short list. Geared keeps each field only when its value is
   in the value set of `fields/2`, and drops the rest. The one exception is
   the skill names of a session start: names that a person chose, with caps
-  on their length and number, never the content of a skill.
+  on their length and number, and the lengths of each description and
+  skill text, never the content of a skill.
 
   A subagent belongs to the session of its main thread: Claude Code and
   Codex send that session ID in `session_id`, and the subagent in
@@ -125,7 +130,7 @@ defmodule Geared.Ingest.Hook do
       session_id: session,
       time: time,
       attributes: Map.merge(team(headers["x-geared-team"]), person(body["user_email"])),
-      data: Map.merge(thread, fields(body, @every))
+      data: thread |> Map.merge(fields(body, @every)) |> Map.merge(repo(headers))
     }
 
     event = body["hook_event_name"]
@@ -290,16 +295,21 @@ defmodule Geared.Ingest.Hook do
 
   @max_skills 100
   @max_skill_name 64
+  @max_bytes %{"description_bytes" => 100_000, "body_bytes" => 1_000_000}
   @skill_scopes ~w(project personal)
 
   @doc """
   The installed skills of a session start, from the `skills` list of the
   client: `%{"name", "scope"}` maps, with `"folder"` when the folder name
-  differs from the name. The scope is `project` or `personal`. A name loses
-  its control characters and keeps at most #{@max_skill_name} characters, and
-  the list keeps at most #{@max_skills} skills, the same caps as the client.
-  An entry without a name or with another scope is dropped. Returns nil
-  when the client sent no list (an older client sends a hash).
+  differs from the name, and the lengths that the client sent as integers of
+  0 or more: `"description_bytes"` (the description, at most
+  #{@max_bytes["description_bytes"]}) and `"body_bytes"` (the skill text
+  after the front matter, at most #{@max_bytes["body_bytes"]}). The scope is
+  `project` or `personal`. A name loses its control characters and keeps at
+  most #{@max_skill_name} characters, and the list keeps at most
+  #{@max_skills} skills, the same caps as the client. An entry without a name or with
+  another scope is dropped. Returns nil when the client sent no list (an
+  older client sends a hash).
   """
   def installed_skills(skills) when is_list(skills) do
     skills
@@ -308,11 +318,16 @@ defmodule Geared.Ingest.Hook do
         name = skill_name(name)
         folder = skill_name(skill["folder"])
 
-        cond do
-          name in [nil, ""] -> []
-          folder in [nil, "", name] -> [%{"name" => name, "scope" => scope}]
-          true -> [%{"name" => name, "scope" => scope, "folder" => folder}]
-        end
+        entry =
+          for {key, max} <- @max_bytes,
+              n = skill[key],
+              is_integer(n) and n >= 0,
+              into: %{"name" => name, "scope" => scope},
+              do: {key, min(n, max)}
+
+        entry = if folder in [nil, "", name], do: entry, else: Map.put(entry, "folder", folder)
+
+        if name in [nil, ""], do: [], else: [entry]
 
       _ ->
         []
@@ -501,6 +516,16 @@ defmodule Geared.Ingest.Hook do
       DateTime.add(time, 0, :microsecond)
     else
       _ -> now
+    end
+  end
+
+  # The GitHub repository of the folder where the agent runs, on every hook
+  # row, so a session without a commit has its repository too
+  # (`Geared.Analytics.Delivery`).
+  defp repo(headers) do
+    case github_repo(headers["x-geared-repo"]) do
+      nil -> %{}
+      repo -> %{"repo" => repo}
     end
   end
 

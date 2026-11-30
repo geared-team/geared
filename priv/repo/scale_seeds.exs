@@ -211,6 +211,9 @@ session = fn person, team, repos, date, day ->
               ]
         }
       else
+        # Codex counts cached tokens inside the input tokens.
+        input = trunc(uniform.(20_000, 120_000))
+
         %{
           "timeUnixNano" => nanos.(at),
           "body" => %{"stringValue" => "codex.sse_event"},
@@ -220,8 +223,8 @@ session = fn person, team, repos, date, day ->
                 mode,
                 attr.("event.kind", "response.completed"),
                 attr.("model", "gpt-5.6-terra"),
-                attr.("input_token_count", trunc(uniform.(20_000, 120_000))),
-                attr.("cached_token_count", trunc(uniform.(15_000, 100_000))),
+                attr.("input_token_count", input),
+                attr.("cached_token_count", min(trunc(uniform.(15_000, 100_000)), input)),
                 attr.("output_token_count", trunc(uniform.(300, 4000)))
               ]
         }
@@ -271,21 +274,7 @@ session = fn person, team, repos, date, day ->
       }
     end
 
-  decisions =
-    for i <- 1..3, agent == "claude_code", not autonomous, :rand.uniform() < 0.3 do
-      %{
-        "timeUnixNano" => nanos.(DateTime.add(start, i * 300)),
-        "body" => %{"stringValue" => "claude_code.tool_decision"},
-        "attributes" =>
-          ids ++
-            [
-              attr.("tool_name", "Bash"),
-              attr.("tool_use_id", "#{id}-t#{i}"),
-              attr.("decision", "accept"),
-              attr.("source", "user_temporary")
-            ]
-      }
-    end
+  decided = for i <- 1..3, agent == "claude_code", not autonomous, :rand.uniform() < 0.3, do: i
 
   skills =
     for {name, size} <- [{"elixir", 9_000}, {"phoenix", 14_000}, {"ecto", 11_000}, {"humanizer", 6_000}],
@@ -311,6 +300,23 @@ session = fn person, team, repos, date, day ->
     for turn <- 1..max(1, trunc(hours * 2)), not autonomous do
       ended = DateTime.add(start, trunc(turn / (hours * 2 + 1) * hours * 3600))
       {ended, DateTime.add(ended, trunc(uniform.(20, 600))), Enum.random([8, 12, 40, 120, 400, 900])}
+    end
+
+  # As in real captures, a decision comes in a turn: after the first prompt.
+  decisions =
+    for i <- decided, {_ended, first, _length} <- Enum.take(turns, 1) do
+      %{
+        "timeUnixNano" => nanos.(DateTime.add(first, i * 30)),
+        "body" => %{"stringValue" => "claude_code.tool_decision"},
+        "attributes" =>
+          ids ++
+            [
+              attr.("tool_name", "Bash"),
+              attr.("tool_use_id", "#{id}-t#{i}"),
+              attr.("decision", "accept"),
+              attr.("source", "user_temporary")
+            ]
+      }
     end
 
   prompts =

@@ -1,0 +1,337 @@
+defmodule GearedWeb.Table do
+  @moduledoc """
+  One pattern for the long tables of the pages:
+
+  - The page shows 50 rows of the full, sorted list, with page links at
+    the bottom and the total count. The URL holds `page`, `sort` and `dir`,
+    next to the range and the filters, so a link and the back button give
+    the same rows.
+  - A table is a list of columns: `%{key, label, numeric, csv}`. `key` is
+    the sort key, or nil for a column without a sort. `csv` gives the raw
+    value of a row. A column can have a `sort` function when its CSV value
+    does not sort (`sort/3`). The HTML table and the CSV export read the
+    same list, so their headers are the same.
+  - "Export CSV" (`GearedWeb.ExportController`) downloads all rows of the
+    same query. "Copy as text" copies the visible page as a Markdown table.
+
+  The rows come from SQL with `limit/1` and `offset/1`, or from a list in
+  memory with `slice/2`.
+  """
+
+  use GearedWeb, :html
+
+  @per 50
+
+  defstruct page: 1, per: @per, sort: nil, dir: "desc", total: 0
+
+  @doc """
+  The table state of the URL `params`. `columns` give the sort keys and
+  `{sort, dir}` is the sort without a valid `sort` param. Another sort key
+  without a `dir` param starts with text from A to Z and numbers from the
+  largest.
+  """
+  def params(params, columns, {default_sort, default_dir}) do
+    keys = for %{key: key} <- columns, key, do: key
+    sort = if params["sort"] in keys, do: params["sort"], else: default_sort
+
+    dir =
+      cond do
+        params["dir"] in ~w(asc desc) -> params["dir"]
+        sort == default_sort -> default_dir
+        true -> columns |> Enum.find(&(&1.key == sort)) |> first_dir()
+      end
+
+    page =
+      case Integer.parse(params["page"] || "") do
+        {n, ""} when n > 0 -> n
+        _ -> 1
+      end
+
+    %__MODULE__{page: page, sort: sort, dir: dir}
+  end
+
+  defp first_dir(%{numeric: numeric}), do: if(numeric, do: "desc", else: "asc")
+
+  def limit(%__MODULE__{per: per}), do: per
+  def offset(%__MODULE__{page: page, per: per}), do: (page - 1) * per
+
+  @doc """
+  The page of `fetch`, a function of the table state that returns a map
+  with the `rows` of the page and the `total` count. Returns that map and
+  the table state with the total. A page after the last one, for example
+  after a change of the range, gives the first page.
+  """
+  def fetch(%__MODULE__{} = t, fetch) do
+    case fetch.(t) do
+      %{rows: []} when t.page > 1 -> fetch(%{t | page: 1}, fetch)
+      %{total: total} = page -> {page, %{t | total: total}}
+    end
+  end
+
+  @doc "The rows of the page of a sorted list in memory, and the table state."
+  def slice(rows, %__MODULE__{} = t) do
+    {page, t} = fetch(t, &%{rows: Enum.slice(rows, offset(&1), &1.per), total: length(rows)})
+    {page.rows, t}
+  end
+
+  @doc """
+  Sorts rows in memory by the column of the sort key: by its `sort`
+  function when it has one, else by its `csv` value. A row without a value
+  sorts last in both directions. Rows with the same value keep their order.
+  """
+  def sort(rows, %__MODULE__{sort: sort, dir: dir}, columns) do
+    column = Enum.find(columns, &(&1.key == sort))
+    value = column[:sort] || column.csv
+    {valued, empty} = Enum.split_with(rows, &(value.(&1) != nil))
+    order = if dir == "asc", do: :asc, else: :desc
+
+    sorter =
+      if match?([%DateTime{} | _], Enum.map(Enum.take(valued, 1), value)),
+        do: {order, DateTime},
+        else: order
+
+    Enum.sort_by(valued, value, sorter) ++ empty
+  end
+
+  @doc """
+  The rows as CSV, with the labels of `columns` as headers. A nil is an
+  empty cell. A text that starts with `=`, `+`, `-` or `@` gets a `'`
+  first, so a spreadsheet does not run it as a formula.
+  """
+  def csv(columns, rows) do
+    lines = [
+      Enum.map(columns, & &1.label) | for(row <- rows, do: Enum.map(columns, & &1.csv.(row)))
+    ]
+
+    Enum.map(lines, &[Enum.map_intersperse(&1, ",", fn v -> cell(v) end), "\r\n"])
+  end
+
+  defp cell(nil), do: ""
+  defp cell(v) when is_float(v), do: :erlang.float_to_binary(v, [:short])
+  defp cell(v) when is_integer(v), do: Integer.to_string(v)
+  defp cell(%DateTime{} = t), do: t |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+
+  defp cell(%NaiveDateTime{} = t),
+    do: t |> NaiveDateTime.truncate(:second) |> NaiveDateTime.to_iso8601()
+
+  defp cell(true), do: "true"
+  defp cell(false), do: "false"
+
+  defp cell(v) when is_binary(v) do
+    v = if String.starts_with?(v, ~w(= + - @)), do: "'" <> v, else: v
+
+    if String.contains?(v, [",", "\"", "\n", "\r"]),
+      do: ["\"", String.replace(v, "\"", "\"\""), "\""],
+      else: v
+  end
+
+  @doc "The URL of the current page with `changes` to its query."
+  def with_query(%{path: path, query: query}, changes) do
+    query =
+      Enum.reduce(changes, query, fn
+        {k, nil}, q -> Map.delete(q, to_string(k))
+        {k, v}, q -> Map.put(q, to_string(k), v)
+      end)
+
+    if query == %{}, do: path, else: path <> "?" <> URI.encode_query(query)
+  end
+
+  @doc "A whole number with thousands separators: 3057 is \"3,057\"."
+  def count(n), do: n |> Integer.to_string() |> String.replace(~r/\B(?=(\d{3})+$)/, ",")
+
+  @doc """
+  A header cell. With a sort key, the label links to the sort by that
+  column: first in its first direction, then in the other. A new sort
+  starts on the first page.
+  """
+  attr :column, :map, required: true
+  attr :table, __MODULE__, required: true
+  attr :range, :map, required: true, doc: "the `GearedWeb.DateRange` of the page, for the URL"
+
+  def header(assigns) do
+    %{column: column, table: t} = assigns
+
+    next =
+      cond do
+        column.key != t.sort -> first_dir(column)
+        t.dir == "desc" -> "asc"
+        true -> "desc"
+      end
+
+    assigns = assign(assigns, next: next)
+
+    ~H"""
+    <.th numeric={@column.numeric}>
+      <.link
+        :if={@column.key}
+        patch={with_query(@range, sort: @column.key, dir: @next, page: nil)}
+        id={"sort-#{@column.key}"}
+        class={[
+          "inline-flex items-center gap-0.5 hover:text-foreground",
+          @table.sort == @column.key && "text-foreground"
+        ]}
+      >
+        {@column.label}
+        <.icon
+          :if={@table.sort == @column.key}
+          name={if @table.dir == "asc", do: "hero-chevron-up-micro", else: "hero-chevron-down-micro"}
+          class="size-3"
+        />
+      </.link>
+      <span :if={!@column.key}>{@column.label}</span>
+    </.th>
+    """
+  end
+
+  @doc "The row count and the page links, under the table."
+  attr :id, :string, required: true
+  attr :table, __MODULE__, required: true
+  attr :range, :map, required: true
+
+  def pager(assigns) do
+    t = assigns.table
+    last = max(div(t.total + t.per - 1, t.per), 1)
+    pages = Enum.uniq([1 | Enum.to_list(max(t.page - 2, 1)..min(t.page + 2, last)//1)] ++ [last])
+
+    assigns =
+      assign(assigns,
+        first: min(offset(t) + 1, t.total),
+        last_row: min(offset(t) + t.per, t.total),
+        last: last,
+        pages: pages
+      )
+
+    ~H"""
+    <nav
+      id={@id}
+      aria-label="Pages"
+      class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+    >
+      <span class="tabular-nums">
+        Showing {count(@first)} to {count(@last_row)} of {count(@table.total)}
+      </span>
+      <span :if={@last > 1} class="flex items-center gap-1">
+        <.page_link :if={@table.page > 1} range={@range} page={@table.page - 1} label="Previous" />
+        <%= for {p, i} <- Enum.with_index(@pages) do %>
+          <span :if={i > 0 and p - Enum.at(@pages, i - 1) > 1} class="px-1">…</span>
+          <.page_link range={@range} page={p} label={count(p)} current={p == @table.page} />
+        <% end %>
+        <.page_link :if={@table.page < @last} range={@range} page={@table.page + 1} label="Next" />
+      </span>
+    </nav>
+    """
+  end
+
+  attr :range, :map, required: true
+  attr :page, :integer, required: true
+  attr :label, :string, required: true
+  attr :current, :boolean, default: false
+
+  defp page_link(assigns) do
+    ~H"""
+    <.link
+      patch={with_query(@range, page: if(@page == 1, do: nil, else: @page))}
+      aria-current={@current && "page"}
+      class={[
+        "rounded-md px-2 py-1 tabular-nums transition",
+        if(@current,
+          do: "bg-primary text-primary-foreground",
+          else: "hover:bg-muted hover:text-foreground"
+        )
+      ]}
+    >
+      {@label}
+    </.link>
+    """
+  end
+
+  @doc """
+  "Export CSV" and "Copy as text" for the table with the DOM ID `for`.
+  The export link has the query of the page, so the CSV has the same
+  range, filters and sort.
+  """
+  attr :for, :string, required: true
+  attr :export, :string, required: true, doc: "the table name of `GearedWeb.ExportController`"
+  attr :range, :map, required: true
+  attr :total, :integer, required: true
+
+  def tools(assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-center gap-2">
+      <.button
+        id={"#{@for}-export"}
+        href={"/export/#{@export}?" <> URI.encode_query(Map.delete(@range.query, "page"))}
+      >
+        <.icon name="hero-arrow-down-tray-micro" class="size-4" />
+        Export {count(@total)} {if @total == 1, do: "row", else: "rows"} as CSV
+      </.button>
+      <.copy id={"#{@for}-copy"} table={@for} />
+    </div>
+    """
+  end
+
+  @doc """
+  "Copy as text": copies the Markdown of the table with the DOM ID
+  `table`, or the text of the element with the DOM ID `text`. The button
+  reads the element at the click, so the text follows each patch of the
+  page.
+  """
+  attr :id, :string, required: true
+  attr :table, :string, default: nil
+  attr :text, :string, default: nil
+
+  def copy(assigns) do
+    ~H"""
+    <span id={@id} phx-hook=".CopyTable" phx-update="ignore" data-table={@table} data-text={@text}>
+      <.button type="button">
+        <.icon name="hero-clipboard-document-micro" class="size-4" />
+        <span data-label>Copy as text</span>
+      </.button>
+    </span>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyTable">
+      // Copies the rows of a table as a Markdown table, or the text of an
+      // element. When the browser refuses the clipboard, the text shows
+      // selected in a box instead.
+      export default {
+        mounted() {
+          this.el.querySelector("button").addEventListener("click", () => this.copy())
+        },
+        markdown() {
+          if (this.el.dataset.text) return document.getElementById(this.el.dataset.text).textContent
+          const table = document.getElementById(this.el.dataset.table)
+          // A header shows in capitals with CSS, so it uses the source text.
+          const text = (cell) =>
+            (cell.tagName === "TH" ? cell.textContent : cell.innerText)
+              .replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")
+          const rows = [...table.querySelectorAll("tr")].map((tr) => [...tr.cells].map(text))
+          const line = (cells) => `| ${cells.join(" | ")} |`
+          const [head, ...body] = rows
+          return [line(head), line(head.map(() => "---")), ...body.map(line)].join("\n")
+        },
+        copy() {
+          const markdown = this.markdown()
+          const label = this.el.querySelector("[data-label]")
+          const done = () => {
+            label.textContent = "Copied"
+            setTimeout(() => (label.textContent = "Copy as text"), 2000)
+          }
+          const select = () => {
+            let box = this.el.querySelector("textarea")
+            if (!box) {
+              box = document.createElement("textarea")
+              box.readOnly = true
+              box.className = "mt-2 block h-40 w-full max-w-xl rounded-lg border border-input bg-card p-2 font-mono text-xs"
+              this.el.appendChild(box)
+            }
+            box.value = markdown
+            box.select()
+            label.textContent = "Press Ctrl+C or ⌘C"
+          }
+          if (navigator.clipboard) navigator.clipboard.writeText(markdown).then(done, select)
+          else select()
+        }
+      }
+    </script>
+    """
+  end
+end

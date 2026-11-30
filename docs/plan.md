@@ -45,7 +45,7 @@ Both audiences use the same code and the same data model. The mode changes the a
 
 ## 2. Principles
 
-1. **Teams, not people, for managers.** Managers see aggregates for groups of at least 5 developers. Nobody sees a ranking of people. A developer always sees their own data.
+1. **Coaching, not surveillance.** A lead sees the data of their teams, for a team of any size. Nobody sees a ranking of people. A developer always sees their own data and who can see it (`docs/vision.md`, rule 8).
 2. **Agent-neutral.** Claude Code and Codex data go into one model at the ingest boundary. Charts do not have branches for each agent.
 3. **Trends first.** Every number shows its change compared to the previous period. Totals alone do not show if something improves.
 4. **Honest labels.** Geared labels estimates as estimates. Lines of code are volume, not value.
@@ -223,7 +223,7 @@ One page for one session. It shows prompts, model requests, tool calls, decision
   - Developer: their own personal view, and team aggregates.
   - Team lead: aggregates for their teams.
   - Admin: all teams, settings, tokens and budgets.
-- **Minimum group size.** A team view needs at least 5 active developers in the time range. Below that, Geared shows a notice and no numbers. The admin can change the limit.
+- **Team size.** A team view shows its numbers for teams of all sizes, also for a team of one person. The roles decide who sees which person.
 - **Team membership.** Geared maps the pseudonymous user to a team from the ingest token, a CSV upload or SCIM. It does not depend on `team.name` from the client.
 - **Scale.** Geared partitions `metric_points` and `events` by month. A background job builds daily rollups by team, agent and model. Dashboard queries read the rollups.
 - **Deployment.** A Docker image and a Docker Compose file with Postgres. A Helm chart comes later.
@@ -261,7 +261,7 @@ The dashboard shows these labels next to the values:
    - Permission prompt report and allowlist suggestions.
    - Done when a new user sees 30 days of history within 5 minutes of the first start.
 3. **Team mode**
-   - Ingest tokens, SSO, roles and minimum group size.
+   - Ingest tokens, SSO and roles.
    - Pseudonymous identity, rollups, budgets and alerts.
    - Weekly digest.
    - Done when two teams send data with separate tokens and each lead sees only their team.

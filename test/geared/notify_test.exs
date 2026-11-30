@@ -146,8 +146,7 @@ defmodule Geared.NotifyTest do
       assert Enum.all?(alerts, &(&1.webhook == @webhook and &1.setting.id == global.id))
     end
 
-    test "an alert of a small team goes only to its own webhook" do
-      Geared.DataCase.min_group_size(3)
+    test "the alerts of teams of one person go to the webhook of the team, else to the webhook for all teams" do
       now = ~U[2026-11-20 12:00:00Z]
       setting(%{"team" => "", "budget_usd" => "20", "slack_webhook" => @webhook})
       setting(%{"team" => "data", "budget_usd" => "10"})
@@ -155,22 +154,14 @@ defmodule Geared.NotifyTest do
       session("d1", "data", 11.0, ~U[2026-11-20 10:00:00Z])
       session("o1", "ops", 11.0, ~U[2026-11-20 10:00:00Z])
 
-      # The team sees its own spend. The webhook for all teams gets nothing,
-      # because each total would give the spend of one person.
       alerts = alerts(Notify.due(now))
-      assert Enum.all?(alerts, &(&1.team == "ops" and &1.webhook == @webhook <> "ops"))
-      assert length(alerts) == 2
-
-      # With enough people, the webhook for all teams gets the alerts.
-      for id <- ~w(d2 d3), do: session(id, "data", 0.0, ~U[2026-11-20 10:00:00Z])
-      for id <- ~w(o2 o3), do: session(id, "ops", 0.0, ~U[2026-11-20 10:00:00Z])
-      alerts = alerts(Notify.due(now))
+      assert Enum.count(alerts, &(&1.team == "ops" and &1.webhook == @webhook <> "ops")) == 2
       assert Enum.count(alerts, &(&1.team == "data" and &1.webhook == @webhook)) == 2
       assert Enum.count(alerts, &(is_nil(&1.team) and &1.webhook == @webhook)) == 2
+      assert length(alerts) == 6
     end
 
     test "only an admin opens the settings page with the spend of each team", %{conn: conn} do
-      Geared.DataCase.min_group_size(3)
       setting(%{"team" => "data", "budget_usd" => "10"})
       session("d1", "data", 4.0, DateTime.add(DateTime.utc_now(), -60))
 
@@ -290,7 +281,9 @@ defmodule Geared.NotifyTest do
 
     digest = Notify.digest("platform")
     [ratio, friction, slip] = digest.answers
-    assert ratio.delta == {"↓ 50%", :bad}
+    # One delivery in each period is a low confidence base, so the fall of
+    # Leverage is within noise.
+    assert ratio.change == %{text: "↓ 50%", verdict: :noise}
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d&team=platform")
 
@@ -299,11 +292,51 @@ defmodule Geared.NotifyTest do
       assert has_element?(view, "##{id}", answer.value)
     end
 
-    assert has_element?(view, "#ratio", elem(ratio.delta, 0))
+    assert has_element?(view, "#ratio-change", "↓ 50%, within noise")
+    assert has_element?(view, "#ratio-low-confidence", "Low confidence: 1 delivery")
 
     text = Notify.Digest.text(digest)
     assert text =~ ratio.sentence
+    assert text =~ "(Low confidence: 1 delivery) (↓ 50%, within noise, from the previous 7 days)"
+    assert text =~ "Leverage (deliveries of interactive sessions per human hour): "
     assert text =~ GearedWeb.Endpoint.url() <> "/?range=7d&team=platform"
+  end
+
+  test "the digest text shows the warning when the deliveries became smaller" do
+    numbers = fn ratio, median ->
+      %{
+        deliveries: 12,
+        autonomous_deliveries: 0,
+        human_hours: 4.0,
+        ratio: ratio,
+        median_size: median,
+        sized: 12,
+        spend: 120.0,
+        spend_per_delivery: 10.0,
+        idle_share: nil,
+        survival: nil,
+        rework: nil,
+        rejected: nil
+      }
+    end
+
+    answers =
+      GearedWeb.Answers.answers(
+        numbers.(3.0, 40),
+        numbers.(2.0, 100),
+        %{github: :ok, coverage: %{otel_sessions: 0, with_hook: 0}}
+      )
+
+    text =
+      Notify.Digest.text(%{
+        title: "Geared weekly digest: all teams",
+        answers: [Map.put(answers.ratio, :label, "Leverage")],
+        findings: [],
+        url: "http://localhost"
+      })
+
+    assert text =~ "Leverage: 3.00 / h"
+    assert text =~ "\nThe median size fell by 60%, so part of the rise in Leverage"
   end
 
   test "the Slack payload of a real digest stays in the Block Kit limits" do
@@ -333,7 +366,7 @@ defmodule Geared.NotifyTest do
     digest = %{
       team: "a&b",
       title: "Geared weekly digest: a&b",
-      answers: [%{label: "Leverage", value: "–", sentence: "x < y", delta: nil, caveat: nil}],
+      answers: [%{label: "Leverage", value: "–", sentence: "x < y", change: nil, caveat: nil}],
       findings: [%{title: "Allow <tool>", detail: "d", url: "http://localhost:4002/permissions"}],
       url: "http://localhost:4002/?range=7d"
     }
@@ -344,6 +377,249 @@ defmodule Geared.NotifyTest do
     assert "*Leverage*: –\nx &lt; y" in texts
     assert "*<http://localhost:4002/permissions|Allow &lt;tool&gt;>*\nd" in texts
     assert payload.text =~ "x < y"
+  end
+
+  # One session of `team` with `cost` at 10:00 on each of the `days` days
+  # before `day`.
+  defp daily_spend(team, cost, day, days) do
+    for k <- days..1//-1 do
+      at = DateTime.new!(Date.add(day, -k), ~T[10:00:00], "Etc/UTC")
+      session("#{team}-#{k}", team, cost, at)
+    end
+  end
+
+  defp kind(messages, kind), do: Enum.filter(messages, &(&1.kind == kind))
+
+  test "the forecast alert fires once a month, before the spend passes the budget" do
+    setting(%{"team" => "platform", "budget_usd" => "100", "slack_webhook" => @webhook})
+    now = ~U[2026-11-20 12:00:00Z]
+
+    # $3.50 a day: $70.00 by 20 November, about $105 by the end of the month.
+    daily_spend("platform", 3.5, ~D[2026-11-20], 27)
+    session("today", "platform", 3.5, ~U[2026-11-20 10:00:00Z])
+
+    due = Notify.due(now)
+    assert alerts(due) == []
+    assert [forecast] = kind(due, "forecast")
+    assert forecast.period == "2026-11"
+    assert forecast.webhook == @webhook
+
+    assert forecast.payload.text =~
+             ~r/Forecast alert: Team platform will spend about \$10\d\.\d\d in 2026-11 .* The budget is \$100\.00\. The spend so far is \$70\.00\./
+
+    record_all([forecast], :sent, now)
+    assert kind(Notify.due(DateTime.add(now, 300)), "forecast") == []
+    assert kind(Notify.due(~U[2026-11-25 12:00:00Z]), "forecast") == []
+  end
+
+  test "the spike alert fires at most once a day, and not below the minimum" do
+    setting(%{"team" => "platform", "slack_webhook" => @webhook})
+    setting(%{"team" => "data", "slack_webhook" => @webhook <> "data"})
+    now = ~U[2026-11-20 12:00:00Z]
+
+    # Both teams spend 6 times their normal day today. Data spends $30.00,
+    # under the minimum of $50.00.
+    daily_spend("platform", 10.0, ~D[2026-11-20], 14)
+    daily_spend("data", 5.0, ~D[2026-11-20], 14)
+    session("p-today", "platform", 60.0, ~U[2026-11-20 10:00:00Z])
+    session("d-today", "data", 30.0, ~U[2026-11-20 10:00:00Z])
+
+    assert [spike] = kind(Notify.due(now), "spike")
+    assert %{team: "platform", period: "2026-11-20"} = spike
+
+    assert spike.payload.text =~
+             "Spike alert: Team platform spent $60.00 today, 2026-11-20. That is 6.0 times the median day of the 14 days before ($10.00)."
+
+    # More spend on the same day sends no second message.
+    record_all([spike], :sent, now)
+    session("p-later", "platform", 100.0, ~U[2026-11-20 13:00:00Z])
+    assert kind(Notify.due(~U[2026-11-20 14:00:00Z]), "spike") == []
+
+    # A normal next day sends nothing either.
+    session("p-next", "platform", 10.0, ~U[2026-11-21 10:00:00Z])
+    assert kind(Notify.due(~U[2026-11-21 12:00:00Z]), "spike") == []
+  end
+
+  # OpenTelemetry tool calls of `agent` in session `id` of `team`: `n`
+  # calls a second apart from `at`, the first `failures` of them failed.
+  defp tool_calls(team, agent, id, tool, at, n, failures) do
+    records =
+      for i <- 1..n do
+        %{
+          "timeUnixNano" => nanos(DateTime.add(at, i)),
+          "body" => %{"stringValue" => "#{agent}.tool_result"},
+          "attributes" => [
+            attr("session.id", id),
+            attr("user.email", "#{id}@acme.com"),
+            attr("tool_name", tool),
+            attr("tool_use_id", "#{id}-#{tool}-#{DateTime.to_unix(at)}-#{i}"),
+            attr("success", "#{i > failures}")
+          ]
+        }
+      end
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [%{"logRecords" => records}]
+        }
+      ]
+    })
+  end
+
+  # `n` hook notifications of session `id`, a minute apart from `at`.
+  defp hook_events(id, at, n) do
+    for i <- 1..n do
+      Ingest.hook(%{"session_id" => id, "hook_event_name" => "Notification"}, %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(at, i * 60), :millisecond)}"
+      })
+    end
+  end
+
+  test "the tool failure alert gates on calls, failures and the rise, once a day for each team" do
+    setting(%{"team" => "platform", "slack_webhook" => @webhook})
+    setting(%{"slack_webhook" => @webhook <> "all"})
+    now = ~U[2026-11-20 12:00:00Z]
+    before = ~U[2026-11-16 10:00:00Z]
+    today = ~U[2026-11-20 09:00:00Z]
+
+    # Bash: 5% of 100 calls before, 40% of 30 calls today.
+    tool_calls("platform", "claude_code", "p1", "Bash", before, 100, 5)
+    tool_calls("platform", "claude_code", "p2", "Bash", today, 30, 12)
+    # Read: 10 calls today, under the 20 calls of the gate.
+    tool_calls("platform", "claude_code", "p1", "Read", before, 50, 0)
+    tool_calls("platform", "claude_code", "p2", "Read", today, 10, 8)
+    # Edit: a rise of 13 points from only 4 failures.
+    tool_calls("platform", "claude_code", "p1", "Edit", before, 50, 0)
+    tool_calls("platform", "claude_code", "p2", "Edit", today, 30, 4)
+    # Grep: 8 failures, but the 40 calls before also failed 25%.
+    tool_calls("platform", "claude_code", "p1", "Grep", before, 40, 10)
+    tool_calls("platform", "claude_code", "p2", "Grep", today, 25, 8)
+    # Data has no webhook of its own, so its alert goes to the one for all
+    # teams. WebFetch has no calls before, so it has no jump.
+    tool_calls("data", "codex", "d1", "Bash", before, 100, 0)
+    tool_calls("data", "codex", "d2", "Bash", today, 20, 20)
+    tool_calls("data", "codex", "d2", "WebFetch", today, 40, 40)
+
+    rows = Geared.Analytics.Alerts.tool_failures(%{teams: :all}, now)
+
+    assert for(r <- rows, r.jump, do: {r.team, r.tool}) == [
+             {"data", "Bash"},
+             {"platform", "Bash"}
+           ]
+
+    due = kind(Notify.due(now), "tool_failures")
+    assert [%{team: "data", webhook: data_hook}, %{team: "platform", webhook: @webhook} = p] = due
+    assert data_hook == @webhook <> "all"
+    assert p.period == "2026-11-20"
+
+    assert p.payload.text =~
+             "Tool failure alert: Team platform: Bash failed 40% of 30 calls in the last 24 hours, up from 5% of 100 calls in the 7 days before."
+
+    assert p.payload.text =~ "/sessions?range=24h&team=platform&tool_error=Bash"
+
+    # More failures on the same day send no second message.
+    record_all(due, :sent, now)
+    tool_calls("platform", "claude_code", "p3", "Edit", ~U[2026-11-20 13:00:00Z], 30, 20)
+    assert kind(Notify.due(~U[2026-11-20 14:00:00Z]), "tool_failures") == []
+
+    # The jump is still in the window after midnight: no second message.
+    assert kind(Notify.due(~U[2026-11-21 00:05:00Z]), "tool_failures") == []
+  end
+
+  test "the silence alert fires once for each silence of each source" do
+    setting(%{"team" => "platform", "slack_webhook" => @webhook})
+    now = ~U[2026-11-20 12:00:00Z]
+    old = ~U[2026-11-15 18:00:00Z]
+
+    # Claude Code and Codex of platform send OpenTelemetry until 15
+    # November. The hook of the Claude Code session sends again yesterday.
+    tool_calls("platform", "claude_code", "c1", "Read", old, 60, 0)
+    tool_calls("platform", "codex", "x1", "Read", old, 60, 0)
+    hook_events("c1", old, 55)
+    hook_events("c1", ~U[2026-11-19 09:00:00Z], 1)
+    # Data sent only 10 events, under the gate.
+    tool_calls("data", "claude_code", "d1", "Read", old, 10, 0)
+    setting(%{"team" => "data", "slack_webhook" => @webhook <> "data"})
+
+    due = kind(Notify.due(now), "silence")
+
+    assert [
+             %{team: "platform", period: "claude_code otel 2026-11-15T18:01:00Z"} = claude,
+             %{team: "platform", period: "codex otel 2026-11-15T18:01:00Z"}
+           ] = due
+
+    assert claude.payload.text =~
+             "Silence alert: Team platform: Claude Code sent no OpenTelemetry events since 2026-11-15 18:01 UTC, after 60 events in the 7 days before."
+
+    # A silence that goes on sends nothing more.
+    record_all(due, :sent, now)
+    assert kind(Notify.due(~U[2026-11-21 12:00:00Z]), "silence") == []
+
+    # Claude Code sends again and stops: a new silence. The hook still sends.
+    tool_calls("platform", "claude_code", "c2", "Read", ~U[2026-11-21 13:00:00Z], 60, 0)
+    hook_events("c1", ~U[2026-11-24 09:00:00Z], 1)
+
+    assert [%{period: "claude_code otel 2026-11-21T13:01:00Z"}] =
+             kind(Notify.due(~U[2026-11-25 14:00:00Z]), "silence")
+  end
+
+  test "each past month keeps the budget that it had" do
+    {:ok, _} =
+      Notify.save_setting(
+        %{"team" => "platform", "budget_usd" => "100"},
+        ~U[2026-09-15 12:00:00Z]
+      )
+
+    {:ok, _} =
+      Notify.save_setting(
+        %{"team" => "platform", "budget_usd" => "200"},
+        ~U[2026-11-10 12:00:00Z]
+      )
+
+    # Saving the same budget again is not a change.
+    {:ok, _} =
+      Notify.save_setting(
+        %{"team" => "platform", "budget_usd" => "200"},
+        ~U[2026-11-11 12:00:00Z]
+      )
+
+    session("a", "platform", 30.0, ~U[2026-10-05 10:00:00Z])
+    session("b", "platform", 250.0, ~U[2026-11-12 10:00:00Z])
+    session("c", "data", 70.0, ~U[2026-11-12 10:00:00Z])
+    # The first data: the table starts in July, not 12 months back.
+    session("d", "data", 5.0, ~U[2026-07-10 10:00:00Z])
+
+    assert [%{team: "platform", months: months, kept_since: ~U[2026-09-15 12:00:00Z]}] =
+             Notify.budget_months(:all, ~U[2026-11-20 12:00:00Z])
+
+    assert Enum.map(months, & &1.month) == ~w(2026-11 2026-10 2026-09 2026-08 2026-07)
+    [nov, oct, sep, aug | _] = months
+
+    assert nov == %{
+             month: "2026-11",
+             budget: 200.0,
+             assumed: false,
+             actual: 250.0,
+             difference: 50.0
+           }
+
+    assert oct == %{
+             month: "2026-10",
+             budget: 100.0,
+             assumed: false,
+             actual: 30.0,
+             difference: -70.0
+           }
+
+    assert %{month: "2026-09", budget: 100.0, assumed: false, difference: -100.0} = sep
+    # Before the first change that Geared kept, the month takes that budget.
+    assert %{month: "2026-08", budget: 100.0, assumed: true} = aug
+
+    # A lead of another team does not see the budget of platform.
+    assert Notify.budget_months(["data"], ~U[2026-11-20 12:00:00Z]) == []
   end
 
   test "a blank webhook keeps the stored one, and the webhook is redacted" do

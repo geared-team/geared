@@ -191,7 +191,8 @@ defmodule Geared.Ingest.HookTest do
     assert data == %{
              "thread" => "subagent",
              "agent_id" => "a1",
-             "agent_type" => "general-purpose"
+             "agent_type" => "general-purpose",
+             "repo" => "acme/shop"
            }
 
     stop = %{start | "hook_event_name" => "SubagentStop"}
@@ -292,6 +293,51 @@ defmodule Geared.Ingest.HookTest do
     refute Map.has_key?(empty_data["parts"], "skills")
   end
 
+  test "SessionStart keeps the lengths of a skill, capped, and only when valid" do
+    skills = [
+      %{
+        "name" => "big",
+        "scope" => "project",
+        "description_bytes" => 250_000,
+        "body_bytes" => 3_000_000
+      },
+      %{"name" => "none", "scope" => "project"},
+      %{
+        "name" => "negative",
+        "scope" => "project",
+        "description_bytes" => -1,
+        "body_bytes" => -5
+      },
+      %{
+        "name" => "text",
+        "scope" => "project",
+        "description_bytes" => "120",
+        "body_bytes" => 1.5
+      },
+      %{"name" => "zero", "scope" => "personal", "description_bytes" => 0, "body_bytes" => 0},
+      %{"name" => "body", "scope" => "personal", "body_bytes" => 4_200}
+    ]
+
+    assert Hook.installed_skills(skills) == [
+             %{
+               "name" => "big",
+               "scope" => "project",
+               "description_bytes" => 100_000,
+               "body_bytes" => 1_000_000
+             },
+             %{"name" => "body", "scope" => "personal", "body_bytes" => 4_200},
+             %{"name" => "negative", "scope" => "project"},
+             %{"name" => "none", "scope" => "project"},
+             %{"name" => "text", "scope" => "project"},
+             %{
+               "name" => "zero",
+               "scope" => "personal",
+               "description_bytes" => 0,
+               "body_bytes" => 0
+             }
+           ]
+  end
+
   test "SessionStart keeps at most 100 installed skills" do
     skills = for i <- 1..150, do: %{"name" => "skill-#{1000 + i}", "scope" => "personal"}
     assert length(Hook.installed_skills(skills)) == 100
@@ -335,13 +381,23 @@ defmodule Geared.Ingest.HookTest do
     assert [%{kind: "turn_start", source_key: key_a, data: data}] =
              Hook.rows(prompt.("p-a", "human"), @headers)
 
-    assert data == %{"prompt_length" => 40, "prompt_id" => "p-a", "prompt_origin" => "human"}
+    # Every row keeps the GitHub repository of the folder.
+    assert data == %{
+             "prompt_length" => 40,
+             "prompt_id" => "p-a",
+             "prompt_origin" => "human",
+             "repo" => "acme/shop"
+           }
+
     assert [%{source_key: key_b}] = Hook.rows(prompt.("p-b", "agent"), @headers)
     assert key_a != key_b
   end
 
   test "keeps the fixed-value fields of each event and drops unknown values" do
-    headers = Map.put(@headers, "x-geared-time", "#{System.os_time(:second)}")
+    headers =
+      @headers
+      |> Map.delete("x-geared-repo")
+      |> Map.put("x-geared-time", "#{System.os_time(:second)}")
 
     post = fn event, fields ->
       Ingest.hook(Map.merge(%{"session_id" => "f1", "hook_event_name" => event}, fields), headers)

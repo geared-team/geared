@@ -1,0 +1,107 @@
+defmodule Geared.Analytics.SessionList do
+  @moduledoc """
+  The main sessions of a window, for the sessions page and its CSV export.
+
+  - A main session includes its subagent threads (`root` of the rollups),
+    as in the waste list and the session count of the people page.
+  - A session is in the list when it has an event in the window. Its start,
+    duration, cost and commits count only its rows in the window.
+    `started_local` is the start in the dashboard time zone.
+  - Human time is the human time of `Geared.Analytics.Timing` in the
+    window: the engaged spans of the session (`session_spans`).
+  - Pull requests: the distinct pull requests that the session linked, at
+    any time.
+  - Mode: `interactive` or `autonomous` (`Geared.Analytics.Modes`).
+  - Outcome: `pull_request` with a linked pull request, else `commit` with
+    a commit, else `no_commit`.
+  - `sessions`: the sessions behind a count of another page, from the
+    module that made the count (a drill link, `GearedWeb.SessionsLive`).
+    A main session is in the list when it or one of its subagent threads
+    is in the list.
+  """
+
+  alias Geared.Rollups
+
+  @sorts ~w(session_id started person team agent mode duration human cost commits pull_requests)
+
+  def modes, do: ~w(interactive autonomous)
+  def outcomes, do: ~w(pull_request commit no_commit)
+
+  @doc """
+  The sessions in the filters. `opts`:
+
+  - `mode` and `outcome`: nil for all.
+  - `sessions`: a list of session IDs, or nil for all.
+  - `sort` (a column, default `started`) and `dir` (`asc` or `desc`). A
+    session without a value sorts last, and the session ID breaks ties.
+  - `limit` (nil for all rows) and `offset`.
+
+  Returns the `rows`, the `total` count of the sessions and their `cost`.
+  """
+  def list(filters, opts \\ []) do
+    sort = if opts[:sort] in @sorts, do: opts[:sort], else: "started"
+    dir = if opts[:dir] == "asc", do: "ASC", else: "DESC"
+
+    rows =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        , g AS MATERIALIZED (
+          SELECT root AS session_id, min(first) AS started, max(last) AS ended,
+            max(person) AS person, max(team) AS team, max(agent) AS agent,
+            bool_or(interactive) AS interactive, sum(cost) AS cost,
+            coalesce(sum(commits), 0) AS commits
+          FROM rows GROUP BY root
+          HAVING sum(events) > 0
+            AND ($14::text[] IS NULL OR root = ANY($14) OR bool_or(session_id = ANY($14)))
+        ), h AS MATERIALIZED (
+          SELECT root AS session_id,
+            sum(extract(epoch FROM least(ended_at, $2::timestamp) - greatest(started_at, $1::timestamp))) AS human
+          FROM spans WHERE ended_at > $1::timestamp AND started_at < $2::timestamp
+          GROUP BY root
+        ), l AS MATERIALIZED (
+          SELECT session_id, count(DISTINCT data->>'url') AS prs FROM events
+          WHERE kind = 'pull_request' GROUP BY session_id
+        ), x AS (
+          SELECT g.session_id, g.started,
+            (g.started AT TIME ZONE 'UTC') AT TIME ZONE $13 AS started_local,
+            g.person, g.team, g.agent,
+            CASE WHEN g.interactive THEN 'interactive' ELSE 'autonomous' END AS mode,
+            extract(epoch FROM g.ended - g.started) AS duration,
+            coalesce(h.human, 0) AS human, g.cost, g.commits,
+            coalesce(l.prs, 0) AS pull_requests,
+            CASE WHEN l.prs > 0 THEN 'pull_request' WHEN g.commits > 0 THEN 'commit'
+              ELSE 'no_commit' END AS outcome
+          FROM g LEFT JOIN h USING (session_id) LEFT JOIN l USING (session_id)
+        )
+        SELECT *, count(*) OVER () AS total, sum(cost) OVER () AS total_cost FROM x
+        WHERE ($9::text IS NULL OR mode = $9) AND ($10::text IS NULL OR outcome = $10)
+        ORDER BY #{sort} #{dir} NULLS LAST, session_id
+        LIMIT $11 OFFSET $12
+        """,
+        [
+          opts[:mode],
+          opts[:outcome],
+          opts[:limit],
+          opts[:offset] || 0,
+          Geared.Analytics.timezone(),
+          opts[:sessions]
+        ],
+        also: [spans: "session_spans"]
+      )
+
+    first = List.first(rows, %{total: 0, total_cost: nil})
+
+    %{
+      rows:
+        Enum.map(rows, fn r ->
+          r
+          |> Map.drop([:total, :total_cost])
+          |> Map.update!(:started, &DateTime.from_naive!(&1, "Etc/UTC"))
+        end),
+      total: first.total,
+      cost: first.total_cost
+    }
+  end
+end

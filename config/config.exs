@@ -13,11 +13,8 @@ config :geared,
   # without regard to letter case.
   production_environments: ["production"],
   generators: [timestamp_type: :utc_datetime],
-  # A team cell shows numbers only for a group of at least this many
-  # distinct people (Geared.Analytics.Privacy).
-  min_group_size: 5,
   # A share of interaction classes needs at least this many human turns.
-  min_group_turns: 50
+  min_turns: 50
 
 # The pages group and sort many rows. With the default work_mem of 4 MB,
 # Postgres writes those sorts to disk. At 200 people and 30 days, 64 MB made
@@ -45,6 +42,49 @@ config :geared, GearedWeb.Endpoint,
 config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Local
 config :geared, :mail_from, {"Geared", "geared@localhost"}
 config :swoosh, :api_client, false
+
+# A value from fewer base events gets a "low confidence" label, and its
+# change from the previous period is "within noise". Raise the version
+# when a value changes, so a reader can tell the rules apart.
+config :geared, :low_confidence, version: 1, events: 10, human_hours: 10
+
+# The adoption stages of a person (`Geared.Analytics.Stages`): the fewest
+# active days of each stage in a window of `window_days` counted days.
+# Raise the version when a value changes.
+config :geared, :adoption_stages,
+  version: 1,
+  window_days: 28,
+  stages: [daily: 16, regular: 8, occasional: 2, tried: 1]
+
+# A change gives an effect and a verdict only when this percent of the
+# active people of its teams used what it rolls out in the after window
+# (`Geared.Annotations.Reach`). Raise the version when the value changes.
+config :geared, :reach_gate, version: 1, percent: 50
+
+# A spike alert (`Geared.Notify`) needs a day far above normal, by the rule
+# of the usage chart (`Geared.Analytics.Burn.spike/2`), and at least
+# `min_usd` of spend that day. Raise the version when a value changes.
+config :geared, :spike_alert, version: 1, min_usd: 50.0
+
+# A tool failure alert (`Geared.Analytics.Alerts`) compares the failure
+# rate of each tool of a team in the last `window_hours` with the
+# `baseline_days` before. It needs `min_calls` calls in both windows,
+# `min_failures` failures in the window and a rise of at least
+# `min_points` percentage points. Raise the version when a value changes.
+config :geared, :tool_failure_alert,
+  version: 1,
+  window_hours: 24,
+  baseline_days: 7,
+  min_calls: 20,
+  min_failures: 5,
+  min_points: 10
+
+# A silence alert (`Geared.Analytics.Alerts`): an agent and source
+# (OpenTelemetry or the hook) of a team sent `min_events` events or more
+# in the `baseline_days` before the last `silent_hours`, and nothing in the
+# last `silent_hours`. 96 hours is longer than a long weekend. Raise the
+# version when a value changes.
+config :geared, :silence_alert, version: 1, silent_hours: 96, baseline_days: 7, min_events: 50
 
 # Configure LiveView
 config :phoenix_live_view,

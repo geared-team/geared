@@ -5,9 +5,11 @@ defmodule GearedWeb.PeopleViz do
 
   - `person_map/1`: each person at their human hours and deliveries, with
     the ratio rays of the leverage map. The color is the escape rate, and a
-    ring marks a small sample.
+    ring marks a low confidence value.
   - `trend_line/1`: one metric of one person for each week.
   - `stacked_area/1`: the agent and model mix of a team over time.
+  - `sparkline/1`: the active days of each of the last weeks.
+  - `share_dots/1`: the share of a person next to the team median.
   """
 
   use Phoenix.Component
@@ -227,7 +229,7 @@ defmodule GearedWeb.PeopleViz do
               style="stroke: var(--muted-foreground)"
             />
           </svg>
-          ring: small sample
+          ring: low confidence
         </span>
       </figcaption>
     </figure>
@@ -313,7 +315,7 @@ defmodule GearedWeb.PeopleViz do
       <g :for={dot <- @dots}>
         <title>
           Week to {Calendar.strftime(dot.until, "%b %-d")}: {@format.(dot.value)}{if dot.small,
-            do: ", small sample"}
+            do: ", low confidence"}
         </title>
         <circle cx={dot.x} cy={dot.y} r="12" fill="transparent" />
         <circle
@@ -488,4 +490,92 @@ defmodule GearedWeb.PeopleViz do
     </figure>
     """
   end
+
+  @doc """
+  A bar for each value, oldest first: by default the active days of each
+  week, from 0 to 7. `max` is the value of a full bar, and `label` names
+  the values.
+  """
+  attr :id, :string, required: true
+  attr :weeks, :list, required: true
+  attr :max, :integer, default: 7
+  attr :label, :string, default: "Active days per week"
+
+  def sparkline(assigns) do
+    full = max(assigns.max, 1)
+
+    assigns =
+      assign(assigns,
+        bars: for({v, i} <- Enum.with_index(assigns.weeks), do: {i, max(v / full * 16, 1), v}),
+        width: length(assigns.weeks) * 6
+      )
+
+    ~H"""
+    <svg
+      id={@id}
+      width={@width}
+      height="16"
+      viewBox={"0 0 #{@width} 16"}
+      role="img"
+      aria-label={"#{@label}, #{length(@weeks)} bars: #{Enum.join(@weeks, ", ")}"}
+      class="inline-block shrink-0 align-middle"
+    >
+      <title>{@label}, oldest first: {Enum.join(@weeks, ", ")}</title>
+      <rect
+        :for={{i, height, v} <- @bars}
+        x={i * 6}
+        y={16 - height}
+        width="4"
+        height={height}
+        rx="1"
+        fill={if(v > 0, do: "var(--chart-2)", else: "var(--border)")}
+      />
+    </svg>
+    """
+  end
+
+  @doc """
+  A track from 0% to 100% with a dot at the share of the person and a
+  tick at the team median. Either can be nil.
+  """
+  attr :id, :string, required: true
+  attr :share, :any, required: true
+  attr :median, :any, required: true
+
+  def share_dots(assigns) do
+    ~H"""
+    <svg
+      id={@id}
+      width="120"
+      height="14"
+      viewBox="0 0 120 14"
+      role="img"
+      aria-label={"Person #{pct(@share)}, team median #{pct(@median)}"}
+      class="block shrink-0"
+    >
+      <line
+        x1="4"
+        x2="116"
+        y1="7"
+        y2="7"
+        stroke="var(--border)"
+        stroke-width="2"
+        stroke-linecap="round"
+      />
+      <line
+        :if={@median}
+        x1={4 + @median * 112}
+        x2={4 + @median * 112}
+        y1="1"
+        y2="13"
+        stroke="var(--muted-foreground)"
+        stroke-width="2"
+      />
+      <circle :if={@share} cx={4 + @share * 112} cy="7" r="4" fill="var(--accent-ink)" />
+    </svg>
+    """
+  end
+
+  defp pct(nil), do: "not known"
+  defp pct(share), do: "#{round(share * 100)}%"
 end

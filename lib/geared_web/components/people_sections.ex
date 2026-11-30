@@ -7,47 +7,50 @@ defmodule GearedWeb.PeopleSections do
 
   use GearedWeb, :html
 
-  alias GearedWeb.{Answers, PeopleViz}
+  alias GearedWeb.{Metrics, PeopleViz}
 
-  # {sort key, header, row field, whether a rise is good, small-sample key}
+  # {sort key, metric of `GearedWeb.Metrics`, row field}
   @columns [
-    {"leverage", "Leverage", :ratio, :up, :leverage},
-    {"cost", "Cost", :spend_per_delivery, :down, :cost},
-    {"slip", "Slip", :escape, :down, :slip},
-    {"deliveries", "Deliveries", :deliveries, :up, nil},
-    {"hours", "Human hours", :human_hours, nil, nil},
-    {"spend", "Spend", :spend, nil, nil},
-    {"sessions", "Sessions", :sessions, nil, nil}
+    {"leverage", :leverage, :ratio},
+    {"cost", :cost_per_change, :spend_per_delivery},
+    {"slip", :escape_rate, :escape},
+    {"size", :median_size, :median_size},
+    {"deliveries", :deliveries, :deliveries},
+    {"hours", :human_hours, :human_hours},
+    {"spend", :spend, :spend},
+    {"sessions", :sessions, :sessions}
   ]
 
-  @doc "The sort keys of the people table."
-  def sort_keys, do: ["person" | Enum.map(@columns, &elem(&1, 0))]
+  @doc "The first direction of a sort key: names from A to Z, numbers from the largest."
+  def default_dir("person"), do: "asc"
+  def default_dir(_key), do: "desc"
 
   @doc """
   The rows of `Geared.Analytics.People.numbers/1` sorted by `key` in `dir`
-  (`"asc"` or `"desc"`). For a ratio column, a row with a small sample sorts
-  after the rows with a stable sample, so a ratio from 2 deliveries does not
-  lead the table. A row without a value sorts last in both directions, and
-  the row without a person is always last.
+  (`"asc"` or `"desc"`). For a ratio column, a row with a low confidence
+  value (`GearedWeb.Metrics.low_confidence/2`) sorts after the other rows,
+  so a ratio from 2 deliveries does not lead the table. A row without a
+  value sorts last in both directions, and the row without a person is
+  always last.
   """
   def sort(rows, key, dir) do
-    {field, small} = if key == "person", do: {:person, nil}, else: column(key)
+    {metric, field} = if key == "person", do: {nil, :person}, else: column(key)
     {known, unknown} = Enum.split_with(rows, &(&1.person != nil))
     {valued, empty} = Enum.split_with(known, &(Map.fetch!(&1, field) != nil))
 
-    {small_rows, stable} =
-      Enum.split_with(valued, &(small != nil and Geared.Analytics.People.small_sample(&1)[small]))
+    {low, stable} =
+      Enum.split_with(valued, &(metric != nil and Metrics.low_confidence(metric, &1) != nil))
 
     order = if dir == "asc", do: :asc, else: :desc
 
     Enum.sort_by(stable, &Map.fetch!(&1, field), order) ++
-      Enum.sort_by(small_rows, &Map.fetch!(&1, field), order) ++
+      Enum.sort_by(low, &Map.fetch!(&1, field), order) ++
       Enum.sort_by(empty, & &1.person) ++ unknown
   end
 
   defp column(key) do
-    {_, _, field, _, small} = List.keyfind(@columns, key, 0)
-    {field, small}
+    {_, metric, field} = List.keyfind(@columns, key, 0)
+    {metric, field}
   end
 
   attr :rows, :list, required: true
@@ -55,6 +58,7 @@ defmodule GearedWeb.PeopleSections do
   attr :sort, :string, required: true
   attr :dir, :string, required: true
   attr :href, :any, required: true, doc: "sort key and direction => the URL of the page"
+  attr :range_query, :map, default: %{}, doc: "the window of the page, for the person links"
 
   def numbers_table(assigns) do
     {deliveries, hours} = Geared.Analytics.People.min_sample()
@@ -69,8 +73,16 @@ defmodule GearedWeb.PeopleSections do
               <.sort_link key="person" label="Person" sort={@sort} dir={@dir} href={@href} />
             </.th>
             <.th>Team</.th>
-            <.th :for={{key, label, _, _, _} <- @columns} numeric>
-              <.sort_link key={key} label={label} sort={@sort} dir={@dir} href={@href} />
+            <.th :for={{key, metric, _} <- @columns} numeric>
+              <span title={Metrics.label(metric)}>
+                <.sort_link
+                  key={key}
+                  label={Metrics.name(metric)}
+                  sort={@sort}
+                  dir={@dir}
+                  href={@href}
+                />
+              </span>
             </.th>
           </tr>
         </thead>
@@ -83,7 +95,7 @@ defmodule GearedWeb.PeopleSections do
             <td class="py-2.5 pr-4">
               <.link
                 :if={row.person}
-                navigate={~p"/people/#{row.person}"}
+                navigate={~p"/people/#{row.person}?#{@range_query}"}
                 class="hover:text-accent-ink"
               >
                 {row.person}
@@ -92,17 +104,19 @@ defmodule GearedWeb.PeopleSections do
             </td>
             <td class="py-2.5 pr-4">{@teams[row.person] || "–"}</td>
             <td
-              :for={{key, _, field, better, small} <- @columns}
+              :for={{key, metric, field} <- @columns}
               class="py-2.5 pr-4 text-right tabular-nums last:pr-0"
             >
-              <.cell row={row} key={key} field={field} better={better} small={small} />
+              <.cell row={row} key={key} metric={metric} field={field} />
             </td>
           </tr>
         </tbody>
       </table>
     </div>
     <p class="mt-3 text-xs text-muted-foreground">
-      Leverage: deliveries of interactive sessions per human hour. Cost: spend per delivery. Slip: the share of deliveries that escaped. The definitions are the same as for the team. A person row adds up to the team for deliveries, human hours and spend. A ratio of the team is not the mean of the ratios of its people. * A small sample: fewer than {@min_deliveries} deliveries, or for Leverage also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more. The arrows show the change from the previous period of the same length, and only when the data covers that period.
+      {Metrics.label(:leverage)}. {Metrics.label(:cost_per_change)}. {Metrics.label(:escape_rate)}. {Metrics.label(
+        :median_size
+      )}. Direct pushes have no line counts, so the median does not include them. The definitions are the same as for the team. A person row adds up to the team for deliveries, human hours and spend. A ratio of the team is not the mean of the ratios of its people. Low confidence: fewer than {@min_deliveries} deliveries, or for Leverage also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more. For Median size, the label marks a median from fewer than {@min_deliveries} pull requests with line counts. The arrows show the change from the previous period of the same length, and only when the data covers that period. A change is within noise when either period is low confidence.
     </p>
     """
   end
@@ -114,7 +128,13 @@ defmodule GearedWeb.PeopleSections do
   attr :href, :any, required: true
 
   defp sort_link(assigns) do
-    next = if assigns.sort == assigns.key and assigns.dir == "desc", do: "asc", else: "desc"
+    next =
+      cond do
+        assigns.sort != assigns.key -> default_dir(assigns.key)
+        assigns.dir == "desc" -> "asc"
+        true -> "desc"
+      end
+
     assigns = assign(assigns, next: next)
 
     ~H"""
@@ -138,68 +158,41 @@ defmodule GearedWeb.PeopleSections do
 
   attr :row, :map, required: true
   attr :key, :string, required: true
+  attr :metric, :atom, required: true
   attr :field, :atom, required: true
-  attr :better, :atom, default: nil
-  attr :small, :atom, default: nil
 
+  # The table keeps only the count gate: a change is within noise when
+  # either period is low confidence. An interval for each cell would be
+  # too slow and too noisy.
   defp cell(assigns) do
-    %{row: row, field: field, small: small} = assigns
+    %{row: row, metric: metric, field: field} = assigns
     previous = row.previous
-    thin? = small && row.small[small] && Map.fetch!(row, field) != nil
+    value = Map.fetch!(row, field)
+    low = value && Metrics.low_confidence(metric, row)
 
-    delta =
-      cond do
-        is_nil(previous) ->
-          nil
+    change =
+      previous &&
+        Metrics.change(metric, value, Map.fetch!(previous, field),
+          noise: Metrics.few?(metric, row) or Metrics.few?(metric, previous)
+        )
 
-        small && (thin? or Geared.Analytics.People.small_sample(previous)[small]) ->
-          nil
-
-        true ->
-          Answers.delta(
-            Map.fetch!(row, field),
-            Map.fetch!(previous, field),
-            assigns.better || :up
-          )
-      end
-
-    assigns = assign(assigns, value: Map.fetch!(row, field), thin?: thin?, delta: delta)
+    assigns = assign(assigns, value: value, low: low, change: change)
 
     ~H"""
-    <span class={@thin? && "text-muted-foreground"}>
-      {format(@key, @value)}<span
-        :if={@thin?}
-        title="Small sample"
-        class="ml-0.5 text-muted-foreground"
-      >*</span>
-    </span>
-    <span
-      :if={@delta}
-      title="Change from the previous period"
-      class={["block text-[11px]", tone(@better && elem(@delta, 1))]}
-    >
-      {elem(@delta, 0)}
-    </span>
+    <span class={@low && "text-muted-foreground"}>{Metrics.format(@metric, @value)}</span>
+    <.low_confidence
+      :if={@low}
+      id={"low-#{@key}-#{@row.person || "none"}"}
+      n={elem(@low, 0)}
+      unit={elem(@low, 1)}
+      class="block"
+    />
+    <.change :if={@change} change={@change} class="mt-0.5 block w-fit ml-auto" />
     """
   end
 
-  defp tone(:good), do: "text-success"
-  defp tone(:bad), do: "text-warning"
-  defp tone(_), do: "text-muted-foreground"
-
-  @doc "A value of the people table in its unit."
-  def format(_key, nil), do: "–"
-  def format("leverage", v), do: "#{number(v)} / h"
-  def format(key, v) when key in ["cost", "spend"], do: usd(v)
-  def format("slip", v), do: "#{round(v * 100)}%"
-  def format("hours", v), do: "#{:erlang.float_to_binary(v * 1.0, decimals: 1)} h"
-  def format(_key, v), do: int(v)
-
-  # Two digits after the first one that is not zero, so a ratio under 1 per
-  # hour still compares.
-  defp number(n) when n >= 10, do: "#{round(n)}"
-  defp number(n) when n >= 1, do: :erlang.float_to_binary(n * 1.0, decimals: 1)
-  defp number(n), do: :erlang.float_to_binary(n * 1.0, decimals: 2)
+  @doc "A value of a column of the people table in the unit of its metric."
+  def format(key, value), do: key |> column() |> elem(0) |> Metrics.format(value)
 
   @doc "The points of the person map from the rows of `Geared.Analytics.People.numbers/1`."
   def map_points(rows) do
@@ -215,7 +208,7 @@ defmodule GearedWeb.PeopleSections do
         title:
           "#{row.person}: #{interactive} deliveries in #{format("hours", row.human_hours)}, " <>
             "Leverage #{format("leverage", row.ratio)}, escape rate #{format("slip", row.escape)}" <>
-            if(row.small.leverage, do: ", small sample", else: "")
+            if(row.small.leverage, do: ", low confidence", else: "")
       }
     end
   end
@@ -409,7 +402,7 @@ defmodule GearedWeb.PeopleSections do
       </div>
     </details>
     <p class="text-xs text-muted-foreground">
-      Each point is one week of 7 days. A hollow point is a small sample. A week without a delivery has no Cost and no Slip.
+      Each point is one week of 7 days. A hollow point is low confidence. A week without a delivery has no Cost and no Slip.
     </p>
     """
   end

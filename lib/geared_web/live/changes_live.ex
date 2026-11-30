@@ -2,18 +2,34 @@ defmodule GearedWeb.ChangesLive do
   @moduledoc """
   The changes that people marked, and the numbers before and after the
   selected one. `Geared.Annotations` decides who sees and adds each one.
-  `Geared.Annotations.Comparison` has the window rules.
+  `Geared.Annotations.Comparison` has the window rules and
+  `Geared.Annotations.Reach` the reach and its gate.
+
+  The result opens with one status line (`Geared.Annotations.status/4`).
+  Below the reach gate, the values and counts show, but the table has no
+  color and the weekly impact has no effect.
   """
 
   use GearedWeb, :live_view
 
   alias Geared.{Accounts, Analytics, Annotations}
-  alias Geared.Annotations.{Comparison, Impact}
-  alias GearedWeb.StatViz
+  alias Geared.Annotations.{Annotation, Comparison, Impact, Reach}
+  alias GearedWeb.{Metrics, StatViz}
+
+  @known_days 90
+
+  # The registry metric of each weekly impact metric, for its direction.
+  @impact_metrics %{leverage: :leverage, cost: :cost_per_change, slip: :escape_rate}
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, form: to_form(Annotations.change()), timezone: Analytics.timezone())}
+    {:ok,
+     assign(socket,
+       form: to_form(Annotations.change()),
+       editing: nil,
+       known: nil,
+       timezone: Analytics.timezone()
+     )}
   end
 
   @impl true
@@ -32,21 +48,55 @@ defmodule GearedWeb.ChangesLive do
       Enum.find(annotations, &(Integer.to_string(&1.id) == id)) || List.first(annotations)
 
     comparison = selected && compare(scope, selected, days)
+    overlaps = if comparison, do: Comparison.overlaps(selected, annotations, comparison.windows)
+    gate = Reach.gate(comparison && comparison.reach)
+
+    impact =
+      if selected,
+        do: selected |> Impact.estimate(socket.assigns.access, annotations) |> gate_impact(gate)
+
+    team_options = team_options(scope)
 
     assign(socket,
       days: days,
       annotations: annotations,
       selected: selected,
       comparison: comparison,
-      impact: selected && Impact.estimate(selected, socket.assigns.access, annotations),
-      overlaps:
-        if(comparison,
-          do: Comparison.overlaps(selected, annotations, comparison.windows),
-          else: []
-        ),
-      team_options: team_options(scope)
+      impact: impact,
+      gate: gate,
+      status: comparison && Annotations.status(comparison, overlaps, impact, gate),
+      team_options: team_options,
+      known: known(socket, team_options),
+      synced: GearedWeb.Freshness.pull_requests()
     )
   end
+
+  # The values of the data for the form, read once, in the access of the
+  # viewer.
+  defp known(%{assigns: %{known: %{} = known}}, _options), do: known
+  defp known(_socket, []), do: nil
+
+  defp known(socket, _options) do
+    now = DateTime.utc_now()
+
+    socket.assigns.access
+    |> Map.merge(%{since: DateTime.add(now, -@known_days * 86_400), until: now})
+    |> Reach.known()
+  end
+
+  # Below the reach gate, the weekly impact shows its weeks but no effect.
+  defp gate_impact(%{status: :ok} = impact, :waits) do
+    metrics =
+      for m <- impact.metrics do
+        if m.status == :ok,
+          do: %{m | status: :waits, effect: nil, low: nil, high: nil},
+          else: m
+      end
+
+    %{impact | metrics: metrics}
+  end
+
+  defp gate_impact(impact, _gate), do: impact
 
   # The filters of the comparison come from the same rule as every page:
   # the scope of the viewer with the team of the annotation.
@@ -65,21 +115,46 @@ defmodule GearedWeb.ChangesLive do
 
   @impl true
   def handle_event("validate", %{"annotation" => params}, socket) do
-    {:noreply, assign(socket, form: to_form(Annotations.change(params), action: :validate))}
+    changeset = Annotations.change(socket.assigns.editing || %Annotation{}, params)
+    {:noreply, assign(socket, form: to_form(changeset, action: :validate))}
   end
 
   def handle_event("save", %{"annotation" => params}, socket) do
-    case Annotations.create(socket.assigns.current_scope, params) do
+    scope = socket.assigns.current_scope
+
+    result =
+      case socket.assigns.editing do
+        nil -> Annotations.create(scope, params)
+        annotation -> Annotations.update(scope, annotation, params)
+      end
+
+    case result do
       {:ok, annotation} ->
         {:noreply,
          socket
-         |> put_flash(:info, "Change added.")
-         |> assign(form: to_form(Annotations.change()))
+         |> put_flash(
+           :info,
+           if(socket.assigns.editing, do: "Change saved.", else: "Change added.")
+         )
+         |> assign(form: to_form(Annotations.change()), editing: nil)
          |> push_patch(to: ~p"/changes?#{%{id: annotation.id, days: socket.assigns.days}}")}
 
       {:error, changeset} ->
         {:noreply, assign(socket, form: to_form(changeset, action: :insert))}
     end
+  end
+
+  def handle_event("edit", _params, socket) do
+    selected = socket.assigns.selected
+
+    if selected && Annotations.can_manage?(socket.assigns.current_scope, selected.team),
+      do:
+        {:noreply, assign(socket, editing: selected, form: to_form(Annotations.change(selected)))},
+      else: {:noreply, put_flash(socket, :error, "You cannot change this change.")}
+  end
+
+  def handle_event("cancel-edit", _params, socket) do
+    {:noreply, assign(socket, editing: nil, form: to_form(Annotations.change()))}
   end
 
   def handle_event("delete", %{"id" => id}, socket) do
@@ -97,7 +172,7 @@ defmodule GearedWeb.ChangesLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/changes"}>
       <.page_header eyebrow="Changes">
         Before and after
         <:subtitle>
@@ -105,9 +180,13 @@ defmodule GearedWeb.ChangesLive do
         </:subtitle>
       </.page_header>
 
-      <div class="grid items-start gap-3 lg:grid-cols-3">
+      <div class="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
         <div class="space-y-3">
-          <.card :if={@team_options != []} id="add-change" title="Add a change">
+          <.card
+            :if={@team_options != []}
+            id="add-change"
+            title={if(@editing, do: "Edit the change", else: "Add a change")}
+          >
             <.form for={@form} id="annotation-form" phx-change="validate" phx-submit="save">
               <.input
                 field={@form[:local_at]}
@@ -125,7 +204,33 @@ defmodule GearedWeb.ChangesLive do
               <.input field={@form[:note]} label="Note (optional)" maxlength="2000" />
               <.input field={@form[:team]} type="select" label="Team" options={@team_options} />
               <.input field={@form[:repo]} label="Repository (optional)" placeholder="acme/api" />
-              <.button type="submit" variant="primary" class="mt-2">Add change</.button>
+              <.input
+                field={@form[:rollout_kind]}
+                type="select"
+                label="Rolls out (optional)"
+                options={[
+                  {"Nothing that Geared can see", ""},
+                  {"A skill", "skill"},
+                  {"A model", "model"},
+                  {"A permission rule", "rule"},
+                  {"A configuration", "config"}
+                ]}
+              />
+              <.rollout_fields form={@form} known={@known} />
+              <div class="mt-2 flex items-center gap-2">
+                <.button type="submit" variant="primary">
+                  {if(@editing, do: "Save change", else: "Add change")}
+                </.button>
+                <.button
+                  :if={@editing}
+                  id="cancel-edit"
+                  type="button"
+                  variant="ghost"
+                  phx-click="cancel-edit"
+                >
+                  Cancel
+                </.button>
+              </div>
             </.form>
           </.card>
 
@@ -151,7 +256,12 @@ defmodule GearedWeb.ChangesLive do
         </div>
 
         <div class="space-y-3 lg:col-span-2">
-          <.card :if={@selected} id="comparison" title="What changed in the same period">
+          <.card
+            :if={@selected}
+            id="comparison"
+            title="What changed in the same period"
+            synced={@synced}
+          >
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <h2 class="text-xl font-bold">
@@ -161,6 +271,9 @@ defmodule GearedWeb.ChangesLive do
                   {Calendar.strftime(@selected.local_at, "%b %-d, %Y %H:%M")} {@timezone} · {scope_label(
                     @selected
                   )}
+                  <span :if={@selected.rollout_kind} id="rollout">
+                    · Rolls out {rollout_text(@selected)}
+                  </span>
                 </p>
                 <p :if={@selected.note} class="mt-2 text-sm text-muted-foreground">
                   {@selected.note}
@@ -179,6 +292,14 @@ defmodule GearedWeb.ChangesLive do
                 </.pill_group>
                 <.button
                   :if={Annotations.can_manage?(@current_scope, @selected.team)}
+                  id="edit-change"
+                  variant="ghost"
+                  phx-click="edit"
+                >
+                  <.icon name="hero-pencil-square-micro" class="size-4" /> Edit
+                </.button>
+                <.button
+                  :if={Annotations.can_manage?(@current_scope, @selected.team)}
                   id="delete-change"
                   variant="ghost"
                   phx-click="delete"
@@ -191,49 +312,34 @@ defmodule GearedWeb.ChangesLive do
             </div>
 
             <div :if={@comparison} class="mt-4 space-y-3">
+              <.status status={@status} selected={@selected} />
+
               <p
                 :if={@comparison.windows.length > 0}
                 id="windows"
                 class="text-sm text-muted-foreground"
               >
                 {windows_text(@selected, @comparison.windows)}
+                <span
+                  :if={@comparison.windows.length < @comparison.windows.full}
+                  id="partial"
+                >
+                  The after window is not complete. It covers {days_text(@comparison.windows.length)} of {@days} days, so the before window covers the same {days_text(
+                    @comparison.windows.length
+                  )}.
+                </span>
+                <span id="window-sessions">
+                  Sessions:
+                  <.link
+                    :for={{side, label} <- [before: "before", after: "after"]}
+                    id={"window-sessions-#{side}"}
+                    navigate={window_sessions(@selected, @comparison.windows, side, @access)}
+                    class="mr-1 font-medium text-accent-ink hover:underline"
+                  >
+                    {label}
+                  </.link>
+                </span>
               </p>
-
-              <.notice
-                :if={
-                  @comparison.windows.length > 0 and
-                    @comparison.windows.length < @comparison.windows.full
-                }
-                id="partial"
-              >
-                The after window is not complete. It covers {days_text(@comparison.windows.length)} of {@days} days, so the before window covers the same {days_text(
-                  @comparison.windows.length
-                )}.
-              </.notice>
-
-              <.notice
-                :if={@overlaps != []}
-                id="overlap"
-                tone={:warning}
-              >
-                Two changes overlap. These changes for the same teams fall inside the windows: {Enum.map_join(
-                  @overlaps,
-                  ", ",
-                  &"#{&1.title} (#{Calendar.strftime(&1.local_at, "%b %-d")})"
-                )}. The numbers show the result of all of them.
-              </.notice>
-
-              <.notice :if={@comparison.status == :not_started} id="not-started">
-                The after window has not started yet. Geared compares the numbers after the change.
-              </.notice>
-
-              <.notice :if={@comparison.status == :no_before} id="no-before">
-                Geared has no data for the whole before window. It compares only full windows.
-              </.notice>
-
-              <.notice :if={@comparison.status == :withheld} id="withheld">
-                {Geared.Analytics.Privacy.too_few()}: a team in this comparison has fewer than {Geared.Analytics.Privacy.min_group_size()} people in a window, so Geared shows no numbers.
-              </.notice>
 
               <div :if={@comparison.status == :ok} class="overflow-x-auto">
                 <table id="metrics" class="w-full text-sm">
@@ -247,12 +353,13 @@ defmodule GearedWeb.ChangesLive do
                     </tr>
                   </thead>
                   <tbody class="text-xs">
+                    <.reach_row selected={@selected} reach={@comparison.reach} />
                     <tr
                       :for={row <- @comparison.rows}
                       id={"metric-#{row_id(row.key)}"}
                       class="border-t border-border"
                     >
-                      <td class="py-2.5 pr-4 text-sm">{row.label}</td>
+                      <td class="py-2.5 pr-4 text-sm">{row_label(row)}</td>
                       <td class="py-2.5 pr-4 text-right tabular-nums">
                         {value(row.unit, row.before)}
                       </td>
@@ -260,15 +367,7 @@ defmodule GearedWeb.ChangesLive do
                         {value(row.unit, row.after)}
                       </td>
                       <td class="py-2.5 pr-4 text-right">
-                        <span
-                          :if={row.status == :ok}
-                          class={["rounded-md px-1.5 py-0.5 tabular-nums", tone_class(row)]}
-                        >
-                          {change_text(row.change)}
-                        </span>
-                        <span :if={row.status == :small} class="text-muted-foreground">
-                          Sample too small
-                        </span>
+                        <.change :if={row.status != :unknown} change={row_change(row, @gate)} />
                         <span :if={row.status == :unknown} class="text-muted-foreground">
                           Not known
                         </span>
@@ -281,16 +380,28 @@ defmodule GearedWeb.ChangesLive do
                 </table>
               </div>
 
-              <p :if={@comparison.status == :ok} class="text-xs text-muted-foreground">
-                These numbers show what changed in the same period. They do not show that this change caused it. A change shows only when both windows reach the minimum sample: {min_text()}. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
-                <span :if={@selected.repo}>
-                  The repository is a label. The numbers cover the whole team.
-                </span>
-              </p>
+              <details
+                :if={@comparison.status == :ok}
+                id="method"
+                class="text-xs text-muted-foreground"
+              >
+                <summary class="cursor-pointer font-medium">How Geared compares</summary>
+                <p class="mt-2">
+                  These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says within noise. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), no change has color. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
+                  <span :if={@selected.repo}>
+                    The repository is a label. The numbers cover the whole team.
+                  </span>
+                </p>
+              </details>
             </div>
           </.card>
 
-          <.card :if={@impact} id="impact" title="Change impact by week">
+          <.card
+            :if={@impact && @impact.status == :ok}
+            id="impact"
+            title="Change impact by week"
+            synced={@synced}
+          >
             <.impact impact={@impact} />
           </.card>
 
@@ -303,30 +414,210 @@ defmodule GearedWeb.ChangesLive do
     """
   end
 
+  attr :form, :any, required: true
+  attr :known, :map, default: nil
+
+  defp rollout_fields(assigns) do
+    kind = assigns.form[:rollout_kind].value
+    known = assigns.known || %{skill: [], model: [], rule: [], config: []}
+
+    assigns =
+      assign(assigns,
+        kind: kind,
+        values: known_values(kind, known),
+        commands: for({_tool, command} <- known.rule, command, uniq: true, do: command)
+      )
+
+    ~H"""
+    <div :if={@kind in Annotation.kinds()} id="rollout-fields">
+      <.input
+        field={@form[:rollout_name]}
+        label={name_label(@kind)}
+        list="rollout-values"
+        autocomplete="off"
+        required
+      />
+      <datalist id="rollout-values">
+        <option :for={{value, label} <- @values} value={value}>{label}</option>
+      </datalist>
+      <div :if={@kind == "rule"}>
+        <.input
+          field={@form[:rollout_command]}
+          label="Command prefix (optional)"
+          list="rollout-commands"
+          autocomplete="off"
+          placeholder="mix test"
+        />
+        <datalist id="rollout-commands">
+          <option :for={c <- @commands} value={c} />
+        </datalist>
+      </div>
+    </div>
+    """
+  end
+
+  defp name_label("skill"), do: "Skill name"
+  defp name_label("model"), do: "Model name"
+  defp name_label("rule"), do: "Tool"
+  defp name_label("config"), do: "Configuration fingerprint"
+
+  # The known values of a kind, as {value, label}.
+  defp known_values("skill", known), do: Enum.map(known.skill, &{&1, &1})
+  defp known_values("model", known), do: Enum.map(known.model, &{&1, &1})
+
+  defp known_values("rule", known),
+    do: for({tool, command} <- known.rule, uniq: true, do: {tool, rule_text(tool, command)})
+
+  defp known_values("config", known),
+    do: Enum.map(known.config, fn {fp, parts} -> {fp, "#{fp}: #{Enum.join(parts, ", ")}"} end)
+
+  defp known_values(_kind, _known), do: []
+
+  attr :selected, :map, required: true
+  attr :reach, :map, default: nil
+
+  defp reach_row(%{reach: nil} = assigns) do
+    ~H"""
+    <tr id="metric-reach" class="border-t border-border">
+      <td class="py-2.5 pr-4 text-sm">Reach</td>
+      <td colspan="4" class="py-2.5 text-right text-muted-foreground">
+        Reach unknown. The change names no skill, model, rule or configuration, so the effect shows without the reach gate.
+      </td>
+    </tr>
+    """
+  end
+
+  defp reach_row(assigns) do
+    ~H"""
+    <tr id="metric-reach" class="border-t border-border">
+      <td class="py-2.5 pr-4 text-sm">Reach: people who {used_text(@selected)}</td>
+      <td id="reach-before" class="whitespace-nowrap py-2.5 pr-4 text-right tabular-nums">
+        {reach_text(@reach.before)}
+      </td>
+      <td id="reach-after" class="whitespace-nowrap py-2.5 pr-4 text-right tabular-nums">
+        {reach_text(@reach.after)}
+      </td>
+      <td class="py-2.5 pr-4 text-right">
+        <.change
+          :if={@reach.before.active > 0 and @reach.after.active > 0}
+          change={%{text: points_text(@reach), verdict: :neutral}}
+        />
+      </td>
+      <td class="py-2.5 text-right tabular-nums text-muted-foreground">
+        {@reach.before.active} → {@reach.after.active} active people
+      </td>
+    </tr>
+    """
+  end
+
+  attr :status, :any, required: true
+  attr :selected, :map, required: true
+
+  defp status(assigns) do
+    assigns = assign(assigns, kind: status_kind(assigns.status))
+
+    ~H"""
+    <div
+      id="status"
+      data-status={@kind}
+      class={[
+        "flex items-start gap-2 rounded-lg px-3 py-2 text-sm",
+        if(@kind in ~w(verdict),
+          do: "bg-muted text-foreground",
+          else: "bg-warning/15 text-warning"
+        )
+      ]}
+    >
+      <.icon
+        name={
+          if(@kind == "verdict",
+            do: "hero-information-circle-micro",
+            else: "hero-exclamation-triangle-micro"
+          )
+        }
+        class="mt-0.5 size-4 shrink-0"
+      />
+      <span>
+        <%= case @status do %>
+          <% :not_started -> %>
+            Not started yet. Geared compares the numbers after the change.
+          <% :no_before -> %>
+            No before data. Geared has no data for the whole time before the change, and it compares only full windows.
+          <% {:reach_below, reach} -> %>
+            Effect waits: {reach.users} of {reach.active} people {used_text(@selected)}, the effect needs {Reach.gate_percent()}%.
+          <% :few_weeks -> %>
+            Not enough weeks. The effect needs {Impact.minimums().team_weeks} complete weeks with data before and after the change.
+          <% {:overlaps, overlaps} -> %>
+            Other changes overlap: {Enum.map_join(
+              overlaps,
+              ", ",
+              &"#{&1.title} (#{Calendar.strftime(&1.local_at, "%b %-d")})"
+            )}. The numbers show the result of all of them.
+          <% {:verdict, metrics, gate} -> %>
+            <span class="mr-1">Result by week:</span>
+            <.change
+              :for={m <- metrics}
+              id={"status-#{m.key}"}
+              class="mr-1"
+              change={metric_verdict(m)}
+            />
+            <span :if={gate == :unknown} id="reach-unknown">Reach unknown.</span>
+        <% end %>
+      </span>
+    </div>
+    """
+  end
+
+  defp status_kind({kind, _}), do: status_kind(kind)
+  defp status_kind({kind, _, _}), do: status_kind(kind)
+  defp status_kind(kind), do: Atom.to_string(kind)
+
+  # The verdict of a weekly impact metric, for the change component: better
+  # or worse by the direction of the metric when the band excludes 0,
+  # within noise when it includes 0.
+  defp metric_verdict(%{status: :ok} = m) do
+    direction = Metrics.get(@impact_metrics[m.key]).direction
+
+    verdict =
+      cond do
+        m.low <= 0 and m.high >= 0 -> :noise
+        m.effect > 0 == (direction == :up) -> :better
+        true -> :worse
+      end
+
+    %{text: "#{m.label} #{effect(m.unit, m.effect)}", verdict: verdict}
+  end
+
+  defp metric_verdict(m), do: %{text: "#{m.label}: not enough weeks", verdict: :neutral}
+
   attr :impact, :map, required: true
 
-  defp impact(%{impact: %{status: :ok}} = assigns) do
+  defp impact(assigns) do
     ~H"""
     <div class="space-y-3">
       <p id="impact-groups" class="text-sm text-muted-foreground">
-        With the change: {@impact.team}. Comparison: {Enum.join(@impact.control, ", ")}. {length(
-          @impact.weeks
-        )} weeks.
-        <span :if={@impact.withheld > 0}>
-          {@impact.withheld} team weeks are a small group, so they are not in the means.
-        </span>
+        With the change: {@impact.team || "all teams"}. Comparison: {if(@impact.control == [],
+          do: "none",
+          else: Enum.join(@impact.control, ", ")
+        )}. {length(@impact.weeks)} weeks.
       </p>
-      <.notice :if={@impact.overlaps != []} id="impact-overlap" tone={:warning}>
-        Other changes fall inside these weeks: {Enum.map_join(@impact.overlaps, ", ", & &1.title)}.
-      </.notice>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span class="flex items-center gap-1.5">
           <span class="inline-block h-0.5 w-4 rounded" style="background: var(--chart-1)" />
           Teams with the change
         </span>
-        <span class="flex items-center gap-1.5">
+        <span
+          :if={Enum.any?(@impact.metrics, fn m -> Enum.any?(m.series, & &1.expected) end)}
+          class="flex items-center gap-1.5"
+        >
           <span class="inline-block h-0.5 w-4 rounded" style="background: var(--muted-foreground)" />
           Comparison teams, moved to the same level before the change
+        </span>
+        <span :if={own_history?(@impact.metrics)} class="flex items-center gap-1.5">
+          <span
+            class="inline-block w-4 border-t-2 border-dashed"
+            style="border-color: var(--muted-foreground)"
+          /> Mean before and mean after the change
         </span>
       </div>
       <div class="space-y-5">
@@ -338,8 +629,11 @@ defmodule GearedWeb.ChangesLive do
               (95% band {effect(m.unit, m.low)} to {effect(m.unit, m.high)})
             </span>
           </p>
+          <p :if={m.status == :waits} class="text-xs text-muted-foreground">
+            The effect waits for reach.
+          </p>
           <p :if={m.status == :small} class="text-xs text-muted-foreground">
-            Not enough data. Team weeks with the change: {m.counts.treated_before} before, {m.counts.treated_after} after. Team weeks without it: {m.counts.control_before} before, {m.counts.control_after} after. Comparison teams with a value: {m.control_teams}.
+            Not enough data. Team weeks with the change: {m.counts.treated_before} before, {m.counts.treated_after} after, in {m.own_weeks.before} and {m.own_weeks.after} calendar weeks. Team weeks without it: {m.counts.control_before} before, {m.counts.control_after} after. Comparison teams with a value: {m.control_teams}.
           </p>
           <StatViz.impact
             id={"impact-chart-#{m.key}"}
@@ -350,25 +644,50 @@ defmodule GearedWeb.ChangesLive do
           />
         </div>
       </div>
-      <p class="text-xs text-muted-foreground">
-        Effect: the change of the teams with the change minus the change of the comparison teams. Band: 2.5% to 97.5% of 2,000 bootstrap samples of the team weeks. Each group needs {Impact.minimums().team_weeks} team weeks before and after, and {Impact.minimums().control_teams} comparison teams. This does not prove that the change caused the difference.
-      </p>
+      <details id="impact-method" class="text-xs text-muted-foreground">
+        <summary class="cursor-pointer font-medium">How Geared estimates the effect</summary>
+        <div class="mt-2 space-y-2">
+          <p :for={{method, labels} <- methods(@impact.metrics)} id={"impact-method-#{method}"}>
+            {case method do
+              :comparison ->
+                "Method for #{labels}: a comparison with the teams without the change."
+
+              :own_history when is_nil(@impact.team) ->
+                "Method for #{labels}: the weeks of the same teams before the change. The change applies to every team, so no team is left for a comparison."
+
+              :own_history ->
+                "Method for #{labels}: the weeks of the same teams before the change. Fewer than #{Impact.minimums().control_teams} teams without the change have enough data for a comparison."
+            end}
+          </p>
+          <p :if={own_history?(@impact.metrics)} id="impact-limit">
+            Without comparison teams, the effect also includes everything else that changed in the same weeks, such as the season, team changes or other changes. So it is weaker evidence than a comparison with other teams.
+          </p>
+          <p>
+            Effect with comparison teams: the change of the teams with the change minus the change of the comparison teams. Effect without comparison teams: for each team, the mean of the weeks after the change minus the mean of the weeks before it, then the average over the teams. Band: 2.5% to 97.5% of 2,000 bootstrap samples of the team weeks. A comparison needs {Impact.minimums().team_weeks} team weeks in each group before and after, and {Impact.minimums().control_teams} comparison teams. Without it, the teams with the change need values in {Impact.minimums().team_weeks} calendar weeks before and after. The effect waits until {Reach.gate_percent()}% of the active people used what the change rolls out. This does not prove that the change caused the difference.
+          </p>
+        </div>
+      </details>
     </div>
     """
   end
 
-  defp impact(assigns) do
-    ~H"""
-    <.notice id="impact-none">
-      {case @impact.status do
-        :all_teams -> "This change is for all teams, so no team without it can be a comparison."
-        :no_comparison -> "No team without a change in these weeks can be a comparison."
-        :not_started -> "No complete week after the change yet."
-        :no_before -> "Geared has no complete week of data before the change."
-      end}
-    </.notice>
-    """
+  # The metrics with a method, by method, as "Leverage, Cost and Slip".
+  defp methods(metrics) do
+    for method <- [:comparison, :own_history],
+        labels = for(m <- metrics, m.method == method, do: m.label),
+        labels != [] do
+      {method, and_join(labels)}
+    end
   end
+
+  defp and_join([one]), do: one
+
+  defp and_join(labels) do
+    {rest, [last]} = Enum.split(labels, -1)
+    Enum.join(rest, ", ") <> " and " <> last
+  end
+
+  defp own_history?(metrics), do: Enum.any?(metrics, &(&1.method == :own_history))
 
   defp tick(:ratio, v), do: :erlang.float_to_binary(v * 1.0, decimals: 2)
   defp tick(:usd, v), do: "$#{round(v)}"
@@ -387,40 +706,38 @@ defmodule GearedWeb.ChangesLive do
   defp plus(v) when v < 0, do: "−"
   defp plus(_v), do: "+"
 
-  attr :id, :string, required: true
-  attr :tone, :atom, default: :info
-  slot :inner_block, required: true
-
-  defp notice(assigns) do
-    ~H"""
-    <p
-      id={@id}
-      class={[
-        "flex items-start gap-2 rounded-lg px-3 py-2 text-sm",
-        if(@tone == :warning,
-          do: "bg-warning/15 text-warning",
-          else: "bg-muted text-muted-foreground"
-        )
-      ]}
-    >
-      <.icon
-        name={
-          if(@tone == :warning,
-            do: "hero-exclamation-triangle-micro",
-            else: "hero-information-circle-micro"
-          )
-        }
-        class="mt-0.5 size-4 shrink-0"
-      />
-      <span>{render_slot(@inner_block)}</span>
-    </p>
-    """
-  end
-
   defp scope_label(%{team: nil, repo: nil}), do: "All teams"
   defp scope_label(%{team: nil, repo: repo}), do: "All teams, #{repo}"
   defp scope_label(%{team: team, repo: nil}), do: team
   defp scope_label(%{team: team, repo: repo}), do: "#{team}, #{repo}"
+
+  defp rule_text(tool, nil), do: tool
+  defp rule_text(tool, command), do: "#{tool}(#{command} *)"
+
+  defp rollout_text(%{rollout_kind: "skill", rollout_name: n}), do: "the skill #{n}"
+  defp rollout_text(%{rollout_kind: "model", rollout_name: n}), do: "the model #{n}"
+
+  defp rollout_text(%{rollout_kind: "rule"} = a),
+    do: "the rule #{rule_text(a.rollout_name, a.rollout_command)}"
+
+  defp rollout_text(%{rollout_kind: "config", rollout_name: n}), do: "the configuration #{n}"
+
+  defp used_text(%{rollout_kind: "skill", rollout_name: n}), do: "used the skill #{n}"
+  defp used_text(%{rollout_kind: "model", rollout_name: n}), do: "used the model #{n}"
+
+  defp used_text(%{rollout_kind: "rule"} = a),
+    do: "had decisions under the rule #{rule_text(a.rollout_name, a.rollout_command)}"
+
+  defp used_text(%{rollout_kind: "config", rollout_name: n}),
+    do: "started a session with the configuration #{n}"
+
+  defp reach_text(%{users: users, active: 0}), do: "#{users} of 0 people"
+
+  defp reach_text(%{users: users, active: active}),
+    do: "#{users} of #{active} people, #{round(users / active * 100)}%"
+
+  defp points_text(%{before: b, after: a}),
+    do: change_text({:points, (a.users / a.active - b.users / b.active) * 100})
 
   # Window times in the dashboard time zone, from the local time of the
   # annotation.
@@ -429,6 +746,25 @@ defmodule GearedWeb.ChangesLive do
     fmt = &Calendar.strftime(&1, "%b %-d %H:%M")
 
     "Before: #{fmt.(NaiveDateTime.add(at, -length))} to #{fmt.(at)}. After: #{fmt.(at)} to #{fmt.(NaiveDateTime.add(at, length))}."
+  end
+
+  # The sessions list of a window, for the team of the change. The list
+  # takes whole local days, so it can have more sessions than the window.
+  defp window_sessions(annotation, %{length: length}, side, access) do
+    at = annotation.local_at
+
+    {first, last} =
+      case side do
+        :before -> {NaiveDateTime.add(at, -length), NaiveDateTime.add(at, -1)}
+        :after -> {at, NaiveDateTime.add(at, length - 1)}
+      end
+
+    days = %{
+      from: first |> NaiveDateTime.to_date() |> Date.to_iso8601(),
+      to: last |> NaiveDateTime.to_date() |> Date.to_iso8601()
+    }
+
+    Filters.path(days, access, "/sessions", team: annotation.team)
   end
 
   defp days_text(seconds), do: "#{Float.round(seconds / 86_400, 1)} days"
@@ -442,8 +778,27 @@ defmodule GearedWeb.ChangesLive do
   defp row_id({side, key}), do: "#{side}-#{key}"
   defp row_id(key), do: "#{key}"
 
+  defp row_label(%{metric: metric}), do: Metrics.label(metric)
+  defp row_label(row), do: row.label
+
+  # The change of a table row for the change component. Color needs a
+  # metric with a direction, the minimum sample and reach at the gate.
+  # Below the gate, the change is gray without a word: the status line
+  # says why.
+  defp row_change(row, gate) do
+    verdict =
+      cond do
+        is_nil(row.better) or is_nil(row.change) or gate == :waits -> :neutral
+        row.status == :small or elem(row.change, 1) == 0 -> :noise
+        elem(row.change, 1) > 0 == (row.better == :up) -> :better
+        true -> :worse
+      end
+
+    %{text: change_text(row.change), verdict: verdict}
+  end
+
   defp value(_unit, nil), do: "–"
-  defp value(:ratio, v), do: "#{Float.round(v * 1.0, 2)} per h"
+  defp value(:ratio, v), do: "#{deliveries_per_hour(v)} per h"
   defp value(:usd, v), do: usd(v)
   defp value(:share, v), do: "#{Float.round(v * 100.0, 1)}%"
   defp value(:hours, v), do: "#{Float.round(v * 1.0, 1)} h"
@@ -456,12 +811,4 @@ defmodule GearedWeb.ChangesLive do
 
   defp sign(n) when n < 0, do: "↓ "
   defp sign(_n), do: "↑ "
-
-  defp tone_class(%{change: {_, p}, better: better}) when better != nil and p != 0 do
-    if p > 0 == (better == :up),
-      do: "bg-success/15 text-success",
-      else: "bg-warning/15 text-warning"
-  end
-
-  defp tone_class(_row), do: "bg-muted text-muted-foreground"
 end

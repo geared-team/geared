@@ -10,7 +10,8 @@ defmodule Geared.Accounts do
   import Ecto.Query, warn: false
   alias Geared.Repo
 
-  alias Geared.Accounts.{IngestToken, Scope, Team, User, UserNotifier, UserToken}
+  alias Geared.Accounts.{IngestToken, PageView, PracticeHelper, Scope, Team, User}
+  alias Geared.Accounts.{UserNotifier, UserToken}
 
   ## Scopes
 
@@ -34,24 +35,78 @@ defmodule Geared.Accounts do
   `level` is `:team` for pages with aggregates, and `:person` for pages
   that show single people or sessions.
 
-  - `teams`: the `team` param when the scope may see that team, else all
-    teams of the scope (`:all` for an admin). A team outside the scope
-    gives `:error`.
+  - `teams`: the teams of the `team` param when the scope may see all of
+    them, else all teams of the scope (`:all` for an admin). The param
+    holds one team or several teams with commas: `team=web,api`. A team
+    outside the scope gives `:error`.
+  - `chosen_teams`: the teams of the `team` param, or nil without one. A
+    link to another page carries them (`GearedWeb.Filters`).
   - `person`: nil on a `:team` page. On a `:person` page, the `person`
     param, but a member always gets their own email, and asking for
     another person gives `:error`.
   - `agent`: the `agent` param.
-  - `visible`: the people whom the scope may see on a person page, for the
-    minimum group (`Geared.Analytics.Privacy`). A member gets their own
-    email. An admin and an install without people get `:all`. A lead may
-    see the people of their teams, and `teams` holds only those teams, so a
-    lead also gets `:all`.
+  - `visible`: the people whom the scope may see on a person page. A
+    member gets their own email. An admin and an install without people
+    get `:all`. A lead may see the people of their teams, and `teams` holds
+    only those teams, so a lead also gets `:all`.
   """
   def analytics_filters(%Scope{} = scope, params, level) when level in [:team, :person] do
-    with {:ok, teams} <- teams_filter(scope.teams, blank(params["team"])),
+    chosen = team_names(params["team"])
+
+    with {:ok, teams} <- teams_filter(scope.teams, chosen),
          {:ok, person} <- person_filter(scope, blank(params["person"]), level) do
       {:ok,
-       %{teams: teams, person: person, agent: blank(params["agent"]), visible: visible(scope)}}
+       %{
+         teams: teams,
+         chosen_teams: chosen,
+         person: person,
+         agent: blank(params["agent"]),
+         visible: visible(scope)
+       }}
+    end
+  end
+
+  @doc """
+  The team names of a `team` param: `"web,api"` is `["web", "api"]`.
+  Nil without a param or without a name.
+  """
+  def team_names(param) when is_binary(param) do
+    case param |> String.split(",") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) do
+      [] -> nil
+      names -> Enum.uniq(names)
+    end
+  end
+
+  def team_names(_param), do: nil
+
+  @doc """
+  Who may open the person page of `email`, by the rules of
+  `analytics_filters/3`. `teams` are the teams of the data of the person
+  (`Geared.Analytics.person_teams/1`): a lead sees the rows of their own
+  teams, so the leads of these teams see the page. The admins see every
+  page.
+
+  Returns `:everyone` before the first person exists. Else `person` is
+  `email` when the person has an account (else nil, because nobody can log
+  in as them), and `leads` holds each team of `teams` that has a lead
+  other than the person, with the emails of its leads.
+  """
+  def page_viewers(email, teams) do
+    if users?() do
+      leads =
+        from(u in User,
+          join: t in assoc(u, :teams),
+          where: u.role == "lead" and t.name in ^teams and u.email != ^email,
+          order_by: [t.name, u.email],
+          select: {t.name, u.email}
+        )
+        |> Repo.all()
+        |> Enum.chunk_by(&elem(&1, 0))
+        |> Enum.map(fn [{team, _} | _] = rows -> {team, Enum.map(rows, &elem(&1, 1))} end)
+
+      %{person: if(get_user_by_email(email), do: email), leads: leads}
+    else
+      :everyone
     end
   end
 
@@ -59,8 +114,10 @@ defmodule Geared.Accounts do
   defp visible(%Scope{}), do: :all
 
   defp teams_filter(allowed, nil), do: {:ok, allowed}
-  defp teams_filter(:all, team), do: {:ok, [team]}
-  defp teams_filter(allowed, team), do: if(team in allowed, do: {:ok, [team]}, else: :error)
+  defp teams_filter(:all, teams), do: {:ok, teams}
+
+  defp teams_filter(allowed, teams),
+    do: if(Enum.all?(teams, &(&1 in allowed)), do: {:ok, teams}, else: :error)
 
   defp person_filter(_scope, _person, :team), do: {:ok, nil}
 
@@ -126,6 +183,9 @@ defmodule Geared.Accounts do
 
   def list_teams, do: Repo.all(from t in Team, order_by: t.name)
 
+  @doc "Whether an admin made a team. The team breakdowns show only then."
+  def teams?, do: Repo.exists?(Team)
+
   def get_team!(id), do: Repo.get!(Team, id)
 
   def change_team(attrs \\ %{}), do: Team.changeset(%Team{}, attrs)
@@ -146,6 +206,96 @@ defmodule Geared.Accounts do
     )
 
     :ok
+  end
+
+  ## Helpers
+
+  @doc "The practices that the user of the scope offers help with. None without a user."
+  def helper_practices(%Scope{user: %User{id: id}}),
+    do: Repo.all(from h in PracticeHelper, where: h.user_id == ^id, select: h.practice)
+
+  def helper_practices(%Scope{}), do: []
+
+  @doc """
+  Adds (`true`) or removes (`false`) a practice that the user of the scope
+  offers help with. The user always comes from the scope, so a person
+  changes only their own entries. An unknown practice or a scope without
+  a user gives `:error`.
+  """
+  def set_helper(%Scope{user: %User{id: id}}, practice, offer) when is_boolean(offer) do
+    if practice in Enum.map(Geared.Analytics.Practices.all(), &elem(&1, 0)) do
+      if offer do
+        Repo.insert!(%PracticeHelper{user_id: id, practice: practice},
+          on_conflict: :nothing,
+          conflict_target: [:user_id, :practice]
+        )
+      else
+        Repo.delete_all(
+          from h in PracticeHelper, where: h.user_id == ^id and h.practice == ^practice
+        )
+      end
+
+      :ok
+    else
+      :error
+    end
+  end
+
+  def set_helper(%Scope{}, _practice, _offer), do: :error
+
+  @doc """
+  The people who offer help, as a map of practice to emails in name order.
+  `teams` is `:all`, or the team names whose roster the helpers must be on.
+  """
+  def helpers(teams) do
+    query =
+      from h in PracticeHelper,
+        join: u in assoc(h, :user),
+        distinct: true,
+        order_by: [h.practice, u.email],
+        select: {h.practice, u.email}
+
+    query =
+      if teams == :all,
+        do: query,
+        else: from([h, u] in query, join: t in assoc(u, :teams), where: t.name in ^teams)
+
+    query |> Repo.all() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  ## Access log
+
+  @doc """
+  Logs a view of the person page of `person` by the user of the scope, when
+  the user is someone other than the person. An install without people
+  logs nothing.
+  """
+  def log_page_view(%Scope{user: %User{} = viewer}, person) do
+    unless same_person?(viewer.email, person) do
+      Repo.insert!(%PageView{
+        person: String.downcase(person),
+        viewer_id: viewer.id,
+        viewed_at: DateTime.utc_now(:second)
+      })
+    end
+
+    :ok
+  end
+
+  def log_page_view(%Scope{}, _person), do: :ok
+
+  @doc "Whether two emails name the same person, in any case."
+  def same_person?(a, b), do: String.downcase(a) == String.downcase(b)
+
+  @doc "The views of the person page of `person` since `since`, newest first, as `%{viewer, viewed_at}`."
+  def page_views(person, since) do
+    Repo.all(
+      from v in PageView,
+        join: u in assoc(v, :viewer),
+        where: v.person == ^String.downcase(person) and v.viewed_at >= ^since,
+        order_by: [desc: v.viewed_at, desc: v.id],
+        select: %{viewer: u.email, viewed_at: v.viewed_at}
+    )
   end
 
   ## Ingest tokens

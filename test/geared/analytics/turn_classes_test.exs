@@ -3,8 +3,6 @@ defmodule Geared.Analytics.TurnClassesTest do
   # test transaction, so they do not run at the same time as other job tests.
   use Geared.DataCase, async: false
 
-  setup do: min_group_size(5)
-
   alias Geared.{Ingest, Rollups}
   alias Geared.Analytics.TurnClasses
 
@@ -454,23 +452,29 @@ defmodule Geared.Analytics.TurnClassesTest do
     end
   end
 
-  test "a team shows its mix only with 5 people and 50 turns", %{at: at, filters: f} do
+  test "a team shows its mix for any count of turns, also with one person", %{
+    at: at,
+    filters: f
+  } do
     people = fn n, turns -> for i <- 1..n, do: {"p#{i}@acme.dev", turns} end
 
     team("big", people.(5, 10), at)
-    team("small", people.(4, 13), at)
+    team("solo", [{"s1@acme.dev", 50}], at)
     team("few", [{"p5@acme.dev", 9} | people.(4, 10)], at)
 
-    [big, few, small] = TurnClasses.mix(f)
+    [big, few, solo] = TurnClasses.mix(f)
 
-    assert %{team: "big", withheld: nil, turns: 50, agent_prompts: 0} = big
+    assert %{team: "big", turns: 50, agent_prompts: 0} = big
     assert big.classes["instruct"] == 50
     assert Enum.sum(Map.values(big.classes)) == 50
 
-    assert few == %{team: "few", withheld: :turns, turns: nil, agent_prompts: nil, classes: nil}
-    assert %{team: "small", withheld: :people, classes: nil} = small
+    # 49 turns are below the minimum and still give their counts.
+    assert %{team: "few", turns: 49, agent_prompts: 0} = few
+    assert few.classes["instruct"] == 49
+    assert %{team: "solo", turns: 50} = solo
+    assert solo.classes["instruct"] == 50
 
-    # A person sees only their own turns, so their cell has one person.
-    assert [%{withheld: :people}] = TurnClasses.mix(%{f | person: "p1@acme.dev", teams: ["big"]})
+    # A person sees only their own turns.
+    assert [%{turns: 50}] = TurnClasses.mix(%{f | person: "s1@acme.dev", teams: ["solo"]})
   end
 end

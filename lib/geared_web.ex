@@ -85,11 +85,14 @@ defmodule GearedWeb do
       import Phoenix.HTML
       # Core UI components
       import GearedWeb.CoreComponents
+      import GearedWeb.DatePicker
       import GearedWeb.Format
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS
       alias GearedWeb.Layouts
+      alias GearedWeb.DateRange
+      alias GearedWeb.Filters
 
       # Routes generation with the ~p sigil
       unquote(verified_routes())

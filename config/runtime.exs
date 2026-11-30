@@ -26,11 +26,10 @@ if config_env() != :test do
   config :geared, :github, token: env.("GEARED_GITHUB_TOKEN")
 end
 
-# The minimum number of distinct people in a team view (see "Minimum
-# group" in the README). The default is 5. A lower number shows the numbers
-# of smaller teams, and then the promise of 5 people does not hold.
-if size = env.("GEARED_MIN_GROUP_SIZE") do
-  config :geared, :min_group_size, String.to_integer(size)
+# GitHub sync every hour, when a token is set. "off" turns it off. The
+# "Sync with GitHub" button of the outcomes page still works.
+if env.("GEARED_GITHUB_SYNC") == "off" do
+  config :geared, Geared.Outcomes.Scheduler, enabled: false
 end
 
 # GitHub deployment environments that count as production, separated by

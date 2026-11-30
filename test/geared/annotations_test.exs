@@ -127,6 +127,107 @@ defmodule Geared.AnnotationsTest do
       assert {:error, :forbidden} = Annotations.delete(lead(["web"]), all)
       assert {:ok, _} = Annotations.delete(lead(["web"]), web)
     end
+
+    test "a lead edits a change of their team, but cannot move it to another team" do
+      {:ok, web} = Annotations.create(@admin, attrs("web"))
+      {:ok, api} = Annotations.create(@admin, attrs("api"))
+
+      assert {:ok, %{rollout_kind: "skill", rollout_name: "review"}} =
+               Annotations.update(lead(["web"]), web, %{
+                 "rollout_kind" => "skill",
+                 "rollout_name" => "review"
+               })
+
+      assert {:error, _} = Annotations.update(lead(["web"]), web, %{"team" => "api"})
+      assert {:error, _} = Annotations.update(lead(["web"]), api, %{"title" => "Mine"})
+    end
+  end
+
+  describe "rollout" do
+    test "a kind needs a name, only a rule keeps a command, and no kind clears both" do
+      change = &Annotation.changeset(%Annotation{}, Map.merge(attrs("web"), &1))
+
+      assert %{rollout_name: [_]} = errors_on(change.(%{"rollout_kind" => "skill"}))
+
+      skill =
+        change.(%{
+          "rollout_kind" => "skill",
+          "rollout_name" => "review",
+          "rollout_command" => "x"
+        })
+
+      assert skill.valid? and Ecto.Changeset.get_field(skill, :rollout_command) == nil
+
+      rule =
+        change.(%{"rollout_kind" => "rule", "rollout_name" => "Bash", "rollout_command" => "mix"})
+
+      assert Ecto.Changeset.get_field(rule, :rollout_command) == "mix"
+
+      none = change.(%{"rollout_kind" => "", "rollout_name" => "review"})
+      assert none.valid? and Ecto.Changeset.get_field(none, :rollout_name) == nil
+    end
+
+    test "the marker of a change names its skill or model, and of a rule only its title" do
+      at = ~N[2026-11-01 10:00:00]
+
+      for {kind, name} <- [{"skill", "review"}, {"rule", "Bash"}] do
+        Annotations.create(
+          @admin,
+          Map.merge(attrs("", at), %{
+            "title" => "Roll out #{kind}",
+            "rollout_kind" => kind,
+            "rollout_name" => name
+          })
+        )
+      end
+
+      filters = %{since: ~U[2026-10-30 00:00:00Z], until: ~U[2026-11-05 00:00:00Z], teams: :all}
+
+      assert Annotations.markers(filters, "day") |> Enum.map(&elem(&1, 1)) |> Enum.sort() ==
+               ["Roll out rule", "Roll out skill (skill: review)"]
+    end
+  end
+
+  describe "status/4" do
+    @ok_impact %{status: :ok, overlaps: [], metrics: [%{key: :leverage, status: :ok}]}
+    @small_impact %{status: :ok, overlaps: [], metrics: [%{key: :leverage, status: :small}]}
+    @low_reach %{after: %{users: 6, active: 21}}
+
+    defp status(comparison, overlaps, impact, gate) do
+      Annotations.status(
+        Map.merge(%{status: :ok, reach: @low_reach}, comparison),
+        overlaps,
+        impact,
+        gate
+      )
+    end
+
+    test "gives the first state that applies, in order of severity" do
+      overlap = %{id: 9, title: "Other"}
+
+      assert status(%{status: :not_started}, [overlap], %{status: :no_before}, :waits) ==
+               :not_started
+
+      assert status(%{status: :no_before}, [overlap], @small_impact, :waits) == :no_before
+      assert status(%{}, [overlap], %{status: :no_before}, :waits) == :no_before
+
+      assert status(%{}, [overlap], @small_impact, :waits) ==
+               {:reach_below, %{users: 6, active: 21}}
+
+      assert status(%{}, [overlap], @small_impact, :open) == :few_weeks
+      assert status(%{}, [overlap], %{status: :not_started}, :unknown) == :few_weeks
+      assert status(%{}, [overlap], @ok_impact, :open) == {:overlaps, [overlap]}
+
+      assert status(%{}, [], @ok_impact, :unknown) ==
+               {:verdict, @ok_impact.metrics, :unknown}
+    end
+
+    test "names an overlap of the table or of the weeks once" do
+      overlap = %{id: 9, title: "Other"}
+      impact = %{@ok_impact | overlaps: [overlap, %{id: 10, title: "Later"}]}
+
+      assert {:overlaps, [%{id: 9}, %{id: 10}]} = status(%{}, [overlap], impact, :open)
+    end
   end
 
   describe "time zone" do
@@ -206,13 +307,36 @@ defmodule Geared.AnnotationsTest do
       assert rows.people.sample == {10, 10}
     end
 
-    test "shows no change for 4 deliveries and a change for 10 sessions", ctx do
+    test "4 deliveries give a small change and 10 sessions a full one", ctx do
       rows =
         Comparison.compare(ctx.annotation, ctx.filters, 7, ctx.now).rows |> Map.new(&{&1.key, &1})
 
       assert rows.ratio.status == :small
-      assert rows.friction.status == :small
+      assert %{status: :small, change: {:percent, -37.5}} = rows.friction
       assert rows.cost_per_session.status == :ok
+    end
+
+    test "gives total spend and spend per active person for both windows", ctx do
+      rows =
+        Comparison.compare(ctx.annotation, ctx.filters, 7, ctx.now).rows |> Map.new(&{&1.key, &1})
+
+      # 10 people spend $2 each before and $1 each after.
+      assert %{before: 20.0, after: 10.0, change: {:percent, -50.0}} = rows.spend
+      assert %{before: 2.0, after: 1.0} = rows.spend_per_person
+    end
+
+    test "has no reach for a change that rolls out nothing, and a reach for one that does",
+         ctx do
+      assert %{reach: nil} = Comparison.compare(ctx.annotation, ctx.filters, 7, ctx.now)
+
+      {:ok, model} =
+        Annotations.update(@admin, ctx.annotation, %{
+          "rollout_kind" => "model",
+          "rollout_name" => "claude-opus-5-5"
+        })
+
+      assert %{reach: %{before: %{users: 0, active: 10}, after: %{users: 0, active: 10}}} =
+               Comparison.compare(model, ctx.filters, 7, ctx.now)
     end
 
     test "compares survival at the oldest age that both windows have", ctx do
@@ -227,8 +351,18 @@ defmodule Geared.AnnotationsTest do
 
     test "gives no comparison when the data does not cover the before window", ctx do
       # 28 days before the change is before the first data.
-      assert %{status: :no_before, rows: []} =
+      assert %{status: :no_before, rows: [], reach: nil} =
                Comparison.compare(ctx.annotation, ctx.filters, 28, ctx.now)
+
+      # The reach of the after window still gates the weekly impact.
+      {:ok, model} =
+        Annotations.update(@admin, ctx.annotation, %{
+          "rollout_kind" => "model",
+          "rollout_name" => "claude-opus-5-5"
+        })
+
+      assert %{status: :no_before, reach: %{before: nil, after: %{users: 0, active: 10}}} =
+               Comparison.compare(model, ctx.filters, 28, ctx.now)
     end
 
     test "gives no comparison before the after window starts", ctx do

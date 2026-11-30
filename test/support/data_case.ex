@@ -12,6 +12,14 @@ defmodule Geared.DataCase do
   PostgreSQL, you can even run database tests asynchronously
   by setting `use Geared.DataCase, async: true`, although
   this option is not recommended for other databases.
+
+  An async module that inserts pull requests sets
+  `group: :pull_requests`. Async tests share URLs, and a test transaction
+  never commits. Two tests that insert the same URL at the same time wait
+  on each other in the unique index until the end of a test, and two
+  tests that insert two URLs in opposite order end in a deadlock. ExUnit
+  runs the modules of one group one at a time, and next to the other
+  async modules, so no test waits on another.
   """
 
   use ExUnit.CaseTemplate
@@ -41,23 +49,14 @@ defmodule Geared.DataCase do
   end
 
   @doc """
-  Sets the minimum group (`Geared.Analytics.Privacy`) for one test. The
-  test config turns it off. It is a global setting, so only a test module
-  with `async: false` may call it.
-  """
-  def min_group_size(size) do
-    Application.put_env(:geared, :min_group_size, size)
-    on_exit(fn -> Application.put_env(:geared, :min_group_size, 0) end)
-  end
-
-  @doc """
   Sets the minimum number of human turns of a cell of interaction classes
-  for one test, as `min_group_size/1` does for people.
+  (`Geared.Analytics.TurnClasses.min_turns/0`) for one test. It is a global
+  setting, so only a test module with `async: false` may call it.
   """
-  def min_group_turns(turns) do
-    before = Application.get_env(:geared, :min_group_turns)
-    Application.put_env(:geared, :min_group_turns, turns)
-    on_exit(fn -> Application.put_env(:geared, :min_group_turns, before) end)
+  def min_turns(turns) do
+    before = Application.get_env(:geared, :min_turns)
+    Application.put_env(:geared, :min_turns, turns)
+    on_exit(fn -> Application.put_env(:geared, :min_turns, before) end)
   end
 
   @doc """

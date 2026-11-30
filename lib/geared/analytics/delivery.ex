@@ -9,8 +9,16 @@ defmodule Geared.Analytics.Delivery do
 
   - A session counts in a window when it has an event in the window. The
     agent and team filters apply to those events.
-  - Repositories exist only for commits and pull requests that a hook
-    reported. The hook keeps only GitHub repositories.
+  - The repository of a session: the repositories of its commits and pull
+    requests that a hook reported. A session without them takes the
+    repository where it started: the first session start or prompt hook
+    row with a repository (`Geared.Ingest.Hook`). The
+    hook keeps only GitHub repositories. Each repository row says how many
+    of its sessions come from each source.
+  - The repository and agent tables end with the Unassigned spend
+    (`Geared.Analytics.Allocation`): the cost of the sessions without a
+    repository or an agent. The rows and Unassigned add up to the cost of
+    all sessions.
   - A session without hook rows can be a session without the hook. Hook
     coverage compares the sessions with an OpenTelemetry commit count with
     the sessions that also have a hook commit.
@@ -29,6 +37,7 @@ defmodule Geared.Analytics.Delivery do
   import Geared.Analytics.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.Event
+  alias Geared.Analytics.Allocation
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   def delivery(filters) do
@@ -47,16 +56,19 @@ defmodule Geared.Analytics.Delivery do
       for l <- links, MapSet.member?(merged_urls, l.url), into: MapSet.new(), do: l.session_id
 
     deliveries = deliveries(prs, ids)
+    pairs = session_repos(commits, links, starts(ids))
+    all = stage(:all, "Sessions", ids, costs)
+    total = all.cost || 0.0
 
     %{
       funnel: [
-        stage("Sessions", ids, costs),
-        stage("With a commit", committed, costs),
-        stage("In a pull request", in_pr, costs),
-        stage("In a merged pull request", merged, costs)
+        all,
+        stage(:committed, "With a commit", committed, costs),
+        stage(:pull_request, "In a pull request", in_pr, costs),
+        stage(:merged, "In a merged pull request", merged, costs)
       ],
-      repos: repos(commits, links, prs, costs),
-      agents: agents(sessions, committed, links, prs, costs),
+      repos: repos(pairs, commits, links, prs, costs, total),
+      agents: agents(sessions, committed, links, prs, costs, total),
       lead_times:
         sessions |> lead_times(commits, prs) |> Map.put(:to_production, to_production(deliveries)),
       production: production(deliveries),
@@ -64,16 +76,41 @@ defmodule Geared.Analytics.Delivery do
     }
   end
 
-  defp stage(label, ids, costs) do
-    priced = for id <- ids, c = costs[id], do: c
-    %{label: label, sessions: Enum.count(ids), cost: if(priced != [], do: Enum.sum(priced))}
+  @doc """
+  The sessions of the repository row of `delivery/1`: the sessions with a
+  commit or a pull request link in `repo`, and the sessions without them
+  that started in `repo`.
+  """
+  def repo_session_ids(filters, repo) do
+    ids = filters |> sessions() |> Map.keys()
+    {work, start} = session_repos(commits(ids), links(ids), starts(ids))
+    for {id, r} <- work ++ start, r == repo, uniq: true, do: id
   end
 
-  defp repos(commits, links, prs, costs) do
-    pairs =
-      Enum.map(commits, &{&1.session_id, &1.repo}) ++ Enum.map(links, &{&1.session_id, &1.repo})
+  # The pairs `{session_id, repo}` of the work in a repository (commits and
+  # pull request links), and of the start repository of the sessions
+  # without work in a repository.
+  defp session_repos(commits, links, starts) do
+    work = Enum.uniq(for r <- commits ++ links, do: {r.session_id, r.repo})
+    worked = MapSet.new(work, &elem(&1, 0))
+    {work, for({id, repo} <- starts, not MapSet.member?(worked, id), do: {id, repo})}
+  end
 
+  defp stage(key, label, ids, costs) do
+    priced = for id <- ids, c = costs[id], do: c
+
+    %{
+      key: key,
+      label: label,
+      sessions: Enum.count(ids),
+      cost: if(priced != [], do: Enum.sum(priced))
+    }
+  end
+
+  defp repos({work, start}, commits, links, prs, costs, total) do
+    pairs = work ++ start
     cost = split_cost(pairs, costs)
+    count = fn list, repo -> Enum.count(list, &(elem(&1, 1) == repo)) end
 
     pairs
     |> Enum.map(&elem(&1, 1))
@@ -84,7 +121,9 @@ defmodule Geared.Analytics.Delivery do
 
       %{
         repo: repo,
-        sessions: pairs |> Enum.filter(&(elem(&1, 1) == repo)) |> Enum.uniq() |> length(),
+        sessions: count.(pairs, repo),
+        from_work: count.(work, repo),
+        from_start: count.(start, repo),
         commits: commits |> Enum.filter(&(&1.repo == repo)) |> Enum.uniq_by(& &1.sha) |> length(),
         prs: length(repo_prs),
         merged: Enum.count(states, &(&1 == "merged")),
@@ -92,10 +131,11 @@ defmodule Geared.Analytics.Delivery do
         cost: cost[repo]
       }
     end)
-    |> Enum.sort_by(&{-&1.commits, -&1.prs})
+    |> Enum.sort_by(&{-&1.commits, -&1.prs, -&1.sessions})
+    |> Allocation.split(total, & &1.repo, & &1.cost)
   end
 
-  defp agents(sessions, committed, links, prs, costs) do
+  defp agents(sessions, committed, links, prs, costs, total) do
     sessions
     |> Enum.group_by(fn {_id, s} -> s.agent end, fn {id, _s} -> id end)
     |> Enum.map(fn {agent, ids} ->
@@ -115,6 +155,7 @@ defmodule Geared.Analytics.Delivery do
       }
     end)
     |> Enum.sort_by(&(-&1.sessions))
+    |> Allocation.split(total, & &1.agent, & &1.cost)
   end
 
   # Merged divided by merged or closed. Open and not synced pull requests
@@ -319,6 +360,22 @@ defmodule Geared.Analytics.Delivery do
         sha: fragment("?->>'sha'", e.data),
         repo: fragment("?->>'repo'", e.data)
       }
+    )
+    |> of_sessions(ids)
+    |> Repo.all()
+  end
+
+  # The repository where each session started: the first session start or
+  # prompt row with a repository. The kinds let the query use the index on
+  # kind and session.
+  defp starts(ids) do
+    from(e in Event,
+      where:
+        e.source == "hook" and e.kind in ["session_config", "turn_start"] and
+          not is_nil(fragment("?->>'repo'", e.data)),
+      distinct: e.session_id,
+      order_by: [e.session_id, e.time],
+      select: {e.session_id, fragment("?->>'repo'", e.data)}
     )
     |> of_sessions(ids)
     |> Repo.all()

@@ -4,7 +4,7 @@ defmodule Geared.Analytics.People do
   is `user.email` from OpenTelemetry, or the account ID when the email is
   missing. Sessions without either count as `nil` (unknown).
 
-  This module shows adoption (sessions, active days, habit bands and
+  This module shows adoption (sessions, active days, adoption stages and
   agents) and seat use. `Geared.Analytics.Supervision` has the supervision
   load.
 
@@ -17,14 +17,11 @@ defmodule Geared.Analytics.People do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, SessionFacts}
-  alias Geared.Analytics.{Overview, Privacy, Timing}
+  alias Geared.Analytics.{Overview, Practices, Stages, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
-  people in total and for each week. The counts are a total over the teams
-  of the view, so they follow the minimum group: when
-  `Geared.Analytics.Privacy.withheld?/1` is true, `active` is nil and
-  `weekly` is empty.
+  people in total and for each week.
   """
   def people(filters) do
     tz = Geared.Analytics.timezone()
@@ -55,34 +52,19 @@ defmodule Geared.Analytics.People do
       |> Enum.sort_by(&{is_nil(&1.person), &1.person})
 
     known = Enum.reject(rows, &is_nil(&1.person))
-    withheld = Privacy.withheld?(filters)
 
     %{
       people: rows,
-      withheld: withheld,
-      active: if(not withheld, do: length(known)),
-      weekly: if(withheld, do: [], else: weekly(filters, tz)),
+      active: length(known),
+      weekly: weekly(filters, tz),
       teams:
         known
         |> Enum.group_by(& &1.team)
-        |> Enum.map(fn {team, ps} -> team_row(team, ps) end)
+        |> Enum.map(fn {team, ps} ->
+          %{team: team, people: length(ps), sessions: Enum.sum_by(ps, & &1.sessions)}
+        end)
         |> Enum.sort_by(&(&1.team || "~"))
-        |> team_min_group(known, filters)
     }
-  end
-
-  defp team_row(team, ps),
-    do: %{team: team, people: length(ps), sessions: Enum.sum_by(ps, & &1.sessions)}
-
-  # A small team shows no numbers (`Geared.Analytics.Privacy`). A member
-  # sees only their own row, so the person filter shows it.
-  defp team_min_group(rows, _known, %{person: person}) when is_binary(person), do: rows
-
-  defp team_min_group(rows, known, filters) do
-    people = known |> Enum.group_by(& &1.team, & &1.person)
-    other = fn small -> team_row(nil, Enum.filter(known, &(&1.team in small))) end
-    {rows, _total_shown?} = Privacy.breakdown(rows, people, other, Privacy.visible(filters))
-    rows
   end
 
   defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
@@ -121,90 +103,60 @@ defmodule Geared.Analytics.People do
     (prompts ++ decisions) |> Enum.map(&{&1.team, &1.person, &1.date}) |> Enum.uniq()
   end
 
-  @bands [{"daily", 16}, {"regular", 8}, {"occasional", 2}, {"tried", 1}]
-
   @doc """
-  The habit band of a person with `days` active days in the last 28 days:
-  `tried` (1), `occasional` (2 to 7), `regular` (8 to 15) or `daily` (16
-  or more). 28 days have 20 weekdays, so `daily` is 80% of them.
-  """
-  def band(days) do
-    Enum.find_value(@bands, "none", fn {name, min} -> if days >= min, do: name end)
-  end
+  Adoption by team at the end of the window of the filters, from the
+  stage of each person (`Geared.Analytics.Stages.people/3`). `extra`
+  names more people as `{email, team}`, for example the rows of a table:
 
-  @doc "The names of the habit bands with active days, from the fewest days."
-  def bands, do: @bands |> Enum.map(&elem(&1, 0)) |> Enum.reverse()
-
-  @doc """
-  Adoption by team in the 28 local days that end with today, at `now`:
-
-  - `people` and `bands`: the people with an active day for the team, and
-    how many of them are in each band (`band/1`). The band of a person
-    counts all their active days. `bands` is nil when the team has too few
-    people (`Geared.Analytics.Privacy`).
+  - `stages`: how many people of the team are in each stage. A person
+    counts for each team of their stage (`teams` of the stages).
+  - `people`: the people of the team in an active stage (tried to daily).
+  - `names`: the people in the `lapsed` and `not_started` stages, by
+    stage, in name order. Only a lead or an admin opens the people page,
+    and the filters hold only their teams, so the names go only to the
+    leads of the team and to the admins.
   - `coverage`: the people of the team roster (`team_members`) in the
-    `regular` or `daily` band, divided by the roster. `:no_roster` when the
-    team has no roster, and `:too_few` when the roster that the viewer may
-    read has too few people.
+    `regular` or `daily` stage, divided by the roster. `:no_roster` when
+    the team has no roster.
+  - `persons`: the stage of each person, by lower case email.
   """
-  def adoption(filters, now) do
-    tz = Geared.Analytics.timezone()
-    days = active_days(Map.merge(filters, %{since: l28_start(now, tz), until: now}), tz)
-
-    bands =
-      days
-      |> Enum.uniq_by(fn {_team, person, date} -> {person, date} end)
-      |> Enum.frequencies_by(fn {_team, person, _date} -> String.downcase(person) end)
-      |> Map.new(fn {person, n} -> {person, band(n)} end)
-
-    people =
-      Enum.group_by(days, &elem(&1, 0), &String.downcase(elem(&1, 1)))
-      |> Map.new(fn {team, ps} -> {team, Enum.uniq(ps)} end)
-
+  def adoption(filters, extra \\ []) do
     rosters = rosters(filters)
-    visible = filters |> Privacy.visible() |> downcase()
+    persons = Stages.people(filters, rosters, extra)
 
-    (Map.keys(people) ++ Map.keys(rosters))
-    |> Enum.uniq()
-    |> Enum.sort_by(&{is_nil(&1), &1})
-    |> Enum.map(fn team ->
-      ps = Map.get(people, team, [])
+    teams =
+      for {_key, p} <- persons, team <- p.teams, reduce: %{} do
+        acc -> Map.update(acc, team, [p], &[p | &1])
+      end
 
-      %{
-        team: team,
-        people: length(ps),
-        bands:
-          if(Privacy.large_enough?(ps, visible),
-            do: Map.new(bands(), fn b -> {b, Enum.count(ps, &(bands[&1] == b))} end)
-          ),
-        coverage: coverage(Map.get(rosters, team), bands, visible)
-      }
-    end)
+    rows =
+      (Map.keys(teams) ++ Map.keys(rosters))
+      |> Enum.uniq()
+      |> Enum.sort_by(&{is_nil(&1), &1})
+      |> Enum.map(fn team ->
+        ps = Map.get(teams, team, [])
+        counts = Enum.frequencies_by(ps, & &1.stage)
+
+        %{
+          team: team,
+          people: Enum.count(ps, &(&1.stage in Stages.active_stages())),
+          stages: Map.new(Stages.stages(), &{&1, Map.get(counts, &1, 0)}),
+          names:
+            Map.new(~w(lapsed not_started), fn stage ->
+              {stage,
+               ps |> Enum.filter(&(&1.stage == stage)) |> Enum.map(& &1.person) |> Enum.sort()}
+            end),
+          coverage: coverage(Map.get(rosters, team), persons)
+        }
+      end)
+
+    %{teams: rows, persons: persons}
   end
 
-  # The emails of the people here are in lower case.
-  defp downcase(:all), do: :all
-  defp downcase(people), do: Enum.map(people, &String.downcase/1)
+  defp coverage(nil, _persons), do: :no_roster
 
-  defp coverage(nil, _bands, _visible), do: :no_roster
-
-  defp coverage(roster, bands, visible) do
-    if Privacy.large_enough?(roster, visible),
-      do: {Enum.count(roster, &(bands[&1] in ["regular", "daily"])), length(roster)},
-      else: :too_few
-  end
-
-  # The local midnight 27 days before the local date of `now`, so the
-  # window has 28 local dates.
-  defp l28_start(now, tz) do
-    %{rows: [[since]]} =
-      Repo.query!(
-        "SELECT (date_trunc('day', $1::timestamptz AT TIME ZONE $2) - interval '27 days') AT TIME ZONE $2",
-        [now, tz]
-      )
-
-    since
-  end
+  defp coverage(roster, persons),
+    do: {Enum.count(roster, &(persons[&1].stage in ["regular", "daily"])), length(roster)}
 
   # The emails on the roster of each team in the filters, in lower case. A
   # viewer with a person filter may read only their own data, so their
@@ -288,8 +240,10 @@ defmodule Geared.Analytics.People do
     |> Enum.group_by(& &1.person)
   end
 
-  @min_deliveries 10
-  @min_hours 10
+  # The versioned threshold of the low confidence label (`config.exs`).
+  @low_confidence Application.compile_env!(:geared, :low_confidence)
+  @min_deliveries @low_confidence[:events]
+  @min_hours @low_confidence[:human_hours]
 
   @doc """
   Leverage, Cost and Slip of each person in the filters, from
@@ -300,8 +254,8 @@ defmodule Geared.Analytics.People do
   - `previous`: the row of the person in the previous window of the same
     length (`Geared.Analytics.previous_window/1`). Nil when the data does
     not cover that window, or when the person had no row in it.
-  - `small`: for each of `:leverage`, `:cost` and `:slip`, whether the
-    ratio comes from a small sample (`small_sample/1`).
+  - `small`: for each of `:leverage`, `:cost`, `:slip` and `:size`,
+    whether the number comes from a small sample (`small_sample/1`).
 
   `human` is the result of `human_seconds/1`, when the caller has it.
 
@@ -356,6 +310,8 @@ defmodule Geared.Analytics.People do
   - `leverage`: fewer than #{@min_deliveries} deliveries of interactive
     sessions, or fewer than #{@min_hours} human hours.
   - `cost` and `slip`: fewer than #{@min_deliveries} deliveries.
+  - `size`: fewer than #{@min_deliveries} pull requests in the median
+    size (`sized`).
   """
   def small_sample(row) do
     few = row.deliveries < @min_deliveries
@@ -365,7 +321,8 @@ defmodule Geared.Analytics.People do
         row.deliveries - row.autonomous_deliveries < @min_deliveries or
           row.human_hours < @min_hours,
       cost: few,
-      slip: few
+      slip: few,
+      size: row.sized < @min_deliveries
     }
   end
 
@@ -400,6 +357,24 @@ defmodule Geared.Analytics.People do
       timeout: :infinity
     )
     |> Enum.map(fn {:ok, week} -> week end)
+  end
+
+  @doc """
+  The median cost per delivered change of the people of `team` in the
+  filters, over the people with a delivery, and the count of those people:
+  `%{median, people}`. The person filter goes away. A person without a
+  team has no team median.
+  """
+  def team_cost(_filters, nil), do: %{median: nil, people: 0}
+
+  def team_cost(filters, team) do
+    costs =
+      %{filters | person: nil, teams: [team]}
+      |> Overview.by_person()
+      |> Enum.map(& &1.spend_per_delivery)
+      |> Enum.reject(&is_nil/1)
+
+    %{median: Practices.median(costs), people: length(costs)}
   end
 
   @doc "The agent pull requests from the sessions of one person, newest first."

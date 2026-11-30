@@ -146,7 +146,7 @@ defmodule Geared.Analytics.TeamWeeksTest do
 
   setup do
     anchor = TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -14 * 86_400))
-    %{anchor: anchor, filters: %{teams: :all, visible: []}}
+    %{anchor: anchor, filters: %{teams: :all}}
   end
 
   test "parallel sessions: run time of the sessions over the active time of each person", %{
@@ -220,7 +220,7 @@ defmodule Geared.Analytics.TeamWeeksTest do
   end
 
   test "the turn practices: plan share, relay share and the median prompt bucket" do
-    Geared.DataCase.min_group_turns(50)
+    Geared.DataCase.min_turns(50)
     blank = Map.new(Geared.Analytics.TurnClasses.features(), &{&1, nil})
     tuple = fn turns, features -> blank |> Map.merge(features) |> Map.put(:turns, turns) end
 
@@ -252,7 +252,7 @@ defmodule Geared.Analytics.TeamWeeksTest do
     anchor: anchor,
     filters: filters
   } do
-    Geared.DataCase.min_group_turns(1)
+    Geared.DataCase.min_turns(1)
     at = DateTime.add(anchor, 86_400)
 
     # Three prompts in plan mode and one instruction in the default mode.
@@ -361,29 +361,13 @@ defmodule Geared.Analytics.TeamWeeksTest do
     assert %{slip: 1.0, deliveries: 1} = Enum.find(rows, &(&1.team == "data"))
   end
 
-  test "a team week with too few people has no numbers", %{anchor: anchor, filters: filters} do
-    Geared.DataCase.min_group_size(2)
-    at = DateTime.add(anchor, 3600)
-    session("p1", "platform", "ana@acme.com", 30.0, 600, at)
-    session("p2", "platform", "cy@acme.com", 30.0, 600, at)
-    session("d1", "data", "bo@acme.com", 10.0, 600, at)
-    # The next week, platform has one person left.
-    session("p3", "platform", "ana@acme.com", 30.0, 600, DateTime.add(at, 7 * 86_400))
+  test "a team week of one person has its numbers", %{anchor: anchor, filters: filters} do
+    session("d1", "data", "bo@acme.com", 10.0, 600, DateTime.add(anchor, 3600))
 
-    rows = TeamWeeks.rows(filters, anchor, 0, 1)
+    assert [%{team: "data", week: 0, spend: spend, human_hours: hours}] =
+             TeamWeeks.rows(filters, anchor, 0, 1)
 
-    assert [
-             %{team: "data", week: 0, withheld: true} = data,
-             %{team: "platform", week: 0, withheld: false, people: 2},
-             %{team: "platform", week: 1, withheld: true} = later
-           ] = rows
-
-    refute Map.has_key?(data, :spend)
-    refute Map.has_key?(later, :human_hours)
-
-    # A group of people that the viewer may all see is not small for the
-    # viewer.
-    assert [%{team: "data", withheld: true}, _, %{week: 1, withheld: false}] =
-             TeamWeeks.rows(%{filters | visible: ["ana@acme.com", "cy@acme.com"]}, anchor, 0, 1)
+    assert spend > 0
+    assert hours > 0
   end
 end

@@ -2,34 +2,44 @@ defmodule Geared.Annotations.Impact do
   @moduledoc """
   The weekly Leverage, Cost and Slip of the teams that had a change,
   against the teams that did not have it in the same weeks: a difference
-  in differences.
+  in differences. Without enough comparison teams, against the weeks of
+  the same teams before the change: own history.
 
   - Weeks: 7-day weeks from the time of the change
     (`Geared.Analytics.TeamWeeks`), at most #{6} before and #{6} after it.
     Only complete weeks count: a week after the change must end before
     now, and a week before it must start after the first data
     (`Geared.Analytics.first_time/0`).
-  - Teams with the change: the team of the change. A change for all teams
-    has no comparison group, so it has no estimate.
+  - Teams with the change: the team of the change. For a change for all
+    teams, all team weeks that the viewer may see.
   - Comparison teams: the other teams that the viewer may see, without the
-    teams that have their own change in these weeks. A lead never gets
-    numbers of a team outside their teams.
-  - Each team and week follows the minimum group
-    (`Geared.Analytics.Privacy`). A small team week is not in the means.
-  - Effect: (mean after - mean before) of the teams with the change, minus
-    the same difference of the comparison teams. The means are over the
-    team weeks with a value.
+    teams that have their own change in these weeks. A change for all
+    teams has none. A lead never gets numbers of a team outside their
+    teams.
+  - Method, for each metric:
+    - Comparison, when each of the four groups (with and without the
+      change, before and after it) has #{3} team weeks with a value, and
+      #{2} comparison teams have a value. Effect: (mean after - mean
+      before) of the teams with the change, minus the same difference of
+      the comparison teams.
+    - Own history, else, when the teams with the change have values in
+      #{3} calendar weeks before and #{3} after. Only the teams with values
+      on both sides count. Effect: for each team, its mean after - its
+      mean before, then the average over the teams, weighted by their
+      team weeks with a value. So a team with a different level and other
+      weeks with a value cannot move the effect. The effect also includes
+      all else that changed in these weeks, so it is weaker evidence.
+    - Else the metric shows "Not enough data".
+  - The means are over the team weeks with a value.
   - Band: the 2.5% and 97.5% quantiles of the effect over 2,000 bootstrap
-    samples. Each sample draws the team weeks of each of the four groups
-    again, with replacement. The seed is fixed. Weeks of one team are not
+    samples. Each sample draws the team weeks of each group again, with
+    replacement. With own history, a group is one team before or after
+    the change. The seed is fixed. Weeks of one team are not
     independent, so the band is too narrow when a team has a trend of its
     own.
-  - Minimum: each of the four groups needs #{3} team weeks with a value,
-    and the comparison group needs #{2} teams. Else the metric shows "Not
-    enough data".
 
-  The estimate assumes that both groups would have moved in parallel
-  without the change. It does not prove that the change caused the
+  The comparison assumes that both groups would have moved in parallel
+  without the change. Neither method proves that the change caused the
   difference.
   """
 
@@ -73,9 +83,10 @@ defmodule Geared.Annotations.Impact do
   end
 
   @doc """
-  The comparison teams of a change: the `visible` teams without the team of
-  the change and without the teams that have their own change between
-  `since` and `until`. `annotations` are the changes that the viewer sees.
+  The comparison teams of a change: the `visible` teams without the teams
+  that have the change and without the teams that have their own change
+  between `since` and `until`. `annotations` are the changes that the
+  viewer sees.
   """
   def comparison_teams(annotation, visible, annotations, {since, until}) do
     busy =
@@ -85,54 +96,54 @@ defmodule Geared.Annotations.Impact do
           DateTime.compare(a.at, since) != :lt and DateTime.compare(a.at, until) == :lt,
           do: a.team
 
-    visible |> Enum.reject(&(&1 == annotation.team or &1 in busy)) |> Enum.sort()
+    visible |> Enum.reject(&(changed?(annotation, &1) or &1 in busy)) |> Enum.sort()
   end
+
+  # A change without a team applies to all teams.
+  defp changed?(annotation, team), do: annotation.team in [nil, team]
 
   @doc """
   The estimate of a change. `filters` are the analytics filters of the
-  viewer (`teams` and `visible`). Returns a map with `status`:
-  `:all_teams`, `:not_started`, `:no_before`, `:no_comparison` or `:ok`.
-  With `:ok`, it has the comparison teams, the weeks and one entry for
-  each metric with its weekly series, its effect and its status (`:ok` or
-  `:small`).
+  viewer (`teams`). Returns a map with `status`:
+  `:not_started`, `:no_before` or `:ok`. With `:ok`, it has the team of
+  the change (nil for all teams), the comparison teams, the weeks and one
+  entry for each metric (see `metric/4`).
   """
   def estimate(annotation, filters, annotations, now \\ DateTime.utc_now()) do
     anchor = TeamWeeks.anchor(annotation.at)
 
-    with {:team, team} when is_binary(team) <- {:team, annotation.team},
-         {:ok, first, last} <- weeks(anchor, Analytics.first_time(), now),
-         span =
-           {elem(TeamWeeks.window(anchor, first), 0), elem(TeamWeeks.window(anchor, last), 1)},
-         visible = visible_teams(filters.teams),
-         control when control != [] <- comparison_teams(annotation, visible, annotations, span) do
-      rows = TeamWeeks.rows(%{filters | teams: [team | control]}, anchor, first, last)
-      {treated, compared} = Enum.split_with(rows, &(&1.team == team))
-      shown = &Enum.reject(&1, fn r -> r.withheld end)
+    case weeks(anchor, Analytics.first_time(), now) do
+      {:ok, first, last} ->
+        span =
+          {elem(TeamWeeks.window(anchor, first), 0), elem(TeamWeeks.window(anchor, last), 1)}
 
-      %{
-        status: :ok,
-        team: team,
-        control: control,
-        weeks: Enum.to_list(first..last),
-        span: span,
-        withheld: Enum.count(rows, & &1.withheld),
-        overlaps:
-          Comparison.overlaps(annotation, annotations, %{
-            before: {elem(span, 0), nil},
-            after: {nil, elem(span, 1)}
-          }),
-        metrics:
-          for {key, label, per, unit} <- @metrics do
-            Map.merge(
-              %{key: key, label: label, per: per, unit: unit},
-              metric(shown.(treated), shown.(compared), key, first..last)
-            )
-          end
-      }
-    else
-      {:team, nil} -> %{status: :all_teams}
-      {:error, reason} -> %{status: reason}
-      [] -> %{status: :no_comparison}
+        control = comparison_teams(annotation, visible_teams(filters.teams), annotations, span)
+        rows = TeamWeeks.rows(filters, anchor, first, last)
+        {treated, rows} = Enum.split_with(rows, &changed?(annotation, &1.team))
+        compared = Enum.filter(rows, &(&1.team in control))
+
+        %{
+          status: :ok,
+          team: annotation.team,
+          control: control,
+          weeks: Enum.to_list(first..last),
+          span: span,
+          overlaps:
+            Comparison.overlaps(annotation, annotations, %{
+              before: {elem(span, 0), nil},
+              after: {nil, elem(span, 1)}
+            }),
+          metrics:
+            for {key, label, per, unit} <- @metrics do
+              Map.merge(
+                %{key: key, label: label, per: per, unit: unit},
+                metric(treated, compared, key, first..last)
+              )
+            end
+        }
+
+      {:error, reason} ->
+        %{status: reason}
     end
   end
 
@@ -140,9 +151,13 @@ defmodule Geared.Annotations.Impact do
   defp visible_teams(teams), do: teams
 
   @doc """
-  The weekly series, the effect and the status of one metric, from the
-  team week rows of the teams with the change (`treated`) and of the
-  comparison teams.
+  One metric, from the team week rows of the teams with the change
+  (`treated`) and of the comparison teams: the method (`:comparison`,
+  `:own_history`, or nil with too few team weeks), the status (`:ok` or
+  `:small`), the effect with its band, the team weeks of each group
+  (`counts`), the calendar weeks of own history (`own_weeks`), the means
+  before and after of own history (`Stats.team_means/1`), and the weekly
+  series. With own history, the series has no comparison values.
   """
   def metric(treated, control, key, weeks) do
     values = fn rows, pred ->
@@ -158,26 +173,69 @@ defmodule Geared.Annotations.Impact do
 
     control_teams = for(r <- control, Map.get(r, key) != nil, uniq: true, do: r.team)
     counts = Map.new(groups, fn {k, vs} -> {k, length(vs)} end)
+    enough? = &(&1 >= @min_team_weeks)
 
-    enough? =
-      Enum.all?(Map.values(counts), &(&1 >= @min_team_weeks)) and
-        length(control_teams) >= @min_control_teams
+    # Own history: the values of each team with the change that has values
+    # before and after it, and the calendar weeks of these values.
+    own =
+      for {team, rows} <- Enum.group_by(treated, & &1.team),
+          before = values.(rows, &(&1 < 0)),
+          later = values.(rows, &(&1 >= 0)),
+          before != [] and later != [],
+          reduce: %{} do
+        acc -> Map.merge(acc, %{{team, :before} => before, {team, :after} => later})
+      end
+
+    own_weeks =
+      for r <- treated,
+          Map.has_key?(own, {r.team, :before}),
+          Map.get(r, key) != nil,
+          uniq: true,
+          do: r.week
+
+    own_weeks = %{
+      before: Enum.count(own_weeks, &(&1 < 0)),
+      after: Enum.count(own_weeks, &(&1 >= 0))
+    }
+
+    {mean_before, mean_after} = Stats.team_means(own)
+
+    method =
+      cond do
+        Enum.all?(Map.values(counts), enough?) and length(control_teams) >= @min_control_teams ->
+          :comparison
+
+        enough?.(own_weeks.before) and enough?.(own_weeks.after) ->
+          :own_history
+
+        true ->
+          nil
+      end
 
     level = level(groups)
 
     series =
       for k <- weeks do
         t = Stats.mean(values.(treated, &(&1 == k)))
-        c = Stats.mean(values.(control, &(&1 == k)))
+        c = if method != :own_history, do: Stats.mean(values.(control, &(&1 == k)))
         %{week: k, treated: t, control: c, expected: c && level && c + level}
       end
 
     Map.merge(
-      %{series: series, counts: counts, control_teams: length(control_teams)},
-      if(enough?,
-        do: Map.put(Stats.did_interval(groups), :status, :ok),
-        else: %{status: :small, effect: nil, low: nil, high: nil}
-      )
+      %{
+        method: method,
+        series: series,
+        counts: counts,
+        own_weeks: own_weeks,
+        control_teams: length(control_teams),
+        mean_before: mean_before,
+        mean_after: mean_after
+      },
+      case method do
+        :comparison -> groups |> Stats.bootstrap(&Stats.did/1) |> Map.put(:status, :ok)
+        :own_history -> own |> Stats.bootstrap(&Stats.team_shift/1) |> Map.put(:status, :ok)
+        nil -> %{status: :small, effect: nil, low: nil, high: nil}
+      end
     )
   end
 

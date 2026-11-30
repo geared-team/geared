@@ -15,6 +15,7 @@ defmodule Mix.Tasks.Geared.EncryptWebhooks do
   def run(_args) do
     Mix.Task.run("app.config")
     Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
+    Application.put_env(:geared, Geared.Outcomes.Scheduler, enabled: false)
     Mix.Task.run("app.start")
 
     Mix.shell().info("Encrypted #{Geared.Notify.encrypt_webhooks()} webhooks.")

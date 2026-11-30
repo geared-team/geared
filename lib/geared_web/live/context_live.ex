@@ -3,17 +3,11 @@ defmodule GearedWeb.ContextLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{Context, Savings}
 
-  # The ranges of the home page (7d, 30d, all) and the person page (7d,
-  # 14d, 30d), so a trim finding links to the same period.
-  @ranges [
-    {"7d", "7 days", 7},
-    {"14d", "14 days", 14},
-    {"30d", "30 days", 30},
-    {"all", "All time", nil}
-  ]
   @types [
     {"cache_read", "Context read again (cache read)", "var(--tok-3)"},
     {"cache_write", "Context written (cache write)", "var(--tok-2)"},
@@ -24,13 +18,11 @@ defmodule GearedWeb.ContextLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, types: @types)}
+    {:ok, assign(socket, types: @types)}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
-    team = if params["team"] in [nil, ""], do: nil, else: params["team"]
     person = if params["person"] in [nil, ""], do: nil, else: params["person"]
     level = if person, do: :person, else: :team
 
@@ -38,7 +30,7 @@ defmodule GearedWeb.ContextLive do
       socket,
       params,
       level,
-      &(&1 |> assign(range: range, team: team, person: person) |> load())
+      &(&1 |> assign(person: person) |> load())
     )
   end
 
@@ -46,41 +38,31 @@ defmodule GearedWeb.ContextLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    since =
-      if days,
-        do: DateTime.add(now, -days * 86_400),
-        else: Analytics.first_time() || DateTime.add(now, -30 * 86_400)
-
-    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
 
     by_type = Analytics.cost_by_type(filters)
     threads = Analytics.cost_by_thread(filters)
 
     assign(socket,
-      withheld: Geared.Analytics.Privacy.withheld?(filters),
       threads: threads,
-      thread_total: Enum.sum_by(threads, & &1.cost),
+      thread_total: Enum.sum_by(threads, &(&1.cost || 0)),
       savings: Savings.estimates(filters),
       thresholds: Savings.thresholds(),
       by_type: by_type,
-      type_total: by_type |> Map.values() |> Enum.sum(),
+      priced: Analytics.priced(filters),
+      type_total: by_type |> Map.values() |> Enum.sum_by(&(&1 || 0)),
       ages: Analytics.cost_by_age(filters),
       tools: Analytics.context_by_tool(filters) |> Enum.take(12),
-      skills: Analytics.skills(filters),
-      teams: Analytics.teams(socket.assigns.current_scope.teams)
+      skills: Analytics.skills(filters)
     )
   end
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/context")
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow={
         if @person, do: "Context and cost · #{@person}", else: "Context and cost"
       }>
@@ -90,27 +72,7 @@ defmodule GearedWeb.ContextLive do
         </:subtitle>
       </.page_header>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range}
-            patch={~p"/context?#{params(key, @team, @person)}"}
-          >
-            {label}
-          </.pill>
-        </.pill_group>
-        <.pill_group :if={@teams != []}>
-          <.pill
-            :for={team <- [nil | @teams]}
-            active={team == @team}
-            patch={~p"/context?#{params(@range, team, nil)}"}
-          >
-            {team || "All teams"}
-          </.pill>
-        </.pill_group>
-      </div>
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="by-type" title="What the money pays for">
@@ -125,7 +87,7 @@ defmodule GearedWeb.ContextLive do
             for {key, label, color} <- @types do
               {label, usd(@by_type[key]), share_label(@by_type[key], @type_total), color}
             end ++
-              if(@by_type["unpriced"] > 0,
+              if((@by_type["unpriced"] || 0) > 0,
                 do: [
                   {"Models without a list price", usd(@by_type["unpriced"]),
                    share_label(@by_type["unpriced"], @type_total), nil}
@@ -134,8 +96,9 @@ defmodule GearedWeb.ContextLive do
               )
           } />
           <p class="mt-3 text-xs text-muted-foreground">
-            The cost that the agents report, split by token type in proportion to list prices.
+            The cost that the agents report, split by token type in proportion to list prices. A request without a cost adds nothing here, and the line below counts it. The savings below are an estimate at list prices, so they can show a value for these requests.
           </p>
+          <GearedWeb.CostViz.priced id="by-type-priced" priced={@priced} class="mt-1" />
         </.card>
 
         <.card id="by-age" title="Cost per request by session age">
@@ -202,7 +165,7 @@ defmodule GearedWeb.ContextLive do
 
       <.card id="savings" title="Savings">
         <p class="text-sm">
-          What four changes would have saved in this period, at list prices scaled to the reported cost. Each estimate comes from the data that Geared has, so read the assumptions before you change how people work.
+          Estimate at list prices: what four changes would have saved in this period. Where an agent reports a cost, Geared scales the list price to that cost. Where it reports no cost, the estimate uses the list price. Each estimate comes from the data that Geared has, so read the assumptions before you change how people work.
         </p>
         <div class="mt-4 grid gap-3 lg:grid-cols-2">
           <div
@@ -217,7 +180,7 @@ defmodule GearedWeb.ContextLive do
               </span>
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
-              {rule.sessions} {if rule.sessions == 1, do: "session", else: "sessions"}
+              {sessions_text(rule.sessions)}
             </p>
             <p class="mt-3 text-sm text-muted-foreground">{assumptions(rule.id, @thresholds)}</p>
             <ul :if={rule.top != []} class="mt-3 divide-y divide-border text-sm">
@@ -238,6 +201,9 @@ defmodule GearedWeb.ContextLive do
           <span class="text-muted-foreground">
             The rules overlap: the same request can count in two rules, so do not add them. The total counts each request once, at its largest estimate.
           </span>
+        </p>
+        <p id="savings-not-spend" class="mt-2 text-sm text-muted-foreground">
+          These are estimates, not measured spend. Geared never adds them to the spend totals or to the spend with no lasting code on the Usage page, which counts spend that already happened.
         </p>
       </.card>
 
@@ -306,9 +272,9 @@ defmodule GearedWeb.ContextLive do
           <.empty :if={@skills == []}>No skill loads in this period.</.empty>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A loaded skill stays in the context, so every later request of the session pays to read it again. Claude Code reports the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1. The Geared client sends only the names of the installed skills, not their size, so the estimate cannot use them.
+          A loaded skill stays in the context, so every later request of the session pays to read it again. Claude Code reports the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1.
           <.link navigate={~p"/skills"} class="underline">The skills page</.link>
-          shows which skills people have installed and run.
+          shows which skills people have installed and run, and what each skill costs.
         </p>
       </.card>
     </Layouts.app>
@@ -343,7 +309,4 @@ defmodule GearedWeb.ContextLive do
   defp assumptions(:outputs, t) do
     "A tool output is large at #{div(t.large_output_bytes, 1000)} KB (#{n(div(t.large_output_bytes, Context.bytes_per_token()))} tokens) or more. Geared assumes that a subagent reads the output and returns a #{n(t.kept_tokens)}-token answer. Each later request reads the rest again, until a request has a smaller context. Claude Code sends subagent requests with the session ID of the parent, so an output that a subagent read can count for the main session too."
   end
-
-  defp params(range, team, person),
-    do: %{range: range, team: team, person: person} |> Map.reject(fn {_, v} -> is_nil(v) end)
 end

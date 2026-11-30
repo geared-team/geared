@@ -90,7 +90,7 @@ defmodule GearedWeb.SetupLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/setup"}>
       <.page_header eyebrow="Setup">
         Connect an agent
         <:subtitle>
@@ -197,7 +197,7 @@ defmodule GearedWeb.SetupLive do
         <% else %>
           <p id="received" class="flex items-center gap-2 text-sm">
             <span class="inline-block size-2 rounded-full bg-success glow" /> Geared received data.
-            <.link navigate={~p"/"} class="font-medium underline">Open the overview</.link>
+            <.link navigate={~p"/"} class="font-medium underline">Open the home page</.link>
             to see the session.
           </p>
         <% end %>
@@ -492,6 +492,7 @@ defmodule GearedWeb.SetupLive do
       {"CLAUDE_CODE_ENABLE_TELEMETRY", "1"},
       {"OTEL_METRICS_EXPORTER", "otlp"},
       {"OTEL_LOGS_EXPORTER", "otlp"},
+      {"OTEL_LOG_TOOL_DETAILS", "1"},
       {"OTEL_EXPORTER_OTLP_ENDPOINT", c.url}
     ] ++ token_var(c.token) ++ team_var(c.team)
   end

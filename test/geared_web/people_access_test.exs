@@ -5,7 +5,7 @@ defmodule GearedWeb.PeopleAccessTest do
   those teams, and an admin sees everyone.
   """
 
-  use GearedWeb.ConnCase, async: true
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
@@ -100,6 +100,15 @@ defmodule GearedWeb.PeopleAccessTest do
 
   defp people(rows), do: rows |> Enum.map(& &1.person) |> Enum.sort()
 
+  defp row_ids(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#person-numbers-table tbody tr")
+    |> Enum.map(&LazyHTML.attribute(&1, "id"))
+    |> List.flatten()
+  end
+
   test "a member gets only their own numbers and their own person page", %{member: member} do
     assert people(People.numbers(filters(member))) == ["wendy@acme.com"]
     # Another person in the params changes nothing.
@@ -117,6 +126,131 @@ defmodule GearedWeb.PeopleAccessTest do
     {:ok, own, _} = live(conn, ~p"/people/wendy@acme.com")
     assert has_element?(own, "#trend-leverage")
     assert has_element?(own, "#profile-models", "claude-opus-5-5")
+  end
+
+  test "the Leverage map of home shows a member only their own dot, and a lead each person of their teams",
+       %{member: member, lead: lead} do
+    dots = fn user ->
+      {:ok, home, _} = live(log_in_user(build_conn(), user), ~p"/")
+
+      home
+      |> element("#leverage-map")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("title")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.split(":") |> hd()))
+      |> Enum.filter(&String.contains?(&1, "@"))
+      |> Enum.sort()
+    end
+
+    assert dots.(member) == ["wendy@acme.com"]
+    assert dots.(lead) == ["pat@acme.com", "wally@acme.com", "wendy@acme.com"]
+  end
+
+  test "a person page names who can see it", %{lead: lead, member: member} do
+    lead_name = lead.email |> String.split("@") |> hd()
+
+    {:ok, own, _} = live(log_in_user(build_conn(), member), ~p"/people/wendy@acme.com")
+
+    assert has_element?(
+             own,
+             "#who-can-see",
+             "Who can see this page: you, the lead of web (#{lead_name}) and the admins."
+           )
+
+    conn = log_in_user(build_conn(), lead)
+    {:ok, wendy, _} = live(conn, ~p"/people/wendy@acme.com")
+
+    assert has_element?(
+             wendy,
+             "#who-can-see",
+             "Who can see this page: wendy, the lead of web (you) and the admins."
+           )
+
+    # Pat has data in two teams and no account. The teams come from the data
+    # of Pat, not from the teams of the viewer.
+    api_lead = user_fixture(email: "ali@acme.com", role: "lead", teams: ["api"])
+    {:ok, pat, _} = live(conn, ~p"/people/pat@acme.com")
+
+    assert has_element?(
+             pat,
+             "#who-can-see",
+             "Who can see this page: the lead of api (ali), the lead of web (you) and the admins."
+           )
+
+    {:ok, pat, _} = live(log_in_user(build_conn(), api_lead), ~p"/people/pat@acme.com")
+
+    assert has_element?(
+             pat,
+             "#who-can-see",
+             "the lead of api (you), the lead of web (#{lead_name})"
+           )
+
+    # A lead on their own page shows once, and a lead of another team does
+    # not learn the teams of the person.
+    session("web", "l1", lead.email, 1.0)
+    {:ok, own, _} = live(conn, ~p"/people/#{lead.email}")
+    assert has_element?(own, "#who-can-see", "Who can see this page: you and the admins.")
+
+    {:ok, arno, _} = live(conn, ~p"/people/arno@acme.com")
+    refute has_element?(arno, "#who-can-see")
+  end
+
+  test "a person page says you or the person where a team page says people",
+       %{admin: admin, lead: lead, member: member} do
+    records =
+      for i <- 1..5 do
+        %{
+          "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_decision"},
+          "attributes" => [
+            attr("session.id", "w1"),
+            attr("user.email", "wendy@acme.com"),
+            attr("tool_name", "WebFetch"),
+            attr("decision", "accept"),
+            attr("source", "user_temporary"),
+            attr("tool_use_id", "fetch-#{i}")
+          ]
+        }
+      end
+
+    Ingest.ingest(
+      "logs",
+      %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]},
+      "web"
+    )
+
+    {:ok, own, _} = live(log_in_user(build_conn(), member), ~p"/people/wendy@acme.com")
+
+    assert has_element?(
+             own,
+             "#finding-permission-WebFetch",
+             "You approved WebFetch by hand 5 times."
+           )
+
+    assert has_element?(own, "#leverage", "Each dot is one week of work by you:")
+
+    {:ok, wendy, _} = live(log_in_user(build_conn(), lead), ~p"/people/wendy@acme.com")
+    assert has_element?(wendy, "#finding-permission-WebFetch", "Wendy approved WebFetch")
+    assert has_element?(wendy, "#leverage", "Each dot is one week of work by wendy:")
+
+    {:ok, home, _} = live(log_in_user(build_conn(), admin), ~p"/")
+    assert has_element?(home, "#finding-permission-WebFetch", "People approved WebFetch")
+    assert has_element?(home, "#leverage", "Each dot is one person in this period")
+  end
+
+  test "a member sees the team numbers of a team of one person, and still only their own person page" do
+    session("data", "d1", "dana@acme.com", 5.0)
+    mo = user_fixture(email: "mo@acme.com", role: "member", teams: ["data"])
+    conn = log_in_user(build_conn(), mo)
+
+    {:ok, home, _} = live(conn, ~p"/")
+    assert has_element?(home, "#by-team-data", "$5.00")
+    refute render(home) =~ "Fewer than"
+
+    assert {:error, {:live_redirect, %{to: "/people/mo%40acme.com"}}} = live(conn, ~p"/people")
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people/dana@acme.com")
+    assert people(People.numbers(filters(mo))) == []
   end
 
   test "a lead sees each person of their teams with only the data of their teams", %{lead: lead} do
@@ -156,17 +290,23 @@ defmodule GearedWeb.PeopleAccessTest do
 
     assert %{spend: 21.0} = Enum.find(rows, &(&1.person == "pat@acme.com"))
 
-    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/people?sort=spend&dir=desc")
+    conn = log_in_user(build_conn(), admin)
 
-    order =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("#person-numbers-table tbody tr")
-      |> Enum.map(&LazyHTML.attribute(&1, "id"))
-      |> List.flatten()
+    # The table opens sorted by name, and an output column stays a choice.
+    {:ok, view, _} = live(conn, ~p"/people")
+    assert has_element?(view, "#sort-person .hero-chevron-up-micro")
+    assert has_element?(view, ~s(#sort-leverage[href*="sort=leverage"][href*="dir=desc"]))
 
-    assert order == [
+    assert row_ids(view) == [
+             "person-numbers-arno@acme.com",
+             "person-numbers-pat@acme.com",
+             "person-numbers-wally@acme.com",
+             "person-numbers-wendy@acme.com"
+           ]
+
+    {:ok, view, _} = live(conn, ~p"/people?sort=spend&dir=desc")
+
+    assert row_ids(view) == [
              "person-numbers-pat@acme.com",
              "person-numbers-arno@acme.com",
              "person-numbers-wally@acme.com",
@@ -177,7 +317,7 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(page, "#profile-models", "claude-opus-5-5")
   end
 
-  test "a value shows the change from the previous period, but not a ratio from a small sample",
+  test "a value shows the change from the previous period, gray for a low confidence ratio",
        %{admin: admin} do
     day = 86_400
     # The data starts 15 days ago, so it covers the 7 days before the last 7 days.
@@ -202,9 +342,13 @@ defmodule GearedWeb.PeopleAccessTest do
       |> LazyHTML.query("#person-numbers-wendy\\@acme\\.com")
       |> Enum.to_list()
 
-    # Spend fell from $6 to $3. Cost also fell from $6 to $3, but from one
-    # delivery, so only the spend shows the change.
+    # Spend fell from $6 to $3: a neutral change, without a word. Cost also
+    # fell from $6 to $3, but from one delivery, so its change is within
+    # noise and its value has the low confidence label.
     text = LazyHTML.text(row)
-    assert length(String.split(text, "↓ 50%")) == 2
+    assert length(String.split(text, "↓ 50%")) == 3
+    assert length(String.split(text, "↓ 50%, within noise")) == 2
+    assert text =~ "Low confidence: 1 delivery"
+    refute text =~ "better"
   end
 end

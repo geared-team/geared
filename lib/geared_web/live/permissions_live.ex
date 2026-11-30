@@ -6,29 +6,27 @@ defmodule GearedWeb.PermissionsLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.Analytics
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"all", "All time", nil}]
-
   @impl true
-  def mount(_params, _session, socket), do: {:ok, assign(socket, ranges: @ranges)}
+  def mount(_params, _session, socket), do: {:ok, socket}
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
-    authorize(socket, params, :team, &load(&1, range))
+    authorize(socket, params, :team, &load/1)
   end
 
-  defp load(socket, range) do
-    {_, _, days} = List.keyfind(@ranges, range, 0)
-    now = DateTime.utc_now()
-    since = if days, do: DateTime.add(now, -days * 86_400), else: ~U[1970-01-01 00:00:00Z]
-    filters = Map.merge(socket.assigns.access, %{since: since, until: now})
+  defp load(socket) do
+    filters =
+      DateRange.filters(socket.assigns.range, socket.assigns.access,
+        all_since: ~U[1970-01-01 00:00:00Z]
+      )
+
     rows = Analytics.permissions(filters)
 
     assign(socket,
-      withheld: Geared.Analytics.Privacy.withheld?(filters),
-      range: range,
       rows: Enum.map(rows, &Map.put(&1, :suggestion, Analytics.Permissions.suggestion(&1))),
       totals: totals(rows),
       claude_without_command?:
@@ -46,11 +44,10 @@ defmodule GearedWeb.PermissionsLive do
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
-  def render(%{withheld: true} = assigns), do: Layouts.withheld(assigns, "/permissions")
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Report">
         Permission prompts
         <:subtitle>
@@ -58,21 +55,14 @@ defmodule GearedWeb.PermissionsLive do
         </:subtitle>
       </.page_header>
 
-      <div>
-        <.pill_group>
-          <.pill
-            :for={{key, label, _} <- @ranges}
-            id={"range-#{key}"}
-            active={key == @range}
-            patch={~p"/permissions?#{%{range: key}}"}
-          >
-            {label}
-          </.pill>
-        </.pill_group>
-      </div>
+      <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <section id="permission-totals" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <.stat id="total-by-hand" label="Approved by hand" value={"#{@totals.by_user}"} />
+        <.stat
+          id="total-by-hand"
+          label={GearedWeb.Metrics.name(:approvals_by_hand)}
+          value={"#{@totals.by_user}"}
+        />
         <.stat
           id="total-rejected-by-hand"
           label="Rejected by hand"
@@ -106,7 +96,22 @@ defmodule GearedWeb.PermissionsLive do
                 <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
                 <td class="py-2.5 pr-4">{row.tool || "unknown tool"}</td>
                 <td class="py-2.5 pr-4 font-mono text-xs">{row.command || "–"}</td>
-                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">{row.by_user}</td>
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                  {row.by_user}
+                  <.link
+                    :if={row.sessions > 0 and row.tool}
+                    navigate={
+                      Filters.path(@range, @access, "/sessions",
+                        agent: row.agent,
+                        approval: Enum.join([row.tool | List.wrap(row.command)], " ")
+                      )
+                    }
+                    title="Open the sessions with these approvals"
+                    class="block text-muted-foreground underline decoration-border underline-offset-2 hover:text-accent-ink"
+                  >
+                    {sessions_text(row.sessions)}
+                  </.link>
+                </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {row.rejected_by_user}
                 </td>
@@ -128,6 +133,9 @@ defmodule GearedWeb.PermissionsLive do
       </.card>
 
       <section id="permission-notes" class="max-w-3xl space-y-2 text-sm text-muted-foreground">
+        <p>
+          Under each count of approvals by hand, the number of sessions with these approvals opens the list of those sessions.
+        </p>
         <p>
           By hand: a person answered the prompt, also when they stopped the tool call. By a rule: the configuration or a hook decided without a person.
         </p>

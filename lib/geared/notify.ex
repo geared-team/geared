@@ -11,12 +11,27 @@ defmodule Geared.Notify do
   - A budget alert is due when the spend of the current calendar month, in
     the dashboard time zone, reaches 80% and 100% of the budget. An alert
     goes to the webhook of its team, else to the webhook for all teams.
-  - The webhook for all teams is a view for all teams, so its alerts follow
-    the minimum group of the month (`Geared.Analytics.Privacy.withheld?/1`).
-    An alert of a small team goes only to the webhook of that team, and the
-    alert for all teams waits while a small team is alone. The webhook of a
-    team gets the alerts of that team without the minimum group, because
-    the team sees its own spend.
+  - A forecast alert is due once a month and team when the forecast for
+    the end of the month (`Geared.Analytics.Burn`) passes the budget while
+    the spend is still under the budget. It goes where the budget alerts
+    go.
+  - A spike alert is due at most once a day for each setting with its own
+    webhook, when the spend of today is far above normal by the rule of the
+    usage chart (`Geared.Analytics.Burn.spike_today/2`) and at least the
+    minimum of `config :geared, :spike_alert`.
+  - A tool failure alert is due at most once a day for each team, and not
+    in the window of the jump (24 hours) after the last one, when a tool
+    of the team fails much more often than before
+    (`Geared.Analytics.Alerts.tool_failures/2`). It names each such tool.
+  - A silence alert is due once for each silence of a source of a team: an
+    agent and OpenTelemetry or the hook that sent enough events and then
+    nothing for some time (`Geared.Analytics.Alerts.sources/2`). The
+    period of the alert is the source and the time of its last event, so a
+    long silence sends one message, and a source that sends again and then
+    stops sends a new one.
+  - The tool failure and silence alerts go to the webhook of the team,
+    else to the webhook for all teams. Their gates and windows are in
+    `config :geared, :tool_failure_alert` and `:silence_alert`.
   - `due/1` decides which messages to send, from the settings, the spend,
     the clock and the rows in `notify_sent`. `record/3` keeps the result of
     each send. `run/1` sends the due messages and records the results.
@@ -34,11 +49,13 @@ defmodule Geared.Notify do
   import Ecto.Query
   require Logger
 
-  alias Geared.{Analytics, Repo}
-  alias Geared.Analytics.Privacy
+  alias Geared.{Analytics, Repo, Rollups}
+  alias Geared.Analytics.{Alerts, Burn}
   alias Geared.Notify.{Digest, Setting, Slack}
+  alias GearedWeb.Format
 
   @thresholds [80, 100]
+  @spike_alert Application.compile_env!(:geared, :spike_alert)
 
   @doc "The settings, the one for all teams first."
   def list_settings, do: Repo.all(from s in Setting, order_by: [asc_nulls_first: s.team])
@@ -57,12 +74,18 @@ defmodule Geared.Notify do
   webhook keeps the stored one. The query log is off, so the webhook does
   not go to the logs.
   """
-  def save_setting(attrs) do
+  def save_setting(attrs, now \\ DateTime.utc_now()) do
     team = if attrs["team"] in [nil, ""], do: nil, else: attrs["team"]
+    changeset = Setting.changeset(get_setting(team) || %Setting{}, attrs)
 
-    (get_setting(team) || %Setting{})
-    |> Setting.changeset(attrs)
-    |> Repo.insert_or_update(log: false)
+    Repo.transact(fn ->
+      with {:ok, setting} <- Repo.insert_or_update(changeset, log: false) do
+        if Ecto.Changeset.changed?(changeset, :budget_usd),
+          do: record_budget(setting.team, setting.budget_usd, now)
+
+        {:ok, setting}
+      end
+    end)
   end
 
   def remove_webhook(%Setting{} = setting) do
@@ -71,7 +94,114 @@ defmodule Geared.Notify do
     |> Repo.update(log: false)
   end
 
-  def delete_setting(%Setting{} = setting), do: Repo.delete(setting)
+  def delete_setting(%Setting{} = setting, now \\ DateTime.utc_now()) do
+    Repo.transact(fn ->
+      if setting.budget_usd, do: record_budget(setting.team, nil, now)
+      Repo.delete(setting)
+    end)
+  end
+
+  # Each change of a budget, so a past month keeps the budget that it had.
+  defp record_budget(team, budget, now) do
+    Repo.insert_all("budget_changes", [
+      %{team: team, budget_usd: budget, changed_at: DateTime.truncate(now, :second)}
+    ])
+  end
+
+  @doc """
+  The budget against the actual spend of the last 12 calendar months, the
+  current month included, from the first month with data (the first raw
+  row or rollup day, because retention keeps the rollups), for each
+  setting with a budget that `teams` covers (`:all` also covers the
+  setting for all teams). Months and spend are in the dashboard time zone,
+  as for the budget alerts.
+
+  The budget of a month is the last change before the end of the month
+  (`budget_changes`). A month that ends before the first change takes the
+  first budget that Geared kept, with `assumed: true`. `kept_since` is the
+  time of that first change. The difference is the actual spend minus the
+  budget. The months come newest first.
+  """
+  def budget_months(teams, now) do
+    settings =
+      for %Setting{budget_usd: budget} = s <- list_settings(),
+          budget,
+          if(teams == :all, do: true, else: s.team in teams),
+          do: s
+
+    if settings == [], do: [], else: budget_months(settings, teams, now)
+  end
+
+  defp budget_months(settings, teams, now) do
+    %{rows: months} =
+      Repo.query!(
+        """
+        SELECT to_char(m, 'YYYY-MM'), m AT TIME ZONE $2, (m + interval '1 month') AT TIME ZONE $2
+        FROM generate_series(
+          date_trunc('month', $1::timestamptz AT TIME ZONE $2) - interval '11 months',
+          date_trunc('month', $1::timestamptz AT TIME ZONE $2), interval '1 month') m
+        WHERE m = date_trunc('month', $1::timestamptz AT TIME ZONE $2)
+          OR (m + interval '1 month') AT TIME ZONE $2 >
+            least($3::timestamptz, (SELECT min(day) FROM session_days)::timestamp AT TIME ZONE 'UTC')
+        """,
+        [now, Analytics.timezone(), Analytics.first_time()]
+      )
+
+    [[_, first, _] | _] = months
+
+    spend =
+      Rollups.all(
+        "session_hours",
+        %{since: first, until: now, teams: teams, person: nil, agent: nil},
+        """
+        SELECT to_char((hour AT TIME ZONE 'UTC') AT TIME ZONE $9, 'YYYY-MM') AS month, team,
+          coalesce(sum(cost), 0) AS cost
+        FROM rows WHERE requests > 0 GROUP BY 1, 2
+        """,
+        [Analytics.timezone()],
+        hours: true
+      )
+
+    changes =
+      Repo.all(
+        from c in "budget_changes",
+          order_by: [c.changed_at, c.id],
+          select: %{team: c.team, budget: c.budget_usd, at: type(c.changed_at, :utc_datetime)}
+      )
+      |> Enum.group_by(& &1.team)
+
+    for s <- settings do
+      rows =
+        for [month, _start, stop] <- months do
+          {budget, assumed} = budget_at(Map.get(changes, s.team, []), stop, s.budget_usd)
+
+          actual =
+            spend
+            |> Enum.filter(&(&1.month == month and (is_nil(s.team) or &1.team == s.team)))
+            |> Enum.reduce(0.0, &(&1.cost + &2))
+
+          %{
+            month: month,
+            budget: budget,
+            assumed: assumed,
+            actual: actual,
+            difference: budget && actual - budget
+          }
+        end
+
+      kept = List.first(Map.get(changes, s.team, []))
+      %{team: s.team, months: Enum.reverse(rows), kept_since: kept && kept.at}
+    end
+  end
+
+  # The budget at the end of a month: the last change before `stop`, else
+  # the first change, else the budget of today.
+  defp budget_at(changes, stop, current) do
+    case Enum.filter(changes, &(DateTime.compare(&1.at, stop) == :lt)) do
+      [] -> {(List.first(changes) || %{budget: current}).budget, true}
+      before -> {List.last(before).budget, false}
+    end
+  end
 
   @doc """
   Encrypts the webhooks that are still plain URLs from before encryption
@@ -167,8 +297,7 @@ defmodule Geared.Notify do
   @doc """
   The messages that are due at `now`: the digest of each setting with a
   webhook, and each budget alert whose threshold the spend of the month
-  reached. An alert on the webhook for all teams needs a month that the
-  minimum group shows (see the module doc). A message is not due when
+  reached. A message is not due when
   `notify_sent` has it, or when its webhook may not get a message now
   (`Geared.Notify.Setting.sendable?/2`).
 
@@ -181,10 +310,16 @@ defmodule Geared.Notify do
     settings = list_settings()
     global = Enum.find(settings, &is_nil(&1.team))
 
+    # A silence alert has the silence as its period, so its rows are the
+    # ones of the silences that can still pass the gate.
+    silence_since = DateTime.add(now, -(Alerts.silence_config()[:baseline_days] + 1) * 86_400)
+
     sent =
       Repo.all(
         from s in "notify_sent",
-          where: s.period in ^[clock.week, clock.month],
+          where:
+            s.period in ^[clock.week, clock.month, clock.day] or
+              (s.kind == "silence" and s.sent_at >= ^silence_since),
           select: {s.kind, s.team, s.period, s.threshold}
       )
       |> MapSet.new()
@@ -201,7 +336,6 @@ defmodule Geared.Notify do
           budget,
           owner = if(s.slack_webhook, do: s, else: global),
           owner && owner.slack_webhook,
-          owner.team || not Privacy.withheld?(month_filters(s.team, now)),
           spend = month_spend(s.team, now),
           threshold <- @thresholds,
           spend >= budget * threshold / 100 do
@@ -210,11 +344,86 @@ defmodule Geared.Notify do
         end)
       end
 
-    for m <- digests ++ alerts,
+    # These two alerts compute their condition only when they are not sent
+    # yet in their period.
+    unsent? = fn kind, team, period -> not MapSet.member?(sent, {kind, team, period, 0}) end
+
+    forecasts =
+      for %Setting{budget_usd: budget} = s <- settings,
+          budget,
+          owner = if(s.slack_webhook, do: s, else: global),
+          owner && owner.slack_webhook,
+          unsent?.("forecast", s.team, clock.month),
+          burn = Burn.burn(month_filters(s.team, now), now),
+          burn.forecast != nil and burn.spent < budget and burn.forecast.end > budget do
+        message("forecast", s.team, clock.month, 0, owner, fn ->
+          forecast_alert(s.team, budget, burn, clock.month)
+        end)
+      end
+
+    spikes =
+      for %Setting{slack_webhook: webhook} = s <- settings,
+          webhook,
+          unsent?.("spike", s.team, clock.day),
+          spike = Burn.spike_today(month_filters(s.team, now), now),
+          spike != nil and spike.cost >= @spike_alert[:min_usd] do
+        message("spike", s.team, clock.day, 0, s, fn -> spike_alert(s.team, spike) end)
+      end
+
+    # The tool failure and silence alerts of a team go to the webhook of the
+    # team, else to the webhook for all teams, as the budget alerts do. The
+    # rows of sessions without a team go to the webhook for all teams.
+    owner = fn team ->
+      own = team && Enum.find(settings, &(&1.team == team and &1.slack_webhook))
+      own || (global && global.slack_webhook && global)
+    end
+
+    # Without a webhook, no query runs.
+    webhooks? = Enum.any?(settings, & &1.slack_webhook)
+    jumps = if webhooks?, do: Alerts.tool_failures(%{teams: :all}, now), else: []
+    sources = if webhooks?, do: Alerts.sources(%{teams: :all}, now), else: []
+
+    # The window of a jump is longer than the part of a day after it, so a
+    # team that got a tool failure alert in the window gets no other one.
+    muted =
+      if jumps == [],
+        do: MapSet.new(),
+        else: recent_teams("tool_failures", Alerts.tool_config()[:window_hours], now)
+
+    tools =
+      for {team, rows} <- jumps |> Enum.filter(& &1.jump) |> Enum.group_by(& &1.team),
+          o = owner.(team),
+          o,
+          unsent?.("tool_failures", team, clock.day),
+          not MapSet.member?(muted, team) do
+        message("tool_failures", team, clock.day, 0, o, fn -> tool_alert(team, rows) end)
+      end
+
+    silences =
+      for source <- sources,
+          source.silent,
+          o = owner.(source.team),
+          o do
+        message("silence", source.team, silence_period(source), 0, o, fn ->
+          silence_alert(source)
+        end)
+      end
+
+    for m <- digests ++ alerts ++ forecasts ++ spikes ++ tools ++ silences,
         Setting.sendable?(m.setting, now),
         not MapSet.member?(sent, {m.kind, m.team, m.period, m.threshold}) do
       Map.update!(m, :payload, & &1.())
     end
+  end
+
+  # The teams with a sent message of `kind` in the last `hours`.
+  defp recent_teams(kind, hours, now) do
+    since = DateTime.add(now, -hours * 3600)
+
+    Repo.all(
+      from s in "notify_sent", where: s.kind == ^kind and s.sent_at > ^since, select: s.team
+    )
+    |> MapSet.new()
   end
 
   defp message(kind, team, period, threshold, setting, payload) do
@@ -269,41 +478,114 @@ defmodule Geared.Notify do
   end
 
   defp alert(team, budget, spend, threshold, month) do
-    query = URI.encode_query(Enum.reject([range: "30d", team: team], &is_nil(elem(&1, 1))))
-    url = GearedWeb.Endpoint.url() <> "/usage?" <> query
-    who = if team, do: "Team #{team}", else: "All teams"
+    payload(
+      team,
+      "Budget alert: #{who(team)} spent #{usd(spend)} of the #{usd(budget)} budget for #{month}, #{round(spend / budget * 100)}%. The #{threshold}% limit is passed."
+    )
+  end
 
-    text =
-      "Budget alert: #{who} spent #{usd(spend)} of the #{usd(budget)} budget for #{month}, #{round(spend / budget * 100)}%. The #{threshold}% limit is passed."
+  defp forecast_alert(team, budget, burn, month) do
+    payload(
+      team,
+      "Forecast alert: #{who(team)} will spend about #{usd(burn.forecast.end)} in #{month} (80% range #{usd(burn.forecast.low)} to #{usd(burn.forecast.high)}). The budget is #{usd(budget)}. The spend so far is #{usd(burn.spent)}."
+    )
+  end
+
+  defp spike_alert(team, spike) do
+    payload(
+      team,
+      "Spike alert: #{who(team)} spent #{usd(spike.cost)} today, #{Date.to_iso8601(spike.day)}. That is #{Float.round(spike.cost / spike.median, 1)} times the median day of the 14 days before (#{usd(spike.median)})."
+    )
+  end
+
+  defp tool_alert(team, rows) do
+    c = Alerts.tool_config()
+
+    lines =
+      Enum.map_join(rows, " ", fn r ->
+        "#{r.tool} failed #{pct(r.rate)} of #{r.calls} calls in the last #{c[:window_hours]} hours, up from #{pct(r.before_rate)} of #{r.before_calls} calls in the #{c[:baseline_days]} days before."
+      end)
+
+    link =
+      case rows do
+        [r] ->
+          {"/sessions", [tool_error: r.tool], "Open the sessions with failed #{r.tool} calls"}
+
+        _ ->
+          {"/usage", [], "Open the usage page"}
+      end
+
+    payload(team, "Tool failure alert: #{rows_who(team)}: #{lines}", link, "24h")
+  end
+
+  # A silence is one period: the source and the time of its last event. A
+  # source that sends again and then stops is a new silence.
+  defp silence_period(s),
+    do: "#{s.agent} #{s.source} #{s.last |> DateTime.truncate(:second) |> DateTime.to_iso8601()}"
+
+  defp silence_alert(s) do
+    source = if s.source == "hook", do: "hook", else: "OpenTelemetry"
+
+    payload(
+      s.team,
+      "Silence alert: #{rows_who(s.team)}: #{Format.agent_label(s.agent)} sent no #{source} events since #{Calendar.strftime(s.last, "%Y-%m-%d %H:%M")} UTC, after #{s.events} events in the #{Alerts.silence_config()[:baseline_days]} days before. Check the agent setup on the machines of the team.",
+      {"/health", [], "Open the health page"},
+      "7d"
+    )
+  end
+
+  defp who(nil), do: "All teams"
+  defp who(team), do: "Team #{team}"
+
+  # A tool failure or silence alert has one team, or the sessions without
+  # a team.
+  defp rows_who(nil), do: "Sessions without a team"
+  defp rows_who(team), do: who(team)
+
+  defp pct(share), do: "#{round(share * 100)}%"
+
+  # The Slack message of an alert, with a link `{path, dims, label}` to a
+  # page of the team for `range`.
+  defp payload(
+         team,
+         text,
+         {path, dims, label} \\ {"/usage", [], "Open the usage page"},
+         range \\ "30d"
+       ) do
+    query =
+      URI.encode_query(Enum.reject([range: range, team: team] ++ dims, &is_nil(elem(&1, 1))))
+
+    url = GearedWeb.Endpoint.url() <> path <> "?" <> query
 
     %{
       text: text <> " " <> url,
       blocks: [
         %{
           type: "section",
-          text: %{type: "mrkdwn", text: "#{Digest.escape(text)}\n<#{url}|Open the usage page>"}
+          text: %{type: "mrkdwn", text: "#{Digest.escape(text)}\n<#{url}|#{label}>"}
         }
       ]
     }
   end
 
-  defp usd(n), do: GearedWeb.Format.usd(n)
+  defp usd(n), do: Format.usd(n)
 
   # The digest week (the date of the last Monday 09:00) and the month of
   # `now`, in the dashboard time zone. Postgres converts the times, so
   # Geared needs no time zone database.
   defp clock(now) do
-    %{rows: [[week, month, month_start]]} =
+    %{rows: [[week, month, month_start, day]]} =
       Repo.query!(
         """
-        SELECT to_char(slot, 'YYYY-MM-DD'), to_char(l, 'YYYY-MM'), date_trunc('month', l) AT TIME ZONE $2
+        SELECT to_char(slot, 'YYYY-MM-DD'), to_char(l, 'YYYY-MM'), date_trunc('month', l) AT TIME ZONE $2,
+          to_char(l, 'YYYY-MM-DD')
         FROM (SELECT $1::timestamptz AT TIME ZONE $2 AS l) t,
           LATERAL (SELECT date_trunc('week', l - interval '9 hours') + interval '9 hours' AS slot) s
         """,
         [now, Analytics.timezone()]
       )
 
-    %{week: week, month: month, month_start: month_start}
+    %{week: week, month: month, month_start: month_start, day: day}
   end
 
   @doc """

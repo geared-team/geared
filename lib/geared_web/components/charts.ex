@@ -181,15 +181,17 @@ defmodule GearedWeb.Charts do
   end
 
   @doc false
-  # A "nice" axis maximum and 4 ticks: steps of 1, 2 or 5 times a power of 10.
+  # A "nice" axis: steps of 1, 2 or 5 times a power of 10, at most 4 intervals.
   def scale(max, integer \\ false)
   def scale(max, _integer) when max <= 0, do: {1, [0]}
 
+  # The axis ends at the first step at or above the maximum, so the bars
+  # fill the chart.
   def scale(max, integer) do
     raw = if integer, do: Kernel.max(max / 4, 1), else: max / 4
     magnitude = :math.pow(10, :math.floor(:math.log10(raw)))
     step = Enum.find([1, 2, 5, 10], &(&1 * magnitude >= raw)) * magnitude
-    top = step * 4
-    {top, Enum.map(0..4, &(&1 * step))}
+    intervals = ceil(max / step)
+    {step * intervals, Enum.map(0..intervals, &(&1 * step))}
   end
 end

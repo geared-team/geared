@@ -26,7 +26,7 @@ defmodule Geared.Analytics.CostFlow do
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.{Privacy, Sankey}
+  alias Geared.Analytics.Sankey
 
   @dims ~w(type team agent)a
   @waste ~w(no_commit_code closed rewritten reverted)
@@ -56,59 +56,43 @@ defmodule Geared.Analytics.CostFlow do
   end
 
   @doc """
-  The rows of `rows/1` for the breakdown by team, under the minimum group
-  (`Geared.Analytics.Privacy.breakdown/4`): the rows of a small team go
-  to the team `Privacy.other/0`. Returns nil when the small teams together
-  are too small, because then the team column would show them. A view for
-  one person keeps its rows.
+  The main sessions with spend on one waste outcome (`waste_keys/0`), with
+  the cost of that outcome. The costs of all sessions add up to the waste
+  node of `chart/2` for the same filters.
+
+  `opts`: `sort` (a column, default `cost`) and `dir` (default `desc`),
+  `limit` (nil for all rows) and `offset`. The session ID breaks ties.
+  Each row has the count of all `sessions` and their `total` cost.
   """
-  def team_rows(rows, %{person: person}) when is_binary(person), do: rows
+  def sessions(filters, waste, opts \\ []) when waste in @waste do
+    sort = if opts[:sort] in ~w(session_id type team agent cost), do: opts[:sort], else: "cost"
+    dir = if opts[:dir] == "asc", do: "ASC", else: "DESC"
 
-  def team_rows(rows, filters) do
-    teams = rows |> Enum.map(& &1.team) |> Enum.uniq() |> Enum.map(&%{team: &1})
-
-    {teams, total_shown?} =
-      Privacy.breakdown(
-        teams,
-        Privacy.team_people(filters),
-        fn _ -> %{} end,
-        Privacy.visible(filters)
-      )
-
-    small = for %{withheld: _, team: team} <- teams, do: team
-
-    if total_shown? do
-      Enum.map(rows, fn r -> if r.team in small, do: %{r | team: Privacy.other()}, else: r end)
-    end
-  end
-
-  @doc """
-  The main sessions with spend on one waste outcome (`waste_keys/0`), the
-  largest first, with the cost of that outcome. The costs of all sessions
-  add up to the waste node of `chart/2` for the same filters.
-  """
-  def sessions(filters, waste, limit \\ 100) when waste in @waste do
     Rollups.all(
       "session_hours",
       filters,
       """
       #{ctes()}
-      SELECT d.root AS session_id, max(s.type) AS type, max(d.team) AS team, max(d.agent) AS agent,
-        sum(d.cost * o.share) AS cost, count(*) OVER () AS sessions,
-        sum(sum(d.cost * o.share)) OVER () AS total
-      FROM d JOIN s USING (root) JOIN o USING (root)
-      WHERE o.outcome = $9 OR o.after = $9
-      GROUP BY d.root
-      ORDER BY 5 DESC, 1
-      LIMIT $10
+      , w AS (
+        SELECT d.root AS session_id, max(s.type) AS type, max(d.team) AS team, max(d.agent) AS agent,
+          sum(d.cost * o.share) AS cost
+        FROM d JOIN s USING (root) JOIN o USING (root)
+        WHERE o.outcome = $9 OR o.after = $9
+        GROUP BY d.root
+      )
+      SELECT *, count(*) OVER () AS sessions, sum(cost) OVER () AS total FROM w
+      ORDER BY #{sort} #{dir} NULLS LAST, session_id
+      LIMIT $10 OFFSET $11
       """,
-      [waste, limit]
+      [waste, opts[:limit], opts[:offset] || 0]
     )
   end
 
   # `s`: the work type and the commit of each main session in the window.
-  # `d`: the cost by main session, team and agent. `o`: the share
-  # of each main session in each outcome and after-merge state.
+  # `d`: the cost by main session, team and agent, from the rows of the
+  # spend of the overview (`requests > 0`), so the totals agree. A row
+  # without a cost adds nothing. `o`: the share of each main session in
+  # each outcome and after-merge state.
   defp ctes do
     """
     , s AS (
@@ -124,7 +108,7 @@ defmodule Geared.Analytics.CostFlow do
       FROM rows GROUP BY root HAVING sum(events) > 0
     ), d AS (
       SELECT root, team, agent, sum(cost) AS cost
-      FROM rows WHERE cost > 0
+      FROM rows WHERE requests > 0 AND cost <> 0
       GROUP BY 1, 2, 3
     ), l AS (
       SELECT DISTINCT session_id AS root, data->>'url' AS url FROM events
@@ -166,8 +150,8 @@ defmodule Geared.Analytics.CostFlow do
     {"merged", "Merged", :neutral},
     {"open", "Pull request open or not synced", :neutral},
     {"commit_only", "Commit, no pull request", :neutral},
-    {"closed", "Pull request closed", :waste},
-    {"no_commit_code", "Code, no commit", :waste},
+    {"closed", "Closed pull requests", :waste},
+    {"no_commit_code", "Code sessions with no commit", :waste},
     {"no_commit_other", "Other work, no commit", :neutral}
   ]
 
@@ -196,8 +180,8 @@ defmodule Geared.Analytics.CostFlow do
   end
 
   @steps [
-    {"no_commit_code", "Code, no commit", :waste, ~w(no_commit_code)},
-    {"closed", "Pull request closed", :waste, ~w(closed)},
+    {"no_commit_code", "Code sessions with no commit", :waste, ~w(no_commit_code)},
+    {"closed", "Closed pull requests", :waste, ~w(closed)},
     {"reverted", "Reverted", :waste, ~w(reverted)},
     {"rewritten", "Rewritten within 30 days", :waste, ~w(rewritten)},
     {"no_commit_other", "Other work, no commit", :neutral, ~w(no_commit_other)},

@@ -37,6 +37,34 @@ topbar.config({barColors: {0: "#29d"}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
+// The date range follows the tab. A range that the person picks in the
+// range row stays for the tab: a preset here, the calendar in
+// GearedWeb.DatePicker. A link to another page without a range gets it.
+// The link keeps its own href, so a later range replaces this one.
+const RANGE_KEYS = ["range", "from", "to"]
+const carryRange = (e) => {
+  const link = e.target.closest?.("a[data-phx-link]")
+  if (!link) return
+  if (link.closest("#range-row")) {
+    if (e.type === "pointerdown") return
+    const picked = new URL(link.href).searchParams.get("range")
+    try { sessionStorage.setItem("geared:range", `range=${picked}`) } catch (_) {}
+    return
+  }
+  let saved
+  try { saved = sessionStorage.getItem("geared:range") } catch (_) { return }
+  // A new href from the server replaces the one that this function set.
+  if (link.getAttribute("href") !== link.dataset.carriedHref) link.dataset.ownHref = link.getAttribute("href")
+  const url = new URL(link.dataset.ownHref, window.location.origin)
+  if (saved && !RANGE_KEYS.some((k) => url.searchParams.has(k))) {
+    new URLSearchParams(saved).forEach((v, k) => url.searchParams.set(k, v))
+  }
+  link.dataset.carriedHref = url.pathname + url.search + url.hash
+  link.setAttribute("href", link.dataset.carriedHref)
+}
+for (const type of ["pointerdown", "click"]) document.addEventListener(type, carryRange, true)
+document.addEventListener("keydown", (e) => e.key === "Enter" && carryRange(e), true)
+
 // connect if there are any LiveViews on the page
 liveSocket.connect()
 

@@ -17,10 +17,6 @@ primary_region = "iad"
   ECTO_IPV6 = "true"
   ERL_AFLAGS = "-proto_dist inet6_tcp"
   GEARED_TIMEZONE = "America/Sao_Paulo"
-  # This instance has one person. The admin sees all team numbers, but the
-  # turn classes, the attention flow, the labels and the Slack digest count
-  # people without a viewer, so they use a group of 1.
-  GEARED_MIN_GROUP_SIZE = "1"
 
 # One machine stays on: the rollup job, the retention job and the Monday
 # digest run inside the app.

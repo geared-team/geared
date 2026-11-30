@@ -3,15 +3,18 @@ defmodule GearedWeb.PeopleLive do
   The people of the teams of the viewer: Leverage, Cost and Slip of each
   person, adoption, seats and the supervision load. The team view
   (`view=team`) has the agent fleet. Only a lead or an admin opens the
-  page: a member goes to their own person page.
+  page: a member goes to their own person page. The table sorts by name
+  until the viewer picks a column, so the page does not open on a rank.
   """
 
   use GearedWeb, :live_view
 
-  alias Geared.{Activity, Analytics, Seats}
-  alias Geared.Analytics.{Drivers, TurnClasses}
-  alias Geared.Analytics.{People, Profile}
-  alias GearedWeb.{Charts, PeopleSections, PeopleViz, StatViz, Supervision, Viz}
+  on_mount {GearedWeb.DateRange, "30d"}
+
+  alias Geared.{Accounts, Activity, Analytics, Seats}
+  alias Geared.Analytics.{Drivers, Health, TurnClasses}
+  alias Geared.Analytics.{People, Practices, Profile, Stages}
+  alias GearedWeb.{Charts, PeopleSections, PeopleViz, StatViz, Supervision, Table, Viz}
 
   @class_groups [
     {"steering", "var(--chart-2)"},
@@ -20,27 +23,77 @@ defmodule GearedWeb.PeopleLive do
     {"excluded", "var(--chart-3)"}
   ]
 
-  @ranges [{"7d", "7 days", 7}, {"30d", "30 days", 30}, {"90d", "90 days", 90}]
-
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, ranges: @ranges, class_groups: @class_groups)}
+    {:ok, assign(socket, class_groups: @class_groups)}
   end
+
+  @doc """
+  The columns of the CSV export of the people table, with the sort keys of
+  `GearedWeb.PeopleSections.sort/3`. The headers add the unit of each value.
+  """
+  def columns do
+    [
+      %{key: "person", label: "Person", numeric: false, csv: & &1.person},
+      %{key: nil, label: "Team", numeric: false, csv: & &1.team},
+      %{
+        key: "leverage",
+        label: "Leverage (deliveries per human hour)",
+        numeric: true,
+        csv: & &1.ratio
+      },
+      %{
+        key: "cost",
+        label: "Cost (USD per delivery)",
+        numeric: true,
+        csv: & &1.spend_per_delivery
+      },
+      %{key: "slip", label: "Slip (%)", numeric: true, csv: &(&1.escape && &1.escape * 100)},
+      %{key: "size", label: "Median size (lines)", numeric: true, csv: & &1.median_size},
+      %{key: "deliveries", label: "Deliveries", numeric: true, csv: & &1.deliveries},
+      %{key: "hours", label: "Human hours", numeric: true, csv: & &1.human_hours},
+      %{key: "spend", label: "Spend (USD)", numeric: true, csv: & &1.spend},
+      %{key: "sessions", label: "Sessions", numeric: true, csv: & &1.sessions},
+      %{key: nil, label: "Small sample", numeric: false, csv: &small_sample/1}
+    ]
+  end
+
+  # The ratios with a star on the page.
+  defp small_sample(row) do
+    for({key, true} <- row.small, do: Atom.to_string(key)) |> Enum.sort() |> Enum.join(" ")
+  end
+
+  @doc "All rows of the people table for `params`, for the CSV export. A member gets no rows."
+  def export(range, %{person: nil} = access, params) do
+    filters = DateRange.filters(range, access)
+    teams = Map.new(Analytics.people(filters).people, &{&1.person, &1.team})
+    t = table(params)
+
+    rows =
+      filters
+      |> People.numbers()
+      |> PeopleSections.sort(t.sort, t.dir)
+      |> Enum.map(&Map.put(&1, :team, teams[&1.person]))
+
+    {:ok, "people", columns(), rows}
+  end
+
+  def export(_range, _access, _params), do: :error
+
+  defp table(params), do: Table.params(params, columns(), {"person", "asc"})
 
   @impl true
   def handle_params(params, _uri, socket) do
-    range = if List.keymember?(@ranges, params["range"], 0), do: params["range"], else: "30d"
     team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-    sort = if params["sort"] in PeopleSections.sort_keys(), do: params["sort"], else: "leverage"
-    dir = if params["dir"] == "asc", do: "asc", else: "desc"
     view = if params["view"] == "team", do: "team", else: "people"
 
     authorize(socket, params, :person, fn socket ->
       case socket.assigns.access.person do
         nil ->
           socket
-          |> assign(range: range, team: team, sort: sort, dir: dir, view: view)
+          |> assign(team: team, table: table(params), view: view)
+          |> assign(synced: GearedWeb.Freshness.pull_requests())
           |> load()
           |> load_parallel()
 
@@ -57,27 +110,21 @@ defmodule GearedWeb.PeopleLive do
   # The team view reads only the fleet: `session_hour_models` and
   # `session_hour_tools` have no day rows, so the fleet is slow over 90 days.
   defp load(%{assigns: %{view: "team"}} = socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
-
-    bucket = if days > 30, do: "week", else: "day"
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+    bucket = if DateRange.days(socket.assigns.range) > 31, do: "week", else: "day"
 
     assign(socket,
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       bucket: bucket,
-      fleet: if(!Geared.Analytics.Privacy.withheld?(filters), do: Profile.fleet(filters, bucket))
+      fleet: Profile.fleet(filters, bucket)
     )
   end
 
   defp load(socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    now = DateTime.utc_now()
-
-    filters =
-      Map.merge(socket.assigns.access, %{since: DateTime.add(now, -days * 86_400), until: now})
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+    # The cards of the current state (seats, adoption, the loom of the last
+    # 7 days) read at the end of the window.
+    now = filters.until
 
     # One read of the spans gives the human time of the window and of the
     # previous window to the per-person numbers and to the supervision load.
@@ -90,13 +137,22 @@ defmodule GearedWeb.PeopleLive do
     load = Analytics.supervision(filters, human[{filters.since, filters.until}])
     week = %{filters | since: DateTime.add(now, -7 * 86_400)}
     loom = Analytics.loom(week)
+    numbers = Task.await(numbers, :infinity)
+    turn_mix = Analytics.turn_mix(filters)
+    %{sort: sort, dir: dir} = socket.assigns.table
+
+    {number_rows, table} =
+      numbers |> PeopleSections.sort(sort, dir) |> Table.slice(socket.assigns.table)
 
     assign(socket,
+      number_rows: number_rows,
+      table: table,
       p: p,
       seats: Analytics.seats(filters, Seats.counts(), now),
-      adoption: Analytics.adoption(filters, now),
-      turn_mix: Analytics.turn_mix(filters),
-      load_rows: load_rows(load, Geared.Analytics.Privacy.visible(filters)),
+      adoption: Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team})),
+      helpers: if(Accounts.users?(), do: Accounts.helpers(filters.teams)),
+      turn_mix: turn_mix,
+      load_rows: load_rows(load, DateRange.query(socket.assigns.range)),
       teams: Analytics.teams(socket.assigns.current_scope.teams),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
@@ -107,15 +163,24 @@ defmodule GearedWeb.PeopleLive do
       loom_since: week.since,
       loom_until: now,
       person_teams: Map.new(p.people, &{&1.person, &1.team}),
-      numbers: Task.await(numbers, :infinity)
+      numbers: numbers
     )
+    |> assign_async(:prompt_gap, fn ->
+      {:ok, %{prompt_gap: if(unclassified?(turn_mix), do: Health.gap(filters, :prompt_features))}}
+    end)
   end
+
+  # No turn has a class that needs the prompt features.
+  defp unclassified?(turn_mix),
+    do:
+      Enum.all?(turn_mix, &(&1.turns == &1.classes["unclassified"] + &1.classes["agent_started"]))
 
   # Team weeks for the chart of parallel sessions of the team view. It loads
   # with the range and the team, not after each ingest.
   defp load_parallel(%{assigns: %{view: "team", access: access}} = socket) do
-    {_, _, days} = List.keyfind(@ranges, socket.assigns.range, 0)
-    rows = Drivers.team_weeks(access, max(div(days, 7), 1))
+    range = socket.assigns.range
+    %{until: until} = DateRange.filters(range, access)
+    rows = Drivers.team_weeks(access, max(round(DateRange.days(range) / 7), 1), until)
     points = for r <- rows, r.parallel != nil and r.leverage != nil, do: r
 
     assign(socket,
@@ -145,7 +210,7 @@ defmodule GearedWeb.PeopleLive do
         y: r.leverage,
         color: "var(--esc-#{escape_band(r.slip) + 1})",
         title:
-          "#{r.team || "no team"}, #{Calendar.strftime(r.since, "%b %-d")} to #{Calendar.strftime(DateTime.add(r.until, -1), "%b %-d")}: #{Float.round(r.parallel, 2)} sessions, #{Float.round(r.leverage, 2)} per h, #{round(r.slip * 100)}% escaped"
+          "#{r.team || "no team"}, #{Calendar.strftime(r.since, "%b %-d")} to #{Calendar.strftime(DateTime.add(r.until, -1), "%b %-d")}: #{Float.round(r.parallel, 2)} sessions, #{deliveries_per_hour(r.leverage)} per h, #{round(r.slip * 100)}% escaped"
       }
     end
   end
@@ -155,16 +220,13 @@ defmodule GearedWeb.PeopleLive do
 
   def render(%{view: "team"} = assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
-      <.top ranges={@ranges} range={@range} team={@team} teams={@teams} view={@view} />
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
+      <.top range={@range} team={@team} teams={@teams} view={@view} />
 
       <.card id="fleet" title="Agent fleet">
-        <PeopleSections.fleet :if={@fleet} fleet={@fleet} bucket={@bucket} />
-        <p :if={!@fleet} id="fleet-withheld" class="text-sm text-muted-foreground">
-          {too_few()}: a team in this view has fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period, so Geared shows no fleet.
-        </p>
+        <PeopleSections.fleet fleet={@fleet} bucket={@bucket} />
       </.card>
-      <.card :if={@parallel} id="parallel" title="Parallel sessions and Leverage">
+      <.card :if={@parallel} id="parallel" title="Parallel sessions and Leverage" synced={@synced}>
         <p class="mb-2 text-sm text-muted-foreground">
           Each dot is one team in one week: the average number of sessions that run at the same time while a person is active, against the deliveries per human hour.
         </p>
@@ -206,7 +268,7 @@ defmodule GearedWeb.PeopleLive do
           )}.
         </p>
         <p class="mt-2 text-xs text-muted-foreground">
-          A session runs during its human time: from the first human action of a turn to its end, for at most 15 minutes after the last action, so a long turn stops counting, and through a wait of 15 minutes or less. A small team week has no dot. Trend: local linear smoother, band from 200 bootstrap samples.
+          A session runs during its human time: from the first human action of a turn to its end, for at most 15 minutes after the last action, so a long turn stops counting, and through a wait of 15 minutes or less. Trend: local linear smoother, band from 200 bootstrap samples.
         </p>
       </.card>
     </Layouts.app>
@@ -215,22 +277,18 @@ defmodule GearedWeb.PeopleLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
-      <.top ranges={@ranges} range={@range} team={@team} teams={@teams} view={@view} />
+    <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
+      <.top range={@range} team={@team} teams={@teams} view={@view} />
 
       <div class="grid items-start gap-3 lg:grid-cols-3">
         <.stat
           id="stat-active"
           label="Active people"
-          value={if @p.withheld, do: too_few(), else: "#{@p.active}"}
+          value={"#{@p.active}"}
           hint="people with at least one session in the period"
         />
         <.card id="weekly" title="Active people per week" class="lg:col-span-2">
-          <p :if={@p.withheld} id="weekly-withheld" class="text-sm text-muted-foreground">
-            {too_few()}: a team in this view has fewer than {Geared.Analytics.Privacy.min_group_size()} people in the period, so Geared shows no count.
-          </p>
           <Charts.stacked_columns
-            :if={!@p.withheld}
             id="chart-weekly"
             buckets={@weeks}
             series={[{"people", "People", "var(--chart-2)"}]}
@@ -243,23 +301,38 @@ defmodule GearedWeb.PeopleLive do
         </.card>
       </div>
 
-      <.card id="person-numbers" title="Leverage, Cost and Slip by person">
+      <.card id="person-numbers" title="Leverage, Cost and Slip by person" synced={@synced}>
+        <div :if={@numbers != []} class="mb-3">
+          <Table.tools
+            for="person-numbers-table"
+            export="people"
+            range={@range}
+            total={@table.total}
+          />
+        </div>
         <PeopleSections.numbers_table
-          rows={PeopleSections.sort(@numbers, @sort, @dir)}
+          rows={@number_rows}
           teams={@person_teams}
-          sort={@sort}
-          dir={@dir}
+          sort={@table.sort}
+          dir={@table.dir}
           href={&~p"/people?#{Map.merge(params(@range, @team, @view), %{sort: &1, dir: &2})}"}
+          range_query={DateRange.query(@range)}
         />
         <.empty :if={@numbers == []} />
+        <Table.pager
+          :if={@numbers != []}
+          id="person-numbers-pager"
+          table={@table}
+          range={@range}
+        />
       </.card>
 
-      <.card id="person-map" title="Human hours and deliveries by person">
+      <.card id="person-map" title="Human hours and deliveries by person" synced={@synced}>
         <div class="mx-auto max-w-3xl">
           <PeopleViz.person_map id="person-map-chart" people={PeopleSections.map_points(@numbers)} />
         </div>
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is a person in the period: human hours across, deliveries of interactive sessions up. The rays are the ratios of the leverage map: a person on a steeper ray gets more changes from each hour. The color is the escape rate. A ring is a small sample. The table above has the values.
+          Each dot is a person in the period: human hours across, deliveries of interactive sessions up. The rays are the ratios of the leverage map: a person on a steeper ray gets more changes from each hour. The color is the escape rate. A ring is low confidence. The table above has the values.
         </p>
       </.card>
 
@@ -299,7 +372,7 @@ defmodule GearedWeb.PeopleLive do
                 class="flex items-center gap-2 py-2"
               >
                 <.link
-                  navigate={~p"/people/#{i.person}"}
+                  navigate={~p"/people/#{i.person}?#{DateRange.query(@range)}"}
                   class="flex-1 truncate hover:text-accent-ink"
                 >
                   {i.person}
@@ -311,7 +384,10 @@ defmodule GearedWeb.PeopleLive do
               </li>
             </ul>
             <.empty :if={Enum.all?(@seats, &(&1.idle == []))}>
-              Everyone who used an agent in the last 90 days also used it in the last 30 days.
+              Everyone who used an agent in the {DateRange.trailing(@range, "90 days")} also used it in the {DateRange.trailing(
+                @range,
+                "30 days"
+              )}.
             </.empty>
           </div>
         </div>
@@ -323,7 +399,11 @@ defmodule GearedWeb.PeopleLive do
         </p>
       </.card>
 
-      <.card id="loom" title="Session loom: last 7 days">
+      <.card
+        id="loom"
+        title={"Session loom: #{DateRange.trailing(@range, "7 days")}"}
+        synced={@synced}
+      >
         <Viz.loom id="session-loom" rows={@loom_rows} since={@loom_since} until={@loom_until} />
         <p class="mt-2 text-xs text-muted-foreground">
           Each thread is a session, stacked when a person runs sessions in parallel. The color is the agent: violet for Claude Code, cyan for Codex, pink for Gemini CLI, blue for Cursor and gray for OpenCode. Ticks are commits, diamonds are links to pull requests that merged.
@@ -348,12 +428,9 @@ defmodule GearedWeb.PeopleLive do
                 class="border-t border-border"
               >
                 <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <td :if={t[:withheld]} colspan="3" class="py-2.5 text-right text-muted-foreground">
-                  {too_few()}
-                </td>
-                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
-                <td :if={!t[:withheld]} class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
-                <td :if={!t[:withheld]} class="py-2.5 text-right tabular-nums">
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
+                <td class="py-2.5 text-right tabular-nums">
                   {Float.round(t.sessions / t.people, 1)}
                 </td>
               </tr>
@@ -363,43 +440,33 @@ defmodule GearedWeb.PeopleLive do
         </div>
       </.card>
 
-      <.card id="habit" title="Habit by team: last 28 days">
+      <.card
+        id="habit"
+        title={"Adoption stages by team: #{DateRange.trailing(@range, "#{Stages.window_days()} days")}"}
+      >
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
               <tr>
                 <.th>Team</.th>
-                <.th :for={band <- Geared.Analytics.People.bands()} numeric>
-                  {String.capitalize(band)}
-                </.th>
+                <.th :for={stage <- Stages.stages()} numeric>{Stages.label(stage)}</.th>
                 <.th numeric>Coverage</.th>
               </tr>
             </thead>
             <tbody class="text-xs">
               <tr
-                :for={t <- @adoption}
+                :for={t <- @adoption.teams}
                 id={"habit-#{t.team || "none"}"}
                 class="border-t border-border"
               >
                 <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <%= if t.bands do %>
-                  <td
-                    :for={band <- Geared.Analytics.People.bands()}
-                    class="py-2.5 pr-4 text-right tabular-nums"
-                  >
-                    {t.bands[band]}
-                  </td>
-                <% else %>
-                  <td colspan="4" class="py-2.5 pr-4 text-right text-muted-foreground">
-                    {too_few()}
-                  </td>
-                <% end %>
+                <td :for={stage <- Stages.stages()} class="py-2.5 pr-4 text-right tabular-nums">
+                  {t.stages[stage]}
+                </td>
                 <td class="py-2.5 text-right tabular-nums">
                   <%= case t.coverage do %>
                     <% {covered, roster} -> %>
                       {covered} of {roster}, {round(covered / roster * 100)}%
-                    <% :too_few -> %>
-                      <span class="text-muted-foreground">{too_few()}</span>
                     <% :no_roster -> %>
                       <span class="text-muted-foreground">No roster</span>
                   <% end %>
@@ -407,10 +474,67 @@ defmodule GearedWeb.PeopleLive do
               </tr>
             </tbody>
           </table>
-          <.empty :if={@adoption == []} />
+          <.empty :if={@adoption.teams == []} />
+        </div>
+        <div
+          :for={
+            {t, stage, names} <-
+              for(
+                t <- @adoption.teams,
+                {stage, names} <- Enum.sort(t.names, :desc),
+                names != [],
+                do: {t, stage, names}
+              )
+          }
+          id={"habit-names-#{t.team || "none"}-#{stage}"}
+          class="mt-4 rounded-xl bg-muted/50 p-3 text-sm"
+        >
+          <p class="font-medium">
+            {t.team || "no team.name"}, {String.downcase(Stages.label(stage))}: {length(names)}
+          </p>
+          <p class="mt-1 text-xs text-muted-foreground">{names_note(stage)}</p>
+          <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+            <.link
+              :for={name <- names}
+              navigate={~p"/people/#{name}?#{DateRange.query(@range)}"}
+              class="hover:text-accent-ink"
+            >
+              {name}
+            </.link>
+          </p>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The bands count the active days of each person in the last 28 days: tried (1), occasional (2 to 7), regular (8 to 15) and daily (16 or more). Coverage: the people on the team roster in the regular or daily band, divided by the roster. An admin sets the roster on the admin page. A cell with fewer than {Geared.Analytics.Privacy.min_group_size()} people shows no numbers.
+          An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_days()} days to the end of the range: {Stages.cuts_text()}. Lapsed: active before, but not in these {Stages.window_days()} days. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_days()} days. Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. The names show only to the leads of the team and to the admins. Stage rules version {Stages.version()}.
+        </p>
+      </.card>
+
+      <.card id="helpers" title="People who offer help">
+        <ul :if={@helpers} class="divide-y divide-border text-sm">
+          <li
+            :for={{key, label} <- Practices.all()}
+            id={"helpers-#{key}"}
+            class="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2"
+          >
+            <span class="w-40 font-medium">{label}</span>
+            <span class="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1">
+              <.link
+                :for={email <- Map.get(@helpers, key, [])}
+                navigate={~p"/people/#{email}?#{DateRange.query(@range)}"}
+                class="hover:text-accent-ink"
+              >
+                {email}
+              </.link>
+              <span :if={Map.get(@helpers, key, []) == []} class="text-muted-foreground">
+                Nobody yet
+              </span>
+            </span>
+          </li>
+        </ul>
+        <.empty :if={!@helpers}>
+          This install has no user accounts, so people cannot offer help.
+        </.empty>
+        <p class="mt-3 text-xs text-muted-foreground">
+          Each person adds a practice on their own person page. The list shows the people on the rosters of the teams in the filter, in name order.
         </p>
       </.card>
 
@@ -432,44 +556,48 @@ defmodule GearedWeb.PeopleLive do
                 id={"turn-classes-#{t.team || "none"}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
-                <%= if t.classes do %>
-                  <td class="py-2.5 pr-4 text-right tabular-nums">{t.turns}</td>
-                  <td class="py-2.5 pr-4 text-right tabular-nums">{t.agent_prompts}</td>
-                  <td class="py-2.5 pr-4">
-                    <div class="flex h-2 w-32 overflow-hidden rounded-full bg-muted">
-                      <div
-                        :for={{group, color} <- @class_groups}
-                        title={String.capitalize(group)}
-                        class="h-full transition-[width] duration-300"
-                        style={"width: #{group_share(t, group)}%; background: #{color}"}
-                      />
-                    </div>
-                  </td>
-                  <td
-                    :for={{class, _, _} <- TurnClasses.classes()}
-                    class={[
-                      "py-2.5 pr-4 text-right tabular-nums",
-                      class == "unclassified" && "font-semibold"
-                    ]}
-                  >
-                    {share_label(t.classes[class], t.turns)}
-                  </td>
-                <% else %>
-                  <td
-                    colspan={length(TurnClasses.classes()) + 3}
-                    class="py-2.5 pr-4 text-right text-muted-foreground"
-                  >
-                    {withheld(t.withheld)}
-                  </td>
-                <% end %>
+                <td class="py-2.5 pr-4 text-sm">
+                  {t.team || "no team.name"}
+                  <.low_confidence
+                    :if={t.turns < TurnClasses.min_turns()}
+                    id={"turn-classes-#{t.team || "none"}-low-confidence"}
+                    n={t.turns}
+                    unit="turns"
+                  />
+                </td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.turns}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{t.agent_prompts}</td>
+                <td class="py-2.5 pr-4">
+                  <div class="flex h-2 w-32 overflow-hidden rounded-full bg-muted">
+                    <div
+                      :for={{group, color} <- @class_groups}
+                      title={String.capitalize(group)}
+                      class="h-full transition-[width] duration-300"
+                      style={"width: #{group_share(t, group)}%; background: #{color}"}
+                    />
+                  </div>
+                </td>
+                <td
+                  :for={{class, _, _} <- TurnClasses.classes()}
+                  class={[
+                    "py-2.5 pr-4 text-right tabular-nums",
+                    class == "unclassified" && "font-semibold"
+                  ]}
+                >
+                  {share_label(t.classes[class], t.turns)}
+                </td>
               </tr>
             </tbody>
           </table>
           <.empty :if={@turn_mix == []} />
+          <GearedWeb.HealthLive.gap
+            id="turn-classes-gap"
+            signal={:prompt_features}
+            gap={@prompt_gap.result}
+          />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team needs {Geared.Analytics.Privacy.min_group_size()} people and {Geared.Analytics.Privacy.min_group_turns()} turns. The page shows no total and no person.
+          How people work with agents, as a description and not a score. Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A team with fewer than {TurnClasses.min_turns()} turns is low confidence. The page shows no total and no person.
         </p>
       </.card>
 
@@ -489,6 +617,7 @@ defmodule GearedWeb.PeopleLive do
                 <.th>Agents</.th>
                 <.th numeric>Sessions</.th>
                 <.th numeric>Active days</.th>
+                <.th>Stage, 8 weeks</.th>
                 <.th>Last active</.th>
               </tr>
             </thead>
@@ -497,7 +626,7 @@ defmodule GearedWeb.PeopleLive do
                 <td class="py-2.5 pr-4">
                   <.link
                     :if={person.person}
-                    navigate={~p"/people/#{person.person}"}
+                    navigate={~p"/people/#{person.person}?#{DateRange.query(@range)}"}
                     class="hover:text-accent-ink"
                   >
                     {person.person}
@@ -512,6 +641,18 @@ defmodule GearedWeb.PeopleLive do
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {person.active_days}
                 </td>
+                <td class="py-2.5 pr-4 text-xs">
+                  <span
+                    :if={stage = person.person && @adoption.persons[String.downcase(person.person)]}
+                    id={"stage-#{person.person}"}
+                    class="flex items-center gap-2"
+                  >
+                    <PeopleViz.sparkline id={"spark-#{person.person}"} weeks={stage.weekly} />
+                    {Stages.label(stage.stage)}{if(stage.days > 0,
+                      do: ", #{stage.days} of #{Stages.window_days()} days"
+                    )}
+                  </span>
+                </td>
                 <td class="py-2.5 text-xs text-muted-foreground">
                   {ago(person.last_active)}
                 </td>
@@ -521,7 +662,7 @@ defmodule GearedWeb.PeopleLive do
           <.empty :if={@p.people == []} />
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order. An active day has a human prompt in an interactive session or a permission prompt answered by hand.
+          A person is the email that the agent sends in OpenTelemetry, or the account ID without an email. The list is in name order. An active day has a human prompt in an interactive session or a permission prompt answered by hand. The stage uses the {Stages.window_days()} days to the end of the range. The bars show the active days of each of the last 8 weeks.
         </p>
       </.card>
     </Layouts.app>
@@ -529,22 +670,19 @@ defmodule GearedWeb.PeopleLive do
   end
 
   # A total row for each team, then a row for each of its people.
-  defp load_rows(load, visible) do
-    teams = Analytics.supervision_teams(load, visible)
+  defp load_rows(load, range_query) do
+    teams = Analytics.supervision_teams(load)
 
     Enum.flat_map(teams, fn t ->
       people = Enum.filter(load, &(&1.team == t.team))
 
       [{t.team || "no team.name", nil, true, t}] ++
         for r <- people,
-            do: {r.person || "unknown", r.person && ~p"/people/#{r.person}", false, r}
+            do:
+              {r.person || "unknown", r.person && ~p"/people/#{r.person}?#{range_query}", false,
+               r}
     end)
   end
-
-  defp too_few, do: "Fewer than #{Geared.Analytics.Privacy.min_group_size()} people"
-
-  defp withheld(:people), do: too_few()
-  defp withheld(:turns), do: "Fewer than #{Geared.Analytics.Privacy.min_group_turns()} turns"
 
   defp group_share(t, group) do
     for({class, _, ^group} <- TurnClasses.classes(), do: t.classes[class])
@@ -552,11 +690,17 @@ defmodule GearedWeb.PeopleLive do
     |> share(t.turns)
   end
 
+  defp names_note("lapsed"),
+    do:
+      "Stopped using agents in the last #{Stages.window_days()} days. A change of work, a tool Geared does not see or friction can cause this."
+
+  defp names_note("not_started"),
+    do: "No active day in the data. Access, setup or a tool Geared does not see can cause this."
+
   defp short(nil), do: "unknown"
   defp short(person), do: person |> String.split("@") |> hd()
 
-  attr :ranges, :list, required: true
-  attr :range, :string, required: true
+  attr :range, :map, required: true
   attr :team, :string, default: nil
   attr :teams, :list, required: true
   attr :view, :string, required: true
@@ -581,25 +725,12 @@ defmodule GearedWeb.PeopleLive do
           {label}
         </.pill>
       </.pill_group>
-      <.pill_group>
-        <.pill
-          :for={{key, label, _} <- @ranges}
-          id={"range-#{key}"}
-          active={key == @range}
-          patch={~p"/people?#{params(key, @team, @view)}"}
-        >
-          {label}
-        </.pill>
-      </.pill_group>
-      <.pill_group :if={@teams != []}>
-        <.pill
-          :for={team <- [nil | @teams]}
-          active={team == @team}
-          patch={~p"/people?#{params(@range, team, @view)}"}
-        >
-          {team || "All teams"}
-        </.pill>
-      </.pill_group>
+      <Filters.teams
+        :if={@teams != []}
+        range={@range}
+        chosen={Geared.Accounts.team_names(@team) || []}
+        teams={@teams}
+      />
     </div>
     """
   end
@@ -607,7 +738,9 @@ defmodule GearedWeb.PeopleLive do
   defp escape_bands, do: @escape_bands
 
   defp params(range, team, view) do
-    %{range: range, team: team, view: if(view == "team", do: view)}
+    range
+    |> DateRange.query()
+    |> Map.merge(%{team: team, view: if(view == "team", do: view)})
     |> Map.reject(fn {_, v} -> is_nil(v) end)
   end
 end

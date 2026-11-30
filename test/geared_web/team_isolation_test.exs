@@ -4,7 +4,7 @@ defmodule GearedWeb.TeamIsolationTest do
   other team in `team.name`. Each lead reads only their own team.
   """
 
-  use GearedWeb.ConnCase, async: true
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures

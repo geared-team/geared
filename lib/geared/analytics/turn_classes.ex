@@ -53,7 +53,6 @@ defmodule Geared.Analytics.TurnClasses do
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.Privacy
 
   @version 2
 
@@ -143,13 +142,18 @@ defmodule Geared.Analytics.TurnClasses do
   end
 
   @doc """
+  The minimum number of human turns for a share of interaction classes.
+  Below it, a share is low confidence.
+  """
+  def min_turns, do: Application.get_env(:geared, :min_turns, 50)
+
+  @doc """
   The class mix of each team: the human turns of its interactive sessions
   in the filters, and the prompts that an agent started inside them.
 
-  `withheld` is nil when the team has enough people and turns
-  (`Geared.Analytics.Privacy.withheld/2`). Else it is `:people` or
-  `:turns`, and the team has no counts. The list is in team order, never
-  in the order of a class.
+  Each team has its counts for any number of turns. The page marks a team
+  with fewer than `min_turns/0` turns as low confidence. The list is in
+  team order, never in the order of a class.
   """
   def mix(filters) do
     features = Enum.join(@features, ", ")
@@ -163,7 +167,7 @@ defmodule Geared.Analytics.TurnClasses do
           SELECT * FROM rows WHERE interactive AND started_at >= $1 AND started_at < $2
         )
         SELECT team, #{features}, GROUPING(origin) = 1 AS whole, count(*) AS turns,
-          sum(agent_prompts) AS agent_prompts, count(DISTINCT lower(person)) AS people
+          sum(agent_prompts) AS agent_prompts
         FROM x GROUP BY GROUPING SETS ((team, #{features}), (team))
         """
       )
@@ -174,23 +178,17 @@ defmodule Geared.Analytics.TurnClasses do
     teams
     |> Enum.sort_by(&{is_nil(&1.team), &1.team})
     |> Enum.map(fn t ->
-      withheld = Privacy.withheld(t.people, t.turns)
+      counts =
+        tuples
+        |> Map.get(t.team, [])
+        |> Enum.group_by(&classify/1, & &1.turns)
+        |> Map.new(fn {class, ns} -> {class, Enum.sum(ns)} end)
 
       %{
         team: t.team,
-        withheld: withheld,
-        turns: if(is_nil(withheld), do: t.turns),
-        agent_prompts: if(is_nil(withheld), do: t.agent_prompts),
-        classes:
-          if is_nil(withheld) do
-            counts =
-              tuples
-              |> Map.get(t.team, [])
-              |> Enum.group_by(&classify/1, & &1.turns)
-              |> Map.new(fn {class, ns} -> {class, Enum.sum(ns)} end)
-
-            Map.new(@classes, fn {class, _, _} -> {class, Map.get(counts, class, 0)} end)
-          end
+        turns: t.turns,
+        agent_prompts: t.agent_prompts,
+        classes: Map.new(@classes, fn {class, _, _} -> {class, Map.get(counts, class, 0)} end)
       }
     end)
   end

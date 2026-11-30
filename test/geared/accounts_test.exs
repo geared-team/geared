@@ -122,6 +122,9 @@ defmodule Geared.AccountsTest do
       assert {:ok, %{teams: ["ops"], agent: "codex"}} =
                filters(admin, %{"team" => "ops", "agent" => "codex"}, :team)
 
+      assert {:ok, %{teams: ["ops", "web"], chosen_teams: ["ops", "web"]}} =
+               filters(admin, %{"team" => "ops,web,,ops"}, :team)
+
       assert {:ok, %{person: "bo@acme.com"}} =
                filters(admin, %{"person" => "bo@acme.com"}, :person)
     end
@@ -131,6 +134,8 @@ defmodule Geared.AccountsTest do
       assert Enum.sort(teams) == ["api", "web"]
       assert {:ok, %{teams: ["api"]}} = filters(lead, %{"team" => "api"}, :team)
       assert :error = filters(lead, %{"team" => "ops"}, :team)
+      assert {:ok, %{teams: ["web", "api"]}} = filters(lead, %{"team" => "web, api"}, :team)
+      assert :error = filters(lead, %{"team" => "web,ops"}, :team)
 
       assert {:ok, %{teams: [_, _], person: "bo@acme.com"}} =
                filters(lead, %{"person" => "bo@acme.com"}, :person)

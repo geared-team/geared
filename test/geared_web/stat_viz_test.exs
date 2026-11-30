@@ -10,6 +10,7 @@ defmodule GearedWeb.StatVizTest do
       key: :leverage,
       label: "Leverage",
       status: status,
+      method: if(status == :ok, do: :comparison),
       effect: if(status == :ok, do: 0.4),
       low: if(status == :ok, do: 0.1),
       high: if(status == :ok, do: 0.7),

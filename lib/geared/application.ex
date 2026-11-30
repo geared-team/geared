@@ -16,6 +16,7 @@ defmodule Geared.Application do
       Geared.Notify.Scheduler,
       Geared.Retention,
       Geared.Rollups.Worker,
+      Geared.Outcomes.Scheduler,
       GearedWeb.Endpoint
     ]
 

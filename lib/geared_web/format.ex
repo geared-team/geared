@@ -24,7 +24,14 @@ defmodule GearedWeb.Format do
   def int(nil), do: "0"
   def int(n), do: n |> round() |> Integer.to_string()
 
-  def usd(nil), do: "$0.00"
+  @doc """
+  Money in USD with 2 decimals. Nil is a cost that Geared does not know,
+  such as the requests of a model without a list price: "not priced",
+  never $0. A cost above 0 and under one cent shows "<$0.01", never
+  "$0.00".
+  """
+  def usd(nil), do: "not priced"
+  def usd(n) when n > 0 and n < 0.01, do: "<$0.01"
   def usd(n), do: "$" <> :erlang.float_to_binary(n * 1.0, decimals: 2)
 
   @doc "Axis labels: whole dollars above $100, three decimals below $0.10."
@@ -46,12 +53,24 @@ defmodule GearedWeb.Format do
   def duration(seconds) when seconds < 3600, do: "#{round(seconds / 60)} min"
   def duration(seconds), do: "#{Float.round(seconds / 3600, 1)} h"
 
+  @doc "A count of sessions with its noun: \"1 session\", \"3 sessions\"."
+  def sessions_text(1), do: "1 session"
+  def sessions_text(n), do: "#{int(n)} sessions"
+
   def share(_part, total) when total == nil or total == 0, do: 0
   def share(part, total), do: Float.round(100 * (part || 0) / total, 1)
 
   @doc "A share with no total is undefined, so it shows a dash."
   def share_label(_part, total) when total == nil or total == 0, do: "–"
   def share_label(part, total), do: "#{share(part, total)}%"
+
+  @doc """
+  Leverage, deliveries per human hour, with 2 decimals on every page, so
+  ratios below 1 per hour still compare. A value above 0 that rounds to
+  0.00 shows as "<0.01".
+  """
+  def deliveries_per_hour(n) when n > 0 and n < 0.005, do: "<0.01"
+  def deliveries_per_hour(n), do: :erlang.float_to_binary(n * 1.0, decimals: 2)
 
   def ratio(_num, den) when den == nil or den == 0, do: "–"
   def ratio(num, den), do: "#{Float.round((num || 0) / den, 1)}x"

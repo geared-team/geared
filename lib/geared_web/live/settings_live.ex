@@ -8,7 +8,7 @@ defmodule GearedWeb.SettingsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Analytics, Notify, Retention, Seats}
+  alias Geared.{Analytics, Holidays, Notify, Retention, Seats}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -17,10 +17,33 @@ defmodule GearedWeb.SettingsLive do
      |> assign(digest: nil, seats_form: to_form(Seats.change(), as: :seats))
      |> reset_form()
      |> retention_form()
+     |> region_form(Holidays.setting())
      |> load()}
   end
 
   @impl true
+  def handle_event("validate_region", %{"region" => params}, socket) do
+    # A new country starts without a state.
+    params =
+      if params["country"] == socket.assigns.region_form[:country].value,
+        do: params,
+        else: Map.put(params, "state", "")
+
+    changeset = Holidays.change_setting(Holidays.setting(), params)
+    {:noreply, assign(socket, region_form: to_form(changeset, action: :validate, as: :region))}
+  end
+
+  def handle_event("save_region", %{"region" => params}, socket) do
+    case Holidays.save_setting(params) do
+      {:ok, setting} ->
+        {:noreply,
+         socket |> put_flash(:info, "Saved the holiday region.") |> region_form(setting)}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, region_form: to_form(changeset, action: :insert, as: :region))}
+    end
+  end
+
   def handle_event("validate_retention", %{"retention" => params}, socket) do
     changeset = Retention.change_setting(Retention.setting(), params)
 
@@ -158,17 +181,39 @@ defmodule GearedWeb.SettingsLive do
     )
   end
 
+  defp region_form(socket, setting) do
+    assign(socket,
+      region: Holidays.label(setting),
+      region_form: to_form(Holidays.change_setting(setting), as: :region)
+    )
+  end
+
+  defp tool_alert, do: Geared.Analytics.Alerts.tool_config()
+  defp silence_alert, do: Geared.Analytics.Alerts.silence_config()
+
   defp reset_form(socket),
     do: assign(socket, form: to_form(Notify.change_setting(%Notify.Setting{}, %{})))
 
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/settings"}>
       <.page_header eyebrow="Settings">
         Digest and budgets
         <:subtitle>
-          Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. Times are in the {Analytics.timezone()} time zone.
+          Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. It also sends one alert a month when the forecast for the month passes the budget, and at most one alert a day when the spend of the day is far above normal and at least {usd(
+            Application.get_env(:geared, :spike_alert)[:min_usd]
+          )}. A team gets at most one alert in {tool_alert()[:window_hours]} hours when a tool fails {tool_alert()[
+            :min_points
+          ]} or more percentage points more often in the last {tool_alert()[
+            :window_hours
+          ]} hours than in the {tool_alert()[:baseline_days]} days before, with at least {tool_alert()[
+            :min_calls
+          ]} calls in both and {tool_alert()[:min_failures]} failures. A team also gets one alert when an agent stops sending OpenTelemetry or hook events for {silence_alert()[
+            :silent_hours
+          ]} hours, after at least {silence_alert()[:min_events]} events in the {silence_alert()[
+            :baseline_days
+          ]} days before. Times are in the {Analytics.timezone()} time zone.
         </:subtitle>
         <:actions>
           <.button
@@ -311,7 +356,7 @@ defmodule GearedWeb.SettingsLive do
             <div :for={a <- @digest.answers} class="text-sm">
               <p class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">
                 {a.label} · {a.value}
-                <span :if={a.delta} class="text-muted-foreground">{elem(a.delta, 0)}</span>
+                <.change :if={a.change} change={a.change} />
               </p>
               <p class="mt-1">{a.sentence}</p>
             </div>
@@ -328,6 +373,40 @@ defmodule GearedWeb.SettingsLive do
           </.empty>
         </.card>
       </div>
+
+      <.card id="holiday-region" title="Public holidays">
+        <.form
+          for={@region_form}
+          id="region-form"
+          phx-change="validate_region"
+          phx-submit="save_region"
+          class="grid max-w-xl gap-x-3 sm:grid-cols-2"
+        >
+          <.input
+            field={@region_form[:country]}
+            type="select"
+            label="Country"
+            options={[{"No region", ""} | Holidays.countries()]}
+          />
+          <.input
+            field={@region_form[:state]}
+            type="select"
+            label="State"
+            options={[{"All of the country", ""} | Holidays.states(@region_form[:country].value)]}
+            disabled={Holidays.states(@region_form[:country].value) == []}
+          />
+          <div>
+            <.button id="region-save" type="submit" variant="primary" phx-disable-with="Saving…">
+              Save
+            </.button>
+          </div>
+        </.form>
+        <p id="region-state" class="mt-3 text-xs text-muted-foreground">
+          {if @region,
+            do: "The forecast on the usage page uses the public holidays of #{@region}.",
+            else: "No holiday region. The forecast counts public holidays as normal days."} With a region, a past holiday counts as a normal day of the same weekday. A holiday in the rest of the month costs as much as a past holiday. This setting is for the whole install.
+        </p>
+      </.card>
 
       <.card id="retention" title="Raw data retention">
         <.form

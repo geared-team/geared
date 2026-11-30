@@ -1,11 +1,10 @@
 defmodule GearedWeb.PeopleLiveTest do
-  # The tests set the minimum group, a global setting.
+  # The page reads the minimum of turns, a global setting that other tests change.
   use GearedWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
 
   setup do
-    Geared.DataCase.min_group_size(5)
     {:ok, _} = Geared.Seats.save(%{"claude_code" => "3"})
 
     # The real captures of an interactive Claude Code session and of claude -p.
@@ -40,12 +39,45 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#supervision-table", "probe")
     assert has_element?(view, "#supervision-table a", "redacted-user.email")
 
-    # An install without people may see every person, so the habit of a
-    # team of one person shows. A session without a team has no roster. The
-    # turn classes count people without the viewer.
-    refute has_element?(view, "#habit-none", "Fewer than 5 people")
+    # A session without a team has no roster.
     assert has_element?(view, "#habit-none", "No roster")
-    assert has_element?(view, "#turn-classes-none", "Fewer than 5 people")
+  end
+
+  test "a team of one person shows its numbers", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/people")
+
+    assert has_element?(view, "#stat-active", "1")
+    assert has_element?(view, "#chart-weekly")
+    assert has_element?(view, "#by-team-probe", "1")
+    assert has_element?(view, "#habit-none")
+    refute has_element?(view, "#habit-none", "Fewer than")
+
+    # Fewer turns than the minimum show the mix with the low confidence label.
+    assert has_element?(view, "#turn-classes-none [style*=width]")
+    assert has_element?(view, "#turn-classes-none-low-confidence", "Low confidence")
+  end
+
+  test "a past range moves the cards of a fixed length to the end of the range", %{conn: conn} do
+    to = Date.add(Date.utc_today(), -8)
+    range = %{from: Date.to_iso8601(Date.add(to, -6)), to: Date.to_iso8601(to)}
+
+    {:ok, view, _} = live(conn, ~p"/people?#{range}")
+
+    assert has_element?(
+             view,
+             "#loom",
+             "Session loom: 7 days to #{Calendar.strftime(to, "%b %-d")}"
+           )
+
+    refute has_element?(view, "#session-loom title")
+    refute has_element?(view, "#supervision-table", "probe")
+    assert has_element?(view, ~s(#range-7d[href="/people?range=7d"]))
+
+    {:ok, view, _} = live(conn, ~p"/people")
+    assert has_element?(view, "#loom", "Session loom: last 7 days")
+    assert has_element?(view, "#session-loom title", "Claude Code")
+    # A person link opens the same window, so the person page shows the same numbers.
+    assert has_element?(view, ~s(#supervision-table a[href*="range=30d"]))
   end
 
   test "the parallel sessions chart is in the team view", %{conn: conn} do
@@ -58,7 +90,7 @@ defmodule GearedWeb.PeopleLiveTest do
     refute has_element?(view, "#parallel")
   end
 
-  test "the turn classes of a team with 5 people and 50 turns show as shares", %{conn: conn} do
+  test "the turn classes of a team with 50 turns show as shares", %{conn: conn} do
     at = DateTime.add(DateTime.utc_now(), -3600)
 
     for p <- 1..5, i <- 1..10 do
@@ -93,7 +125,13 @@ defmodule GearedWeb.PeopleLiveTest do
   test "the person page shows the period and each of the last 8 weeks", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/people/redacted-user.email")
 
-    assert has_element?(view, "#supervision-table", "Last 14 days")
+    assert has_element?(view, "#supervision-table", "Last 30 days")
+
+    assert has_element?(
+             view,
+             "#who-can-see",
+             "Who can see this page: everyone with access to this server."
+           )
 
     assert view
            |> render()
@@ -104,22 +142,12 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#modes-sessions")
   end
 
-  test "the overview of an install without people shows a team of one person", %{conn: conn} do
+  test "home and a view without a viewer show a team of one person", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/")
     assert has_element?(view, "#answers")
-    refute has_element?(view, "#withheld")
-  end
 
-  test "the count of active people follows the minimum group", %{conn: conn} do
-    # An install without people may see every person.
-    {:ok, view, _} = live(conn, ~p"/people")
-    assert has_element?(view, "#stat-active", "1")
-    refute has_element?(view, "#weekly-withheld")
-    assert has_element?(view, "#chart-weekly")
-
-    # Without a viewer, the count is a total over a team of one person.
     now = DateTime.utc_now()
     f = %{since: DateTime.add(now, -7 * 86_400), until: now, teams: :all, person: nil, agent: nil}
-    assert %{active: nil, weekly: []} = Geared.Analytics.people(f)
+    assert %{active: 1, weekly: [_ | _]} = Geared.Analytics.people(f)
   end
 end

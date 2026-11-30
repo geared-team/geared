@@ -6,6 +6,8 @@ defmodule GearedWeb.SessionLive do
 
   use GearedWeb, :live_view
 
+  on_mount {GearedWeb.DateRange, "30d"}
+
   alias Geared.Analytics
 
   @limit 500
@@ -47,6 +49,7 @@ defmodule GearedWeb.SessionLive do
               do: socket.assigns.anatomy,
               else: Geared.Analytics.SessionAnatomy.build(id)
             ),
+          synced: GearedWeb.Freshness.pull_requests(),
           page: page,
           pages: pages,
           rows: with_running_cost(session.list, before)
@@ -63,6 +66,10 @@ defmodule GearedWeb.SessionLive do
     end
   end
 
+  defp person_path(person, range), do: ~p"/people/#{person}?#{DateRange.query(range)}"
+
+  defp short_name(person), do: person |> String.split("@") |> hd()
+
   defp with_running_cost(events, start) do
     {rows, _} =
       Enum.map_reduce(events, start, fn e, total ->
@@ -78,13 +85,39 @@ defmodule GearedWeb.SessionLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/sessions/#{@id}"}>
       <.page_header eyebrow={"Session · #{agent_label(@session.agent)}"}>
         {@session.project || String.slice(@id, 0, 8)}
-        <:subtitle><span class="font-mono text-xs">{@id}</span></:subtitle>
+        <:subtitle>
+          <.link
+            :if={@session.person}
+            id="session-person"
+            navigate={person_path(@session.person, @range)}
+            class="font-medium text-foreground hover:text-accent-ink"
+          >
+            {@session.person}
+          </.link>
+          <span :if={@session.team} id="session-team">
+            <span :if={@session.person}>·</span> {@session.team}
+          </span>
+          <span class="block font-mono text-xs">{@id}</span>
+        </:subtitle>
         <:actions>
-          <.button navigate={~p"/"} variant="ghost">
-            <.icon name="hero-arrow-left-micro" class="size-4" /> Dashboard
+          <.button
+            :if={@session.person}
+            id="session-back"
+            navigate={person_path(@session.person, @range)}
+            variant="ghost"
+          >
+            <.icon name="hero-arrow-left-micro" class="size-4" /> {short_name(@session.person)}
+          </.button>
+          <.button
+            :if={!@session.person}
+            id="session-back"
+            navigate={~p"/?#{DateRange.query(@range)}"}
+            variant="ghost"
+          >
+            <.icon name="hero-arrow-left-micro" class="size-4" /> Home
           </.button>
         </:actions>
       </.page_header>
@@ -112,15 +145,14 @@ defmodule GearedWeb.SessionLive do
         />
         <.fact :if={@session.subagents > 0} label="Subagent runs" value={"#{@session.subagents}"} />
         <.fact :if={@session.branch} label="Branch" value={@session.branch} />
-        <.fact :if={@session.team} label="Team" value={@session.team} />
-        <.fact label="Commits" value={int(@session.measures["commits"])} />
+        <.fact label="Commits" value={int(@session.commits)} />
         <.fact
           label="Lines"
           value={"+#{int(@session.measures["lines_added"])} / -#{int(@session.measures["lines_removed"])}"}
         />
       </section>
 
-      <.card :if={@anatomy} id="anatomy" title="Anatomy">
+      <.card :if={@anatomy} id="anatomy" title="Anatomy" synced={@synced}>
         <GearedWeb.Anatomy.anatomy id="anatomy-chart" anatomy={@anatomy} />
       </.card>
 
@@ -131,7 +163,7 @@ defmodule GearedWeb.SessionLive do
           </span>
           <.link
             :if={@page > 1}
-            patch={~p"/sessions/#{@id}?#{%{page: @page - 1}}"}
+            patch={~p"/sessions/#{@id}?#{Map.put(DateRange.query(@range), :page, @page - 1)}"}
             class="text-accent-ink hover:underline"
           >
             Previous
@@ -139,7 +171,7 @@ defmodule GearedWeb.SessionLive do
           <.link
             :if={@page < @pages}
             id="next-page"
-            patch={~p"/sessions/#{@id}?#{%{page: @page + 1}}"}
+            patch={~p"/sessions/#{@id}?#{Map.put(DateRange.query(@range), :page, @page + 1)}"}
             class="text-accent-ink hover:underline"
           >
             Next

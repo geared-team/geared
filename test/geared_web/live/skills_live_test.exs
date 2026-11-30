@@ -67,6 +67,10 @@ defmodule GearedWeb.SkillsLiveTest do
     assert has_element?(view, "#installed-deploy", "Not used")
     assert has_element?(view, "#installed-triage", "Not in a list")
     assert has_element?(view, "#impact-review-cost", "Too few sessions")
+    assert has_element?(view, "#verdict-deploy", "Not used")
+    assert has_element?(view, "#verdict-review", "Too few sessions")
+    assert has_element?(view, "#overhead-review", "Not collected")
+    assert has_element?(view, "#spend-review", "Not collected")
     assert has_element?(view, "#person-wren\\@acme\\.com")
     assert has_element?(view, "#person-walt\\@acme\\.com")
   end

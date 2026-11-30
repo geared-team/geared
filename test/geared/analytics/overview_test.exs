@@ -1,5 +1,5 @@
 defmodule Geared.Analytics.OverviewTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :pull_requests
 
   alias Geared.{Analytics, Ingest}
   alias Geared.Outcomes.PullRequest
@@ -117,6 +117,19 @@ defmodule Geared.Analytics.OverviewTest do
     assert %{deliveries: 0} = Analytics.overview(%{filters | teams: ["data"]}).total
   end
 
+  test "the median size counts the merged pull requests with line counts", %{filters: filters} do
+    # The setup pull requests have no deletions yet, so no line counts.
+    assert %{median_size: nil, sized: 0} = Analytics.overview(filters).total
+
+    Repo.update_all(from(p in PullRequest, where: p.number == 1), set: [deletions: 2])
+    assert %{median_size: 12.0, sized: 1} = Analytics.overview(filters).total
+
+    Repo.update_all(from(p in PullRequest, where: p.number == 2), set: [deletions: 30])
+    o = Analytics.overview(filters)
+    assert %{median_size: 26.0, sized: 2} = o.total
+    assert %{median_size: nil, sized: 0} = Enum.find(o.teams, &(&1.team == "data"))
+  end
+
   test "a delivery of an autonomous session is not in the ratio", %{filters: filters} do
     # A claude -p run: Claude Code sends query_source sdk and no human time.
     Ingest.ingest("logs", %{
@@ -145,11 +158,12 @@ defmodule Geared.Analytics.OverviewTest do
     })
 
     opened("ci1", 4)
-    pr(4, "merged", %{})
+    pr(4, "merged", %{additions: 500, deletions: 0})
 
     total = Analytics.overview(filters).total
 
-    assert %{deliveries: 3, autonomous_deliveries: 1} = total
+    # The median size counts the deliveries of Leverage only.
+    assert %{deliveries: 3, autonomous_deliveries: 1, sized: 0} = total
     assert_in_delta total.ratio, 4.0, 0.001
     assert total.spend_per_delivery == 15.0
 

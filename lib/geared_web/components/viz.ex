@@ -188,7 +188,7 @@ defmodule GearedWeb.Viz do
   attr :label, :string, required: true, doc: "the name of the chart for screen readers"
   attr :format, :any, required: true, doc: "a function that formats a value"
   attr :height, :integer, default: 280
-  attr :waste, :string, default: "Waste", doc: "the name of the orange nodes"
+  attr :waste, :string, default: "No lasting code", doc: "the name of the orange nodes"
 
   def sankey(assigns) do
     %{columns: columns, links: links, total: total} = assigns.chart

@@ -1,6 +1,7 @@
 defmodule GearedWeb.PeopleSectionsTest do
   use ExUnit.Case, async: true
 
+  import Phoenix.LiveViewTest
   alias GearedWeb.PeopleSections
 
   defp row(person, ratio, deliveries, hours) do
@@ -11,7 +12,9 @@ defmodule GearedWeb.PeopleSectionsTest do
       autonomous_deliveries: 0,
       human_hours: hours,
       spend_per_delivery: nil,
-      escape: nil
+      escape: nil,
+      median_size: nil,
+      sized: 0
     }
   end
 
@@ -31,5 +34,29 @@ defmodule GearedWeb.PeopleSectionsTest do
 
     assert names.(PeopleSections.sort(rows, "leverage", "asc")) ==
              ["low@acme.dev", "high@acme.dev", "small@acme.dev", "none@acme.dev", nil]
+  end
+
+  test "a change of a count with fewer than 10 events in a period is within noise" do
+    full = fn deliveries ->
+      %{row("ana@acme.dev", 1.0, deliveries, 40.0) | spend_per_delivery: 2.0}
+      |> Map.merge(%{spend: 2.0 * deliveries, sessions: 30})
+    end
+
+    cells = fn now, before ->
+      html =
+        render_component(&PeopleSections.numbers_table/1,
+          rows: [Map.put(now, :previous, before)],
+          teams: %{},
+          sort: "person",
+          dir: "asc",
+          href: fn _, _ -> "/people" end
+        )
+
+      html |> LazyHTML.from_fragment() |> LazyHTML.text()
+    end
+
+    assert cells.(full.(2), full.(1)) =~ "↑ 100%, within noise"
+    refute cells.(full.(2), full.(1)) =~ "better"
+    assert cells.(full.(24), full.(12)) =~ "↑ 100%, better"
   end
 end

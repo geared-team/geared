@@ -1,0 +1,342 @@
+defmodule Geared.Analytics.Health do
+  @moduledoc """
+  Which signals each person sends, for the health page. A signal is
+  present, missing or unknown for a person in a window, never zero:
+
+  - `present`: the signal arrived in the window.
+  - `missing`: the person had a chance to send it in the window, with an
+    agent that can send it, and it did not arrive.
+  - `unknown`: Geared cannot tell. No agent of the person can send the
+    signal, or nothing in the window gave a chance to send it.
+
+  The signals, the rows that carry them, and the chance to send them:
+
+  - OpenTelemetry: an event or a metric point with source `otel`. Every
+    row of a session is a chance. OpenCode has no OpenTelemetry.
+  - Hook: an event with source `hook` (`Geared.Ingest.Hook`). Every row of
+    a session is a chance.
+  - Tool details: a shell `tool_result` with a command, or a `Skill`
+    `tool_result` with a skill name. Claude Code sends them only with
+    `OTEL_LOG_TOOL_DETAILS=1`. The chance is such a tool call.
+  - Skill list: a `session_skills` row. An empty list is present. The
+    chance is a session start in the window: a session whose first row is
+    in the window, or a `session_config` row, because an older client
+    sends the configuration without the list.
+  - Configuration: a `session_config` row from the SessionStart hook. The
+    chance is a session whose first row is in the window.
+  - Prompt features: a hook `turn_start` with `own_length`, which the
+    client computes (`Geared.Analytics.TurnClasses`). The chance is a
+    prompt: an OpenTelemetry `prompt` or a hook `turn_start`.
+  - Permission mode: a hook `turn_start` with `permission_mode`. The
+    chance is a prompt from Claude Code or Codex.
+  - Client version: `service.version` of an OpenTelemetry request or
+    metric point. It comes with OpenTelemetry, so it is present or
+    unknown, never missing. Rows from before Geared stored it are unknown.
+
+  A row is a person: the person of each session, as in `Geared.Rollups`
+  (the OpenTelemetry person, else the hook person). Sessions without a
+  person give one row for each agent. The people on the team roster
+  (`team_members`) of the filters get a row also without data, so the
+  page shows who sends nothing: their OpenTelemetry and hook are missing.
+  A viewer with a person filter gets their own row.
+
+  One grouped query reads the events and metric points of the window
+  once (`sessions/1`). The window is at most the last 30 days of the
+  filters (`window/1`): setup is a state of now, and a longer window
+  reads too many rows. The page shows only states, versions and times,
+  never counts of use.
+  """
+
+  @max_days 30
+
+  alias Geared.Repo
+  alias Geared.Activity.SessionFacts
+
+  @signals [
+    {:otel, "OpenTelemetry", "claude-settings",
+     "Turn on OpenTelemetry in the agent settings. Cursor sends it only on the Enterprise plan."},
+    {:hook, "Hook", "claude-hooks", "Install the Geared client and add the hooks."},
+    {:tool_details, "Tool details", "claude-settings",
+     "Set OTEL_LOG_TOOL_DETAILS=1 in the Claude Code settings."},
+    {:skills, "Skill list", "client",
+     "Add the SessionStart hook and install the latest Geared client. Older clients send no skill list."},
+    {:config, "Configuration", "claude-hooks", "Add the SessionStart hook."},
+    {:prompt_features, "Prompt features", "client",
+     "Add the UserPromptSubmit hook and install the latest Geared client."},
+    {:permission_mode, "Permission mode", "claude-hooks",
+     "Add the UserPromptSubmit hook. Claude Code and Codex send the permission mode with each prompt."},
+    {:version, "Client version", "claude-settings",
+     "The version comes with OpenTelemetry. Turn on OpenTelemetry to get it."}
+  ]
+
+  # The agents that can send each signal. nil is an agent that Geared does
+  # not know, such as a person on the roster without data: every agent
+  # sends OpenTelemetry or the hook.
+  @agents %{
+    otel: [nil, "claude_code", "codex", "gemini_cli", "cursor"],
+    hook: [nil, "claude_code", "codex", "gemini_cli", "cursor", "opencode"],
+    tool_details: ~w(claude_code codex),
+    skills: ~w(claude_code codex gemini_cli cursor),
+    config: ~w(claude_code codex gemini_cli cursor),
+    prompt_features: ~w(claude_code codex gemini_cli cursor opencode),
+    permission_mode: ~w(claude_code codex),
+    # The version comes with OpenTelemetry, so no agent misses it alone.
+    version: []
+  }
+
+  @doc "The signals as `{key, label, setup section id, fix}`, in the order of the page."
+  def signals, do: @signals
+
+  @doc """
+  The id of the setup section that sets up `signal` for `agent`. The
+  client sends the skill list and the prompt features for every agent.
+  """
+  def section(signal, _agent) when signal in [:skills, :prompt_features], do: "client"
+
+  def section(signal, agent) when signal in [:otel, :tool_details, :version],
+    do:
+      Map.get(
+        %{"codex" => "codex-config", "gemini_cli" => "gemini", "cursor" => "cursor"},
+        agent,
+        "claude-settings"
+      )
+
+  def section(_signal, agent),
+    do:
+      Map.get(
+        %{
+          "codex" => "codex-hooks",
+          "gemini_cli" => "gemini",
+          "cursor" => "cursor",
+          "opencode" => "opencode"
+        },
+        agent,
+        "claude-hooks"
+      )
+
+  @doc """
+  One row for each person in the filters, with the people with a missing
+  signal first. Each row has `person` (nil for the sessions without a
+  person), `agents`, `teams`, `versions` (the newest version of each
+  agent), `last_seen` and `signals`: a map from each signal key to
+  `%{state: :present | :missing | :unknown, at: time or nil, missing:
+  agents}`, where `missing` lists the agents that miss the signal.
+  """
+  def rows(filters) do
+    filters = window(filters)
+    sessions = sessions(filters)
+
+    people =
+      sessions
+      |> Enum.group_by(
+        &if(&1.person, do: {:person, String.downcase(&1.person)}, else: {:agent, &1.agent})
+      )
+      |> Map.merge(Map.new(roster(filters), &{{:person, &1}, []}), fn _key, s, _ -> s end)
+
+    people
+    |> Enum.map(fn {key, sessions} -> row(key, sessions) end)
+    |> Enum.sort_by(&{not gaps?(&1), is_nil(&1.person), &1.person || &1.agents})
+  end
+
+  defp row({kind, id}, sessions) do
+    # A person without sessions is a session of an unknown agent with no rows.
+    counted = if sessions == [], do: [%{agent: nil}], else: sessions
+
+    %{
+      person: if(kind == :person, do: id),
+      agents:
+        sessions |> Enum.map(& &1.agent) |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort(),
+      teams:
+        sessions |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort(),
+      versions: versions(sessions),
+      last_seen: latest(Enum.flat_map(sessions, &[&1.otel_at, &1.hook_at])),
+      signals: Map.new(@signals, fn {key, _, _, _} -> {key, signal(key, counted)} end)
+    }
+  end
+
+  defp gaps?(row), do: Enum.any?(row.signals, fn {_, s} -> s.state == :missing end)
+
+  # The newest version of each agent: the version of its session with the
+  # last OpenTelemetry row.
+  defp versions(sessions) do
+    sessions
+    |> Enum.filter(& &1.version)
+    |> Enum.group_by(& &1.agent)
+    |> Enum.map(fn {agent, s} -> {agent, Enum.max_by(s, & &1.otel_at, DateTime).version} end)
+    |> Enum.sort()
+  end
+
+  # The state of a signal for a person, from the state of each agent of the
+  # person. An agent is present when one of its sessions has the signal,
+  # else missing when one of its sessions had a chance, else unknown. The
+  # person misses the signal when one agent misses it, so another agent
+  # does not hide the gap. `missing` names those agents.
+  defp signal(key, sessions) do
+    agents =
+      sessions
+      |> Enum.group_by(& &1.agent)
+      |> Enum.map(fn {agent, s} -> {agent, fold(Enum.map(s, &session_state(key, &1)))} end)
+
+    missing = for {agent, :missing} <- agents, do: agent
+    state = if missing == [], do: fold(Enum.map(agents, &elem(&1, 1))), else: :missing
+
+    %{
+      state: state,
+      at: latest(Enum.map(sessions, &arrived(key, &1))),
+      missing: Enum.sort(missing)
+    }
+  end
+
+  defp fold(states) do
+    cond do
+      :present in states -> :present
+      :missing in states -> :missing
+      true -> :unknown
+    end
+  end
+
+  defp session_state(key, s) do
+    cond do
+      arrived(key, s) -> :present
+      s.agent in @agents[key] and chance?(key, s) -> :missing
+      true -> :unknown
+    end
+  end
+
+  defp arrived(:version, s), do: s[:version] && s.otel_at
+  defp arrived(key, s), do: s[at(key)]
+
+  defp at(:otel), do: :otel_at
+  defp at(:hook), do: :hook_at
+  defp at(:tool_details), do: :details_at
+  defp at(:skills), do: :skills_at
+  defp at(:config), do: :config_at
+  defp at(:prompt_features), do: :features_at
+  defp at(:permission_mode), do: :mode_at
+
+  # Every row of a session is a chance to send OpenTelemetry and the hook.
+  # A person without sessions had the chance too.
+  defp chance?(key, _s) when key in [:otel, :hook], do: true
+  defp chance?(:tool_details, s), do: s.detail_calls
+  defp chance?(:skills, s), do: s.started or s.config_at != nil
+  defp chance?(:config, s), do: s.started
+  defp chance?(key, s) when key in [:prompt_features, :permission_mode], do: s.prompts
+
+  defp latest(times) do
+    case Enum.reject(times, &is_nil/1) do
+      [] -> nil
+      times -> Enum.max(times, DateTime)
+    end
+  end
+
+  @doc """
+  For each signal, the people who send it and the people for whom it
+  applies (present or missing), as `%{key => {present, applicable}}`.
+  Rows without a person do not count.
+  """
+  def summary(rows) do
+    people = Enum.filter(rows, & &1.person)
+
+    Map.new(@signals, fn {key, _, _, _} ->
+      states = Enum.map(people, & &1.signals[key].state)
+      present = Enum.count(states, &(&1 == :present))
+      {key, {present, present + Enum.count(states, &(&1 == :missing))}}
+    end)
+  end
+
+  @doc """
+  The people who miss `signal` in the filters and the people for whom it
+  applies, as `{missing, applicable}`, for the cards that are empty
+  without it.
+  """
+  def gap(filters, signal) do
+    {present, applicable} = filters |> rows() |> summary() |> Map.fetch!(signal)
+    {applicable - present, applicable}
+  end
+
+  # The filters with at most the last @max_days days of their window.
+  defp window(%{since: since, until: until} = filters),
+    do: %{filters | since: Enum.max([since, DateTime.add(until, -@max_days * 86_400)], DateTime)}
+
+  @detail_tools elem(Geared.Analytics.Attention.categories(), 1)
+
+  # One row for each session with a row in the window, in the filters.
+  defp sessions(filters) do
+    teams = if filters.teams == :all, do: nil, else: filters.teams
+    tools = Enum.map_join(@detail_tools, ", ", &"'#{&1}'")
+
+    """
+    WITH r AS (
+      SELECT session_id, time, source = 'otel' AS otel, source = 'hook' AS hook,
+        kind = 'tool_result' AND data->>'tool' IN (#{tools}, 'Skill') AS detail_call,
+        kind = 'tool_result' AND ((data->>'tool' IN (#{tools}) AND data ? 'command')
+          OR (data->>'tool' = 'Skill' AND data ? 'skill')) AS detail,
+        kind IN ('prompt', 'turn_start') AS prompt,
+        kind = 'turn_start' AND data ? 'own_length' AS features,
+        kind = 'turn_start' AND data ? 'permission_mode' AS mode,
+        kind = 'session_config' AS config,
+        CASE WHEN kind = 'request' AND source = 'otel' THEN attributes->>'service.version' END AS version
+      FROM events
+      WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND ($5::text IS NULL OR agent = $5)
+      UNION ALL
+      SELECT session_id, time, true, false, false, false, false, false, false, false,
+        attributes->>'service.version'
+      FROM metric_points
+      WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND source = 'otel'
+        AND ($5::text IS NULL OR agent = $5)
+    ),
+    e AS (
+      SELECT session_id,
+        max(time) FILTER (WHERE otel) AS otel_at, max(time) FILTER (WHERE hook) AS hook_at,
+        bool_or(detail_call) AS detail_calls, max(time) FILTER (WHERE detail) AS details_at,
+        bool_or(prompt) AS prompts, max(time) FILTER (WHERE features) AS features_at,
+        max(time) FILTER (WHERE mode) AS mode_at, max(time) FILTER (WHERE config) AS config_at,
+        max(version) AS version
+      FROM r GROUP BY session_id
+    ),
+    f AS (#{SessionFacts.merged_sql("SELECT session_id FROM e")}),
+    s AS (
+      SELECT session_id, max(time) AS skills_at FROM session_skills
+      WHERE time >= $1 AND time < $2 AND session_id IN (SELECT session_id FROM e)
+      GROUP BY session_id
+    ),
+    x AS (
+      SELECT e.*, s.skills_at, f.agent, coalesce(f.otel_team, f.team) AS team,
+        coalesce(f.otel_person, f.person) AS person, coalesce(f.first_at >= $1, false) AS started
+      FROM e LEFT JOIN f ON f.session_id = e.session_id LEFT JOIN s ON s.session_id = e.session_id
+    )
+    SELECT agent, team, person, started, otel_at, hook_at, detail_calls, details_at, prompts,
+      features_at, mode_at, config_at, skills_at, version
+    FROM x
+    WHERE ($3::text[] IS NULL OR team = ANY($3)) AND ($4::text IS NULL OR person = $4)
+    """
+    |> Repo.query!([filters.since, filters.until, teams, filters[:person], filters[:agent]])
+    |> then(fn %{columns: columns, rows: rows} ->
+      keys = Enum.map(columns, &String.to_existing_atom/1)
+      Enum.map(rows, fn row -> keys |> Enum.zip(Enum.map(row, &utc/1)) |> Map.new() end)
+    end)
+  end
+
+  defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
+  defp utc(value), do: value
+
+  # The emails on the roster of the teams in the filters, in lower case,
+  # and the person of a person filter.
+  defp roster(filters) do
+    teams = if filters.teams == :all, do: nil, else: filters.teams
+    person = filters[:person] && String.downcase(filters.person)
+
+    emails =
+      Repo.query!(
+        """
+        SELECT DISTINCT lower(u.email) FROM teams t
+        JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
+        WHERE ($1::text[] IS NULL OR t.name = ANY($1)) AND ($2::text IS NULL OR lower(u.email) = $2)
+        """,
+        [teams, person]
+      ).rows
+      |> List.flatten()
+
+    if person, do: Enum.uniq([person | emails]), else: emails
+  end
+end

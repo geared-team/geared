@@ -38,8 +38,10 @@ defmodule Geared.Annotations.ComparisonTest do
   describe "row/4" do
     @spec_usd %{key: :cost, unit: :usd, better: :down}
 
-    test "shows no change when the smaller sample is one below the minimum" do
-      assert %{status: :small, change: nil} = Comparison.row(@spec_usd, {2.0, 1.0}, {9, 40}, 10)
+    test "a smaller sample one below the minimum is small and still has its change" do
+      assert %{status: :small, before: 2.0, after: 1.0, change: {:percent, -50.0}} =
+               Comparison.row(@spec_usd, {2.0, 1.0}, {9, 40}, 10)
+
       assert %{status: :small} = Comparison.row(@spec_usd, {2.0, 1.0}, {40, 9}, 10)
     end
 

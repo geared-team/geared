@@ -14,16 +14,15 @@ defmodule Geared.Analytics.TurnLabels do
     that time. The page shows the class of the rules only after the label,
     so the rules do not steer the label.
   - A person can delete all their labels.
-  - The agreement shows for each class of the rules, never for one person.
-    A class needs `Geared.Analytics.Privacy.min_group_size/0` people and
-    `Privacy.min_group_turns/0` labels, else it shows no numbers. The
-    page shows no total, so a hidden class cannot come from a subtraction.
+  - The agreement shows for each class of the rules, not for each person.
+    A class needs `Geared.Analytics.TurnClasses.min_turns/0` labels, else
+    it shows no numbers.
   """
 
   import Ecto.Query
 
   alias Geared.{Repo, Rollups}
-  alias Geared.Analytics.{Privacy, TurnClasses}
+  alias Geared.Analytics.TurnClasses
 
   @days 14
   @limit 40
@@ -133,8 +132,9 @@ defmodule Geared.Analytics.TurnLabels do
   The agreement of the rules with the labels of the current version, for
   the turns in the filters. One row for each class of the rules with
   labels, in the order of `TurnClasses.classes/0`: the labels, the share
-  where the label is the class of the rules, and nil or the reason that
-  the minimum group withholds the class.
+  where the label is the class of the rules, and `few_labels`, true when
+  the class has fewer than `TurnClasses.min_turns/0` labels and shows no
+  numbers.
   """
   def agreement(filters) do
     rows =
@@ -142,8 +142,7 @@ defmodule Geared.Analytics.TurnLabels do
         "session_turns",
         filters,
         """
-        SELECT l.rule_class, count(*) AS labels, count(*) FILTER (WHERE l.label = l.rule_class) AS agreed,
-          count(DISTINCT l.person) AS people
+        SELECT l.rule_class, count(*) AS labels, count(*) FILTER (WHERE l.label = l.rule_class) AS agreed
         FROM rows r JOIN turn_labels l ON l.session_id = r.session_id AND l.started_at = r.started_at
         WHERE r.interactive AND r.started_at >= $1 AND l.version = $9
         GROUP BY l.rule_class
@@ -153,14 +152,14 @@ defmodule Geared.Analytics.TurnLabels do
       |> Map.new(&{&1.rule_class, &1})
 
     for {class, name, _} <- TurnClasses.classes(), row = rows[class] do
-      withheld = Privacy.withheld(row.people, row.labels)
+      few_labels = row.labels < TurnClasses.min_turns()
 
       %{
         class: class,
         name: name,
-        withheld: withheld,
-        labels: if(is_nil(withheld), do: row.labels),
-        agreement: if(is_nil(withheld), do: row.agreed / row.labels)
+        few_labels: few_labels,
+        labels: if(not few_labels, do: row.labels),
+        agreement: if(not few_labels, do: row.agreed / row.labels)
       }
     end
   end

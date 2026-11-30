@@ -37,6 +37,7 @@ end
 Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
 Application.put_env(:geared, Geared.Retention, enabled: false)
 Application.put_env(:geared, Geared.Rollups.Worker, enabled: false)
+Application.put_env(:geared, Geared.Outcomes.Scheduler, enabled: false)
 {:ok, _} = Application.ensure_all_started(:geared)
 
 env = fn name, default -> System.get_env(name, default) end
@@ -58,6 +59,13 @@ person =
   |> List.first()
 
 team = "platform"
+
+roster =
+  Geared.Repo.query!(
+    "SELECT DISTINCT lower(coalesce(otel_person, person)) FROM session_facts WHERE coalesce(otel_person, person) IS NOT NULL"
+  ).rows
+  |> List.flatten()
+  |> Kernel.++(for i <- 1..20, do: "nobody#{i}@example.com")
 
 # The session with the most events in the last 7 days.
 session_id =
@@ -87,21 +95,26 @@ pages = [
   {"/people",
    fn f ->
      human = Task.async(fn -> Geared.Analytics.People.human_seconds(f) end)
-     Analytics.people(f)
+     p = Analytics.people(f)
      human = Task.await(human, :infinity)
      numbers = Task.async(fn -> Geared.Analytics.People.numbers(f, human) end)
-     f |> Analytics.supervision(human[{f.since, f.until}]) |> Analytics.supervision_teams([])
+     f |> Analytics.supervision(human[{f.since, f.until}]) |> Analytics.supervision_teams()
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
      Analytics.seats(f, Geared.Seats.counts(), f.until)
-     Analytics.adoption(f, f.until)
+     Analytics.adoption(f, for(r <- p.people, r.person, do: {r.person, r.team}))
      Analytics.turn_mix(f)
      Analytics.teams(:all)
      Task.await(numbers, :infinity)
    end},
+  # The adoption stages without a roster, and with a roster of every
+  # person of the data and 20 people without data, so the check of an
+  # earlier active day reads the whole history.
+  {"stages", fn f -> Geared.Analytics.Stages.people(f, %{}) end},
+  {"stages (roster)", fn f -> Geared.Analytics.Stages.people(f, %{"platform" => roster}) end},
   {"/people?view=team",
    fn f ->
      bucket = if DateTime.diff(f.until, f.since) > 30 * 86_400, do: "week", else: "day"
-     if !Geared.Analytics.Privacy.withheld?(f), do: Geared.Analytics.Profile.fleet(f, bucket)
+     Geared.Analytics.Profile.fleet(f, bucket)
      Analytics.teams(:all)
    end},
   {"/people/:person",
@@ -116,7 +129,7 @@ pages = [
        end)
 
      period = Analytics.period(f)
-     Analytics.summary(f)
+     Geared.Analytics.SessionList.list(f, limit: 10)
      Analytics.loom(f)
      Leverage.report_data(f, period)
      Analytics.supervision_trend(f)
@@ -127,9 +140,21 @@ pages = [
   {"/delivery", fn f -> Analytics.delivery(f) end},
   {"/outcomes",
    fn f ->
-     Analytics.survival_curve(access)
+     Analytics.survival_curve(f)
      rows = f |> Analytics.outcomes() |> Map.fetch!(:rows)
      Geared.Analytics.CostQuality.quadrant(rows, Geared.Analytics.SlipFlow.flows(rows), :agent)
+     columns = GearedWeb.OutcomesLive.columns()
+     table = GearedWeb.Table.params(%{}, columns, {"opened", "desc"})
+     rows |> GearedWeb.Table.sort(table, columns) |> GearedWeb.Table.slice(table)
+   end},
+  # The first page of the waste list and of the sessions list.
+  {"/waste", fn f -> Analytics.CostFlow.sessions(f, "no_commit_code", limit: 50) end},
+  {"/sessions", fn f -> Geared.Analytics.SessionList.list(f, limit: 50) end},
+  # The CSV export of all sessions of the window.
+  {"/export/sessions",
+   fn f ->
+     rows = Geared.Analytics.SessionList.list(f).rows
+     GearedWeb.Table.csv(GearedWeb.SessionsLive.columns(), rows)
    end},
   # The quadrant with one dot for each model, after a click on "Model".
   {"/outcomes (model dots)",
@@ -150,7 +175,6 @@ pages = [
   {"/labels",
    fn f ->
      f = %{f | since: DateTime.add(f.until, -90 * 86_400)}
-     Geared.Analytics.Privacy.withheld?(f)
      Geared.Analytics.TurnLabels.agreement(f)
      Geared.Analytics.TurnLabels.recent(person)
    end},
@@ -168,7 +192,6 @@ pages = [
    fn f ->
      days = DateTime.diff(f.until, f.since, :day)
      Analytics.first_time()
-     Geared.Analytics.Privacy.withheld?(f)
      Analytics.headline(%{f | since: DateTime.add(f.since, -days * 86_400), until: f.since})
      Analytics.summary(f)
      Analytics.series(f, if(days <= 30, do: "day", else: "week"))
@@ -214,7 +237,8 @@ pages = [
    end},
   # The change impact reads up to 6 weeks on each side of a change. The
   # change is `days` before the end, at most 6 weeks.
-  {"/changes (impact)", fn f ->
+  {"/changes (impact)",
+   fn f ->
      days = min(DateTime.diff(f.until, f.since, :day), 42)
      at = DateTime.add(f.until, -days * 86_400)
      a = %Geared.Annotations.Annotation{id: 0, at: at, team: team}
@@ -222,17 +246,31 @@ pages = [
    end},
   # The chart of parallel sessions on the people page, and the drivers
   # page, read the whole weeks of the window.
-  {"/people (parallel)", fn f ->
+  {"/people (parallel)",
+   fn f ->
      weeks = max(div(DateTime.diff(f.until, f.since, :day), 7), 1)
      rows = Geared.Analytics.Drivers.team_weeks(access, weeks, f.until)
-     Geared.Analytics.Drivers.trend(for r <- rows, r.parallel && r.leverage, do: {r.parallel, r.leverage})
+
+     Geared.Analytics.Drivers.trend(
+       for r <- rows, r.parallel && r.leverage, do: {r.parallel, r.leverage}
+     )
    end},
-  {"/drivers", fn f ->
+  # The session comparison runs next to the team weeks, as in the LiveView.
+  {"/drivers",
+   fn f ->
      weeks = max(div(DateTime.diff(f.until, f.since, :day), 7), 1)
-     access |> Geared.Analytics.Drivers.team_weeks(weeks, f.until) |> Geared.Analytics.Drivers.matrix()
+     sessions = Task.async(fn -> Geared.Analytics.SessionDrivers.table(f) end)
+
+     access
+     |> Geared.Analytics.Drivers.team_weeks(weeks, f.until)
+     |> Geared.Analytics.Drivers.matrix()
+
+     Task.await(sessions, :infinity)
    end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
   {"/configs", fn f -> Analytics.configs(f) end},
+  {"/health",
+   fn f -> f |> Geared.Analytics.Health.rows() |> Geared.Analytics.Health.summary() end},
   # A lead: the person rows of every person of the view.
   {"/skills",
    fn f ->

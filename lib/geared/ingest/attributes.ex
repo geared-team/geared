@@ -33,6 +33,9 @@ defmodule Geared.Ingest.Attributes do
     "originator",
     "query_source",
 
+    # The version of the agent, for the health page (Geared.Analytics.Health).
+    "service.version",
+
     # Session list: project and branch (Geared.Analytics.Sessions,
     # Geared.Rollups "project").
     "project",

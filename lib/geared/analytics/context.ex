@@ -24,9 +24,20 @@ defmodule Geared.Analytics.Context do
   @bytes_per_token 4
   def bytes_per_token, do: @bytes_per_token
 
+  @split [
+    input: "split_input",
+    cache_read: "split_cache_read",
+    cache_write: "split_cache_write",
+    output: "split_output",
+    unpriced: "unpriced"
+  ]
+
   @doc """
   The cost split by token type. `Geared.Rollups` splits each request with
   the rule of `Geared.Activity.Prices.split/2` when it builds the rows.
+  When the filters have requests and none of them has a cost, the cost of
+  each type is nil: Geared does not know it, and it is not 0. Without
+  requests, the cost is 0.
   """
   def cost_by_type(filters) do
     [row] =
@@ -34,14 +45,12 @@ defmodule Geared.Analytics.Context do
         "session_hour_models",
         filters,
         """
-        SELECT coalesce(sum(split_input), 0) AS input, coalesce(sum(split_cache_read), 0) AS cache_read,
-          coalesce(sum(split_cache_write), 0) AS cache_write, coalesce(sum(split_output), 0) AS output,
-          coalesce(sum(unpriced), 0) AS unpriced
+        SELECT #{Enum.map_join(@split, ", ", fn {key, column} -> "CASE WHEN sum(requests) > 0 AND sum(priced) = 0 THEN NULL ELSE coalesce(sum(#{column}), 0) END AS #{key}" end)}
         FROM rows
         """
       )
 
-    Map.new(row, fn {k, v} -> {Atom.to_string(k), v * 1.0} end)
+    Map.new(row, fn {k, v} -> {Atom.to_string(k), v && v * 1.0} end)
   end
 
   @doc """
@@ -50,18 +59,19 @@ defmodule Geared.Analytics.Context do
   `%{thread, type, requests, cost}`: main first, then subagents by cost,
   then overhead. A request of a subagent thread with its own session ID
   (`Geared.Activity.SessionFacts`) is a subagent request, with the type of the thread.
+  The cost of a thread without a request with a cost is nil, not 0.
   """
   def cost_by_thread(filters) do
     Rollups.all(
       "session_hour_models",
       filters,
       """
-      SELECT thread, agent_type AS type, sum(requests) AS requests, coalesce(sum(cost), 0) AS cost
+      SELECT thread, agent_type AS type, sum(requests) AS requests, sum(cost) AS cost
       FROM rows GROUP BY thread, agent_type
       """
     )
     |> Enum.sort_by(
-      &{Map.fetch!(%{"main" => 0, "subagent" => 1, "overhead" => 2}, &1.thread), -&1.cost}
+      &{Map.fetch!(%{"main" => 0, "subagent" => 1, "overhead" => 2}, &1.thread), -(&1.cost || 0)}
     )
   end
 

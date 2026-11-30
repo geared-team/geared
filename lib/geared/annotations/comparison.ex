@@ -11,11 +11,17 @@ defmodule Geared.Annotations.Comparison do
   - The before window needs data for all of its time, as for the change
     on the home page (`Geared.Analytics.period/1`). Without it, Geared
     shows no comparison.
-  - A change shows only when both windows have the minimum sample:
-    10 sessions for the session numbers, 5 deliveries for Leverage,
-    Cost and Slip, and 5 pull requests for survival and for each
-    side of the agent and human numbers. Below these sizes, one session
-    or pull request can move a number by 10% or more.
+  - The values, their samples and the change always show. A change is a
+    verdict only when both windows have the minimum sample: 10 sessions
+    for the session numbers, 5 deliveries for Leverage, Cost and Slip,
+    and 5 pull requests for survival and for each side of the agent and
+    human numbers. Below these sizes, one session or pull request can
+    move a number by 10% or more, so the page shows the change as within
+    noise.
+  - Total spend and spend per active person show for both windows. They
+    are neutral: a change of spend is not good or bad.
+  - The reach of the after window does not need the before data, because
+    the reach gate of the weekly impact reads it too.
   - Code survival compares both windows at the oldest age that both
     have, because older merges had more time to lose lines. The escape
     rate has the same bias (later merges had less time for a revert), and
@@ -35,6 +41,7 @@ defmodule Geared.Annotations.Comparison do
   alias Geared.Activity.Event
   alias Geared.Analytics
   alias Geared.Analytics.Outcomes
+  alias Geared.Annotations.Reach
   alias Geared.Outcomes.PullRequest
   alias Geared.Repo
 
@@ -79,8 +86,9 @@ defmodule Geared.Annotations.Comparison do
   @doc """
   One metric row. `values` and `sample` are `{before, later}`. The status
   is `:unknown` when a value is nil, `:small` when the smaller sample is
-  below `min`, else `:ok` with a change. A share changes in percentage
-  points, the other units change in percent of the before value.
+  below `min`, else `:ok`. A known row has a change for any sample. A share
+  changes in percentage points, the other units change in percent of the
+  before value.
   """
   def row(spec, {before, later} = values, {_, _} = sample, min) do
     status =
@@ -96,7 +104,7 @@ defmodule Geared.Annotations.Comparison do
       sample: sample,
       min: min,
       status: status,
-      change: if(status == :ok, do: change(spec.unit, values))
+      change: if(status != :unknown, do: change(spec.unit, values))
     })
   end
 
@@ -109,13 +117,14 @@ defmodule Geared.Annotations.Comparison do
   the scope of the annotation (`teams`, `person`, `agent`).
 
   `status` is `:not_started` when the after window has no time yet,
-  `:no_before` when the data does not cover the before window, `:withheld`
-  when a window would point at a team with too few people
-  (`Geared.Analytics.Privacy`), else `:ok` with the metric rows.
+  `:no_before` when the data does not cover the before window, else `:ok`
+  with the metric rows and the reach of each window
+  (`Geared.Annotations.Reach.window/3`, nil when the annotation rolls out
+  nothing that Geared can see).
   """
   def compare(annotation, filters, days, now \\ DateTime.utc_now()) do
     w = windows(annotation.at, days, now)
-    result = %{windows: w, rows: [], survival_age: nil}
+    result = %{windows: w, rows: [], survival_age: nil, reach: nil}
 
     if w.length == 0 do
       Map.put(result, :status, :not_started)
@@ -125,18 +134,23 @@ defmodule Geared.Annotations.Comparison do
       before_f = window.(w.before)
       period = Analytics.period(after_f)
 
-      cond do
-        period.overview.withheld or Geared.Analytics.Privacy.withheld?(before_f) ->
-          Map.put(result, :status, :withheld)
+      # The gate reads the after window, so its reach does not need the
+      # before data.
+      active_after = active(after_f)
+      reach_after = Reach.window(annotation, after_f, active_after)
+      result = %{result | reach: reach_after && %{before: nil, after: reach_after}}
 
+      cond do
         is_nil(period.previous) ->
           Map.put(result, :status, :no_before)
 
         true ->
+          active_before = active(before_f)
+
           sides = %{
             total: {period.previous, period.overview.total},
             headline: {Analytics.headline(before_f), Analytics.headline(after_f)},
-            people: {Analytics.people(before_f).active, Analytics.people(after_f).active},
+            people: {length(active_before), length(active_after)},
             baseline: {Analytics.baseline(before_f), period.context.baseline},
             survival: {survival(before_f), survival(after_f)}
           }
@@ -144,14 +158,28 @@ defmodule Geared.Annotations.Comparison do
           {before_survival, after_survival} = sides.survival
           age = survival_age(counts(before_survival), counts(after_survival))
 
-          Map.merge(result, %{status: :ok, rows: rows(sides, age), survival_age: age})
+          reach =
+            reach_after &&
+              %{before: Reach.window(annotation, before_f, active_before), after: reach_after}
+
+          Map.merge(result, %{
+            status: :ok,
+            rows: rows(sides, age),
+            survival_age: age,
+            reach: reach
+          })
       end
     end
   end
 
+  # The known active people of a window, as the "Active people" row counts
+  # them.
+  defp active(filters), do: for(p <- Analytics.people(filters).people, p.person, do: p.person)
+
   defp rows(sides, age) do
     deliveries = pair(sides.total, & &1.deliveries)
     sessions = pair(sides.headline, & &1.sessions)
+    spend = pair(sides.total, & &1.spend)
 
     [
       row(
@@ -203,6 +231,24 @@ defmodule Geared.Annotations.Comparison do
         @min_sessions
       ),
       row(
+        %{key: :spend, metric: :spend, per: "sessions", unit: :usd, better: nil},
+        spend,
+        sessions,
+        @min_sessions
+      ),
+      row(
+        %{
+          key: :spend_per_person,
+          metric: :spend_per_person,
+          per: "sessions",
+          unit: :usd,
+          better: nil
+        },
+        {per_person(spend, sides.people, 0), per_person(spend, sides.people, 1)},
+        sessions,
+        @min_sessions
+      ),
+      row(
         %{
           key: :survival,
           per: "pull requests",
@@ -236,6 +282,14 @@ defmodule Geared.Annotations.Comparison do
   end
 
   defp pair({before, later}, fun), do: {fun.(before), fun.(later)}
+
+  # A spend per person needs at least one person: with none, it is unknown.
+  defp per_person(spend, people, side) do
+    case {elem(spend, side), elem(people, side)} do
+      {_, 0} -> nil
+      {s, n} -> s / n
+    end
+  end
 
   defp counts(survival), do: Map.new(survival, fn {age, m} -> {age, m.prs} end)
 

@@ -59,6 +59,5 @@ config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Test
 # Geared.Rollups.run/0 when they need stored rollup rows.
 config :geared, Geared.Rollups.Worker, enabled: false
 
-# Most tests have one or two people, so the minimum group is off. The tests
-# of the minimum group set it with Geared.DataCase.min_group_size/1.
-config :geared, :min_group_size, 0
+# The scheduled GitHub sync does not run in tests, so no test calls GitHub.
+config :geared, Geared.Outcomes.Scheduler, enabled: false
