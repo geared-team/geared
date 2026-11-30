@@ -64,7 +64,8 @@ defmodule GearedWeb.PracticesLiveTest do
 
     # The weeks need a long window, so the page opens on 90 days.
     assert has_element?(view, "#range-90d[aria-current]")
-    assert has_element?(view, "#overall", "No practice or configuration group has enough data")
+    assert has_element?(view, "#overall", "No practice, skill or configuration group has enough")
+    assert has_element?(view, "#how-sure", "30 sessions and 10 deliveries on each side")
     assert has_element?(view, "#freshness")
     assert has_element?(view, "#not-proof", "Correlation, not proof")
     assert has_element?(view, "#not-enough")
@@ -158,6 +159,40 @@ defmodule GearedWeb.PracticesLiveTest do
     assert has_element?(view, "#difference-skill-review", "review: Needs")
 
     assert get(conn, ~p"/export/practices").resp_body =~ "review,skill,"
+  end
+
+  test "the answer says the clearest difference in plain words, and the interval goes behind a detail" do
+    side = fn sessions, deliveries, cost ->
+      %{sessions: sessions, deliveries: deliveries, values: %{cost_per_change: cost}}
+    end
+
+    row = %{
+      key: :subagents,
+      label: "Subagents",
+      kind: :practice,
+      gate: :ok,
+      with: side.(40, 12, 114.0),
+      without: side.(200, 60, 45.0),
+      effects: %{cost_per_change: %{difference: 1.53, low: 0.54, high: 2.52}}
+    }
+
+    answer = GearedWeb.PracticesLive.answer([row])
+
+    assert answer ==
+             "Sessions with subagents cost more per change: $114.00 against $45.00. " <>
+               "The difference is clear, from 12 deliveries with it and 60 deliveries without it."
+
+    refute answer =~ "interval"
+    assert [interval, _rule] = GearedWeb.PracticesLive.how_sure([row])
+    assert interval =~ "95% interval"
+
+    lower = %{row | effects: %{cost_per_change: %{difference: -0.5, low: -0.8, high: -0.2}}}
+    assert GearedWeb.PracticesLive.answer([lower]) =~ "cost less per change"
+
+    noise = %{row | effects: %{cost_per_change: %{difference: 0.1, low: -0.2, high: 0.4}}}
+
+    assert GearedWeb.PracticesLive.answer([noise]) ==
+             "No practice, skill or configuration group makes a clear difference yet. 1 of 1 has enough sessions."
   end
 
   test "a member cannot open the page or export its rows, and has no link to it", %{conn: conn} do
