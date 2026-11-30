@@ -124,6 +124,8 @@ defmodule GearedWeb.DriversLiveTest do
     assert has_element?(view, "#work-type-rule", "work type mix")
     # The capture sends no permission mode, so plan mode is not collected.
     assert has_element?(view, "#not-collected-plan")
+    render_async(view)
+    assert has_element?(view, "#sessions-mode-gap", "missing for 2 of 2 people")
     # No session runs in parallel with another, so the sessions have no
     # match on the other side, and the verdict waits for more sessions.
     assert has_element?(view, "#dropped-parallel", "2 sessions left out")

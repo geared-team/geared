@@ -32,19 +32,20 @@ defmodule GearedWeb.DriversLive do
     rows = Drivers.team_weeks(socket.assigns.access, weeks, filters.until)
     comparison = Task.await(sessions, :infinity)
     plan = Enum.find(comparison, &(&1.key == :plan))
+    gap? = plan.known == 0 or Enum.all?(rows, &is_nil(&1.plan_share))
 
     assign(socket,
       weeks: weeks,
       team_weeks: length(rows),
       cells: Drivers.matrix(rows),
       comparison: comparison,
-      mode_gap:
-        if(plan.known == 0 or Enum.all?(rows, &is_nil(&1.plan_share)),
-          do: Geared.Analytics.Health.gap(filters, :permission_mode)
-        ),
       selected: nil,
       synced: GearedWeb.Freshness.pull_requests()
     )
+    # The gap line loads after the cards, so it does not hold the page.
+    |> assign_async(:mode_gap, fn ->
+      {:ok, %{mode_gap: if(gap?, do: Geared.Analytics.Health.gap(filters, :permission_mode))}}
+    end)
   end
 
   @impl true
@@ -94,7 +95,7 @@ defmodule GearedWeb.DriversLive do
           :if={Enum.find(@comparison, &(&1.key == :plan)).known == 0}
           id="sessions-mode-gap"
           signal={:permission_mode}
-          gap={@mode_gap}
+          gap={@mode_gap.result}
         />
         <p class="mt-3 text-xs text-muted-foreground">
           An effect needs {SessionDrivers.min_sessions()} sessions and {SessionDrivers.min_deliveries()} deliveries on each side. Its color shows only when the 95% interval excludes 0. A prompt band is the median prompt length of a session, and it compares with the sessions of the other two bands. People choose a practice for some tasks and not for others, so this is a correlation, not a cause.
@@ -131,7 +132,11 @@ defmodule GearedWeb.DriversLive do
           selected={@selected}
           min={Drivers.min_team_weeks()}
         />
-        <GearedWeb.HealthLive.gap id="drivers-mode-gap" signal={:permission_mode} gap={@mode_gap} />
+        <GearedWeb.HealthLive.gap
+          id="drivers-mode-gap"
+          signal={:permission_mode}
+          gap={@mode_gap.result}
+        />
         <p class="mt-3 text-xs text-muted-foreground">
           Spearman correlation with a 95% interval. Weeks of one team are not independent, so the interval is too narrow.
         </p>
