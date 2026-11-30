@@ -13,8 +13,8 @@ defmodule GearedWeb.HomeLive do
   3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
   4. Focus: the top 3 trim findings, with a link to all of them.
   5. Breakdown: the map of changes per human hour with a dot for each person, the three
-     totals week by week, and the numbers by team when an admin made
-     teams (`Geared.Accounts.teams?/0`).
+     totals week by week, and the numbers by team when the org uses teams
+     (`teams?` of `GearedWeb.Access`).
   6. Rows: the metrics of the registry for the window, or for 3 calendar
      months side by side (`view=month`), with "Copy as text".
 
@@ -27,7 +27,7 @@ defmodule GearedWeb.HomeLive do
 
   on_mount {GearedWeb.DateRange, "30d"}
 
-  alias Geared.{Accounts, Activity, Analytics}
+  alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{Allocation, Overview, People}
   alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleSections, PeopleViz, Review, Table}
 
@@ -72,7 +72,7 @@ defmodule GearedWeb.HomeLive do
     once =
       if full?,
         do: %{
-          alerts: fn -> Review.alert_signals(filters, range_query) end,
+          alerts: fn -> Review.alert_signals(filters, range_query, socket.assigns.teams?) end,
           months: fn -> if view == :month, do: Review.months(filters, range.to) end
         },
         else: %{}
@@ -83,7 +83,6 @@ defmodule GearedWeb.HomeLive do
           period: fn -> Analytics.period(filters) end,
           extras: fn -> Review.extras(filters) end,
           synced: fn -> GearedWeb.Freshness.pull_requests() end,
-          teams?: fn -> Accounts.teams?() end,
           no_data?: fn -> is_nil(Analytics.first_time()) end
         })
       )
@@ -112,7 +111,6 @@ defmodule GearedWeb.HomeLive do
     |> assign(
       no_data?: first.no_data?,
       synced: first.synced,
-      teams?: first.teams?,
       review: review,
       overall: Answers.overall(overview.total, review.answers),
       findings: Enum.map(second.findings, &Leverage.with_range(&1, range_query)),
@@ -125,8 +123,7 @@ defmodule GearedWeb.HomeLive do
     |> then(&assign(&1, markdown: markdown(&1.assigns)))
   end
 
-  # A member sees only their own dot. Admins and leads see every person of
-  # their teams.
+  # A member sees only their own dot. Admins and leads see every person.
   defp visible_people(rows, :all), do: rows
   defp visible_people(rows, visible), do: Enum.filter(rows, &(&1.person in visible))
 
@@ -178,13 +175,14 @@ defmodule GearedWeb.HomeLive do
   defp metrics(%{review: review}), do: review
 
   defp title(%{view: view, range: range, access: access}) do
-    teams = if access.chosen_teams, do: Enum.join(access.chosen_teams, ", "), else: "all teams"
+    title =
+      case view do
+        :month -> "Monthly review"
+        :period when range.key == "7d" -> "Weekly review"
+        :period -> "Review"
+      end
 
-    case view do
-      :month -> "Monthly review: #{teams}"
-      :period when range.key == "7d" -> "Weekly review: #{teams}"
-      :period -> "Review: #{teams}"
-    end
+    if access.chosen_teams, do: "#{title}: #{Enum.join(access.chosen_teams, ", ")}", else: title
   end
 
   @impl true
@@ -269,7 +267,10 @@ defmodule GearedWeb.HomeLive do
                 name={signal_icon(s.tone)}
                 class={["mt-0.5 size-4 shrink-0", signal_color(s.tone)]}
               />
-              <span class="min-w-0 flex-1">{s.text}</span>
+              <span class="min-w-0 flex-1">
+                {s.text}
+                <span class="block text-xs tabular-nums text-muted-foreground">{s.numbers}</span>
+              </span>
               <.link
                 navigate={s.href}
                 class="shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
@@ -280,7 +281,7 @@ defmodule GearedWeb.HomeLive do
           </ul>
           <.empty :if={@signals == []}>No signal passed its gate in this window.</.empty>
           <p class="mt-3 text-xs text-muted-foreground">
-            A signal is a verdict, so it waits for evidence: a move in the changes per human hour, the cost per change or the reverted or failed share that is not within noise, a tool that fails much more often than before, an agent that stops sending, a day of spend far above normal, or a forecast over the budget. The alerts to Slack use the same rules.
+            A signal shows only when a move is larger than noise. The Slack alerts use the same rules.
           </p>
         </.card>
 
@@ -303,7 +304,7 @@ defmodule GearedWeb.HomeLive do
           <PeopleViz.person_map id="leverage-map" people={PeopleSections.map_points(@people)} />
         </div>
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is one person in this period: human hours across, deliveries of interactive sessions up. The rays show changes per human hour: a dot on a steeper ray gets more changes from each hour. The color is the share of the changes of the person that were reverted or failed.
+          Each dot is one person in this period: human time across, delivered changes from sessions with a person up. The rays show changes per human hour: a dot on a steeper ray gets more changes from each hour. The color is the share of the changes of the person that were reverted or failed.
           <span :if={@access.visible != :all}>
             You see only your own dot. Admins and leads see every person.
           </span>
@@ -487,13 +488,10 @@ defmodule GearedWeb.HomeLive do
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span id={"#{@id}-value"} class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
-          {@cell.value}
+          {Metrics.big(@metric, @cell.raw)}
         </span>
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
       </div>
-      <p id={"#{@id}-metric"} class="mt-2 text-xs text-muted-foreground">
-        {Metrics.label(@metric)}
-      </p>
       <dl :if={@lines != []} class="mt-3 space-y-2 border-t border-border pt-3">
         <div :for={{m, c} <- @lines} id={"#{@id}-#{m}"}>
           <dt class="text-xs text-muted-foreground" title={Metrics.label(m)}>{Metrics.name(m)}</dt>
@@ -532,6 +530,15 @@ defmodule GearedWeb.HomeLive do
       <p :if={@answer && @answer[:caveat]} class="mt-2 flex gap-2 text-xs text-warning">
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.caveat}
       </p>
+      <details id={"#{@id}-how"} class="group mt-3 text-xs text-muted-foreground">
+        <summary class="cursor-pointer select-none list-none hover:text-foreground">
+          <.icon
+            name="hero-chevron-right-micro"
+            class="size-3.5 transition-transform group-open:rotate-90"
+          /> How is this counted?
+        </summary>
+        <p id={"#{@id}-metric"} class="mt-1.5">{Metrics.label(@metric)}</p>
+      </details>
       <.link
         id={"#{@id}-link"}
         navigate={@cell.href}

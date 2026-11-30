@@ -130,6 +130,7 @@ defmodule GearedWeb.DashboardLiveTest do
   test "the cost tables end with Unassigned, and unpriced usage is never $0", %{conn: conn} do
     claude_request("c1", "platform", 3.0)
     claude_request("c2", nil, 1.0)
+    Geared.AccountsFixtures.team_fixture("platform")
 
     # A Codex request of a model without a list price has no cost.
     Geared.Activity.insert(Geared.Activity.Event, [

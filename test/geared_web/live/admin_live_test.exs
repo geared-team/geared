@@ -32,7 +32,20 @@ defmodule GearedWeb.AdminLiveTest do
     |> form("#member-#{ana.id}", row: %{user_id: ana.id, team_id: team.id})
     |> render_change()
 
-    assert %{role: "lead", teams: ["platform"]} = Accounts.scope_for(ana)
+    assert %{role: "lead", teams: [%{name: "platform"}]} = Accounts.get_user!(ana.id)
+    assert Accounts.teams?()
+  end
+
+  test "an admin makes a token without a team while the org has no teams", %{conn: conn} do
+    conn = log_in_user(conn, user_fixture(role: "admin"))
+    {:ok, lv, _html} = live(conn, ~p"/admin")
+    refute has_element?(lv, "#token_team_id")
+
+    html = lv |> form("#token-form", token: %{name: "org"}) |> render_submit()
+
+    [token] = Regex.run(~r/gt_[A-Za-z0-9_-]+/, html)
+    assert Accounts.ingest_team(token) == {:ok, nil}
+    refute Accounts.teams?()
   end
 
   test "an admin makes a token, sees it once and revokes it", %{conn: conn} do

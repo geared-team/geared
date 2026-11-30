@@ -116,7 +116,7 @@ defmodule GearedWeb.DashboardLive do
       <.page_header eyebrow="Usage">
         Agent activity
         <:subtitle>
-          Sessions, tokens, cost and output from Claude Code and Codex, grouped by team and agent.
+          Sessions, tokens, cost and output from Claude Code and Codex, grouped by model and agent.
         </:subtitle>
       </.page_header>
 
@@ -254,7 +254,7 @@ defmodule GearedWeb.DashboardLive do
         <:loading>
           <.card id="money-loading" title="From spend to lasting code"><.loading_card /></.card>
         </:loading>
-        <Leverage.money cost={money.cost} priced={money.priced} synced={@synced} />
+        <Leverage.money cost={money.cost} priced={money.priced} synced={@synced} teams?={@teams?} />
       </.async_result>
 
       <.card id="activity-calendar" title="When agents and people work">
@@ -292,7 +292,7 @@ defmodule GearedWeb.DashboardLive do
           <CostViz.coverage id="model-coverage" noun="Models" coverage={@by_model.coverage} />
         </.card>
 
-        <.card id="cost-by-team" title="Cost by team">
+        <.card :if={@teams?} id="cost-by-team" title="Cost by team">
           <.rows rows={
             for {team, cost} <- @by_team.rows do
               {team, usd(cost), share_label(cost, @s.headline.cost), nil,
@@ -348,7 +348,12 @@ defmodule GearedWeb.DashboardLive do
       </div>
 
       <div class="grid gap-3 lg:grid-cols-3">
-        <.card id="top-sessions" title="Sessions with the highest cost" class="lg:col-span-2">
+        <.card
+          :if={@access.visible == :all}
+          id="top-sessions"
+          title="Sessions with the highest cost"
+          class="lg:col-span-2"
+        >
           <dl class="divide-y divide-border text-sm">
             <div :for={t <- @s.top_sessions} class="flex items-center gap-2 py-2">
               <dt class="flex-1 truncate">
@@ -381,14 +386,15 @@ defmodule GearedWeb.DashboardLive do
         </.card>
       </div>
 
-      <.card id="sessions" title="Recent sessions">
+      <%!-- A member sees the org totals, not the sessions of other people. --%>
+      <.card :if={@access.visible == :all} id="sessions" title="Recent sessions">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
               <tr>
                 <.th>Session</.th>
                 <.th>Agent</.th>
-                <.th>Team</.th>
+                <.th :if={@teams?}>Team</.th>
                 <.th>Last seen</.th>
                 <.th numeric>Cost, USD</.th>
                 <.th numeric>Tokens</.th>
@@ -416,7 +422,7 @@ defmodule GearedWeb.DashboardLive do
                     style={"background: #{agent_color(row.agent)}"}
                   />{agent_label(row.agent)}
                 </td>
-                <td class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
+                <td :if={@teams?} class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
                 <td class="py-2.5 pr-4 text-muted-foreground">{ago(row.last_seen)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.cost)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{compact(row.tokens)}</td>
@@ -509,11 +515,11 @@ defmodule GearedWeb.DashboardLive do
   defp budget_months(assigns) do
     ~H"""
     <p :if={@budgets == []} id="budget-months-none" class="text-sm text-muted-foreground">
-      No team in this view has a budget. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
+      This view has no budget. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
     </p>
     <div :for={b <- @budgets} id={"budget-months-#{b.team || "all"}"} class="mb-5 last:mb-0">
       <h3 class="mb-2 text-sm font-medium">
-        {b.team || "All teams"}
+        {b.team || "All spend"}
         <span :if={b.kept_since} class="ml-1 text-xs font-normal text-muted-foreground">
           Budget changes kept from {Calendar.strftime(b.kept_since, "%-d %B %Y")}
         </span>

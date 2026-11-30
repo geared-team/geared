@@ -207,7 +207,13 @@ defmodule GearedWeb.SessionsLive do
         <div class="mb-3">
           <Table.tools for="sessions-table" export="sessions" range={@range} total={@table.total} />
         </div>
-        <.sessions_table id="sessions-table" rows={@rows} table={@table} range={@range} />
+        <.sessions_table
+          id="sessions-table"
+          rows={@rows}
+          table={@table}
+          range={@range}
+          teams?={@teams?}
+        />
         <Table.pager id="sessions-pager" table={@table} range={@range} />
       </.card>
     </Layouts.app>
@@ -233,9 +239,14 @@ defmodule GearedWeb.SessionsLive do
   attr :rows, :list, required: true
   attr :range, :map, required: true
   attr :table, Table, default: nil
+  attr :teams?, :boolean, required: true, doc: "whether the table has a team column"
 
   def sessions_table(assigns) do
-    assigns = assign(assigns, columns: columns(), query: DateRange.query(assigns.range))
+    assigns =
+      assign(assigns,
+        columns: Enum.filter(columns(), &(&1.key != "team" or assigns.teams?)),
+        query: DateRange.query(assigns.range)
+      )
 
     ~H"""
     <div class="overflow-x-auto">
@@ -275,7 +286,7 @@ defmodule GearedWeb.SessionsLive do
               </.link>
               <span :if={!row.person} class="text-muted-foreground">–</span>
             </td>
-            <td class="py-2.5 pr-4">
+            <td :if={@teams?} class="py-2.5 pr-4">
               <.link
                 :if={row.team}
                 navigate={~p"/?#{Map.put(@query, :team, row.team)}"}

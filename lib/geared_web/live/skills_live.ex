@@ -54,7 +54,7 @@ defmodule GearedWeb.SkillsLive do
       <.page_header eyebrow="Skills">
         Which skills do people use?
         <:subtitle>
-          The Geared client sends the names of the installed skills when a session starts. Claude Code reports each run of a skill. This page shows adoption by team, the skills that nobody uses, and how sessions with a skill compare with other sessions of the same teams.
+          The Geared client sends the names of the installed skills when a session starts. Claude Code reports each run of a skill. This page shows adoption, the skills that nobody uses, and how sessions with a skill compare with other sessions.
         </:subtitle>
       </.page_header>
 
@@ -73,8 +73,13 @@ defmodule GearedWeb.SkillsLive do
         </span>
       </p>
 
-      <.card id="skills-adoption" title="Adoption by team">
-        <.adoption grid={@grid} rows={@a.heatmap} bins={@bins} range={@range} />
+      <.card id="skills-adoption" title={"Adoption#{if @teams?, do: " by team"}"}>
+        <.adoption
+          grid={@grid}
+          rows={if @teams?, do: @a.heatmap, else: []}
+          bins={@bins}
+          range={@range}
+        />
       </.card>
 
       <div class="grid gap-3 lg:grid-cols-2">
@@ -145,7 +150,7 @@ defmodule GearedWeb.SkillsLive do
       <.empty :if={@grid == []}>No skill runs in this period.</.empty>
     </div>
     <div
-      :if={@grid != []}
+      :if={@grid != [] and @rows != []}
       class="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
     >
       <span>Share of the active people of the team who used the skill:</span>

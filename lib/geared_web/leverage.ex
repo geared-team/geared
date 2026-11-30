@@ -196,6 +196,7 @@ defmodule GearedWeb.Leverage do
   attr :cost, :map, required: true, doc: "`cost` of `money_data/2`"
   attr :priced, :map, required: true, doc: "`priced` of `money_data/2`"
   attr :synced, :map, default: nil, doc: "as on `GearedWeb.CoreComponents.card/1`"
+  attr :teams?, :boolean, default: false, doc: "whether the flow offers a team column"
 
   def money(assigns) do
     ~H"""
@@ -213,7 +214,7 @@ defmodule GearedWeb.Leverage do
     </.card>
 
     <.card id="flow" title="Where the money went" synced={@synced}>
-      <.cost_flow cost={@cost} />
+      <.cost_flow cost={@cost} teams?={@teams?} />
     </.card>
     """
   end
@@ -342,10 +343,12 @@ defmodule GearedWeb.Leverage do
   @dims [type: "Work type", team: "Team", agent: "Agent"]
 
   attr :cost, :map, required: true
+  attr :teams?, :boolean, required: true
 
   defp cost_flow(assigns) do
     charts =
       for {dim, label} <- @dims,
+          dim != :team or assigns.teams?,
           do:
             {dim, label,
              Geared.Analytics.CostFlow.chart(assigns.cost.rows, dim, assigns.cost.href)}

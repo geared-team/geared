@@ -11,15 +11,6 @@ defmodule Geared.AccountsTest do
       user_fixture()
       assert Accounts.scope_for(nil) == nil
     end
-
-    test "gives an admin all teams and others the names of their teams" do
-      admin = user_fixture(role: "admin", teams: ["web"])
-      lead = user_fixture(role: "lead", teams: ["web", "api"])
-
-      assert %Scope{role: "admin", teams: :all} = Accounts.scope_for(admin)
-      assert %Scope{role: "lead", teams: teams} = Accounts.scope_for(lead)
-      assert Enum.sort(teams) == ["api", "web"]
-    end
   end
 
   describe "invite_user/2" do
@@ -111,46 +102,38 @@ defmodule Geared.AccountsTest do
     setup do
       %{
         admin: Scope.open(),
-        lead: Accounts.scope_for(user_fixture(role: "lead", teams: ["web", "api"])),
-        member: Accounts.scope_for(user_fixture(role: "member", teams: ["web"]))
+        lead: Accounts.scope_for(user_fixture(role: "lead")),
+        member: Accounts.scope_for(user_fixture(role: "member"))
       }
     end
 
-    test "an admin reads all teams or the one asked for", %{admin: admin} do
-      assert {:ok, %{teams: :all, person: nil, agent: nil}} = filters(admin, %{}, :team)
+    test "every role reads the whole org, and the team param counts only with teams", ctx do
+      for scope <- [ctx.admin, ctx.lead, ctx.member] do
+        assert {:ok, %{teams: :all, chosen_teams: nil}} =
+                 filters(scope, %{"team" => "ops"}, :team)
+      end
 
-      assert {:ok, %{teams: ["ops"], agent: "codex"}} =
-               filters(admin, %{"team" => "ops", "agent" => "codex"}, :team)
+      team_fixture("ops")
 
-      assert {:ok, %{teams: ["ops", "web"], chosen_teams: ["ops", "web"]}} =
-               filters(admin, %{"team" => "ops,web,,ops"}, :team)
+      for scope <- [ctx.admin, ctx.lead, ctx.member] do
+        assert {:ok, %{teams: ["ops", "web"], chosen_teams: ["ops", "web"]}} =
+                 filters(scope, %{"team" => "ops,web,,ops"}, :team)
+      end
 
-      assert {:ok, %{person: "bo@acme.com"}} =
-               filters(admin, %{"person" => "bo@acme.com"}, :person)
+      assert {:ok, %{teams: :all, agent: "codex"}} =
+               filters(ctx.lead, %{"agent" => "codex"}, :team)
     end
 
-    test "a lead reads only their teams, people included", %{lead: lead} do
-      assert {:ok, %{teams: teams}} = filters(lead, %{"team" => ""}, :team)
-      assert Enum.sort(teams) == ["api", "web"]
-      assert {:ok, %{teams: ["api"]}} = filters(lead, %{"team" => "api"}, :team)
-      assert :error = filters(lead, %{"team" => "ops"}, :team)
-      assert {:ok, %{teams: ["web", "api"]}} = filters(lead, %{"team" => "web, api"}, :team)
-      assert :error = filters(lead, %{"team" => "web,ops"}, :team)
+    test "admins and leads read any person, a member only their own", ctx do
+      for scope <- [ctx.admin, ctx.lead] do
+        assert {:ok, %{person: "bo@acme.com", visible: :all}} =
+                 filters(scope, %{"person" => "bo@acme.com"}, :person)
+      end
 
-      assert {:ok, %{teams: [_, _], person: "bo@acme.com"}} =
-               filters(lead, %{"person" => "bo@acme.com"}, :person)
-    end
-
-    test "a member reads team aggregates and only their own person data", %{member: member} do
-      own = member.user.email
-
-      assert {:ok, %{teams: ["web"], person: nil}} =
-               filters(member, %{"person" => "bo@acme.com"}, :team)
-
-      assert {:ok, %{teams: ["web"], person: ^own}} = filters(member, %{}, :person)
-      assert {:ok, %{person: ^own}} = filters(member, %{"person" => own}, :person)
-      assert :error = filters(member, %{"person" => "bo@acme.com"}, :person)
-      assert :error = filters(member, %{"team" => "api"}, :team)
+      own = ctx.member.user.email
+      assert {:ok, %{person: nil}} = filters(ctx.member, %{"person" => "bo@acme.com"}, :team)
+      assert {:ok, %{person: ^own, visible: [^own]}} = filters(ctx.member, %{}, :person)
+      assert :error = filters(ctx.member, %{"person" => "bo@acme.com"}, :person)
     end
   end
 end

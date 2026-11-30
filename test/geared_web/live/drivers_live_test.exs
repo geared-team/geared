@@ -106,17 +106,18 @@ defmodule GearedWeb.DriversLiveTest do
     assert has_element?(view, "#drivers-points-table li", "web")
   end
 
-  test "a lead sees the page for their teams only", %{conn: conn} do
+  test "a lead without a team sees the team weeks of every team", %{conn: conn} do
     sessions([{"web", "ana@acme.com"}, {"api", "bo@acme.com"}])
-    conn = log_in_user(conn, user_fixture(role: "lead", teams: ["web"]))
+    conn = log_in_user(conn, user_fixture(role: "lead"))
     {:ok, view, _} = live(conn, ~p"/drivers")
 
-    assert has_element?(view, "#drivers", "1 team weeks")
+    assert has_element?(view, "#drivers", "2 team weeks")
   end
 
   test "the session comparison shows the counts, the gate and a missing signal, inside the team filter",
        %{conn: conn} do
     sessions([{"web", "ana@acme.com"}, {"api", "bo@acme.com"}])
+    team_fixture("web")
     conn = log_in_user(conn, user_fixture(role: "admin"))
     {:ok, view, _} = live(conn, ~p"/drivers")
 

@@ -90,7 +90,7 @@ defmodule Geared.Analytics.PracticesTest do
 
   @mcp "mcp__github__create_issue"
 
-  test "the share of a person sits next to the median of the team, and a missing signal is not 0" do
+  test "the share of a person sits next to the median of the team or of everyone, and a missing signal is not 0" do
     # Ana: 4 sessions with tool calls, one with an MCP tool. a1 and a2 run
     # at the same time.
     session("ana@acme.dev", "web", "a1", 2, [@mcp])
@@ -140,6 +140,11 @@ defmodule Geared.Analytics.PracticesTest do
     dan = Practices.compare(%{filters | person: "dan@acme.dev"}, "dan@acme.dev", "web")
     assert %{share: nil, known: 0, median: 0.25} = Enum.find(dan.rows, &(&1.key == "mcp"))
     assert %{share: nil, known: 0, median: 0.5} = Enum.find(dan.rows, &(&1.key == "plan"))
+
+    # Without a team, the median is over everyone: Oz of ops counts too.
+    everyone = Practices.compare(filters, "ana@acme.dev", nil)
+    assert everyone.people == 5
+    assert %{share: 0.25, median: 0.625, people: 4} = Enum.find(everyone.rows, &(&1.key == "mcp"))
   end
 
   test "the median of an even count is the mean of the middle two" do

@@ -13,9 +13,11 @@ defmodule GearedWeb.Access do
   the viewer may not read the params, the page goes back to the home page.
   `level` is `:team` or `:person` (see `Geared.Accounts.analytics_filters/3`).
 
-  It also assigns `known_teams`, the teams with data that the viewer may
-  read, for the team filter (`GearedWeb.Filters.teams/1`). A team in the
-  URL without data is in `unknown_teams`. The page then loads no data and
+  It also assigns `teams?`, whether the org uses teams
+  (`Geared.Accounts.teams?/0`). Every team filter and team breakdown shows
+  only when it is true. `known_teams` holds the teams with data for the
+  team filter (`GearedWeb.Filters.teams/1`), and none without teams. A
+  team in the URL without data is in `unknown_teams`. The page then loads no data and
   `GearedWeb.Layouts.loading/1` says that the team has no data, because a
   page of zeros looks like a real result.
 
@@ -28,13 +30,15 @@ defmodule GearedWeb.Access do
 
     case Geared.Accounts.analytics_filters(scope, params, level) do
       {:ok, access} ->
-        known = if connected?(socket), do: Geared.Analytics.teams(scope.teams), else: []
+        teams? = Geared.Accounts.teams?()
+        known = if connected?(socket) and teams?, do: Geared.Analytics.teams(), else: []
         unknown = if connected?(socket), do: (access.chosen_teams || []) -- known, else: []
         loaded = connected?(socket) and unknown == []
 
         socket =
           assign(socket,
             access: access,
+            teams?: teams?,
             known_teams: known,
             unknown_teams: unknown,
             loaded: loaded

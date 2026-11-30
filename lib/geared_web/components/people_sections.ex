@@ -54,7 +54,7 @@ defmodule GearedWeb.PeopleSections do
   end
 
   attr :rows, :list, required: true
-  attr :teams, :map, required: true, doc: "person => team"
+  attr :teams, :map, default: nil, doc: "person => team, nil without teams"
   attr :sort, :string, required: true
   attr :dir, :string, required: true
   attr :href, :any, required: true, doc: "sort key and direction => the URL of the page"
@@ -72,7 +72,7 @@ defmodule GearedWeb.PeopleSections do
             <.th>
               <.sort_link key="person" label="Person" sort={@sort} dir={@dir} href={@href} />
             </.th>
-            <.th>Team</.th>
+            <.th :if={@teams}>Team</.th>
             <.th :for={{key, metric, _} <- @columns} numeric>
               <span title={Metrics.label(metric)}>
                 <.sort_link
@@ -102,7 +102,7 @@ defmodule GearedWeb.PeopleSections do
               </.link>
               <span :if={!row.person} class="text-muted-foreground">No person in the data</span>
             </td>
-            <td class="py-2.5 pr-4">{@teams[row.person] || "–"}</td>
+            <td :if={@teams} class="py-2.5 pr-4">{@teams[row.person] || "–"}</td>
             <td
               :for={{key, metric, field} <- @columns}
               class="py-2.5 pr-4 text-right tabular-nums last:pr-0"
@@ -116,7 +116,7 @@ defmodule GearedWeb.PeopleSections do
     <p class="mt-3 text-xs text-muted-foreground">
       {Metrics.label(:leverage)}. {Metrics.label(:cost_per_change)}. {Metrics.label(:escape_rate)}. {Metrics.label(
         :median_size
-      )}. Direct pushes have no line counts, so the median does not include them. The definitions are the same as for the team. A person row adds up to the team for deliveries, human hours and spend. A ratio of the team is not the mean of the ratios of its people. Low confidence: fewer than {@min_deliveries} deliveries, or for Leverage also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more. For Median size, the label marks a median from fewer than {@min_deliveries} pull requests with line counts. The arrows show the change from the previous period of the same length, and only when the data covers that period. A change is within noise when either period is low confidence.
+      )}. Direct pushes have no line counts, so the median does not include them. The definitions are the same as for the team. A person row adds up to the team for deliveries, human hours and spend. A ratio of the team is not the mean of the ratios of its people. Low confidence: fewer than {@min_deliveries} deliveries, or for changes per human hour also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more. For Median size, the label marks a median from fewer than {@min_deliveries} pull requests with line counts. The arrows show the change from the previous period of the same length, and only when the data covers that period. A change is within noise when either period is low confidence.
     </p>
     """
   end
@@ -207,7 +207,7 @@ defmodule GearedWeb.PeopleSections do
         small: row.small.leverage,
         title:
           "#{row.person}: #{interactive} deliveries in #{format("hours", row.human_hours)}, " <>
-            "Leverage #{format("leverage", row.ratio)}, escape rate #{format("slip", row.escape)}" <>
+            "#{format("leverage", row.ratio)}, #{format("slip", row.escape)} reverted or failed" <>
             if(row.small.leverage, do: ", low confidence", else: "")
       }
     end
@@ -335,9 +335,9 @@ defmodule GearedWeb.PeopleSections do
   end
 
   @trend [
-    {"leverage", "Leverage", :ratio, :leverage},
-    {"cost", "Cost", :spend_per_delivery, :cost},
-    {"slip", "Slip", :escape, :slip}
+    {"leverage", "Changes per human hour", :ratio, :leverage},
+    {"cost", "Cost per change", :spend_per_delivery, :cost},
+    {"slip", "Reverted or failed share", :escape, :slip}
   ]
 
   attr :weeks, :list, required: true, doc: "`Geared.Analytics.People.trend/1`"
@@ -375,9 +375,9 @@ defmodule GearedWeb.PeopleSections do
           <thead>
             <tr class="text-left text-muted-foreground">
               <th class="py-1 pr-3 font-medium">Week to</th>
-              <th class="py-1 pr-3 text-right font-medium">Leverage</th>
-              <th class="py-1 pr-3 text-right font-medium">Cost</th>
-              <th class="py-1 pr-3 text-right font-medium">Slip</th>
+              <th class="py-1 pr-3 text-right font-medium">Changes per hour</th>
+              <th class="py-1 pr-3 text-right font-medium">Cost per change</th>
+              <th class="py-1 pr-3 text-right font-medium">Reverted or failed</th>
               <th class="py-1 pr-3 text-right font-medium">Deliveries</th>
               <th class="py-1 text-right font-medium">Human hours</th>
             </tr>
@@ -402,7 +402,7 @@ defmodule GearedWeb.PeopleSections do
       </div>
     </details>
     <p class="text-xs text-muted-foreground">
-      Each point is one week of 7 days. A hollow point is low confidence. A week without a delivery has no Cost and no Slip.
+      Each point is one week of 7 days. A hollow point is low confidence. A week without a delivery has no cost per change and no reverted or failed share.
     </p>
     """
   end

@@ -186,9 +186,9 @@ defmodule GearedWeb.MetricAgreementTest do
     # escaped delivery.
     escaped = text(home, "#total-deliveries-escaped")
     assert number(escaped, ~r/(\d+)\s*of/) == 1
-    assert escaped =~ "of #{deliveries} deliveries"
+    assert escaped =~ "of #{deliveries} changes"
     assert number(text(home, "#review-period-escaped"), ~r/^ ?(\d+)/) == 1
-    assert text(home, "#review-period-escape_rate") =~ "1 of #{deliveries} deliveries"
+    assert text(home, "#review-period-escape_rate") =~ "1 of #{deliveries} changes"
     assert text(home, "#review-period-escape_rate") =~ "#{round(100 / deliveries)}%"
 
     by_team =
@@ -227,10 +227,10 @@ defmodule GearedWeb.MetricAgreementTest do
     # The ratios under the totals show the values and base counts of the
     # metrics.
     leverage = text(home, "#total-deliveries-leverage")
-    assert leverage =~ "#{interactive} deliveries"
+    assert leverage =~ "#{interactive} changes"
     [value] = Regex.run(~r/[\d.]+ \/ h/, leverage)
     assert text(review, "#review-period-leverage") =~ value
-    assert text(home, "#total-spend-cost_per_change") =~ "for #{deliveries} deliveries"
+    assert text(home, "#total-spend-cost_per_change") =~ "for #{deliveries} changes"
 
     markdown = text(review, "#home-markdown")
 
@@ -257,7 +257,7 @@ defmodule GearedWeb.MetricAgreementTest do
     assert has_element?(
              home,
              "#by-team-head-leverage",
-             "interactive deliveries per human hour"
+             "changes per hour of human time"
            )
 
     # The days of a period add up to its total, so the bootstrap resamples

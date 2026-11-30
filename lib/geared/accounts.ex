@@ -19,7 +19,7 @@ defmodule Geared.Accounts do
   The scope for a request. A logged-in user gets their own scope. Without a
   user, the scope is open while nobody exists, and nil after that.
   """
-  def scope_for(%User{} = user), do: user |> Repo.preload(:teams) |> Scope.for_user()
+  def scope_for(%User{} = user), do: Scope.for_user(user)
   def scope_for(nil), do: if(users?(), do: nil, else: Scope.open())
 
   @doc "Whether a person exists. Before that, Geared runs open."
@@ -32,13 +32,15 @@ defmodule Geared.Accounts do
   filters. Every page reads data through these filters, so this function
   is the one place that decides what a person may see.
 
+  Every role reads the data of the whole org on the aggregate pages. Only
+  the person pages differ: a member sees only their own person.
+
   `level` is `:team` for pages with aggregates, and `:person` for pages
   that show single people or sessions.
 
-  - `teams`: the teams of the `team` param when the scope may see all of
-    them, else all teams of the scope (`:all` for an admin). The param
-    holds one team or several teams with commas: `team=web,api`. A team
-    outside the scope gives `:error`.
+  - `teams`: the teams of the `team` param, else `:all`. The param holds
+    one team or several teams with commas: `team=web,api`. When the org
+    does not use teams (`teams?/0`), the param is ignored.
   - `chosen_teams`: the teams of the `team` param, or nil without one. A
     link to another page carries them (`GearedWeb.Filters`).
   - `person`: nil on a `:team` page. On a `:person` page, the `person`
@@ -46,18 +48,16 @@ defmodule Geared.Accounts do
     another person gives `:error`.
   - `agent`: the `agent` param.
   - `visible`: the people whom the scope may see on a person page. A
-    member gets their own email. An admin and an install without people
-    get `:all`. A lead may see the people of their teams, and `teams` holds
-    only those teams, so a lead also gets `:all`.
+    member gets their own email. An admin, a lead and an install without
+    people get `:all`.
   """
   def analytics_filters(%Scope{} = scope, params, level) when level in [:team, :person] do
-    chosen = team_names(params["team"])
+    chosen = if teams?(), do: team_names(params["team"])
 
-    with {:ok, teams} <- teams_filter(scope.teams, chosen),
-         {:ok, person} <- person_filter(scope, blank(params["person"]), level) do
+    with {:ok, person} <- person_filter(scope, blank(params["person"]), level) do
       {:ok,
        %{
-         teams: teams,
+         teams: chosen || :all,
          chosen_teams: chosen,
          person: person,
          agent: blank(params["agent"]),
@@ -79,45 +79,8 @@ defmodule Geared.Accounts do
 
   def team_names(_param), do: nil
 
-  @doc """
-  Who may open the person page of `email`, by the rules of
-  `analytics_filters/3`. `teams` are the teams of the data of the person
-  (`Geared.Analytics.person_teams/1`): a lead sees the rows of their own
-  teams, so the leads of these teams see the page. The admins see every
-  page.
-
-  Returns `:everyone` before the first person exists. Else `person` is
-  `email` when the person has an account (else nil, because nobody can log
-  in as them), and `leads` holds each team of `teams` that has a lead
-  other than the person, with the emails of its leads.
-  """
-  def page_viewers(email, teams) do
-    if users?() do
-      leads =
-        from(u in User,
-          join: t in assoc(u, :teams),
-          where: u.role == "lead" and t.name in ^teams and u.email != ^email,
-          order_by: [t.name, u.email],
-          select: {t.name, u.email}
-        )
-        |> Repo.all()
-        |> Enum.chunk_by(&elem(&1, 0))
-        |> Enum.map(fn [{team, _} | _] = rows -> {team, Enum.map(rows, &elem(&1, 1))} end)
-
-      %{person: if(get_user_by_email(email), do: email), leads: leads}
-    else
-      :everyone
-    end
-  end
-
   defp visible(%Scope{role: "member", user: %User{email: email}}), do: [email]
   defp visible(%Scope{}), do: :all
-
-  defp teams_filter(allowed, nil), do: {:ok, allowed}
-  defp teams_filter(:all, teams), do: {:ok, teams}
-
-  defp teams_filter(allowed, teams),
-    do: if(Enum.all?(teams, &(&1 in allowed)), do: {:ok, teams}, else: :error)
 
   defp person_filter(_scope, _person, :team), do: {:ok, nil}
 
@@ -183,14 +146,33 @@ defmodule Geared.Accounts do
 
   def list_teams, do: Repo.all(from t in Team, order_by: t.name)
 
-  @doc "Whether an admin made a team. The team breakdowns show only then."
-  def teams?, do: Repo.exists?(Team)
+  @doc """
+  Whether the org uses teams. The team filter and the team breakdowns show
+  only then. The org uses teams when an admin made a team on the admin
+  page, or added a person to a team. A team that the old setup page made
+  for a token does neither, so it does not count.
+  """
+  def teams? do
+    Repo.exists?(from t in Team, where: t.admin_made) or Repo.exists?(from(m in "team_members"))
+  end
 
   def get_team!(id), do: Repo.get!(Team, id)
 
   def change_team(attrs \\ %{}), do: Team.changeset(%Team{}, attrs)
 
-  def create_team(attrs), do: %Team{} |> Team.changeset(attrs) |> Repo.insert()
+  @doc "Adds a team. Only the admin page adds teams, so the team counts for `teams?/0`."
+  def create_team(attrs), do: %Team{admin_made: true} |> Team.changeset(attrs) |> Repo.insert()
+
+  @doc """
+  Removes a team and its members. Its tokens stay valid without a team, so
+  their agents keep sending data.
+  """
+  def delete_team(%Team{} = team) do
+    Repo.transact(fn ->
+      Repo.update_all(from(t in IngestToken, where: t.team_id == ^team.id), set: [team_id: nil])
+      Repo.delete(team)
+    end)
+  end
 
   def add_member(%User{} = user, %Team{} = team) do
     Repo.insert_all("team_members", [%{user_id: user.id, team_id: team.id}],
@@ -305,28 +287,15 @@ defmodule Geared.Accounts do
   end
 
   @doc """
-  Adds a token for `team`. Returns `{:ok, token, record}`: the clear text
-  token exists only in this return value.
+  Adds a token for `team`, or for no team with nil. Returns
+  `{:ok, token, record}`: the clear text token exists only in this return
+  value.
   """
-  def create_ingest_token(%Team{} = team, attrs) do
+  def create_ingest_token(team, attrs) do
     {token, changeset} = IngestToken.build(team, attrs)
 
     with {:ok, record} <- Repo.insert(changeset) do
       {:ok, token, Repo.preload(record, :team)}
-    end
-  end
-
-  @doc """
-  Adds a token for the team named `team_name`, and adds the team first when
-  it does not exist. Returns the same as `create_ingest_token/2`.
-  """
-  def create_team_token(team_name, attrs) do
-    case Repo.get_by(Team, name: String.trim(team_name)) do
-      nil ->
-        with {:ok, team} <- create_team(%{name: team_name}), do: create_ingest_token(team, attrs)
-
-      team ->
-        create_ingest_token(team, attrs)
     end
   end
 
@@ -342,7 +311,8 @@ defmodule Geared.Accounts do
   @doc """
   The team for an ingest request, from its bearer token.
 
-  - A valid token gives `{:ok, team_name}`.
+  - A valid token gives `{:ok, team_name}`, or `{:ok, nil}` for a token
+    without a team.
   - A missing token gives `{:ok, nil}` while no token was ever made, so a
     single developer needs no token. After the first token, also a revoked
     one, it gives `:error`.
@@ -352,14 +322,14 @@ defmodule Geared.Accounts do
 
   def ingest_team(token) when is_binary(token) do
     from(t in IngestToken,
-      join: team in assoc(t, :team),
+      left_join: team in assoc(t, :team),
       where: t.token_hash == ^IngestToken.hash(token) and is_nil(t.revoked_at),
-      select: team.name
+      select: {team.name}
     )
     |> Repo.one()
     |> case do
       nil -> :error
-      name -> {:ok, name}
+      {name} -> {:ok, name}
     end
   end
 

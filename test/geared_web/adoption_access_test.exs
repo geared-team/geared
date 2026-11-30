@@ -55,20 +55,17 @@ defmodule GearedWeb.AdoptionAccessTest do
     }
   end
 
-  test "the names of lapsed and not started people show only to their lead and the admins",
+  test "every lead and admin sees the names of lapsed and not started people of each team",
        %{admin: admin, lead: lead, api_lead: api_lead, wendy: wendy} do
-    {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/people")
-    assert has_element?(view, "#habit-web", "1")
-    assert has_element?(view, "#habit-names-web-lapsed", "lars@acme.com")
-    assert has_element?(view, "#habit-names-web-lapsed", "A change of work")
-    assert has_element?(view, "#habit-names-web-not_started", "nora@acme.com")
-    assert has_element?(view, "#stage-wendy\\@acme\\.com", "Daily")
-    refute has_element?(view, "#habit-names-api-lapsed")
-
-    {:ok, view, _} = live(log_in_user(build_conn(), api_lead), ~p"/people")
-    assert has_element?(view, "#habit-names-api-lapsed", "abe@acme.com")
-    refute has_element?(view, "#habit-names-web-lapsed")
-    refute render(view) =~ "lars@acme.com"
+    for viewer <- [lead, api_lead] do
+      {:ok, view, _} = live(log_in_user(build_conn(), viewer), ~p"/people")
+      assert has_element?(view, "#habit-web", "1")
+      assert has_element?(view, "#habit-names-web-lapsed", "lars@acme.com")
+      assert has_element?(view, "#habit-names-web-lapsed", "A change of work")
+      assert has_element?(view, "#habit-names-web-not_started", "nora@acme.com")
+      assert has_element?(view, "#stage-wendy\\@acme\\.com", "Daily")
+      assert has_element?(view, "#habit-names-api-lapsed", "abe@acme.com")
+    end
 
     {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/people")
     assert has_element?(view, "#habit-names-web-lapsed", "lars@acme.com")
@@ -87,6 +84,16 @@ defmodule GearedWeb.AdoptionAccessTest do
     # A member goes to their own page.
     assert {:error, {:live_redirect, %{to: "/people/wendy%40acme.com"}}} =
              live(log_in_user(build_conn(), wendy), ~p"/people")
+  end
+
+  test "without teams, the stages are one row for everyone", %{lead: lead} do
+    Geared.Repo.delete_all(Geared.Accounts.Team)
+    refute Accounts.teams?()
+
+    {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/people")
+    refute has_element?(view, "#habit-web")
+    assert has_element?(view, "#habit-names-none-lapsed", "abe@acme.com")
+    assert has_element?(view, "#habit-names-none-lapsed", "lars@acme.com")
   end
 
   test "the person page opens with the stage and the practices", %{wendy: wendy} do

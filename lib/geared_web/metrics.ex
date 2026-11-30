@@ -3,10 +3,10 @@ defmodule GearedWeb.Metrics do
   The registry of the metrics: each metric has one definition, and every
   label, table header, change and digest line reads it. A metric has:
 
-  - `name` and `base`: the label says both, for example "Changes per
-    human hour: deliveries of interactive sessions per human hour". The name uses plain words, not jargon (rule 10 of
-    `docs/vision.md`). `short` is the
-    base for a table header.
+  - `name` and `base`: the label says both, for example "Human time: time
+    people spent with agents, counted once when two sessions run at the
+    same time". The name and the base use plain words, not jargon (rule 10
+    of `docs/vision.md`). `short` is the base for a table header.
   - `format`: the one formatter of the value. A value that Geared cannot
     know, such as a ratio with a base of 0, is nil and shows "–".
   - `direction`: `:up` when a rise is better, `:down` when a fall is
@@ -37,9 +37,8 @@ defmodule GearedWeb.Metrics do
     },
     deliveries: %{
       name: "Delivered",
-      base:
-        "agent pull requests merged and agent commits pushed to the default branch, from all sessions",
-      short: "all sessions",
+      base: "pull requests and commits of the agents that reached the main branch",
+      short: "agent changes on the main branch",
       unit: "deliveries",
       format: &Format.int/1,
       direction: :up,
@@ -58,8 +57,8 @@ defmodule GearedWeb.Metrics do
     },
     leverage: %{
       name: "Changes per human hour",
-      base: "deliveries of interactive sessions per human hour",
-      short: "interactive deliveries per human hour",
+      base: "changes from sessions with a person, for each hour of human time",
+      short: "changes per hour of human time",
       unit: "deliveries per hour",
       format: &__MODULE__.per_hour/1,
       direction: :up,
@@ -68,9 +67,8 @@ defmodule GearedWeb.Metrics do
     },
     cost_per_change: %{
       name: "Cost per change",
-      base:
-        "all agent token spend at API list prices per delivered change, also the work that did not ship",
-      short: "all token spend per delivery",
+      base: "all spend divided by the delivered changes, so work that did not ship counts too",
+      short: "all spend per change",
       unit: "USD",
       format: &Format.usd/1,
       direction: :down,
@@ -91,8 +89,8 @@ defmodule GearedWeb.Metrics do
     escape_rate: %{
       name: "Reverted or failed share",
       base:
-        "share of the delivered changes that were reverted, failed the checks on the merge commit, or failed or rolled back in a production deployment",
-      short: "share of deliveries",
+        "share of the delivered changes that were reverted, failed their checks, or failed or rolled back in production",
+      short: "share of the changes",
       unit: "percent",
       format: &__MODULE__.percent/1,
       direction: :down,
@@ -102,7 +100,7 @@ defmodule GearedWeb.Metrics do
     escaped: %{
       name: "Reverted or failed",
       base:
-        "delivered changes that were reverted, failed the checks on the merge commit, or failed or rolled back in a production deployment",
+        "delivered changes that were reverted, failed their checks, or failed or rolled back in production",
       short: "delivered changes",
       unit: "deliveries",
       format: &Format.int/1,
@@ -112,8 +110,8 @@ defmodule GearedWeb.Metrics do
     },
     spend: %{
       name: "Spend",
-      base: "cost of all model requests at API list price",
-      short: "all model requests",
+      base: "what all model requests cost at API list price",
+      short: "at API list price",
       unit: "USD",
       format: &Format.usd/1,
       direction: :neutral,
@@ -172,8 +170,8 @@ defmodule GearedWeb.Metrics do
     },
     human_hours: %{
       name: "Human time",
-      base: "human attention in interactive sessions, merged over parallel sessions",
-      short: "interactive sessions",
+      base: "time people spent with agents, counted once when two sessions run at the same time",
+      short: "time people spent with agents",
       unit: "hours",
       format: &__MODULE__.hours/1,
       direction: :neutral,
@@ -250,12 +248,22 @@ defmodule GearedWeb.Metrics do
   def name(metric), do: get(metric).name
   def short(metric), do: get(metric).short
 
-  @doc "The label with the base, for example \"Cost per change: all agent token spend at API list prices per delivered change, also the work that did not ship\"."
+  @doc "The label with the base, for example \"Spend: what all model requests cost at API list price\"."
   def label(metric), do: "#{name(metric)}: #{get(metric).base}"
 
   @doc "The value in the unit of `metric`. Nil, a value that Geared cannot know, is \"–\"."
   def format(_metric, nil), do: "–"
   def format(metric, value), do: get(metric).format.(value)
+
+  @doc """
+  The value of `metric` as a big number on a card. Money of $1,000 or more
+  has whole dollars ("$8,784"), so the number stays short. Other values
+  are the same as `format/2`.
+  """
+  def big(metric, value) when is_number(value) and value >= 1000,
+    do: if(get(metric).unit == "USD", do: Format.usd_whole(value), else: format(metric, value))
+
+  def big(metric, value), do: format(metric, value)
 
   def per_hour(v), do: "#{Format.deliveries_per_hour(v)} / h"
   def percent(share), do: "#{round(share * 100)}%"

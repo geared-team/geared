@@ -1,6 +1,7 @@
 defmodule GearedWeb.SettingsLive do
   @moduledoc """
-  Monthly budgets and Slack webhooks for each team and for all teams, a
+  Monthly budgets and Slack webhooks for all spend and, when the org uses
+  teams, for each team, a
   button that builds and sends a test digest, and the paid seats of each
   agent, and how long Geared keeps raw rows. The page never shows a stored
   webhook URL, only its end.
@@ -8,7 +9,7 @@ defmodule GearedWeb.SettingsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Analytics, Holidays, Notify, Retention, Seats}
+  alias Geared.{Accounts, Analytics, Holidays, Notify, Retention, Seats}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -168,7 +169,11 @@ defmodule GearedWeb.SettingsLive do
         }
       end
 
-    teams = Enum.uniq(Analytics.teams() ++ Enum.reject(Enum.map(settings, & &1.team), &is_nil/1))
+    # The teams that have a setting, so each row stays editable, and the
+    # teams of the data when the org uses teams.
+    data_teams = if Accounts.teams?(), do: Analytics.teams(), else: []
+    teams = Enum.uniq(data_teams ++ Enum.reject(Enum.map(settings, & &1.team), &is_nil/1))
+
     assign(socket, rows: rows, teams: Enum.sort(teams))
   end
 
@@ -311,7 +316,7 @@ defmodule GearedWeb.SettingsLive do
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="setting-form-card" title="Add or change a setting">
           <.form for={@form} id="setting-form" phx-change="validate" phx-submit="save">
-            <div class="mb-2">
+            <div :if={@teams != []} class="mb-2">
               <label for="setting-team" class="block">
                 <span class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                   Team

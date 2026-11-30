@@ -6,8 +6,11 @@ defmodule GearedWeb.PersonLive do
   Trim. Then their Leverage, Cost and Slip with the trend of each week,
   their agent profile, their supervision load with its trend, their
   session loom, their sessions and their agent pull requests. A member
-  opens only their own page (`Geared.Accounts.analytics_filters/3`). The
-  header names who can open the page (`Geared.Accounts.page_viewers/2`).
+  opens only their own page (`Geared.Accounts.analytics_filters/3`), and
+  admins and leads open every page. The header says so in one line.
+
+  The medians are over the team of the person when the org uses teams
+  (`Geared.Accounts.teams?/0`), else over everyone.
 
   The person can offer help with a practice on their own page. Each view
   of the page by someone other than the person is logged once for each
@@ -63,13 +66,12 @@ defmodule GearedWeb.PersonLive do
         _ -> nil
       end
 
-    viewers = Accounts.page_viewers(person, Analytics.person_teams(person))
     own = viewer != nil and Accounts.same_person?(viewer, person)
 
     assign(socket,
       person: person,
       who: name(person, viewer),
-      who_can_see: if(named?(viewers, scope), do: who_can_see(viewers, viewer)),
+      who_can_see: who_can_see(viewer, own, person),
       users: viewer != nil,
       own: own,
       helping: if(own, do: Accounts.helper_practices(scope), else: []),
@@ -80,32 +82,24 @@ defmodule GearedWeb.PersonLive do
     )
   end
 
-  # The line shows only to the people that it names. A lead of another team
-  # opens the page without data, and the line would tell them the teams of
-  # the person.
-  defp named?(:everyone, _scope), do: true
-  defp named?(_viewers, %{role: "admin"}), do: true
-
-  defp named?(%{person: person, leads: leads}, %{user: %{email: email}}),
-    do: email in [person | Enum.flat_map(leads, &elem(&1, 1))]
+  defp median_of(nil), do: "the median of everyone"
+  defp median_of(team), do: "the median of #{team}"
 
   # "you" for the viewer, else the name before the @.
   defp name(email, email), do: "you"
   defp name(email, _viewer), do: email |> String.split("@") |> hd()
 
-  defp who_can_see(:everyone, _viewer), do: "everyone with access to this server"
+  # Before the first account, Geared is open to everyone. After it, the
+  # person (when they have an account), the admins and the leads.
+  defp who_can_see(nil, _own, _person),
+    do: "Everyone with access to this server can see this page."
 
-  defp who_can_see(%{person: person, leads: leads}, viewer) do
-    leads =
-      for {team, emails} <- leads do
-        role = if match?([_], emails), do: "lead", else: "leads"
-        "the #{role} of #{team} (#{Enum.map_join(emails, ", ", &name(&1, viewer))})"
-      end
+  defp who_can_see(_viewer, true, _person), do: "You, the admins and the leads can see this page."
 
-    case Enum.map(List.wrap(person), &name(&1, viewer)) ++ leads ++ ["the admins"] do
-      [one] -> one
-      parts -> Enum.join(Enum.drop(parts, -1), ", ") <> " and " <> List.last(parts)
-    end
+  defp who_can_see(_viewer, false, person) do
+    if Accounts.get_user_by_email(person),
+      do: "#{name(person, nil)}, the admins and the leads can see this page.",
+      else: "Admins and leads can see this page."
   end
 
   @impl true
@@ -119,7 +113,8 @@ defmodule GearedWeb.PersonLive do
     period = Analytics.period(filters)
 
     team =
-      period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first()
+      if socket.assigns.teams?,
+        do: period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first()
 
     extra =
       Task.async(fn ->
@@ -180,9 +175,9 @@ defmodule GearedWeb.PersonLive do
         {@person |> String.split("@") |> hd()}
         <:subtitle>
           <span class="text-xs">{@person}</span>
-          <span :if={@who_can_see} id="who-can-see" class="mt-1 flex items-center gap-1.5 text-xs">
+          <span id="who-can-see" class="mt-1 flex items-center gap-1.5 text-xs">
             <.icon name="hero-eye-micro" class="size-3.5 shrink-0" />
-            Who can see this page: {@who_can_see}.
+            {@who_can_see}
           </span>
         </:subtitle>
         <:actions>
@@ -209,7 +204,7 @@ defmodule GearedWeb.PersonLive do
           </p>
         </.card>
 
-        <.card id="practices" title="Practices next to the team median" class="lg:col-span-2">
+        <.card id="practices" title={"Practices next to #{median_of(@team)}"} class="lg:col-span-2">
           <ul class="divide-y divide-border">
             <li
               :for={row <- @practices.rows}
@@ -233,7 +228,7 @@ defmodule GearedWeb.PersonLive do
                 <% else %>
                   Not collected for {@who}: {missing(row.key)}
                 <% end %>
-                Team median: {if(row.median,
+                {String.capitalize(median_of(@team))}: {if(row.median,
                   do: "#{Metrics.percent(row.median)} (#{row.people} people)",
                   else: "no data"
                 )}.
@@ -257,7 +252,9 @@ defmodule GearedWeb.PersonLive do
             </li>
           </ul>
           <p class="mt-3 text-xs text-muted-foreground">
-            The share of the interactive sessions{if(@team, do: " in #{@team}")} with each practice, of the sessions that send the signal. The dot is {@who}, the line is the team median. The team median is over the people of the team with a share. Plan mode needs the Geared hook. A parallel session overlaps with another session in human time.
+            The share of the interactive sessions{if(@team, do: " in #{@team}")} with each practice, of the sessions that send the signal. The dot is {@who}, the line is {median_of(
+              @team
+            )}, over the people with a share. Plan mode needs the Geared hook. A parallel session overlaps with another session in human time.
             <span :if={@own}>
               Select "Offer help" to show your name in the list of people who offer help with a practice.
             </span>
@@ -290,9 +287,9 @@ defmodule GearedWeb.PersonLive do
           <p id="cost-median" class="text-sm text-muted-foreground">
             Cost is an estimate at API list prices, next to the delivered work: {usd(@total.spend)} for {@total.deliveries} deliveries.
             <%= if @team_cost.median do %>
-              The team median is {usd(@team_cost.median)} per delivered change, from {@team_cost.people} people with a delivery.
+              {String.capitalize(median_of(@team))} is {usd(@team_cost.median)} per delivered change, from {@team_cost.people} people with a delivery.
             <% else %>
-              There is no team median: the person has no team, or the team has no delivery in this period.
+              There is no median: nobody {if @team, do: "in #{@team} "}has a delivery in this period.
             <% end %>
           </p>
         </:after_answers>
@@ -337,6 +334,7 @@ defmodule GearedWeb.PersonLive do
           id="recent-table"
           rows={@sessions.rows}
           range={@range}
+          teams?={@teams?}
         />
         <p class="mt-3">
           <.button
