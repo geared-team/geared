@@ -146,14 +146,15 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, home, _} = live(conn, ~p"/?range=30d")
     {:ok, attention, _} = live(conn, ~p"/attention?range=30d")
     {:ok, permissions, _} = live(conn, ~p"/permissions?range=30d")
-    {:ok, usage, _} = live(conn, ~p"/usage?range=30d")
+    {:ok, usage, _} = live(conn, ~p"/spend?range=30d")
+    {:ok, context, _} = live(conn, ~p"/context?range=30d")
     {:ok, delivery, _} = live(conn, ~p"/delivery?range=30d")
     # The money cards of /usage and the attention cards of /attention load
     # after the page.
     render_async(attention)
     render_async(usage)
 
-    approvals = number(text(permissions, "#total-by-hand"), ~r/([\d,]+)/)
+    approvals = number(text(permissions, "#answer-text"), ~r/People approved ([\d,]+) tool/)
     assert approvals == 32
 
     assert number(
@@ -165,12 +166,28 @@ defmodule GearedWeb.MetricAgreementTest do
 
     pull_requests = number(text(delivery, "#stat-opened"), ~r/Agent pull requests\D*([\d,]+)/)
     assert pull_requests > 0
-    assert number(text(usage, "#stat-output"), ~r/[\d,]+ \/ ([\d,]+)/) == pull_requests
 
-    spend = money(text(usage, "#stat-cost"), ~r/\$([\d,]+\.\d\d)/)
+    spend = money(text(usage, "#answer-text"), ~r/Spend was \$([\d,]+\.\d\d)/)
     assert spend > 0
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
-    assert money(text(usage, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+    assert money(text(context, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+
+    # The spend of each person and the Unassigned row add up to the spend.
+    person_spend =
+      for td <-
+            usage
+            |> render()
+            |> LazyHTML.from_fragment()
+            |> LazyHTML.query("#cost-by-person-table tbody td:nth-child(2)") do
+        money(LazyHTML.text(td), ~r/\$([\d,]+\.\d\d)/)
+      end
+
+    assert length(person_spend) == 3
+    assert_in_delta Enum.sum(person_spend), spend, 0.01 * length(person_spend)
+
+    {:ok, adoption, _} = live(conn, ~p"/adoption?range=30d")
+    assert text(adoption, "#answer-text") =~ "2 people used the agents in the last 30 days"
+    assert text(context, "#answer-text") =~ "Context read again cost $"
 
     deliveries = number(text(home, "#total-deliveries-value"), ~r/([\d,]+)/)
     assert deliveries > 0
@@ -178,6 +195,8 @@ defmodule GearedWeb.MetricAgreementTest do
     # The answer sentence says the totals of the cards.
     hours = String.trim(text(home, "#total-human_hours-value"))
     assert text(home, "#review-period-human_hours") =~ hours
+    assert text(attention, "#answer-text") =~ "People spent #{hours} with agents"
+    assert text(attention, "#attention-total") =~ hours
 
     assert text(home, "#overall") =~
              "Agents delivered #{deliveries} changes for $#{:erlang.float_to_binary(spend, decimals: 2)} and #{hours} of your people."

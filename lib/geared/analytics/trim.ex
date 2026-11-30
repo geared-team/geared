@@ -218,7 +218,7 @@ defmodule Geared.Analytics.Trim do
         "context",
         "Most tokens are context read again",
         "#{round(read / total * 100)}% of the tokens were cache reads: context that long sessions read again on each turn. Shorter sessions and handoffs keep it small.",
-        view("/usage", filters),
+        view("/context", filters),
         savings
       )
     end
@@ -281,7 +281,7 @@ defmodule Geared.Analytics.Trim do
         "spend-without-commit",
         "#{round(total.idle_share * 100)}% of the spend made no commit",
         "Sessions without a commit or a pull request took #{round(total.idle_share * 100)}% of the spend. Research, reviews and operations count here, so check what those sessions did.",
-        view("/usage", filters)
+        view("/spend", filters)
       )
     end
   end

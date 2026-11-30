@@ -42,8 +42,7 @@ defmodule Geared.Analytics do
       measures: measures(filters),
       tool_results: tool_results(filters),
       api_errors: hours(filters, "coalesce(sum(api_errors), 0)"),
-      top_sessions: top_sessions(filters),
-      recent_sessions: recent_sessions(filters)
+      top_sessions: top_sessions(filters)
     }
   end
 
@@ -464,9 +463,12 @@ defmodule Geared.Analytics do
     |> Enum.map(&{&1.team, &1.cost})
   end
 
-  # Metric points are few, and some have no session (Codex), so the
-  # measures come from the raw points.
-  defp measures(filters) do
+  @doc """
+  The sums of the measures of the metric points in the filters, by name,
+  such as `edits_accepted` and `human_seconds`. Metric points are few, and
+  some have no session (Codex), so the measures come from the raw points.
+  """
+  def measures(filters) do
     from(p in MetricPoint,
       where: not is_nil(p.measure) and p.temporality == delta(),
       group_by: p.measure,
@@ -508,40 +510,6 @@ defmodule Geared.Analytics do
       """
     )
   end
-
-  defp recent_sessions(filters) do
-    sessions =
-      Rollups.all(
-        "session_hours",
-        filters,
-        """
-        SELECT session_id, max(agent) AS agent, max(team) AS team, min(first) AS started,
-          max(last) AS last_seen, sum(cost) AS cost,
-          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
-          coalesce(sum(commits), 0) AS commits
-        FROM rows WHERE events > 0 GROUP BY session_id
-        ORDER BY max(last) DESC LIMIT 20
-        """
-      )
-      |> Enum.map(&%{&1 | started: utc(&1.started), last_seen: utc(&1.last_seen)})
-
-    ids = Enum.map(sessions, & &1.session_id)
-
-    measures =
-      from(p in MetricPoint,
-        where: p.session_id in ^ids and not is_nil(p.measure) and p.temporality == delta(),
-        group_by: [p.session_id, p.measure],
-        select: {p.session_id, p.measure, sum(p.value)}
-      )
-      |> Repo.all()
-      |> Enum.group_by(&elem(&1, 0), fn {_, m, v} -> {m, v} end)
-      |> Map.new(fn {id, pairs} -> {id, Map.new(pairs)} end)
-
-    Enum.map(sessions, &Map.put(&1, :measures, Map.get(measures, &1.session_id, %{})))
-  end
-
-  defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
-  defp utc(t), do: t
 
   # Postgres makes the bucket list in the configured time zone, so Geared
   # needs no time zone database.

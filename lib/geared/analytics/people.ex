@@ -249,7 +249,9 @@ defmodule Geared.Analytics.People do
   @doc """
   Leverage, Cost and Slip of each person in the filters, from
   `Geared.Analytics.Overview.by_person/1`, so a person has the same
-  numbers as on the person page. Each row also has:
+  numbers as on the person page. Every person with a session in the
+  window has a row (`Geared.Analytics.Overview.blank_person/1` without a
+  delivery, human time or spend). Each row also has:
 
   - `sessions`: the sessions of the person in the window.
   - `previous`: the row of the person in the previous window of the same
@@ -298,8 +300,18 @@ defmodule Geared.Analytics.People do
       )
       |> Map.new(&{&1.person, &1.sessions})
 
-    for row <- Overview.by_person(filters, human[{filters.since, filters.until}]),
-        do: Map.put(row, :sessions, Map.get(sessions, row.person, 0))
+    rows = Overview.by_person(filters, human[{filters.since, filters.until}])
+    known = MapSet.new(rows, & &1.person)
+
+    # Every person with a session has a row, also without a delivery,
+    # human time or spend.
+    blank =
+      for {person, _} <- sessions,
+          person != nil,
+          not MapSet.member?(known, person),
+          do: Overview.blank_person(person)
+
+    for row <- rows ++ blank, do: Map.put(row, :sessions, Map.get(sessions, row.person, 0))
   end
 
   @doc """

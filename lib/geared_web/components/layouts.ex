@@ -749,11 +749,11 @@ defmodule GearedWeb.Layouts do
        ]},
       {"people", "People",
        [
-         {"People", "/people"},
+         {"Adoption", "/adoption"},
          {"Sessions", "/sessions"},
          {"Attention", "/attention"}
        ]},
-      {"cost", "Cost", [{"Usage", "/usage"}, {"Context", "/context"}]},
+      {"cost", "Cost", [{"Spend", "/spend"}, {"Context", "/context"}]},
       {"tooling", "Tooling",
        [
          {"Permissions", "/permissions"},
@@ -778,19 +778,30 @@ defmodule GearedWeb.Layouts do
   # pages have their own path, so they name the page above them.
   @drill_parents %{
     "/tool-failures" => {"/toolset", "Tool failures"},
-    "/waste" => {"/usage", "Waste"},
+    "/waste" => {"/context", "Waste"},
     "/labels" => {"/attention", "Labels"}
   }
+
+  # A path below a page whose leaf has another path: a person page is
+  # under Adoption.
+  @prefix_parents %{"/people" => "/adoption"}
 
   # The leaf of the current page and the label of its drill child, or nil.
   defp nav_place(nil, _leaves), do: {nil, nil}
 
   defp nav_place(path, leaves) do
     case {path in leaves, Map.fetch(@drill_parents, path), String.split(path, "/", trim: true)} do
-      {true, _, _} -> {path, nil}
-      {_, {:ok, {parent, label}}, _} -> {parent, label}
-      {_, _, [first, id]} -> {"/" <> first, short_label(id)}
-      _ -> {nil, nil}
+      {true, _, _} ->
+        {path, nil}
+
+      {_, {:ok, {parent, label}}, _} ->
+        {parent, label}
+
+      {_, _, [first, id]} ->
+        {Map.get(@prefix_parents, "/" <> first, "/" <> first), short_label(id)}
+
+      _ ->
+        {nil, nil}
     end
   end
 

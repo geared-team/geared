@@ -76,9 +76,14 @@ defmodule GearedWeb.DrillTest do
     })
   end
 
-  defp sessions_stat(view) do
-    {count, _href} = count_link(view, "#stat-sessions a")
-    count
+  # Each session of `sessions/2` costs $1, so the spend counts them.
+  defp spend(view) do
+    [usd] =
+      Regex.run(~r/Spend was \$([\d.]+)/, view |> element("#answer-text") |> render(),
+        capture: :all_but_first
+      )
+
+    String.to_float(usd)
   end
 
   defp session_rows(view),
@@ -146,7 +151,7 @@ defmodule GearedWeb.DrillTest do
     claude_events("f1", [fail, fail])
     claude_events("f2", [fail, {"claude_code.tool_result", [tool_name: "Bash", success: "true"]}])
 
-    {:ok, view, _html} = live(conn, ~p"/usage")
+    {:ok, view, _html} = live(conn, ~p"/spend")
     assert has_element?(view, "#tool-errors dd", "3 / 4")
 
     [href] = view |> doc() |> LazyHTML.query("#tool-errors dt a") |> LazyHTML.attribute("href")
@@ -222,22 +227,22 @@ defmodule GearedWeb.DrillTest do
       {:ok, view, _html} = live(conn, ~p"/sessions?team=web,api")
       assert session_rows(view) == 3
 
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web")
-      assert sessions_stat(view) == 2
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web")
+      assert spend(view) == 2.0
       # A team pill adds its team to the filter.
       assert has_element?(view, ~s(#team-api[href*="team=web%2Capi"]))
 
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web,api")
-      assert sessions_stat(view) == 3
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web,api")
+      assert spend(view) == 3.0
       assert has_element?(view, "#chip-team-web")
       assert has_element?(view, "#chip-team-api")
     end
 
     test "a team without data shows a message, not zeros", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web,nope")
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web,nope")
       assert has_element?(view, "#unknown-team", ~s("nope"))
-      refute has_element?(view, "#stat-sessions")
-      assert has_element?(view, ~s(#unknown-team a[href="/usage"]), "Show all teams")
+      refute has_element?(view, "#answer")
+      assert has_element?(view, ~s(#unknown-team a[href="/spend"]), "Show all teams")
 
       # New data does not load the page of a team without data.
       {:ok, view, _html} = live(conn, ~p"/delivery?team=nope")
@@ -248,12 +253,12 @@ defmodule GearedWeb.DrillTest do
     test "a lead in one team picks any team", %{conn: conn} do
       conn = log_in_user(conn, user_fixture(role: "lead", teams: ["web"]))
 
-      {:ok, view, _html} = live(conn, ~p"/usage")
-      assert sessions_stat(view) == 3
+      {:ok, view, _html} = live(conn, ~p"/spend")
+      assert spend(view) == 3.0
       assert has_element?(view, "#team-api")
 
-      {:ok, view, _html} = live(conn, ~p"/usage?team=api")
-      assert sessions_stat(view) == 1
+      {:ok, view, _html} = live(conn, ~p"/spend?team=api")
+      assert spend(view) == 1.0
     end
   end
 end

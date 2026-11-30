@@ -16,7 +16,7 @@ defmodule GearedWeb.Answers do
   """
 
   import GearedWeb.Format
-  alias GearedWeb.Metrics
+  alias GearedWeb.{DateRange, Metrics, PageAnswer}
 
   @doc """
   `context` has `github` (`:no_token`, `:no_links` or `:ok`), `coverage`
@@ -407,6 +407,87 @@ defmodule GearedWeb.Answers do
   defp changes(n), do: "#{n} changes"
 
   defp percent(share), do: "#{round(share * 100)}%"
+
+  # The answers of the area pages (`GearedWeb.PageAnswer`). Each takes the
+  # headline value of the window, the value of the previous window (nil
+  # when the data does not cover it), the `range` of the page and its
+  # `filters`.
+
+  @doc "The answer of the spend page."
+  def spend(now, before, range, filters) do
+    "Spend was #{Metrics.format(:spend, now)} #{Metrics.short(:spend)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:spend, now, before, filters)}."
+  end
+
+  @doc """
+  The forecast part of the spend answer, from `Geared.Analytics.Burn.burn/2`:
+  the forecast for the end of the month against the budget, or the spend
+  of the month against the budget without a forecast. Nil without both.
+  """
+  def spend_forecast(%{forecast: %{end: forecast}} = burn) do
+    month = Calendar.strftime(burn.today, "%B")
+
+    budget =
+      cond do
+        is_nil(burn.budget) -> ". No budget is set"
+        forecast <= burn.budget -> ", inside the budget of #{usd(burn.budget)}"
+        true -> ", over the budget of #{usd(burn.budget)}"
+      end
+
+    "The forecast for #{month} is #{usd(forecast)}#{budget}."
+  end
+
+  def spend_forecast(%{budget: budget} = burn) when is_number(budget),
+    do:
+      "#{usd(burn.spent)} of the #{usd(budget)} budget is spent in #{Calendar.strftime(burn.today, "%B")}."
+
+  def spend_forecast(_burn), do: nil
+
+  @doc """
+  The answer of the adoption page. `regular` is the count of active people
+  in the regular or daily stage (`Geared.Analytics.Stages`).
+  """
+  def adoption(now, before, regular, range, filters) do
+    {_, min} = List.keyfind(Geared.Analytics.Stages.cuts(), "regular", 0)
+    days = DateRange.trailing(range, "#{Geared.Analytics.Stages.window_days()} days")
+
+    "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} used them on #{min} or more days in the #{days}."
+  end
+
+  defp people(1), do: "1 person"
+  defp people(n), do: "#{Metrics.format(:active_people, n)} people"
+
+  @doc "The answer of the attention page, from the human hours."
+  def attention(now, before, range, filters) do
+    "People spent #{Metrics.format(:human_hours, now)} with agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:human_hours, now, before, filters)}."
+  end
+
+  @doc """
+  The answer of the context page, from the cost of the context read again
+  and `total`, the cost of all token types.
+  """
+  def context(_now, _before, total, range, _filters) when total == 0,
+    do: "No model request had a cost #{PageAnswer.window_words(range)}."
+
+  def context(now, before, total, range, filters) do
+    "#{Metrics.name(:context_cost)} cost #{Metrics.format(:context_cost, now)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:context_cost, now, before, filters)}. That is #{percent(now / total)} of the cost of all tokens."
+  end
+
+  @doc """
+  The answer of the permissions page. `removable` is the count of the
+  approvals by hand that a suggested allow rule would remove.
+  """
+  def permissions(now, before, removable, range, filters) do
+    prompts =
+      if now == 1,
+        do: "1 tool permission prompt",
+        else: "#{Metrics.format(:approvals_by_hand, now)} tool permission prompts"
+
+    "People approved #{prompts} by hand #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:approvals_by_hand, now, before, filters)}." <>
+      if(removable > 0,
+        do: " The allow rules that Geared suggests below would remove #{removable} of them.",
+        else: ""
+      )
+  end
 
   defp hours(h) when h < 1, do: "#{round(h * 60)} min"
   defp hours(h), do: "#{:erlang.float_to_binary(h * 1.0, decimals: 1)} h"

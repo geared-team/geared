@@ -325,6 +325,14 @@ defmodule Geared.Analytics.Overview do
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
   def total_spend(filters), do: filters |> spend() |> Map.values() |> Enum.sum_by(& &1.spend)
 
+  @doc """
+  The spend of each person in the window, as `{person, spend}`, from the
+  same rows as `total_spend/1`. The spend of sessions without a person has
+  the person nil.
+  """
+  def spend_by_person(filters),
+    do: for({person, s} <- spend(filters, "person"), do: {person, s.spend})
+
   defp spend(filters, group \\ "team"), do: filters |> spend_rows(group) |> sum_spend()
 
   # The spend of each team and UTC day, and the spend of sessions without a
@@ -394,6 +402,17 @@ defmodule Geared.Analytics.Overview do
       |> Map.delete(:team)
       |> Map.put(:person, person)
     end)
+  end
+
+  @doc """
+  The row of `by_person/2` for a person with no delivery, human time or
+  spend in the window, for example a person who only sent prompts.
+  """
+  def blank_person(person) do
+    person
+    |> numbers([], 0.0, 0.0, 0.0, [], MapSet.new())
+    |> Map.delete(:team)
+    |> Map.put(:person, person)
   end
 
   @doc "The windows `{since, until}` of the leverage map: the last `weeks` weeks, oldest first."

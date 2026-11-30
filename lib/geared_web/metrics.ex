@@ -129,6 +129,27 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :requests
     },
+    context_cost: %{
+      name: "Context read again",
+      base:
+        "cost of the cache read tokens: the context that the model reads again on each request, at API list price",
+      short: "cache read tokens",
+      unit: "USD",
+      format: &Format.usd/1,
+      direction: :neutral,
+      rate: false,
+      count: :requests
+    },
+    active_people: %{
+      name: "Active people",
+      base: "people with at least one session in the period",
+      short: "with a session",
+      unit: "people",
+      format: &Format.int/1,
+      direction: :up,
+      rate: false,
+      count: :active
+    },
     spend_per_person: %{
       name: "Spend per active person",
       base: "cost of all model requests divided by the active people",
@@ -430,6 +451,30 @@ defmodule GearedWeb.Metrics do
   def verdict_word(:worse), do: "worse"
   def verdict_word(:noise), do: "within noise"
   def verdict_word(:neutral), do: nil
+
+  @doc """
+  The change of `metric` from `before` to `now` in words, for the answer
+  sentence of a page: "12% more than the 30 days before". `previous`
+  names the previous window, for example "the 30 days before". Nil
+  without both values, or when `before` is 0 and the change has no
+  percent (`change/4`). A count says "fewer", an amount says "less".
+  """
+  def change_words(metric, now, before, previous) do
+    case change(metric, now, before) do
+      nil ->
+        nil
+
+      %{text: text} ->
+        [_arrow, amount] = String.split(text, " ", parts: 2)
+
+        cond do
+          now == before or amount in ["0%", "0.0 pts"] -> "the same as #{previous}"
+          now > before -> "#{amount} more than #{previous}"
+          get(metric).unit in ~w(USD hours duration percent) -> "#{amount} less than #{previous}"
+          true -> "#{amount} fewer than #{previous}"
+        end
+    end
+  end
 
   @doc "The change as one line of text, for example \"↑ 12%, better\"."
   def change_text(%{text: text, verdict: verdict}),

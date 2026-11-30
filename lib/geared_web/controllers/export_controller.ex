@@ -17,6 +17,9 @@ defmodule GearedWeb.ExportController do
     "pull-requests" => {GearedWeb.DeliveryLive, :team, "30d"},
     "people" => {GearedWeb.PeopleLive, :person, "30d"},
     "toolset" => {GearedWeb.ToolsetLive, :team, "30d"},
+    "permissions" => {GearedWeb.PermissionsLive, :team, "30d"},
+    "spend-by-person" => {GearedWeb.DashboardLive, :team, "30d"},
+    "supervision" => {GearedWeb.AttentionLive, :team, "30d"},
     "tool-failures" => {GearedWeb.ToolFailuresLive, :person, "30d"},
     "configs" => {GearedWeb.PracticesLive, :team, "90d"},
     "practices" => {GearedWeb.PracticesLive, :team, "90d"}

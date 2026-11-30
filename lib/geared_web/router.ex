@@ -24,8 +24,8 @@ defmodule GearedWeb.Router do
 
     live_session :pages, on_mount: [{GearedWeb.UserAuth, :require_authenticated}] do
       live "/", HomeLive
-      live "/usage", DashboardLive
-      live "/people", PeopleLive
+      live "/spend", DashboardLive
+      live "/adoption", PeopleLive
       live "/people/:person", PersonLive
       live "/setup", SetupLive
       live "/sessions", SessionsLive
@@ -57,6 +57,8 @@ defmodule GearedWeb.Router do
     get "/outcomes", OutcomesController, :show
     get "/drivers", PracticesController, :show
     get "/configs", PracticesController, :show
+    get "/usage", RedirectController, :show, assigns: %{to: "/spend"}
+    get "/people", RedirectController, :show, assigns: %{to: "/adoption"}
     get "/export/:table", ExportController, :show
 
     post "/sample-data", SampleDataController, :create

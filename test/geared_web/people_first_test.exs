@@ -99,7 +99,7 @@ defmodule GearedWeb.PeopleFirstTest do
   end
 
   # The pages with a team filter. /waste needs a kind and /practices a lead.
-  @pages ~w(/ /usage /people /people?view=team /sessions /permissions /practices /context
+  @pages ~w(/ /spend /adoption /sessions /permissions /practices /context
             /toolset /toolset?kind=mcp /toolset?kind=skill /tool-failures /delivery /attention /changes /health
             /waste?kind=no_commit)
 
@@ -142,10 +142,10 @@ defmodule GearedWeb.PeopleFirstTest do
     test "a lead sees every person, their sessions and their pages", %{lead: lead} do
       conn = log_in_user(build_conn(), lead)
 
-      {:ok, people, _} = live(conn, ~p"/people")
+      {:ok, people, _} = live(conn, ~p"/adoption")
 
       for person <- ~w(wendy arno wally),
-          do: assert(has_element?(people, "#people", person))
+          do: assert(has_element?(people, "#person-numbers", person))
 
       {:ok, page, _} = live(conn, ~p"/people/arno@acme.com")
       assert has_element?(page, "#recent", "asess")
@@ -168,7 +168,7 @@ defmodule GearedWeb.PeopleFirstTest do
       end
 
       assert {:error, {:live_redirect, %{to: "/people/wendy%40acme.com"}}} =
-               live(conn, ~p"/people")
+               live(conn, ~p"/adoption")
 
       {:ok, own, _} = live(conn, ~p"/people/wendy@acme.com")
       assert has_element?(own, "#who-can-see", "You, the admins and the leads")
@@ -206,7 +206,7 @@ defmodule GearedWeb.PeopleFirstTest do
       {:ok, filtered, _} = live(conn, ~p"/?team=web")
       assert has_element?(filtered, "#total-spend-value", "$5.00")
 
-      {:ok, people, _} = live(conn, ~p"/people")
+      {:ok, people, _} = live(conn, ~p"/adoption")
       assert has_element?(people, "#team-filter")
       assert has_element?(people, "#by-team")
     end

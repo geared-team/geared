@@ -1,8 +1,8 @@
 defmodule GearedWeb.PeopleSections do
   @moduledoc """
-  The per-person sections of the people page and the person page: the
-  table of Leverage, Cost and Slip by person with its map, the agent fleet
-  of a team, the weekly trend of one person and their agent profile.
+  The per-person sections of the adoption page and the person page: the
+  table of the numbers of each person, the points of the person map of the
+  home page, the weekly trend of one person and their agent profile.
   """
 
   use GearedWeb, :html
@@ -10,15 +10,16 @@ defmodule GearedWeb.PeopleSections do
   alias GearedWeb.{Metrics, PeopleViz}
 
   # {sort key, metric of `GearedWeb.Metrics`, row field}
+  # The totals come first, so their bars show without a scroll.
   @columns [
-    {"leverage", :leverage, :ratio},
-    {"cost", :cost_per_change, :spend_per_delivery},
-    {"slip", :escape_rate, :escape},
-    {"size", :median_size, :median_size},
     {"deliveries", :deliveries, :deliveries},
     {"hours", :human_hours, :human_hours},
     {"spend", :spend, :spend},
-    {"sessions", :sessions, :sessions}
+    {"sessions", :sessions, :sessions},
+    {"leverage", :leverage, :ratio},
+    {"cost", :cost_per_change, :spend_per_delivery},
+    {"slip", :escape_rate, :escape},
+    {"size", :median_size, :median_size}
   ]
 
   @doc "The first direction of a sort key: names from A to Z, numbers from the largest."
@@ -60,6 +61,14 @@ defmodule GearedWeb.PeopleSections do
   attr :href, :any, required: true, doc: "sort key and direction => the URL of the page"
   attr :range_query, :map, default: %{}, doc: "the window of the page, for the person links"
 
+  attr :stages, :map,
+    default: nil,
+    doc: "lower case person => the stage of `Geared.Analytics.People.adoption/2`, or nil"
+
+  attr :max, :map,
+    default: nil,
+    doc: "sort key => the largest value of the column, for a small bar in its cells, or nil"
+
   def numbers_table(assigns) do
     {deliveries, hours} = Geared.Analytics.People.min_sample()
     assigns = assign(assigns, columns: @columns, min_deliveries: deliveries, min_hours: hours)
@@ -73,6 +82,7 @@ defmodule GearedWeb.PeopleSections do
               <.sort_link key="person" label="Person" sort={@sort} dir={@dir} href={@href} />
             </.th>
             <.th :if={@teams}>Team</.th>
+            <.th :if={@stages}>Stage</.th>
             <.th :for={{key, metric, _} <- @columns} numeric>
               <span title={Metrics.label(metric)}>
                 <.sort_link
@@ -103,11 +113,21 @@ defmodule GearedWeb.PeopleSections do
               <span :if={!row.person} class="text-muted-foreground">No person in the data</span>
             </td>
             <td :if={@teams} class="py-2.5 pr-4">{@teams[row.person] || "–"}</td>
+            <td :if={@stages} class="py-2.5 pr-4 text-xs">
+              <span
+                :if={stage = row.person && @stages[String.downcase(row.person)]}
+                id={"stage-#{row.person}"}
+                class="flex items-center gap-2 whitespace-nowrap"
+              >
+                <PeopleViz.sparkline id={"spark-#{row.person}"} weeks={stage.weekly} />
+                {Geared.Analytics.Stages.label(stage.stage)}
+              </span>
+            </td>
             <td
               :for={{key, metric, field} <- @columns}
               class="py-2.5 pr-4 text-right tabular-nums last:pr-0"
             >
-              <.cell row={row} key={key} metric={metric} field={field} />
+              <.cell row={row} key={key} metric={metric} field={field} max={@max && @max[key]} />
             </td>
           </tr>
         </tbody>
@@ -160,6 +180,7 @@ defmodule GearedWeb.PeopleSections do
   attr :key, :string, required: true
   attr :metric, :atom, required: true
   attr :field, :atom, required: true
+  attr :max, :any, default: nil, doc: "the largest value of the column, for a small bar"
 
   # The table keeps only the count gate: a change is within noise when
   # either period is low confidence. An interval for each cell would be
@@ -180,6 +201,16 @@ defmodule GearedWeb.PeopleSections do
 
     ~H"""
     <span class={@low && "text-muted-foreground"}>{Metrics.format(@metric, @value)}</span>
+    <span
+      :if={@max && @max > 0}
+      class="ml-auto mt-1 block h-1.5 w-20 overflow-hidden rounded-full bg-muted"
+      aria-hidden="true"
+    >
+      <span
+        class="block h-full rounded-full bg-chart-2"
+        style={"width: #{share(@value || 0, @max)}%"}
+      />
+    </span>
     <.low_confidence
       :if={@low}
       id={"low-#{@key}-#{@row.person || "none"}"}
@@ -211,127 +242,6 @@ defmodule GearedWeb.PeopleSections do
             if(row.small.leverage, do: ", low confidence", else: "")
       }
     end
-  end
-
-  @fleet_colors ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"]
-
-  attr :fleet, :map, required: true, doc: "`Geared.Analytics.Profile.fleet/2`"
-  attr :bucket, :string, required: true
-
-  def fleet(assigns) do
-    rows = assigns.fleet.rows
-
-    top =
-      rows
-      |> Enum.group_by(&{&1.agent, &1.model}, & &1.spend)
-      |> Enum.sort_by(fn {_, spend} -> -Enum.sum(spend) end)
-      |> Enum.take(4)
-      |> Enum.map(&elem(&1, 0))
-      |> Enum.sort()
-
-    key = fn r -> if {r.agent, r.model} in top, do: {r.agent, r.model}, else: :other end
-
-    series =
-      Enum.zip_with(top, @fleet_colors, fn {agent, model} = k, color ->
-        {k, "#{model} (#{agent_label(agent)})", color}
-      end) ++
-        if(Enum.any?(rows, &(key.(&1) == :other)),
-          do: [{:other, "Other models", "var(--muted-foreground)"}],
-          else: []
-        )
-
-    values = fn measure ->
-      Enum.reduce(rows, %{}, fn r, acc ->
-        Map.update(
-          acc,
-          {r.bucket, key.(r)},
-          Map.fetch!(r, measure),
-          &(&1 + Map.fetch!(r, measure))
-        )
-      end)
-    end
-
-    label =
-      if assigns.bucket == "day",
-        do: &Calendar.strftime(&1, "%b %-d"),
-        else: &"Week of #{Calendar.strftime(&1, "%b %-d")}"
-
-    assigns =
-      assign(assigns,
-        series: series,
-        sessions: values.(:sessions),
-        spend: values.(:spend),
-        label: label
-      )
-
-    ~H"""
-    <div class="grid gap-3 sm:grid-cols-3">
-      <.stat id="fleet-mcp" label="MCP servers" value={"#{@fleet.mcp}"} hint="in use in the period" />
-      <.stat
-        id="fleet-commands"
-        label="Slash commands"
-        value={"#{@fleet.commands}"}
-        hint="in use in the period"
-      />
-      <.stat
-        id="fleet-subagents"
-        label="Subagent types"
-        value={"#{@fleet.subagents}"}
-        hint="in use in the period"
-      />
-    </div>
-    <div :if={@series != []} class="mt-4">
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <span class="text-muted-foreground">Measure:</span>
-        <.pill_group>
-          <button
-            :for={{m, text} <- [{"sessions", "Sessions"}, {"spend", "Spend"}]}
-            id={"fleet-by-#{m}"}
-            type="button"
-            aria-pressed={to_string(m == "sessions")}
-            class="fleet-measure rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-primary"
-            phx-click={
-              JS.set_attribute({"aria-pressed", "false"}, to: ".fleet-measure")
-              |> JS.set_attribute({"aria-pressed", "true"})
-              |> JS.hide(to: "#fleet-#{if m == "sessions", do: "spend", else: "sessions"}")
-              |> JS.show(to: "#fleet-#{m}")
-            }
-          >
-            {text}
-          </button>
-        </.pill_group>
-      </div>
-      <div id="fleet-sessions" class="mt-3">
-        <PeopleViz.stacked_area
-          id="fleet-chart-sessions"
-          label="Sessions by agent and model"
-          buckets={@fleet.buckets}
-          series={@series}
-          values={@sessions}
-          format={&int/1}
-          bucket_label={@label}
-        />
-      </div>
-      <div id="fleet-spend" class="mt-3 hidden">
-        <PeopleViz.stacked_area
-          id="fleet-chart-spend"
-          label="Spend by agent and model"
-          buckets={@fleet.buckets}
-          series={@series}
-          values={@spend}
-          format={&usd_short/1}
-          bucket_label={@label}
-        />
-      </div>
-    </div>
-    <.empty :if={@series == []}>No model requests in this period.</.empty>
-    <p class="mt-3 text-xs text-muted-foreground">
-      The four models with the most spend in the period have their own color. The other models are gray. A session that uses two models counts for each model, so the sessions of the models can add up to more than the sessions of the team. An MCP server is the server part of a tool name that starts with <code>mcp__</code>. Claude Code sends
-      <code>custom</code>
-      or <code>mcp</code>
-      for the slash commands of a project or of an MCP server, so each of these counts as one command.
-    </p>
-    """
   end
 
   @trend [

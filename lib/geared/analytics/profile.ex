@@ -56,61 +56,6 @@ defmodule Geared.Analytics.Profile do
     }
   end
 
-  @doc """
-  The fleet of a team view: the sessions and the spend of each agent and
-  model for each `bucket` (`"day"` or `"week"`) in the dashboard time zone,
-  and the counts of the distinct MCP servers, slash commands and subagent
-  types in use. Returns `%{buckets, rows, mcp, commands, subagents}`, with
-  `rows` as `%{bucket, agent, model, sessions, spend}`. Buckets without data
-  are in `buckets`, so every series has the same length. One query reads
-  the models and the subagent types, because `session_hour_models` has no
-  day rows and is slow over a long window.
-  """
-  def fleet(filters, bucket) when bucket in ["day", "week"] do
-    tz = Geared.Analytics.timezone()
-
-    {models, subagents} =
-      Rollups.all(
-        "session_hour_models",
-        filters,
-        """
-        SELECT false AS subagent, date_trunc($9, (hour AT TIME ZONE 'UTC') AT TIME ZONE $10) AS bucket,
-          agent, model, count(DISTINCT root) AS sessions, coalesce(sum(cost), 0) AS spend
-        FROM rows WHERE model IS NOT NULL GROUP BY 2, 3, 4
-        UNION ALL
-        SELECT DISTINCT true, NULL::timestamp, NULL, coalesce(agent_type, 'unknown'), 0, 0
-        FROM rows WHERE thread = 'subagent'
-        """,
-        [bucket, tz]
-      )
-      |> Enum.split_with(&(not &1.subagent))
-
-    buckets =
-      Geared.Repo.query!(
-        "SELECT generate_series(date_trunc($3, $1::timestamptz AT TIME ZONE $4), date_trunc($3, $2::timestamptz AT TIME ZONE $4), ('1 ' || $3)::interval)",
-        [filters.since, filters.until, bucket, tz]
-      ).rows
-      |> Enum.map(fn [b] -> NaiveDateTime.truncate(b, :second) end)
-
-    %{
-      buckets: buckets,
-      rows:
-        for(
-          r <- models,
-          do: %{
-            bucket: NaiveDateTime.truncate(r.bucket, :second),
-            agent: r.agent,
-            model: r.model,
-            sessions: r.sessions,
-            spend: r.spend
-          }
-        ),
-      mcp: length(mcp(filters)),
-      commands: length(commands(filters)),
-      subagents: length(subagents)
-    }
-  end
-
   defp models(filters) do
     Rollups.all(
       "session_hour_models",

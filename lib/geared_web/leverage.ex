@@ -90,6 +90,17 @@ defmodule GearedWeb.Leverage do
   end
 
   @doc """
+  The findings of the area of a page: the trim findings whose link opens
+  one of `paths`, with links that open the window of `range_query`.
+  """
+  def area_findings(filters, paths, range_query) do
+    filters
+    |> Analytics.findings()
+    |> Enum.filter(&(URI.parse(&1.link).path in paths))
+    |> Enum.map(&with_range(&1, range_query))
+  end
+
+  @doc """
   The finding with links that open the window of `range_query`, also a
   custom range that `Geared.Analytics.Trim` cannot name.
   """
@@ -250,7 +261,7 @@ defmodule GearedWeb.Leverage do
         <span class="ml-3 mr-1 inline-block size-2.5 rounded-sm bg-muted-foreground/50" />Autonomous: the agent runs alone, for example <code>claude -p</code>,
         <code>codex exec</code>
         or a CI job.
-        Leverage counts only the deliveries of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
+        Changes per human hour count only the deliveries of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
       </p>
     </.card>
 

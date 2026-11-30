@@ -72,7 +72,7 @@ defmodule GearedWeb.ToolFailuresLiveTest do
     session("s2", "web", "bo@acme.com", [{"Bash", false, nil}, {"Read", false, "ShellError"}])
     session("s3", "web", "cy@acme.com", [{"Bash", true, nil}])
 
-    {:ok, view, _html} = live(conn, ~p"/usage")
+    {:ok, view, _html} = live(conn, ~p"/spend")
 
     {:ok, view, _html} =
       view
