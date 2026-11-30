@@ -205,42 +205,6 @@ defmodule Geared.Analytics.People do
     end)
   end
 
-  @doc """
-  The sessions of each person in the window, with start, end and agent, and
-  the times of their commits and of the links to pull requests that merged.
-  For the session loom. A subagent thread is part of its main session.
-  """
-  def loom(filters) do
-    sessions =
-      Rollups.all(
-        "session_hours",
-        filters,
-        """
-        SELECT root AS id, person, max(agent) AS agent, min(first) AS start, max(last) AS finish
-        FROM rows WHERE events > 0 GROUP BY root, person
-        """
-      )
-      |> Enum.map(&%{&1 | start: utc(&1.start), finish: utc(&1.finish)})
-
-    ids = Enum.map(sessions, & &1.id)
-
-    marks =
-      from(e in Event,
-        left_join: p in Geared.Outcomes.PullRequest,
-        on: e.kind == "pull_request" and p.url == fragment("?->>'url'", e.data),
-        where:
-          e.session_id in ^ids and
-            (e.kind == "commit" or (e.kind == "pull_request" and p.state == "merged")),
-        select: {e.session_id, e.kind, e.time}
-      )
-      |> Repo.all()
-      |> Enum.group_by(&elem(&1, 0), fn {_, kind, time} -> {kind, time} end)
-
-    sessions
-    |> Enum.map(&Map.put(&1, :marks, Map.get(marks, &1.id, [])))
-    |> Enum.group_by(& &1.person)
-  end
-
   # The versioned threshold of the low confidence label (`config.exs`).
   @low_confidence Application.compile_env!(:geared, :low_confidence)
   @min_deliveries @low_confidence[:events]
