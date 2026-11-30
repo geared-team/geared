@@ -21,13 +21,13 @@ Geared shows three totals first. Every screen explains one of them or helps to c
 
 | Number | Question | Definition (registry name) | Needs |
 |---|---|---|---|
-| **Delivered** | What did the agents ship, and did it last? | Agent pull requests merged and agent commits pushed to the default branch (`deliveries`). The card also shows the count of delivered changes that escaped: reverted, failed checks or rolled back (`escaped`) | GitHub access or the hook |
+| **Delivered** | What did the agents ship, and did it last? | Agent pull requests merged and agent commits pushed to the default branch (`deliveries`). The card also shows the count of delivered changes that were reverted, failed their checks or were rolled back (`escaped`) | GitHub access or the hook |
 | **Spend** | What did it cost? | Cost of all model requests at API list price (`spend`) | OpenTelemetry |
 | **Human time** | How much time of our people did it take? | Time people spent with agents, counted once when two sessions run at the same time (`human_hours`) | OpenTelemetry |
 
 **Totals first, ratios second.** A total has a value for a team of any size and from the first day. Two of the three need only OpenTelemetry. A total does not jump when its base is small, and totals add up from a person to the org. A ratio has no value when its base is 0, and a reader cannot see which part of a ratio moved.
 
-**The ratios are the verdict, on the second line.** Under the totals, Home shows the ratios that answer "do the agents pay off?": cost per delivered change (`cost_per_change`), delivered changes per human hour (`leverage`) and the escaped share (`escape_rate`). Each ratio shows with its base, for example "2 of 40 escaped", not "5%". The answer sentence joins them: "Agents delivered 42 changes for $9,224 and 61 hours of your people. That is $220 for each change."
+**The ratios are the verdict, on the second line.** Under the totals, Home shows the ratios that answer "do the agents pay off?": cost per delivered change (`cost_per_change`), delivered changes per human hour (`leverage`) and the reverted or failed share (`escape_rate`). Each ratio shows with its base, for example "2 of 40 reverted or failed", not "5%". The answer sentence joins them: "Agents delivered 42 changes for $9,224 and 61 hours of your people. That is $220 for each change."
 
 **Spend is a shadow price for flat seats.** Geared prices tokens at the API list price. A team on flat seats pays a different amount, so the Spend card says "at API list price".
 
@@ -141,7 +141,7 @@ Every page has the same order, so a reader learns one layout.
 | Health | 2 | Done (Nov 30, 2026): Data health at `/data-health` in Workspace, and `/health` redirects. It answers "Can we trust the numbers?" with the people who send OpenTelemetry and the hook and the age of the newest event. Cards: the people who send each signal, the hook coverage (the same source as Delivery and its finding) and the signals of each person. Every empty card links to it |
 | Admin and Setup | 4 and 3 | Done (Nov 30, 2026): one ingest token for the org is the default, made on Setup without a team name. The admin page lists people first. Teams are an optional section. An admin can remove a team, and its tokens keep working without a team. |
 | Labels | 2 | Done (Nov 30, 2026): a drill page of Attention at `/labels`, with no nav entry. The tree shows it under Attention |
-| Person page | 8 | Stays a drill page. It opens with the coaching summary: stage, practices against the median of everyone (of the team when teams are on) and the person's totals. |
+| Person page | 8 | Done (Nov 30, 2026): it opens with the answer, the stage, the three totals with their change and "N of M reverted or failed", then changes per human hour and cost per change next to the median of everyone (of the team when teams are on), then the practices against the same median. Then the findings, changes per human hour week by week as one line, and the rows. 3 charts, no rank. The waterfall, money flow, Leverage map and loom went. The own page links to Labels |
 
 ## How we know it works
 
@@ -163,3 +163,4 @@ Every page has the same order, so a reader learns one layout.
 - Nov 30, 2026: Practices stays for admins and leads, as Drivers was.
 - Nov 30, 2026: the nav groups are People, Cost, Improve and Workspace, with Home and Delivery as top entries. The groups are not named after the three totals, because a page and its group then have the same name.
 - Nov 30, 2026: the sample data feature is removed. A migration deletes the sample rows that an install loaded and keeps all other rows.
+- Nov 30, 2026: the weekly digest leads with the three totals and their change, then the ratios on one line, then the top 3 findings, from the same cells as Home. Without teams, alerts and signals are for the org, and old team names do not split them.
