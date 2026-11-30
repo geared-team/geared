@@ -7,9 +7,9 @@ defmodule GearedWeb.LayoutsTest do
 
   @groups %{
     "outcomes" => ~w(delivery outcomes changes),
-    "people" => ~w(people sessions attention skills),
+    "people" => ~w(people sessions attention),
     "cost" => ~w(usage context),
-    "tooling" => ~w(permissions configs mcp health drivers),
+    "tooling" => ~w(permissions configs toolset health drivers),
     "workspace" => ~w(setup settings admin)
   }
 
@@ -90,7 +90,7 @@ defmodule GearedWeb.LayoutsTest do
     for {path, group, parent, label} <- [
           {~p"/people/#{"ana@acme.dev"}", "people", "people", "ana"},
           {~p"/sessions/00000000-0000-4000-8000-000000000001", "people", "sessions", "00000000"},
-          {~p"/tool-failures", "tooling", "mcp", "Tool failures"},
+          {~p"/tool-failures", "tooling", "toolset", "Tool failures"},
           {~p"/waste", "cost", "usage", "Waste"},
           {~p"/labels", "people", "attention", "Labels"}
         ] do

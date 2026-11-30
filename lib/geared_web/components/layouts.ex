@@ -752,15 +752,14 @@ defmodule GearedWeb.Layouts do
        [
          {"People", "/people"},
          {"Sessions", "/sessions"},
-         {"Attention", "/attention"},
-         {"Skills", "/skills"}
+         {"Attention", "/attention"}
        ]},
       {"cost", "Cost", [{"Usage", "/usage"}, {"Context", "/context"}]},
       {"tooling", "Tooling",
        [
          {"Permissions", "/permissions"},
          {"Configs", "/configs"},
-         {"MCP", "/mcp"},
+         {"Toolset", "/toolset"},
          {"Health", "/health"}
        ] ++
          drivers}
@@ -780,7 +779,7 @@ defmodule GearedWeb.Layouts do
   # is the name before the @ or the first 8 characters of the id. These
   # pages have their own path, so they name the page above them.
   @drill_parents %{
-    "/tool-failures" => {"/mcp", "Tool failures"},
+    "/tool-failures" => {"/toolset", "Tool failures"},
     "/waste" => {"/usage", "Waste"},
     "/labels" => {"/attention", "Labels"}
   }
