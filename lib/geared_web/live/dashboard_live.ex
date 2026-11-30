@@ -11,8 +11,8 @@ defmodule GearedWeb.DashboardLive do
   4. The findings of the area.
   5. The budget by month, the spend by person with the Unassigned row (the
      rows of the page, with pages and a CSV export), by team when the org
-     uses teams, the models with the unpriced mark, the seats, the costliest
-     sessions and the tool errors.
+     uses teams, the models with the unpriced mark, the seats and the costliest
+     sessions.
 
   A member sees the totals, not the spend or the names of other people.
   """
@@ -128,8 +128,6 @@ defmodule GearedWeb.DashboardLive do
       table: table,
       seats: Analytics.seats(filters, Seats.counts(), filters.until),
       priced: Analytics.priced(filters),
-      tool_calls: Enum.sum_by(s.tool_results, & &1.calls),
-      tool_failures: Enum.sum_by(s.tool_results, & &1.failures),
       unpriced: Enum.any?(s.models, &(is_nil(&1.cost) and &1.tokens > 0)),
       empty?: agents == []
     )
@@ -382,25 +380,6 @@ defmodule GearedWeb.DashboardLive do
           </.empty>
           <p class="mt-3 text-xs text-muted-foreground">
             Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
-          </p>
-        </.card>
-
-        <.card id="tool-errors" title="Tool errors">
-          <p class="mb-3 text-sm text-muted-foreground">
-            {int(@tool_failures)} failed of {int(@tool_calls)} tool calls ({share_label(
-              @tool_failures,
-              @tool_calls
-            )}). {int(@s.api_errors)} API errors.
-          </p>
-          <.rows rows={
-            for t <- Enum.take(Enum.filter(@s.tool_results, &(&1.failures > 0)), 8) do
-              {t.tool || "unknown tool", "#{t.failures} / #{t.calls}",
-               share_label(t.failures, t.calls), nil,
-               t.tool && Filters.path(@range, @access, "/tool-failures", tool: t.tool)}
-            end
-          } />
-          <p class="mt-3 text-xs text-muted-foreground">
-            A tool opens its sessions with a failed call. The numbers count calls.
           </p>
         </.card>
       </div>

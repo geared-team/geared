@@ -10,7 +10,9 @@ defmodule GearedWeb.ToolsetLive do
      from `Geared.Analytics.tool_results/1`. One freshness line.
   3. A kind switch (`kind`: `tool`, `mcp` or `skill`) and the charts of
      the kind: the most failures and the highest cost, or for skills the
-     people who installed and ran each skill and the highest cost.
+     people who installed and ran each skill and the highest cost. For
+     tools, the most failures card starts with the tool errors: the failed
+     calls of all tools and the API errors, as the spend page showed them.
   4. The tool failure findings (`Geared.Analytics.Trim.tool_failures/2`).
   5. One `GearedWeb.Table` of the kind, with export and drill links. A
      call count opens its sessions, and a failure count opens
@@ -194,6 +196,7 @@ defmodule GearedWeb.ToolsetLive do
       Analytics.concurrently(%{
         now: fn -> Analytics.tool_results(filters) end,
         before: fn -> previous && Analytics.tool_results(previous) end,
+        api_errors: fn -> kind == "tool" && Analytics.api_errors(filters) end,
         kind: fn -> rows(kind, filters) end
       })
 
@@ -205,6 +208,11 @@ defmodule GearedWeb.ToolsetLive do
       kind: kind,
       kinds: @kinds,
       answer: answer(data.now, data.before),
+      tool_errors: %{
+        calls: Enum.sum_by(data.now, & &1.calls),
+        failures: Enum.sum_by(data.now, & &1.failures),
+        api_errors: data.api_errors
+      },
       findings:
         data.now
         |> Trim.tool_failures(filters)
@@ -337,6 +345,12 @@ defmodule GearedWeb.ToolsetLive do
           <.installed skills={@installed} link={sessions_link(@range, @access)} />
         </.card>
         <.card :if={@kind != "skill"} id="most-failures" title="Most failures">
+          <p :if={@kind == "tool"} id="tool-errors" class="mb-3 text-sm text-muted-foreground">
+            {Table.count(@tool_errors.failures)} failed of {calls(@tool_errors.calls)} ({Metrics.format(
+              :tool_failure_rate,
+              if(@tool_errors.calls > 0, do: @tool_errors.failures / @tool_errors.calls)
+            )}). {int(@tool_errors.api_errors)} API errors.
+          </p>
           <.bars id="failure-bars" bars={@failure_bars} empty="No failed tool call in this period." />
           <p class="mt-3 text-xs text-muted-foreground">
             The failed calls of each {if @kind == "mcp", do: "MCP server", else: "tool"}, of all its calls. A bar opens the error kinds of the failures.

@@ -72,11 +72,11 @@ defmodule GearedWeb.ToolFailuresLiveTest do
     session("s2", "web", "bo@acme.com", [{"Bash", false, nil}, {"Read", false, "ShellError"}])
     session("s3", "web", "cy@acme.com", [{"Bash", true, nil}])
 
-    {:ok, view, _html} = live(conn, ~p"/spend")
+    {:ok, view, _html} = live(conn, ~p"/toolset")
 
     {:ok, view, _html} =
       view
-      |> element(~s(#tool-errors a[href^="/tool-failures"]), "Bash")
+      |> element(~s(#failure-bars-Bash a[href^="/tool-failures"]))
       |> render_click()
       |> follow_redirect(conn)
 

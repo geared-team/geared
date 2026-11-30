@@ -318,6 +318,29 @@ defmodule GearedWeb.CoreComponents do
     """
   end
 
+  @doc """
+  Renders the long explanation of a card behind a native `<details>`, so
+  the card shows only its short lines (rule 10 of `docs/vision.md`).
+  """
+  attr :id, :string, default: nil
+  attr :summary, :string, default: "How is this counted?"
+  attr :class, :any, default: "mt-3"
+  slot :inner_block, required: true
+
+  def how(assigns) do
+    ~H"""
+    <details id={@id} class={["group text-xs text-muted-foreground", @class]}>
+      <summary class="cursor-pointer select-none list-none hover:text-foreground">
+        <.icon
+          name="hero-chevron-right-micro"
+          class="size-3.5 transition-transform group-open:rotate-90"
+        /> {@summary}
+      </summary>
+      <div class="mt-1.5 space-y-1.5">{render_slot(@inner_block)}</div>
+    </details>
+    """
+  end
+
   @doc "Renders the low confidence label of a value with `n` events of its base."
   attr :id, :string, default: nil
   attr :n, :integer, required: true
