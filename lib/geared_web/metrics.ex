@@ -260,6 +260,7 @@ defmodule GearedWeb.Metrics do
   def per_hour(v), do: "#{Format.deliveries_per_hour(v)} / h"
   def percent(share), do: "#{round(share * 100)}%"
   def percent_tenths(share), do: "#{:erlang.float_to_binary(share * 100.0, decimals: 1)}%"
+  def hours(h) when h > 0 and h < 0.05, do: "<0.1 h"
   def hours(h), do: "#{:erlang.float_to_binary(h * 1.0, decimals: 1)} h"
   def lines(n) when round(n) == 1, do: "1 line"
   def lines(n), do: "#{round(n)} lines"
