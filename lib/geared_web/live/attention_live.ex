@@ -6,7 +6,8 @@ defmodule GearedWeb.AttentionLive do
   and people, the session modes, human attention and the work types
   (`GearedWeb.Leverage.attention_cards/1`), the turn classes, the active
   time that the agents report, and the supervision load of each person as
-  the rows. The cards after the flow load after it, so the page is not
+  the rows. The reverted or failed share by relay share is on the
+  practices page. The cards after the flow load after it, so the page is not
   slower. A member sees no row of another person.
   """
 
@@ -279,39 +280,6 @@ defmodule GearedWeb.AttentionLive do
           </p>
         </.card>
       </div>
-
-      <.card id="relay-slip" title={"#{Metrics.name(:escape_rate)} by relay share"}>
-        <.empty :if={@flow.bands == []}>No delivered sessions with turns in this period.</.empty>
-        <table :if={@flow.bands != []} class="w-full text-sm">
-          <thead>
-            <tr>
-              <.th>Relay share of the session</.th>
-              <.th numeric>Deliveries</.th>
-              <.th numeric>{Metrics.name(:escape_rate)}</.th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={b <- @flow.bands} id={"band-#{b.band}"} class="border-t border-border">
-              <td class="py-2 pr-4">
-                {b.label}
-                <.low_confidence
-                  :if={b.turns < TurnClasses.min_turns()}
-                  id={"band-#{b.band}-low-confidence"}
-                  n={b.turns}
-                  unit="turns"
-                />
-              </td>
-              <td class="py-2 pr-4 text-right tabular-nums">{b.deliveries}</td>
-              <td class="py-2 text-right tabular-nums">{Metrics.format(:escape_rate, b.escape)}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p class="mt-3 text-xs text-muted-foreground">
-          The delivered sessions with turns in this period, by the share of relay turns in their steering and relay turns. {Metrics.label(
-            :escape_rate
-          )}. This is a correlation, not a cause: a session with many relay turns can also be a harder task. A band with fewer than {TurnClasses.min_turns()} turns is low confidence.
-        </p>
-      </.card>
 
       <.card :if={@access.visible == :all} id="supervision" title="Supervision load">
         <div :if={@load_rows != []} class="mb-3">

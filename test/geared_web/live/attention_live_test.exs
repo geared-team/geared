@@ -47,7 +47,7 @@ defmodule GearedWeb.AttentionLiveTest do
     assert has_element?(view, "#attention-sankey-table", "Agent running")
     assert has_element?(view, "#attention-band")
     assert has_element?(view, "#attention-uncapped")
-    assert has_element?(view, "#relay-slip", "No delivered sessions")
+    refute has_element?(view, "#relay-slip")
 
     Geared.DataCase.min_turns(1)
     {:ok, view, _html} = live(conn, ~p"/attention")
@@ -120,37 +120,5 @@ defmodule GearedWeb.AttentionLiveTest do
     assert has_element?(view, "#turn-classes-big", "90.0%")
     assert has_element?(view, "#turn-classes-big", "10.0%")
     assert has_element?(view, "#turn-classes-big", "50")
-  end
-
-  test "a relay band with fewer turns than the minimum shows its values with the label", %{
-    conn: conn
-  } do
-    url = "https://github.com/acme/api/pull/1"
-    now = DateTime.utc_now(:second)
-
-    Geared.Ingest.hook(
-      %{
-        "session_id" => "a",
-        "tool_use_id" => "t-1",
-        "tool_input" => %{"command" => "gh pr create --fill"},
-        "tool_response" => %{"stdout" => url}
-      },
-      %{"x-geared-agent" => "claude_code"}
-    )
-
-    Geared.Fixtures.pull_request!(%{
-      url: url,
-      repo: "acme/api",
-      number: 1,
-      state: "merged",
-      opened_at: DateTime.add(now, -1800),
-      merged_at: now,
-      closed_at: now,
-      synced_at: now
-    })
-
-    {:ok, view, _html} = live(conn, ~p"/attention")
-    assert has_element?(view, "#band-low", "0%")
-    assert has_element?(view, "#band-low-low-confidence", "Low confidence: 1 turn")
   end
 end

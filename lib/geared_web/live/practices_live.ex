@@ -12,6 +12,10 @@ defmodule GearedWeb.PracticesLive do
      of each team (of the org when the org does not use teams) with the
      rank correlation of each practice with each outcome.
   4. What the data shows: the differences whose interval excludes 0.
+     Then the reverted or failed share of the delivered sessions by
+     their relay share (`Geared.Analytics.AttentionFlow.relay_bands/1`),
+     which moved from the attention page. The bands do not have the
+     with and without shape, so they stay a small table.
   5. Rows: one table of the comparisons with all metrics.
 
   A comparison is a practice, a skill that sessions ran, or a named
@@ -28,7 +32,7 @@ defmodule GearedWeb.PracticesLive do
   on_mount {GearedWeb.DateRange, "90d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{Configs, Drivers, SessionDrivers}
+  alias Geared.Analytics.{AttentionFlow, Configs, Drivers, SessionDrivers, TurnClasses}
   alias GearedWeb.{Metrics, Table}
 
   @impl true
@@ -60,6 +64,7 @@ defmodule GearedWeb.PracticesLive do
           Drivers.team_weeks(access, weeks, filters.until, if(teams?, do: :team, else: :org))
         end,
         configs: fn -> Configs.configs(filters) end,
+        relay: fn -> AttentionFlow.relay_bands(filters) end,
         synced: fn -> GearedWeb.Freshness.pull_requests() end
       })
 
@@ -73,6 +78,7 @@ defmodule GearedWeb.PracticesLive do
       team_weeks: length(data.weeks),
       cells: Drivers.matrix(data.weeks),
       configs: data.configs,
+      relay: data.relay,
       synced: data.synced,
       admin?: admin?(socket.assigns.current_scope)
     )
@@ -384,6 +390,44 @@ defmodule GearedWeb.PracticesLive do
             </.link>
           </li>
         </ul>
+      </.card>
+
+      <.card id="relay-slip" title={"#{Metrics.name(:escape_rate)} by relay share"}>
+        <.empty :if={@relay == []}>No delivered sessions with turns in this period.</.empty>
+        <table :if={@relay != []} class="w-full text-sm">
+          <thead>
+            <tr>
+              <.th>Relay share of the session</.th>
+              <.th numeric>Deliveries</.th>
+              <.th numeric>{Metrics.name(:escape_rate)}</.th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={b <- @relay} id={"band-#{b.band}"} class="border-t border-border">
+              <td class="py-2 pr-4">
+                {b.label}
+                <.low_confidence
+                  :if={b.turns < TurnClasses.min_turns()}
+                  id={"band-#{b.band}-low-confidence"}
+                  n={b.turns}
+                  unit="turns"
+                />
+              </td>
+              <td class="py-2 pr-4 text-right tabular-nums">{b.deliveries}</td>
+              <td class="py-2 text-right tabular-nums">{Metrics.format(:escape_rate, b.escape)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="mt-3 text-xs text-muted-foreground">
+          A relay turn is a continue, a retry or a pasted error. This is a correlation, not a cause.
+        </p>
+        <.how id="relay-slip-how">
+          <p>
+            The delivered sessions with turns in this period, by the share of relay turns in their steering and relay turns. {Metrics.label(
+              :escape_rate
+            )}. A session with many relay turns can also be a harder task. A band with fewer than {TurnClasses.min_turns()} turns is low confidence.
+          </p>
+        </.how>
       </.card>
 
       <.card
