@@ -23,7 +23,7 @@ Geared shows three totals first. Every screen explains one of them or helps to c
 |---|---|---|---|
 | **Delivered** | What did the agents ship, and did it last? | Agent pull requests merged and agent commits pushed to the default branch (`deliveries`). The card also shows the count of delivered changes that escaped: reverted, failed checks or rolled back (`escaped`) | GitHub access or the hook |
 | **Spend** | What did it cost? | Cost of all model requests at API list price (`spend`) | OpenTelemetry |
-| **Human time** | How much time of our people did it take? | Human attention in interactive sessions, merged over parallel sessions (`human_hours`) | OpenTelemetry |
+| **Human time** | How much time of our people did it take? | Time people spent with agents, counted once when two sessions run at the same time (`human_hours`) | OpenTelemetry |
 
 **Totals first, ratios second.** A total has a value for a team of any size and from the first day. Two of the three need only OpenTelemetry. A total does not jump when its base is small, and totals add up from a person to the org. A ratio has no value when its base is 0, and a reader cannot see which part of a ratio moved.
 
@@ -38,7 +38,7 @@ Geared shows three totals first. Every screen explains one of them or helps to c
 Geared reports at two grains: the whole org and each person. Teams are optional and off by default.
 
 - **No upkeep.** A person belongs to the org through the data that they send. Nobody keeps a list of teams up to date. Team lists drift, as GitHub teams do in most companies.
-- **Teams are an option.** The team filter and the team breakdowns show only after an admin creates teams. An org that keeps teams current gets them, and an org that does not loses nothing.
+- **Teams are an option.** The team filter and the team breakdowns show only after an admin creates a team on the admin page or adds a person to a team (`Geared.Accounts.teams?/0`). A team that the old setup page made does not count. An org that keeps teams current gets them, and an org that does not loses nothing.
 - **Access does not depend on teams.** Admins and leads see every person. A member sees the org totals and their own page, and their page says who can see it.
 
 **Adoption explains the totals.** A person who does not use agents adds no delivered work and no human time. So adoption (who uses agents, how often, with which practices) explains the totals. It is not a fourth number.
@@ -64,7 +64,7 @@ All readers enter through the same three totals. They differ in the grain and in
 | Manager who drives adoption | Human time and Delivered, by person | Explain | Who uses agents, how, and who can help others |
 | FinOps | Spend and cost per change | See | Spend against budget, allocation to people, models and repositories, the forecast |
 | Platform or internal tools engineer | Spend and Human time, by tool | Act, then prove | Which tools, permissions and settings slow agents or cost too much |
-| Developer | Their own totals and ratios | Explain | Their own page, compared with the team median, private by default |
+| Developer | Their own totals and ratios | Explain | Their own page, compared with the median of everyone (of their team when teams are on), private by default |
 
 ## Product rules
 
@@ -135,9 +135,9 @@ Every page has the same order, so a reader learns one layout.
 | Permissions | 5 | Keeps its cards and receives edit decisions. |
 | Changes | 5 | Stays. |
 | Health | 2 | Moves to Workspace as Data health. Every empty card links to it. |
-| Admin and Setup | 4 and 3 | One ingest token for the org is the default. Tokens per team and the team list become options for orgs that create teams. |
+| Admin and Setup | 4 and 3 | Done (Nov 30, 2026): one ingest token for the org is the default, made on Setup without a team name. The admin page lists people first. Teams are an optional section. An admin can remove a team, and its tokens keep working without a team. |
 | Labels | 2 | Becomes a drill from Attention and from the person page. |
-| Person page | 8 | Stays a drill page. It opens with the coaching summary: stage, practices against the team median and the person's three numbers. |
+| Person page | 8 | Stays a drill page. It opens with the coaching summary: stage, practices against the median of everyone (of the team when teams are on) and the person's totals. |
 
 ## How we know it works
 
@@ -156,3 +156,4 @@ Every page has the same order, so a reader learns one layout.
 
 - Nov 29, 2026: teams are optional and off by default. Pages report for the org and by person. Admins and leads see every person. A member sees the org totals and their own page.
 - Nov 30, 2026: Home leads with three totals: Delivered (with the escaped count), Spend and Human time. The ratios Leverage, cost per change and escape rate move to a second line with their bases. Totals have a value from the first day, do not jump on small bases and add up from a person to the org.
+- Nov 30, 2026: people first is built. Teams turn on only when an admin creates a team or adds a person to a team. Every role reads the org totals. Admins and leads see every person and every session. A member sees their own person page and no session or name of another person.
