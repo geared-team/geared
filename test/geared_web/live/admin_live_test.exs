@@ -10,7 +10,7 @@ defmodule GearedWeb.AdminLiveTest do
 
     user_fixture()
     assert {:error, {:redirect, %{to: "/users/log-in"}}} = live(conn, ~p"/")
-    assert redirected_to(get(conn, ~p"/people")) == ~p"/users/log-in"
+    assert redirected_to(get(conn, ~p"/adoption")) == ~p"/users/log-in"
   end
 
   test "an admin invites a person and puts them in a team", %{conn: conn} do

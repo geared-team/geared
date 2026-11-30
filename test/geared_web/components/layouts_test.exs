@@ -7,8 +7,8 @@ defmodule GearedWeb.LayoutsTest do
 
   @groups %{
     "outcomes" => ~w(delivery outcomes changes),
-    "people" => ~w(people sessions attention skills),
-    "cost" => ~w(usage context),
+    "people" => ~w(adoption sessions attention skills),
+    "cost" => ~w(spend context),
     "tooling" => ~w(permissions configs mcp health drivers),
     "workspace" => ~w(setup settings admin)
   }
@@ -18,7 +18,7 @@ defmodule GearedWeb.LayoutsTest do
   test "an admin sees every branch with its pages, and the branch of the page is open", %{
     conn: conn
   } do
-    {:ok, view, _} = live(admin(conn), ~p"/usage")
+    {:ok, view, _} = live(admin(conn), ~p"/spend")
 
     for {group, pages} <- @groups,
         page <- pages,
@@ -37,7 +37,7 @@ defmodule GearedWeb.LayoutsTest do
     assert has_element?(view, "#nav-closed-rules", ~s([id="nav-outcomes"]))
     refute has_element?(view, "#nav-closed-rules", ~s([id="nav-cost"]))
 
-    assert has_element?(view, "#nav-cost-pages #nav-link-usage[aria-current=page]")
+    assert has_element?(view, "#nav-cost-pages #nav-link-spend[aria-current=page]")
     refute has_element?(view, "#nav-link-context[aria-current]")
     refute has_element?(view, "#nav-drill")
     assert has_element?(view, "#nav-menu-button[aria-controls=sidebar]")
@@ -88,10 +88,10 @@ defmodule GearedWeb.LayoutsTest do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
     for {path, group, parent, label} <- [
-          {~p"/people/#{"ana@acme.dev"}", "people", "people", "ana"},
+          {~p"/people/#{"ana@acme.dev"}", "people", "adoption", "ana"},
           {~p"/sessions/00000000-0000-4000-8000-000000000001", "people", "sessions", "00000000"},
           {~p"/tool-failures", "tooling", "mcp", "Tool failures"},
-          {~p"/waste", "cost", "usage", "Waste"},
+          {~p"/waste", "cost", "context", "Waste"},
           {~p"/labels", "people", "attention", "Labels"}
         ] do
       {:ok, view, _} = live(conn, path)
@@ -121,7 +121,7 @@ defmodule GearedWeb.LayoutsTest do
     refute has_element?(view, "#nav-tree [aria-current=true]")
     refute has_element?(view, "#nav-tree #nav-link-home")
 
-    {:ok, view, _} = live(admin(conn), ~p"/usage")
+    {:ok, view, _} = live(admin(conn), ~p"/spend")
     refute has_element?(view, "#nav-link-home[aria-current]")
   end
 

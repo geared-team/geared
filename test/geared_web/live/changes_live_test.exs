@@ -38,7 +38,7 @@ defmodule GearedWeb.ChangesLiveTest do
     view |> element("#days-7") |> render_click()
     assert has_element?(view, "#days-7[aria-current]")
 
-    {:ok, usage, _} = live(conn, ~p"/usage?range=all")
+    {:ok, usage, _} = live(conn, ~p"/spend?range=all")
     assert has_element?(usage, "#chart-cost .marker")
 
     assert has_element?(

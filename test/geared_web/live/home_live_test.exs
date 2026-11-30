@@ -142,7 +142,7 @@ defmodule GearedWeb.HomeLiveTest do
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#total-spend-value", "$2.51")
 
-    {:ok, usage, _html} = live(conn, ~p"/usage")
+    {:ok, usage, _html} = live(conn, ~p"/spend")
     render_async(usage)
     assert has_element?(usage, "#cost-waste", "of $2.51")
   end
@@ -238,7 +238,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#total-deliveries-leverage", "4.00 / h")
     assert has_element?(view, "#by-team-platform", "4.00")
 
-    {:ok, people, _html} = live(conn, ~p"/people?range=7d")
+    {:ok, people, _html} = live(conn, ~p"/adoption?range=7d")
     assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "4.00 / h")
 
     {:ok, person, _html} = live(conn, ~p"/people/lev@acme.dev?range=7d")
@@ -329,7 +329,7 @@ defmodule GearedWeb.HomeLiveTest do
       ]
     })
 
-    {:ok, view, _html} = live(conn, ~p"/usage")
+    {:ok, view, _html} = live(conn, ~p"/spend")
     render_async(view)
     assert has_element?(view, "#cost-waste", "$2.50")
 
@@ -357,7 +357,7 @@ defmodule GearedWeb.HomeLiveTest do
   end
 
   test "people link to a page for each person with their loom", %{conn: conn} do
-    {:ok, people, _html} = live(conn, ~p"/people")
+    {:ok, people, _html} = live(conn, ~p"/adoption")
     assert has_element?(people, "#session-loom")
     assert has_element?(people, ~s(a[href^="/people/ana"]))
 

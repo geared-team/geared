@@ -181,8 +181,8 @@ defmodule GearedWeb.PersonLive do
           </span>
         </:subtitle>
         <:actions>
-          <.button navigate={~p"/people"} variant="ghost">
-            <.icon name="hero-arrow-left-micro" class="size-4" /> People
+          <.button navigate={~p"/adoption"} variant="ghost">
+            <.icon name="hero-arrow-left-micro" class="size-4" /> Adoption
           </.button>
         </:actions>
       </.page_header>

@@ -310,7 +310,7 @@ defmodule GearedWeb.HomeLive do
           </span>
           <.link
             :if={@access.visible == :all}
-            navigate={Filters.path(@range, @access, "/people")}
+            navigate={Filters.path(@range, @access, "/adoption")}
             class="font-medium text-accent-ink hover:underline"
           >
             Open the people table

@@ -512,7 +512,7 @@ defmodule Geared.Notify do
           {"/sessions", [tool_error: r.tool], "Open the sessions with failed #{r.tool} calls"}
 
         _ ->
-          {"/usage", [], "Open the usage page"}
+          {"/spend", [], "Open the spend page"}
       end
 
     payload(team, "Tool failure alert: #{rows_who(team)}: #{lines}", link, "24h")
@@ -549,7 +549,7 @@ defmodule Geared.Notify do
   defp payload(
          team,
          text,
-         {path, dims, label} \\ {"/usage", [], "Open the usage page"},
+         {path, dims, label} \\ {"/spend", [], "Open the spend page"},
          range \\ "30d"
        ) do
     query =

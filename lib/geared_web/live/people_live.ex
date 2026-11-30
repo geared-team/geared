@@ -328,7 +328,7 @@ defmodule GearedWeb.PeopleLive do
           teams={@person_teams}
           sort={@table.sort}
           dir={@table.dir}
-          href={&~p"/people?#{Map.merge(params(@range, @team, @view), %{sort: &1, dir: &2})}"}
+          href={&~p"/adoption?#{Map.merge(params(@range, @team, @view), %{sort: &1, dir: &2})}"}
           range_query={DateRange.query(@range)}
         />
         <.empty :if={@numbers == []} />
@@ -758,7 +758,7 @@ defmodule GearedWeb.PeopleLive do
           :for={{key, label} <- [{"people", "People"}, {"team", "Agent fleet"}]}
           id={"view-#{key}"}
           active={key == @view}
-          patch={~p"/people?#{params(@range, @team, key)}"}
+          patch={~p"/adoption?#{params(@range, @team, key)}"}
         >
           {label}
         </.pill>

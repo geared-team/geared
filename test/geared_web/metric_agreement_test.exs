@@ -146,7 +146,7 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, home, _} = live(conn, ~p"/?range=30d")
     {:ok, attention, _} = live(conn, ~p"/attention?range=30d")
     {:ok, permissions, _} = live(conn, ~p"/permissions?range=30d")
-    {:ok, usage, _} = live(conn, ~p"/usage?range=30d")
+    {:ok, usage, _} = live(conn, ~p"/spend?range=30d")
     {:ok, outcomes, _} = live(conn, ~p"/outcomes?range=30d")
     # The money cards of /usage and the attention cards of /attention load
     # after the page.

@@ -5,7 +5,7 @@ defmodule GearedWeb.DashboardLiveTest do
   import Geared.Fixtures
 
   test "shows new telemetry without a reload", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=all")
     assert has_element?(view, "#empty")
 
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
@@ -21,7 +21,7 @@ defmodule GearedWeb.DashboardLiveTest do
   test "the usage page and the person page open on the last 30 days", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
-    for path <- [~p"/usage", ~p"/people/ana@acme.dev"] do
+    for path <- [~p"/spend", ~p"/people/ana@acme.dev"] do
       {:ok, view, _html} = live(conn, path)
       assert has_element?(view, "#range-30d[aria-current]")
     end
@@ -30,7 +30,7 @@ defmodule GearedWeb.DashboardLiveTest do
   test "shows a change only when data covers the previous period", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=30d")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
     refute has_element?(view, "#stat-cost", "new")
   end
 
@@ -47,7 +47,7 @@ defmodule GearedWeb.DashboardLiveTest do
       %{"x-geared-agent" => "claude_code"}
     )
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=all")
     assert has_element?(view, "#stat-output", "0 / 1")
     refute has_element?(view, "#stat-output", "lines")
 
@@ -62,7 +62,7 @@ defmodule GearedWeb.DashboardLiveTest do
       synced_at: DateTime.utc_now(:second)
     })
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=all")
     assert has_element?(view, "#stat-output", "+10 / -2 lines")
   end
 
@@ -70,7 +70,7 @@ defmodule GearedWeb.DashboardLiveTest do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
     Geared.Ingest.ingest("logs", otlp("codex_logs"))
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=all")
     assert has_element?(view, "#models", "Codex")
 
     view |> element("#agent-claude_code") |> render_click()
@@ -81,7 +81,7 @@ defmodule GearedWeb.DashboardLiveTest do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
     {:ok, _} = Geared.Notify.save_setting(%{"budget_usd" => "10"})
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=30d")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
     # The two cards load after the page.
     render_async(view)
     assert has_element?(view, "#burn-summary", "$10.00 budget")
@@ -152,7 +152,7 @@ defmodule GearedWeb.DashboardLiveTest do
       "x-geared-agent" => "cursor"
     })
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=7d")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d")
 
     # $3.00 for platform and $1.00 Unassigned add up to the spend of $4.00.
     assert has_element?(view, "#stat-cost", "$4.00")

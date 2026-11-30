@@ -60,7 +60,7 @@ defmodule GearedWeb.Review do
     pull_requests: {"/outcomes#pull-requests", []},
     sessions: {"/sessions", []},
     approvals_by_hand: {"/permissions", []},
-    tool_failure_rate: {"/usage", []},
+    tool_failure_rate: {"/spend", []},
     agent_time: {"/sessions", []}
   }
 
@@ -407,7 +407,7 @@ defmodule GearedWeb.Review do
   end
 
   defp budget_signals(%{budget: budget} = burn, range_query, filters) when is_number(budget) do
-    href = Filters.path(range_query, filters, "/usage")
+    href = Filters.path(range_query, filters, "/spend")
 
     cond do
       burn.spent >= budget ->

@@ -203,7 +203,7 @@ defmodule GearedWeb.ContextLive do
           </span>
         </p>
         <p id="savings-not-spend" class="mt-2 text-sm text-muted-foreground">
-          These are estimates, not measured spend. Geared never adds them to the spend totals or to the spend with no lasting code on the Usage page, which counts spend that already happened.
+          These are estimates, not measured spend. Geared never adds them to the spend totals or to the spend with no lasting code, which counts spend that already happened.
         </p>
       </.card>
 

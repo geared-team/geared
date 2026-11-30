@@ -119,7 +119,10 @@ defmodule GearedWeb.PeopleAccessTest do
              )
 
     conn = log_in_user(build_conn(), member)
-    assert {:error, {:live_redirect, %{to: "/people/wendy%40acme.com"}}} = live(conn, ~p"/people")
+
+    assert {:error, {:live_redirect, %{to: "/people/wendy%40acme.com"}}} =
+             live(conn, ~p"/adoption")
+
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people/wally@acme.com")
 
     {:ok, own, _} = live(conn, ~p"/people/wendy@acme.com")
@@ -216,7 +219,7 @@ defmodule GearedWeb.PeopleAccessTest do
     assert has_element?(home, "#by-team-data", "$5.00")
     refute render(home) =~ "Fewer than"
 
-    assert {:error, {:live_redirect, %{to: "/people/mo%40acme.com"}}} = live(conn, ~p"/people")
+    assert {:error, {:live_redirect, %{to: "/people/mo%40acme.com"}}} = live(conn, ~p"/adoption")
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people/dana@acme.com")
     assert people(People.numbers(filters(mo))) == []
   end
@@ -227,11 +230,11 @@ defmodule GearedWeb.PeopleAccessTest do
     assert %{spend: 21.0} = Enum.find(rows, &(&1.person == "pat@acme.com"))
 
     conn = log_in_user(build_conn(), lead)
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#person-numbers-arno\\@acme\\.com", "$7.00")
     assert has_element?(view, "#person-map-chart")
 
-    {:ok, team, _} = live(conn, ~p"/people?view=team")
+    {:ok, team, _} = live(conn, ~p"/adoption?view=team")
     assert has_element?(team, "#fleet-chart-sessions")
     assert has_element?(team, "#fleet-subagents", "0")
 
@@ -254,7 +257,7 @@ defmodule GearedWeb.PeopleAccessTest do
     conn = log_in_user(build_conn(), admin)
 
     # The table opens sorted by name, and an output column stays a choice.
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#sort-person .hero-chevron-up-micro")
     assert has_element?(view, ~s(#sort-leverage[href*="sort=leverage"][href*="dir=desc"]))
 
@@ -265,7 +268,7 @@ defmodule GearedWeb.PeopleAccessTest do
              "person-numbers-wendy@acme.com"
            ]
 
-    {:ok, view, _} = live(conn, ~p"/people?sort=spend&dir=desc")
+    {:ok, view, _} = live(conn, ~p"/adoption?sort=spend&dir=desc")
 
     assert row_ids(view) == [
              "person-numbers-pat@acme.com",
@@ -294,7 +297,7 @@ defmodule GearedWeb.PeopleAccessTest do
     assert %{spend: 3.0, deliveries: 1, previous: %{spend: 6.0, deliveries: 1}} = wendy
     assert wendy.small.cost
 
-    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/people?range=7d")
+    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/adoption?range=7d")
 
     [row] =
       view

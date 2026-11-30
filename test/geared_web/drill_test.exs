@@ -146,7 +146,7 @@ defmodule GearedWeb.DrillTest do
     claude_events("f1", [fail, fail])
     claude_events("f2", [fail, {"claude_code.tool_result", [tool_name: "Bash", success: "true"]}])
 
-    {:ok, view, _html} = live(conn, ~p"/usage")
+    {:ok, view, _html} = live(conn, ~p"/spend")
     assert has_element?(view, "#tool-errors dd", "3 / 4")
 
     [href] = view |> doc() |> LazyHTML.query("#tool-errors dt a") |> LazyHTML.attribute("href")
@@ -239,22 +239,22 @@ defmodule GearedWeb.DrillTest do
       {:ok, view, _html} = live(conn, ~p"/sessions?team=web,api")
       assert session_rows(view) == 3
 
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web")
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web")
       assert sessions_stat(view) == 2
       # A team pill adds its team to the filter.
       assert has_element?(view, ~s(#team-api[href*="team=web%2Capi"]))
 
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web,api")
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web,api")
       assert sessions_stat(view) == 3
       assert has_element?(view, "#chip-team-web")
       assert has_element?(view, "#chip-team-api")
     end
 
     test "a team without data shows a message, not zeros", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web,nope")
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web,nope")
       assert has_element?(view, "#unknown-team", ~s("nope"))
       refute has_element?(view, "#stat-sessions")
-      assert has_element?(view, ~s(#unknown-team a[href="/usage"]), "Show all teams")
+      assert has_element?(view, ~s(#unknown-team a[href="/spend"]), "Show all teams")
 
       # New data does not load the page of a team without data.
       {:ok, view, _html} = live(conn, ~p"/outcomes?team=nope")
@@ -265,11 +265,11 @@ defmodule GearedWeb.DrillTest do
     test "a lead in one team picks any team", %{conn: conn} do
       conn = log_in_user(conn, user_fixture(role: "lead", teams: ["web"]))
 
-      {:ok, view, _html} = live(conn, ~p"/usage")
+      {:ok, view, _html} = live(conn, ~p"/spend")
       assert sessions_stat(view) == 3
       assert has_element?(view, "#team-api")
 
-      {:ok, view, _html} = live(conn, ~p"/usage?team=api")
+      {:ok, view, _html} = live(conn, ~p"/spend?team=api")
       assert sessions_stat(view) == 1
     end
   end

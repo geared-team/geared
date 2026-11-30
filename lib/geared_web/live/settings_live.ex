@@ -408,7 +408,7 @@ defmodule GearedWeb.SettingsLive do
         </.form>
         <p id="region-state" class="mt-3 text-xs text-muted-foreground">
           {if @region,
-            do: "The forecast on the usage page uses the public holidays of #{@region}.",
+            do: "The forecast on the spend page uses the public holidays of #{@region}.",
             else: "No holiday region. The forecast counts public holidays as normal days."} With a region, a past holiday counts as a normal day of the same weekday. A holiday in the rest of the month costs as much as a past holiday. This setting is for the whole install.
         </p>
       </.card>
@@ -471,7 +471,7 @@ defmodule GearedWeb.SettingsLive do
           </.button>
         </.form>
         <p class="mt-3 text-xs text-muted-foreground">
-          The number of paid seats of each agent, for the whole organization. The people page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
+          The number of paid seats of each agent, for the whole organization. The spend page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
         </p>
       </.card>
     </Layouts.app>

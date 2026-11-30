@@ -33,13 +33,13 @@ defmodule GearedWeb.PeopleLiveTest do
   test "the people page shows seats and the supervision load of each person and team", %{
     conn: conn
   } do
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#seats-claude_code", "3")
     assert has_element?(view, "#supervision-table a", "redacted-user.email")
     refute has_element?(view, "#supervision-table", "probe")
 
     Geared.AccountsFixtures.team_fixture("probe")
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#supervision-table", "probe")
 
     # A session without a team has no roster.
@@ -47,7 +47,7 @@ defmodule GearedWeb.PeopleLiveTest do
   end
 
   test "one person shows their numbers, with one row for everyone without teams", %{conn: conn} do
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
 
     assert has_element?(view, "#stat-active", "1")
     assert has_element?(view, "#chart-weekly")
@@ -60,7 +60,7 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#turn-classes-none-low-confidence", "Low confidence")
 
     Geared.AccountsFixtures.team_fixture("probe")
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#by-team-probe", "1")
   end
 
@@ -68,7 +68,7 @@ defmodule GearedWeb.PeopleLiveTest do
     to = Date.add(Date.utc_today(), -8)
     range = %{from: Date.to_iso8601(Date.add(to, -6)), to: Date.to_iso8601(to)}
 
-    {:ok, view, _} = live(conn, ~p"/people?#{range}")
+    {:ok, view, _} = live(conn, ~p"/adoption?#{range}")
 
     assert has_element?(
              view,
@@ -78,9 +78,9 @@ defmodule GearedWeb.PeopleLiveTest do
 
     refute has_element?(view, "#session-loom title")
     refute has_element?(view, "#supervision-table", "probe")
-    assert has_element?(view, ~s(#range-7d[href="/people?range=7d"]))
+    assert has_element?(view, ~s(#range-7d[href="/adoption?range=7d"]))
 
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#loom", "Session loom: last 7 days")
     assert has_element?(view, "#session-loom title", "Claude Code")
     # A person link opens the same window, so the person page shows the same numbers.
@@ -88,12 +88,12 @@ defmodule GearedWeb.PeopleLiveTest do
   end
 
   test "the parallel sessions chart is in the team view", %{conn: conn} do
-    {:ok, view, _} = live(conn, ~p"/people?view=team")
+    {:ok, view, _} = live(conn, ~p"/adoption?view=team")
     assert has_element?(view, "#parallel")
     # The only session has no delivery, so no team week has a Leverage.
     assert has_element?(view, "#parallel-not-enough", "this view has 0")
 
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
     refute has_element?(view, "#parallel")
   end
 
@@ -121,7 +121,7 @@ defmodule GearedWeb.PeopleLiveTest do
     end
 
     Geared.AccountsFixtures.team_fixture("big")
-    {:ok, view, _} = live(conn, ~p"/people")
+    {:ok, view, _} = live(conn, ~p"/adoption")
 
     # The first turn of each person says too little, so 5 of 50 turns are
     # unclassified.
