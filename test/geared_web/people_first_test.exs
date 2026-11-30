@@ -98,9 +98,9 @@ defmodule GearedWeb.PeopleFirstTest do
     end
   end
 
-  # The pages with a team filter. /waste needs a kind and /drivers a lead.
-  @pages ~w(/ /usage /people /people?view=team /sessions /permissions /configs /context /skills
-            /mcp /tool-failures /outcomes /delivery /attention /drivers /changes /health
+  # The pages with a team filter. /waste needs a kind and /practices a lead.
+  @pages ~w(/ /usage /people /people?view=team /sessions /permissions /practices /context /skills
+            /mcp /tool-failures /outcomes /delivery /attention /changes /health
             /waste?kind=no_commit)
 
   describe "an org without teams" do
@@ -159,7 +159,7 @@ defmodule GearedWeb.PeopleFirstTest do
       {:ok, home, _} = live(conn, ~p"/")
       assert has_element?(home, "#total-spend-value", "$15.00")
 
-      for page <- @pages -- ["/drivers"] do
+      for page <- @pages -- ["/practices"] do
         {:ok, view, _} = open(conn, page)
         html = render(view)
 

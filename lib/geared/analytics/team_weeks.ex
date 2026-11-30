@@ -48,7 +48,9 @@ defmodule Geared.Analytics.TeamWeeks do
   - The three turn practices need `TurnClasses.min_turns/0` human turns
     in the week, as the turn classes do. Else they are nil.
 
-  The rows count all agents.
+  The rows count all agents. With `by: :org`, each row has team nil and
+  holds the whole org, for an org that does not use teams
+  (`Geared.Accounts.teams?/0`).
   """
 
   import Ecto.Query
@@ -74,16 +76,17 @@ defmodule Geared.Analytics.TeamWeeks do
   @doc """
   The rows of the weeks `first..last` around `anchor`, for the teams of
   `filters` (`teams`). Each row has `team`, `week` (the index), `since`
-  and `until`, and the numbers of the module doc.
+  and `until`, and the numbers of the module doc. `by` is `:team`, one row
+  for each team and week, or `:org`, one row for each week with team nil.
   """
-  def rows(filters, anchor, first, last) when first <= last do
+  def rows(filters, anchor, first, last, by \\ :team) when first <= last do
     {since, _} = window(anchor, first)
     {_, until} = window(anchor, last)
     f = Map.merge(filters, %{since: since, until: until, person: nil, agent: nil})
 
     parts =
-      [&spend/2, &human/2, &turns/2, &approvals/2, &mcp/2, &deliveries/2]
-      |> Task.async_stream(& &1.(f, anchor), timeout: :infinity)
+      [&spend/3, &human/3, &turns/3, &approvals/3, &mcp/3, &deliveries/3]
+      |> Task.async_stream(& &1.(f, anchor, by), timeout: :infinity)
       |> Enum.map(fn {:ok, part} -> part end)
 
     [spend, human, turns, approvals, mcp, deliveries] = parts
@@ -132,18 +135,22 @@ defmodule Geared.Analytics.TeamWeeks do
     }
   end
 
+  # The team column of a query: NULL when the rows hold the whole org.
+  defp team(:org, _column), do: "NULL::text"
+  defp team(:team, column), do: column
+
   defp bin(column), do: "floor(extract(epoch FROM #{column} - $9::timestamp) / #{@week})::int"
 
   defp by_key(rows, fun), do: Map.new(rows, &{{&1.team, &1.week}, fun.(&1)})
 
   # The spend of `Geared.Analytics.Overview` and the sessions, from the hour
   # rows.
-  defp spend(filters, anchor) do
+  defp spend(filters, anchor, by) do
     Rollups.all(
       "session_hours",
       filters,
       """
-      SELECT team, #{bin("hour")} AS week,
+      SELECT #{team(by, "team")} AS team, #{bin("hour")} AS week,
         coalesce(sum(cost) FILTER (WHERE requests > 0), 0)::float8 AS spend,
         count(DISTINCT root) AS sessions
       FROM rows GROUP BY 1, 2
@@ -156,14 +163,14 @@ defmodule Geared.Analytics.TeamWeeks do
 
   # The human time of `Geared.Analytics.Timing`, cut at the weeks, and the
   # run time of the sessions in it.
-  defp human(filters, anchor) do
+  defp human(filters, anchor, by) do
     Rollups.all(
       "session_spans",
       filters,
       """
       , h AS (#{Timing.human_sql()}),
       c AS (
-        SELECT h.team, h.who, b.week,
+        SELECT #{team(by, "h.team")} AS team, h.who, b.week,
           greatest(h.s, $9::timestamp + b.week * interval '7 days') AS s,
           least(h.f, $9::timestamp + (b.week + 1) * interval '7 days') AS f
         FROM h CROSS JOIN LATERAL generate_series(
@@ -187,16 +194,17 @@ defmodule Geared.Analytics.TeamWeeks do
   end
 
   # The turn practices, from one count for each distinct feature tuple.
-  defp turns(filters, anchor) do
+  defp turns(filters, anchor, by) do
     features = Enum.map_join(TurnClasses.features(), ", ", &Atom.to_string/1)
 
     Rollups.all(
       "session_turns",
       filters,
       """
-      SELECT team, #{bin("started_at")} AS week, #{features}, count(*) AS turns
+      SELECT #{team(by, "team")} AS team, #{bin("started_at")} AS week, #{features},
+        count(*) AS turns
       FROM rows WHERE interactive AND started_at >= $1 AND started_at < $2
-      GROUP BY team, week, #{features}
+      GROUP BY 1, 2, #{features}
       """,
       [anchor]
     )
@@ -255,12 +263,13 @@ defmodule Geared.Analytics.TeamWeeks do
     end
   end
 
-  defp approvals(filters, anchor) do
+  defp approvals(filters, anchor, by) do
     Rollups.all(
       "session_hour_decisions",
       filters,
       """
-      SELECT team, #{bin("hour")} AS week, sum(by_user) AS by_user, sum(automatic) AS automatic
+      SELECT #{team(by, "team")} AS team, #{bin("hour")} AS week, sum(by_user) AS by_user,
+        sum(automatic) AS automatic
       FROM rows GROUP BY 1, 2
       """,
       [anchor]
@@ -269,14 +278,15 @@ defmodule Geared.Analytics.TeamWeeks do
   end
 
   # The distinct MCP servers of each session, summed over the sessions
-  # that used one. `rows/4` divides by all sessions of the week.
-  defp mcp(filters, anchor) do
+  # that used one. `rows/5` divides by all sessions of the week.
+  defp mcp(filters, anchor, by) do
     Rollups.all(
       "session_hour_tools",
       filters,
       """
       SELECT team, week, sum(servers) AS servers FROM (
-        SELECT team, #{bin("hour")} AS week, root, count(DISTINCT split_part(tool, '__', 2)) AS servers
+        SELECT #{team(by, "team")} AS team, #{bin("hour")} AS week, root,
+          count(DISTINCT split_part(tool, '__', 2)) AS servers
         FROM rows WHERE starts_with(tool, 'mcp__') AND calls + size_calls > 0 GROUP BY 1, 2, 3
       ) s GROUP BY 1, 2
       """,
@@ -288,7 +298,7 @@ defmodule Geared.Analytics.TeamWeeks do
   # The deliveries of `Geared.Analytics.Overview`: agent pull requests that
   # merged in the window (with the session of their first link) and direct
   # pushes, with the team and the mode of their session.
-  defp deliveries(filters, anchor) do
+  defp deliveries(filters, anchor, by) do
     deploy_repos = Deployments.deploy_repos()
 
     prs =
@@ -328,19 +338,22 @@ defmodule Geared.Analytics.TeamWeeks do
     ids = Enum.map(all, & &1.session_id)
     modes = Modes.of(ids)
 
-    teams =
-      from(f in SessionFacts,
-        where: f.session_id in ^Enum.uniq(ids),
-        group_by: f.session_id,
-        select: {f.session_id, max(f.otel_team)}
-      )
-      |> Repo.all()
-      |> Map.new()
+    teams = if by == :team, do: session_teams(ids), else: %{}
 
     Enum.group_by(
       all,
       &{teams[&1.session_id], Integer.floor_div(DateTime.diff(&1.at, anchor), @week)},
       &%{mode: modes[&1.session_id], escaped: Deployments.escaped?(&1, deploy_repos)}
     )
+  end
+
+  defp session_teams(ids) do
+    from(f in SessionFacts,
+      where: f.session_id in ^Enum.uniq(ids),
+      group_by: f.session_id,
+      select: {f.session_id, max(f.otel_team)}
+    )
+    |> Repo.all()
+    |> Map.new()
   end
 end

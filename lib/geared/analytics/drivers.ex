@@ -1,12 +1,13 @@
 defmodule Geared.Analytics.Drivers do
   @moduledoc """
   Which practices go with better outcomes: for each practice and outcome,
-  the rank correlation over the team weeks (`Geared.Analytics.TeamWeeks`).
+  the rank correlation over the team weeks (`Geared.Analytics.TeamWeeks`),
+  or over the weeks of the org when the org does not use teams.
 
   - A cell is the Spearman correlation of the practice and the outcome
-    over the team weeks with both values, with a 95% interval
+    over the weeks with both values, with a 95% interval
     (`Geared.Analytics.Stats.spearman/1`).
-  - A cell has no color when it has fewer than #{30} team weeks, when the
+  - A cell has no verdict when it has fewer than #{30} weeks, when the
     practice or the outcome does not vary, or when the interval includes
     zero.
   - The weeks of one team are not independent, and a third factor (the
@@ -20,20 +21,17 @@ defmodule Geared.Analytics.Drivers do
   @min_trend 20
 
   @practices [
-    {:plan_share, "Plan mode share", :share},
-    {:claude_md, "CLAUDE.md size", :not_collected},
-    {:mcp_servers, "MCP servers per session", :number},
-    {:auto_approve, "Auto-approve share", :share},
-    {:relay_share, "Relay share of prompts", :share},
-    {:prompt_length, "Median prompt length", :bucket},
-    {:parallel, "Parallel sessions", :number}
+    {:plan_share, "Share of turns in plan mode"},
+    {:mcp_servers, "MCP servers per session"},
+    {:auto_approve, "Share of tool calls approved by a rule"},
+    {:relay_share, "Share of prompts that only continue, retry or paste an error"},
+    {:prompt_length, "Median prompt length"},
+    {:parallel, "Parallel sessions, on average at the same time"}
   ]
 
-  @outcomes [
-    {:leverage, "Leverage", :ratio},
-    {:cost, "Cost", :usd},
-    {:slip, "Slip", :share}
-  ]
+  # Each outcome of `Geared.Analytics.TeamWeeks` and its metric in the
+  # registry (`GearedWeb.Metrics`), which gives its name.
+  @outcomes [leverage: :leverage, cost: :cost_per_change, slip: :escape_rate]
 
   def practices, do: @practices
   def outcomes, do: @outcomes
@@ -56,35 +54,35 @@ defmodule Geared.Analytics.Drivers do
 
   def trend(_pairs), do: nil
 
-  @doc "The team weeks of the last `weeks` weeks before `now`, for the filters."
-  def team_weeks(filters, weeks, now \\ DateTime.utc_now()),
-    do: TeamWeeks.rows(filters, TeamWeeks.anchor(now), -weeks, -1)
+  @doc """
+  The weeks of the last `weeks` weeks before `now`, for the filters: one
+  row for each team and week, or one row for each week of the org with
+  `by` `:org` (`Geared.Analytics.TeamWeeks.rows/5`).
+  """
+  def team_weeks(filters, weeks, now \\ DateTime.utc_now(), by \\ :team),
+    do: TeamWeeks.rows(filters, TeamWeeks.anchor(now), -weeks, -1, by)
 
   @doc """
   One cell for each practice and outcome, as a map from `{practice,
-  outcome}`. Each cell has the `status` (`:not_collected`, `:small`,
-  `:flat`, `:crosses_zero` or `:ok`), `n`, `rho`, `low`, `high` and the
-  `points` behind it: `{practice value, outcome value, row}`.
+  outcome}`. Each cell has the `status` (`:small`, `:flat`,
+  `:crosses_zero` or `:ok`), `n`, `rho`, `low` and `high`.
   """
   def matrix(rows) do
-    for {practice, _, kind} <- @practices, {outcome, _, _} <- @outcomes, into: %{} do
-      {{practice, outcome}, cell(rows, practice, outcome, kind)}
+    for {practice, _} <- @practices, {outcome, _} <- @outcomes, into: %{} do
+      {{practice, outcome}, cell(rows, practice, outcome)}
     end
   end
 
-  defp cell(_rows, _practice, _outcome, :not_collected),
-    do: %{status: :not_collected, n: 0, rho: nil, low: nil, high: nil, points: []}
-
-  defp cell(rows, practice, outcome, _kind) do
-    points =
+  defp cell(rows, practice, outcome) do
+    pairs =
       for r <- rows,
           x = Map.get(r, practice),
           y = Map.get(r, outcome),
           x != nil and y != nil,
-          do: {x, y, r}
+          do: {x, y}
 
-    s = Stats.spearman(Enum.map(points, fn {x, y, _} -> {x, y} end))
-    Map.merge(s, %{status: status(s), points: points})
+    s = Stats.spearman(pairs)
+    Map.put(s, :status, status(s))
   end
 
   @doc "The status of a correlation `%{rho, n, low, high}`."

@@ -96,6 +96,19 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     hook_prompt("a1", 3, "plan", "100-499")
     hook_prompt("a3", 27, "default", "20-99")
 
+    # The SessionStart hook of a1 sends its configuration.
+    Ingest.hook(
+      %{
+        "session_id" => "a1",
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{"CLAUDE.md" => "0123456789abcdef"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3 * 3600))}"
+      }
+    )
+
     now = DateTime.utc_now()
 
     filters = %{
@@ -119,6 +132,9 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     assert %{plan: true, prompt_length: 3} = rows["a1"].signals
     assert %{plan: false, prompt_length: 2} = rows["a3"].signals
     refute Map.has_key?(rows["a2"].signals, :plan)
+    # The fingerprint joins the session, so a configuration group sees it.
+    assert [_fingerprint] = rows["a1"].configs
+    assert rows["a2"].configs == []
 
     # While a1 and a2 run, each one gets half of the time. So the sessions
     # add up to the human time of ana.

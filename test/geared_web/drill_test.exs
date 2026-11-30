@@ -103,10 +103,10 @@ defmodule GearedWeb.DrillTest do
     start.("c2", "0123456789abcdef")
     start.("c3", "fedcba9876543210")
 
-    {:ok, view, _html} = live(conn, ~p"/configs?range=7d")
+    {:ok, view, _html} = live(conn, ~p"/practices?range=7d")
 
     links =
-      for row <- view |> doc() |> LazyHTML.query("#configs tbody tr") do
+      for row <- view |> doc() |> LazyHTML.query("#configs-table tbody tr") do
         [id] = LazyHTML.attribute(row, "id")
         count_link(view, "##{id}-sessions")
       end

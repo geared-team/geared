@@ -736,10 +736,10 @@ defmodule GearedWeb.Layouts do
 
   # The pages, grouped by the question that they answer. Each group is a
   # branch of the tree and each page is a leaf. The home page is above the
-  # groups (`@nav_top`). The drivers page is for admins and leads
+  # groups (`@nav_top`). The practices page is for admins and leads
   # (`GearedWeb.UserAuth`).
   defp nav_groups(scope) do
-    drivers = if lead?(scope), do: [{"Drivers", "/drivers"}], else: []
+    practices = if lead?(scope), do: [{"Practices", "/practices"}], else: []
 
     [
       {"outcomes", "Outcomes",
@@ -759,11 +759,10 @@ defmodule GearedWeb.Layouts do
       {"tooling", "Tooling",
        [
          {"Permissions", "/permissions"},
-         {"Configs", "/configs"},
          {"MCP", "/mcp"},
          {"Health", "/health"}
        ] ++
-         drivers}
+         practices}
     ]
     |> Enum.map(fn {id, label, pages} -> %{id: id, label: label, pages: pages} end)
   end

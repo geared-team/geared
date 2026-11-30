@@ -6,15 +6,10 @@ defmodule Geared.Analytics.Configs do
   fingerprint form a group.
 
   An admin can name a set of fingerprints (`Geared.Analytics.Configs.Group`),
-  for example "with the security MCP". A named group has the sessions of
-  all its fingerprints, each session once, and its numbers come from the
-  same rule as a fingerprint: sums over the sessions and the pull requests
-  of the group, not a mean of the fingerprint values.
-
-  A row shows its numbers for any count of sessions. Below
-  `min_sessions/0` sessions, the page marks the row as low confidence.
-  The kind of task explains much of a difference, so the page states what
-  Geared observed, not a cause.
+  for example "with the security MCP". The practices page compares the
+  sessions of a group with the other sessions with a fingerprint
+  (`Geared.Analytics.SessionDrivers.config_group/1`), with the gate and
+  the interval of the practices.
   """
 
   import Ecto.Query
@@ -24,68 +19,42 @@ defmodule Geared.Analytics.Configs do
   alias Geared.Analytics.Configs.Group
   alias Geared.Outcomes.PullRequest
 
-  @min_sessions 5
-
-  def min_sessions, do: @min_sessions
-
-  @doc "One row for each fingerprint of the filters, the newest first."
-  def configs(filters), do: page(filters, []).configs
-
   @doc """
-  The rows of the fingerprints (`configs`) and of the named `groups` in
-  the filters. A group row has `group`, `fingerprints` (its fingerprints
-  with sessions in the filters) and the numbers of its sessions. The last
-  group row (`group: nil`) has the sessions in no named group, when there
-  are groups and such sessions.
+  One row for each fingerprint of the filters, the newest first, with
+  `fingerprint`, `parts`, `first_seen` and the numbers of its sessions.
   """
-  def page(filters, groups) do
+  def configs(filters) do
     rows = rows(filters)
     ids = rows |> Enum.map(& &1.session_id) |> Enum.uniq()
     data = %{costs: session_costs(ids), merged: merged_by_session(ids)}
     by_fingerprint = Enum.group_by(rows, & &1.fingerprint)
     sessions = Map.new(by_fingerprint, fn {fp, rs} -> {fp, Enum.map(rs, & &1.session_id)} end)
 
-    configs =
-      by_fingerprint
-      |> Enum.map(fn {fp, rs} ->
-        Map.merge(
-          %{
-            fingerprint: fp,
-            parts: hd(rs).parts,
-            first_seen: rs |> Enum.map(& &1.time) |> Enum.min(DateTime)
-          },
-          numbers(sessions[fp], data)
-        )
-      end)
-      |> Enum.sort_by(& &1.first_seen, {:desc, DateTime})
-
-    %{configs: configs, groups: group_rows(groups, sessions, data)}
+    by_fingerprint
+    |> Enum.map(fn {fp, rs} ->
+      Map.merge(
+        %{
+          fingerprint: fp,
+          parts: hd(rs).parts,
+          first_seen: rs |> Enum.map(& &1.time) |> Enum.min(DateTime)
+        },
+        numbers(sessions[fp], data)
+      )
+    end)
+    |> Enum.sort_by(& &1.first_seen, {:desc, DateTime})
   end
 
-  defp group_rows([], _sessions, _data), do: []
-
-  defp group_rows(groups, sessions, data) do
-    named =
-      for g <- groups do
-        present = Enum.filter(g.fingerprints, &Map.has_key?(sessions, &1))
-
-        Map.merge(
-          %{group: g, fingerprints: present},
-          numbers(group_sessions(sessions, present), data)
-        )
-      end
-
-    grouped = groups |> Enum.flat_map(& &1.fingerprints) |> MapSet.new()
-    rest = sessions |> Map.keys() |> Enum.reject(&MapSet.member?(grouped, &1))
-
-    case group_sessions(sessions, rest) do
-      [] -> named
-      ids -> named ++ [Map.merge(%{group: nil, fingerprints: rest}, numbers(ids, data))]
-    end
+  @doc """
+  The fingerprints of each session in the filters, as a map from the
+  session to its distinct fingerprints. A resumed session can have more
+  than one.
+  """
+  def fingerprints(filters) do
+    filters
+    |> rows()
+    |> Enum.group_by(& &1.session_id, & &1.fingerprint)
+    |> Map.new(fn {id, fps} -> {id, Enum.uniq(fps)} end)
   end
-
-  defp group_sessions(sessions, fingerprints),
-    do: fingerprints |> Enum.flat_map(&Map.get(sessions, &1, [])) |> Enum.uniq()
 
   # The numbers of a set of sessions: each session and each pull request
   # counts once.
@@ -112,7 +81,7 @@ defmodule Geared.Analytics.Configs do
     for r <- rows(filters), r.fingerprint == fingerprint, uniq: true, do: r.session_id
   end
 
-  @doc "The sessions of the named group `name` in `page/2`."
+  @doc "The sessions of the named group `name`."
   def group_session_ids(filters, name) do
     case Repo.get_by(Group, name: name) do
       nil -> []
