@@ -13,15 +13,14 @@ defmodule GearedWeb.Layouts do
 
   # The pages without a group, above the groups, each with its icon for the
   # collapsed sidebar.
-  @nav_top [{"Home", "/", "hero-home"}]
+  @nav_top [{"Home", "/", "hero-home"}, {"Delivery", "/delivery", "hero-rocket-launch"}]
 
   # The icon of each group in the collapsed sidebar. A group without an
   # entry gets the last icon.
   @group_icons %{
-    "outcomes" => "hero-chart-bar-square",
     "people" => "hero-user-group",
     "cost" => "hero-banknotes",
-    "tooling" => "hero-wrench-screwdriver",
+    "improve" => "hero-wrench-screwdriver",
     "workspace" => "hero-cog-6-tooth"
   }
 
@@ -734,33 +733,20 @@ defmodule GearedWeb.Layouts do
     """
   end
 
-  # The pages, grouped by the question that they answer. Each group is a
-  # branch of the tree and each page is a leaf. The home page is above the
-  # groups (`@nav_top`). The practices page is for admins and leads
-  # (`GearedWeb.UserAuth`).
+  # The pages, grouped by the step of the loop in `docs/vision.md`. Each
+  # group is a branch of the tree and each page is a leaf. Home and
+  # Delivery are above the groups (`@nav_top`). The practices page is for
+  # admins and leads (`GearedWeb.UserAuth`).
   defp nav_groups(scope) do
     practices = if lead?(scope), do: [{"Practices", "/practices"}], else: []
 
     [
-      {"outcomes", "Outcomes",
-       [
-         {"Delivery", "/delivery"},
-         {"Changes", "/changes"}
-       ]},
       {"people", "People",
-       [
-         {"Adoption", "/adoption"},
-         {"Sessions", "/sessions"},
-         {"Attention", "/attention"}
-       ]},
+       [{"Adoption", "/adoption"}, {"Attention", "/attention"}, {"Sessions", "/sessions"}]},
       {"cost", "Cost", [{"Spend", "/spend"}, {"Context", "/context"}]},
-      {"tooling", "Tooling",
-       [
-         {"Permissions", "/permissions"},
-         {"Toolset", "/toolset"},
-         {"Health", "/health"}
-       ] ++
-         practices}
+      {"improve", "Improve",
+       practices ++
+         [{"Toolset", "/toolset"}, {"Permissions", "/permissions"}, {"Changes", "/changes"}]}
     ]
     |> Enum.map(fn {id, label, pages} -> %{id: id, label: label, pages: pages} end)
   end
@@ -768,7 +754,7 @@ defmodule GearedWeb.Layouts do
   # The settings and admin pages are for admins (`GearedWeb.UserAuth`).
   defp nav_tail(scope) do
     admin = if admin?(scope), do: [{"Settings", "/settings"}, {"Admin", "/admin"}], else: []
-    [{"Setup", "/setup"} | admin]
+    [{"Setup", "/setup"}, {"Data health", "/data-health"} | admin]
   end
 
   # Drill pages have no entry of their own. The tree shows a drill page as
@@ -815,14 +801,16 @@ defmodule GearedWeb.Layouts do
   # One rule for each branch that the viewer can close: the head script of
   # root.html.heex and the .Sidebar hook keep the closed branches in the
   # `data-nav-closed` attribute of the root. The branch of the current page
-  # has no rule, so it is always open.
+  # has no rule, so it is always open. A saved id of a group that does not
+  # exist now, such as "outcomes" or "tooling", matches no rule, so an old
+  # saved state does not close or hide a group.
   defp closed_rules(groups) do
     for %{current?: false, id: id} <- groups, into: "" do
       ~s(:root[data-nav-closed~="#{id}"] [id="nav-#{id}"] { --nav-pages: none; --nav-chevron: -90deg }\n)
     end
   end
 
-  defp slug(label), do: String.downcase(label)
+  defp slug(label), do: label |> String.downcase() |> String.replace(" ", "-")
 
   # The drawer of the sidebar below the lg breakpoint. While it is open,
   # the page is inert, so the focus stays in the drawer. The focus goes

@@ -1,17 +1,29 @@
 defmodule GearedWeb.HealthLive do
   @moduledoc """
-  Which signals each person sends (`Geared.Analytics.Health`). Admins and
-  leads see everyone, and a member only their own row. The page shows only states, versions and times, not use.
+  The data health page answers one question: can we trust the numbers?
+  It follows the page anatomy of `docs/vision.md`:
+
+  1. The question, as the title.
+  2. The answer: how many people send OpenTelemetry and the hook, the
+     hook coverage and the age of the newest event, then one freshness
+     line.
+  3. Breakdown, two charts: the people who send each signal
+     (`Geared.Analytics.Health`), and the hook coverage
+     (`hook_coverage/1`).
+  4. Rows: which agents and signals each person sends. Admins and leads
+     see everyone, and a member only their own row. The page shows only
+     states, versions and times, not use.
 
   `gap/1` is the line that a card shows when it is empty because people
-  do not send a signal.
+  do not send a signal. It links to this page.
   """
 
   use GearedWeb, :live_view
 
   on_mount {GearedWeb.DateRange, "30d"}
 
-  alias Geared.Analytics.Health
+  alias Geared.Analytics.{Delivery, Health}
+  alias GearedWeb.PageAnswer
 
   @impl true
   def mount(_params, _session, socket), do: {:ok, socket}
@@ -22,9 +34,53 @@ defmodule GearedWeb.HealthLive do
   end
 
   defp load(socket) do
-    rows = Health.rows(DateRange.filters(socket.assigns.range, socket.assigns.access))
-    assign(socket, rows: rows, summary: Health.summary(rows))
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+    rows = Health.rows(filters)
+    summary = Health.summary(rows)
+    coverage = hook_coverage(filters)
+
+    assign(socket,
+      rows: rows,
+      summary: summary,
+      coverage: coverage,
+      answer: answer(summary, coverage, socket.assigns.range.data_until)
+    )
   end
+
+  @doc """
+  The hook coverage of `filters`, from `Geared.Analytics.Delivery.hook_coverage/1`,
+  the source of `overview.coverage`. The delivery page and its "Install
+  the hook" finding read it without a person filter (`GearedWeb.Access`
+  at the team level), so this page does the same, and every viewer sees
+  the same number on both pages.
+  """
+  def hook_coverage(filters), do: Delivery.hook_coverage(Map.put(filters, :person, nil))
+
+  @doc """
+  The answer sentence: the people who send OpenTelemetry and the hook, the
+  hook coverage, and the age of the newest event (`data_until` of
+  `GearedWeb.Freshness.events/1`).
+  """
+  def answer(summary, coverage, data_until) do
+    [people_words(summary.otel, summary.hook), coverage_words(coverage), age_words(data_until)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  defp people_words({_, 0}, {_, 0}),
+    do: "No person sends data yet, so Geared cannot tell who sends OpenTelemetry or the hook."
+
+  defp people_words({otel, otel_of}, {hook, hook_of}),
+    do:
+      "#{otel} of #{otel_of} people send OpenTelemetry, and #{hook} of #{hook_of} people send the hook."
+
+  defp coverage_words(%{otel_sessions: 0}), do: nil
+
+  defp coverage_words(%{otel_sessions: n, with_hook: h}),
+    do: "#{h} of #{n} Claude Code sessions with a commit also sent the commit through the hook."
+
+  defp age_words(%{at: %DateTime{} = at}), do: "The newest event arrived #{ago(at)}."
+  defp age_words(_data_until), do: nil
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
@@ -32,32 +88,84 @@ defmodule GearedWeb.HealthLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Health">
-        Which signals arrive?
+      <.page_header eyebrow="Data health">
+        Can we trust the numbers?
         <:subtitle>
-          The agents and the Geared client send different signals. When a signal is missing for a person, the cards that need it do not count that person. A missing signal is not a zero. Set it up to complete the pages. This page reads at most the last 30 days of the period.
+          A card counts only the people who send the signal that it needs. A missing signal is not a zero.
         </:subtitle>
       </.page_header>
 
-      <.card id="health-summary" title="Signals">
-        <ul class="space-y-2 text-sm">
-          <li
-            :for={{key, label, section, fix} <- Health.signals()}
-            id={"summary-#{key}"}
-            class="flex flex-wrap items-baseline gap-x-2"
-          >
-            <span class="font-medium tabular-nums">{coverage(@summary[key], label)}</span>
-            <span :if={missing(@summary[key]) > 0} class="text-muted-foreground">
-              {fix}
-              <.link navigate={"/setup##{section}"} class="underline hover:text-foreground">
-                Open the setup
-              </.link>
-            </span>
-          </li>
-        </ul>
-      </.card>
+      <PageAnswer.answer range={@range} compared={true}>
+        {@answer}
+      </PageAnswer.answer>
 
-      <.card id="health-people" title="People">
+      <details id="health-how" class="group text-sm text-muted-foreground">
+        <summary class="cursor-pointer select-none list-none hover:text-foreground">
+          <.icon
+            name="hero-chevron-right-micro"
+            class="size-4 transition-transform group-open:rotate-90"
+          /> How does Geared count this?
+        </summary>
+        <p class="mt-2 max-w-4xl">
+          The agents and the Geared client send different signals. When a signal is missing for a person, the cards that need it do not count that person. Set up the signal to complete the pages. The signals and the people use at most the last 30 days of the period. The hook coverage uses the whole period, as on the delivery page.
+        </p>
+      </details>
+
+      <div class="grid gap-6 lg:grid-cols-3">
+        <.card id="health-summary" title="People who send each signal" class="lg:col-span-2">
+          <ul class="space-y-3 text-sm">
+            <li :for={{key, label, section, fix} <- Health.signals()} id={"summary-#{key}"}>
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span class="font-medium">{label}</span>
+                <span class="tabular-nums text-muted-foreground">{coverage(@summary[key])}</span>
+              </div>
+              <.share_bar part={elem(@summary[key], 0)} total={elem(@summary[key], 1)} />
+              <p :if={missing(@summary[key]) > 0} class="mt-1 text-xs text-muted-foreground">
+                {fix}
+                <.link navigate={"/setup##{section}"} class="underline hover:text-foreground">
+                  Open the setup
+                </.link>
+              </p>
+            </li>
+          </ul>
+        </.card>
+
+        <.card id="hook-coverage" title="Hook coverage">
+          <div id="hook-coverage-value" class="text-5xl font-bold leading-none tracking-tight">
+            {share_label(@coverage.with_hook, @coverage.otel_sessions)}
+          </div>
+          <p id="hook-coverage-base" class="mt-3 text-sm text-muted-foreground">
+            <%= if @coverage.otel_sessions == 0 do %>
+              No Claude Code session with a commit in this period.
+            <% else %>
+              {@coverage.with_hook} of {@coverage.otel_sessions} Claude Code sessions with a commit also sent the commit through the hook.
+            <% end %>
+          </p>
+          <p
+            :if={@coverage.with_hook < @coverage.otel_sessions}
+            id="hook-coverage-fix"
+            class="mt-2 text-sm text-muted-foreground"
+          >
+            The delivery numbers miss the commits of the other sessions.
+            <.link navigate="/setup#claude-hooks" class="underline hover:text-foreground">
+              Install the hook
+            </.link>
+          </p>
+          <details class="group mt-3 text-xs text-muted-foreground">
+            <summary class="cursor-pointer select-none list-none hover:text-foreground">
+              <.icon
+                name="hero-chevron-right-micro"
+                class="size-3.5 transition-transform group-open:rotate-90"
+              /> How is this counted?
+            </summary>
+            <p class="mt-1.5">
+              Claude Code counts its commits in OpenTelemetry, and the hook sends each commit with its SHA and repository. Geared links a pull request to a session only through the hook. Codex sends no commit count, so it is not in this number.
+            </p>
+          </details>
+        </.card>
+      </div>
+
+      <.card id="health-people" title="Signals of each person">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
@@ -123,10 +231,38 @@ defmodule GearedWeb.HealthLive do
           <.empty :if={@rows == []}>No person and no data in this period.</.empty>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          Present: the signal arrived in this period. Missing: the person used an agent that can send the signal and had a chance to send it, but it did not arrive. Unknown: Geared cannot tell, because no agent of the person sends the signal, or nothing in this period gave a chance to send it. Tool details need a shell or skill call, prompt features and the permission mode need a prompt, and the configuration and the skill list need a session start. The people on a team roster show also without data. People with a missing signal come first.
+          Present: the signal arrived. Missing: it did not arrive, but it could.
         </p>
+        <details id="health-states" class="group mt-2 text-xs text-muted-foreground">
+          <summary class="cursor-pointer select-none list-none hover:text-foreground">
+            <.icon
+              name="hero-chevron-right-micro"
+              class="size-3.5 transition-transform group-open:rotate-90"
+            /> What do Missing and Unknown mean?
+          </summary>
+          <p class="mt-1.5">
+            Missing: the person used an agent that can send the signal and had a chance to send it, but it did not arrive. Unknown: no agent of the person sends the signal, or nothing in this period gave a chance to send it. Tool details need a shell or skill call, prompt features and the permission mode need a prompt, and the configuration and the skill list need a session start. The people on a team roster show also without data. People with a missing signal come first.
+          </p>
+        </details>
       </.card>
     </Layouts.app>
+    """
+  end
+
+  attr :part, :integer, required: true
+  attr :total, :integer, required: true
+
+  # The people who send a signal, out of the people for whom it applies,
+  # as a bar. The track is empty when the signal applies to nobody.
+  defp share_bar(assigns) do
+    ~H"""
+    <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+      <div
+        :if={@total > 0}
+        class="h-full rounded-full bg-primary"
+        style={"width: #{@part / @total * 100}%"}
+      />
+    </div>
     """
   end
 
@@ -168,14 +304,12 @@ defmodule GearedWeb.HealthLive do
 
   defp missing({present, applicable}), do: applicable - present
 
-  defp coverage({_present, 0}, label), do: "#{label}: unknown for all people in this period."
-
-  defp coverage({present, applicable}, label),
-    do: "#{label}: #{present} of #{applicable} people send it."
+  defp coverage({_present, 0}), do: "Unknown for all people"
+  defp coverage({present, applicable}), do: "#{present} of #{applicable} people"
 
   @doc """
   The line of a card that is empty because people do not send `signal`:
-  the signal, how many people miss it, and a link to the health page.
+  the signal, how many people miss it, and a link to the data health page.
   `gap` is `{missing, applicable}` from `Geared.Analytics.Health.gap/2`,
   or nil. The line shows only when people miss the signal.
   """
@@ -188,7 +322,7 @@ defmodule GearedWeb.HealthLive do
     ~H"""
     <p :if={match?({m, _} when m > 0, @gap)} id={@id} class="py-2 text-sm text-muted-foreground">
       {@label || label(@signal)}: missing for {elem(@gap, 0)} of {elem(@gap, 1)} people.
-      <.link navigate="/health" class="underline hover:text-foreground">Health</.link>
+      <.link navigate="/data-health" class="underline hover:text-foreground">Data health</.link>
       shows who and how to set it up.
     </p>
     """

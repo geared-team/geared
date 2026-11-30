@@ -31,7 +31,7 @@ defmodule GearedWeb.Router do
       live "/sessions", SessionsLive
       live "/sessions/:id", SessionLive
       live "/permissions", PermissionsLive
-      live "/health", HealthLive
+      live "/data-health", HealthLive
       live "/context", ContextLive
       live "/toolset", ToolsetLive
       live "/tool-failures", ToolFailuresLive
@@ -59,6 +59,7 @@ defmodule GearedWeb.Router do
     get "/configs", PracticesController, :show
     get "/usage", RedirectController, :show, assigns: %{to: "/spend"}
     get "/people", RedirectController, :show, assigns: %{to: "/adoption"}
+    get "/health", RedirectController, :show, assigns: %{to: "/data-health"}
     get "/export/:table", ExportController, :show
 
     post "/sample-data", SampleDataController, :create

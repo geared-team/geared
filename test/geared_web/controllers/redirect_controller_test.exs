@@ -9,6 +9,9 @@ defmodule GearedWeb.RedirectControllerTest do
 
     assert redirected_to(get(conn, "/people?from=2026-11-01&to=2026-11-07&sort=spend")) ==
              "/adoption?from=2026-11-01&to=2026-11-07&sort=spend"
+
+    assert redirected_to(get(conn, "/health?range=7d&person=ana%40acme.dev")) ==
+             "/data-health?range=7d&person=ana%40acme.dev"
   end
 
   test "a person page keeps its path", %{conn: conn} do

@@ -6,11 +6,10 @@ defmodule GearedWeb.LayoutsTest do
   import Geared.Fixtures
 
   @groups %{
-    "outcomes" => ~w(delivery changes),
-    "people" => ~w(adoption sessions attention),
+    "people" => ~w(adoption attention sessions),
     "cost" => ~w(spend context),
-    "tooling" => ~w(permissions toolset health practices),
-    "workspace" => ~w(setup settings admin)
+    "improve" => ~w(practices toolset permissions changes),
+    "workspace" => ~w(setup data-health settings admin)
   }
 
   defp admin(conn), do: log_in_user(conn, user_fixture(role: "admin"))
@@ -24,17 +23,29 @@ defmodule GearedWeb.LayoutsTest do
         page <- pages,
         do: assert(has_element?(view, "#nav-#{group}-pages #nav-link-#{page}"))
 
+    for page <- ~w(home delivery), do: assert(has_element?(view, "#nav-top #nav-link-#{page}"))
+
+    # The pages of a branch are in the order of the vision.
+    labels =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#nav-improve-pages > li")
+      |> LazyHTML.attribute("data-nav-label")
+
+    assert labels == ~w(practices toolset permissions changes)
+
     assert has_element?(
              view,
              "#nav-cost-toggle[aria-current=true][aria-expanded=true][aria-controls=nav-cost-pages]"
            )
 
-    refute has_element?(view, "#nav-outcomes-toggle[aria-current]")
+    refute has_element?(view, "#nav-people-toggle[aria-current]")
 
     # Only the other branches can close.
     assert has_element?(view, "#nav-cost[data-current]")
-    refute has_element?(view, "#nav-outcomes[data-current]")
-    assert has_element?(view, "#nav-closed-rules", ~s([id="nav-outcomes"]))
+    refute has_element?(view, "#nav-people[data-current]")
+    assert has_element?(view, "#nav-closed-rules", ~s([id="nav-people"]))
     refute has_element?(view, "#nav-closed-rules", ~s([id="nav-cost"]))
 
     assert has_element?(view, "#nav-cost-pages #nav-link-spend[aria-current=page]")
@@ -45,6 +56,16 @@ defmodule GearedWeb.LayoutsTest do
 
     for id <- ~w(current-user log-out theme-toggle),
         do: assert(has_element?(view, "#sidebar ##{id}"))
+  end
+
+  test "a saved tree state with the ids of old groups closes no group", %{conn: conn} do
+    # The browser keeps the closed branches by group id (`geared:tree`). An
+    # id of a group that no longer exists must match no rule.
+    {:ok, view, _} = live(admin(conn), ~p"/")
+    rules = view |> element("#nav-closed-rules") |> render()
+
+    for id <- ~w(people cost improve workspace), do: assert(rules =~ ~s(~="#{id}"))
+    for id <- ~w(outcomes tooling), do: refute(rules =~ id)
   end
 
   test "a visitor who is not logged in sees no sidebar", %{conn: conn} do
@@ -59,9 +80,10 @@ defmodule GearedWeb.LayoutsTest do
   test "a lead sees the practices page but not the admin pages", %{conn: conn} do
     {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "lead")), ~p"/practices")
 
-    assert has_element?(view, "#nav-tooling-toggle[aria-current=true]")
-    assert has_element?(view, "#nav-tooling-pages #nav-link-practices[aria-current=page]")
+    assert has_element?(view, "#nav-improve-toggle[aria-current=true]")
+    assert has_element?(view, "#nav-improve-pages #nav-link-practices[aria-current=page]")
     assert has_element?(view, "#nav-workspace-pages #nav-link-setup")
+    assert has_element?(view, "#nav-workspace-pages #nav-link-data-health")
     refute has_element?(view, "#nav-link-settings")
     refute has_element?(view, "#nav-link-admin")
   end
@@ -70,17 +92,17 @@ defmodule GearedWeb.LayoutsTest do
     {:ok, view, _} = live(log_in_user(conn, user_fixture()), ~p"/changes")
 
     # The changes page has no range, so it names its path.
-    assert has_element?(view, "#nav-outcomes-toggle[aria-current=true]")
-    assert has_element?(view, "#nav-outcomes-pages #nav-link-changes[aria-current=page]")
-    assert has_element?(view, "#nav-tooling-pages #nav-link-permissions")
+    assert has_element?(view, "#nav-improve-toggle[aria-current=true]")
+    assert has_element?(view, "#nav-improve-pages #nav-link-changes[aria-current=page]")
+    assert has_element?(view, "#nav-improve-pages #nav-link-permissions")
     refute has_element?(view, "#nav-link-practices")
     refute has_element?(view, "#nav-link-admin")
     refute has_element?(view, "#nav-link-settings")
     refute has_element?(view, "#range-row")
 
-    # The workspace branch of a member has one page.
     assert has_element?(view, "#nav-workspace-toggle[aria-controls=nav-workspace-pages]")
     assert has_element?(view, "#nav-workspace-pages #nav-link-setup")
+    assert has_element?(view, "#nav-workspace-pages #nav-link-data-health")
   end
 
   test "a drill page shows as a child of the page above it", %{conn: conn} do
@@ -90,7 +112,7 @@ defmodule GearedWeb.LayoutsTest do
     for {path, group, parent, label} <- [
           {~p"/people/#{"ana@acme.dev"}", "people", "adoption", "ana"},
           {~p"/sessions/00000000-0000-4000-8000-000000000001", "people", "sessions", "00000000"},
-          {~p"/tool-failures", "tooling", "toolset", "Tool failures"},
+          {~p"/tool-failures", "improve", "toolset", "Tool failures"},
           {~p"/waste", "cost", "context", "Waste"},
           {~p"/labels", "people", "attention", "Labels"}
         ] do
@@ -106,9 +128,16 @@ defmodule GearedWeb.LayoutsTest do
 
       refute has_element?(view, "#nav-link-#{parent}[aria-current]")
     end
+
+    # Labels is a drill page, never an entry of its own.
+    {:ok, view, _} = live(conn, ~p"/attention")
+    refute has_element?(view, "#nav-link-labels")
+    refute has_element?(view, "#nav-drill")
   end
 
-  test "home is a leaf above the groups, with an icon for the collapsed sidebar", %{conn: conn} do
+  test "home and delivery are leaves above the groups, with icons for the collapsed sidebar", %{
+    conn: conn
+  } do
     {:ok, view, _} = live(admin(conn), ~p"/")
 
     assert has_element?(
@@ -117,19 +146,23 @@ defmodule GearedWeb.LayoutsTest do
            )
 
     assert has_element?(view, "#nav-link-home .hero-home")
+    assert has_element?(view, "#nav-link-delivery .hero-rocket-launch")
     refute has_element?(view, "#nav-top [data-nav-branch]")
     refute has_element?(view, "#nav-tree [aria-current=true]")
     refute has_element?(view, "#nav-tree #nav-link-home")
+    refute has_element?(view, "#nav-tree #nav-link-delivery")
 
-    {:ok, view, _} = live(admin(conn), ~p"/spend")
+    {:ok, view, _} = live(admin(conn), ~p"/delivery")
+    assert has_element?(view, "#nav-top #nav-link-delivery[aria-current=page]")
     refute has_element?(view, "#nav-link-home[aria-current]")
+    refute has_element?(view, "#nav-tree [aria-current=true]")
   end
 
   test "a workspace page opens the workspace branch", %{conn: conn} do
-    {:ok, view, _} = live(admin(conn), ~p"/settings")
+    {:ok, view, _} = live(admin(conn), ~p"/data-health")
 
     assert has_element?(view, "#nav-workspace-toggle[aria-current=true]")
-    assert has_element?(view, "#nav-link-settings[aria-current=page]")
-    refute has_element?(view, "#nav-outcomes-toggle[aria-current]")
+    assert has_element?(view, "#nav-link-data-health[aria-current=page]")
+    refute has_element?(view, "#nav-people-toggle[aria-current]")
   end
 end

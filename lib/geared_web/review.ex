@@ -384,7 +384,7 @@ defmodule GearedWeb.Review do
         text: "#{who.(r.team)}#{Format.agent_label(r.agent)} stopped sending #{source} events.",
         numbers:
           "last event #{Calendar.strftime(r.last, "%Y-%m-%d %H:%M")} UTC, #{r.events} events in the #{c[:baseline_days]} days before, gate #{c[:silent_hours]} h",
-        href: Filters.path(range_query, filters, "/health", team: r.team || team(filters))
+        href: Filters.path(range_query, filters, "/data-health", team: r.team || team(filters))
       }
     end
   end
