@@ -153,7 +153,7 @@ defmodule GearedWeb.MetricAgreementTest do
     render_async(attention)
     render_async(usage)
 
-    approvals = number(text(permissions, "#total-by-hand"), ~r/([\d,]+)/)
+    approvals = number(text(permissions, "#answer-text"), ~r/People approved ([\d,]+) tool/)
     assert approvals == 32
 
     assert number(

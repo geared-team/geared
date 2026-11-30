@@ -464,9 +464,12 @@ defmodule Geared.Analytics do
     |> Enum.map(&{&1.team, &1.cost})
   end
 
-  # Metric points are few, and some have no session (Codex), so the
-  # measures come from the raw points.
-  defp measures(filters) do
+  @doc """
+  The sums of the measures of the metric points in the filters, by name,
+  such as `edits_accepted` and `human_seconds`. Metric points are few, and
+  some have no session (Codex), so the measures come from the raw points.
+  """
+  def measures(filters) do
     from(p in MetricPoint,
       where: not is_nil(p.measure) and p.temporality == delta(),
       group_by: p.measure,
