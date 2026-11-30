@@ -534,7 +534,7 @@ defmodule Geared.Notify do
     payload(
       s.team,
       "Silence alert: #{rows_who(s.team, by)}: #{Format.agent_label(s.agent)} sent no #{source} events since #{Calendar.strftime(s.last, "%Y-%m-%d %H:%M")} UTC, after #{s.events} events in the #{Alerts.silence_config()[:baseline_days]} days before. Check the agent setup on the machines that sent these events.",
-      {"/health", [], "Open the health page"},
+      {"/data-health", [], "Open the data health page"},
       "7d"
     )
   end

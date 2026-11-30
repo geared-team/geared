@@ -51,13 +51,19 @@ defmodule Geared.Annotations.Impact do
   @min_team_weeks 3
   @min_control_teams 2
 
+  # {key, metric of `GearedWeb.Metrics`, unit}
   @metrics [
-    {:leverage, "Leverage", "deliveries per human hour", :ratio},
-    {:cost, "Cost", "spend per delivery", :usd},
-    {:slip, "Slip", "escape rate", :share}
+    leverage: {:leverage, :ratio},
+    cost: {:cost_per_change, :usd},
+    slip: {:escape_rate, :share}
   ]
 
-  def metrics, do: @metrics
+  @doc "The metrics of the effect: `{key, name, base, unit}`, with the names of the registry."
+  def metrics do
+    for {key, {metric, unit}} <- @metrics,
+        do: {key, GearedWeb.Metrics.name(metric), GearedWeb.Metrics.short(metric), unit}
+  end
+
   def minimums, do: %{team_weeks: @min_team_weeks, control_teams: @min_control_teams}
 
   @doc """
@@ -134,7 +140,7 @@ defmodule Geared.Annotations.Impact do
               after: {nil, elem(span, 1)}
             }),
           metrics:
-            for {key, label, per, unit} <- @metrics do
+            for {key, label, per, unit} <- metrics() do
               Map.merge(
                 %{key: key, label: label, per: per, unit: unit},
                 metric(treated, compared, key, first..last)

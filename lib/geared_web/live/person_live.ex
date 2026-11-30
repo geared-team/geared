@@ -393,12 +393,20 @@ defmodule GearedWeb.PersonLive do
           range={@range}
           teams?={@teams?}
         />
-        <p class="mt-3">
+        <p class="mt-3 flex flex-wrap gap-2">
           <.button
             id="all-sessions"
             navigate={~p"/sessions?#{Map.put(DateRange.query(@range), :person, @person)}"}
           >
             All {@sessions.total} sessions <.icon name="hero-arrow-right-micro" class="size-4" />
+          </.button>
+          <.button
+            :if={@own}
+            id="own-labels"
+            navigate={~p"/labels?#{DateRange.query(@range)}"}
+            variant="outline"
+          >
+            Label your turns <.icon name="hero-arrow-right-micro" class="size-4" />
           </.button>
         </p>
       </.card>

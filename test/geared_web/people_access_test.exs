@@ -200,10 +200,13 @@ defmodule GearedWeb.PeopleAccessTest do
            )
 
     assert has_element?(own, "#answer-text", "You delivered")
+    assert has_element?(own, ~s(#own-labels[href^="/labels?"]))
 
     {:ok, wendy, _} = live(log_in_user(build_conn(), lead), ~p"/people/wendy@acme.com")
     assert has_element?(wendy, "#finding-permission-WebFetch", "Wendy approved WebFetch")
     assert has_element?(wendy, "#answer-text", "Wendy delivered")
+    # Labels shows only the turns of the login, so only the own page links it.
+    refute has_element?(wendy, "#own-labels")
 
     {:ok, home, _} = live(log_in_user(build_conn(), admin), ~p"/")
     assert has_element?(home, "#finding-permission-WebFetch", "People approved WebFetch")
