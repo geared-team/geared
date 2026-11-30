@@ -247,7 +247,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert interactive + autonomous == deliveries
 
-    assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) deliveries/) ==
+    assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered changes/) ==
              autonomous
 
     # The metrics of home show the same numbers, and its Markdown copy too.

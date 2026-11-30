@@ -65,7 +65,7 @@ defmodule GearedWeb.PracticesLiveTest do
     # The weeks need a long window, so the page opens on 90 days.
     assert has_element?(view, "#range-90d[aria-current]")
     assert has_element?(view, "#overall", "No practice, skill or configuration group has enough")
-    assert has_element?(view, "#how-sure", "30 sessions and 10 deliveries on each side")
+    assert has_element?(view, "#how-sure", "30 sessions and 10 delivered changes on each side")
     assert has_element?(view, "#freshness")
     assert has_element?(view, "#not-proof", "Correlation, not proof")
     assert has_element?(view, "#not-enough")
@@ -180,7 +180,7 @@ defmodule GearedWeb.PracticesLiveTest do
 
     assert answer ==
              "Sessions with subagents cost more per change: $114.00 against $45.00. " <>
-               "The difference is clear, from 12 deliveries with it and 60 deliveries without it."
+               "The difference is clear, from 12 changes with it and 60 changes without it."
 
     refute answer =~ "interval"
     assert [interval, _rule] = GearedWeb.PracticesLive.how_sure([row])

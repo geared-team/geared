@@ -335,7 +335,7 @@ defmodule GearedWeb.DeliveryLive do
 
       <Leverage.trim :if={@findings != []} findings={@findings} title="What to do" />
 
-      <.card id="production" title="Deliveries and production">
+      <.card id="production" title="Delivered changes and production">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>

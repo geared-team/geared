@@ -180,7 +180,7 @@ defmodule GearedWeb.PracticesLive do
   def how_sure(rows) do
     rule =
       "A comparison needs #{SessionDrivers.min_sessions()} sessions and " <>
-        "#{SessionDrivers.min_deliveries()} deliveries on each side. " <>
+        "#{SessionDrivers.min_deliveries()} delivered changes on each side. " <>
         "A difference is clear when its 95% interval does not include 0."
 
     case findings(rows) do
@@ -252,10 +252,9 @@ defmodule GearedWeb.PracticesLive do
   end
 
   defp unit(:sessions), do: "session"
-  defp unit(:deliveries), do: "delivery"
+  defp unit(:deliveries), do: "change"
 
   defp count(1, unit), do: "1 #{unit}"
-  defp count(n, "delivery"), do: "#{n} deliveries"
   defp count(n, unit), do: "#{n} #{unit}s"
 
   ## Export
@@ -408,7 +407,7 @@ defmodule GearedWeb.PracticesLive do
         </p>
         <.how id="work-type-rule">
           <p>
-            The rows use the interactive sessions inside the filters. The sessions without it count with the work type mix of the sessions with it, so the task mix does not decide the answer. A difference needs {SessionDrivers.min_sessions()} sessions and {SessionDrivers.min_deliveries()} deliveries on each side, and it has a color only when its 95% interval excludes 0. People choose a practice for some tasks and not for others, so a difference is a correlation, not a cause.
+            The rows use the interactive sessions inside the filters. The sessions without it count with the work type mix of the sessions with it, so the task mix does not decide the answer. A difference needs {SessionDrivers.min_sessions()} sessions and {SessionDrivers.min_deliveries()} delivered changes on each side, and it has a color only when its 95% interval excludes 0. People choose a practice for some tasks and not for others, so a difference is a correlation, not a cause.
           </p>
         </.how>
       </.card>
@@ -435,7 +434,7 @@ defmodule GearedWeb.PracticesLive do
           <thead>
             <tr>
               <.th>Relay share of the session</.th>
-              <.th numeric>Deliveries</.th>
+              <.th numeric>Delivered changes</.th>
               <.th numeric>{Metrics.name(:escape_rate)}</.th>
             </tr>
           </thead>
@@ -932,13 +931,13 @@ defmodule GearedWeb.PracticesLive do
                   </.link>
                   <span :if={row.kind != :config_group}>{count(row.with.sessions, "session")}</span>, {count(
                     row.with.deliveries,
-                    "delivery"
+                    "change"
                   )}
                 </div>
                 <div>
                   Without: {count(row.without.sessions, "session")}, {count(
                     row.without.deliveries,
-                    "delivery"
+                    "change"
                   )}
                 </div>
                 <div :if={row.dropped > 0} id={"dropped-#{row.key}"}>
@@ -994,7 +993,7 @@ defmodule GearedWeb.PracticesLive do
         value: value,
         low: value != nil and Metrics.low_confidence?(n),
         n: n,
-        unit: Atom.to_string(base)
+        unit: if(base == :deliveries, do: "changes", else: Atom.to_string(base))
       )
 
     ~H"""
@@ -1026,8 +1025,8 @@ defmodule GearedWeb.PracticesLive do
       case {kind, n} do
         {:sessions, 1} -> "session"
         {:sessions, _} -> "sessions"
-        {:deliveries, 1} -> "delivery"
-        {:deliveries, _} -> "deliveries"
+        {:deliveries, 1} -> "delivered change"
+        {:deliveries, _} -> "delivered changes"
       end
 
     "Needs #{n} more #{unit} #{side} it"
