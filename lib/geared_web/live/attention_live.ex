@@ -16,7 +16,7 @@ defmodule GearedWeb.AttentionLive do
 
   alias Geared.Analytics
   alias Geared.Analytics.{AttentionFlow, Health, TurnClasses}
-  alias GearedWeb.{Answers, Leverage, Metrics, PageAnswer, Supervision, Viz}
+  alias GearedWeb.{Answers, Leverage, Metrics, PageAnswer, Supervision, Table, Viz}
 
   @class_groups [
     {"steering", "var(--chart-2)"},
@@ -27,6 +27,32 @@ defmodule GearedWeb.AttentionLive do
 
   @impl true
   def mount(_params, _session, socket), do: {:ok, assign(socket, class_groups: @class_groups)}
+
+  @doc "The columns of the CSV export of the supervision load, one row for each person."
+  def columns do
+    [
+      %{key: nil, label: "Person", numeric: false, csv: & &1.person},
+      %{key: nil, label: "Team", numeric: false, csv: & &1.team},
+      %{key: nil, label: "Parallel sessions, median peak", numeric: true, csv: & &1.median_peak},
+      %{key: nil, label: "Parallel sessions, highest peak", numeric: true, csv: & &1.max_peak},
+      %{key: nil, label: "Agent hours", numeric: true, csv: & &1.agent_hours},
+      %{key: nil, label: "Human hours", numeric: true, csv: & &1.human_hours},
+      %{key: nil, label: "Keyboard hours", numeric: true, csv: & &1.keyboard_hours},
+      %{key: nil, label: "Agents waiting (hours)", numeric: true, csv: & &1.wait_hours},
+      %{key: nil, label: "Short prompts per agent hour", numeric: true, csv: & &1.short_per_hour},
+      %{key: nil, label: "Approvals per agent hour", numeric: true, csv: & &1.approvals_per_hour},
+      %{key: nil, label: "Sessions after hours", numeric: true, csv: & &1.after_hours},
+      %{key: nil, label: "Sessions", numeric: true, csv: & &1.sessions},
+      %{key: nil, label: "Long days", numeric: true, csv: & &1.long_days},
+      %{key: nil, label: "Days", numeric: true, csv: & &1.days}
+    ]
+  end
+
+  @doc "The supervision load of each person, for the CSV export. A member gets no rows."
+  def export(range, %{visible: :all} = access, _params),
+    do: {:ok, "supervision", columns(), Analytics.supervision(DateRange.filters(range, access))}
+
+  def export(_range, _access, _params), do: :error
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -288,6 +314,14 @@ defmodule GearedWeb.AttentionLive do
       </.card>
 
       <.card :if={@access.visible == :all} id="supervision" title="Supervision load">
+        <div :if={@load_rows != []} class="mb-3">
+          <Table.tools
+            for="supervision-table"
+            export="supervision"
+            range={@range}
+            total={Enum.count(@load_rows, fn {_, _, total?, _} -> not total? end)}
+          />
+        </div>
         <Supervision.table
           id="supervision-table"
           first={if @teams?, do: "Team and person", else: "Person"}

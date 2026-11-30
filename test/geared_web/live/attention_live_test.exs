@@ -65,12 +65,14 @@ defmodule GearedWeb.AttentionLiveTest do
 
     assert has_element?(view, "#supervision-table a", "ana@acme.com")
     assert has_element?(view, "#turn-classes-none")
+    assert conn |> get("/export/supervision") |> response(200) =~ "ana@acme.com,platform"
 
     member = Geared.AccountsFixtures.user_fixture(email: "bo@acme.com", role: "member")
     {:ok, view, _html} = live(log_in_user(build_conn(), member), ~p"/attention")
     assert has_element?(view, "#answer-text", "0.2 h")
     refute has_element?(view, "#supervision")
     refute render(view) =~ "ana@acme.com"
+    assert log_in_user(build_conn(), member) |> get("/export/supervision") |> response(403)
   end
 
   test "the active time and the calendar of the telemetry show on the attention page", %{

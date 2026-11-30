@@ -375,7 +375,7 @@ defmodule GearedWeb.Answers do
 
   @doc "The answer of the spend page."
   def spend(now, before, range, filters) do
-    "Spend was #{Metrics.format(:spend, now)} at API list price #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:spend, now, before, filters)}."
+    "Spend was #{Metrics.format(:spend, now)} #{Metrics.short(:spend)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:spend, now, before, filters)}."
   end
 
   @doc """

@@ -23,7 +23,7 @@ defmodule GearedWeb.DashboardLive do
 
   alias Geared.{Activity, Analytics, Seats}
   alias Geared.Analytics.{Allocation, Health, Overview}
-  alias GearedWeb.{Answers, Charts, CostViz, Leverage, PageAnswer, Table}
+  alias GearedWeb.{Answers, Charts, CostViz, Leverage, Metrics, PageAnswer, Table}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -35,7 +35,7 @@ defmodule GearedWeb.DashboardLive do
   def columns do
     [
       %{key: "person", label: "Person", numeric: false, csv: & &1.person},
-      %{key: "spend", label: "Spend (USD)", numeric: true, csv: & &1.spend},
+      %{key: "spend", label: "#{Metrics.name(:spend)} (USD)", numeric: true, csv: & &1.spend},
       %{key: nil, label: "Share of spend (%)", numeric: true, csv: &(&1.share && &1.share * 100)}
     ]
   end
