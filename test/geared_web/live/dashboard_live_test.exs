@@ -14,11 +14,17 @@ defmodule GearedWeb.DashboardLiveTest do
 
     refute has_element?(view, "#empty")
     assert has_element?(view, "#models", "claude-haiku-5-5")
-    assert has_element?(view, "#stat-cost", "$0.01")
-    assert has_element?(view, "#chart-tokens svg")
+
+    assert has_element?(
+             view,
+             "#answer-text",
+             "Spend was <$0.01 at API list price in all the data."
+           )
+
+    assert has_element?(view, "#chart-cost svg")
   end
 
-  test "the usage page and the person page open on the last 30 days", %{conn: conn} do
+  test "the spend page and the person page open on the last 30 days", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
     for path <- [~p"/spend", ~p"/people/ana@acme.dev"] do
@@ -31,39 +37,8 @@ defmodule GearedWeb.DashboardLiveTest do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
     {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
-    refute has_element?(view, "#stat-cost", "new")
-  end
-
-  test "counts the pull requests of the hook links and their lines from GitHub", %{conn: conn} do
-    url = "https://github.com/acme/api/pull/4242"
-
-    Geared.Ingest.hook(
-      %{
-        "session_id" => "s-output",
-        "tool_use_id" => "t-output",
-        "tool_input" => %{"command" => "gh pr create --fill"},
-        "tool_response" => %{"stdout" => url}
-      },
-      %{"x-geared-agent" => "claude_code"}
-    )
-
-    {:ok, view, _html} = live(conn, ~p"/spend?range=all")
-    assert has_element?(view, "#stat-output", "0 / 1")
-    refute has_element?(view, "#stat-output", "lines")
-
-    pull_request!(%{
-      url: url,
-      repo: "acme/api",
-      number: 4242,
-      state: "open",
-      additions: 10,
-      deletions: 2,
-      opened_at: DateTime.utc_now(:second),
-      synced_at: DateTime.utc_now(:second)
-    })
-
-    {:ok, view, _html} = live(conn, ~p"/spend?range=all")
-    assert has_element?(view, "#stat-output", "+10 / -2 lines")
+    refute has_element?(view, "#answer-text", "than the 30 days before")
+    assert has_element?(view, "#freshness", "The data does not cover the period before")
   end
 
   test "filters by agent", %{conn: conn} do
@@ -77,7 +52,7 @@ defmodule GearedWeb.DashboardLiveTest do
     refute has_element?(view, "#models", "Codex")
   end
 
-  test "shows the month against the budget and the activity calendar", %{conn: conn} do
+  test "shows the month against the budget", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
     {:ok, _} = Geared.Notify.save_setting(%{"budget_usd" => "10"})
 
@@ -89,17 +64,16 @@ defmodule GearedWeb.DashboardLiveTest do
     # The fixture spend is on one day: too little history for a forecast.
     assert has_element?(view, "#burn-thin", "Forecast needs 2 weeks of data. It has")
     assert has_element?(view, "#outlook-month", "needs 8 more weeks of data")
-    assert has_element?(view, "#calendar-agent svg")
-    assert has_element?(view, "#calendar-human svg")
-    assert has_element?(view, "#calendar-off-hours", "Overnight and weekend agent time")
+    assert has_element?(view, "#answer-forecast", "of the $10.00 budget is spent in")
     assert has_element?(view, "#budget-months-all tbody tr", "$10.00")
   end
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
   # A priced Claude Code request with 1,000 tokens.
-  defp claude_request(session, team, cost) do
+  defp claude_request(session, team, cost, email \\ nil) do
     resource = if team, do: %{"attributes" => [attr("team.name", team)]}, else: %{}
+    person = if email, do: [attr("user.email", email)], else: []
 
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
@@ -117,6 +91,7 @@ defmodule GearedWeb.DashboardLiveTest do
                     attr("model", "claude-sonnet-5-5"),
                     attr("cost_usd", "#{cost}"),
                     attr("input_tokens", "1000")
+                    | person
                   ]
                 }
               ]
@@ -125,6 +100,32 @@ defmodule GearedWeb.DashboardLiveTest do
         }
       ]
     })
+  end
+
+  test "the spend by person ends with Unassigned and exports, and a member sees no other person",
+       %{conn: conn} do
+    claude_request("p1", nil, 3.0, "ana@acme.dev")
+    claude_request("p2", nil, 1.0)
+    {:ok, _} = Geared.Seats.save(%{"claude_code" => "3"})
+
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d")
+    assert has_element?(view, "#cost-by-person-table tbody tr:first-child", "ana@acme.dev")
+    assert has_element?(view, "#cost-by-person-table tbody tr:first-child", "$3.00")
+    assert has_element?(view, "#cost-by-person-unassigned", "$1.00")
+    assert has_element?(view, "#person-coverage", "75%")
+    assert has_element?(view, "#seats-claude_code", "3")
+
+    csv = conn |> get("/export/spend-by-person?range=7d") |> response(200)
+    assert csv =~ "ana@acme.dev,3.0,75.0"
+    assert csv =~ "Unassigned,1.0,"
+
+    member = Geared.AccountsFixtures.user_fixture(email: "bo@acme.dev", role: "member")
+    member_conn = log_in_user(build_conn(), member)
+    {:ok, view, _html} = live(member_conn, ~p"/spend?range=7d")
+    assert has_element?(view, "#answer-text", "$4.00")
+    assert has_element?(view, "#cost-by-person-hidden")
+    refute render(view) =~ "ana@acme.dev"
+    assert member_conn |> get("/export/spend-by-person?range=7d") |> response(403)
   end
 
   test "the cost tables end with Unassigned, and unpriced usage is never $0", %{conn: conn} do
@@ -155,7 +156,7 @@ defmodule GearedWeb.DashboardLiveTest do
     {:ok, view, _html} = live(conn, ~p"/spend?range=7d")
 
     # $3.00 for platform and $1.00 Unassigned add up to the spend of $4.00.
-    assert has_element?(view, "#stat-cost", "$4.00")
+    assert has_element?(view, "#answer-text", "$4.00")
     assert has_element?(view, "#cost-by-team", "platform")
     assert has_element?(view, "#cost-by-team", "$3.00")
     assert has_element?(view, "#cost-by-team", "Unassigned")

@@ -76,9 +76,14 @@ defmodule GearedWeb.DrillTest do
     })
   end
 
-  defp sessions_stat(view) do
-    {count, _href} = count_link(view, "#stat-sessions a")
-    count
+  # Each session of `sessions/2` costs $1, so the spend counts them.
+  defp spend(view) do
+    [usd] =
+      Regex.run(~r/Spend was \$([\d.]+)/, view |> element("#answer-text") |> render(),
+        capture: :all_but_first
+      )
+
+    String.to_float(usd)
   end
 
   defp session_rows(view),
@@ -240,12 +245,12 @@ defmodule GearedWeb.DrillTest do
       assert session_rows(view) == 3
 
       {:ok, view, _html} = live(conn, ~p"/spend?team=web")
-      assert sessions_stat(view) == 2
+      assert spend(view) == 2.0
       # A team pill adds its team to the filter.
       assert has_element?(view, ~s(#team-api[href*="team=web%2Capi"]))
 
       {:ok, view, _html} = live(conn, ~p"/spend?team=web,api")
-      assert sessions_stat(view) == 3
+      assert spend(view) == 3.0
       assert has_element?(view, "#chip-team-web")
       assert has_element?(view, "#chip-team-api")
     end
@@ -253,7 +258,7 @@ defmodule GearedWeb.DrillTest do
     test "a team without data shows a message, not zeros", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/spend?team=web,nope")
       assert has_element?(view, "#unknown-team", ~s("nope"))
-      refute has_element?(view, "#stat-sessions")
+      refute has_element?(view, "#answer")
       assert has_element?(view, ~s(#unknown-team a[href="/spend"]), "Show all teams")
 
       # New data does not load the page of a team without data.
@@ -266,11 +271,11 @@ defmodule GearedWeb.DrillTest do
       conn = log_in_user(conn, user_fixture(role: "lead", teams: ["web"]))
 
       {:ok, view, _html} = live(conn, ~p"/spend")
-      assert sessions_stat(view) == 3
+      assert spend(view) == 3.0
       assert has_element?(view, "#team-api")
 
       {:ok, view, _html} = live(conn, ~p"/spend?team=api")
-      assert sessions_stat(view) == 1
+      assert spend(view) == 1.0
     end
   end
 end

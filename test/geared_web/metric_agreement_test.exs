@@ -166,9 +166,8 @@ defmodule GearedWeb.MetricAgreementTest do
 
     pull_requests = number(text(outcomes, "#stat-opened"), ~r/Agent pull requests\D*([\d,]+)/)
     assert pull_requests > 0
-    assert number(text(usage, "#stat-output"), ~r/[\d,]+ \/ ([\d,]+)/) == pull_requests
 
-    spend = money(text(usage, "#stat-cost"), ~r/\$([\d,]+\.\d\d)/)
+    spend = money(text(usage, "#answer-text"), ~r/Spend was \$([\d,]+\.\d\d)/)
     assert spend > 0
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
     assert money(text(context, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend

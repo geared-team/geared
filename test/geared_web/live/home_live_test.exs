@@ -59,7 +59,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#review-period-spend", "$2.50")
     refute has_element?(view, "#connect-first")
 
-    # The money cards moved to the usage page.
+    # The money cards moved to the context page.
     refute has_element?(view, "#cost-sankey-type")
     # Teams in the data are not enough: the by-team view waits for an admin.
     refute has_element?(view, "#by-team")
@@ -142,9 +142,8 @@ defmodule GearedWeb.HomeLiveTest do
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#total-spend-value", "$2.51")
 
-    {:ok, usage, _html} = live(conn, ~p"/spend")
-    render_async(usage)
-    assert has_element?(usage, "#cost-waste", "of $2.51")
+    {:ok, context, _html} = live(conn, ~p"/context")
+    assert has_element?(context, "#cost-waste", "of $2.51")
   end
 
   # A session with a human prompt, a turn of `human_seconds` and one merged
@@ -304,7 +303,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#total-spend-value", "$2.50")
   end
 
-  test "a waste node of the cost flow on the usage page links to its sessions", %{conn: conn} do
+  test "a waste step on the context page links to its sessions", %{conn: conn} do
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
@@ -329,25 +328,18 @@ defmodule GearedWeb.HomeLiveTest do
       ]
     })
 
-    {:ok, view, _html} = live(conn, ~p"/spend")
-    render_async(view)
+    {:ok, view, _html} = live(conn, ~p"/context")
     assert has_element?(view, "#cost-waste", "$2.50")
 
     href =
       view
-      |> element(~s(#cost-sankey-type-table a[href^="/waste?"]))
+      |> element(~s(#step-no_commit_code a[href^="/waste?"]))
       |> render()
       |> then(&Regex.run(~r/href="([^"]+)"/, &1))
       |> List.last()
 
     {:ok, waste, _html} = live(conn, String.replace(href, "&amp;", "&"))
     assert has_element?(waste, "#waste-s1", "$2.50")
-
-    # The waterfall step of the same waste goes to the same list.
-    assert has_element?(
-             view,
-             ~s(#spend-waterfall-no_commit_code a[href="#{String.replace(href, "&amp;", "&")}"])
-           )
   end
 
   test "without agent data, home points to the setup page", %{conn: conn} do

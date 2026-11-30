@@ -1,23 +1,69 @@
 defmodule GearedWeb.DashboardLive do
+  @moduledoc """
+  The spend page at `/spend`: what do we spend, and do we stay in budget?
+  It follows the page anatomy of `docs/vision.md`:
+
+  1. The question, as the title.
+  2. The answer: the spend with its change, and the forecast of the month
+     against the budget (`GearedWeb.Answers.spend/4`). One freshness line.
+  3. Breakdown: the spend by day or week as bars, by agent, and the budget
+     of this month with its forecast.
+  4. The findings of the area.
+  5. The budget by month, the spend by person with the Unassigned row (the
+     rows of the page, with pages and a CSV export), by team when the org
+     uses teams, the models with the unpriced mark, the seats, the costliest
+     sessions and the tool errors.
+
+  A member sees the totals, not the spend or the names of other people.
+  """
+
   use GearedWeb, :live_view
 
   on_mount {GearedWeb.DateRange, "30d"}
 
-  alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Allocation, Health}
-  alias GearedWeb.{Charts, CostViz, Leverage, Metrics}
-
-  @token_types [
-    {"input_tokens", "Input", "var(--tok-1)"},
-    {"output_tokens", "Output", "var(--tok-2)"},
-    {"cache_read_tokens", "Cache read", "var(--tok-3)"},
-    {"cache_creation_tokens", "Cache creation", "var(--tok-4)"}
-  ]
+  alias Geared.{Activity, Analytics, Seats}
+  alias Geared.Analytics.{Allocation, Health, Overview}
+  alias GearedWeb.{Answers, Charts, CostViz, Leverage, PageAnswer, Table}
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, assign(socket, token_types: @token_types)}
+    {:ok, socket}
+  end
+
+  @doc "The columns of the spend by person, on the page and in the CSV export."
+  def columns do
+    [
+      %{key: "person", label: "Person", numeric: false, csv: & &1.person},
+      %{key: "spend", label: "Spend (USD)", numeric: true, csv: & &1.spend},
+      %{key: nil, label: "Share of spend (%)", numeric: true, csv: &(&1.share && &1.share * 100)}
+    ]
+  end
+
+  @doc """
+  All rows of the spend by person for `params`, for the CSV export, with
+  the Unassigned row last. A member gets no rows.
+  """
+  def export(range, %{visible: :all} = access, params) do
+    filters = DateRange.filters(range, access)
+    total = Analytics.total_spend(filters)
+    split = split(filters, total)
+    unassigned = %{person: "Unassigned", spend: split.unassigned, share: nil}
+
+    {:ok, "spend-by-person", columns(),
+     Table.sort(person_rows(split, total), table(params), columns()) ++ [unassigned]}
+  end
+
+  def export(_range, _access, _params), do: :error
+
+  defp table(params), do: Table.params(params, columns(), {"person", "asc"})
+
+  defp split(filters, total),
+    do: Allocation.split(Overview.spend_by_person(filters), total, &elem(&1, 0), &elem(&1, 1))
+
+  defp person_rows(split, total) do
+    for {person, spend} <- split.rows,
+        do: %{person: person, spend: spend, share: if(total > 0, do: spend / total)}
   end
 
   @impl true
@@ -27,7 +73,7 @@ defmodule GearedWeb.DashboardLive do
       params,
       :team,
       &(&1
-        |> assign(agent: blank(params["agent"]))
+        |> assign(agent: blank(params["agent"]), table: table(params))
         |> load())
     )
   end
@@ -36,11 +82,11 @@ defmodule GearedWeb.DashboardLive do
   def handle_info({:ingested, _signal}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
+    %{range: range, access: access} = socket.assigns
     now = DateTime.utc_now()
-    filters = DateRange.filters(socket.assigns.range, socket.assigns.access, now: now)
-    %{since: since, until: until} = filters
-    days = DateRange.days(socket.assigns.range, now: now)
-    range_query = DateRange.query(socket.assigns.range)
+    filters = DateRange.filters(range, access, now: now)
+    days = DateRange.days(range, now: now)
+    range_query = DateRange.query(range)
 
     bucket =
       cond do
@@ -49,63 +95,57 @@ defmodule GearedWeb.DashboardLive do
         true -> "week"
       end
 
-    # A comparison needs data for the whole previous window of the same
-    # length. Without it, the change would compare against a partial window
-    # and look too large. All time never has one.
-    previous_since = DateTime.add(since, -DateTime.diff(until, since))
-    first = Analytics.first_time()
-
-    previous =
-      if first && DateTime.compare(first, previous_since) != :gt,
-        do: Analytics.headline(%{filters | since: previous_since, until: since})
-
+    previous = PageAnswer.previous(filters, &Analytics.headline/1)
     s = Analytics.summary(filters)
     series = Analytics.series(filters, bucket)
     agents = Analytics.agents()
+    all? = access.visible == :all
+    people = split(filters, s.headline.cost)
+
+    {person_page, table} =
+      if all?,
+        do:
+          people
+          |> person_rows(s.headline.cost)
+          |> Table.sort(socket.assigns.table, columns())
+          |> Table.slice(socket.assigns.table),
+        else: {[], socket.assigns.table}
 
     assign(socket,
       agents: agents,
       s: s,
-      previous: previous,
+      answer: Answers.spend(s.headline.cost, previous && previous.cost, range, filters),
+      compared: previous != nil,
       bucket: bucket,
       buckets: series.buckets,
       markers: Geared.Annotations.markers(filters, bucket),
       agent_series: Enum.map(agents, &{&1, agent_label(&1), agent_color(&1)}),
-      sessions_by: values(series.rows, :sessions),
-      tokens_by: values(series.rows, :tokens),
-      cost_by: values(series.rows, :cost),
+      cost_by: Map.new(series.rows, &{{&1.bucket, &1.agent}, &1[:cost] || 0}),
       by_team: Allocation.split(s.cost_by_team, s.headline.cost, &elem(&1, 0), &elem(&1, 1)),
       by_model: Allocation.split(s.models, s.headline.cost, & &1.model, & &1.cost),
+      people: people,
+      person_rows: person_page,
+      table: table,
+      seats: Analytics.seats(filters, Seats.counts(), filters.until),
       priced: Analytics.priced(filters),
-      token_total: s.tokens |> Map.values() |> Enum.sum(),
-      synced: GearedWeb.Freshness.pull_requests(),
       tool_calls: Enum.sum_by(s.tool_results, & &1.calls),
       tool_failures: Enum.sum_by(s.tool_results, & &1.failures),
       unpriced: Enum.any?(s.models, &(is_nil(&1.cost) and &1.tokens > 0)),
       empty?: agents == []
     )
-    # These two cards load after the others, so the page is not slower.
+    # These cards load after the others, so the page is not slower.
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
     |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
+    |> assign_async(:findings, fn ->
+      {:ok, %{findings: Leverage.area_findings(filters, ["/spend"], range_query)}}
+    end)
     # Cursor sends cost only through OpenTelemetry, on the Enterprise plan.
     |> assign_async(:cursor_gap, fn ->
       cursor? = "cursor" in agents and filters[:agent] in [nil, "cursor"]
 
       {:ok, %{cursor_gap: if(cursor?, do: Health.gap(Map.put(filters, :agent, "cursor"), :otel))}}
     end)
-    # The cost waterfall and the money flow moved here from the home page.
-    |> assign_async(:money, fn ->
-      {:ok, %{money: Leverage.money_data(filters, range_query)}}
-    end)
-    |> assign_async(:calendar, fn ->
-      {:ok, %{calendar: Analytics.ActivityCalendar.calendar(filters)}}
-    end)
   end
-
-  defp values(rows, key), do: Map.new(rows, &{{&1.bucket, &1.agent}, &1[key] || 0})
-
-  # The label links to the sessions with a failed call, so it names them
-  # and their count. The value counts calls.
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
@@ -113,11 +153,8 @@ defmodule GearedWeb.DashboardLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Usage">
-        Agent activity
-        <:subtitle>
-          Sessions, tokens, cost and output from Claude Code and Codex, grouped by model and agent.
-        </:subtitle>
+      <.page_header eyebrow="Spend">
+        What do we spend, and do we stay in budget?
       </.page_header>
 
       <div
@@ -149,66 +186,16 @@ defmodule GearedWeb.DashboardLive do
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
-      <section id="headline" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <.stat
-          id="stat-sessions"
-          label={Metrics.name(:sessions)}
-          value={Metrics.format(:sessions, @s.headline.sessions)}
-          change={change(@s.headline, @previous, :sessions)}
-          href={Filters.path(@range, @access, "/sessions")}
-        />
-        <.stat
-          id="stat-cost"
-          label={Metrics.name(:spend)}
-          value={Metrics.format(:spend, @s.headline.cost)}
-          change={change(@s.headline, @previous, :spend)}
-          hint={cost_hint(@s.headline)}
-        />
-        <.stat
-          id="stat-ratio"
-          label={"#{Metrics.name(:agent_time)} per keyboard hour"}
-          value={ratio(@s.headline.agent_seconds, @s.headline.human_seconds)}
-          hint={"#{Metrics.format(:agent_time, @s.headline.agent_seconds)} agent, #{duration(@s.headline.human_seconds)} keyboard"}
-        />
-        <.stat
-          id="stat-output"
-          label={"#{Metrics.name(:commits)} / #{Metrics.name(:pull_requests)}"}
-          value={"#{int(@s.headline.commits)} / #{Metrics.format(:pull_requests, @s.headline.pull_requests)}"}
-          change={change(@s.headline, @previous, :commits)}
-          hint={
-            @s.headline.lines_added &&
-              "+#{int(@s.headline.lines_added)} / -#{int(@s.headline.lines_removed)} lines"
-          }
-          synced={@s.headline.lines_added && @synced}
-        />
-      </section>
+      <PageAnswer.answer range={@range} compared={@compared}>
+        {@answer}
+        <.async_result :let={burn} assign={@burn}>
+          <span id="answer-forecast">{Answers.spend_forecast(burn)}</span>
+        </.async_result>
+      </PageAnswer.answer>
       <CostViz.priced id="spend-priced" priced={@priced} class="-mt-3" />
 
-      <section id="trends" class="grid gap-3 lg:grid-cols-3">
-        <.card id="trend-sessions" title="Sessions">
-          <Charts.stacked_columns
-            id="chart-sessions"
-            buckets={@buckets}
-            series={@agent_series}
-            values={@sessions_by}
-            format={&int/1}
-            integer
-            bucket_label={&bucket_label(&1, @bucket)}
-            markers={@markers}
-          />
-        </.card>
-        <.card id="trend-tokens" title="Tokens">
-          <Charts.stacked_columns
-            id="chart-tokens"
-            buckets={@buckets}
-            series={@agent_series}
-            values={@tokens_by}
-            format={&compact/1}
-            bucket_label={&bucket_label(&1, @bucket)}
-            markers={@markers}
-          />
-        </.card>
-        <.card id="trend-cost" title="Cost, USD">
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="trend-cost" title={"Spend by #{@bucket}, USD"}>
           <Charts.stacked_columns
             id="chart-cost"
             buckets={@buckets}
@@ -221,6 +208,11 @@ defmodule GearedWeb.DashboardLive do
           <p :if={@unpriced} class="mt-3 text-xs text-muted-foreground">
             Codex sends no cost. Geared estimates it from tokens and list prices, and models without a price stay out.
           </p>
+          <p :if={@markers != []} id="markers-note" class="mt-3 text-xs text-muted-foreground">
+            Vertical lines mark changes. Open
+            <.link navigate={~p"/changes"} class="underline hover:text-foreground">Changes</.link>
+            to compare the numbers before and after each one.
+          </p>
           <GearedWeb.HealthLive.gap
             id="cursor-cost-gap"
             signal={:otel}
@@ -228,20 +220,23 @@ defmodule GearedWeb.DashboardLive do
             gap={@cursor_gap.result}
           />
         </.card>
-      </section>
 
-      <p :if={@markers != []} id="markers-note" class="-mt-3 text-xs text-muted-foreground">
-        Vertical lines mark changes. Open
-        <.link navigate={~p"/changes"} class="underline hover:text-foreground">Changes</.link>
-        to compare the numbers before and after each one.
-      </p>
+        <.card id="burn-up" title="Budget this month">
+          <.async_result :let={burn} assign={@burn}>
+            <:loading><.loading_card /></:loading>
+            <.burn_up burn={burn} agent={@agent} />
+          </.async_result>
+        </.card>
+      </div>
 
-      <.card id="burn-up" title="Budget this month">
-        <.async_result :let={burn} assign={@burn}>
-          <:loading><.loading_card /></:loading>
-          <.burn_up burn={burn} agent={@agent} />
-        </.async_result>
-      </.card>
+      <.async_result :let={findings} assign={@findings}>
+        <:loading>
+          <.card id="trim" title="What to change">
+            <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
+          </.card>
+        </:loading>
+        <Leverage.trim findings={findings} title="What to change" />
+      </.async_result>
 
       <.card id="budget-months" title="Budget and actual by month">
         <.async_result :let={budgets} assign={@budgets}>
@@ -250,38 +245,70 @@ defmodule GearedWeb.DashboardLive do
         </.async_result>
       </.card>
 
-      <.async_result :let={money} assign={@money}>
-        <:loading>
-          <.card id="money-loading" title="From spend to lasting code"><.loading_card /></.card>
-        </:loading>
-        <Leverage.money cost={money.cost} priced={money.priced} synced={@synced} teams?={@teams?} />
-      </.async_result>
-
-      <.card id="activity-calendar" title="When agents and people work">
-        <.async_result :let={calendar} assign={@calendar}>
-          <:loading><.loading_card /></:loading>
-          <CostViz.calendar id="calendar" calendar={calendar} />
-        </.async_result>
-        <p class="mt-2 text-xs text-muted-foreground">
-          Hours of the range in the {Analytics.timezone()} time zone, with human steering as the waits before prompts.
-        </p>
-      </.card>
-
-      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <.card id="tokens" title="Tokens by type">
-          <div class="mb-4 flex h-3 gap-0.5 overflow-hidden rounded-sm">
-            <div
-              :for={{type, _, color} <- @token_types}
-              style={"width: #{share(@s.tokens[type], @token_total)}%; background: #{color}"}
+      <.card id="cost-by-person" title="Spend by person">
+        <%= if @access.visible == :all do %>
+          <div :if={@table.total > 0} class="mb-3">
+            <Table.tools
+              for="cost-by-person-table"
+              export="spend-by-person"
+              range={@range}
+              total={@table.total}
             />
           </div>
-          <.rows rows={
-            for {type, label, color} <- @token_types do
-              {label, compact(@s.tokens[type]), share_label(@s.tokens[type], @token_total), color}
-            end
-          } />
-        </.card>
+          <div class="overflow-x-auto">
+            <table id="cost-by-person-table" class="w-full text-sm">
+              <thead>
+                <tr>
+                  <Table.header :for={c <- columns()} column={c} table={@table} range={@range} />
+                </tr>
+              </thead>
+              <tbody class="text-xs">
+                <tr
+                  :for={row <- @person_rows}
+                  id={"cost-by-person-#{row.person}"}
+                  class="border-t border-border"
+                >
+                  <td class="py-2.5 pr-4 text-sm">
+                    <.link
+                      navigate={~p"/people/#{row.person}?#{DateRange.query(@range)}"}
+                      class="hover:text-accent-ink"
+                    >
+                      {row.person}
+                    </.link>
+                  </td>
+                  <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.spend)}</td>
+                  <td class="py-2.5 text-right tabular-nums">
+                    {share_label(row.spend, @s.headline.cost)}
+                  </td>
+                </tr>
+                <tr id="cost-by-person-unassigned" class="border-t border-border">
+                  <td class="py-2.5 pr-4 text-sm">Unassigned</td>
+                  <td class="py-2.5 pr-4 text-right tabular-nums">{usd(@people.unassigned)}</td>
+                  <td class="py-2.5 text-right tabular-nums">
+                    {share_label(@people.unassigned, @s.headline.cost)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <Table.pager :if={@table.total > 0} id="cost-by-person-pager" table={@table} range={@range} />
+          <CostViz.coverage id="person-coverage" noun="People" coverage={@people.coverage} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            The spend of each person at API list price, in name order until you pick a column. A person opens their page. Unassigned is the spend of sessions without a person, such as OpenCode sessions.
+          </p>
+        <% else %>
+          <p id="cost-by-person-hidden" class="text-sm text-muted-foreground">
+            Only admins and leads see the spend of each person. Your own spend is on <.link
+              navigate={~p"/people/#{@current_scope.user.email}"}
+              class="underline"
+            >
+              your page
+            </.link>.
+          </p>
+        <% end %>
+      </.card>
 
+      <div class="grid gap-3 md:grid-cols-2">
         <.card id="models" title="Models">
           <.rows rows={
             for m <- @by_model.rows do
@@ -292,7 +319,7 @@ defmodule GearedWeb.DashboardLive do
           <CostViz.coverage id="model-coverage" noun="Models" coverage={@by_model.coverage} />
         </.card>
 
-        <.card :if={@teams?} id="cost-by-team" title="Cost by team">
+        <.card :if={@teams?} id="cost-by-team" title="Spend by team">
           <.rows rows={
             for {team, cost} <- @by_team.rows do
               {team, usd(cost), share_label(cost, @s.headline.cost), nil,
@@ -300,6 +327,62 @@ defmodule GearedWeb.DashboardLive do
             end ++ [unassigned(@by_team, share_label(@by_team.unassigned, @s.headline.cost))]
           } />
           <CostViz.coverage id="team-coverage" noun="Teams" coverage={@by_team.coverage} />
+        </.card>
+
+        <.card id="seats" title="Seats">
+          <table :if={@seats != []} class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Agent</.th>
+                <.th numeric>Paid seats</.th>
+                <.th numeric>Active, 30 days</.th>
+                <.th numeric>In use</.th>
+              </tr>
+            </thead>
+            <tbody class="text-xs">
+              <tr :for={s <- @seats} id={"seats-#{s.agent}"} class="border-t border-border">
+                <td class="py-2.5 pr-4 text-sm">{agent_label(s.agent)}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{s.seats}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">{s.active}</td>
+                <td class={["py-2.5 text-right tabular-nums", s.active < s.seats && "text-warning"]}>
+                  {round(s.active / s.seats * 100)}%
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div :if={@seats != [] and @access.visible == :all} id="idle-seats" class="mt-4">
+            <p class="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+              No session in 30 days
+            </p>
+            <ul class="divide-y divide-border text-sm">
+              <li
+                :for={{agent, i} <- for(s <- @seats, i <- s.idle, do: {s.agent, i})}
+                id={"idle-#{agent}-#{i.person}"}
+                class="flex items-center gap-2 py-2"
+              >
+                <.link
+                  navigate={~p"/people/#{i.person}?#{DateRange.query(@range)}"}
+                  class="flex-1 truncate hover:text-accent-ink"
+                >
+                  {i.person}
+                </.link>
+                <span class="text-muted-foreground">{agent_label(agent)}</span>
+                <span class="w-24 text-right text-xs text-muted-foreground">{ago(i.last)}</span>
+              </li>
+            </ul>
+            <.empty :if={Enum.all?(@seats, &(&1.idle == []))}>
+              Everyone who used an agent in the {DateRange.trailing(@range, "90 days")} also used it in the {DateRange.trailing(
+                @range,
+                "30 days"
+              )}.
+            </.empty>
+          </div>
+          <.empty :if={@seats == []}>
+            No paid seats yet. An admin enters them on the settings page.
+          </.empty>
+          <p class="mt-3 text-xs text-muted-foreground">
+            Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
+          </p>
         </.card>
 
         <.card id="tool-errors" title="Tool errors">
@@ -320,124 +403,28 @@ defmodule GearedWeb.DashboardLive do
             A tool opens its sessions with a failed call. The numbers count calls.
           </p>
         </.card>
-
-        <.card id="decisions" title="Edit decisions">
-          <.rows rows={[
-            {"Accepted", int(@s.measures["edits_accepted"]), nil, nil},
-            {"Rejected", int(@s.measures["edits_rejected"]), nil, nil},
-            {"Accept rate",
-             share_label(
-               @s.measures["edits_accepted"],
-               (@s.measures["edits_accepted"] || 0) + (@s.measures["edits_rejected"] || 0)
-             ), nil, nil}
-          ]} />
-          <p class="mt-3 text-xs text-muted-foreground">
-            A signal of tool quality, not of productivity. Claude Code telemetry only, not imported transcripts.
-          </p>
-        </.card>
-
-        <.card id="active-time" title="Active time">
-          <.rows rows={[
-            {"Keyboard", duration(@s.measures["human_seconds"]), nil, nil},
-            {"Agent", duration(@s.measures["agent_seconds"]), nil, nil}
-          ]} />
-          <p class="mt-3 text-xs text-muted-foreground">
-            Claude Code reports both. Keyboard time is the time a person types, not the human hours of Leverage. Codex reports agent turn time only. Imported transcripts have neither.
-          </p>
-        </.card>
-      </div>
-
-      <div class="grid gap-3 lg:grid-cols-3">
-        <.card
-          :if={@access.visible == :all}
-          id="top-sessions"
-          title="Sessions with the highest cost"
-          class="lg:col-span-2"
-        >
-          <dl class="divide-y divide-border text-sm">
-            <div :for={t <- @s.top_sessions} class="flex items-center gap-2 py-2">
-              <dt class="flex-1 truncate">
-                <.link
-                  navigate={~p"/sessions/#{t.session_id}"}
-                  class="font-medium hover:text-accent-ink"
-                >
-                  {t.project || String.slice(t.session_id, 0, 8)}
-                </.link>
-                <span class="text-muted-foreground">· {agent_label(t.agent)}</span>
-              </dt>
-              <dd class="w-24 text-right text-xs tabular-nums text-muted-foreground">
-                {t.requests} req
-              </dd>
-              <dd class="w-24 text-right text-xs tabular-nums">
-                {usd(t.cost)}
-              </dd>
-            </div>
-          </dl>
-          <.empty :if={@s.top_sessions == []} />
-        </.card>
-
-        <.card id="permissions-link" title="Permission prompts">
-          <p class="text-sm text-muted-foreground">
-            See which tools people approve by hand, and which allow rules would remove those prompts.
-          </p>
-          <.button navigate={Filters.path(@range, @access, "/permissions")} class="mt-4">
-            Open report <.icon name="hero-arrow-right-micro" class="size-4" />
-          </.button>
-        </.card>
       </div>
 
       <%!-- A member sees the org totals, not the sessions of other people. --%>
-      <.card :if={@access.visible == :all} id="sessions" title="Recent sessions">
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Session</.th>
-                <.th>Agent</.th>
-                <.th :if={@teams?}>Team</.th>
-                <.th>Last seen</.th>
-                <.th numeric>Cost, USD</.th>
-                <.th numeric>Tokens</.th>
-                <.th numeric>Lines added</.th>
-                <.th numeric>Commits</.th>
-                <.th numeric>Agent / human</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr
-                :for={row <- @s.recent_sessions}
-                class="border-t border-border transition-colors hover:bg-muted"
+      <.card :if={@access.visible == :all} id="top-sessions" title="Sessions with the highest cost">
+        <dl class="divide-y divide-border text-sm">
+          <div :for={t <- @s.top_sessions} class="flex items-center gap-2 py-2">
+            <dt class="flex-1 truncate">
+              <.link
+                navigate={~p"/sessions/#{t.session_id}"}
+                class="font-medium hover:text-accent-ink"
               >
-                <td class="py-2.5 pr-4">
-                  <.link
-                    navigate={~p"/sessions/#{row.session_id}"}
-                    class="font-mono text-xs hover:text-accent-ink"
-                  >
-                    {String.slice(row.session_id, 0, 8)}
-                  </.link>
-                </td>
-                <td class="py-2.5 pr-4 text-sm">
-                  <span
-                    class="mr-1.5 inline-block size-2 rounded-sm align-middle"
-                    style={"background: #{agent_color(row.agent)}"}
-                  />{agent_label(row.agent)}
-                </td>
-                <td :if={@teams?} class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
-                <td class="py-2.5 pr-4 text-muted-foreground">{ago(row.last_seen)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.cost)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{compact(row.tokens)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {int(row.measures["lines_added"])}
-                </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{int(row.commits)}</td>
-                <td class="py-2.5 text-right tabular-nums text-muted-foreground">
-                  {duration(row.measures["agent_seconds"])} / {duration(row.measures["human_seconds"])}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@s.recent_sessions == []} />
-        </div>
+                {t.project || String.slice(t.session_id, 0, 8)}
+              </.link>
+              <span class="text-muted-foreground">· {agent_label(t.agent)}</span>
+            </dt>
+            <dd class="w-24 text-right text-xs tabular-nums text-muted-foreground">
+              {t.requests} req
+            </dd>
+            <dd class="w-24 text-right text-xs tabular-nums">{usd(t.cost)}</dd>
+          </div>
+        </dl>
+        <.empty :if={@s.top_sessions == []} />
         <p class="mt-3">
           <.button id="all-sessions" navigate={Filters.path(@range, @access, "/sessions")}>
             All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
@@ -610,25 +597,6 @@ defmodule GearedWeb.DashboardLive do
 
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v
-
-  # The headline field of each metric.
-  @fields %{sessions: :sessions, spend: :cost, commits: :commits}
-
-  defp change(_current, nil, _metric), do: nil
-
-  defp change(current, previous, metric) do
-    field = @fields[metric]
-    {now, before} = {Map.fetch!(current, field) || 0, Map.fetch!(previous, field) || 0}
-
-    Metrics.change(metric, now, before,
-      noise: Metrics.few?(metric, current) or Metrics.few?(metric, previous)
-    )
-  end
-
-  defp cost_hint(%{estimated_cost: e, cost: c, tokens: t}) when e > 0,
-    do: "#{compact(t)} tokens, #{share_label(e, c)} estimated from list prices"
-
-  defp cost_hint(headline), do: "#{compact(headline.tokens)} tokens"
 
   defp bucket_label(%NaiveDateTime{} = t, "hour"), do: "#{t.hour}h"
   defp bucket_label(%NaiveDateTime{} = t, _), do: Calendar.strftime(t, "%b %-d")

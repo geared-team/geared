@@ -17,6 +17,7 @@ defmodule GearedWeb.ExportController do
     "pull-requests" => {GearedWeb.OutcomesLive, :team, "30d"},
     "people" => {GearedWeb.PeopleLive, :person, "30d"},
     "permissions" => {GearedWeb.PermissionsLive, :team, "30d"},
+    "spend-by-person" => {GearedWeb.DashboardLive, :team, "30d"},
     "mcp-servers" => {GearedWeb.McpLive, :team, "30d"},
     "mcp-tools" => {GearedWeb.McpLive, :team, "30d"},
     "tool-failures" => {GearedWeb.ToolFailuresLive, :person, "30d"},
