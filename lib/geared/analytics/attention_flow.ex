@@ -343,7 +343,7 @@ defmodule Geared.Analytics.AttentionFlow do
     "committed" => {"Committed only", :neutral},
     "none" => {"No commit", :neutral},
     "clean" => {"Clean delivery", :neutral},
-    "escaped" => {"Escaped delivery", :waste},
+    "escaped" => {"Reverted or failed delivery", :waste},
     "no_delivery" => {"No delivery", :carry}
   }
 

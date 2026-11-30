@@ -180,6 +180,8 @@ defmodule GearedWeb.MetricAgreementTest do
     # The answer sentence says the totals of the cards.
     hours = String.trim(text(home, "#total-human_hours-value"))
     assert text(home, "#review-period-human_hours") =~ hours
+    assert text(attention, "#answer-text") =~ "People spent #{hours} with agents"
+    assert text(attention, "#attention-total") =~ hours
 
     assert text(home, "#overall") =~
              "Agents delivered #{deliveries} changes for $#{:erlang.float_to_binary(spend, decimals: 2)} and #{hours} of your people."
