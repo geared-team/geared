@@ -287,18 +287,26 @@ defmodule Geared.NotifyTest do
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d&team=platform")
 
-    for {id, answer} <- [ratio: ratio, friction: friction, slip: slip] do
-      assert has_element?(view, "##{id}", answer.sentence)
-      assert has_element?(view, "##{id}", answer.value)
-    end
+    # Home shows the ratios of the digest under its totals.
+    assert has_element?(view, "#total-deliveries-leverage", ratio.value)
+    assert has_element?(view, "#total-spend-cost_per_change", friction.value)
+    assert has_element?(view, "#review-period-escape_rate", slip.value)
 
-    assert has_element?(view, "#ratio-change", "↓ 50%, within noise")
-    assert has_element?(view, "#ratio-low-confidence", "Low confidence: 1 delivery")
+    assert has_element?(view, "#total-deliveries-leverage-change", "↓ 50%, within noise")
+
+    assert has_element?(
+             view,
+             "#total-deliveries-leverage-low-confidence",
+             "Low confidence: 1 delivery"
+           )
 
     text = Notify.Digest.text(digest)
     assert text =~ ratio.sentence
     assert text =~ "(Low confidence: 1 delivery) (↓ 50%, within noise, from the previous 7 days)"
-    assert text =~ "Leverage (deliveries of interactive sessions per human hour): "
+
+    assert text =~
+             "#{GearedWeb.Metrics.name(:leverage)} (#{GearedWeb.Metrics.get(:leverage).base}): "
+
     assert text =~ GearedWeb.Endpoint.url() <> "/?range=7d&team=platform"
   end
 
@@ -336,7 +344,7 @@ defmodule Geared.NotifyTest do
       })
 
     assert text =~ "Leverage: 3.00 / h"
-    assert text =~ "\nThe median size fell by 60%, so part of the rise in Leverage"
+    assert text =~ "\nThe median size fell by 60%, so part of the rise in changes per human hour"
   end
 
   test "the Slack payload of a real digest stays in the Block Kit limits" do

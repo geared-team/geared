@@ -44,48 +44,89 @@ defmodule GearedWeb.Answers do
     }
   end
 
-  @names [ratio: "Leverage", friction: "Cost", slip: "Slip"]
+  # The plain name of each ratio and the words of a better and a worse
+  # change, for the overall answer.
+  @moves [
+    ratio:
+      {"changes per human hour", "more changes per human hour", "fewer changes per human hour"},
+    friction: {"cost per change", "a lower cost per change", "a higher cost per change"},
+    slip:
+      {"reverted or failed share", "a smaller share of reverted or failed changes",
+       "a larger share of reverted or failed changes"}
+  ]
 
   @doc """
-  The overall answer of the home page in one sentence, from the values and
-  the change verdicts of the three answers. `before` names the previous
-  period, for example "the 30 days before". The tone is:
+  The overall answer of the home page, from `total`, the overview total of
+  the window, and the three answers of `answers/3`. It leads with the
+  three totals, Delivered, Spend and Human time, then gives the cost of
+  each change. Without a delivery, it names the next step: the sentence of
+  the Leverage answer, such as "Set GEARED_GITHUB_TOKEN". Then it says
+  which ratios changed against the period before. The tone, from the
+  change verdicts of the three answers, is:
 
-  - `:better`: at least one number is better and none is worse.
-  - `:worse`: at least one number is worse and none is better.
-  - `:mixed`: one number is better and another is worse.
+  - `:better`: at least one ratio is better and none is worse.
+  - `:worse`: at least one ratio is worse and none is better.
+  - `:mixed`: one ratio is better and another is worse.
   - `:noise`: every change is within noise.
-  - `:none`: no number has a change.
+  - `:none`: no ratio has a change.
   """
-  def overall(answers, before) do
-    parts = for {key, name} <- @names, do: {name, answers[key]}
-    verdicts = for {_, %{change: %{verdict: v}}} <- parts, do: v
+  def overall(total, answers) do
+    verdicts = for {key, _} <- @moves, %{change: %{verdict: v}} <- [answers[key]], do: {key, v}
+    tones = Enum.map(verdicts, &elem(&1, 1))
 
     tone =
       cond do
-        verdicts == [] -> :none
-        :better in verdicts and :worse in verdicts -> :mixed
-        :better in verdicts -> :better
-        :worse in verdicts -> :worse
+        tones == [] -> :none
+        :better in tones and :worse in tones -> :mixed
+        :better in tones -> :better
+        :worse in tones -> :worse
         true -> :noise
       end
 
-    %{tone: tone, text: "#{lead(tone, before)}: #{join(Enum.map(parts, &part/1))}."}
+    text =
+      [totals(total, answers), moves(verdicts)]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" ")
+
+    %{tone: tone, text: text}
   end
 
-  defp lead(:better, before), do: "Yes, more than in #{before}"
-  defp lead(:worse, before), do: "Less than in #{before}"
-  defp lead(:mixed, before), do: "Mixed against #{before}"
-  defp lead(:noise, before), do: "About as much as in #{before}"
-  defp lead(:none, _before), do: "No change to compare yet"
+  defp totals(%{deliveries: 0} = total, answers),
+    do:
+      "Agents used #{Metrics.format(:spend, total.spend)} and #{Metrics.format(:human_hours, total.human_hours)} of your people. #{answers.ratio.sentence}"
 
-  defp part({name, %{value: "–"}}), do: "#{name} has no value"
-  defp part({name, %{change: nil, value: value}}), do: "#{name} is #{value}"
+  defp totals(total, _answers) do
+    cost =
+      total.spend_per_delivery &&
+        " That is #{Metrics.format(:cost_per_change, total.spend_per_delivery)} for each change."
 
-  defp part({name, %{change: change, value: value}}),
-    do: "#{name} is #{Metrics.verdict_word(change.verdict)} at #{value}"
+    "Agents delivered #{changes(total.deliveries)} for #{Metrics.format(:spend, total.spend)} and #{Metrics.format(:human_hours, total.human_hours)} of your people.#{cost}"
+  end
 
-  defp join([a, b, c]), do: "#{a}, #{b} and #{c}"
+  # The ratios with a change: what got better or worse, then the ratios
+  # whose change is within noise.
+  defp moves([]), do: nil
+
+  defp moves(verdicts) do
+    moved = for {key, v} <- verdicts, v in [:better, :worse], do: move(key, v)
+    small = for {key, :noise} <- verdicts, do: "the " <> elem(@moves[key], 0)
+
+    [
+      moved != [] && "Compared with the period before: #{join(moved)}.",
+      small != [] && "#{lead(moved, join(small))} moved too little to be sure."
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(" ")
+  end
+
+  defp lead([], small), do: "Compared with the period before, " <> small
+  defp lead(_moved, small), do: String.capitalize(small)
+
+  defp move(key, :better), do: elem(@moves[key], 1)
+  defp move(key, :worse), do: elem(@moves[key], 2)
+
+  defp join([one]), do: one
+  defp join(list), do: Enum.join(Enum.drop(list, -1), ", ") <> " and " <> List.last(list)
 
   @fields %{leverage: :ratio, cost_per_change: :spend_per_delivery, escape_rate: :escape}
 
@@ -191,7 +232,7 @@ defmodule GearedWeb.Answers do
         if previous && previous.ratio && now.ratio > previous.ratio && before &&
              before > 0 && now.median_size <= before * 0.75 && now.sized >= min &&
              previous.sized >= min do
-          "The median size fell by #{round((1 - now.median_size / before) * 100)}%, so part of the rise in Leverage can come from smaller changes."
+          "The median size fell by #{round((1 - now.median_size / before) * 100)}%, so part of the rise in changes per human hour can come from smaller changes."
         end
     }
   end

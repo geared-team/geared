@@ -3,8 +3,9 @@ defmodule GearedWeb.Metrics do
   The registry of the metrics: each metric has one definition, and every
   label, table header, change and digest line reads it. A metric has:
 
-  - `name` and `base`: the label says both, for example "Leverage:
-    deliveries of interactive sessions per human hour". `short` is the
+  - `name` and `base`: the label says both, for example "Changes per
+    human hour: deliveries of interactive sessions per human hour". The name uses plain words, not jargon (rule 10 of
+    `docs/vision.md`). `short` is the
     base for a table header.
   - `format`: the one formatter of the value. A value that Geared cannot
     know, such as a ratio with a base of 0, is nil and shows "–".
@@ -47,7 +48,7 @@ defmodule GearedWeb.Metrics do
     },
     interactive_deliveries: %{
       name: "Interactive deliveries",
-      base: "deliveries of interactive sessions, the deliveries of Leverage",
+      base: "deliveries of interactive sessions, the base of the changes per human hour",
       short: "interactive sessions",
       unit: "deliveries",
       format: &Format.int/1,
@@ -56,7 +57,7 @@ defmodule GearedWeb.Metrics do
       count: :interactive
     },
     leverage: %{
-      name: "Leverage",
+      name: "Changes per human hour",
       base: "deliveries of interactive sessions per human hour",
       short: "interactive deliveries per human hour",
       unit: "deliveries per hour",
@@ -66,7 +67,7 @@ defmodule GearedWeb.Metrics do
       count: :interactive
     },
     cost_per_change: %{
-      name: "Token cost per delivered change (API list price)",
+      name: "Cost per change",
       base:
         "all agent token spend at API list prices per delivered change, also the work that did not ship",
       short: "all token spend per delivery",
@@ -88,8 +89,9 @@ defmodule GearedWeb.Metrics do
       count: :merged
     },
     escape_rate: %{
-      name: "Escape rate",
-      base: "share of the delivered changes that escaped",
+      name: "Reverted or failed share",
+      base:
+        "share of the delivered changes that were reverted, failed the checks on the merge commit, or failed or rolled back in a production deployment",
       short: "share of deliveries",
       unit: "percent",
       format: &__MODULE__.percent/1,
@@ -97,9 +99,20 @@ defmodule GearedWeb.Metrics do
       rate: true,
       count: :deliveries
     },
+    escaped: %{
+      name: "Reverted or failed",
+      base:
+        "delivered changes that were reverted, failed the checks on the merge commit, or failed or rolled back in a production deployment",
+      short: "delivered changes",
+      unit: "deliveries",
+      format: &Format.int/1,
+      direction: :down,
+      rate: false,
+      count: :deliveries
+    },
     spend: %{
       name: "Spend",
-      base: "cost of all model requests",
+      base: "cost of all model requests at API list price",
       short: "all model requests",
       unit: "USD",
       format: &Format.usd/1,
@@ -158,7 +171,7 @@ defmodule GearedWeb.Metrics do
       count: :commits
     },
     human_hours: %{
-      name: "Human hours",
+      name: "Human time",
       base: "human attention in interactive sessions, merged over parallel sessions",
       short: "interactive sessions",
       unit: "hours",
@@ -237,7 +250,7 @@ defmodule GearedWeb.Metrics do
   def name(metric), do: get(metric).name
   def short(metric), do: get(metric).short
 
-  @doc "The label with the base, for example \"Leverage: deliveries of interactive sessions per human hour\"."
+  @doc "The label with the base, for example \"Cost per change: all agent token spend at API list prices per delivered change, also the work that did not ship\"."
   def label(metric), do: "#{name(metric)}: #{get(metric).base}"
 
   @doc "The value in the unit of `metric`. Nil, a value that Geared cannot know, is \"–\"."

@@ -187,29 +187,22 @@ defmodule GearedWeb.AnswersTest do
       now = numbers(deliveries: 20, human_hours: 10.0, escape: 0.05)
       before = Map.merge(%{now | escape: 0.1}, before)
 
-      now
-      |> Answers.answers(before, Map.put(context(), :intervals, intervals))
-      |> Answers.overall("the 30 days before")
+      answers = Answers.answers(now, before, Map.put(context(), :intervals, intervals))
+      Answers.overall(now, answers)
     end
 
-    test "says yes when a number got better and none got worse" do
+    test "leads with the three totals and the cost of each change, then the ratios that moved" do
       o = overall(%{ratio: 1.0}, %{leverage: {0.5, 1.5}})
 
       assert o.tone == :better
 
       assert o.text ==
-               "Yes, more than in the 30 days before: Leverage is better at 2.00 / h, Cost is within noise at $50.00 and Slip is within noise at 5%."
+               "Agents delivered 20 changes for $400.00 and 10.0 h of your people. That is $50.00 for each change. Compared with the period before: more changes per human hour. The cost per change and the reverted or failed share moved too little to be sure."
+
+      assert overall(%{spend_per_delivery: 25.0}, %{cost_per_change: {0.5, 1.5}}).tone == :worse
     end
 
-    test "says less when a number got worse and none got better" do
-      o = overall(%{spend_per_delivery: 25.0}, %{cost_per_change: {0.5, 1.5}})
-
-      assert o.tone == :worse
-      assert o.text =~ "Less than in the 30 days before: "
-      assert o.text =~ "Cost is worse at $50.00"
-    end
-
-    test "says mixed when one number got better and a guardrail got worse" do
+    test "says mixed when one ratio got better and another got worse, and names only the ratios with a change in noise" do
       o =
         overall(%{ratio: 1.0, spend_per_delivery: 25.0}, %{
           leverage: {0.5, 1.5},
@@ -217,23 +210,38 @@ defmodule GearedWeb.AnswersTest do
         })
 
       assert o.tone == :mixed
-      assert o.text =~ "Mixed against the 30 days before: Leverage is better"
+
+      assert o.text =~
+               "Compared with the period before: more changes per human hour and a higher cost per change. The reverted or failed share moved too little to be sure."
+
+      noise = overall(%{ratio: 1.0}, %{})
+      assert noise.tone == :noise
+
+      assert noise.text =~
+               "Compared with the period before, the changes per human hour, the cost per change and the reverted or failed share moved too little to be sure."
+
+      # A ratio without a value in the period before has no change, so the
+      # sentence does not name it.
+      no_before = overall(%{ratio: nil}, %{})
+
+      assert no_before.text =~
+               "Compared with the period before, the cost per change and the reverted or failed share moved too little to be sure."
     end
 
-    test "says about as much when every change is within noise" do
-      o = overall(%{ratio: 1.0}, %{})
+    test "without a delivery, says what Spend and Human time were and names the next step" do
+      none = numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil)
+      overall = &Answers.overall(none, Answers.answers(none, nil, context(&1)))
 
-      assert o.tone == :noise
-      assert o.text =~ "About as much as in the 30 days before: Leverage is within noise"
-    end
+      no_token = overall.(:no_token)
+      assert no_token.tone == :none
 
-    test "says there is nothing to compare without a previous period, and names a number without a value" do
-      o = numbers(deliveries: 0) |> Answers.answers(nil, context()) |> Answers.overall(nil)
+      assert no_token.text ==
+               "Agents used $400.00 and 4.0 h of your people. Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged."
 
-      assert o.tone == :none
+      assert overall.(:no_links).text =~
+               "of your people. No agent pull request is linked yet. Install the hook"
 
-      assert o.text ==
-               "No change to compare yet: Leverage has no value, Cost has no value and Slip has no value."
+      refute overall.(:ok).text =~ "–"
     end
   end
 end

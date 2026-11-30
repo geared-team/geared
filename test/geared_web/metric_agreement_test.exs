@@ -47,6 +47,8 @@ defmodule GearedWeb.MetricAgreementTest do
   end
 
   # The session links an agent pull request that merges 2 hours later.
+  # Pull request 1 is reverted an hour after its merge, so it is an escaped
+  # delivery by the merge rule.
   defp merged_pr(session, team, number, at) do
     url = "https://github.com/acme/#{team}/pull/#{number}"
 
@@ -73,6 +75,7 @@ defmodule GearedWeb.MetricAgreementTest do
       opened_at: DateTime.add(at, 900),
       merged_at: DateTime.add(at, 7200),
       closed_at: DateTime.add(at, 7200),
+      reverted_at: if(number == 1, do: DateTime.truncate(DateTime.add(at, 10_800), :second)),
       synced_at: DateTime.utc_now(:second)
     })
   end
@@ -166,11 +169,27 @@ defmodule GearedWeb.MetricAgreementTest do
 
     spend = money(text(usage, "#stat-cost"), ~r/\$([\d,]+\.\d\d)/)
     assert spend > 0
-    assert money(text(home, "#friction"), ~r/spent \$([\d,]+\.\d\d)/) == spend
+    assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
     assert money(text(usage, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
 
-    deliveries = number(text(home, "#friction"), ~r/for ([\d,]+) changes/)
+    deliveries = number(text(home, "#total-deliveries-value"), ~r/([\d,]+)/)
     assert deliveries > 0
+
+    # The answer sentence says the totals of the cards.
+    hours = String.trim(text(home, "#total-human_hours-value"))
+    assert text(home, "#review-period-human_hours") =~ hours
+
+    assert text(home, "#overall") =~
+             "Agents delivered #{deliveries} changes for $#{:erlang.float_to_binary(spend, decimals: 2)} and #{hours} of your people."
+
+    # The escaped count of Delivered and the escape rate count the same
+    # escaped delivery.
+    escaped = text(home, "#total-deliveries-escaped")
+    assert number(escaped, ~r/(\d+)\s*of/) == 1
+    assert escaped =~ "of #{deliveries} deliveries"
+    assert number(text(home, "#review-period-escaped"), ~r/^ ?(\d+)/) == 1
+    assert text(home, "#review-period-escape_rate") =~ "1 of #{deliveries} deliveries"
+    assert text(home, "#review-period-escape_rate") =~ "#{round(100 / deliveries)}%"
 
     by_team =
       for row <-
@@ -205,12 +224,13 @@ defmodule GearedWeb.MetricAgreementTest do
     assert number(text(review, "#review-period-pull_requests"), ~r/^ ?([\d,]+)/) == pull_requests
     assert money(text(review, "#review-period-spend"), ~r/\$([\d,]+\.\d\d)/) == spend
 
-    assert text(review, "#review-period-leverage") =~
-             String.trim(text(home, "#ratio .text-4xl"))
-
-    # The base counts of the three numbers are those of the metrics.
-    assert text(home, "#ratio-base") =~ "#{interactive} deliveries"
-    assert text(home, "#friction-base") =~ "for #{deliveries} deliveries"
+    # The ratios under the totals show the values and base counts of the
+    # metrics.
+    leverage = text(home, "#total-deliveries-leverage")
+    assert leverage =~ "#{interactive} deliveries"
+    [value] = Regex.run(~r/[\d.]+ \/ h/, leverage)
+    assert text(review, "#review-period-leverage") =~ value
+    assert text(home, "#total-spend-cost_per_change") =~ "for #{deliveries} deliveries"
 
     markdown = text(review, "#home-markdown")
 
@@ -220,9 +240,12 @@ defmodule GearedWeb.MetricAgreementTest do
     # The labels of home and the person page come from the registry.
     {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d")
 
-    for view <- [home, person],
-        {id, metric} <- [ratio: :leverage, friction: :cost_per_change, slip: :escape_rate] do
-      assert has_element?(view, "##{id}-metric", GearedWeb.Metrics.label(metric))
+    for metric <- ~w(deliveries spend human_hours)a do
+      assert has_element?(home, "#total-#{metric}-metric", GearedWeb.Metrics.label(metric))
+    end
+
+    for {id, metric} <- [ratio: :leverage, friction: :cost_per_change, slip: :escape_rate] do
+      assert has_element?(person, "##{id}-metric", GearedWeb.Metrics.label(metric))
     end
 
     assert has_element?(

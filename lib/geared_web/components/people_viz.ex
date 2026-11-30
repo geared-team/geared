@@ -205,7 +205,7 @@ defmodule GearedWeb.PeopleViz do
         </text>
       </svg>
       <figcaption class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>Escape rate:</span>
+        <span>{GearedWeb.Metrics.name(:escape_rate)}:</span>
         <span :for={{bin, label} <- @bins} class="inline-flex items-center gap-1.5">
           <svg viewBox="0 0 12 12" class="size-3" aria-hidden="true">
             <circle cx="6" cy="6" r="5" style={"fill: var(--escape-#{bin})"} />
