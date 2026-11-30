@@ -162,6 +162,36 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert has_element?(failures, "#tool-failures", "3 failures")
   end
 
+  test "the answer compares the failures of all tools with the period before" do
+    now = [%{tool: "Bash", calls: 40, failures: 4}, %{tool: "Read", calls: 60, failures: 1}]
+
+    assert GearedWeb.ToolsetLive.answer(now, [%{tool: "Bash", calls: 50, failures: 1}]) ==
+             "Bash had the most failures: 4 of 40 calls (10.0%). All tools: 5 of 100 calls failed (5.0%), against 2.0% in the period before."
+
+    assert GearedWeb.ToolsetLive.answer(now, nil) =~ ~r/failed \(5\.0%\)\.$/
+    assert GearedWeb.ToolsetLive.answer(now, []) =~ ~r/failed \(5\.0%\)\.$/
+  end
+
+  test "the kind switch changes the charts and the table in place", %{conn: conn} do
+    tool_session("k1", "ana@acme.com", [{"Bash", false, nil}])
+    skill_session("k2", "wren@acme.com", ["review"], ["review"])
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?sort=failures")
+    assert has_element?(view, "#failure-bars-Bash")
+
+    view |> element("#kind-skill") |> render_click()
+    assert_patch(view, "/toolset?kind=skill")
+    assert has_element?(view, "#kind-skill[aria-current=page]")
+    assert has_element?(view, "#installed-review")
+    assert has_element?(view, "#toolset-table-review")
+    refute has_element?(view, "#failure-bars")
+
+    view |> element("#kind-tool") |> render_click()
+    assert_patch(view, "/toolset?kind=tool")
+    assert has_element?(view, "#toolset-table-Bash")
+    refute has_element?(view, "#skills-impact")
+  end
+
   test "the MCP servers without MCP calls name the missing tool details", %{conn: conn} do
     tool_session("e1", "ana@acme.com", [{"Bash", true, nil}])
 
