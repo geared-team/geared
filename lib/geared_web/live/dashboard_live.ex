@@ -348,7 +348,12 @@ defmodule GearedWeb.DashboardLive do
       </div>
 
       <div class="grid gap-3 lg:grid-cols-3">
-        <.card id="top-sessions" title="Sessions with the highest cost" class="lg:col-span-2">
+        <.card
+          :if={@access.visible == :all}
+          id="top-sessions"
+          title="Sessions with the highest cost"
+          class="lg:col-span-2"
+        >
           <dl class="divide-y divide-border text-sm">
             <div :for={t <- @s.top_sessions} class="flex items-center gap-2 py-2">
               <dt class="flex-1 truncate">
@@ -381,7 +386,8 @@ defmodule GearedWeb.DashboardLive do
         </.card>
       </div>
 
-      <.card id="sessions" title="Recent sessions">
+      <%!-- A member sees the org totals, not the sessions of other people. --%>
+      <.card :if={@access.visible == :all} id="sessions" title="Recent sessions">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>

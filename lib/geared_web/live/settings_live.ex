@@ -169,11 +169,10 @@ defmodule GearedWeb.SettingsLive do
         }
       end
 
-    # Without teams, a new setting is for all spend.
-    teams =
-      if Accounts.teams?(),
-        do: Enum.uniq(Analytics.teams() ++ Enum.reject(Enum.map(settings, & &1.team), &is_nil/1)),
-        else: []
+    # The teams that have a setting, so each row stays editable, and the
+    # teams of the data when the org uses teams.
+    data_teams = if Accounts.teams?(), do: Analytics.teams(), else: []
+    teams = Enum.uniq(data_teams ++ Enum.reject(Enum.map(settings, & &1.team), &is_nil/1))
 
     assign(socket, rows: rows, teams: Enum.sort(teams))
   end

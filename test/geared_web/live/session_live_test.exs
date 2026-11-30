@@ -99,8 +99,12 @@ defmodule GearedWeb.SessionLiveTest do
 
     person = "/people/ana%40acme.dev?range=30d"
     assert has_element?(view, ~s(#session-person[href="#{person}"]), "ana@acme.dev")
-    assert has_element?(view, "#session-team", "platform")
     assert has_element?(view, ~s(#session-back[href="#{person}"]))
+    refute has_element?(view, "#session-team")
+
+    Geared.AccountsFixtures.team_fixture("platform")
+    {:ok, view, _html} = live(conn, ~p"/sessions/owned?range=30d")
+    assert has_element?(view, "#session-team", "platform")
   end
 
   test "goes back to the dashboard for an unknown session", %{conn: conn} do

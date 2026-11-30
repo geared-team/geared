@@ -13,6 +13,7 @@ defmodule GearedWeb.PeopleFirstTest do
   alias Geared.{Accounts, Repo}
   alias Geared.Accounts.IngestToken
   alias Geared.Activity.Event
+  alias Geared.Outcomes.PullRequest
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
@@ -51,6 +52,37 @@ defmodule GearedWeb.PeopleFirstTest do
     |> post(~p"/v1/logs", Jason.encode!(body))
   end
 
+  # A merged pull request of `session`, linked through the hook.
+  defp merged(token, session, number) do
+    hook = %{
+      "session_id" => session,
+      "tool_use_id" => "t-#{session}",
+      "tool_input" => %{"command" => "gh pr create --fill"},
+      "tool_response" => %{"stdout" => "https://github.com/acme/app/pull/#{number}"}
+    }
+
+    build_conn()
+    |> put_req_header("authorization", "Bearer #{token}")
+    |> put_req_header("content-type", "application/json")
+    |> put_req_header("x-geared-agent", "claude_code")
+    |> post(~p"/v1/hooks", Jason.encode!(hook))
+    |> json_response(200)
+
+    now = DateTime.utc_now(:second)
+
+    Repo.insert!(%PullRequest{
+      url: "https://github.com/acme/app/pull/#{number}",
+      repo: "acme/app",
+      number: number,
+      state: "merged",
+      additions: 10,
+      opened_at: DateTime.add(now, -7200),
+      merged_at: DateTime.add(now, -600),
+      closed_at: DateTime.add(now, -600),
+      synced_at: now
+    })
+  end
+
   defp team_of(session) do
     Repo.one!(
       from e in Event,
@@ -75,12 +107,18 @@ defmodule GearedWeb.PeopleFirstTest do
     setup do
       {:ok, token, _} = Accounts.create_ingest_token(nil, %{name: "org"})
 
-      for {session, email} <- [
-            {"wsess", "wendy@acme.com"},
-            {"asess", "arno@acme.com"},
-            {"lsess", "wally@acme.com"}
-          ],
-          do: assert(post_logs(token, logs(session, email, nil)).status == 200)
+      for {{session, email}, number} <-
+            Enum.with_index(
+              [
+                {"wsess", "wendy@acme.com"},
+                {"asess", "arno@acme.com"},
+                {"lsess", "wally@acme.com"}
+              ],
+              1
+            ) do
+        assert post_logs(token, logs(session, email, nil)).status == 200
+        merged(token, session, number)
+      end
 
       %{
         admin: user_fixture(role: "admin"),
@@ -94,7 +132,7 @@ defmodule GearedWeb.PeopleFirstTest do
       conn = log_in_user(build_conn(), ctx.lead)
 
       for page <- @pages do
-        {:ok, view, _} = open(conn, page)
+        {:ok, view, _} = live(conn, page)
         refute has_element?(view, "#team-filter"), "#{page} shows the team filter"
         refute has_element?(view, "#by-team"), "#{page} shows By team"
         refute has_element?(view, "#cost-by-team"), "#{page} shows the cost by team"
@@ -125,7 +163,7 @@ defmodule GearedWeb.PeopleFirstTest do
         {:ok, view, _} = open(conn, page)
         html = render(view)
 
-        for other <- ~w(arno wally),
+        for other <- ~w(arno wally asess lsess),
             do: refute(html =~ other, "the member sees #{other} on #{page}")
       end
 

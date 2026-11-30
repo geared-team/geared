@@ -304,7 +304,7 @@ defmodule GearedWeb.HomeLive do
           <PeopleViz.person_map id="leverage-map" people={PeopleSections.map_points(@people)} />
         </div>
         <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is one person in this period: human hours across, deliveries of interactive sessions up. The rays show changes per human hour: a dot on a steeper ray gets more changes from each hour. The color is the share of the changes of the person that were reverted or failed.
+          Each dot is one person in this period: human time across, delivered changes from sessions with a person up. The rays show changes per human hour: a dot on a steeper ray gets more changes from each hour. The color is the share of the changes of the person that were reverted or failed.
           <span :if={@access.visible != :all}>
             You see only your own dot. Admins and leads see every person.
           </span>

@@ -31,6 +31,18 @@ defmodule GearedWeb.SettingsLiveTest do
     refute render(view) =~ "B000/secret"
   end
 
+  test "without teams, a setting of a team stays editable and saves to its own row", %{conn: conn} do
+    {:ok, pilot} = Geared.Notify.save_setting(%{"team" => "pilot", "budget_usd" => "10"})
+    refute Geared.Accounts.teams?()
+    {:ok, view, _html} = live(conn, ~p"/settings")
+
+    view |> element("#setting-#{pilot.id} button", "Edit") |> render_click()
+    view |> form("#setting-form", setting: %{budget_usd: "20"}) |> render_submit()
+
+    assert Geared.Notify.get_setting("pilot").budget_usd == 20.0
+    assert Geared.Notify.get_setting(nil) == nil
+  end
+
   # The send itself is in Geared.NotifyExternalTest, against a real webhook.
   test "the test digest shows the digest and sends nothing without a webhook", %{conn: conn} do
     {:ok, _} = Geared.Notify.save_setting(%{"team" => "", "budget_usd" => "10"})

@@ -97,7 +97,7 @@ defmodule GearedWeb.SessionLive do
           >
             {@session.person}
           </.link>
-          <span :if={@session.team} id="session-team">
+          <span :if={@teams? and @session.team} id="session-team">
             <span :if={@session.person}>·</span> {@session.team}
           </span>
           <span class="block font-mono text-xs">{@id}</span>

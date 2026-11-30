@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared measures leverage by team, and also for each person. A lead sees Leverage, Cost and Slip for each person in their teams, and an admin sees them for everyone. A member sees only their own numbers. The people page compares the people of the selected teams, and each person has a page with their own numbers for each week, their agent profile, their supervision load, their sessions and their pull requests (see "Per-person numbers"). People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). After the first person exists, everyone must log in, and each person sees only the data of their role and teams (see "People, roles and login").
+Geared reports for the whole org and for each person. Teams are optional and off by default. Admins and leads see the numbers of every person. A member sees the org totals and only their own person page. The people page compares the people, and each person has a page with their own numbers for each week, their agent profile, their supervision load, their sessions and their pull requests (see "Per-person numbers"). People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). After the first person exists, everyone must log in, and each person sees only the data of their role (see "People, roles and login").
 
 ## Run Geared
 
@@ -123,13 +123,15 @@ You can also use `GEARED_ADMIN_EMAIL`:
 
 ### Roles
 
-- **admin:** sees all data. Invites people, sets their roles and teams, and makes ingest tokens on `/admin`.
-- **lead:** sees the data of their teams: Leverage, Cost and Slip for each person in their teams, the people page, the person pages and the sessions. A person page of a lead shows only the data of the teams of the lead.
-- **member:** sees the aggregate pages of their teams, and only their own person page and sessions. A member who opens the people page goes to their own person page.
+- **admin:** sees all data. Invites people, sets their roles, makes ingest tokens and manages the optional teams on `/admin`.
+- **lead:** sees all data: the people page, every person page and every session.
+- **member:** sees the org totals on the aggregate pages, and only their own person page and sessions. A member who opens the people page goes to their own person page. A member who opens the page of another person goes back to the home page.
 
-A person can be in more than one team. A lead leads all of their teams, because the role is the same for all teams of a person.
+Access does not depend on teams. One function, `Geared.Accounts.analytics_filters/3`, decides what each person can read.
 
-A team on the admin page has the same name as `team.name` in the data. One function, `Geared.Accounts.analytics_filters/3`, decides what each person can read. A lead who puts another team in the URL goes back to the home page.
+### Teams (optional)
+
+Teams are off by default. The team filter and the team breakdowns show only when the org uses teams: an admin added a team on `/admin`, or put a person in a team. A team on the admin page has the same name as `team.name` in the data. A team that an older setup page made for a token does not turn the teams on. When an admin removes a team, its tokens keep working without a team.
 
 Geared compares the email of a member with `user.email` in the data. The two must be the same, letter case included.
 
@@ -149,7 +151,7 @@ Without `SMTP_HOST`, production writes each email to the log, with the link. A p
 
 Open http://localhost:4000/setup. The page has three steps:
 
-1. Make an ingest token. Enter a team name and click "Make a token". Geared adds the team and shows the token once. The commands on the page contain it. A single developer on one machine can skip this step.
+1. Make an ingest token. Click "Make a token". Geared makes one token for the org and shows it once. The commands on the page contain it. A single developer on one machine can skip this step.
 2. Copy the command for Claude Code or Codex into a terminal. The command sets the variables only for that process, so it changes no file.
 3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview. The overview shows the numbers also for a team of one person.
 
@@ -181,14 +183,14 @@ The client is a Rust program in the `client` folder. There is no download yet. T
 
 Agents send an ingest token in `Authorization: Bearer <token>` to `/v1/logs`, `/v1/metrics` and `/v1/hooks`.
 
-An admin makes the first token on `/setup` (see "Connect an agent"). To make more tokens:
+An admin makes the first token on `/setup` (see "Connect an agent"). One token for the org is enough. To make more tokens:
 
 1. Open `/admin` as an admin.
-2. Add a team.
-3. Make a token for the team. Copy the token: Geared shows it only once and keeps only a SHA-256 hash.
+2. Make a token. When the org uses teams, you can give the token a team.
+3. Copy the token: Geared shows it only once and keeps only a SHA-256 hash.
 4. Open `/setup` and paste the token. The setup page puts it into each configuration.
 
-The token decides the team of the data. Geared replaces the `team.name` that the agent sends, and the `x-geared-team` header of the hook, with the team of the token.
+A token without a team keeps the `team.name` that the agent sends. A token with a team decides the team of the data: Geared replaces the `team.name` that the agent sends, and the `x-geared-team` header of the hook, with the team of the token.
 
 Until the first token exists, Geared accepts data without a token and keeps the `team.name` that the agent sends, so a single developer needs no token. After the first token exists, Geared refuses data without a valid token with status 401. This rule stays when you revoke all tokens.
 
@@ -464,7 +466,7 @@ Without `OTEL_LOG_TOOL_DETAILS=1`, Claude Code sends a placeholder (`custom_skil
 - **Installed and used:** for each skill, the people who have it installed and the people who ran it. A skill that people installed and nobody ran shows "Not used". Only people whose client sent a list count as installed. The page says how many of the active people did.
 - **Lifecycle:** for each skill, the first time Geared saw it, the week with the most people who ran it, and the last run, from the last 13 weeks.
 - **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, and in Slip (escape rate) in percentage points, with a 90% band. A delivery is a merged pull request with the session as its first link, or a direct push of the session, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
-- **Skills of each person:** the installed skills, the runs and the installed skills without a run. Leads and admins see each person of their teams. A member sees only their own row.
+- **Skills of each person:** the installed skills, the runs and the installed skills without a run. Leads and admins see each person. A member sees only their own row.
 
 ## Interactive and autonomous sessions
 
@@ -492,7 +494,7 @@ Leverage counts only the merged changes of interactive sessions. An autonomous s
 
 ## Per-person numbers
 
-A lead sees Leverage, Cost and Slip for each person in their teams, and an admin sees them for everyone. A member sees only their own person numbers, and the team numbers of their teams.
+Admins and leads see the numbers of every person. A member sees only their own person numbers, and the org totals. Without teams, the person page compares a person with the median of everyone. With teams, it compares them with the median of their team.
 
 ### Definitions
 
@@ -798,7 +800,7 @@ The supervision load counts a different number: the daily peak of sessions in a 
 
 ### Practice drivers
 
-The page `/drivers` shows which practices go with better outcomes. Only admins and leads can open it, as for the team views of the people page. A lead sees their own teams.
+The page `/drivers` shows which practices go with better outcomes. Only admins and leads can open it, as for the fleet view of the people page.
 
 Each cell is the Spearman rank correlation of one practice and one outcome over the team weeks of the period (4, 13 or 26 weeks, the default is 13), with a 95% interval from the Fisher transform with the variance 1.06 / (n - 3). Click a cell to see the team weeks behind it. The page says "Correlation, not proof".
 
@@ -818,8 +820,7 @@ A change has a date and time, a title, an optional note and a scope. The scope i
 
 Who can do what:
 
-- **admin:** adds and removes changes for all teams or for any team.
-- **lead:** adds and removes changes only for one of their own teams. A lead cannot add a change for all teams.
+- **admin and lead:** add, edit and remove changes, for all teams or for any team.
 - **member:** reads the changes.
 
 Everybody sees the changes for all teams and the changes of their own teams. The comparison of a change for all teams covers only the teams of the person.
@@ -938,8 +939,8 @@ Every page shows its numbers for teams of all sizes, also for a team of one pers
 
 The roles decide what each person sees (see "Roles"):
 
-- A member sees only their own person page and sessions. A member also sees the team numbers of their teams. On a team of two people, these team numbers include the work of the other person.
-- A lead sees the person pages of the people of their teams, and the data of their teams only.
+- A member sees only their own person page and sessions. A member also sees the org totals. In an org of two people, these totals include the work of the other person.
+- A lead sees all data, every person page included.
 - An admin sees all data. An install without people has no login, and every visitor has the access of an admin.
 
 Some numbers need a minimum sample, because a ratio or a correlation from few data points changes too much to be useful. These minimums count turns, labels, sessions, deliveries, hours or team weeks, never people. Below a minimum, a value still shows with a low confidence label. Only a verdict waits: the color of a change, an effect, a quadrant or a correlation.

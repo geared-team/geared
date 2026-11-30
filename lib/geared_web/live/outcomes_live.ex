@@ -388,7 +388,10 @@ defmodule GearedWeb.OutcomesLive do
                     </span>
                     <span :if={row.pr} class="block truncate">{row.pr.title}</span>
                   </a>
-                  <span class="font-mono text-[11px] text-muted-foreground">
+                  <span
+                    :if={@access.visible == :all}
+                    class="font-mono text-[11px] text-muted-foreground"
+                  >
                     <.link
                       :for={id <- row.sessions}
                       navigate={~p"/sessions/#{id}"}
