@@ -4,12 +4,13 @@ defmodule GearedWeb.Answers do
   cannot know gets a sentence that says why and what to do, never a zero.
 
   Each answer is a map: `metric` (its entry in `GearedWeb.Metrics`),
-  `value` (the big number), `sentence`, `change` (of
-  `GearedWeb.Metrics.change/4`, or nil), `low_confidence` (`{count, unit}`
-  of `GearedWeb.Metrics.low_confidence/2`, or nil) and `caveat` (or nil).
-  A Leverage answer with a ratio also has `size`: the median size of a
-  delivery, its change and a `warning` when Leverage rose only because the
-  changes became smaller.
+  `value` (the big number), `change` (of `GearedWeb.Metrics.change/4`, or
+  nil) and `low_confidence` (`{count, unit}` of
+  `GearedWeb.Metrics.low_confidence/2`, or nil). The answer of the changes
+  per human hour also has a `sentence` that says the value or why there is
+  none and what to do, and a `caveat` (or nil). With a ratio, it also has
+  `size`: the median size of a delivery, its change and a `warning` when
+  the ratio rose only because the changes became smaller.
 
   A change is within noise when either period has a low confidence base,
   or when its bootstrap interval (`intervals` of the context) includes 0.
@@ -20,9 +21,8 @@ defmodule GearedWeb.Answers do
 
   @doc """
   `context` has `github` (`:no_token`, `:no_links` or `:ok`), `coverage`
-  (`%{otel_sessions: n, with_hook: n}`) and, when known, `baseline`: the
-  agent and human numbers of `Geared.Analytics.Outcomes.baseline/1`, and
-  `intervals`: the intervals of `Geared.Analytics.intervals/2`. `previous`
+  (`%{otel_sessions: n, with_hook: n}`) and, when known, `intervals`: the
+  intervals of `Geared.Analytics.intervals/2`. `previous`
   is nil when the data does not cover the whole previous period.
   """
   def answers(now, previous, context) do
@@ -34,13 +34,10 @@ defmodule GearedWeb.Answers do
         ratio(now, previous, context)
         |> finish(:leverage, now, change)
         |> Map.put_new(:caveat, caveat),
-      friction:
-        now |> friction() |> finish(:cost_per_change, now, change) |> Map.put_new(:caveat, caveat),
+      friction: now |> friction() |> finish(:cost_per_change, now, change),
       slip:
-        now
-        |> slip()
+        %{value: Metrics.format(:escape_rate, Map.get(now, :escape))}
         |> finish(:escape_rate, now, change)
-        |> with_baseline(Map.get(context, :baseline))
     }
   end
 
@@ -60,7 +57,8 @@ defmodule GearedWeb.Answers do
   the window, and the three answers of `answers/3`. It leads with the
   three totals, Delivered, Spend and Human time, then gives the cost of
   each change. Without a delivery, it names the next step: the sentence of
-  the Leverage answer, such as "Set GEARED_GITHUB_TOKEN". Then it says
+  the answer of the changes per human hour, such as "Set
+  GEARED_GITHUB_TOKEN". Then it says
   which ratios changed against the period before. The tone, from the
   change verdicts of the three answers, is:
 
@@ -195,18 +193,6 @@ defmodule GearedWeb.Answers do
     )
   end
 
-  # Compares the revert shares of agent and human pull requests, when both
-  # are known. It says what happened and never why.
-  defp with_baseline(answer, %{agent: %{reverted: agent}, human: %{reverted: human}})
-       when is_number(agent) and is_number(human) do
-    comparison =
-      "Agent changes were reverted #{percent(agent)} of the time, human changes #{percent(human)}."
-
-    %{answer | sentence: answer.sentence <> " " <> comparison}
-  end
-
-  defp with_baseline(answer, _baseline), do: answer
-
   defp ratio(_now, _previous, %{github: :no_token}) do
     answer("–", "Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged.")
   end
@@ -228,7 +214,7 @@ defmodule GearedWeb.Answers do
   defp ratio(%{deliveries: n, autonomous_deliveries: n} = now, _previous, _context) do
     answer(
       "#{n} delivered",
-      "#{changes(n)} delivered, all from autonomous sessions, so there is no Leverage. An autonomous session has no person in it.#{direct(now)}#{production(now)}"
+      "#{changes(n)} delivered, all from autonomous sessions, so there are no changes per human hour. An autonomous session has no person in it.#{direct(now)}#{production(now)}"
     )
   end
 
@@ -237,7 +223,7 @@ defmodule GearedWeb.Answers do
 
     answer(
       "#{interactive} delivered",
-      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and no Leverage.#{autonomous(now)}#{direct(now)}#{production(now)}"
+      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and there are no changes per human hour.#{autonomous(now)}#{direct(now)}#{production(now)}"
     )
   end
 
@@ -250,11 +236,12 @@ defmodule GearedWeb.Answers do
     }
   end
 
-  # The median size of a delivery next to Leverage, or nil without merged
-  # pull requests with line counts. The change is neutral, because a
-  # smaller change is not good or bad. `warning` is a sentence when
-  # Leverage rose and the median size fell by 25% or more from the previous
-  # period, because people can raise Leverage when they split their changes.
+  # The median size of a delivery next to the changes per human hour, or
+  # nil without merged pull requests with line counts. The change is
+  # neutral, because a smaller change is not good or bad. `warning` is a
+  # sentence when the ratio rose and the median size fell by 25% or more
+  # from the previous period, because people can raise the ratio when they
+  # split their changes.
   # Both medians need the sample of `Geared.Analytics.People.min_sample/0`.
   defp size(%{median_size: nil}, _previous), do: nil
 
@@ -280,7 +267,8 @@ defmodule GearedWeb.Answers do
   defp autonomous(%{autonomous_deliveries: 0}), do: ""
 
   defp autonomous(%{autonomous_deliveries: n}),
-    do: " Autonomous sessions delivered #{changes(n)} more. Leverage does not count them."
+    do:
+      " Autonomous sessions delivered #{changes(n)} more. The changes per human hour do not count them."
 
   defp direct(%{direct: 1}),
     do: " 1 delivery reached the default branch without a pull request."
@@ -313,90 +301,16 @@ defmodule GearedWeb.Answers do
   defp repos(list) when length(list) <= 3, do: Enum.join(list, ", ")
   defp repos(list), do: "#{length(list)} repositories with deployment data"
 
-  defp friction(%{spend: spend}) when spend == 0 do
-    answer(
-      "–",
-      "No priced model requests in this period. A model without a list price has no cost."
-    )
-  end
-
-  # A cost per change with no delivery is undefined, so the value is "–" and
-  # the sentence keeps the total spend.
-  defp friction(%{deliveries: 0} = now) do
-    answer(
-      "–",
-      "Agents spent #{usd(now.spend)} and delivered no agent change, so there is no cost per change."
-    )
-  end
-
-  defp friction(now) do
-    idle =
-      if now.idle_share,
-        do:
-          " #{percent(now.idle_share)} of the spend was in sessions without a commit, research and operations included.",
-        else: ""
-
-    %{
-      value: Metrics.format(:cost_per_change, now.spend_per_delivery),
-      sentence:
-        "Agents spent #{usd(now.spend)} for #{changes(now.deliveries)}: #{usd(now.spend_per_delivery)} per change.#{idle}#{production(now)}"
-    }
-  end
-
-  defp slip(%{survival: nil, rework: nil, rejected: nil} = now)
-       when not is_map_key(now, :escape) or now.escape == nil do
-    %{
-      value: "–",
-      sentence: "No agent pull request merged or closed in this period.",
-      caveat: nil
-    }
-  end
-
-  defp slip(now) do
-    escape = Map.get(now, :escape)
-
-    parts =
-      [
-        escape &&
-          "#{percent(escape)} of the deliveries escaped: #{escape_rule(now[:escape_rules])}",
-        now.survival &&
-          "#{percent(now.survival)} of the merged agent code is still in the default branch",
-        now.rework &&
-          "#{percent(now.rework)} of the pull requests needed more commits after they opened",
-        now.rejected && "#{percent(now.rejected)} were closed without a merge"
-      ]
-      |> Enum.reject(&(&1 in [nil, false]))
-
-    %{
-      value: Metrics.format(:escape_rate, escape),
-      sentence: Enum.join(parts, ". ") <> ".",
-      caveat:
-        cond do
-          escape == nil ->
-            "No change was delivered in this period, so there is no escape rate."
-
-          now.survival == nil ->
-            "Code survival appears after the next GitHub sync of a merged pull request."
-
-          true ->
-            nil
-        end
-    }
-  end
-
-  defp escape_rule(%{production: p, merge: 0}) when p > 0,
-    do: "reverted after they reached production, or in a failed or rolled back deployment"
-
-  defp escape_rule(%{production: p, merge: m}) when p > 0,
-    do:
-      "for the #{p} in repositories with production deployments, reverted after production or in a failed or rolled back deployment. For the other #{m}, reverted or failed the checks on the merge commit"
-
-  defp escape_rule(_rules), do: "reverted, or failed the checks on the merge commit"
+  # A cost per change without spend or without a delivery is undefined, so
+  # the value is "–".
+  defp friction(%{spend: spend}) when spend == 0, do: %{value: "–"}
+  defp friction(%{deliveries: 0}), do: %{value: "–"}
+  defp friction(now), do: %{value: Metrics.format(:cost_per_change, now.spend_per_delivery)}
 
   defp answer(value, sentence), do: %{value: value, sentence: sentence}
 
-  # A hook that is missing on some machines hides deliveries, so Leverage reads
-  # low and Cost reads high.
+  # A hook that is missing on some machines hides deliveries, so the
+  # changes per human hour read low.
   defp coverage_caveat(%{otel_sessions: n, with_hook: h}) when n > 0 and h < n,
     do:
       "Only #{h} of #{n} Claude Code sessions with a commit sent it through the hook, so deliveries are undercounted."

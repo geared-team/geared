@@ -373,19 +373,24 @@ defmodule Geared.Analytics.People do
   end
 
   @doc """
-  The median cost per delivered change of the people of `team` in the
-  filters, over the people with a delivery, and the count of those people:
-  `%{median, people}`. The person filter goes away. A nil team gives the
-  median over everyone in the teams of the filters.
+  The medians of the ratios of the people of `team` in the filters, for
+  the coaching summary of the person page: `%{leverage: %{median, people},
+  cost_per_change: %{median, people}}`. Each median is over the people with
+  a value, and `people` is their count. The person filter goes away, and
+  the sessions without a person do not count. A nil team gives the medians
+  over everyone in the teams of the filters. No rank: the result has no
+  value of another person.
   """
-  def team_cost(filters, team) do
-    costs =
+  def medians(filters, team) do
+    rows =
       %{filters | person: nil, teams: if(team, do: [team], else: filters.teams)}
       |> Overview.by_person()
-      |> Enum.map(& &1.spend_per_delivery)
-      |> Enum.reject(&is_nil/1)
+      |> Enum.filter(& &1.person)
 
-    %{median: Practices.median(costs), people: length(costs)}
+    Map.new([leverage: :ratio, cost_per_change: :spend_per_delivery], fn {metric, field} ->
+      values = for r <- rows, v = Map.fetch!(r, field), v != nil, do: v
+      {metric, %{median: Practices.median(values), people: length(values)}}
+    end)
   end
 
   @doc "The agent pull requests from the sessions of one person, newest first."

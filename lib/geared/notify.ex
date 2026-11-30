@@ -32,6 +32,9 @@ defmodule Geared.Notify do
   - The tool failure and silence alerts go to the webhook of the team,
     else to the webhook for all teams. Their gates and windows are in
     `config :geared, :tool_failure_alert` and `:silence_alert`.
+  - When the org does not use teams (`Geared.Accounts.teams?/0`), the tool
+    failure and silence alerts are for the whole org, with team nil. The
+    team names that old tokens still send do not split them.
   - `due/1` decides which messages to send, from the settings, the spend,
     the clock and the rows in `notify_sent`. `record/3` keeps the result of
     each send. `run/1` sends the due messages and records the results.
@@ -49,7 +52,7 @@ defmodule Geared.Notify do
   import Ecto.Query
   require Logger
 
-  alias Geared.{Analytics, Repo, Rollups}
+  alias Geared.{Accounts, Analytics, Repo, Rollups}
   alias Geared.Analytics.{Alerts, Burn}
   alias Geared.Notify.{Digest, Setting, Slack}
   alias GearedWeb.Format
@@ -287,7 +290,7 @@ defmodule Geared.Notify do
 
     for {message, result} <- failed do
       Logger.warning(
-        "Geared could not send the #{message.kind} for #{message.team || "all teams"}: #{inspect(result)}"
+        "Geared could not send the #{message.kind} for #{message.team || "the org"}: #{inspect(result)}"
       )
     end
 
@@ -378,10 +381,12 @@ defmodule Geared.Notify do
       own || (global && global.slack_webhook && global)
     end
 
-    # Without a webhook, no query runs.
+    # Without a webhook, no query runs. Without teams, the alerts are for
+    # the whole org.
     webhooks? = Enum.any?(settings, & &1.slack_webhook)
-    jumps = if webhooks?, do: Alerts.tool_failures(%{teams: :all}, now), else: []
-    sources = if webhooks?, do: Alerts.sources(%{teams: :all}, now), else: []
+    by = if webhooks? and Accounts.teams?(), do: :team, else: :org
+    jumps = if webhooks?, do: Alerts.tool_failures(%{teams: :all}, now, by), else: []
+    sources = if webhooks?, do: Alerts.sources(%{teams: :all}, now, by), else: []
 
     # The window of a jump is longer than the part of a day after it, so a
     # team that got a tool failure alert in the window gets no other one.
@@ -396,7 +401,7 @@ defmodule Geared.Notify do
           o,
           unsent?.("tool_failures", team, clock.day),
           not MapSet.member?(muted, team) do
-        message("tool_failures", team, clock.day, 0, o, fn -> tool_alert(team, rows) end)
+        message("tool_failures", team, clock.day, 0, o, fn -> tool_alert(team, rows, by) end)
       end
 
     silences =
@@ -405,7 +410,7 @@ defmodule Geared.Notify do
           o = owner.(source.team),
           o do
         message("silence", source.team, silence_period(source), 0, o, fn ->
-          silence_alert(source)
+          silence_alert(source, by)
         end)
       end
 
@@ -498,7 +503,7 @@ defmodule Geared.Notify do
     )
   end
 
-  defp tool_alert(team, rows) do
+  defp tool_alert(team, rows, by) do
     c = Alerts.tool_config()
 
     lines =
@@ -512,10 +517,10 @@ defmodule Geared.Notify do
           {"/sessions", [tool_error: r.tool], "Open the sessions with failed #{r.tool} calls"}
 
         _ ->
-          {"/spend", [], "Open the spend page"}
+          {"/toolset", [], "Open the toolset page"}
       end
 
-    payload(team, "Tool failure alert: #{rows_who(team)}: #{lines}", link, "24h")
+    payload(team, "Tool failure alert: #{rows_who(team, by)}: #{lines}", link, "24h")
   end
 
   # A silence is one period: the source and the time of its last event. A
@@ -523,24 +528,26 @@ defmodule Geared.Notify do
   defp silence_period(s),
     do: "#{s.agent} #{s.source} #{s.last |> DateTime.truncate(:second) |> DateTime.to_iso8601()}"
 
-  defp silence_alert(s) do
+  defp silence_alert(s, by) do
     source = if s.source == "hook", do: "hook", else: "OpenTelemetry"
 
     payload(
       s.team,
-      "Silence alert: #{rows_who(s.team)}: #{Format.agent_label(s.agent)} sent no #{source} events since #{Calendar.strftime(s.last, "%Y-%m-%d %H:%M")} UTC, after #{s.events} events in the #{Alerts.silence_config()[:baseline_days]} days before. Check the agent setup on the machines of the team.",
+      "Silence alert: #{rows_who(s.team, by)}: #{Format.agent_label(s.agent)} sent no #{source} events since #{Calendar.strftime(s.last, "%Y-%m-%d %H:%M")} UTC, after #{s.events} events in the #{Alerts.silence_config()[:baseline_days]} days before. Check the agent setup on the machines that sent these events.",
       {"/health", [], "Open the health page"},
       "7d"
     )
   end
 
-  defp who(nil), do: "All teams"
+  # The setting without a team covers the whole org.
+  defp who(nil), do: "The org"
   defp who(team), do: "Team #{team}"
 
-  # A tool failure or silence alert has one team, or the sessions without
-  # a team.
-  defp rows_who(nil), do: "Sessions without a team"
-  defp rows_who(team), do: who(team)
+  # A tool failure or silence alert has the whole org, one team, or the
+  # sessions without a team.
+  defp rows_who(_team, :org), do: "The org"
+  defp rows_who(nil, :team), do: "Sessions without a team"
+  defp rows_who(team, :team), do: who(team)
 
   defp pct(share), do: "#{round(share * 100)}%"
 

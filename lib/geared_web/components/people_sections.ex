@@ -2,7 +2,8 @@ defmodule GearedWeb.PeopleSections do
   @moduledoc """
   The per-person sections of the adoption page and the person page: the
   table of the numbers of each person, the points of the person map of the
-  home page, the weekly trend of one person and their agent profile.
+  home page, the changes per human hour of one person week by week and
+  their agent profile.
   """
 
   use GearedWeb, :html
@@ -244,39 +245,37 @@ defmodule GearedWeb.PeopleSections do
     end
   end
 
+  # The columns of the table view of the weeks: {metric, row field}.
   @trend [
-    {"leverage", "Changes per human hour", :ratio, :leverage},
-    {"cost", "Cost per change", :spend_per_delivery, :cost},
-    {"slip", "Reverted or failed share", :escape, :slip}
+    {:deliveries, :deliveries},
+    {:spend, :spend},
+    {:human_hours, :human_hours},
+    {:leverage, :ratio},
+    {:cost_per_change, :spend_per_delivery},
+    {:escape_rate, :escape}
   ]
 
   attr :weeks, :list, required: true, doc: "`Geared.Analytics.People.trend/1`"
 
+  @doc """
+  The changes per human hour of one person, week by week, as one line,
+  and a table view of the weeks with their totals and ratios.
+  """
   def trend(assigns) do
-    charts =
-      for {key, label, field, small} <- @trend do
-        points =
-          for {until, row} <- assigns.weeks,
-              do: {until, row && Map.fetch!(row, field), row && row.small[small]}
+    points =
+      for {until, row} <- assigns.weeks,
+          do: {until, row && row.ratio, row && row.small.leverage}
 
-        {key, label, points}
-      end
-
-    assigns = assign(assigns, charts: charts)
+    assigns = assign(assigns, points: points, columns: @trend)
 
     ~H"""
-    <div class="grid gap-3 lg:grid-cols-3">
-      <.card :for={{key, label, points} <- @charts} id={"trend-#{key}"} title={label}>
-        <PeopleViz.trend_line
-          id={"trend-chart-#{key}"}
-          label={"#{label} for each of the last 8 weeks"}
-          points={points}
-          format={&format(key, &1)}
-          axis_format={if key == "cost", do: &usd_short/1, else: &format(key, &1)}
-        />
-      </.card>
-    </div>
-    <details id="trend-table" class="text-xs">
+    <PeopleViz.trend_line
+      id="trend-chart-leverage"
+      label={"#{Metrics.name(:leverage)} for each week"}
+      points={@points}
+      format={&Metrics.format(:leverage, &1)}
+    />
+    <details id="trend-table" class="mt-2 text-xs">
       <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
         Table view of the weeks
       </summary>
@@ -285,34 +284,31 @@ defmodule GearedWeb.PeopleSections do
           <thead>
             <tr class="text-left text-muted-foreground">
               <th class="py-1 pr-3 font-medium">Week to</th>
-              <th class="py-1 pr-3 text-right font-medium">Changes per hour</th>
-              <th class="py-1 pr-3 text-right font-medium">Cost per change</th>
-              <th class="py-1 pr-3 text-right font-medium">Reverted or failed</th>
-              <th class="py-1 pr-3 text-right font-medium">Deliveries</th>
-              <th class="py-1 text-right font-medium">Human hours</th>
+              <th
+                :for={{metric, _} <- @columns}
+                class="py-1 pr-3 text-right font-medium last:pr-0"
+                title={Metrics.label(metric)}
+              >
+                {Metrics.name(metric)}
+              </th>
             </tr>
           </thead>
           <tbody>
             <tr :for={{until, row} <- @weeks} class="border-t border-border">
               <td class="py-1 pr-3 text-muted-foreground">{Calendar.strftime(until, "%b %-d")}</td>
-              <td class="py-1 pr-3 text-right tabular-nums">
-                {format("leverage", row && row.ratio)}
+              <td
+                :for={{metric, field} <- @columns}
+                class="py-1 pr-3 text-right tabular-nums last:pr-0"
+              >
+                {Metrics.format(metric, row && Map.fetch!(row, field))}
               </td>
-              <td class="py-1 pr-3 text-right tabular-nums">
-                {format("cost", row && row.spend_per_delivery)}
-              </td>
-              <td class="py-1 pr-3 text-right tabular-nums">{format("slip", row && row.escape)}</td>
-              <td class="py-1 pr-3 text-right tabular-nums">
-                {format("deliveries", row && row.deliveries)}
-              </td>
-              <td class="py-1 text-right tabular-nums">{format("hours", row && row.human_hours)}</td>
             </tr>
           </tbody>
         </table>
       </div>
     </details>
-    <p class="text-xs text-muted-foreground">
-      Each point is one week of 7 days. A hollow point is low confidence. A week without a delivery has no cost per change and no reverted or failed share.
+    <p class="mt-2 text-xs text-muted-foreground">
+      Each point is one week of 7 days. A hollow point is low confidence. A week without a change or without human time has no point.
     </p>
     """
   end

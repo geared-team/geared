@@ -50,7 +50,7 @@ defmodule GearedWeb.SettingsLiveTest do
 
     view |> element("#test-digest") |> render_click()
 
-    assert has_element?(view, "#digest-preview", "Geared weekly digest: all teams")
+    assert has_element?(view, "#digest-preview", "Geared weekly digest")
     assert render(view) =~ "No webhook is set"
     assert Geared.Repo.aggregate("notify_sent", :count) == 0
   end

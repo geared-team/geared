@@ -7,7 +7,7 @@ defmodule GearedWeb.HomeReloadTest do
 
   # The query of the silent source rule (`Geared.Analytics.Alerts.sources/2`),
   # which reads the raw events.
-  @sources "SELECT team, agent, source, n, last FROM s"
+  @sources "SELECT CASE WHEN $5 THEN team END, agent, source"
 
   test "an ingest loads the numbers again, but not the silent source check", %{conn: conn} do
     test = self()

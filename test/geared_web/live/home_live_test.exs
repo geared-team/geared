@@ -241,7 +241,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "4.00 / h")
 
     {:ok, person, _html} = live(conn, ~p"/people/lev@acme.dev?range=7d")
-    assert has_element?(person, "#ratio", "4.00 / h")
+    assert has_element?(person, "#ratio-leverage-value", "4.00 / h")
   end
 
   test "a trim link keeps the range, the team and the person of the page", %{conn: conn} do
@@ -348,16 +348,16 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, ~s(#connect-first a[href="/setup"]))
   end
 
-  test "people link to a page for each person with their loom", %{conn: conn} do
+  test "people link to a page for each person with their coaching summary", %{conn: conn} do
     {:ok, people, _html} = live(conn, ~p"/adoption")
     assert has_element?(people, ~s(a[href^="/people/ana"]))
 
     {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev")
-    assert has_element?(person, "#person-loom")
-    assert has_element?(person, "#friction", "$2.50")
+    assert has_element?(person, "#total-spend-value", "$2.50")
+    assert has_element?(person, "#ratio-cost_per_change-value", "–")
     assert has_element?(person, "#trim")
-    assert has_element?(person, "#attention")
-    assert has_element?(person, "#leverage-map")
+    refute has_element?(person, "#waterfall")
+    refute has_element?(person, "#flow")
 
     {:ok, context, _html} = live(conn, ~p"/context?person=ana@acme.dev")
     assert has_element?(context, "#by-type")
