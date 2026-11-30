@@ -10,15 +10,16 @@ defmodule GearedWeb.PeopleSections do
   alias GearedWeb.{Metrics, PeopleViz}
 
   # {sort key, metric of `GearedWeb.Metrics`, row field}
+  # The totals come first, so their bars show without a scroll.
   @columns [
-    {"leverage", :leverage, :ratio},
-    {"cost", :cost_per_change, :spend_per_delivery},
-    {"slip", :escape_rate, :escape},
-    {"size", :median_size, :median_size},
     {"deliveries", :deliveries, :deliveries},
     {"hours", :human_hours, :human_hours},
     {"spend", :spend, :spend},
-    {"sessions", :sessions, :sessions}
+    {"sessions", :sessions, :sessions},
+    {"leverage", :leverage, :ratio},
+    {"cost", :cost_per_change, :spend_per_delivery},
+    {"slip", :escape_rate, :escape},
+    {"size", :median_size, :median_size}
   ]
 
   @doc "The first direction of a sort key: names from A to Z, numbers from the largest."
