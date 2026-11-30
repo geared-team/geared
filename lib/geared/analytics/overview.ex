@@ -382,6 +382,17 @@ defmodule Geared.Analytics.Overview do
     end)
   end
 
+  @doc """
+  The row of `by_person/2` for a person with no delivery, human time or
+  spend in the window, for example a person who only sent prompts.
+  """
+  def blank_person(person) do
+    person
+    |> numbers([], 0.0, 0.0, 0.0, [], MapSet.new())
+    |> Map.delete(:team)
+    |> Map.put(:person, person)
+  end
+
   @doc "The windows `{since, until}` of the leverage map: the last `weeks` weeks, oldest first."
   def trail_windows(filters, weeks \\ 4) do
     for k <- (weeks - 1)..0//-1 do

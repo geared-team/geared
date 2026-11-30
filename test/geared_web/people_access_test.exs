@@ -232,11 +232,7 @@ defmodule GearedWeb.PeopleAccessTest do
     conn = log_in_user(build_conn(), lead)
     {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#person-numbers-arno\\@acme\\.com", "$7.00")
-    assert has_element?(view, "#person-map-chart")
-
-    {:ok, team, _} = live(conn, ~p"/adoption?view=team")
-    assert has_element?(team, "#fleet-chart-sessions")
-    assert has_element?(team, "#fleet-subagents", "0")
+    refute has_element?(view, "#person-map")
 
     {:ok, arno, _} = live(conn, ~p"/people/arno@acme.com")
     assert has_element?(arno, "#profile-models", "claude-opus-5-5")

@@ -350,7 +350,6 @@ defmodule GearedWeb.HomeLiveTest do
 
   test "people link to a page for each person with their loom", %{conn: conn} do
     {:ok, people, _html} = live(conn, ~p"/adoption")
-    assert has_element?(people, "#session-loom")
     assert has_element?(people, ~s(a[href^="/people/ana"]))
 
     {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev")

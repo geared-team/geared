@@ -99,7 +99,7 @@ defmodule GearedWeb.PeopleFirstTest do
   end
 
   # The pages with a team filter. /waste needs a kind and /drivers a lead.
-  @pages ~w(/ /spend /adoption /adoption?view=team /sessions /permissions /configs /context /skills
+  @pages ~w(/ /spend /adoption /sessions /permissions /configs /context /skills
             /mcp /tool-failures /outcomes /delivery /attention /drivers /changes /health
             /waste?kind=no_commit)
 
@@ -145,7 +145,7 @@ defmodule GearedWeb.PeopleFirstTest do
       {:ok, people, _} = live(conn, ~p"/adoption")
 
       for person <- ~w(wendy arno wally),
-          do: assert(has_element?(people, "#people", person))
+          do: assert(has_element?(people, "#person-numbers", person))
 
       {:ok, page, _} = live(conn, ~p"/people/arno@acme.com")
       assert has_element?(page, "#recent", "asess")

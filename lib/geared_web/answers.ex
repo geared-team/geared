@@ -410,14 +410,11 @@ defmodule GearedWeb.Answers do
     {_, min} = List.keyfind(Geared.Analytics.Stages.cuts(), "regular", 0)
     days = DateRange.trailing(range, "#{Geared.Analytics.Stages.window_days()} days")
 
-    people = if now == 1, do: "1 person", else: "#{Metrics.format(:active_people, now)} people"
-
-    "#{people} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}." <>
-      if(now > 0,
-        do: " #{regular} of them used agents on #{min} or more days in the #{days}.",
-        else: ""
-      )
+    "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} used them on #{min} or more days in the #{days}."
   end
+
+  defp people(1), do: "1 person"
+  defp people(n), do: "#{Metrics.format(:active_people, n)} people"
 
   @doc "The answer of the attention page, from the human hours."
   def attention(now, before, range, filters) do

@@ -171,6 +171,22 @@ defmodule GearedWeb.MetricAgreementTest do
     assert spend > 0
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
     assert money(text(context, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+
+    # The spend of each person and the Unassigned row add up to the spend.
+    person_spend =
+      for td <-
+            usage
+            |> render()
+            |> LazyHTML.from_fragment()
+            |> LazyHTML.query("#cost-by-person-table tbody td:nth-child(2)") do
+        money(LazyHTML.text(td), ~r/\$([\d,]+\.\d\d)/)
+      end
+
+    assert length(person_spend) == 3
+    assert_in_delta Enum.sum(person_spend), spend, 0.01 * length(person_spend)
+
+    {:ok, adoption, _} = live(conn, ~p"/adoption?range=30d")
+    assert text(adoption, "#answer-text") =~ "2 people used the agents in the last 30 days"
     assert text(context, "#answer-text") =~ "Context read again cost $"
 
     deliveries = number(text(home, "#total-deliveries-value"), ~r/([\d,]+)/)
