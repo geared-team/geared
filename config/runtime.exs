@@ -148,8 +148,16 @@ if config_env() == :prod do
     config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Logger, log_full_email: true
   end
 
+  # The sender of the login emails: an address, or a name and an address
+  # as "Geared <login@example.com>".
   if from = env.("GEARED_MAIL_FROM") do
-    config :geared, :mail_from, from
+    mail_from =
+      case Regex.run(~r/^\s*(.*?)\s*<([^<>\s]+)>\s*$/, from) do
+        [_, name, address] -> {name, address}
+        nil -> String.trim(from)
+      end
+
+    config :geared, :mail_from, mail_from
   end
 
   config :geared, GearedWeb.Endpoint,
