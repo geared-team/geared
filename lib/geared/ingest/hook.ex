@@ -10,7 +10,7 @@ defmodule Geared.Ingest.Hook do
 
   Every row also keeps the GitHub repository of `x-geared-repo` as `repo`,
   so the first row of a session (`SessionStart`) gives the repository where
-  the session started.
+  the session started (`Geared.Analytics.Delivery`).
 
   The client sends them as `pr_urls` and `commit_sha`, and the command and
   its output stay on the machine. Older clients sent the command and its
@@ -19,7 +19,9 @@ defmodule Geared.Ingest.Hook do
   The hook command adds headers that the JSON does not have:
 
   - `x-geared-agent`: `claude_code` or `codex`.
-  - `x-geared-repo`: the `origin` remote of the repository.
+  - `x-geared-repo`: the `origin` remote of the repository. The client
+    sends it as `host/owner/name`, without a user name, a token or a path.
+    Older clients sent the remote URL. `github_repo/1` reads both.
   - `x-geared-head`: the SHA of `HEAD` after the command.
   - `x-geared-team`: the team, the same as `team.name` in the OpenTelemetry
     resource attributes.
@@ -36,8 +38,10 @@ defmodule Geared.Ingest.Hook do
   - `UserPromptSubmit`: the start of a turn, with `prompt_id` and
     `prompt_origin` (`Geared.Analytics.Timing`).
   - `SessionStart`: hashes of the configuration files that the client sends
-    in `geared_config`, for comparing configurations, and the names,
-    scopes and lengths of the installed skills (`installed_skills/1`).
+    in `geared_config`, for comparing configurations, the names, scopes
+    and lengths of the installed skills (`installed_skills/1`), and the
+    names of the MCP servers and plugins and the rule counts of Claude Code
+    (`toolset/1`).
 
   Other lifecycle events are signal rows (`Geared.Activity.Event.signals/0`):
   `notification`, `permission_request`, `tool_failure`, `session_end`,
@@ -48,9 +52,9 @@ defmodule Geared.Ingest.Hook do
   The client sends only fixed values: lengths, counts, flags, IDs and
   values from a short list. Geared keeps each field only when its value is
   in the value set of `fields/2`, and drops the rest. The one exception is
-  the skill names of a session start: names that a person chose, with caps
-  on their length and number, and the lengths of each description and
-  skill text, never the content of a skill.
+  the names of a session start: the skill, MCP server and plugin names that
+  a person chose, with caps on their length and number, and the lengths of
+  each description and skill text, never the content of a skill.
 
   A subagent belongs to the session of its main thread: Claude Code and
   Codex send that session ID in `session_id`, and the subagent in
@@ -260,22 +264,31 @@ defmodule Geared.Ingest.Hook do
   defp usage_rows(_base, _body), do: []
 
   # The client sends hashes of the configuration files, never their content,
-  # and the names of the installed skills (`installed_skills/1`). An older
-  # client sent a hash of the skill names in `skills`. A newer client sends
-  # the list, and Geared adds a hash of the names as the `skills` part, so
-  # the fingerprint still changes when the skills change.
+  # the names of the installed skills (`installed_skills/1`) and, from
+  # Claude Code, the toolset (`toolset/1`). An older client sent a hash of
+  # the skill names in `skills`. A newer client sends the list, and Geared
+  # adds a hash of the names as the `skills` part, so the fingerprint still
+  # changes when the skills change. The MCP servers and the plugins add the
+  # parts `MCP servers` and `plugins` the same way, named as
+  # the pages show the parts. Each part is there only for a
+  # list that is not empty, and the `skills` part leaves out plugin skills,
+  # so a person whose configuration did not change keeps the fingerprint
+  # after an update of the client. The rule counts are not in the
+  # fingerprint: allow rules grow each time a person allows a command for
+  # good.
   defp config_rows(base, %{} = config) when map_size(config) > 0 do
     skills = installed_skills(config["skills"])
+    toolset = toolset(config)
 
     parts =
       config
       |> Map.filter(fn {k, v} -> is_binary(k) and is_binary(v) and v =~ ~r/\A[0-9a-f]{16}\z/ end)
-      |> then(fn parts ->
-        case skills do
-          [_ | _] -> Map.put(parts, "skills", skills_hash(skills))
-          _ -> parts
-        end
-      end)
+      |> put_hash("skills", for(s <- skills || [], s["scope"] != "plugin", do: s["name"]))
+      |> put_hash(
+        "MCP servers",
+        for(s <- toolset["mcp_servers"] || [], do: "#{s["scope"]}:#{s["name"]}")
+      )
+      |> put_hash("plugins", toolset["plugins"] || [])
 
     fingerprint =
       parts
@@ -285,7 +298,7 @@ defmodule Geared.Ingest.Hook do
       |> Base.encode16(case: :lower)
       |> binary_part(0, 12)
 
-    data = %{"fingerprint" => fingerprint, "parts" => parts}
+    data = Map.merge(toolset, %{"fingerprint" => fingerprint, "parts" => parts})
     data = if is_list(skills), do: Map.put(data, "skills", skills), else: data
 
     [row(base, "session_config", "#{base.agent}:config:#{base.session_id}:#{fingerprint}", data)]
@@ -293,10 +306,64 @@ defmodule Geared.Ingest.Hook do
 
   defp config_rows(_base, _parts), do: []
 
+  defp put_hash(parts, _key, []), do: parts
+  defp put_hash(parts, key, names), do: Map.put(parts, key, names_hash(names))
+
+  @mcp_scopes ~w(project user local)
+  @max_names 100
+  @max_rules 100_000
+
+  @doc """
+  The toolset of a Claude Code session start, from the client: the fields
+  that are valid of `mcp_servers` (`%{"name", "scope"}` maps with the scope
+  `project`, `user` or `local`), `plugins` (names as `name@marketplace`)
+  and `rules` (`%{"allow", "deny"}` counts). Names have the caps of the
+  skill names, and each list keeps at most #{@max_names} entries, sorted. An
+  older client sends none of them, so the map is empty.
+  """
+  def toolset(config) do
+    mcp =
+      if is_list(config["mcp_servers"]) do
+        config["mcp_servers"]
+        |> Enum.flat_map(fn
+          %{"name" => name, "scope" => scope} when scope in @mcp_scopes ->
+            name = skill_name(name)
+            if name in [nil, ""], do: [], else: [%{"name" => name, "scope" => scope}]
+
+          _ ->
+            []
+        end)
+        |> Enum.uniq()
+        |> Enum.sort_by(&{&1["name"], &1["scope"]})
+        |> Enum.take(@max_names)
+      end
+
+    plugins =
+      if is_list(config["plugins"]) do
+        config["plugins"]
+        |> Enum.map(&skill_name/1)
+        |> Enum.reject(&(&1 in [nil, ""]))
+        |> Enum.uniq()
+        |> Enum.sort()
+        |> Enum.take(@max_names)
+      end
+
+    rules =
+      with %{"allow" => allow, "deny" => deny} <- config["rules"],
+           true <- is_integer(allow) and allow >= 0 and is_integer(deny) and deny >= 0 do
+        %{"allow" => min(allow, @max_rules), "deny" => min(deny, @max_rules)}
+      else
+        _ -> nil
+      end
+
+    %{"mcp_servers" => mcp, "plugins" => plugins, "rules" => rules}
+    |> Map.reject(fn {_, v} -> is_nil(v) end)
+  end
+
   @max_skills 100
   @max_skill_name 64
   @max_bytes %{"description_bytes" => 100_000, "body_bytes" => 1_000_000}
-  @skill_scopes ~w(project personal)
+  @skill_scopes ~w(project personal plugin)
 
   @doc """
   The installed skills of a session start, from the `skills` list of the
@@ -305,11 +372,13 @@ defmodule Geared.Ingest.Hook do
   0 or more: `"description_bytes"` (the description, at most
   #{@max_bytes["description_bytes"]}) and `"body_bytes"` (the skill text
   after the front matter, at most #{@max_bytes["body_bytes"]}). The scope is
-  `project` or `personal`. A name loses its control characters and keeps at
-  most #{@max_skill_name} characters, and the list keeps at most
-  #{@max_skills} skills, the same caps as the client. An entry without a name or with
-  another scope is dropped. Returns nil when the client sent no list (an
-  older client sends a hash).
+  `project`, `personal` or `plugin`. A plugin skill has the name
+  `plugin:skill`, as Claude Code reports its runs. A name loses its control
+  characters and keeps at most #{@max_skill_name} characters. The list keeps at
+  most #{@max_skills} project and personal skills and #{@max_names} plugin
+  skills, the same caps as the client, so plugin skills never push out the
+  others. An entry without a name or with another scope is dropped. Returns
+  nil when the client sent no list (an older client sends a hash).
   """
   def installed_skills(skills) when is_list(skills) do
     skills
@@ -334,7 +403,9 @@ defmodule Geared.Ingest.Hook do
     end)
     |> Enum.uniq_by(&{&1["name"], &1["scope"]})
     |> Enum.sort_by(&{&1["name"], &1["scope"]})
-    |> Enum.take(@max_skills)
+    |> Enum.split_with(&(&1["scope"] != "plugin"))
+    |> then(fn {own, plugin} -> Enum.take(own, @max_skills) ++ Enum.take(plugin, @max_names) end)
+    |> Enum.sort_by(&{&1["name"], &1["scope"]})
   end
 
   def installed_skills(_skills), do: nil
@@ -352,11 +423,10 @@ defmodule Geared.Ingest.Hook do
     |> String.trim()
   end
 
-  # The hash that older clients sent: FNV-1a, 64 bits, of the sorted names,
-  # one on each line.
-  defp skills_hash(skills) do
-    skills
-    |> Enum.map(& &1["name"])
+  # The hash of the skill names that older clients sent: FNV-1a, 64 bits,
+  # of the sorted names, one on each line.
+  defp names_hash(names) do
+    names
     |> Enum.sort()
     |> Enum.join("\n")
     |> fnv1a()
@@ -532,6 +602,8 @@ defmodule Geared.Ingest.Hook do
   defp person(email) when is_binary(email) and email != "", do: %{"user.email" => email}
   defp person(_email), do: %{}
 
-  defp team(team) when is_binary(team) and team != "", do: %{"team.name" => team}
+  defp team(team) when is_binary(team),
+    do: if(String.trim(team) == "", do: %{}, else: %{"team.name" => team})
+
   defp team(_team), do: %{}
 end

@@ -2,8 +2,10 @@ defmodule GearedWeb.PermissionsLive do
   @moduledoc """
   Which tool calls wait for an approval by hand? The page follows the page anatomy of
   `docs/vision.md`: the approvals by hand with their change, the decisions
-  by hand and by rule, the edit decisions, the findings of the area (allow
-  rules for frequent prompts), and the decisions by command with a
+  by hand and by rule, the time that agents waited for the decisions
+  (`Geared.Analytics.Permissions.waits/1`), the edit decisions, the
+  findings of the area (allow rules for frequent prompts, by the minutes
+  they save), and the decisions by command with their wait and a
   suggested allow rule for each.
   """
 
@@ -25,6 +27,12 @@ defmodule GearedWeb.PermissionsLive do
       %{key: nil, label: "Tool", numeric: false, csv: & &1.tool},
       %{key: nil, label: "Command", numeric: false, csv: & &1.command},
       %{key: nil, label: "Approved by hand", numeric: true, csv: & &1.by_user},
+      %{
+        key: nil,
+        label: "Waiting (minutes)",
+        numeric: true,
+        csv: &Float.round(&1.wait_seconds / 60, 1)
+      },
       %{key: nil, label: "Sessions with these approvals", numeric: true, csv: & &1.sessions},
       %{key: nil, label: "Rejected by hand", numeric: true, csv: & &1.rejected_by_user},
       %{key: nil, label: "Rejected by a rule", numeric: true, csv: & &1.rejected_by_rule},
@@ -56,6 +64,7 @@ defmodule GearedWeb.PermissionsLive do
     filters = filters(range, access)
     rows = decision_rows(filters)
     approvals = Permissions.approvals_by_hand(filters)
+    suggested = Enum.filter(rows, & &1.suggestion)
     previous = PageAnswer.previous(filters, &Permissions.approvals_by_hand/1)
     measures = Analytics.measures(filters)
     {page, table} = Table.slice(rows, Table.params(params, columns(), {nil, "desc"}))
@@ -70,10 +79,12 @@ defmodule GearedWeb.PermissionsLive do
         Answers.permissions(
           approvals,
           previous,
-          rows |> Enum.filter(& &1.suggestion) |> Enum.sum_by(& &1.by_user),
+          Enum.sum_by(suggested, & &1.by_user),
+          Enum.sum_by(suggested, & &1.approval_wait_seconds),
           range,
           filters
         ),
+      waits: Permissions.waits(filters),
       accepted: measures["edits_accepted"] || 0,
       rejected: measures["edits_rejected"] || 0,
       claude_without_command?:
@@ -108,7 +119,7 @@ defmodule GearedWeb.PermissionsLive do
 
       <PageAnswer.answer range={@range} compared={@compared}>{@answer}</PageAnswer.answer>
 
-      <div class="grid gap-3 lg:grid-cols-2">
+      <div class="grid gap-3 lg:grid-cols-3">
         <.card id="permission-totals" title="Tool permission decisions">
           <.rows rows={[
             {Metrics.name(:approvals_by_hand), "#{@totals.by_user}", nil, nil},
@@ -119,6 +130,29 @@ defmodule GearedWeb.PermissionsLive do
           <p class="mt-3 text-xs text-muted-foreground">
             By hand: a person answered the prompt, also when they stopped the tool call. By a rule: the configuration or a hook decided without a person.
           </p>
+        </.card>
+
+        <.card id="permission-waits" title="Waiting for a decision">
+          <.rows rows={[
+            {"Waiting", if(@waits.waited > 0, do: duration(@waits.wait_seconds), else: "–"), nil,
+             nil},
+            {"Median wait", if(@waits.median_seconds, do: duration(@waits.median_seconds), else: "–"),
+             nil, nil},
+            {"Prompts with a wait time", "#{@waits.waited}",
+             share_label(@waits.waited, @waits.prompts), nil},
+            {"Prompts with no wait time", "#{@waits.prompts - @waits.waited}", nil, nil}
+          ]} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            From the time a prompt opens to the time a person decides. The agent stops until then.
+          </p>
+          <.how id="permission-waits-how">
+            <p>
+              The open time comes from the PermissionRequest hook and the decision from the OpenTelemetry tool_decision event. A prompt needs both to have a wait time. {@waits.no_open} decisions by hand have no open, for example from Codex or from a machine without the hook. {@waits.no_decision} prompts opened with no decision, for example from a machine without OpenTelemetry. Geared does not guess these waits.
+            </p>
+            <p :if={@waits.long > 0}>
+              {@waits.long} waits are longer than 15 minutes, so the person was likely away. They stay in the total.
+            </p>
+          </.how>
         </.card>
 
         <.card id="decisions" title="Edit decisions">
@@ -159,6 +193,7 @@ defmodule GearedWeb.PermissionsLive do
                 <.th>Tool</.th>
                 <.th>Command</.th>
                 <.th numeric>Approved by hand</.th>
+                <.th numeric>Waiting</.th>
                 <.th numeric>Rejected by hand</.th>
                 <.th numeric>Rejected by a rule</.th>
                 <.th numeric>Allowed by a rule</.th>
@@ -187,6 +222,9 @@ defmodule GearedWeb.PermissionsLive do
                   </.link>
                 </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                  {if row.wait_seconds > 0, do: duration(row.wait_seconds), else: "–"}
+                </td>
+                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   {row.rejected_by_user}
                 </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
@@ -207,7 +245,7 @@ defmodule GearedWeb.PermissionsLive do
         <Table.pager :if={@table.total > 0} id="permission-pager" table={@table} range={@range} />
         <div id="permission-notes" class="mt-3 space-y-2 text-xs text-muted-foreground">
           <p>
-            Under each count of approvals by hand, the number of sessions with these approvals opens the list of those sessions.
+            Under each count of approvals by hand, the number of sessions with these approvals opens the list of those sessions. Waiting is the measured wait of the decisions by hand of the row. A row with no wait time shows a dash.
           </p>
           <p>
             Add a suggested rule to <code>permissions.allow</code>

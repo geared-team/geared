@@ -142,6 +142,19 @@ defmodule Geared.Ingest.Attributes do
   @doc "Whether Geared stores the attribute `key`."
   def keep?(key), do: MapSet.member?(@set, key)
 
-  @doc "The attributes of a row, without the keys that Geared does not store."
-  def take(attributes), do: Map.take(attributes, @keys)
+  @doc """
+  The attributes of a row, without the keys that Geared does not store. The
+  team name loses the spaces at its ends, and a team name of only spaces is
+  no team.
+  """
+  def take(attributes), do: attributes |> Map.take(@keys) |> trim_team()
+
+  defp trim_team(%{"team.name" => team} = attributes) when is_binary(team) do
+    case String.trim(team) do
+      "" -> Map.delete(attributes, "team.name")
+      team -> Map.put(attributes, "team.name", team)
+    end
+  end
+
+  defp trim_team(attributes), do: attributes
 end

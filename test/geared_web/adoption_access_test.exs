@@ -128,7 +128,7 @@ defmodule GearedWeb.AdoptionAccessTest do
   end
 
   test "the person page opens with the stage and the practices", %{wendy: wendy} do
-    {:ok, view, _} = live(log_in_user(build_conn(), wendy), ~p"/people/wendy@acme.com")
+    {:ok, view, _} = live(log_in_user(build_conn(), wendy), ~p"/people/wendy@acme.com?outcomes=1")
     assert has_element?(view, "#stage-label", "Daily")
     assert has_element?(view, "#stage-spark")
     # The prompts carry no permission mode.
@@ -138,12 +138,12 @@ defmodule GearedWeb.AdoptionAccessTest do
 
   test "only the person changes the practices that they offer help with",
        %{admin: admin, lead: lead, wendy: wendy} do
-    {:ok, own, _} = live(log_in_user(build_conn(), wendy), ~p"/people/wendy@acme.com")
+    {:ok, own, _} = live(log_in_user(build_conn(), wendy), ~p"/people/wendy@acme.com?outcomes=1")
     own |> element("#help-plan") |> render_click()
     assert has_element?(own, "#help-plan", "You offer help")
 
     # A lead sees no buttons, and the event changes nothing for anyone.
-    {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/people/wendy@acme.com")
+    {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/people/wendy@acme.com?outcomes=1")
     refute has_element?(view, "#help-plan")
     render_click(view, "help", %{"practice" => "plan"})
     render_click(view, "help", %{"practice" => "mcp"})

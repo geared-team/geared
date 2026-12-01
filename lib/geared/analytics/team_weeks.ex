@@ -57,7 +57,7 @@ defmodule Geared.Analytics.TeamWeeks do
 
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.{Modes, Timing, TurnClasses}
+  alias Geared.Analytics.{Modes, Query, Timing, TurnClasses}
   alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
 
   @week 7 * 86_400
@@ -94,7 +94,7 @@ defmodule Geared.Analytics.TeamWeeks do
     [spend, human, deliveries]
     |> Enum.flat_map(&Map.keys/1)
     |> Enum.uniq()
-    |> Enum.filter(fn {team, week} -> week in first..last and team_allowed?(f, team) end)
+    |> Enum.filter(fn {team, week} -> week in first..last and Query.team_allowed?(f, team) end)
     |> Enum.sort_by(fn {team, week} -> {team || "~", week} end)
     |> Enum.map(fn {team, week} = key ->
       {s, u} = window(anchor, week)
@@ -113,9 +113,6 @@ defmodule Geared.Analytics.TeamWeeks do
     do: (servers || 0) / sessions
 
   defp mcp_servers(_spend, _servers), do: nil
-
-  defp team_allowed?(%{teams: :all}, _team), do: true
-  defp team_allowed?(%{teams: teams}, team), do: team in teams
 
   defp outcomes(spend, human, deliveries) do
     spend = (spend && spend.spend) || 0.0
@@ -338,7 +335,7 @@ defmodule Geared.Analytics.TeamWeeks do
     ids = Enum.map(all, & &1.session_id)
     modes = Modes.of(ids)
 
-    teams = if by == :team, do: session_teams(ids), else: %{}
+    teams = if by == :team, do: session_teams(ids, filters), else: %{}
 
     Enum.group_by(
       all,
@@ -347,13 +344,15 @@ defmodule Geared.Analytics.TeamWeeks do
     )
   end
 
-  defp session_teams(ids) do
+  defp session_teams(ids, filters) do
+    name = Query.team_namer(filters)
+
     from(f in SessionFacts,
       where: f.session_id in ^Enum.uniq(ids),
       group_by: f.session_id,
       select: {f.session_id, max(f.otel_team)}
     )
     |> Repo.all()
-    |> Map.new()
+    |> Map.new(fn {id, team} -> {id, name.(team)} end)
   end
 end

@@ -5,13 +5,9 @@ defmodule GearedWeb.CostViz do
 
   - `burnup/1`: the spend of the month against the budget, with a forecast
     (`Geared.Analytics.Burn`).
-  - `calendar/1`: agent and human time by weekday and hour
-    (`Geared.Analytics.ActivityCalendar`).
   """
 
   use GearedWeb, :html
-
-  alias Geared.Analytics.ActivityCalendar
 
   ## Coverage
 
@@ -65,23 +61,49 @@ defmodule GearedWeb.CostViz do
   attr :class, :string, default: nil
 
   @doc """
-  The priced coverage of a spend total: the share of the tokens with a cost
-  at API list price, and the sessions without a cost by agent.
+  The priced coverage of a spend total: the share of the sessions with a
+  cost and the part of the spend that is an estimate. A session without
+  tokens (Cursor without OpenTelemetry) has no cost, so the sessions share
+  counts it. The share of the tokens with a cost, when it is below 100%,
+  and the sessions without a cost by agent are behind a toggle.
   """
   def priced(assigns) do
     ~H"""
-    <p id={@id} class={["text-xs text-muted-foreground", @class]}>
-      <span :if={@priced.share} id={"#{@id}-share"}>
-        {priced_share(@priced.share)} of the tokens have a cost at API list price.
-      </span>
-      <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
-        {agent_label(u.agent)}: {u.sessions} {if u.sessions == 1,
-          do: "session",
-          else: "sessions"} without a cost.
-      </span>
-    </p>
+    <div id={@id} class={["text-xs text-muted-foreground", @class]}>
+      <p>
+        <span :if={@priced.session_share} id={"#{@id}-sessions"}>
+          {sessions_priced(@priced)}
+        </span>
+        <span :if={@priced.estimated > 0} id={"#{@id}-estimated"}>
+          {usd(@priced.estimated)} ({priced_share(@priced.estimated / @priced.cost)}) of the spend is an estimate from tokens and list prices.
+        </span>
+      </p>
+      <details
+        :if={(@priced.share && @priced.share < 1) || @priced.unpriced != []}
+        id={"#{@id}-details"}
+        class="mt-1"
+      >
+        <summary class="cursor-pointer hover:text-foreground">What has no cost</summary>
+        <p class="mt-1">
+          <span :if={@priced.share && @priced.share < 1} id={"#{@id}-share"}>
+            {priced_share(@priced.share)} of the tokens have a cost.
+          </span>
+          <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
+            {agent_label(u.agent)}: {u.sessions} {if u.sessions == 1,
+              do: "session",
+              else: "sessions"} without a cost.
+          </span>
+        </p>
+      </details>
+    </div>
     """
   end
+
+  defp sessions_priced(%{session_share: 1.0, sessions: 1}), do: "The session has a cost."
+  defp sessions_priced(%{session_share: 1.0, sessions: n}), do: "All #{n} sessions have a cost."
+
+  defp sessions_priced(%{session_share: share, sessions: n}),
+    do: "#{round(share * n)} of #{n} sessions (#{priced_share(share)}) have a cost."
 
   # A share under 100% never rounds up to 100%.
   defp priced_share(share) when share < 1 and share >= 0.995, do: ">99%"
@@ -301,208 +323,7 @@ defmodule GearedWeb.CostViz do
 
   defp label_y(y, _budget_y), do: y + 4
 
-  ## Calendar
-
-  @days ~w(Mon Tue Wed Thu Fri Sat Sun)
-
-  attr :id, :string, required: true
-  attr :calendar, :map, required: true, doc: "`ActivityCalendar.calendar/1`"
-
-  def calendar(assigns) do
-    {cell_w, cell_h, left, top} = {29, 22, 44, 18}
-
-    layers =
-      for {key, label, color, note} <- [
-            {:agent, "Session time", "var(--author-agent)",
-             "Each session counts from its first to its last event in each hour, also while it waits for a person. It is not the agent time below, which counts only the time while the agent works."},
-            {:human, "Human reply time", "var(--author-human)",
-             "The wait from the end of a turn to the next prompt, up to 15 minutes. Parallel sessions of one person count once."}
-          ] do
-        cells = Map.fetch!(assigns.calendar, key)
-        max = cells |> Map.values() |> Enum.max(fn -> 0 end)
-
-        %{
-          key: key,
-          label: label,
-          color: color,
-          note: note,
-          total: cells |> Map.values() |> Enum.sum(),
-          legend: for(i <- 1..5, do: {step_opacity(i), max * i / 5}),
-          cells:
-            for(
-              dow <- 1..7,
-              hod <- 0..23,
-              s = Map.get(cells, {dow, hod}, 0.0),
-              do: %{
-                dow: dow,
-                hod: hod,
-                seconds: s,
-                x: left + hod * cell_w,
-                y: top + (dow - 1) * cell_h,
-                opacity: if(s > 0, do: step_opacity(bin(s, max)), else: 0)
-              }
-            )
-        }
-      end
-
-    assigns =
-      assign(assigns,
-        layers: layers,
-        w: left + 24 * cell_w,
-        h: top + 7 * cell_h,
-        cell_w: cell_w,
-        cell_h: cell_h,
-        left: left,
-        top: top,
-        days: @days,
-        off: ActivityCalendar.off_hours_share(assigns.calendar.agent)
-      )
-
-    ~H"""
-    <figure id={@id} class="space-y-3">
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <.pill_group>
-          <button
-            :for={layer <- @layers}
-            id={"#{@id}-by-#{layer.key}"}
-            type="button"
-            aria-pressed={to_string(layer.key == :agent)}
-            class={"#{@id}-layer rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-primary"}
-            phx-click={
-              Enum.reduce(
-                @layers,
-                JS.set_attribute({"aria-pressed", "false"}, to: ".#{@id}-layer"),
-                fn other, js ->
-                  if other.key == layer.key,
-                    do: JS.show(js, to: "##{@id}-#{other.key}"),
-                    else: JS.hide(js, to: "##{@id}-#{other.key}")
-                end
-              )
-              |> JS.set_attribute({"aria-pressed", "true"})
-            }
-          >
-            {layer.label}
-          </button>
-        </.pill_group>
-      </div>
-      <div
-        :for={layer <- @layers}
-        id={"#{@id}-#{layer.key}"}
-        class={["space-y-3", layer.key != :agent && "hidden"]}
-      >
-        <div class="overflow-x-auto">
-          <svg
-            viewBox={"0 0 #{@w} #{@h}"}
-            class="h-auto w-full min-w-[600px]"
-            role="img"
-            aria-label={"#{layer.label} by weekday and hour. The table view below has the values."}
-          >
-            <text
-              :for={hod <- 0..23//3}
-              x={@left + hod * @cell_w + @cell_w / 2}
-              y="11"
-              text-anchor="middle"
-              font-size="10"
-              class="fill-muted-foreground tabular-nums"
-            >
-              {String.pad_leading("#{hod}", 2, "0")}
-            </text>
-            <text
-              :for={{day, i} <- Enum.with_index(@days)}
-              x="0"
-              y={@top + i * @cell_h + @cell_h / 2 + 4}
-              font-size="11"
-              class="fill-muted-foreground"
-            >
-              {day}
-            </text>
-            <g :for={c <- layer.cells}>
-              <title>
-                {Enum.at(@days, c.dow - 1)} {String.pad_leading("#{c.hod}", 2, "0")}:00 to {String.pad_leading(
-                  "#{c.hod + 1}",
-                  2,
-                  "0"
-                )}:00: {hours(c.seconds)} {String.downcase(layer.label)}
-              </title>
-              <rect
-                x={c.x + 1}
-                y={c.y + 1}
-                width={@cell_w - 2}
-                height={@cell_h - 2}
-                rx="3"
-                class="fill-muted"
-              />
-              <rect
-                :if={c.opacity > 0}
-                x={c.x + 1}
-                y={c.y + 1}
-                width={@cell_w - 2}
-                height={@cell_h - 2}
-                rx="3"
-                class="transition-opacity hover:opacity-70"
-                style={"fill: #{layer.color}; opacity: #{c.opacity}"}
-              />
-            </g>
-          </svg>
-        </div>
-        <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
-          <span class="mr-1">{layer.label}, hours per cell:</span>
-          <span>0</span>
-          <span
-            :for={{opacity, upper} <- layer.legend}
-            class="inline-block h-2.5 w-5 rounded-sm"
-            title={"up to #{hours(upper)}"}
-            style={"background: #{layer.color}; opacity: #{opacity}"}
-          />
-          <span>{hours(layer.legend |> List.last() |> elem(1))}</span>
-          <span id={"#{@id}-#{layer.key}-total"} class="ml-2">Total {hours(layer.total)}</span>
-        </div>
-        <p id={"#{@id}-#{layer.key}-note"} class="text-xs text-muted-foreground">{layer.note}</p>
-        <details id={"#{@id}-#{layer.key}-table"} class="text-xs">
-          <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
-            Table view
-          </summary>
-          <div class="overflow-x-auto">
-            <table class="mt-2 w-full">
-              <thead>
-                <tr class="text-left text-muted-foreground">
-                  <th class="py-1 pr-3 font-medium">Hour</th>
-                  <th :for={day <- @days} class="py-1 pr-3 text-right font-medium">{day}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr :for={hod <- 0..23} class="border-t border-border">
-                  <td class="py-1 pr-3 tabular-nums">{String.pad_leading("#{hod}", 2, "0")}:00</td>
-                  <td
-                    :for={dow <- 1..7}
-                    class="py-1 pr-3 text-right tabular-nums"
-                  >
-                    {hours(Enum.find(layer.cells, &(&1.dow == dow and &1.hod == hod)).seconds)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </details>
-      </div>
-      <p id={"#{@id}-off-hours"} class="text-xs text-muted-foreground">
-        Overnight and weekend session time: {pct(@off)} (Saturday, Sunday, and before 08:00 or from 20:00 on the other days).
-      </p>
-    </figure>
-    """
-  end
-
-  # Five equal bins from zero to the largest cell.
-  defp bin(s, max), do: min(ceil(s / max * 5), 5) |> max(1)
-  defp step_opacity(i), do: Enum.at([0.18, 0.36, 0.55, 0.75, 1.0], i - 1)
-
-  defp hours(seconds) when seconds < 36, do: if(seconds > 0, do: "<0.01 h", else: "0 h")
-  defp hours(seconds), do: "#{Float.round(seconds / 3600, if(seconds < 360, do: 2, else: 1))} h"
-
   ## Shared
-
-  defp pct(nil), do: "–"
-  defp pct(share), do: "#{Float.round(share * 100, 1)}%"
 
   defp ticks(max) when max <= 0, do: [0]
 

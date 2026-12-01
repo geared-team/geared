@@ -119,6 +119,8 @@ defmodule Geared.Ingest.Normalize do
     written = int(a["cache_write_token_count"])
 
     # Output tokens include reasoning tokens, so reasoning is not priced again.
+    # Codex sends no cost. The rollups estimate it from the tokens and the
+    # price list (`Geared.Activity.Prices`).
     data = %{
       "model" => a["model"],
       "input_tokens" => max(int(a["input_token_count"]) - cached - written, 0),
@@ -129,7 +131,7 @@ defmodule Geared.Ingest.Normalize do
       "ttft_ms" => int(a["ttft_ms"])
     }
 
-    {"request", data |> with_estimated_cost() |> compact()}
+    {"request", compact(data)}
   end
 
   # Gemini CLI, from its documented event names (docs/cli/telemetry.md).
@@ -146,8 +148,7 @@ defmodule Geared.Ingest.Normalize do
        "reasoning_tokens" => int(a["thoughts_token_count"]),
        "cache_read_tokens" => cached,
        "cache_creation_tokens" => 0
-     })
-     |> with_estimated_cost()}
+     })}
   end
 
   # `decision` is how the call got its permission (`accept`, `reject`,
@@ -403,11 +404,4 @@ defmodule Geared.Ingest.Normalize do
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(v), do: v
   defp compact(map), do: Map.reject(map, fn {_k, v} -> is_nil(v) end)
-
-  defp with_estimated_cost(data) do
-    case Geared.Activity.Prices.estimate(data["model"], data) do
-      nil -> data
-      cost -> Map.merge(data, %{"cost_usd" => cost, "cost_estimated" => true})
-    end
-  end
 end

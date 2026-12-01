@@ -109,6 +109,103 @@ defmodule Geared.Analytics.ConfigsTest do
     assert Configs.group_session_ids(filters(), "no such group") == []
   end
 
+  # A session of `email` that starts `days` ago in `repo` with `config`.
+  defp start(id, email, days, repo, config) do
+    at = DateTime.add(DateTime.utc_now(), -days * 86_400)
+
+    Ingest.hook(
+      %{"session_id" => id, "hook_event_name" => "SessionStart", "geared_config" => config},
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "github.com/#{repo}",
+        "x-geared-time" => "#{DateTime.to_unix(at)}"
+      }
+    )
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", id),
+                    attr("request_id", "r-#{id}"),
+                    attr("user.email", email),
+                    attr("cost_usd", 1.0)
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  test "each configuration shows what it holds, its people and repositories, and what changed for its first person" do
+    skill = &%{"name" => &1, "scope" => "project"}
+    mcp = &%{"name" => &1, "scope" => "project"}
+
+    # An older client sent only the hash of CLAUDE.md.
+    start("s0", "Ana@acme.dev", 5, "acme/api", %{"CLAUDE.md" => "0000000000000000"})
+
+    old = %{
+      "CLAUDE.md" => "aaaaaaaaaaaaaaaa",
+      "skills" => [skill.("review")],
+      "mcp_servers" => [mcp.("github")],
+      "plugins" => [],
+      "rules" => %{"allow" => 3, "deny" => 0}
+    }
+
+    new = %{
+      old
+      | "CLAUDE.md" => "bbbbbbbbbbbbbbbb",
+        "skills" => [skill.("review"), skill.("deploy")],
+        "mcp_servers" => [mcp.("github"), mcp.("linear")],
+        "rules" => %{"allow" => 9, "deny" => 1}
+    }
+
+    start("s1", "ana@acme.dev", 3, "acme/api", old)
+    start("s2", "ana@acme.dev", 1, "acme/api", new)
+    # bo used the new configuration later, and in another repository.
+    start("s3", "bo@acme.dev", 1, "acme/web", new)
+    start("s4", "bo@acme.dev", 0, "acme/web", %{new | "rules" => %{"allow" => 10, "deny" => 1}})
+
+    configs = Map.new(Configs.configs(filters()), &{&1.parts["CLAUDE.md"], &1})
+
+    assert %{
+             people: 2,
+             sessions: 3,
+             repos: ["acme/web", "acme/api"],
+             contents: %{
+               files: ["CLAUDE.md"],
+               skills: ["deploy", "review"],
+               mcp_servers: ["github", "linear"],
+               plugins: [],
+               rules: %{"allow" => 10, "deny" => 1}
+             },
+             change: %{
+               person: "ana@acme.dev",
+               items: ["CLAUDE.md changed", "skill deploy added", "MCP server linear added"]
+             }
+           } = configs["bbbbbbbbbbbbbbbb"]
+
+    # The session before came from an older client, so only the file
+    # compares, and no list shows as added.
+    assert configs["aaaaaaaaaaaaaaaa"].change == %{
+             person: "ana@acme.dev",
+             items: ["CLAUDE.md changed"]
+           }
+
+    # The first configuration of a person has no change.
+    assert %{change: nil, contents: %{skills: nil, mcp_servers: nil}} =
+             configs["0000000000000000"]
+  end
+
   test "a group needs a name that no other group has, and a configuration" do
     assert {:ok, _} = Configs.create_group(%{name: " security MCP ", fingerprints: ["f1"]})
 

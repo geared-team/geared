@@ -4,7 +4,7 @@ defmodule Geared.Analytics.Sessions do
   import Ecto.Query
   import Geared.Analytics.Query
   alias Geared.{Analytics, Repo}
-  alias Geared.Activity.{Event, MetricPoint, SessionFacts}
+  alias Geared.Activity.{Event, MetricPoint, Prices, SessionFacts}
 
   @doc """
   One session: its normalized events in time order, a summary and its
@@ -60,13 +60,17 @@ defmodule Geared.Analytics.Sessions do
 
   defp foreign(rows, filters) do
     team =
-      if filters.teams == :all,
-        do: dynamic(false),
-        else:
+      case team_keys(filters) do
+        nil ->
+          dynamic(false)
+
+        keys ->
           dynamic(
             [e],
-            not is_nil(team_sql(e.attributes)) and team_sql(e.attributes) not in ^filters.teams
+            not is_nil(team_sql(e.attributes)) and
+              fragment("lower(?)", team_sql(e.attributes)) not in ^keys
           )
+      end
 
     person =
       if filters[:person],
@@ -111,44 +115,29 @@ defmodule Geared.Analytics.Sessions do
           requests: filter(count(e.id), e.kind == "request"),
           subagents: filter(count(e.id), e.kind == "subagent_start"),
           commits: filter(count(e.id), e.kind == "commit"),
-          cost: filter(sum(cost_sql(e.data)), e.kind == "request"),
-          tokens: filter(sum(tokens_sql(e.data)), e.kind == "request"),
-          estimated: filter(count(e.id), fragment("(?->>'cost_estimated')::boolean", e.data))
+          tokens: filter(sum(tokens_sql(e.data)), e.kind == "request")
         }
       )
       |> Repo.one()
 
-    # The running cost counts every event, also under the filter.
-    running =
-      from(e in base,
-        select: %{
-          id: e.id,
-          time: e.time,
-          kind: e.kind,
-          data: e.data,
-          source: e.source,
-          total:
-            over(sum(fragment("coalesce((?->>'cost_usd')::float, 0)", e.data)),
-              order_by: [e.time, e.id]
-            )
-        }
-      )
+    costs = costs(ids)
 
     events =
-      from(e in subquery(running),
+      from(e in base,
         order_by: [e.time, e.id],
         limit: ^limit,
         offset: ^offset,
         select: %{
+          id: e.id,
           time: type(e.time, :utc_datetime_usec),
           kind: e.kind,
           data: e.data,
-          source: e.source,
-          total: e.total
+          source: e.source
         }
       )
       |> only(only)
       |> Repo.all()
+      |> Enum.map(fn e -> e |> Map.delete(:id) |> Map.put(:total, costs.totals[e.id] || 0.0) end)
 
     shown = if only, do: base |> only(only) |> Repo.aggregate(:count), else: summary.events
 
@@ -175,6 +164,43 @@ defmodule Geared.Analytics.Sessions do
       do: nil,
       else:
         %{summary | tokens: to_number(summary.tokens), team: owner.team || summary.team}
-        |> Map.merge(%{list: events, shown: shown, measures: measures, person: owner.person})
+        |> Map.merge(%{
+          cost: costs.cost,
+          estimated: costs.estimated,
+          list: events,
+          shown: shown,
+          measures: measures,
+          person: owner.person
+        })
+  end
+
+  # The cost of the requests of the sessions `ids` by the cost rule of
+  # `Geared.Activity.Prices`: the `cost` (nil without a priced request), the
+  # number of `estimated` requests, and the running cost at each event
+  # (`totals`, by event ID).
+  defp costs(ids) do
+    %{rows: rows} =
+      Repo.query!(
+        """
+        WITH e AS (SELECT id, time, kind, data FROM events WHERE session_id = ANY($1) AND kind IS NOT NULL),
+        pr AS (#{Prices.sql()}),
+        c AS (
+          SELECT e.id, e.time,
+            CASE WHEN e.kind = 'request' THEN #{Prices.cost_sql("e", "pr")} END AS cost,
+            e.kind = 'request' AND #{Prices.estimated_sql("e", "pr")} AS estimated
+          FROM e #{Prices.join_sql("e", "pr")}
+        )
+        SELECT id, cost, estimated, sum(coalesce(cost, 0)) OVER (ORDER BY time, id) FROM c
+        """,
+        [ids]
+      )
+
+    priced = for [_, c, _, _] <- rows, c, do: c
+
+    %{
+      cost: if(priced != [], do: Enum.sum(priced)),
+      estimated: Enum.count(rows, fn [_, _, est, _] -> est end),
+      totals: Map.new(rows, fn [id, _, _, total] -> {id, total} end)
+    }
   end
 end

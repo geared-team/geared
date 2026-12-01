@@ -25,6 +25,12 @@ defmodule Geared.Rollups do
   Only one process refreshes at a time (`Geared.Rollups.Worker`), so two
   refreshes of one session never meet.
 
+  The cost of a request comes from the cost rule of
+  `Geared.Activity.Prices` when a builder runs: the reported cost, else
+  the tokens times the price at the time of the request. `reprice/0`
+  builds the sessions with an estimated or unpriced cost again after a
+  price change.
+
   The team, person and agent of a rollup row are those of its session
   (`Geared.Activity.SessionFacts`): the OpenTelemetry team and person when
   the session has them. A Codex subagent thread keeps its own session ID
@@ -33,16 +39,15 @@ defmodule Geared.Rollups do
   """
 
   alias Geared.Repo
-  alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.{Attention, Savings}
+  alias Geared.Activity.{Prices, SessionFacts}
+  alias Geared.Analytics.{Attention, Query, Savings}
 
   @session ~w(session_id root agent team person)
   @measures ~w(commits human_seconds agent_seconds)
-  @hour_tables ~w(session_hours session_hour_models session_hour_tools session_hour_decisions)
+  @hour_tables ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_hour_prompts)
 
-  @cost "(data->>'cost_usd')::float8"
-
-  # {column, SQL over the events of one session hour, value without events}
+  # {column, SQL over the events of one session hour, value without events}.
+  # `cost` and `estimated` come from the cost rule (`Geared.Activity.Prices`).
   defp event_sums do
     {edit, shell, web, web_prefix} = Attention.categories()
 
@@ -52,11 +57,9 @@ defmodule Geared.Rollups do
       {"first", "min(time)", nil},
       {"last", "max(time)", nil},
       {"requests", "count(*) FILTER (WHERE kind = 'request')", 0},
-      {"priced", "count(#{@cost}) FILTER (WHERE kind = 'request')", 0},
-      {"cost", "sum(#{@cost}) FILTER (WHERE kind = 'request')", nil},
-      {"estimated_cost",
-       "sum(#{@cost}) FILTER (WHERE kind = 'request' AND (data->>'cost_estimated')::boolean)",
-       nil}
+      {"priced", "count(cost) FILTER (WHERE kind = 'request')", 0},
+      {"cost", "sum(cost) FILTER (WHERE kind = 'request')", nil},
+      {"estimated_cost", "sum(cost) FILTER (WHERE kind = 'request' AND estimated)", nil}
     ] ++
       for(
         t <- ~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens),
@@ -109,7 +112,7 @@ defmodule Geared.Rollups do
   def columns("session_hour_models"),
     do:
       @session ++
-        ~w(hour model thread agent_type age requests priced cost input_tokens output_tokens cache_read_tokens cache_creation_tokens split_input split_cache_read split_cache_write split_output unpriced)
+        ~w(hour model thread agent_type age requests priced cost input_tokens output_tokens cache_read_tokens cache_creation_tokens split_input split_cache_read split_cache_write split_output unpriced estimated_cost)
 
   def columns("session_hour_tools"),
     do:
@@ -120,6 +123,9 @@ defmodule Geared.Rollups do
     do:
       @session ++
         ~w(hour tool command decisions by_user automatic rejected_by_user rejected_by_rule)
+
+  def columns("session_hour_prompts"),
+    do: @session ++ ~w(hour tool command decision wait)
 
   def columns("session_turns"),
     do:
@@ -166,6 +172,17 @@ defmodule Geared.Rollups do
     """
   end
 
+  # The events `e` with the cost of each request by the cost rule, as `ec`.
+  defp priced_events do
+    """
+    pr AS (#{Prices.sql()}),
+    ec AS (
+      SELECT e.*, #{Prices.cost_sql("e", "pr")} AS cost, #{Prices.estimated_sql("e", "pr")} AS estimated
+      FROM e #{Prices.join_sql("e", "pr")}
+    )
+    """
+  end
+
   @doc """
   The SQL that builds the rows of `table` from the raw rows that match
   `filter`, a condition on `time` and `session_id` of events and metric
@@ -177,6 +194,7 @@ defmodule Geared.Rollups do
 
     """
     WITH #{events(filter)},
+    #{priced_events()},
     p AS MATERIALIZED (
       SELECT session_id, time, measure, value, temporality FROM metric_points
       WHERE measure IS NOT NULL AND session_id IS NOT NULL AND (#{filter})
@@ -184,7 +202,7 @@ defmodule Geared.Rollups do
     ge AS (
       SELECT session_id, date_trunc('hour', time) AS hour,
         #{Enum.map_join(sums, ",\n    ", fn {c, sql, _} -> "#{sql} AS #{c}" end)}
-      FROM e GROUP BY 1, 2
+      FROM ec GROUP BY 1, 2
     ),
     gp AS (
       SELECT session_id, date_trunc('hour', time) AS hour,
@@ -204,36 +222,37 @@ defmodule Geared.Rollups do
     """
   end
 
+  # The split of the cost by token type shares out the cost of each request
+  # by the list prices of its model at its time: an estimate splits exactly,
+  # a reported cost in the shares of the list prices. A model without a
+  # price keeps its reported cost as `unpriced`.
   def build("session_hour_models", filter) do
     parts = ~w(input cache_read cache_write output)
-
-    tokens = %{
-      "input" => "input_tokens",
-      "cache_read" => "cache_read_tokens",
-      "cache_write" => "cache_creation_tokens",
-      "output" => "output_tokens"
-    }
+    tokens = ~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens)
+    estimates = Prices.parts_sql("e", "pr")
 
     """
     WITH #{events(filter, ["request"])},
     #{facts("SELECT DISTINCT session_id FROM e")},
-    p AS (#{prices_sql()}),
+    pr AS (#{Prices.sql()}),
     x AS (
       SELECT #{session_select("e")}, date_trunc('hour', e.time) AS hour, e.data->>'model' AS model,
         CASE WHEN f.root IS NOT NULL THEN 'subagent' ELSE coalesce(e.data->>'thread', 'main') END AS thread,
         coalesce(e.data->>'agent_type', f.thread_type) AS agent_type,
         width_bucket(extract(epoch FROM e.time - f.first_at)::float8 / 3600, ARRAY[0, 1, 2, 4, 8]::float8[]) AS age,
-        (e.data->>'cost_usd')::float8 AS cost, p.model IS NOT NULL AS listed,
-        #{Enum.map_join(Map.values(tokens), ", ", &"(e.data->>'#{&1}')::bigint AS #{&1}")},
-        #{Enum.map_join(parts, ", ", &"coalesce((e.data->>'#{tokens[&1]}')::float8, 0) * p.#{&1} AS p_#{&1}")}
-      FROM e #{facts_join("e")} LEFT JOIN p ON p.model = e.data->>'model'
+        #{Prices.cost_sql("e", "pr")} AS cost, #{Prices.estimated_sql("e", "pr")} AS estimated,
+        pr.model IS NOT NULL AS listed,
+        #{Enum.map_join(tokens, ", ", &"(e.data->>'#{&1}')::bigint AS #{&1}")},
+        #{Enum.map_join(parts, ", ", &"#{estimates[&1]} AS p_#{&1}")}
+      FROM e #{facts_join("e")} #{Prices.join_sql("e", "pr")}
     ),
     y AS (SELECT x.*, #{Enum.map_join(parts, " + ", &"p_#{&1}")} AS estimate FROM x)
     SELECT session_id, root, agent, team, person, hour, model, thread, agent_type, age,
       count(*), count(cost), sum(cost),
-      #{Enum.map_join(~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens), ", ", &"coalesce(sum(#{&1}), 0)")},
+      #{Enum.map_join(tokens, ", ", &"coalesce(sum(#{&1}), 0)")},
       #{Enum.map_join(parts, ", ", &"coalesce(sum(CASE WHEN listed AND estimate > 0 THEN p_#{&1} * cost / estimate END), 0)")},
-      coalesce(sum(CASE WHEN NOT listed OR estimate <= 0 THEN cost END), 0)
+      coalesce(sum(CASE WHEN NOT listed OR estimate <= 0 THEN cost END), 0),
+      sum(cost) FILTER (WHERE estimated)
     FROM y
     GROUP BY session_id, root, agent, team, person, hour, model, thread, agent_type, age
     """
@@ -282,6 +301,17 @@ defmodule Geared.Rollups do
         AND t.data->>'call_id' = e.data->>'call_id'
     ) c ON true
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+    """
+  end
+
+  # One row for each permission prompt of `prompts/1`, in the hour of its
+  # decision, or of its open when it has no decision.
+  def build("session_hour_prompts", filter) do
+    """
+    WITH #{prompts(filter)},
+    #{facts("SELECT DISTINCT session_id FROM p")}
+    SELECT #{session_select("p")}, date_trunc('hour', p.time), p.tool, p.command, p.decision, p.wait
+    FROM p #{facts_join("p")}
     """
   end
 
@@ -491,6 +521,63 @@ defmodule Geared.Rollups do
   # facts stay apart.
   @day_key ~w(interactive committed delivered)
 
+  @doc """
+  SQL for the query `p` of the permission prompts in the raw rows that
+  match `filter` (`Geared.Analytics.Permissions`), to follow a `WITH`:
+  one row for each decision by hand, and for each prompt that opened and
+  got no decision, with `session_id`, `time`, `tool`, `command`,
+  `decision` (NULL without a decision) and `wait` in seconds.
+
+  The hook `PermissionRequest` gives the time when a prompt opens. Today
+  it sends no call ID, so the open of a decision by hand is the latest
+  open of the same session and tool before it, when no other decision by
+  hand of that tool came between them. `wait` is NULL when the decision
+  has no open. An open without a decision by hand before the next open of
+  its tool is a row with no decision and no wait. The lookups read the
+  raw rows of the whole session, so a window edge does not cut a pair.
+  """
+  def prompts(filter) do
+    same = fn a, b ->
+      "#{a}.session_id = #{b}.session_id AND #{a}.data->>'tool' IS NOT DISTINCT FROM #{b}.data->>'tool'"
+    end
+
+    by_hand = fn a -> "#{a}.kind = 'tool_decision' AND #{a}.data->>'decided_by' = 'user'" end
+
+    """
+    #{events(filter, ["tool_decision", "permission_request"])},
+    p AS (
+      SELECT e.session_id, e.time, e.data->>'tool' AS tool,
+        coalesce(e.data->>'command', c.command) AS command, e.data->>'decision' AS decision,
+        extract(epoch FROM e.time - o.time)::float8 AS wait
+      FROM e
+      LEFT JOIN LATERAL (
+        SELECT max(t.data->>'command') AS command FROM events t
+        WHERE t.kind = 'tool_result' AND t.session_id = e.session_id
+          AND t.data->>'call_id' = e.data->>'call_id'
+      ) c ON true
+      LEFT JOIN LATERAL (
+        SELECT r.time FROM events r
+        WHERE r.kind = 'permission_request' AND #{same.("r", "e")} AND r.time <= e.time
+        ORDER BY r.time DESC LIMIT 1
+      ) o ON NOT EXISTS (
+        SELECT 1 FROM events d
+        WHERE #{by_hand.("d")} AND #{same.("d", "e")} AND d.time >= o.time AND (d.time, d.id) < (e.time, e.id)
+      )
+      WHERE #{by_hand.("e")}
+      UNION ALL
+      SELECT e.session_id, e.time, e.data->>'tool', NULL, NULL, NULL FROM e
+      WHERE e.kind = 'permission_request' AND NOT EXISTS (
+        SELECT 1 FROM events d
+        WHERE #{by_hand.("d")} AND #{same.("d", "e")} AND d.time >= e.time
+          AND NOT EXISTS (
+            SELECT 1 FROM events n
+            WHERE n.kind = 'permission_request' AND #{same.("n", "e")} AND n.time > e.time AND n.time <= d.time
+          )
+      )
+    )
+    """
+  end
+
   defp days_sql do
     values =
       Enum.map_join(hour_values(), ", ", fn
@@ -507,36 +594,6 @@ defmodule Geared.Rollups do
     FROM session_hours WHERE session_id = ANY($1) AND hour >= $2
     GROUP BY #{keys}, hour::date
     """
-  end
-
-  # The list prices of the models, for the split of the cost by token type
-  # (`Geared.Analytics.Context`). The split shares out the stored cost of a
-  # request only. A request without a stored cost (a model that had no price
-  # at ingest, `Geared.Activity.Prices`) stays unpriced here too, as on the
-  # other pages. A price change applies to rows that the job builds after it.
-  defp prices_sql do
-    unit = %{
-      "input_tokens" => 1,
-      "cache_read_tokens" => 1,
-      "cache_creation_tokens" => 1,
-      "output_tokens" => 1
-    }
-
-    rows =
-      for {model, _} <- Application.get_env(:geared, :model_prices, %{}),
-          p = Geared.Activity.Prices.split(model, unit) do
-        "(#{quote_text(model)}, " <>
-          Enum.map_join(~w(input cache_read cache_write output), ", ", &"#{p[&1] * 1.0}::float8") <>
-          ")"
-      end
-
-    case rows do
-      [] ->
-        "SELECT NULL::text AS model, 0::float8 AS input, 0::float8 AS cache_read, 0::float8 AS cache_write, 0::float8 AS output WHERE false"
-
-      rows ->
-        "SELECT * FROM (VALUES #{Enum.join(rows, ", ")}) AS v(model, input, cache_read, cache_write, output)"
-    end
   end
 
   ## Refresh
@@ -653,6 +710,39 @@ defmodule Geared.Rollups do
       refresh(ids)
       length(ids)
     end) || 0
+  end
+
+  @doc """
+  Builds the rows of the sessions with an estimated or unpriced request
+  again when the prices changed since the last build
+  (`Geared.Activity.Prices.fingerprint/0`), so the stored rows get the new
+  prices. The refresh and the new fingerprint commit together. Rows older
+  than the retention limit keep their prices, because their raw rows are
+  gone. Returns the number of sessions, or nil when another process holds
+  the lock.
+  """
+  def reprice do
+    locked(fn ->
+      fingerprint = Prices.fingerprint()
+
+      case Repo.query!("SELECT prices FROM rollup_state WHERE id = 1").rows do
+        [[^fingerprint]] ->
+          0
+
+        _ ->
+          %{rows: rows} =
+            Repo.query!(
+              "SELECT DISTINCT session_id FROM session_hours WHERE estimated_cost > 0 OR priced < requests",
+              [],
+              timeout: :infinity
+            )
+
+          ids = Enum.map(rows, &hd/1)
+          refresh(ids)
+          Repo.query!("UPDATE rollup_state SET prices = $1 WHERE id = 1", [fingerprint])
+          length(ids)
+      end
+    end)
   end
 
   # Runs `fun` in a transaction that holds the rollup lock, so only one
@@ -799,24 +889,26 @@ defmodule Geared.Rollups do
   """
   def all(table, filters, sql, params \\ [], opts \\ []) do
     {h1, h2, built, d1, d2} = bounds(filters)
-    teams = if filters.teams == :all, do: nil, else: filters.teams
 
-    {source, days} =
+    {source, cols, days} =
       if table == "session_hours" and not Keyword.get(opts, :hours, false),
-        do: {days_source(length(params) + 9), [d1, d2]},
-        else: {source(table), []}
+        do: {days_source(length(params) + 9), @session ++ hour_values(), [d1, d2]},
+        else: {source(table), columns(table), []}
 
     access =
-      "($5::text[] IS NULL OR team = ANY($5)) AND ($6::text IS NULL OR person = $6) AND ($7::text IS NULL OR agent = $7)"
+      "($5::text[] IS NULL OR lower(a.team) = ANY($5)) AND ($6::text IS NULL OR a.person = $6) AND ($7::text IS NULL OR a.agent = $7)"
+
+    # The parameters of the team names (`Geared.Analytics.Query.team_name_join/2`).
+    n = length(params) + length(days) + 9
 
     also =
       for {name, t} <- Keyword.get(opts, :also, []),
-          do: ", #{name} AS (SELECT * FROM (#{source(t)}) a WHERE #{access})"
+          do: ", #{name} AS (#{named(source(t), columns(t), n)} WHERE #{access})"
 
     query = """
     WITH src AS (#{source}),
     rows AS (
-      SELECT * FROM src
+      #{named("SELECT * FROM src", cols, n)}
       WHERE #{access}
         AND ($1::timestamp, $2::timestamp, $3::timestamp, $4::timestamp, $8::timestamp) IS NOT NULL
     )
@@ -831,13 +923,26 @@ defmodule Geared.Rollups do
         filters.until,
         h1,
         h2,
-        teams,
+        Query.team_keys(filters),
         filters[:person],
         filters[:agent],
-        built | params ++ days
+        built | params ++ days ++ Query.team_name_params(filters)
       ]
     )
     |> then(&if(Keyword.get(opts, :lists, false), do: &1.rows, else: maps(&1)))
+  end
+
+  # The rows of `source` with the columns `cols`, as `a`. The team is its
+  # display name (`Geared.Analytics.Query.team_name_sql/1`), so the team
+  # names that differ only in case group as one team.
+  defp named(source, cols, n) do
+    select =
+      Enum.map_join(cols, ", ", fn
+        "team" -> "#{Query.team_name_sql("a.team")} AS team"
+        col -> "a.#{col}"
+      end)
+
+    "SELECT #{select} FROM (#{source}) a #{Query.team_name_join("a.team", n)}"
   end
 
   # The rows of a window in three parts: the whole UTC days from
@@ -922,10 +1027,14 @@ defmodule Geared.Rollups do
   The cost of each main session in `ids` at any time, with its subagent
   threads, as a map. A session without priced requests is not in the map.
   The sessions that the job did not build come from their raw rows.
+  `column` is `cost`, or `estimated_cost` for the part of the cost that is
+  an estimate.
   """
-  def session_costs([]), do: %{}
+  def session_costs(ids, column \\ "cost")
 
-  def session_costs(ids) do
+  def session_costs([], _column), do: %{}
+
+  def session_costs(ids, column) when column in ~w(cost estimated_cost) do
     raw =
       if backfilled?(),
         do: queued(),
@@ -938,10 +1047,10 @@ defmodule Geared.Rollups do
         UNION SELECT session_id FROM session_facts WHERE root = ANY($1)
       ), u AS (#{raw})
       SELECT root, sum(cost) FROM (
-        SELECT root, cost FROM session_hours
+        SELECT root, #{column} AS cost FROM session_hours
         WHERE session_id IN (SELECT session_id FROM t) AND session_id NOT IN (SELECT session_id FROM u)
         UNION ALL
-        SELECT root, cost FROM (#{build("session_hours", "session_id IN (SELECT session_id FROM t) AND session_id IN (SELECT session_id FROM u)")}) b(#{Enum.join(columns("session_hours"), ", ")})
+        SELECT root, #{column} AS cost FROM (#{build("session_hours", "session_id IN (SELECT session_id FROM t) AND session_id IN (SELECT session_id FROM u)")}) b(#{Enum.join(columns("session_hours"), ", ")})
       ) c
       WHERE root = ANY($1)
       GROUP BY root HAVING sum(cost) IS NOT NULL

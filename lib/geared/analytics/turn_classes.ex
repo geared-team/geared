@@ -52,8 +52,6 @@ defmodule Geared.Analytics.TurnClasses do
   before.
   """
 
-  alias Geared.Rollups
-
   @version 2
 
   @order ~w(agent_started housekeeping plan correction answer failure_report continue retry instruct)
@@ -160,50 +158,4 @@ defmodule Geared.Analytics.TurnClasses do
   Below it, a share is low confidence.
   """
   def min_turns, do: Application.get_env(:geared, :min_turns, 50)
-
-  @doc """
-  The class mix of each team: the human turns of its interactive sessions
-  in the filters, and the prompts that an agent started inside them.
-
-  Each team has its counts for any number of turns. The page marks a team
-  with fewer than `min_turns/0` turns as low confidence. The list is in
-  team order, never in the order of a class.
-  """
-  def mix(filters) do
-    features = Enum.join(@features, ", ")
-
-    rows =
-      Rollups.all(
-        "session_turns",
-        filters,
-        """
-        , x AS MATERIALIZED (
-          SELECT * FROM rows WHERE interactive AND started_at >= $1 AND started_at < $2
-        )
-        SELECT team, #{features}, GROUPING(origin) = 1 AS whole, count(*) AS turns,
-          sum(agent_prompts) AS agent_prompts
-        FROM x GROUP BY GROUPING SETS ((team, #{features}), (team))
-        """
-      )
-
-    {teams, tuples} = Enum.split_with(rows, & &1.whole)
-    tuples = Enum.group_by(tuples, & &1.team)
-
-    teams
-    |> Enum.sort_by(&{is_nil(&1.team), &1.team})
-    |> Enum.map(fn t ->
-      counts =
-        tuples
-        |> Map.get(t.team, [])
-        |> Enum.group_by(&classify/1, & &1.turns)
-        |> Map.new(fn {class, ns} -> {class, Enum.sum(ns)} end)
-
-      %{
-        team: t.team,
-        turns: t.turns,
-        agent_prompts: t.agent_prompts,
-        classes: Map.new(@classes, fn {class, _, _} -> {class, Map.get(counts, class, 0)} end)
-      }
-    end)
-  end
 end

@@ -39,6 +39,7 @@ defmodule GearedWeb.Router do
 
     live_session :leads, on_mount: [{GearedWeb.UserAuth, :require_lead}] do
       live "/practices", PracticesLive
+      live "/practices/configurations", ConfigurationsLive
     end
 
     live_session :admin, on_mount: [{GearedWeb.UserAuth, :require_admin}] do

@@ -24,6 +24,10 @@ defmodule Geared.Analytics.Health do
     sends the configuration without the list.
   - Configuration: a `session_config` row from the SessionStart hook. The
     chance is a session whose first row is in the window.
+  - MCP and plugin list: a `session_config` row with `mcp_servers`, which
+    the client sends from Claude Code with the plugins and the rule counts
+    (`Geared.Ingest.Hook.toolset/1`). An empty list is present. The chance
+    is the same as for the skill list. Only Claude Code sends it.
   - Prompt features: a hook `turn_start` with `own_length`, which the
     client computes (`Geared.Analytics.TurnClasses`). The chance is a
     prompt: an OpenTelemetry `prompt` or a hook `turn_start`.
@@ -53,6 +57,7 @@ defmodule Geared.Analytics.Health do
 
   alias Geared.Repo
   alias Geared.Activity.SessionFacts
+  alias Geared.Analytics.Query
 
   @signals [
     {:otel, "OpenTelemetry", "claude-settings",
@@ -63,6 +68,8 @@ defmodule Geared.Analytics.Health do
     {:skills, "Skill list", "client",
      "Add the SessionStart hook and install the latest Geared client. Older clients send no skill list."},
     {:config, "Configuration", "claude-hooks", "Add the SessionStart hook."},
+    {:toolset, "MCP and plugin list", "client",
+     "Add the SessionStart hook and install the latest Geared client. Older clients send no MCP server or plugin list."},
     {:prompt_features, "Prompt features", "client",
      "Add the UserPromptSubmit hook and install the latest Geared client."},
     {:permission_mode, "Permission mode", "claude-hooks",
@@ -80,6 +87,7 @@ defmodule Geared.Analytics.Health do
     tool_details: ~w(claude_code codex),
     skills: ~w(claude_code codex gemini_cli cursor),
     config: ~w(claude_code codex gemini_cli cursor),
+    toolset: ~w(claude_code),
     prompt_features: ~w(claude_code codex gemini_cli cursor opencode),
     permission_mode: ~w(claude_code codex),
     # The version comes with OpenTelemetry, so no agent misses it alone.
@@ -91,9 +99,11 @@ defmodule Geared.Analytics.Health do
 
   @doc """
   The id of the setup section that sets up `signal` for `agent`. The
-  client sends the skill list and the prompt features for every agent.
+  client sends the skill list, the MCP and plugin list and the prompt
+  features for every agent that has them.
   """
-  def section(signal, _agent) when signal in [:skills, :prompt_features], do: "client"
+  def section(signal, _agent) when signal in [:skills, :toolset, :prompt_features],
+    do: "client"
 
   def section(signal, agent) when signal in [:otel, :tool_details, :version],
     do:
@@ -217,6 +227,7 @@ defmodule Geared.Analytics.Health do
   defp at(:tool_details), do: :details_at
   defp at(:skills), do: :skills_at
   defp at(:config), do: :config_at
+  defp at(:toolset), do: :toolset_at
   defp at(:prompt_features), do: :features_at
   defp at(:permission_mode), do: :mode_at
 
@@ -224,7 +235,7 @@ defmodule Geared.Analytics.Health do
   # A person without sessions had the chance too.
   defp chance?(key, _s) when key in [:otel, :hook], do: true
   defp chance?(:tool_details, s), do: s.detail_calls
-  defp chance?(:skills, s), do: s.started or s.config_at != nil
+  defp chance?(key, s) when key in [:skills, :toolset], do: s.started or s.config_at != nil
   defp chance?(:config, s), do: s.started
   defp chance?(key, s) when key in [:prompt_features, :permission_mode], do: s.prompts
 
@@ -320,7 +331,7 @@ defmodule Geared.Analytics.Health do
   # One row for each session with a row in the window, in the filters. With
   # `kinds`, only the events of those kinds count.
   defp sessions(filters, kinds) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
     tools = Enum.map_join(@detail_tools, ", ", &"'#{&1}'")
 
     """
@@ -333,6 +344,7 @@ defmodule Geared.Analytics.Health do
         kind = 'turn_start' AND data ? 'own_length' AS features,
         kind = 'turn_start' AND data ? 'permission_mode' AS mode,
         kind = 'session_config' AS config,
+        kind = 'session_config' AND data ? 'mcp_servers' AS toolset,
         CASE WHEN kind = 'request' AND source = 'otel' THEN attributes->>'service.version' END AS version
       FROM events
       WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND ($5::text IS NULL OR agent = $5)
@@ -345,6 +357,7 @@ defmodule Geared.Analytics.Health do
         bool_or(detail_call) AS detail_calls, max(time) FILTER (WHERE detail) AS details_at,
         bool_or(prompt) AS prompts, max(time) FILTER (WHERE features) AS features_at,
         max(time) FILTER (WHERE mode) AS mode_at, max(time) FILTER (WHERE config) AS config_at,
+        max(time) FILTER (WHERE toolset) AS toolset_at,
         max(version) AS version
       FROM r GROUP BY session_id
     ),
@@ -355,16 +368,21 @@ defmodule Geared.Analytics.Health do
       GROUP BY session_id
     ),
     x AS (
-      SELECT e.*, s.skills_at, f.agent, coalesce(f.otel_team, f.team) AS team,
+      SELECT e.*, s.skills_at, f.agent, #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
+        lower(coalesce(f.otel_team, f.team)) AS team_key,
         coalesce(f.otel_person, f.person) AS person, coalesce(f.first_at >= $1, false) AS started
       FROM e LEFT JOIN f ON f.session_id = e.session_id LEFT JOIN s ON s.session_id = e.session_id
+        #{Query.team_name_join("coalesce(f.otel_team, f.team)", 6)}
     )
     SELECT agent, team, person, started, otel_at, hook_at, detail_calls, details_at, prompts,
-      features_at, mode_at, config_at, skills_at, version
+      features_at, mode_at, config_at, toolset_at, skills_at, version
     FROM x
-    WHERE ($3::text[] IS NULL OR team = ANY($3)) AND ($4::text IS NULL OR person = $4)
+    WHERE ($3::text[] IS NULL OR team_key = ANY($3)) AND ($4::text IS NULL OR person = $4)
     """
-    |> Repo.query!([filters.since, filters.until, teams, filters[:person], filters[:agent]])
+    |> Repo.query!(
+      [filters.since, filters.until, teams, filters[:person], filters[:agent]] ++
+        Query.team_name_params(filters)
+    )
     |> then(fn %{columns: columns, rows: rows} ->
       keys = Enum.map(columns, &String.to_existing_atom/1)
       Enum.map(rows, fn row -> keys |> Enum.zip(Enum.map(row, &utc/1)) |> Map.new() end)
@@ -375,7 +393,7 @@ defmodule Geared.Analytics.Health do
   defp metric_points_sql(nil) do
     """
     UNION ALL
-    SELECT session_id, time, true, false, false, false, false, false, false, false,
+    SELECT session_id, time, true, false, false, false, false, false, false, false, false,
       attributes->>'service.version'
     FROM metric_points
     WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND source = 'otel'
@@ -394,7 +412,7 @@ defmodule Geared.Analytics.Health do
   # The emails on the roster of the teams in the filters, in lower case,
   # and the person of a person filter.
   defp roster(filters) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
     person = filters[:person] && String.downcase(filters.person)
 
     emails =
@@ -402,7 +420,7 @@ defmodule Geared.Analytics.Health do
         """
         SELECT DISTINCT lower(u.email) FROM teams t
         JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
-        WHERE ($1::text[] IS NULL OR t.name = ANY($1)) AND ($2::text IS NULL OR lower(u.email) = $2)
+        WHERE ($1::text[] IS NULL OR lower(t.name) = ANY($1)) AND ($2::text IS NULL OR lower(u.email) = $2)
         """,
         [teams, person]
       ).rows

@@ -296,6 +296,8 @@ The `client` folder has the Geared client, a small Rust program. It works like t
    - For any other event, it sends only the fields in the table below. The last assistant message, the notification text, the tool input of a permission request, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
    - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders. Only the hashes leave the machine. Geared groups sessions by these hashes on the practices page.
    - At `SessionStart`, it also adds the names of the installed skills (see "Skills").
+   - At `SessionStart` in Claude Code, it also adds the toolset: the names of the MCP servers (`.mcp.json` in the project, and `mcpServers` of `~/.claude.json` for the person and for the project), the plugins that `enabledPlugins` turns on in the settings files, and the number of allow and deny rules in these settings files. It sends only names and counts. The commands, the arguments, the environment values and the rules never leave the machine. Each list has at most 100 names. Other agents keep their MCP servers and rules in other files, so they send no toolset.
+   - On every event, it sends the repository of the folder as `host/owner/name` in the `x-geared-repo` header, for example `github.com/acme/api`. A user name, a password or a token in the remote URL never leaves the machine, and a remote that is a folder on the machine sends nothing. Geared uses the GitHub repository where a session starts for the cost split by repository when the session has no commit or pull request.
 2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
 4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
@@ -432,10 +434,11 @@ The toolset page (`/toolset?kind=skill`) shows which Claude Code skills people h
 
 ### Installed skills
 
-At each `SessionStart`, the Geared client sends the names of the installed skills to your Geared server. It reads two places, as Claude Code does:
+At each `SessionStart`, the Geared client sends the names of the installed skills to your Geared server. It reads three places, as Claude Code does:
 
 - **project:** each folder with a `SKILL.md` in `.claude/skills` of the session folder and of each parent folder up to the root of the git repository.
 - **personal:** each folder with a `SKILL.md` in `~/.claude/skills`.
+- **plugin:** the skills in the `skills` folder of each enabled Claude Code plugin, from the install folder in `~/.claude/plugins/installed_plugins.json`. Their name is `plugin:skill`, the name that Claude Code reports when the skill runs. A plugin skill has no folder name.
 
 The name of a skill is the `name` in the front matter of its `SKILL.md`, else the folder name. This is the rule of the Claude Code skills documentation. Claude Code reports a slash command with the folder name and a Skill tool call with the front matter name. So the client also sends the folder name when it is different, and Geared counts both names as one skill.
 
@@ -444,10 +447,10 @@ The rules:
 - The client sends the name, the scope and the folder name. It never sends the content of a skill or the path of its folder.
 - The client also sends `description_bytes`: the length in bytes of the `description` in the front matter, at most 100,000. It does not send the description text. When the front matter has no description, the client does not send the field.
 - The client also sends `body_bytes`: the length in bytes of the text of `SKILL.md` after the front matter, at most 1,000,000. When the file has no front matter, the client counts the full file. The client does not send the text. When the text is empty, the client does not send the field.
-- The client and the server keep at most 100 skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
+- The client and the server keep at most 100 project and personal skills and 100 plugin skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
 - The client always sends the list, also when it is empty. So Geared can tell a person without skills from an older client.
 - Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the practices page, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
-- Plugin skills and the skills of Claude Code itself are not in the list. The page shows them as "Not in a list" when people run them.
+- The skills of Claude Code itself are not in the list. The page shows them as "Not in a list" when people run them.
 
 ### Skill runs
 
@@ -601,12 +604,12 @@ Limits:
 
 Planned work, not built yet:
 
-- **Approving:** time from a `PermissionRequest` hook to the decision by hand of the same tool, as a node of its own above Agent running. Approval time would also leave the agent hours. It needs a real capture of a Claude Code session with `PermissionRequest`, a `permission_prompt` notification and a hand `tool_decision`, and a Codex session with a hand decision, to confirm the order, the gap and the `User` casing. Until then, approval time stays in Agent running, and the page shows the count of approvals by hand.
+- **Approving:** a node of its own above Agent running. Geared already measures the wait of each permission prompt: from the `PermissionRequest` hook to the decision by hand of the same session and tool (`Geared.Analytics.Permissions.waits/1`). The flow does not use it yet. A real capture of a Claude Code session with `PermissionRequest` and a hand `tool_decision` must first confirm the order and the gap. Until then, approval time stays in Agent running, and the page shows the count of approvals by hand and the measured wait.
 - **Traces:** the Claude Code span `claude_code.tool.blocked_on_user` gives the approval wait directly. Geared does not accept `/v1/traces` yet, and the span needs the same capture first.
 
 ## Turn classes
 
-The attention page shows how each team works with its agents: the share of human turns in each class. This is a description, not a score. No study validates these rules yet, so the page always shows the unclassified share.
+The turn classes split the waits in the flow of the human hours on the attention page into Steering, Relaying and Other. They also give the relay share on the practices page. This is a description, not a score. No study validates these rules yet.
 
 The client computes fixed features of each prompt on the machine and sends no text (see "The Geared client"). Geared adds what it knows about the turn:
 
@@ -614,7 +617,7 @@ The client computes fixed features of each prompt on the machine and sends no te
 - Decisions by hand, also plan decisions.
 - Interrupts, the permission mode and permission waits.
 
-Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The page shows the version of the rules. This is version 2. Version 2 has the same rules as version 1 and adds the labels (see "Labels"). `TurnClasses.classify/2` keeps the rules of each version, so version 1 gives the same classes when a later version changes a rule. The first rule that matches gives the class:
+Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The labels page shows the version of the rules. This is version 2. Version 2 has the same rules as version 1 and adds the labels (see "Labels"). `TurnClasses.classify/2` keeps the rules of each version, so version 1 gives the same classes when a later version changes a rule. The first rule that matches gives the class:
 
 1. **Agent-started** (excluded): an agent started the prompt (origin `agent`, `cross_session` or `task`), or the turn before ended with a session cron.
 2. **Housekeeping** (neutral): a built-in slash command such as `compact`, `clear`, `context`, `model` or `exit`.
@@ -701,7 +704,7 @@ The attention page (`/attention`) follows the human hours of the period (`Geared
 2. Activity:
    - Agent running: the time inside a turn, until 15 minutes after the last human action in the turn. A person can leave the desk during a turn, so this value can still be too high. The page also shows the in-turn time without the limit, as an upper bound.
    - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
-   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Agent running, and the page shows the count of approvals by hand. Every page reads this count from the permission decisions, the same source as `/permissions`.
+   - Approving: the wait for a permission decision is inside a turn. So this time stays in Agent running, and the page shows the count of approvals by hand and the measured wait (`Geared.Analytics.Permissions.waits/1`). Every page reads this count from the permission decisions, the same source as `/permissions`.
 3. Session: delivered (a merged agent pull request or a direct push of the session or its Codex threads, at any time), committed only, or no commit.
 4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
 
@@ -721,7 +724,7 @@ The session page shows the whole session on one time axis (`Geared.Analytics.Ses
 
 - **Steering, Relaying and Other:** the waits before the next human action, by the class of the next prompt. A wait that the end of the session closes is Other.
 - **Agent running:** the time inside a turn until 15 minutes after the last human action. The rest of the turn shows as a faint bar: the upper bound, which is not counted.
-- **Approvals:** the decisions by hand, as markers, because Geared has no time for an approval yet.
+- **Approvals:** the decisions by hand, as markers at the decision. The tooltip has the wait from the `PermissionRequest` hook, when the prompt has one.
 - **Subagents:** each subagent from its start to its stop, and each Codex thread of the session.
 - **Tool calls:** one lane for each of the 6 most used tools and one for the others. A call runs from its end minus its duration to its end.
 - **Commits and pull requests:** each commit with its short SHA, and the link, the merge, the close and the revert of each pull request. A merge also gives the share of its lines that are still in the default branch at day 30. A fact after the end of the session shows below the chart with its date.
@@ -755,16 +758,6 @@ The spend page shows the spend of the current calendar month against the budget 
 - The card says what a typical week costs: the median of the drawn weeks, from the 10th to the 90th percentile.
 - Next month and next quarter: a least squares line through the last 8 to 12 weekly totals. The band adds the 10th and the 90th percentile of the distances of the weeks from the line, once for each week of the period. The next quarter is the calendar quarter after the current one. With fewer than 8 full weeks, the card says how many more weeks it needs.
 - A day is far above normal when its spend is more than twice the median of the 14 days before it, and more than that median plus 3 times the median absolute deviation of those days. A day after 14 days with a median of zero is not marked. An orange dot marks such a day.
-
-### Activity calendar
-
-The attention page shows agent time and human steering time by weekday and hour of day, in the dashboard time zone (`Geared.Analytics.ActivityCalendar`). A switch changes the layer. Each layer has its own color, darker for more hours.
-
-- Agent time: for each session and hour, the time from its first to its last row in that hour. All sessions count, interactive and autonomous. Parallel sessions add up.
-- Human steering: the waits before the prompts, from the end of a turn to the human action that answers it, when the wait is 15 minutes or less (the wait segments of `Geared.Analytics.Timing`). The time while the agent runs is not in this layer, because the agent layer has it. Parallel sessions of one person count once in each hour.
-- A line under the chart gives the share of agent time on Saturday, Sunday, and before 08:00 or from 20:00 on the other days.
-
-The calendar has no view for one person.
 
 ## Parallel sessions and practice drivers
 
@@ -1003,7 +996,7 @@ The navigation has Home and Delivery at the top, then four groups.
 People:
 
 - **Adoption (`/adoption`):** who uses the agents, and how? The active people per week, the adoption stages and one row for each person, with the stage and small bars for human time and delivered changes. Only a lead or an admin opens the page. A member goes to their own person page.
-- **Attention (`/attention`):** where do people spend their time with the agents? The flow of the human hours (see "Attention flow"), the time of day, interactive and autonomous sessions, human attention, work types, turn classes and the supervision load of each person.
+- **Attention (`/attention`):** where do people spend their time with the agents? The flow of the human hours (see "Attention flow"), the prompts and waits, and the agent work of each person.
 - **Sessions (`/sessions`):** which sessions ran, and what did they cost? All sessions of the range, with filters for team, person, agent, mode and outcome. Each row links to the session, the person and the team. A member sees only their own sessions. Every drill link of the other pages opens this list with the same filters.
 
 Cost:

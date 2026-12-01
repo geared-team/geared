@@ -37,7 +37,7 @@ defmodule Geared.Analytics.Modes do
   """
 
   import Ecto.Query
-  alias Geared.{Repo, Rollups}
+  alias Geared.Repo
   alias Geared.Activity.SessionFacts
 
   @doc """
@@ -82,41 +82,5 @@ defmodule Geared.Analytics.Modes do
          human_seconds: 0
        })}
     end)
-  end
-
-  @doc """
-  The sessions, the spend and the merged changes of each mode in the
-  filters. `total` is the `total` of `Geared.Analytics.Overview.overview/1`,
-  which counts the deliveries of each mode. A subagent thread is part of
-  its main session.
-  """
-  def split(filters, total) do
-    rows =
-      Rollups.all(
-        "session_hours",
-        filters,
-        """
-        SELECT interactive, count(*) AS sessions, coalesce(sum(cost), 0) AS spend FROM (
-          SELECT root, bool_or(interactive) AS interactive, sum(cost) AS cost
-          FROM rows GROUP BY root HAVING sum(events) > 0
-        ) s GROUP BY interactive
-        """
-      )
-      |> Map.new(&{if(&1.interactive, do: :interactive, else: :autonomous), &1})
-
-    for mode <- [:interactive, :autonomous], into: %{} do
-      r = rows[mode] || %{sessions: 0, spend: 0}
-
-      {mode,
-       %{
-         sessions: r.sessions,
-         spend: r.spend,
-         deliveries:
-           if(mode == :autonomous,
-             do: total.autonomous_deliveries,
-             else: total.deliveries - total.autonomous_deliveries
-           )
-       }}
-    end
   end
 end

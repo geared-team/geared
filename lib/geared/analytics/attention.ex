@@ -1,7 +1,8 @@
 defmodule Geared.Analytics.Attention do
   @moduledoc """
-  Where human attention goes, and what kind of work the sessions do. All
-  of it comes from OpenTelemetry, for Claude Code and Codex.
+  Where human attention goes, and the SQL for the kind of work that a
+  session does. All of it comes from OpenTelemetry, for Claude Code and
+  Codex.
 
   - Prompts and short prompts: human prompts (`Geared.Analytics.Timing`),
     and those under 20 characters, such as "continue". They show how often
@@ -9,9 +10,12 @@ defmodule Geared.Analytics.Attention do
   - Approvals: permission prompts that a person approved by hand, from
     `Geared.Analytics.Permissions.approvals_by_hand/1`, the count of every
     page.
-  - Waiting: the human response time of `Geared.Analytics.Timing`, from the
+  - Waiting for a reply: the human response time of `Geared.Analytics.Timing`, from the
     end of a turn to the human action that answers it. A wait of more than 15 minutes
     is time away, so it is not in the waits.
+  - Waiting for a permission decision: the measured waits of the permission
+    prompts (`Geared.Analytics.Permissions.waits/1`). A prompt stops the
+    agent inside a turn, so this time is not part of the wait for a reply.
   - Work type: each session gets one type from its tool calls and commits.
   """
 
@@ -22,6 +26,7 @@ defmodule Geared.Analytics.Attention do
     p = Timing.prompts(filters)
 
     approvals = Geared.Analytics.Permissions.approvals_by_hand(filters)
+    permission = Geared.Analytics.Permissions.waits(filters)
 
     [%{sessions: sessions}] =
       Rollups.all(
@@ -39,35 +44,20 @@ defmodule Geared.Analytics.Attention do
       approvals_per_session: if(sessions > 0, do: approvals / sessions),
       wait_hours: p.wait_seconds / 3600,
       waits: p.waits,
-      median_wait_seconds: p.median_wait_seconds
+      median_wait_seconds: p.median_wait_seconds,
+      permission_wait_hours: permission.wait_seconds / 3600,
+      permission_waits: permission.waited,
+      permission_prompts: permission.prompts,
+      median_permission_wait_seconds: permission.median_seconds
     }
   end
 
   @doc """
-  Sessions and spend by work type. A session is "code" when it committed or
-  edited files, "research" when a third of its tool calls read the web,
-  "operations" when it ran shell commands, "reading" when it only read
-  files, and "chat" without tool calls. A subagent thread is part of its
-  main session.
-  """
-  def work_types(filters) do
-    Rollups.all(
-      "session_hours",
-      filters,
-      """
-      SELECT type, count(*) AS sessions, sum(cost) AS spend FROM (
-        SELECT #{work_type_sql()} AS type, sum(cost) AS cost
-        FROM rows GROUP BY root HAVING sum(events) > 0
-      ) s
-      GROUP BY type
-      """
-    )
-    |> Enum.sort_by(&{-&1.sessions, &1.type})
-  end
-
-  @doc """
-  SQL for the work type of a session (`work_types/1`), an aggregate over
-  the `session_hours` rows of one main session.
+  SQL for the work type of a session, an aggregate over the
+  `session_hours` rows of one main session. A session is "code" when it
+  committed or edited files, "research" when a third of its tool calls
+  read the web, "operations" when it ran shell commands, "reading" when it
+  only read files, and "chat" without tool calls.
   """
   def work_type_sql do
     """

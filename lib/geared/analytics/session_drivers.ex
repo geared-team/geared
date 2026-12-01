@@ -25,7 +25,8 @@ defmodule Geared.Analytics.SessionDrivers do
     (`Geared.Analytics.Configs`) of the group against the sessions with
     other fingerprints only. A session without a fingerprint in the window
     has no signal.
-  - Practices: plan mode, subagents, a skill and parallel sessions, and
+  - Practices: plan mode, subagents, a skill, an MCP server (a call of a
+    tool named `mcp__<server>__<tool>`) and parallel sessions, and
     three bands of the median prompt length of the session: short (under
     100 characters), medium (100 to 499) and long (500 or more). A band
     compares its sessions with the sessions of the other two bands.
@@ -66,6 +67,7 @@ defmodule Geared.Analytics.SessionDrivers do
     {:plan, "Plan mode"},
     {:subagents, "Subagents"},
     {:skill, "A skill"},
+    {:mcp, "An MCP server"},
     {:parallel, "Parallel sessions"},
     {:short_prompts, "Short prompts"},
     {:medium_prompts, "Medium prompts"},

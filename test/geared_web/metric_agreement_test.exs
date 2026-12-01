@@ -159,9 +159,7 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, usage, _} = live(conn, ~p"/spend?range=30d")
     {:ok, context, _} = live(conn, ~p"/context?range=30d")
     {:ok, delivery, _} = live(conn, ~p"/delivery?range=30d")
-    # The money cards of /usage and the attention cards of /attention load
-    # after the page.
-    render_async(attention, 5_000)
+    # The money cards of /usage load after the page.
     render_async(usage, 5_000)
 
     approvals = number(text(permissions, "#answer-text"), ~r/People approved ([\d,]+) tool/)
@@ -249,16 +247,11 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert Enum.sum(by_team) == deliveries
 
-    [interactive, autonomous] =
-      Regex.run(~r/Deliveries\s*([\d,]+)\s*·\s*([\d,]+)/, text(attention, "#modes-deliveries"),
-        capture: :all_but_first
-      )
-      |> Enum.map(&String.to_integer/1)
-
+    # The interactive changes of the ratio on home and the autonomous
+    # changes of the attention flow add up to the delivered changes.
+    interactive = number(text(home, "#total-deliveries-leverage"), ~r/([\d,]+) changes? in/)
+    autonomous = number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered/)
     assert interactive + autonomous == deliveries
-
-    assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered changes/) ==
-             autonomous
 
     # The metrics of the Copy as text of home show the same numbers.
     assert number(copied(home, :approvals_by_hand), ~r/^([\d,]+)/) == approvals
@@ -276,7 +269,7 @@ defmodule GearedWeb.MetricAgreementTest do
     assert text(home, "#total-spend-cost_per_change") =~ "for #{deliveries} changes"
 
     # The labels of home and the person page come from the registry.
-    {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d")
+    {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d&outcomes=1")
 
     for metric <- ~w(deliveries spend human_hours)a do
       assert has_element?(home, "#total-#{metric}-metric", GearedWeb.Metrics.label(metric))

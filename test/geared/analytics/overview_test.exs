@@ -166,11 +166,6 @@ defmodule Geared.Analytics.OverviewTest do
     assert %{deliveries: 3, autonomous_deliveries: 1, sized: 0} = total
     assert_in_delta total.ratio, 4.0, 0.001
     assert total.spend_per_delivery == 15.0
-
-    assert Analytics.mode_split(filters, total) == %{
-             interactive: %{sessions: 2, spend: 40.0, deliveries: 2},
-             autonomous: %{sessions: 1, spend: 5.0, deliveries: 1}
-           }
   end
 
   test "escape counts merged pull requests that were reverted or failed the merge checks", %{

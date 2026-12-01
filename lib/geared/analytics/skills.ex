@@ -4,7 +4,9 @@ defmodule Geared.Analytics.Skills do
   skills they use and what each skill costs.
 
   - Installed: the Geared client sends the names and scopes of the skills
-    in `.claude/skills` and `~/.claude/skills` at each session start
+    in `.claude/skills` and `~/.claude/skills`, and of the skills of the
+    enabled plugins (scope `plugin`, named `plugin:skill` as Claude Code
+    reports their runs), at each session start
     (`Geared.Ingest.Hook.installed_skills/1`). A person has a skill
     installed in a window when a session start of the window lists it.
     Only people with a list-form session start count, so an older client
@@ -32,7 +34,7 @@ defmodule Geared.Analytics.Skills do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Prices, SessionFacts}
-  alias Geared.Analytics.Context
+  alias Geared.Analytics.{Context, Query}
   alias Geared.Ingest.Normalize
   alias Geared.Outcomes.{DirectDelivery, PullRequest}
 
@@ -156,7 +158,7 @@ defmodule Geared.Analytics.Skills do
   most session starts.
   """
   def installed(filters) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
 
     Repo.query!(
       """
@@ -164,11 +166,12 @@ defmodule Geared.Analytics.Skills do
         SELECT session_id, time, list FROM session_skills WHERE time >= $1 AND time < $2
       ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")}),
       g AS (
-        SELECT coalesce(f.otel_team, f.team) AS team, coalesce(f.otel_person, f.person) AS person,
+        SELECT #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
+          coalesce(f.otel_person, f.person) AS person,
           c.list, min(c.time) AS first, max(c.time) AS last
-        FROM c JOIN f USING (session_id)
+        FROM c JOIN f USING (session_id) #{Query.team_name_join("coalesce(f.otel_team, f.team)", 5)}
         WHERE f.agent = 'claude_code'
-          AND ($3::text[] IS NULL OR coalesce(f.otel_team, f.team) = ANY($3))
+          AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
           AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
         GROUP BY 1, 2, 3
       ), l AS (
@@ -179,7 +182,7 @@ defmodule Geared.Analytics.Skills do
       FROM g JOIN l USING (list) LEFT JOIN LATERAL jsonb_array_elements(l.skills) s ON true
       GROUP BY 1, 2, 3, 4, 5
       """,
-      [filters.since, filters.until, teams, filters[:person]]
+      [filters.since, filters.until, teams, filters[:person] | Query.team_name_params(filters)]
     ).rows
     |> Enum.map(fn [team, person, name, scope, folder, first, last] ->
       %{

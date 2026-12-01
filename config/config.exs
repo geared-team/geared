@@ -124,6 +124,12 @@ config :phoenix, :json_library, Jason
 # List prices in USD per million tokens, {input, cached input, output}, for
 # agents that send tokens but no cost. From
 # https://developers.openai.com/api/docs/pricing, read on 2026-11-25.
+#
+# A price change takes a list in date order, so older usage keeps the older
+# price: "gpt-x" => [{nil, {2.0, 0.2, 10.0}}, {~D[2027-01-01], {1.5, 0.15, 8.0}}].
+# Each price applies from its UTC date (nil for the start) until the next.
+# A new or corrected price reprices the stored usage on the next start
+# (`Geared.Rollups.reprice/0`).
 config :geared, :model_prices, %{
   "gpt-6.2-sol" => {2.0, 0.1, 10.0},
   "gpt-6.2-astra" => {8.0, 0.4, 40.0},

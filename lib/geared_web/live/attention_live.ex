@@ -1,15 +1,11 @@
 defmodule GearedWeb.AttentionLive do
   @moduledoc """
   Where do people spend their time with the agents? The page follows the page anatomy of
-  `docs/vision.md`: the human time with its change, then the flow of the
-  human hours (`Geared.Analytics.AttentionFlow`), the time of day of agents
-  and people, the session modes, human attention and the work types
-  (`GearedWeb.Leverage.attention_cards/1`), the prompt types
-  (`Geared.Analytics.TurnClasses`), the active time that the agents
-  report, and the agent work of each person as the rows. The reverted or
-  failed share by the share of continue or retry prompts is on the
-  practices page. The cards after the flow load after it, so the page is not
-  slower. A member sees no row of another person.
+  `docs/vision.md`: the human time with its change, the flow of the human
+  hours (`Geared.Analytics.AttentionFlow`), the prompts and waits
+  (`Geared.Analytics.Attention`), and the agent work of each person as the
+  rows. The reverted or failed share by the share of continue or retry
+  prompts is on the practices page. A member sees no row of another person.
   """
 
   use GearedWeb, :live_view
@@ -17,18 +13,8 @@ defmodule GearedWeb.AttentionLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{AttentionFlow, Health, TurnClasses}
-  alias GearedWeb.{Answers, Leverage, Metrics, PageAnswer, Supervision, Table, Viz}
-
-  @class_groups [
-    {"steering", "var(--chart-2)"},
-    {"relay", "var(--chart-1)"},
-    {"neutral", "var(--muted-foreground)"},
-    {"excluded", "var(--chart-3)"}
-  ]
-
-  @impl true
-  def mount(_params, _session, socket), do: {:ok, assign(socket, class_groups: @class_groups)}
+  alias Geared.Analytics.{AttentionFlow, Timing, TurnClasses}
+  alias GearedWeb.{Answers, Metrics, PageAnswer, Supervision, Table, Viz}
 
   @doc "The columns of the CSV export of the agent work of each person, one row for each person."
   def columns do
@@ -81,46 +67,29 @@ defmodule GearedWeb.AttentionLive do
     filters = DateRange.filters(range, access)
     all? = access.visible == :all
 
-    # The flow and the previous window load while the overview loads.
+    # The flow, the prompts and waits and the previous window load while
+    # the overview loads.
     flow = Task.async(fn -> AttentionFlow.flow(filters) end)
+    attention = Task.async(fn -> Analytics.attention(filters) end)
     previous = Task.async(fn -> PageAnswer.previous(filters, &Analytics.overview(&1).total) end)
     overview = Analytics.overview(filters)
     previous = Task.await(previous, :infinity)
-    turn_mix = Analytics.turn_mix(filters)
     human_hours = overview.total.human_hours
 
-    socket
-    |> assign(
+    assign(socket,
       answer: Answers.attention(human_hours, previous && previous.human_hours, range, filters),
       compared: previous != nil,
       autonomous_deliveries: overview.total.autonomous_deliveries,
-      approvals: Analytics.Permissions.approvals_by_hand(filters),
-      measures: Analytics.measures(filters),
-      turn_mix: turn_mix,
-      turn_rows: if(teams?, do: turn_mix, else: everyone_turns(turn_mix)),
       load_rows:
         if(all?,
           do: load_rows(Analytics.supervision(filters), DateRange.query(range), teams?),
           else: []
         ),
       flow: Task.await(flow, :infinity),
+      attention: Task.await(attention, :infinity),
       synced: GearedWeb.Freshness.pull_requests()
     )
-    |> assign_async(:cards, fn ->
-      {:ok, %{cards: Leverage.attention_data(filters, overview.total)}}
-    end)
-    |> assign_async(:calendar, fn ->
-      {:ok, %{calendar: Analytics.ActivityCalendar.calendar(filters)}}
-    end)
-    |> assign_async(:prompt_gap, fn ->
-      {:ok, %{prompt_gap: if(unclassified?(turn_mix), do: Health.gap(filters, :prompt_features))}}
-    end)
   end
-
-  # No turn has a class that needs the prompt features.
-  defp unclassified?(turn_mix),
-    do:
-      Enum.all?(turn_mix, &(&1.turns == &1.classes["unclassified"] + &1.classes["agent_started"]))
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
@@ -168,7 +137,9 @@ defmodule GearedWeb.AttentionLive do
         </div>
         <.how id="attention-how">
           <p id="attention-approvals">
-            Approving: {@approvals} approvals by hand. Geared has no time for an approval yet, so this time is in Agent running.
+            Approving: {@attention.approvals} approvals by hand. The agents waited {hours(
+              @attention.permission_wait_hours
+            )} for permission decisions, measured for {@attention.permission_waits} of {@attention.permission_prompts} prompts. A prompt stops the agent inside a turn, so this time is in Agent running, not in the waits after a turn.
           </p>
 
           <p id="attention-band">
@@ -205,122 +176,42 @@ defmodule GearedWeb.AttentionLive do
         </.how>
       </.card>
 
-      <.card id="activity-calendar" title="When agents and people work">
-        <.async_result :let={calendar} assign={@calendar}>
-          <:loading><.loading_card /></:loading>
-          <GearedWeb.CostViz.calendar id="calendar" calendar={calendar} />
-        </.async_result>
-        <p class="mt-2 text-xs text-muted-foreground">
-          Hours of the range in the {Analytics.timezone()} time zone.
-        </p>
+      <.card id="attention" title="Prompts and waits">
+        <.rows rows={[
+          {"Prompts", "#{@attention.prompts}", nil, nil},
+          {"Short prompts (under #{Timing.short_threshold()} characters)",
+           "#{@attention.short_prompts}", share_label(@attention.short_prompts, @attention.prompts),
+           nil},
+          {Metrics.name(:approvals_by_hand), "#{@attention.approvals}",
+           if(@attention.approvals_per_session,
+             do: "#{Float.round(@attention.approvals_per_session, 1)} / session"
+           ), nil},
+          {"Agent waiting for a reply",
+           if(@attention.waits > 0,
+             do: "#{Float.round(@attention.wait_hours, 1)} h",
+             else: "–"
+           ),
+           if(@attention.median_wait_seconds,
+             do: "median #{duration(@attention.median_wait_seconds)}"
+           ), nil},
+          {"Agent waiting for a permission decision",
+           if(@attention.permission_waits > 0,
+             do: "#{Float.round(@attention.permission_wait_hours, 1)} h",
+             else: "–"
+           ),
+           if(@attention.median_permission_wait_seconds,
+             do: "median #{duration(@attention.median_permission_wait_seconds)}"
+           ), nil}
+        ]} />
+        <.how id="human-attention-how">
+          <p>
+            A short prompt such as "continue" is a push to an agent that stopped. Waiting for a reply is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
+          </p>
+          <p id="permission-wait-note">
+            Waiting for a permission decision is the time from a permission prompt to the decision by hand, inside a turn. It is not part of the wait for a reply. {@attention.permission_waits} of {@attention.permission_prompts} prompts have a wait time. The others miss the PermissionRequest hook or the OpenTelemetry decision.
+          </p>
+        </.how>
       </.card>
-
-      <.async_result :let={cards} assign={@cards}>
-        <:loading>
-          <div id="attention-cards-loading" class="py-6 text-center text-sm text-muted-foreground">
-            Loading the cards...
-          </div>
-        </:loading>
-        <Leverage.attention_cards
-          attention={cards.attention}
-          work_types={cards.work_types}
-          modes={cards.modes}
-          link={false}
-        />
-      </.async_result>
-
-      <div class="grid gap-3 lg:grid-cols-3">
-        <.card
-          id="turn-classes"
-          title={"Prompt types#{if @teams?, do: " by team"}"}
-          class="lg:col-span-2"
-        >
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead>
-                <tr>
-                  <.th :if={@teams?}>Team</.th>
-                  <.th numeric>Turns</.th>
-                  <.th numeric>Agent prompts</.th>
-                  <.th>Mix</.th>
-                  <.th :for={{_, label, _} <- TurnClasses.classes()} numeric>{label}</.th>
-                </tr>
-              </thead>
-              <tbody class="text-xs">
-                <tr
-                  :for={t <- @turn_rows}
-                  id={"turn-classes-#{t.team || "none"}"}
-                  class="border-t border-border"
-                >
-                  <td :if={@teams?} class="py-2.5 pr-4 text-sm">{team_label(t.team)}</td>
-                  <td class="py-2.5 pr-4 text-right tabular-nums">
-                    {t.turns}
-                    <.low_confidence
-                      :if={t.turns < TurnClasses.min_turns()}
-                      id={"turn-classes-#{t.team || "none"}-low-confidence"}
-                      n={t.turns}
-                      unit="turns"
-                    />
-                  </td>
-                  <td class="py-2.5 pr-4 text-right tabular-nums">{t.agent_prompts}</td>
-                  <td class="py-2.5 pr-4">
-                    <div class="flex h-2 w-32 overflow-hidden rounded-full bg-muted">
-                      <div
-                        :for={{group, color} <- @class_groups}
-                        title={TurnClasses.group_label(group)}
-                        class="h-full transition-[width] duration-300"
-                        style={"width: #{group_share(t, group)}%; background: #{color}"}
-                      />
-                    </div>
-                  </td>
-                  <td
-                    :for={{class, _, _} <- TurnClasses.classes()}
-                    class={[
-                      "py-2.5 pr-4 text-right tabular-nums",
-                      class == "unclassified" && "font-semibold"
-                    ]}
-                  >
-                    {share_label(t.classes[class], t.turns)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <.empty :if={@turn_mix == []} />
-            <.async_result :let={gap} assign={@prompt_gap}>
-              <GearedWeb.HealthLive.gap id="turn-classes-gap" signal={:prompt_features} gap={gap} />
-            </.async_result>
-          </div>
-          <p class="mt-3 text-xs text-muted-foreground">
-            How people work with agents, as a description and not a score.
-          </p>
-          <.how id="turn-classes-how">
-            <p>
-              Fixed rules (version {TurnClasses.version()}) give each human prompt of an interactive session one type. The groups are: {TurnClasses.group_label(
-                "steering"
-              )} (plan, correction, answer, instruction), {TurnClasses.group_label("relay")} (continue, retry, error paste), {TurnClasses.group_label(
-                "neutral"
-              )} (session command, unclassified) and {TurnClasses.group_label("excluded")}, which is not in the human time. Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A prompt without the features, for example from an older client, is unclassified. No study validates these rules yet. A row with fewer than {TurnClasses.min_turns()} turns is low confidence. The card shows no person.
-            </p>
-          </.how>
-        </.card>
-
-        <.card id="active-time" title="Active time">
-          <.rows rows={[
-            {"Typing time", duration(@measures["human_seconds"]), nil, nil},
-            {Metrics.name(:agent_time), duration(@measures["agent_seconds"]), nil, nil}
-          ]} />
-          <p id="active-time-note" class="mt-3 text-xs text-muted-foreground">
-            The time while the agent works, as the agents report it. The session time of the calendar is a different number: it also counts the waits for a person.
-          </p>
-          <.how id="active-time-how">
-            <p>
-              Claude Code reports both. Typing time is the time a person types. It is not the {String.downcase(
-                Metrics.name(:human_hours)
-              )} of the answer above. Codex reports agent turn time only. Imported transcripts have neither.
-            </p>
-          </.how>
-        </.card>
-      </div>
 
       <.card :if={@access.visible == :all} id="supervision" title="Agent work of each person">
         <div :if={@load_rows != []} class="mb-3">
@@ -343,12 +234,6 @@ defmodule GearedWeb.AttentionLive do
     """
   end
 
-  defp loading_card(assigns) do
-    ~H"""
-    <p class="py-10 text-center text-sm text-muted-foreground">Loading the data...</p>
-    """
-  end
-
   # With teams, a total row for each team, then a row for each of its
   # people. Without teams, a row for each person.
   defp load_rows(load, range_query, true) do
@@ -365,27 +250,6 @@ defmodule GearedWeb.AttentionLive do
   defp person_rows(rows, range_query) do
     for r <- rows,
         do: {r.person || "unknown", r.person && ~p"/people/#{r.person}?#{range_query}", false, r}
-  end
-
-  # The prompt types of all teams as one row. Each turn belongs to one
-  # team, so the counts add up.
-  defp everyone_turns([]), do: []
-
-  defp everyone_turns(rows) do
-    [
-      %{
-        team: nil,
-        turns: Enum.sum_by(rows, & &1.turns),
-        agent_prompts: Enum.sum_by(rows, & &1.agent_prompts),
-        classes: Enum.reduce(rows, %{}, &Map.merge(&2, &1.classes, fn _k, a, b -> a + b end))
-      }
-    ]
-  end
-
-  defp group_share(t, group) do
-    for({class, _, ^group} <- TurnClasses.classes(), do: t.classes[class])
-    |> Enum.sum()
-    |> share(t.turns)
   end
 
   defp hours(h), do: Metrics.format(:human_hours, h)

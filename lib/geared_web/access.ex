@@ -33,8 +33,13 @@ defmodule GearedWeb.Access do
     case Geared.Accounts.analytics_filters(scope, params, level) do
       {:ok, access} ->
         teams? = Geared.Accounts.teams?()
-        known = if connected?(socket) and teams?, do: Geared.Analytics.teams(), else: []
-        unknown = if connected?(socket), do: (access.chosen_teams || []) -- known, else: []
+
+        names =
+          if connected?(socket) and teams?, do: Geared.Analytics.Query.team_names(), else: %{}
+
+        known = Geared.Analytics.teams(%{team_names: names})
+        {access, unknown} = known_spellings(Map.put(access, :team_names, names), known)
+        unknown = if connected?(socket), do: unknown, else: []
         loaded = connected?(socket) and unknown == []
 
         socket =
@@ -56,6 +61,19 @@ defmodule GearedWeb.Access do
          |> put_flash(:error, "You do not have access to this data.")
          |> push_navigate(to: "/")}
     end
+  end
+
+  # Team names that differ only in case are one team. The chosen teams take
+  # the spelling of the team list, so the pills show them as chosen. The
+  # chosen teams that are not in the list are unknown.
+  defp known_spellings(%{chosen_teams: nil} = access, _known), do: {access, []}
+
+  defp known_spellings(access, known) do
+    by_key = Map.new(known, &{String.downcase(&1), &1})
+    chosen = Enum.uniq_by(access.chosen_teams, &String.downcase/1)
+    teams = Enum.map(chosen, &Map.get(by_key, String.downcase(&1), &1))
+    unknown = Enum.reject(chosen, &Map.has_key?(by_key, String.downcase(&1)))
+    {%{access | teams: teams, chosen_teams: teams}, unknown}
   end
 
   # Without teams, `Geared.Accounts.analytics_filters/3` drops the team of

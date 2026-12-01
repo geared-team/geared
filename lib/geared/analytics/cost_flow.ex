@@ -3,7 +3,7 @@ defmodule Geared.Analytics.CostFlow do
   Where the spend of a window went, in dollars, for the spend with no
   lasting code (`summary/1`) and its waste drill. Each row of `rows/1` has:
 
-  - The work type (`Geared.Analytics.Attention.work_types/1`), the team
+  - The work type (`Geared.Analytics.Attention.work_type_sql/0`), the team
     and the agent of the spend.
   - The outcome of the main session: a pull request (merged, open or not
     synced, closed), a commit without a pull request, or no commit. The

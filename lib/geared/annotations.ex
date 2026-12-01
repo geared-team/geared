@@ -63,7 +63,11 @@ defmodule Geared.Annotations do
   end
 
   defp visible(:all), do: Annotation
-  defp visible(teams), do: from(a in Annotation, where: is_nil(a.team) or a.team in ^teams)
+
+  defp visible(teams) do
+    keys = Analytics.Query.team_keys(%{teams: teams})
+    from(a in Annotation, where: is_nil(a.team) or fragment("lower(?)", a.team) in ^keys)
+  end
 
   defp people(query, :all), do: query
 

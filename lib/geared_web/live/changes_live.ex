@@ -22,7 +22,8 @@ defmodule GearedWeb.ChangesLive do
 
   A change can be for one person. Its numbers are the data of that person
   only, and it has no weekly impact, so no row has a verdict. The person
-  page lists the changes for the person (`GearedWeb.PersonLive`).
+  page counts the changes for the person and links to the newest one
+  (`GearedWeb.PersonLive`).
   """
 
   use GearedWeb, :live_view
@@ -499,49 +500,6 @@ defmodule GearedWeb.ChangesLive do
         </div>
       </div>
     </Layouts.app>
-    """
-  end
-
-  @doc """
-  The rows of a comparison with the keys `keys`, as a small table of the
-  values before and after and their change in gray, for the person page.
-  """
-  attr :id, :string, required: true
-  attr :rows, :list, required: true
-  attr :keys, :list, required: true
-
-  def metric_table(assigns) do
-    assigns = assign(assigns, rows: Enum.filter(assigns.rows, &(&1.key in assigns.keys)))
-
-    ~H"""
-    <table id={@id} class="w-full text-sm">
-      <thead>
-        <tr>
-          <.th>Metric</.th>
-          <.th numeric>Before</.th>
-          <.th numeric>After</.th>
-          <.th numeric>Change</.th>
-        </tr>
-      </thead>
-      <tbody class="text-xs">
-        <tr
-          :for={row <- @rows}
-          id={"#{@id}-#{row_id(row.key)}"}
-          class="border-t border-border"
-        >
-          <td class="py-2 pr-4">{row_label(row)}</td>
-          <td class="py-2 pr-4 text-right tabular-nums">{value(row.unit, row.before)}</td>
-          <td class="py-2 pr-4 text-right tabular-nums">{value(row.unit, row.after)}</td>
-          <td class="py-2 text-right">
-            <.change
-              :if={row.status != :unknown}
-              change={%{text: change_text(row.change), verdict: :neutral}}
-            />
-            <span :if={row.status == :unknown} class="text-muted-foreground">Not known</span>
-          </td>
-        </tr>
-      </tbody>
-    </table>
     """
   end
 

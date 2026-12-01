@@ -1,8 +1,7 @@
 defmodule GearedWeb.PeopleSections do
   @moduledoc """
   The per-person sections of the adoption page and the person page: the
-  table of each person, the changes per human hour of one person week by week and their agent
-  profile.
+  table of each person and the "Show outcomes" switch.
   """
 
   use GearedWeb, :html
@@ -330,205 +329,37 @@ defmodule GearedWeb.PeopleSections do
   @doc "A value of a column of the people table in the unit of its metric."
   def format(key, value), do: key |> column() |> elem(0) |> Metrics.format(value)
 
-  # The columns of the table view of the weeks: {metric, row field}.
-  @trend [
-    {:deliveries, :deliveries},
-    {:spend, :spend},
-    {:human_hours, :human_hours},
-    {:leverage, :ratio},
-    {:cost_per_change, :spend_per_delivery},
-    {:escape_rate, :escape}
-  ]
-
-  attr :weeks, :list, required: true, doc: "`Geared.Analytics.People.trend/1`"
+  attr :on, :boolean, required: true
+  attr :patch, :string, required: true, doc: "the same page with the switch the other way"
 
   @doc """
-  The changes per human hour of one person, week by week, as one line,
-  and a table view of the weeks with their totals and ratios.
+  The "Show outcomes" switch (`outcomes=1`) of the adoption page and the
+  person page. The outcome ratios show only when it is on.
   """
-  def trend(assigns) do
-    points =
-      for {until, row} <- assigns.weeks,
-          do: {until, row && row.ratio, row && row.small.leverage}
-
-    assigns = assign(assigns, points: points, columns: @trend)
-
+  def outcomes_switch(assigns) do
     ~H"""
-    <PeopleViz.trend_line
-      id="trend-chart-leverage"
-      label={"#{Metrics.name(:leverage)} for each week"}
-      points={@points}
-      format={&Metrics.format(:leverage, &1)}
-    />
-    <details id="trend-table" class="mt-2 text-xs">
-      <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
-        Table view of the weeks
-      </summary>
-      <div class="overflow-x-auto">
-        <table class="mt-2 w-full">
-          <thead>
-            <tr class="text-left text-muted-foreground">
-              <th class="py-1 pr-3 font-medium">Week to</th>
-              <th
-                :for={{metric, _} <- @columns}
-                class="py-1 pr-3 text-right font-medium last:pr-0"
-                title={Metrics.label(metric)}
-              >
-                {Metrics.name(metric)}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={{until, row} <- @weeks} class="border-t border-border">
-              <td class="py-1 pr-3 text-muted-foreground">{Calendar.strftime(until, "%b %-d")}</td>
-              <td
-                :for={{metric, field} <- @columns}
-                class="py-1 pr-3 text-right tabular-nums last:pr-0"
-              >
-                {Metrics.format(metric, row && Map.fetch!(row, field))}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </details>
-    <p class="mt-2 text-xs text-muted-foreground">
-      Each point is one week of 7 days. A hollow point is low confidence. A week without a change or without human time has no point.
-    </p>
+    <.link
+      id="outcomes-switch"
+      role="switch"
+      aria-checked={to_string(@on)}
+      patch={@patch}
+      class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <span class={[
+        "relative inline-block h-4 w-7 rounded-full transition-colors",
+        if(@on, do: "bg-accent-ink", else: "bg-muted")
+      ]}>
+        <span class={[
+          "absolute top-0.5 size-3 rounded-full bg-card shadow transition-all",
+          if(@on, do: "left-3.5", else: "left-0.5")
+        ]} />
+      </span>
+      Show outcomes
+    </.link>
     """
   end
 
-  attr :profile, :map, required: true, doc: "`Geared.Analytics.Profile.profile/1`"
-  attr :configs, :list, required: true, doc: "`Geared.Analytics.configs/1`"
-
-  def profile(assigns) do
-    ~H"""
-    <div class="grid gap-6 lg:grid-cols-2">
-      <section id="profile-models">
-        <.subhead>Agents and models</.subhead>
-        <table :if={@profile.models != []} class="w-full text-sm">
-          <thead>
-            <tr>
-              <.th>Model</.th>
-              <.th numeric>Sessions</.th>
-              <.th numeric>Spend</.th>
-            </tr>
-          </thead>
-          <tbody class="text-xs">
-            <tr
-              :for={m <- @profile.models}
-              id={"profile-model-#{m.agent}-#{m.model}"}
-              class="border-t border-border"
-            >
-              <td class="py-2 pr-4">
-                <span
-                  class="mr-1.5 inline-block size-2.5 rounded-sm align-middle"
-                  style={"background: #{agent_color(m.agent)}"}
-                />
-                <span class="text-sm">{m.model}</span>
-                <span class="text-muted-foreground">{agent_label(m.agent)}</span>
-              </td>
-              <td class="py-2 pr-4 text-right tabular-nums">
-                {m.sessions} <span class="text-muted-foreground">{pct(m.session_share)}</span>
-              </td>
-              <td class="py-2 text-right tabular-nums">
-                {usd(m.spend)} <span class="text-muted-foreground">{pct(m.spend_share)}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <.empty :if={@profile.models == []}>No model requests in this period.</.empty>
-      </section>
-
-      <section id="profile-work">
-        <.subhead>How they work</.subhead>
-        <dl class="divide-y divide-border text-sm">
-          <div class="flex justify-between gap-4 py-2">
-            <dt>Approvals by a rule</dt>
-            <dd id="profile-auto-approve" class="tabular-nums">
-              {if @profile.approvals.share,
-                do:
-                  "#{pct(@profile.approvals.share)} of #{@profile.approvals.by_rule + @profile.approvals.by_hand}",
-                else: "–"}
-            </dd>
-          </div>
-          <div :for={m <- @profile.modes} class="flex justify-between gap-4 py-2">
-            <dt>Permission mode <code>{m.mode}</code></dt>
-            <dd class="tabular-nums">{pct(m.share)} of turns</dd>
-          </div>
-          <div :if={@profile.modes == []} class="py-2 text-muted-foreground">
-            No permission mode in the data. The mode comes from the hook prompt.
-          </div>
-        </dl>
-      </section>
-
-      <.name_list
-        id="profile-mcp"
-        title="MCP servers"
-        items={for s <- @profile.mcp, do: {s.server, "#{s.calls} calls, #{s.sessions} sessions"}}
-        empty="No MCP tool calls in this period."
-      />
-      <.name_list
-        id="profile-commands"
-        title="Slash commands"
-        items={for c <- @profile.commands, do: {"/" <> c.name, "#{c.turns} turns"}}
-        empty="No slash commands in this period."
-      />
-      <.name_list
-        id="profile-subagents"
-        title="Subagent types"
-        items={
-          for s <- @profile.subagents,
-              do: {s.type, "#{s.sessions} sessions, #{usd(s.spend)}"}
-        }
-        empty="No subagents in this period."
-      />
-      <.name_list
-        id="profile-configs"
-        title="Configuration groups"
-        items={
-          for c <- @configs,
-              do: {String.slice(c.fingerprint || "none", 0, 12), "#{c.sessions} sessions"}
-        }
-        empty="No configuration in this period. The hook sends it at the start of each session."
-      />
-    </div>
-    <p class="mt-3 text-xs text-muted-foreground">
-      A session that uses two models counts for each model. Approvals by a rule: the tool calls that the configuration or a hook approved, of all approvals. The permission mode is the mode of each human turn. A configuration group is the sessions with the same versions of CLAUDE.md, AGENTS.md and the skills (see the configurations page).
-    </p>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :title, :string, required: true
-  attr :items, :list, required: true
-  attr :empty, :string, required: true
-
-  defp name_list(assigns) do
-    ~H"""
-    <section id={@id}>
-      <.subhead>{@title}</.subhead>
-      <ul :if={@items != []} class="divide-y divide-border text-sm">
-        <li :for={{name, detail} <- @items} class="flex justify-between gap-4 py-2">
-          <span class="truncate font-mono text-xs">{name}</span>
-          <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{detail}</span>
-        </li>
-      </ul>
-      <.empty :if={@items == []}>{@empty}</.empty>
-    </section>
-    """
-  end
-
-  slot :inner_block, required: true
-
-  defp subhead(assigns) do
-    ~H"""
-    <p class="mb-2 text-sm font-semibold">
-      {render_slot(@inner_block)}
-    </p>
-    """
-  end
-
-  defp pct(nil), do: "–"
-  defp pct(share), do: "#{round(share * 100)}%"
+  @doc "The `query` of a page with the switch on or off."
+  def outcomes_query(query, true), do: Map.put(query, "outcomes", "1")
+  def outcomes_query(query, false), do: Map.delete(query, "outcomes")
 end

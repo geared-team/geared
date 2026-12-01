@@ -19,7 +19,6 @@ defmodule Geared.Analytics do
     Context,
     CostFlow,
     Delivery,
-    Modes,
     Outcomes,
     Overview,
     People,
@@ -34,13 +33,19 @@ defmodule Geared.Analytics do
   alias Geared.Outcomes.PullRequest
 
   @doc """
-  The priced coverage of the spend of the filters: the `tokens` of all
-  model requests, the `priced_tokens` of the requests with a cost
-  (reported, or estimated from list prices), their `share` (nil without
-  tokens), and for each agent the main sessions of the window that have no
-  cost at any time (`unpriced`, the most first). Cursor sends no tokens and
-  no cost, so its sessions show only in `unpriced`. A row of a session
-  hour adds its tokens in the share of its priced requests.
+  The priced coverage of the spend of the filters:
+
+  - `sessions`: the main sessions with an event in the window, and
+    `session_share`, the share of them with a cost at any time (nil without
+    sessions). Cursor sends no tokens and no cost without OpenTelemetry, so
+    its sessions lower this share and not the share of the tokens.
+  - `unpriced`: for each agent, the main sessions of the window that have
+    no cost at any time, the most first.
+  - `tokens` of all model requests, `priced_tokens` of the requests with a
+    cost, and their `share` (nil without tokens). A row of a session hour
+    adds its tokens in the share of its priced requests.
+  - `cost` and `estimated`: the spend, and the part of it that Geared
+    estimated from tokens and list prices (`Geared.Activity.Prices`).
   """
   def priced(filters) do
     [t] =
@@ -49,9 +54,11 @@ defmodule Geared.Analytics do
         filters,
         """
         SELECT coalesce(sum(t), 0) AS tokens,
-          coalesce(sum(t * priced::float8 / requests) FILTER (WHERE requests > 0), 0) AS priced_tokens
+          coalesce(sum(t * priced::float8 / requests) FILTER (WHERE requests > 0), 0) AS priced_tokens,
+          coalesce(sum(cost), 0) AS cost, coalesce(sum(estimated_cost), 0) AS estimated,
+          count(DISTINCT root) FILTER (WHERE events > 0) AS sessions
         FROM (SELECT input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens AS t,
-          priced, requests FROM rows) r
+          priced, requests, cost, estimated_cost, root, events FROM rows) r
         """
       )
 
@@ -76,8 +83,11 @@ defmodule Geared.Analytics do
       |> Enum.map(fn {agent, n} -> %{agent: agent, sessions: n} end)
       |> Enum.sort_by(&{-&1.sessions, &1.agent})
 
+    without = Enum.sum_by(unpriced, & &1.sessions)
+
     Map.merge(t, %{
       share: if(t.tokens > 0, do: t.priced_tokens / t.tokens),
+      session_share: if(t.sessions > 0, do: (t.sessions - without) / t.sessions),
       unpriced: unpriced
     })
   end
@@ -166,11 +176,8 @@ defmodule Geared.Analytics do
   defdelegate people(filters), to: People
   defdelegate seats(filters, seats, now), to: People
   defdelegate adoption(filters, extra \\ []), to: People
-  defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
-  defdelegate supervision_trend(filters), to: Supervision, as: :trend
-  defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate total_spend(filters), to: Overview
 
   @doc """
@@ -185,8 +192,6 @@ defmodule Geared.Analytics do
     to: Trim
 
   defdelegate attention(filters), to: Attention
-  defdelegate work_types(filters), to: Attention
-  defdelegate mode_split(filters, total), to: Modes, as: :split
   defdelegate configs(filters), to: Configs
   defdelegate cost_by_type(filters), to: Context
   defdelegate context_by_tool(filters), to: Context
@@ -334,24 +339,41 @@ defmodule Geared.Analytics do
   The filters of the window of the same length before the window of
   `filters`, or nil when the data does not cover the whole previous window.
   A change from the previous period compares only whole windows.
+
+  With a `step` of a month preset (`GearedWeb.DateRange.filters/3`), the
+  previous window is the same window one calendar month earlier, in the
+  dashboard time zone: the whole month before for `:month`, the same days
+  of the month before for `:month_to_date`. A day that the month before
+  does not have, such as Mar 31, becomes its last day.
   """
   def previous_window(filters) do
     first = first_time()
-    since = DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since))
+    {since, until} = previous_bounds(filters)
 
     if first && DateTime.compare(first, since) != :gt,
-      do: %{filters | since: since, until: filters.since}
+      do: %{filters | since: since, until: until}
   end
 
-  @doc "Distinct team names of the sessions, from events and metric points."
-  def teams do
-    from(f in SessionFacts,
-      where: not is_nil(f.team),
-      distinct: true,
-      select: f.team,
-      order_by: f.team
-    )
-    |> Repo.all()
+  defp previous_bounds(%{step: step} = filters) when step in [:month, :month_to_date] do
+    %{rows: [[since, until]]} =
+      Repo.query!(
+        "SELECT (($1::timestamptz AT TIME ZONE $3) - interval '1 month') AT TIME ZONE $3, (($2::timestamptz AT TIME ZONE $3) - interval '1 month') AT TIME ZONE $3",
+        [filters.since, filters.until, timezone()]
+      )
+
+    {since, until}
+  end
+
+  defp previous_bounds(filters),
+    do: {DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since)), filters.since}
+
+  @doc """
+  The team names of the sessions, from events and metric points. Names that
+  differ only in case are one team, with its display name
+  (`Geared.Analytics.Query.team_names_sql/0`).
+  """
+  def teams(filters \\ %{}) do
+    filters |> team_names() |> Enum.sort() |> Enum.map(&elem(&1, 1))
   end
 
   @doc "Distinct agents of the sessions."
@@ -416,6 +438,8 @@ defmodule Geared.Analytics do
   @doc """
   The tokens and the cost of each model and agent in the filters, the
   highest cost first. A model without a list price has the cost nil.
+  `estimated` is the part of the cost that is an estimate from tokens and
+  list prices, nil without one.
   """
   def models(filters) do
     Rollups.all(
@@ -424,7 +448,7 @@ defmodule Geared.Analytics do
       """
       SELECT model, agent,
         coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
-        sum(cost) AS cost
+        sum(cost) AS cost, sum(estimated_cost) AS estimated
       FROM rows GROUP BY model, agent
       ORDER BY sum(cost) DESC NULLS LAST, 3 DESC
       """
@@ -472,6 +496,20 @@ defmodule Geared.Analytics do
       "SELECT team, sum(cost) AS cost FROM rows WHERE requests > 0 GROUP BY team ORDER BY 2 DESC NULLS LAST"
     )
     |> Enum.map(&{&1.team, &1.cost})
+  end
+
+  @doc """
+  The part of the spend of each `person` or `team` in the filters that is
+  an estimate from tokens and list prices (`Geared.Activity.Prices`), as a
+  map. A key without an estimate is not in the map.
+  """
+  def estimated_by(filters, group) when group in ~w(person team) do
+    Rollups.all(
+      "session_hours",
+      filters,
+      "SELECT #{group} AS key, sum(estimated_cost) AS estimated FROM rows WHERE estimated_cost > 0 GROUP BY 1"
+    )
+    |> Map.new(&{&1.key, &1.estimated})
   end
 
   @doc """

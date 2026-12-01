@@ -65,7 +65,8 @@ defmodule GearedWeb.ExportControllerTest do
     {header, rows} = csv(conn, href)
 
     # The table on the page shows a part of the CSV columns, in the same
-    # order. The CSV keeps every column.
+    # order. The CSV keeps every column, also the estimated cost that the
+    # page marks under the cost.
     shown =
       view
       |> render()
@@ -114,6 +115,115 @@ defmodule GearedWeb.ExportControllerTest do
     assert length(rows) == 52
     assert hd(hd(rows)) == "https://github.com/acme/api/pull/1"
     assert hd(List.last(rows)) == "https://github.com/acme/api/pull/52"
+  end
+
+  # A Claude Code request of `model` with tokens of each type, an hour ago.
+  defp request(session, email, model, cost) do
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "web")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", session),
+                    attr("user.email", email),
+                    attr("request_id", "r-#{session}-#{model}"),
+                    attr("model", model),
+                    attr("cost_usd", "#{cost}"),
+                    attr("input_tokens", "1001"),
+                    attr("output_tokens", "333"),
+                    attr("cache_read_tokens", "20000"),
+                    attr("cache_creation_tokens", "4000")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  defp commit(session, repo, sha) do
+    Geared.Ingest.hook(
+      %{
+        "session_id" => session,
+        "tool_use_id" => "t-#{sha}",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[main #{sha}] x"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "git@github.com:#{repo}.git",
+        "x-geared-head" => sha <> "e93222e276ea5f7b40607a5ed925b2f96"
+      }
+    )
+  end
+
+  test "the cost lines CSV has a day column and adds up to the spend of the page", %{conn: conn} do
+    request("s1", "ana@acme.com", "claude-sonnet-5-5", 1 / 3)
+    request("s2", "bo@acme.com", "claude-opus-5-5", 2.1)
+    # A model without a list price keeps its cost whole.
+    request("s2", "bo@acme.com", "mystery-model", 0.25)
+    # s1 works in two repositories, so each gets half of its cost.
+    commit("s1", "acme/api", "a07bb86")
+    commit("s1", "acme/web", "b07bb86")
+
+    {header, rows} = csv(conn, ~p"/export/cost-lines?range=7d")
+
+    assert header ==
+             ~w(Day Person Team Agent Model Repository) ++ ["Token type", "Tokens", "Spend (USD)"]
+
+    assert Enum.all?(column(header, rows, "Day"), &match?({:ok, _}, Date.from_iso8601(&1)))
+
+    range = GearedWeb.DateRange.parse(%{"range" => "7d"}, "30d")
+    access = %{teams: :all, chosen_teams: nil, person: nil, agent: nil, visible: :all}
+    spend = Geared.Analytics.headline(GearedWeb.DateRange.filters(range, access)).cost
+    costs = for c <- column(header, rows, "Spend (USD)"), c != "", do: String.to_float(c)
+    # Each line is rounded to cents.
+    assert_in_delta Enum.sum(costs), spend, length(rows) * 0.005
+    assert_in_delta spend, 1 / 3 + 2.35, 1.0e-9
+
+    lines = Enum.map(rows, &Map.new(Enum.zip(header, &1)))
+    s1 = Enum.filter(lines, &(&1["Person"] == "ana@acme.com"))
+
+    assert s1 |> Enum.map(& &1["Repository"]) |> Enum.uniq() |> Enum.sort() ==
+             ~w(acme/api acme/web)
+
+    # Half of each type of the 1,001 input tokens of s1, rounded.
+    assert for(l <- s1, l["Token type"] == "input", do: l["Tokens"]) == ["501", "501"]
+
+    # Its tokens stay on their types, and its cost is on one line.
+    mystery = Enum.filter(lines, &(&1["Model"] == "mystery-model"))
+
+    assert Enum.map(mystery, &{&1["Token type"], &1["Tokens"], &1["Spend (USD)"]}) == [
+             {"input", "1001", ""},
+             {"cache read", "20000", ""},
+             {"cache write", "4000", ""},
+             {"output", "333", ""},
+             {"not split", "", "0.25"}
+           ]
+  end
+
+  test "no CSV export has a number with an exponent or more than 4 decimals", %{conn: conn} do
+    request("s1", "ana@acme.com", "claude-sonnet-5-5", 3.637978807091713e-11)
+    request("s2", "bo@acme.com", "claude-opus-5-5", 5024.2173000000075)
+    request("s3", "cy@acme.com", "claude-sonnet-5-5", 1 / 3)
+    commit("s3", "acme/api", "c07bb86")
+
+    for table <- GearedWeb.ExportController.tables() do
+      {_header, rows} = csv(conn, "/export/#{table}?range=7d")
+
+      for row <- rows, cell <- row do
+        refute cell =~ ~r/^-?\d+(\.\d+)?[eE][+-]?\d+$/, "#{table}: #{cell}"
+        refute cell =~ ~r/^-?\d+\.\d{5,}$/, "#{table}: #{cell}"
+      end
+    end
   end
 
   test "the CSV refuses a viewer without access to the data", %{conn: conn} do

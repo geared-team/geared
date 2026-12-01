@@ -174,9 +174,10 @@ defmodule Geared.Analytics.DeliveryTest do
       })
     end
 
-    # s1 starts in acme/web. s2 starts in acme/web too, but commits to
+    # s1 starts in acme/web, with the repository name of a newer client.
+    # s2 starts in acme/web too, with the remote of an older client, but commits to
     # acme/api, so the commit decides. s3 runs outside a GitHub repository.
-    start.("s1", "https://github.com/acme/web.git")
+    start.("s1", "github.com/acme/web")
     start.("s2", "git@github.com:acme/web.git")
     hook("s2", "git commit -m x", "[main a07bb86] x")
     start.("s3", "git@gitlab.com:acme/tools.git")

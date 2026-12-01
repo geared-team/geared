@@ -14,10 +14,8 @@ defmodule Geared.Analytics.People do
   background task or an autonomous session, does not make a day active.
   """
 
-  import Ecto.Query
   alias Geared.{Repo, Rollups}
-  alias Geared.Activity.{Event, SessionFacts}
-  alias Geared.Analytics.{Overview, Practices, Stages, Timing}
+  alias Geared.Analytics.{Overview, Practices, Query, Stages, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
@@ -220,13 +218,13 @@ defmodule Geared.Analytics.People do
   # viewer with a person filter may read only their own data, so their
   # roster has only them.
   defp rosters(filters) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
 
     Repo.query!(
       """
       SELECT t.name, lower(u.email) FROM teams t
       JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
-      WHERE $1::text[] IS NULL OR t.name = ANY($1)
+      WHERE $1::text[] IS NULL OR lower(t.name) = ANY($1)
       """,
       [teams]
     ).rows
@@ -371,36 +369,6 @@ defmodule Geared.Analytics.People do
   def min_sample, do: {@min_deliveries, @min_hours}
 
   @doc """
-  The row of `numbers/1` of the person in the filters for each of the
-  last `weeks` weeks of 7 days, oldest first, as `{until, row}`. The row
-  is nil for a week without numbers. Four weeks run at the same time.
-  """
-  def trend(%{person: person} = filters, weeks \\ 8) when is_binary(person) do
-    windows =
-      for k <- (weeks - 1)..0//-1 do
-        until = DateTime.add(filters.until, -k * 7 * 86_400)
-        %{filters | since: DateTime.add(until, -7 * 86_400), until: until}
-      end
-
-    human = human_seconds(filters, windows)
-
-    windows
-    |> Task.async_stream(
-      fn week ->
-        row =
-          week
-          |> Overview.by_person(human[{week.since, week.until}])
-          |> Enum.find(&(&1.person == person))
-
-        {week.until, row && Map.put(row, :small, small_sample(row))}
-      end,
-      max_concurrency: 4,
-      timeout: :infinity
-    )
-    |> Enum.map(fn {:ok, week} -> week end)
-  end
-
-  @doc """
   The medians of the ratios of the people of `team` in the filters, for
   the coaching summary of the person page: `%{leverage: %{median, people},
   cost_per_change: %{median, people}}`. Each median is over the people with
@@ -419,35 +387,6 @@ defmodule Geared.Analytics.People do
       values = for r <- rows, v = Map.fetch!(r, field), v != nil, do: v
       {metric, %{median: Practices.median(values), people: length(values)}}
     end)
-  end
-
-  @doc "The agent pull requests from the sessions of one person, newest first."
-  def pull_requests(%{person: person} = filters) when is_binary(person) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
-
-    %{rows: rows} =
-      Repo.query!(
-        """
-        SELECT session_id FROM (#{SessionFacts.merged_sql("SELECT session_id FROM session_facts WHERE otel_person = $1 OR person = $1")}) f
-        WHERE coalesce(otel_person, person) = $1
-          AND ($2::text[] IS NULL OR coalesce(otel_team, team) = ANY($2))
-          AND ($3::text IS NULL OR agent = $3)
-        """,
-        [person, teams, filters[:agent]]
-      )
-
-    sessions = Enum.map(rows, &hd/1)
-
-    from(p in Geared.Outcomes.PullRequest,
-      join: e in Event,
-      on: e.kind == "pull_request" and fragment("?->>'url'", e.data) == p.url,
-      where: e.session_id in ^sessions,
-      distinct: p.id,
-      order_by: [p.id, desc: p.opened_at],
-      select: p
-    )
-    |> Repo.all()
-    |> Enum.sort_by(& &1.opened_at, {:desc, DateTime})
   end
 
   @doc """

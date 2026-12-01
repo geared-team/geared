@@ -62,6 +62,23 @@ defmodule Geared.Analytics.HealthTest do
     assert Health.coverage(today(), :skills) == [{"claude_code", 1, 1}, {"codex", 0, 1}]
   end
 
+  test "the MCP and plugin list comes from a newer client in Claude Code only" do
+    # Ana has the newer client, bo an older one. Codex has no such list, so
+    # Ana's Codex session does not make the list missing.
+    ana = %{"user_email" => "ana@example.com"}
+    config = %{"skills" => [], "mcp_servers" => [], "plugins" => []}
+    hook("a1", "SessionStart", Map.put(ana, "geared_config", config))
+    hook("a2", "SessionStart", Map.put(ana, "geared_config", %{"skills" => []}), "codex")
+    bo = %{"user_email" => "bo@example.com"}
+    hook("b1", "SessionStart", Map.put(bo, "geared_config", %{"skills" => []}))
+
+    rows = Health.rows(today())
+
+    assert states(row(rows, "ana@example.com")).toolset == :present
+    assert states(row(rows, "bo@example.com")).toolset == :missing
+    assert Health.by_agent(rows).toolset == [{"claude_code", 1, 2}]
+  end
+
   test "a signal that no agent of the person can send is unknown, not missing" do
     # Cursor sends the person in its hooks, a skill list, and prompt
     # features, but no permission mode and no OpenTelemetry here.

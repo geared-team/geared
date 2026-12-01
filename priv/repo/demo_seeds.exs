@@ -381,6 +381,18 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           }
         end
 
+      # The hook sends the time when each of these prompts opens, 5 to 55 s
+      # before the decision. One prompt in five has no open, as from a
+      # machine without the hook.
+      for %{"timeUnixNano" => t} <- prompts, :erlang.phash2({id, t}, 5) > 0 do
+        opened = div(String.to_integer(t), 1_000_000) - 1000 * (5 + :erlang.phash2({id, t, :wait}, 51))
+
+        Ingest.hook(
+          %{"session_id" => id, "hook_event_name" => "PermissionRequest", "tool_name" => "Bash"},
+          %{"x-geared-agent" => "claude_code", "x-geared-team" => team, "x-geared-time" => "#{opened}"}
+        )
+      end
+
       # People type prompts in interactive sessions. Some are short pushes
       # such as "continue".
       typed =
@@ -506,9 +518,27 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           Enum.map(project_skills.(team, start), &installed_skill.(elem(&1, 0), "project")) ++
             Enum.map(personal_skills.(person), &installed_skill.(&1, "personal"))
 
+        # The MCP servers, rule counts and start repository come from a hash,
+        # not a random draw, so the rest of the data stays the same.
+        servers = if :erlang.phash2(person, 3) == 0, do: ["github", "linear"], else: ["github"]
+
         Ingest.hook(
-          %{"session_id" => id, "hook_event_name" => "SessionStart", "geared_config" => %{"skills" => installed}},
-          %{"x-geared-agent" => "claude_code", "x-geared-team" => team, "x-geared-time" => "#{DateTime.to_unix(start)}"}
+          %{
+            "session_id" => id,
+            "hook_event_name" => "SessionStart",
+            "geared_config" => %{
+              "skills" => installed,
+              "mcp_servers" => Enum.map(servers, &%{"name" => &1, "scope" => "project"}),
+              "plugins" => [],
+              "rules" => %{"allow" => 3 + :erlang.phash2(person, 30), "deny" => 1}
+            }
+          },
+          %{
+            "x-geared-agent" => "claude_code",
+            "x-geared-team" => team,
+            "x-geared-repo" => "github.com/#{Enum.at(repos, :erlang.phash2(id, length(repos)))}",
+            "x-geared-time" => "#{DateTime.to_unix(start)}"
+          }
         )
       end
 

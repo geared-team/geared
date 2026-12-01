@@ -41,7 +41,9 @@ defmodule Geared.Analytics.SessionList do
     session without a value sorts last, and the session ID breaks ties.
   - `limit` (nil for all rows) and `offset`.
 
-  Returns the `rows`, the `total` count of the sessions and their `cost`.
+  Returns the `rows`, the `total` count of the sessions, their `cost` and
+  the part of it that is `estimated` from tokens and list prices. Each
+  row has its `cost` and `estimated` too.
   """
   def list(filters, opts \\ []) do
     sort = if opts[:sort] in @sorts, do: opts[:sort], else: "started"
@@ -56,7 +58,7 @@ defmodule Geared.Analytics.SessionList do
           SELECT root AS session_id, min(first) AS started, max(last) AS ended,
             max(person) AS person, max(team) AS team, max(agent) AS agent,
             bool_or(interactive) AS interactive, sum(cost) AS cost,
-            coalesce(sum(commits), 0) AS commits
+            sum(estimated_cost) AS estimated, coalesce(sum(commits), 0) AS commits
           FROM rows GROUP BY root
           HAVING sum(events) > 0
             AND ($14::text[] IS NULL OR root = ANY($14) OR bool_or(session_id = ANY($14)))
@@ -82,14 +84,15 @@ defmodule Geared.Analytics.SessionList do
             m.models[1] AS model, coalesce(m.models[2:], '{}') AS other_models,
             CASE WHEN g.interactive THEN 'interactive' ELSE 'autonomous' END AS mode,
             extract(epoch FROM g.ended - g.started) AS duration,
-            coalesce(h.human, 0) AS human, g.cost, g.commits,
+            coalesce(h.human, 0) AS human, g.cost, g.estimated, g.commits,
             coalesce(l.prs, 0) AS pull_requests,
             CASE WHEN l.prs > 0 THEN 'pull_request' WHEN g.commits > 0 THEN 'commit'
               ELSE 'no_commit' END AS outcome
           FROM g LEFT JOIN h USING (session_id) LEFT JOIN l USING (session_id)
             LEFT JOIN m USING (session_id)
         )
-        SELECT *, count(*) OVER () AS total, sum(cost) OVER () AS total_cost FROM x
+        SELECT *, count(*) OVER () AS total, sum(cost) OVER () AS total_cost,
+          sum(estimated) OVER () AS total_estimated FROM x
         WHERE ($9::text IS NULL OR mode = $9) AND ($10::text IS NULL OR outcome = $10)
         ORDER BY #{sort} #{dir} NULLS LAST, session_id
         LIMIT $11 OFFSET $12
@@ -105,17 +108,18 @@ defmodule Geared.Analytics.SessionList do
         also: [spans: "session_spans", models: "session_hour_models"]
       )
 
-    first = List.first(rows, %{total: 0, total_cost: nil})
+    first = List.first(rows, %{total: 0, total_cost: nil, total_estimated: nil})
 
     %{
       rows:
         Enum.map(rows, fn r ->
           r
-          |> Map.drop([:total, :total_cost])
+          |> Map.drop([:total, :total_cost, :total_estimated])
           |> Map.update!(:started, &DateTime.from_naive!(&1, "Etc/UTC"))
         end),
       total: first.total,
-      cost: first.total_cost
+      cost: first.total_cost,
+      estimated: first.total_estimated
     }
   end
 end

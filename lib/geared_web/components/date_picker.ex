@@ -182,20 +182,17 @@ defmodule GearedWeb.DatePicker do
           return Math.min(Math.max(n, this.min ?? -Infinity), this.today)
         },
 
-        // Calendar shortcuts. The pills of the page are the rolling ones.
+        // Calendar shortcuts. The pills of the page are the rolling ones
+        // and the months ("This month", "Last month").
         shortcuts() {
           const t = this.today
           const [y, m] = ym(t)
           const weekStart = t - weekday(t)
-          const thisMonth = monthStart(y, m)
-          const lastMonth = monthStart(...addMonths([y, m], -1))
           const quarter = monthStart(y, m - (m % 3))
           const lastQuarter = monthStart(...addMonths([y, m - (m % 3)], -3))
           return [
             ["This week", weekStart, t],
             ["Last week", weekStart - 7, weekStart - 1],
-            ["This month", thisMonth, t],
-            ["Last month", lastMonth, thisMonth - 1],
             ["This quarter", quarter, t],
             ["Last quarter", lastQuarter, quarter - 1],
           ].map(([name, a, b]) => {

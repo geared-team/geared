@@ -68,7 +68,7 @@ defmodule Geared.Analytics.Overview do
     deploy_repos = Deployments.deploy_repos()
     delivered = merged_prs(filters) ++ direct_deliveries(filters)
     resolved = linked_prs(filters, :resolved_at)
-    teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
+    teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id), filters)
     deliveries = deliveries(delivered, filters, teams)
     human = human || Timing.human_seconds(filters)
     spend_rows = spend_rows(filters)
@@ -230,7 +230,9 @@ defmodule Geared.Analytics.Overview do
   # come without a team, so the team always comes from here. The person is
   # the person of the rollups (`Geared.Rollups`): the OpenTelemetry person,
   # else the person of the hook rows (Cursor).
-  defp session_teams(ids) do
+  defp session_teams(ids, filters) do
+    name = team_namer(filters)
+
     from(f in SessionFacts,
       where: f.session_id in ^Enum.uniq(ids),
       group_by: f.session_id,
@@ -239,7 +241,7 @@ defmodule Geared.Analytics.Overview do
          %{team: max(f.otel_team), person: coalesce(max(f.otel_person), max(f.person))}}
     )
     |> Repo.all()
-    |> Map.new()
+    |> Map.new(fn {id, owner} -> {id, %{owner | team: name.(owner.team)}} end)
   end
 
   # Merged pull requests with `merged_at` in the window and direct pushes
@@ -382,7 +384,7 @@ defmodule Geared.Analytics.Overview do
     deploy_repos = Deployments.deploy_repos()
     delivered = merged_prs(filters) ++ direct_deliveries(filters)
     resolved = linked_prs(filters, :resolved_at)
-    owners = session_teams(Enum.map(delivered ++ resolved, & &1.session_id))
+    owners = session_teams(Enum.map(delivered ++ resolved, & &1.session_id), filters)
     deliveries = delivered |> deliveries(filters, owners) |> Enum.group_by(& &1.person)
     resolved = resolved |> with_team(filters, owners) |> Enum.group_by(& &1.person)
     human = (human || Timing.human_seconds(filters)).people

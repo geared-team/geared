@@ -126,8 +126,7 @@ defmodule GearedWeb.PeopleAccessTest do
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/people/wally@acme.com")
 
     {:ok, own, _} = live(conn, ~p"/people/wendy@acme.com")
-    assert has_element?(own, "#trend-chart-leverage")
-    assert has_element?(own, "#profile-models", "claude-opus-5-5")
+    assert has_element?(own, "#total-spend-value", "$3.00")
   end
 
   test "a person page says who can see it", %{lead: lead, member: member} do
@@ -218,7 +217,7 @@ defmodule GearedWeb.PeopleAccessTest do
     refute has_element?(view, "#person-map")
 
     {:ok, arno, _} = live(conn, ~p"/people/arno@acme.com")
-    assert has_element?(arno, "#profile-models", "claude-opus-5-5")
+    assert has_element?(arno, "#total-spend-value", "$7.00")
   end
 
   test "an admin sees every person of every team", %{admin: admin} do
@@ -272,7 +271,7 @@ defmodule GearedWeb.PeopleAccessTest do
            ]
 
     {:ok, page, _} = live(log_in_user(build_conn(), admin), ~p"/people/arno@acme.com")
-    assert has_element?(page, "#profile-models", "claude-opus-5-5")
+    assert has_element?(page, "#total-spend-value", "$7.00")
   end
 
   test "a value shows the change from the previous period, gray for a low confidence ratio",

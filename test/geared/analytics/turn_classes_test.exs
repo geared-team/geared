@@ -432,49 +432,4 @@ defmodule Geared.Analytics.TurnClassesTest do
     assert Enum.map(turn_rows(f, "e2"), & &1.end_status) == [nil, nil]
     assert [%{end_status: "interrupted"}] = turn_rows(f, "u1")
   end
-
-  # `n` turns of typed prompts for each person in `people`.
-  defp team(team, people, at) do
-    for {email, n} <- people, i <- 1..n do
-      Ingest.hook(
-        Map.merge(@typed, %{
-          "session_id" => "#{team}-#{email}",
-          "hook_event_name" => "UserPromptSubmit",
-          "prompt_id" => "#{team}-#{email}-#{i}",
-          "user_email" => email
-        }),
-        %{
-          "x-geared-agent" => "claude_code",
-          "x-geared-time" => "#{DateTime.to_unix(at.(i * 60))}",
-          "x-geared-team" => team
-        }
-      )
-    end
-  end
-
-  test "a team shows its mix for any count of turns, also with one person", %{
-    at: at,
-    filters: f
-  } do
-    people = fn n, turns -> for i <- 1..n, do: {"p#{i}@acme.dev", turns} end
-
-    team("big", people.(5, 10), at)
-    team("solo", [{"s1@acme.dev", 50}], at)
-    team("few", [{"p5@acme.dev", 9} | people.(4, 10)], at)
-
-    [big, few, solo] = TurnClasses.mix(f)
-
-    assert %{team: "big", turns: 50, agent_prompts: 0} = big
-    assert big.classes["instruct"] == 50
-    assert Enum.sum(Map.values(big.classes)) == 50
-
-    # 49 turns are below the minimum and still give their counts.
-    assert %{team: "few", turns: 49, agent_prompts: 0} = few
-    assert few.classes["instruct"] == 49
-    assert %{team: "solo", turns: 50} = solo
-    assert solo.classes["instruct"] == 50
-
-    # A person sees only their own turns.
-    assert [%{turns: 50}] = TurnClasses.mix(%{f | person: "s1@acme.dev", teams: ["solo"]})
-  end
 end

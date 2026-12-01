@@ -240,6 +240,7 @@ defmodule GearedWeb.PracticesLive do
   defp sessions_of(%{kind: :skill, label: label}), do: "Sessions that ran the skill “#{label}”"
   defp sessions_of(%{key: :plan}), do: "Sessions in plan mode"
   defp sessions_of(%{key: :parallel}), do: "Sessions in parallel with other sessions"
+  defp sessions_of(%{key: :mcp}), do: "Sessions that called an MCP server"
   defp sessions_of(%{label: label}), do: "Sessions with #{String.downcase(label)}"
 
   defp change(row, metric) do
@@ -288,7 +289,10 @@ defmodule GearedWeb.PracticesLive do
       end)
   end
 
-  @doc "The columns of the configuration list and of its CSV export."
+  @doc """
+  The columns of the configuration list of the card. The configurations
+  page (`GearedWeb.ConfigurationsLive`) shows what each one holds.
+  """
   def config_columns do
     [
       %{key: nil, label: "Configuration", numeric: false, csv: & &1.fingerprint},
@@ -299,19 +303,13 @@ defmodule GearedWeb.PracticesLive do
   end
 
   @doc """
-  All rows of the comparison table, or of the configuration list with
-  `table=configs`, for the CSV export. Only admins and leads get them.
+  All rows of the comparison table, for the CSV export. Only admins and
+  leads get them. The configuration list exports from
+  `GearedWeb.ConfigurationsLive`.
   """
-  def export(range, %{visible: :all} = access, params) do
+  def export(range, %{visible: :all} = access, _params) do
     filters = DateRange.filters(range, access)
-
-    case params["table"] do
-      "configs" ->
-        {:ok, "configs", config_columns(), Configs.configs(filters)}
-
-      _ ->
-        {:ok, "practices", columns(), SessionDrivers.table(filters, Configs.list_groups())}
-    end
+    {:ok, "practices", columns(), SessionDrivers.table(filters, Configs.list_groups())}
   end
 
   def export(_range, _access, _params), do: :error
@@ -320,7 +318,7 @@ defmodule GearedWeb.PracticesLive do
   defp kind(%{kind: :skill}), do: "skill"
   defp kind(_row), do: "practice"
 
-  defp files(c), do: c.parts |> Map.keys() |> Enum.sort() |> Enum.join(", ")
+  defp files(c), do: Enum.join(c.contents.files, ", ")
 
   ## Render
 
@@ -540,6 +538,13 @@ defmodule GearedWeb.PracticesLive do
             The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. Sessions with the same files have the same configuration.
           </p>
         </.how>
+        <.link
+          id="configurations-link"
+          navigate={Filters.path(@range, @access, "/practices/configurations")}
+          class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
+        >
+          What each configuration holds and what changed
+        </.link>
         <p :if={@groups != []} id="group-names" class="mt-2 text-sm">
           Named groups: {Enum.map_join(@groups, ", ", & &1.label)}.
         </p>

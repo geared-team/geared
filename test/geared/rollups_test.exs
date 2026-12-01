@@ -273,10 +273,7 @@ defmodule Geared.RollupsTest do
       cost_flow: cost_flow,
       findings: Analytics.findings(f, period.overview),
       attention: Analytics.attention(f),
-      work_types: Analytics.work_types(f),
-      modes: Analytics.mode_split(f, period.overview.total),
       supervision: Analytics.supervision(f),
-      trend: Analytics.supervision_trend(f),
       people: Analytics.people(f),
       seats: Analytics.seats(f, %{"claude_code" => 3, "codex" => 1}, f.until),
       by_type: Analytics.cost_by_type(f),
@@ -290,7 +287,6 @@ defmodule Geared.RollupsTest do
       costs: Geared.Analytics.Query.session_costs(["c1", "c2", "c3", "x1", "x1-thread"]),
       turns:
         Rollups.all("session_turns", f, "SELECT * FROM rows ORDER BY session_id, started_at"),
-      turn_mix: TurnClasses.mix(f),
       agent_seconds:
         Rollups.all(
           "session_hours",
@@ -444,7 +440,7 @@ defmodule Geared.RollupsTest do
 
     # A backfill builds the same rows again, in day batches.
     for t <-
-          ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_turns session_spans session_savings),
+          ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_hour_prompts session_turns session_spans session_savings),
         do: Repo.query!("DELETE FROM #{t}")
 
     Repo.query!("UPDATE rollup_state SET backfill_before = $1 WHERE id = 1", [DateTime.utc_now()])

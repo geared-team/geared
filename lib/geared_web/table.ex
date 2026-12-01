@@ -94,21 +94,44 @@ defmodule GearedWeb.Table do
   end
 
   @doc """
-  The rows as CSV, with the labels of `columns` as headers. A nil is an
-  empty cell. A text that starts with `=`, `+`, `-` or `@` gets a `'`
-  first, so a spreadsheet does not run it as a formula.
+  The rows as CSV, with the labels of `columns` as headers: a stream of
+  lines, so the export can send a large file in parts. A nil is an empty
+  cell. A text that starts with `=`, `+`, `-` or `@` gets a `'` first, so
+  a spreadsheet does not run it as a formula.
+
+  Every export writes its numbers here, so no CSV has a raw float or
+  exponent notation: a column with `USD` in its label is money, rounded
+  to cents (`5024.22`), and every other decimal number, such as a share
+  or hours, is rounded to 4 decimals (`0.1235`). A value that rounds to
+  zero is `0.00` or `0.0`, never `-0.00`.
   """
   def csv(columns, rows) do
-    lines = [
-      Enum.map(columns, & &1.label) | for(row <- rows, do: Enum.map(columns, & &1.csv.(row)))
-    ]
+    places = Enum.map(columns, &if(String.contains?(&1.label, "USD"), do: 2, else: 4))
+    header = line(Enum.map(columns, & &1.label), places)
 
-    Enum.map(lines, &[Enum.map_intersperse(&1, ",", fn v -> cell(v) end), "\r\n"])
+    Stream.concat(
+      [header],
+      Stream.map(rows, fn row -> columns |> Enum.map(& &1.csv.(row)) |> line(places) end)
+    )
   end
 
+  defp line(values, places),
+    do: [
+      values |> Enum.zip(places) |> Enum.map_intersperse(",", fn {v, p} -> cell(v, p) end),
+      "\r\n"
+    ]
+
+  defp cell(v, places) when is_float(v) do
+    v = if Float.round(v, places) == 0, do: 0.0, else: v
+    opts = if places == 2, do: [decimals: 2], else: [:compact, decimals: places]
+    :erlang.float_to_binary(v, opts)
+  end
+
+  defp cell(v, _places), do: cell(v)
+
   defp cell(nil), do: ""
-  defp cell(v) when is_float(v), do: :erlang.float_to_binary(v, [:short])
   defp cell(v) when is_integer(v), do: Integer.to_string(v)
+  defp cell(%Date{} = d), do: Date.to_iso8601(d)
   defp cell(%DateTime{} = t), do: t |> DateTime.truncate(:second) |> DateTime.to_iso8601()
 
   defp cell(%NaiveDateTime{} = t),

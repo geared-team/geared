@@ -133,35 +133,6 @@ defmodule Geared.Analytics.SupervisionTest do
     end
   end
 
-  test "the weekly trend ends at local midnight, so no day is cut in two" do
-    today = Date.utc_today()
-    day = DateTime.new!(Date.add(today, -9), ~T[00:00:00])
-
-    log("claude_code.user_prompt", "w", "ana@acme.com", "platform", DateTime.add(day, 9 * 3600),
-      prompt_length: 40
-    )
-
-    for {h, r} <- [{9, "w1"}, {15, "w2"}] do
-      log("claude_code.api_request", "w", "ana@acme.com", "platform", DateTime.add(day, h * 3600),
-        request_id: r
-      )
-    end
-
-    filters = %{
-      since: day,
-      until: DateTime.add(day, 7 * 86_400 + 14 * 3600),
-      teams: :all,
-      agent: nil,
-      person: nil
-    }
-
-    trend = Supervision.trend(filters, 2)
-
-    assert [{first_last_day, %{days: 1, sessions: 1}}, {last_day, nil}] = trend
-    assert first_last_day == DateTime.to_date(day)
-    assert last_day == Date.add(DateTime.to_date(day), 7)
-  end
-
   test "the internal thread of the Codex terminal UI is not a parallel session" do
     # The real capture has the session and an internal thread with its own ID.
     Ingest.ingest("logs", Geared.Fixtures.otlp("codex_tui_logs"))

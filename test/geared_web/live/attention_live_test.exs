@@ -64,7 +64,6 @@ defmodule GearedWeb.AttentionLiveTest do
            )
 
     assert has_element?(view, "#supervision-table a", "ana@acme.com")
-    assert has_element?(view, "#turn-classes-none")
     assert conn |> get("/export/supervision") |> response(200) =~ "ana@acme.com,platform"
 
     member = Geared.AccountsFixtures.user_fixture(email: "bo@acme.com", role: "member")
@@ -73,58 +72,5 @@ defmodule GearedWeb.AttentionLiveTest do
     refute has_element?(view, "#supervision")
     refute render(view) =~ "ana@acme.com"
     assert log_in_user(build_conn(), member) |> get("/export/supervision") |> response(403)
-  end
-
-  test "the active time and the calendar of the telemetry show on the attention page", %{
-    conn: conn
-  } do
-    Geared.Ingest.ingest("logs", Geared.Fixtures.otlp("claude_logs"))
-
-    {:ok, view, _html} = live(conn, ~p"/attention?range=all")
-    render_async(view)
-    assert has_element?(view, "#active-time", "Typing time")
-    assert has_element?(view, "#calendar-agent svg")
-    assert has_element?(view, "#calendar-human svg")
-    assert has_element?(view, "#calendar-off-hours", "Overnight and weekend session time")
-
-    # The two totals of agent work have two names, and the second says why it differs.
-    assert has_element?(view, "#active-time", "Agent time")
-    assert has_element?(view, "#calendar-agent-total", "Total")
-    assert has_element?(view, "#calendar-agent-note", "It is not the agent time below")
-    refute has_element?(view, "#calendar", "Agent time")
-  end
-
-  test "the turn classes of a team with 50 turns show as shares", %{conn: conn} do
-    at = DateTime.add(DateTime.utc_now(), -3600)
-
-    for p <- 1..5, i <- 1..10 do
-      Geared.Ingest.hook(
-        %{
-          "session_id" => "big-#{p}",
-          "hook_event_name" => "UserPromptSubmit",
-          "prompt_id" => "big-#{p}-#{i}",
-          "prompt_origin" => "human",
-          "user_email" => "p#{p}@acme.dev",
-          "own_length" => if(i == 1, do: "1-19", else: "20-99"),
-          "paste_ratio" => "none",
-          "ack" => "none"
-        },
-        %{
-          "x-geared-agent" => "claude_code",
-          "x-geared-time" => "#{DateTime.to_unix(DateTime.add(at, i * 60))}",
-          "x-geared-team" => "big"
-        }
-      )
-    end
-
-    Geared.AccountsFixtures.team_fixture("big")
-
-    {:ok, view, _} = live(conn, ~p"/attention")
-
-    # The first turn of each person says too little, so 5 of 50 turns are
-    # unclassified.
-    assert has_element?(view, "#turn-classes-big", "90.0%")
-    assert has_element?(view, "#turn-classes-big", "10.0%")
-    assert has_element?(view, "#turn-classes-big", "50")
   end
 end

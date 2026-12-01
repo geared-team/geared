@@ -103,14 +103,14 @@ defmodule GearedWeb.Review do
         {m, if(a && a.value == "–", do: %{cell | raw: nil, value: "–"}, else: cell)}
       end)
 
-    days = round(DateTime.diff(filters.until, filters.since) / 86_400)
+    previous = GearedWeb.PageAnswer.previous_words(filters)
 
     %{
       answers: answers,
       window:
         if(before,
-          do: "#{label}, compared with the #{days(days)} before.",
-          else: "#{label}. The data does not cover the #{days(days)} before, so no change shows."
+          do: "#{label}, compared with #{previous}.",
+          else: "#{label}. The data does not cover #{previous}, so no change shows."
         ),
       columns: [%{id: "period", label: label, cells: cells}],
       signals: metric_signals(cells)
@@ -190,9 +190,6 @@ defmodule GearedWeb.Review do
 
   defp count(1, one, _many), do: "1 #{one}"
   defp count(n, _one, many), do: "#{GearedWeb.Table.count(n)} #{many}"
-
-  defp days(1), do: "day"
-  defp days(n), do: "#{n} days"
 
   defp change(_metric, _row, nil), do: nil
 

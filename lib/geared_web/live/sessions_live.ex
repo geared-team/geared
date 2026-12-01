@@ -48,6 +48,7 @@ defmodule GearedWeb.SessionsLive do
       %{key: "duration", label: "Duration (min)", numeric: true, csv: &minutes(&1.duration)},
       %{key: "human", label: "Human time (min)", numeric: true, csv: &minutes(&1.human)},
       %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost},
+      %{key: "estimated", label: "Estimated (USD)", numeric: true, csv: &(&1.estimated || 0.0)},
       %{key: "commits", label: "Commits", numeric: true, csv: & &1.commits},
       %{key: "pull_requests", label: "Pull requests", numeric: true, csv: & &1.pull_requests}
     ]
@@ -150,6 +151,7 @@ defmodule GearedWeb.SessionsLive do
       assign(socket,
         rows: page.rows,
         cost: page.cost,
+        estimated: page.estimated,
         table: table,
         form:
           to_form(
@@ -236,6 +238,13 @@ defmodule GearedWeb.SessionsLive do
         <Table.pager id="sessions-pager" table={@table} range={@range} />
         <p class="mt-3 text-xs text-muted-foreground">
           The start, the duration and the cost count only the part of each session in this range. The export has all columns.
+        </p>
+        <p
+          :if={(@estimated || 0) > 0}
+          id="sessions-estimated"
+          class="mt-1 text-xs text-muted-foreground"
+        >
+          {usd(@estimated)} of the cost is an estimate from tokens and list prices. These sessions show "estimated" under the cost.
         </p>
       </.card>
     </Layouts.app>
@@ -354,6 +363,20 @@ defmodule GearedWeb.SessionsLive do
   end
 
   defp cell(%{key: "outcome"} = assigns), do: ~H"{outcome_label(@row.outcome)}"
-  defp cell(%{key: "cost"} = assigns), do: ~H"{if @row.cost, do: usd(@row.cost), else: ~s(–)}"
+
+  defp cell(%{key: "cost"} = assigns) do
+    ~H"""
+    {if @row.cost, do: usd(@row.cost), else: "–"}
+    <span
+      :if={(@row.estimated || 0) > 0}
+      id={"estimated-#{@row.session_id}"}
+      class="block text-muted-foreground"
+      title="Estimated from tokens and list prices"
+    >
+      estimated
+    </span>
+    """
+  end
+
   defp cell(%{key: "duration"} = assigns), do: ~H"{minutes(@row.duration)}"
 end

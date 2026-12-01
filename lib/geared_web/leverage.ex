@@ -1,31 +1,14 @@
 defmodule GearedWeb.Leverage do
   @moduledoc """
-  The findings and the attention cards that several pages share, so the
-  pages never disagree:
-
-  - `trim/1`: the findings of `Geared.Analytics.Trim`, what to change, with
-    links to the data. `area_findings/3` gives the findings of the area of
-    a page, and `with_range/2` keeps the window of the page in their links.
-  - `attention_cards/1`: the session modes, human attention and the work
-    types of the sessions, for the attention page (`attention_data/2`).
+  The findings that several pages share, so the pages never disagree:
+  `trim/1` shows the findings of `Geared.Analytics.Trim`, what to change,
+  with links to the data. `area_findings/3` gives the findings of the area
+  of a page, and `with_range/2` keeps the window of the page in their links.
   """
 
   use GearedWeb, :html
 
   alias Geared.Analytics
-  alias GearedWeb.Metrics
-
-  @doc """
-  The data of `attention_cards/1`: human attention, work types and the
-  session modes. `total` is the total of `Geared.Analytics.overview/1`.
-  """
-  def attention_data(filters, total) do
-    Analytics.concurrently(%{
-      attention: fn -> Analytics.attention(filters) end,
-      work_types: fn -> Analytics.work_types(filters) end,
-      modes: fn -> Analytics.mode_split(filters, total) end
-    })
-  end
 
   @doc """
   The findings of the area of a page: the trim findings whose link opens
@@ -63,95 +46,6 @@ defmodule GearedWeb.Leverage do
       |> Map.merge(range_query)
 
     URI.to_string(%{uri | query: URI.encode_query(query)})
-  end
-
-  @doc "The session modes, human attention and the work types of the sessions."
-  attr :attention, :map, required: true
-  attr :work_types, :list, required: true
-  attr :modes, :map, required: true
-  attr :synced, :map, default: nil, doc: "as on `GearedWeb.CoreComponents.card/1`"
-  attr :link, :boolean, default: true, doc: "false on the attention page itself"
-
-  def attention_cards(assigns) do
-    ~H"""
-    <.card id="modes" title="Interactive and autonomous sessions" synced={@synced}>
-      <div class="space-y-3">
-        <.mode_bar
-          :for={
-            {label, key, format} <- [
-              {"Sessions", :sessions, &Integer.to_string/1},
-              {"Spend", :spend, &usd/1},
-              {"Deliveries", :deliveries, &Integer.to_string/1}
-            ]
-          }
-          id={"modes-#{key}"}
-          label={label}
-          interactive={@modes.interactive[key]}
-          autonomous={@modes.autonomous[key]}
-          format={format}
-        />
-      </div>
-      <p class="mt-3 text-xs text-muted-foreground">
-        <span class="mr-1 inline-block size-2.5 rounded-sm bg-accent-ink" />Interactive: a person works in the session.
-        <span class="ml-3 mr-1 inline-block size-2.5 rounded-sm bg-muted-foreground/50" />Autonomous: the agent runs alone, for example <code>claude -p</code>,
-        <code>codex exec</code>
-        or a CI job.
-      </p>
-      <.how id="modes-how">
-        <p>
-          Changes per human hour count only the delivered changes of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
-        </p>
-      </.how>
-    </.card>
-
-    <div class="grid gap-3 lg:grid-cols-2">
-      <.card id="attention" title="Prompts and waits">
-        <.rows rows={[
-          {"Prompts", "#{@attention.prompts}", nil, nil},
-          {"Short prompts (under #{Geared.Analytics.Timing.short_threshold()} characters)",
-           "#{@attention.short_prompts}", share_label(@attention.short_prompts, @attention.prompts),
-           nil},
-          {Metrics.name(:approvals_by_hand), "#{@attention.approvals}",
-           if(@attention.approvals_per_session,
-             do: "#{Float.round(@attention.approvals_per_session, 1)} / session"
-           ), nil},
-          {"Agent waiting for a reply",
-           if(@attention.waits > 0,
-             do: "#{Float.round(@attention.wait_hours, 1)} h",
-             else: "–"
-           ),
-           if(@attention.median_wait_seconds,
-             do: "median #{duration(@attention.median_wait_seconds)}"
-           ), nil}
-        ]} />
-        <.how id="human-attention-how">
-          <p>
-            A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
-          </p>
-        </.how>
-        <.link
-          :if={@link}
-          id="attention-link"
-          navigate={~p"/attention"}
-          class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
-        >
-          See where human hours go
-        </.link>
-      </.card>
-      <.card id="work-types" title="What the sessions did">
-        <.rows rows={
-          for w <- @work_types do
-            {String.capitalize(w.type), "#{w.sessions} sessions",
-             if(w.spend, do: usd(w.spend), else: "–"), nil}
-          end
-        } />
-        <.empty :if={@work_types == []} />
-        <p class="mt-3 text-xs text-muted-foreground">
-          From the tool calls of each session: code edits or commits, web reads (research), shell commands (operations), file reads only (reading), or no tools (chat).
-        </p>
-      </.card>
-    </div>
-    """
   end
 
   @doc "The trim findings: what to change, with links to the data."
@@ -192,34 +86,6 @@ defmodule GearedWeb.Leverage do
       <.empty :if={@findings == []}>Nothing to trim in this period.</.empty>
       {render_slot(@inner_block)}
     </.card>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :label, :string, required: true
-  attr :interactive, :any, required: true
-  attr :autonomous, :any, required: true
-  attr :format, :any, required: true
-
-  defp mode_bar(assigns) do
-    total = assigns.interactive + assigns.autonomous
-    assigns = assign(assigns, share: if(total > 0, do: assigns.interactive / total * 100))
-
-    ~H"""
-    <div id={@id}>
-      <div class="flex items-baseline justify-between gap-2 text-sm">
-        <span>{@label}</span>
-        <span class="text-xs tabular-nums">
-          <span class="text-accent-ink">{@format.(@interactive)}</span>
-          <span class="text-muted-foreground">·</span>
-          <span class="text-muted-foreground">{@format.(@autonomous)}</span>
-        </span>
-      </div>
-      <div class="mt-1 flex h-2 overflow-hidden rounded-full bg-muted">
-        <div :if={@share} class="bg-accent-ink" style={"width: #{@share}%"} />
-        <div :if={@share} class="flex-1 bg-muted-foreground/50" />
-      </div>
-    </div>
     """
   end
 end

@@ -103,7 +103,8 @@ defmodule Geared.Analytics.TrimTest do
 
   test "the focus takes the best finding of each kind, not three allow rules" do
     # More allow rules than the focus has places, and fewer approvals in
-    # each than the failures of one tool, in another unit.
+    # each than the failures of one tool. No prompt has a wait time, so
+    # both time kinds rank by count.
     for {tool, n} <- [{"Edit", 9}, {"Write", 8}, {"Glob", 7}, {"Grep", 6}], do: approvals(tool, n)
     tool_results("WebFetch", 40, 12)
     tool_results("Task", 20, 4)
@@ -118,7 +119,7 @@ defmodule Geared.Analytics.TrimTest do
     findings = Analytics.findings(filters)
     focus = Trim.focus(findings)
 
-    assert Enum.map(focus, & &1.id) == ["permission-Edit", "tool-WebFetch"]
+    assert Enum.map(focus, & &1.id) == ["tool-WebFetch", "permission-Edit"]
     assert Enum.uniq_by(focus, & &1.kind) == focus
 
     # The full list starts with the same findings, then the other allow

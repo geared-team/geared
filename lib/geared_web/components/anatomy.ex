@@ -173,7 +173,7 @@ defmodule GearedWeb.Anatomy do
       <p class="text-xs text-muted-foreground">
         {Geared.Analytics.AttentionFlow.activity_label("steering")}, {Geared.Analytics.AttentionFlow.activity_label(
           "relaying"
-        )} and Other are the waits before the next human action, by the type of the next prompt. Agent running counts until 15 minutes after the last human action in a turn. The faint bar after it is the upper bound: the agent still ran, but nobody acted. Approvals have no time yet, so they are markers.
+        )} and Other are the waits before the next human action, by the type of the next prompt. Agent running counts until 15 minutes after the last human action in a turn. The faint bar after it is the upper bound: the agent still ran, but nobody acted. Approvals are markers at the decision. Their tooltip has the wait for the decision when Geared has it.
       </p>
       <ul :if={@anatomy.later != []} id={"#{@id}-later"} class="text-xs text-muted-foreground">
         <li :for={l <- @anatomy.later}>
