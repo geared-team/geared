@@ -21,6 +21,10 @@ defmodule GearedWeb.PersonLive do
   5. The changes per human hour week by week, as one line.
   6. Rows: their recent sessions and agent pull requests, their agent
      profile and their agent work by week.
+  7. The changes for the person (`Geared.Annotations.for_person/2`), the
+     newest #{3}, with the numbers of the #{14} days before and after each
+     one, from the same comparison as the Changes page
+     (`Geared.Annotations.compare/4`). The rows have no verdict.
 
   "Copy as text" copies the page as Markdown (`markdown/1`).
 
@@ -43,7 +47,7 @@ defmodule GearedWeb.PersonLive do
 
   on_mount {GearedWeb.DateRange, "30d"}
 
-  alias Geared.{Accounts, Activity, Analytics}
+  alias Geared.{Accounts, Activity, Analytics, Annotations}
   alias Geared.Analytics.{People, Practices, Profile, SessionList, Skills, Stages}
 
   alias GearedWeb.{
@@ -59,6 +63,18 @@ defmodule GearedWeb.PersonLive do
   }
 
   @totals [:deliveries, :spend, :human_hours]
+  @changes 3
+  @change_days 14
+  @change_rows [
+    :ratio,
+    :friction,
+    :spend,
+    :cost_per_session,
+    :approvals_per_session,
+    :tool_failures,
+    :skill_runs,
+    :context_share
+  ]
   @ratios [:leverage, :cost_per_change]
 
   @impl true
@@ -171,6 +187,7 @@ defmodule GearedWeb.PersonLive do
         configs: fn -> Analytics.configs(filters) end,
         load_rows: fn -> load_rows(filters, period_label(range)) end,
         sessions: fn -> SessionList.list(filters, limit: 10) end,
+        changes: fn -> changes(socket.assigns.current_scope, socket.assigns.access, person) end,
         prs: fn -> filters |> Analytics.person_pull_requests() |> Enum.take(15) end
       })
 
@@ -196,6 +213,17 @@ defmodule GearedWeb.PersonLive do
       findings: Enum.map(data.findings, &Leverage.with_range(&1, range_query))
     )
     |> then(&assign(&1, markdown: markdown(&1.assigns)))
+  end
+
+  # The newest changes for the person, each with its comparison. The
+  # windows end at the data end, as on the Changes page.
+  defp changes(scope, access, person) do
+    now = DateRange.data_end(Freshness.events(), DateTime.utc_now())
+
+    access
+    |> Annotations.for_person(person)
+    |> Enum.take(@changes)
+    |> Enum.map(&{&1, Annotations.compare(scope, &1, @change_days, now)})
   end
 
   defp stage_of(filters, person, team),
@@ -372,7 +400,13 @@ defmodule GearedWeb.PersonLive do
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
 
   def render(assigns) do
-    assigns = assign(assigns, totals: @totals, ratios: @ratios)
+    assigns =
+      assign(assigns,
+        totals: @totals,
+        ratios: @ratios,
+        change_days: @change_days,
+        change_rows: @change_rows
+      )
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
@@ -538,6 +572,39 @@ defmodule GearedWeb.PersonLive do
       </section>
 
       <Leverage.trim findings={@findings} title="What to change" synced={@synced} />
+
+      <.card :if={@changes != []} id="person-changes" title={"Changes for #{@who}"}>
+        <div class="space-y-4">
+          <div :for={{change, comparison} <- @changes} id={"person-change-#{change.id}"}>
+            <.link
+              navigate={~p"/changes?#{%{id: change.id, days: @change_days}}"}
+              class="text-sm font-medium text-accent-ink hover:underline"
+            >
+              {change.title}
+            </.link>
+            <span class="ml-1 text-[11px] text-muted-foreground">
+              {Calendar.strftime(change.local_at, "%b %-d, %Y %H:%M")}
+            </span>
+            <%= case comparison && comparison.status do %>
+              <% :ok -> %>
+                <GearedWeb.ChangesLive.metric_table
+                  id={"person-change-#{change.id}-rows"}
+                  rows={comparison.rows}
+                  keys={@change_rows}
+                />
+              <% :not_started -> %>
+                <p class="text-xs text-muted-foreground">Not started yet.</p>
+              <% _ -> %>
+                <p class="text-xs text-muted-foreground">
+                  No before data. Geared has no data for the whole {@change_days} days before the change.
+                </p>
+            <% end %>
+          </div>
+        </div>
+        <p class="mt-3 text-xs text-muted-foreground">
+          The {@change_days} days before and after each change, for {@who} only. The numbers show what changed in the same period, and they do not prove that the change caused it.
+        </p>
+      </.card>
 
       <div class="grid items-start gap-3 lg:grid-cols-2">
         <.card id="skills" title="Skills">

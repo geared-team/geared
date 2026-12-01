@@ -282,6 +282,73 @@ defmodule GearedWeb.ChangesLiveTest do
     assert people_cells(view) == ["1", "1"]
   end
 
+  describe "a change for one person" do
+    setup do
+      week = 7 * 86_400
+
+      anchor =
+        Geared.Analytics.TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -3 * week - 7200))
+
+      # Two people, one in each team. Each week costs $6 for each person.
+      for team <- ["platform", "web"], w <- -4..2, do: week_of_work(team, w, 1, anchor)
+      %{anchor: anchor}
+    end
+
+    test "compares only the data of that person and has no verdict",
+         %{conn: conn, anchor: anchor} do
+      {:ok, view, _} = live(conn, ~p"/changes")
+      assert has_element?(view, "#person-values option[value='platform@acme.com']")
+
+      local = anchor |> DateTime.to_naive() |> NaiveDateTime.to_iso8601()
+
+      view
+      |> form("#annotation-form",
+        annotation: %{local_at: local, title: "Pairing with Ana", person: "platform@acme.com"}
+      )
+      |> render_submit()
+
+      [change] = Geared.Repo.all(Geared.Annotations.Annotation)
+      {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
+
+      assert has_element?(view, "#change-#{change.id}", "platform@acme.com")
+      assert has_element?(view, "#status[data-status=one_person]")
+      assert people_cells(view) == ["1", "1"]
+      assert has_element?(view, "#metric-spend", "$6.00")
+      refute has_element?(view, "#metric-spend", "$12.00")
+
+      # The tooling rows show for one person too, without a verdict.
+      assert has_element?(view, "#metric-approvals_per_session", "Approvals by hand per session")
+      assert has_element?(view, "#metric-tool_failures")
+      refute has_element?(view, "#impact")
+      refute has_element?(view, "[id^=weekly-]")
+      refute has_element?(view, "#metrics", "within noise")
+
+      # The person page lists the change with the numbers before and after it.
+      {:ok, person, _} = live(conn, ~p"/people/platform@acme.com")
+      assert has_element?(person, "#person-change-#{change.id}", "Pairing with Ana")
+      assert has_element?(person, "#person-change-#{change.id}-rows-spend", "$12.00")
+
+      {:ok, other, _} = live(conn, ~p"/people/web@acme.com")
+      refute has_element?(other, "#person-changes")
+    end
+
+    test "a member does not see the change for another person", %{anchor: anchor} do
+      Geared.Repo.insert!(%Geared.Annotations.Annotation{
+        at: anchor,
+        title: "Pairing with Ana",
+        person: "platform@acme.com"
+      })
+
+      org = Geared.Repo.insert!(%Geared.Annotations.Annotation{at: anchor, title: "New CI"})
+      member = Geared.AccountsFixtures.user_fixture(email: "web@acme.com", role: "member")
+      {:ok, view, _} = live(log_in_user(build_conn(), member), ~p"/changes")
+
+      assert has_element?(view, "#change-#{org.id}")
+      assert has_element?(view, "#changes li", "New CI")
+      refute has_element?(view, "#changes", "Pairing with Ana")
+    end
+  end
+
   defp people_cells(view) do
     view
     |> render()

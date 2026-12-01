@@ -19,11 +19,15 @@ defmodule GearedWeb.ChangesLive do
   Without teams (`Geared.Accounts.teams?/0`), every change is for the
   whole org (`Geared.Annotations.scoped/2`): the numbers and the labels
   ignore the team of the change.
+
+  A change can be for one person. Its numbers are the data of that person
+  only, and it has no weekly impact, so no row has a verdict. The person
+  page lists the changes for the person (`GearedWeb.PersonLive`).
   """
 
   use GearedWeb, :live_view
 
-  alias Geared.{Accounts, Analytics, Annotations}
+  alias Geared.{Analytics, Annotations}
   alias Geared.Annotations.{Annotation, Comparison, Impact, Reach}
   alias GearedWeb.{Metrics, StatViz}
 
@@ -58,7 +62,7 @@ defmodule GearedWeb.ChangesLive do
     scope = socket.assigns.current_scope
 
     annotations =
-      socket.assigns.access.teams
+      socket.assigns.access
       |> Annotations.list()
       |> Enum.map(&Annotations.scoped(&1, socket.assigns.teams?))
 
@@ -70,7 +74,7 @@ defmodule GearedWeb.ChangesLive do
     events = GearedWeb.Freshness.events()
     now = DateRange.data_end(events, DateTime.utc_now())
 
-    comparison = selected && compare(scope, selected, days, now)
+    comparison = selected && Annotations.compare(scope, selected, days, now)
     overlaps = if comparison, do: Comparison.overlaps(selected, annotations, comparison.windows)
     gate = Reach.gate(comparison && comparison.reach)
 
@@ -124,6 +128,9 @@ defmodule GearedWeb.ChangesLive do
 
   defp status_words({:verdict, _metrics, _gate}), do: ". The result by week is below."
 
+  defp status_words(:one_person),
+    do: ". The change is for one person, so the rows have no verdict."
+
   # The values of the data for the form, read once, in the access of the
   # viewer.
   defp known(%{assigns: %{known: %{} = known}}, _options), do: known
@@ -150,15 +157,6 @@ defmodule GearedWeb.ChangesLive do
   end
 
   defp gate_impact(impact, _gate), do: impact
-
-  # The filters of the comparison come from the same rule as every page:
-  # the scope of the viewer with the team of the annotation.
-  defp compare(scope, annotation, days, now) do
-    case Accounts.analytics_filters(scope, %{"team" => annotation.team}, :team) do
-      {:ok, filters} -> Comparison.compare(annotation, filters, days, now)
-      :error -> nil
-    end
-  end
 
   # Without teams, every change is for the whole org.
   defp team_options(true), do: [{"All teams", ""} | Analytics.teams()]
@@ -267,6 +265,16 @@ defmodule GearedWeb.ChangesLive do
                 label="Team"
                 options={@team_options}
               />
+              <.input
+                field={@form[:person]}
+                label="Person (optional)"
+                list="person-values"
+                autocomplete="off"
+                placeholder="Everyone"
+              />
+              <datalist id="person-values">
+                <option :for={p <- (@known && @known.person) || []} value={p} />
+              </datalist>
               <.input field={@form[:repo]} label="Repository (optional)" placeholder="acme/api" />
               <.input
                 field={@form[:rollout_kind]}
@@ -464,6 +472,10 @@ defmodule GearedWeb.ChangesLive do
                   These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. The change of each row is gray. The rows of {and_join(
                     Enum.map(Impact.metrics(), &elem(&1, 1))
                   )} also show the effect by week, with its 95% band and the verdict of the status line. When the band includes 0, the verdict is within noise. The other rows have no band, so they have no verdict. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), the effect waits. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the reverted or failed share of the after window can be low at first.
+                  Tooling rows: approvals by hand and skill runs are per main session. A session counts once for each named skill that it ran. The tool failure rate is the share of the tool calls that failed. The repeated context share is the cost of the cache read tokens divided by the cost of all tokens. The model mix is the share of the spend of each of the models with the most spend in both windows.
+                  <span :if={@selected.person}>
+                    The change is for one person, so the numbers are the data of that person only, and Geared has no weekly band for one person.
+                  </span>
                   <span :if={@selected.repo}>
                     The repository is a label. The numbers cover the whole team.
                   </span>
@@ -490,12 +502,55 @@ defmodule GearedWeb.ChangesLive do
     """
   end
 
+  @doc """
+  The rows of a comparison with the keys `keys`, as a small table of the
+  values before and after and their change in gray, for the person page.
+  """
+  attr :id, :string, required: true
+  attr :rows, :list, required: true
+  attr :keys, :list, required: true
+
+  def metric_table(assigns) do
+    assigns = assign(assigns, rows: Enum.filter(assigns.rows, &(&1.key in assigns.keys)))
+
+    ~H"""
+    <table id={@id} class="w-full text-sm">
+      <thead>
+        <tr>
+          <.th>Metric</.th>
+          <.th numeric>Before</.th>
+          <.th numeric>After</.th>
+          <.th numeric>Change</.th>
+        </tr>
+      </thead>
+      <tbody class="text-xs">
+        <tr
+          :for={row <- @rows}
+          id={"#{@id}-#{row_id(row.key)}"}
+          class="border-t border-border"
+        >
+          <td class="py-2 pr-4">{row_label(row)}</td>
+          <td class="py-2 pr-4 text-right tabular-nums">{value(row.unit, row.before)}</td>
+          <td class="py-2 pr-4 text-right tabular-nums">{value(row.unit, row.after)}</td>
+          <td class="py-2 text-right">
+            <.change
+              :if={row.status != :unknown}
+              change={%{text: change_text(row.change), verdict: :neutral}}
+            />
+            <span :if={row.status == :unknown} class="text-muted-foreground">Not known</span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    """
+  end
+
   attr :form, :any, required: true
   attr :known, :map, default: nil
 
   defp rollout_fields(assigns) do
     kind = assigns.form[:rollout_kind].value
-    known = assigns.known || %{skill: [], model: [], rule: [], config: []}
+    known = assigns.known || %{skill: [], model: [], rule: [], config: [], person: []}
 
     assigns =
       assign(assigns,
@@ -621,6 +676,8 @@ defmodule GearedWeb.ChangesLive do
             No before data. Geared has no data for the whole time before the change, and it compares only full windows.
           <% {:reach_below, reach} -> %>
             Effect waits: {reach.users} of {reach.active} people {used_text(@selected)}, the effect needs {Reach.gate_percent()}%.
+          <% :one_person -> %>
+            One person: the rows show the numbers of {@selected.person} before and after the change. Geared has a weekly band only for teams, so no row has a verdict.
           <% :few_weeks -> %>
             Not enough weeks. The effect needs {Impact.minimums().team_weeks} complete weeks with data before and after the change.
           <% {:overlaps, overlaps} -> %>
@@ -801,10 +858,15 @@ defmodule GearedWeb.ChangesLive do
   defp plus(v) when v < 0, do: "−"
   defp plus(_v), do: "+"
 
-  defp scope_label(%{team: nil, repo: nil}), do: "All teams"
-  defp scope_label(%{team: nil, repo: repo}), do: "All teams, #{repo}"
-  defp scope_label(%{team: team, repo: nil}), do: team
-  defp scope_label(%{team: team, repo: repo}), do: "#{team}, #{repo}"
+  defp scope_label(annotation) do
+    [
+      annotation.team || if(is_nil(annotation.person), do: "All teams"),
+      annotation.person,
+      annotation.repo
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(", ")
+  end
 
   defp rule_text(tool, nil), do: tool
   defp rule_text(tool, command), do: "#{tool}(#{command} *)"
@@ -859,7 +921,7 @@ defmodule GearedWeb.ChangesLive do
       to: last |> NaiveDateTime.to_date() |> Date.to_iso8601()
     }
 
-    Filters.path(days, access, "/sessions", team: annotation.team)
+    Filters.path(days, access, "/sessions", team: annotation.team, person: annotation.person)
   end
 
   defp days_text(seconds), do: "#{Float.round(seconds / 86_400, 1)} days"
@@ -875,6 +937,7 @@ defmodule GearedWeb.ChangesLive do
   defp value(:usd, v), do: usd(v)
   defp value(:share, v), do: "#{Float.round(v * 100.0, 1)}%"
   defp value(:hours, v), do: "#{Float.round(v * 1.0, 1)} h"
+  defp value(:decimal, v), do: :erlang.float_to_binary(v * 1.0, decimals: 2)
   defp value(:count, v) when is_integer(v), do: "#{v}"
   defp value(:count, v), do: "#{Float.round(v * 1.0, 1)}"
 
