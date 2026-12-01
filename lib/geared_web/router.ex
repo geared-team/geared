@@ -74,6 +74,13 @@ defmodule GearedWeb.Router do
     post "/first-admin/:code", FirstAdminController, :create
   end
 
+  # The client binaries and the install script, without a login.
+  scope "/", GearedWeb do
+    get "/install.sh", ClientController, :install
+    get "/client/latest.json", ClientController, :latest_json
+    get "/client/:file", ClientController, :file
+  end
+
   # Agents send data with an ingest token, not a browser session.
   pipeline :ingest do
     plug GearedWeb.IngestAuth

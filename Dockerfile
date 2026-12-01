@@ -54,6 +54,9 @@ RUN mix deps.compile
 
 RUN mix assets.setup
 
+# The deploy job of CI puts the Geared client binaries and latest.json in
+# priv/client, and the server serves them at /install.sh and /client/. A
+# build without them works too: the Setup page then shows the manual steps.
 COPY priv priv
 
 COPY lib lib

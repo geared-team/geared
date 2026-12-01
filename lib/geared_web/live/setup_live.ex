@@ -8,6 +8,7 @@ defmodule GearedWeb.SetupLive do
   use GearedWeb, :live_view
 
   alias Geared.{Accounts, Activity}
+  alias GearedWeb.ClientController
 
   @plugin_path Path.expand("../../../client/opencode/geared.ts", __DIR__)
   @external_resource @plugin_path
@@ -21,22 +22,15 @@ defmodule GearedWeb.SetupLive do
      socket
      |> assign(form: to_form(%{"token" => ""}), new_token: nil)
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
+     |> assign(client?: ClientController.latest() != nil)
      |> load_seen()}
   end
 
-  # The agents use GEARED_INGEST_URL, else the address that this browser
-  # used to open Geared, so the commands work by name, by IP address and
-  # behind a proxy. `localhost` becomes 127.0.0.1: an agent can try ::1
-  # first, and Docker Compose publishes the port only on 127.0.0.1.
+  # The address that this browser used to open Geared, unless
+  # GEARED_INGEST_URL is set (`ClientController.server_url/1`).
   @impl true
   def handle_params(_params, uri, socket) do
-    url =
-      Application.get_env(:geared, :ingest_url) ||
-        uri
-        |> URI.parse()
-        |> Map.merge(%{path: nil, query: nil, fragment: nil})
-        |> then(&if(&1.host == "localhost", do: %{&1 | host: "127.0.0.1"}, else: &1))
-        |> URI.to_string()
+    url = uri |> URI.parse() |> ClientController.server_url()
 
     cfg = Map.merge(%{token: ""}, socket.assigns[:cfg] || %{})
     {:noreply, assign(socket, url: url, cfg: Map.put(cfg, :url, url))}
@@ -84,7 +78,12 @@ defmodule GearedWeb.SetupLive do
         </:subtitle>
       </.page_header>
 
-      <.card id="step-token" title="1. Make an ingest token">
+      <.card
+        id="step-token"
+        title={
+          if @client?, do: "1. Make a token and install the client", else: "1. Make an ingest token"
+        }
+      >
         <p class="text-sm text-muted-foreground">
           One token for the whole org is enough. After the first token, Geared refuses data without a valid token. Make one before other people can reach Geared. A single developer on one machine can skip this step.
         </p>
@@ -126,6 +125,17 @@ defmodule GearedWeb.SetupLive do
             This server has no tokens yet, so it accepts data without a token.
           <% end %>
         </p>
+
+        <div :if={@client?} id="install-client" class="mt-4">
+          <p class="text-sm">
+            Then run this command on each laptop. It installs the Geared client and adds its hooks to Claude Code, and to Codex when Codex is installed.
+          </p>
+          <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg)}</code></pre>
+          <p class="mt-2 text-sm text-muted-foreground">
+            Restart Claude Code after the command. Run <code>geared update</code>
+            to get the newest client from this server.
+          </p>
+        </div>
       </.card>
 
       <.snippet
@@ -230,47 +240,59 @@ defmodule GearedWeb.SetupLive do
         </:help>
       </.snippet>
 
-      <.snippet id="client" title="The Geared client" code={client_install()}>
-        <:help>
-          The agent hooks call the <code>geared</code>
-          client. It queues each event on the machine and sends it to Geared in the background. When Geared is down, the events wait in
-          <code>~/.geared/queue</code>
-          and go out with the next sync, so nothing is lost. It sends no command text and no tool output. For
-          <code>git commit</code>
-          and <code>gh pr create</code>
-          it sends only the commit SHA and the pull request URL, and for other tool calls only sizes.
-        </:help>
-        <:help>
-          Build it from the <code>client</code>
-          folder of the Geared repository with Rust, and put it on the PATH. Run
-          <code>geared status</code>
-          to see the queue.
-        </:help>
-      </.snippet>
+      <%!-- The page updates on each new event. ignore_attributes keeps the toggle as the person left it. --%>
+      <details
+        id="manual-client"
+        open={!@client?}
+        phx-mounted={JS.ignore_attributes(["open"])}
+        class="space-y-4"
+      >
+        <summary class="mt-4 cursor-pointer text-base font-semibold">
+          Install the client and the hooks by hand
+        </summary>
+        <.snippet id="client" title="The Geared client" code={client_install()}>
+          <:help>
+            The agent hooks call the <code>geared</code>
+            client. It queues each event on the machine and sends it to Geared in the background. When Geared is down, the events wait in
+            <code>~/.geared/queue</code>
+            and go out with the next sync, so nothing is lost. It sends no command text and no tool output. For
+            <code>git commit</code>
+            and <code>gh pr create</code>
+            it sends only the commit SHA and the pull request URL, and for other tool calls only sizes.
+          </:help>
+          <:help>
+            Build it from the <code>client</code>
+            folder of the Geared repository with Rust, and put it on the PATH. Run
+            <code>geared status</code>
+            to see the queue.
+          </:help>
+        </.snippet>
 
-      <.snippet id="claude-hooks" title="Claude Code: the hook" code={claude_hooks(@cfg)}>
-        <:help>
-          Add the <code>hooks</code>
-          block to <code>~/.claude/settings.json</code>
-          after you install the client. Merge it with the hooks that the file already has. The hooks send tool calls, turns, permission prompts, interrupts, notifications and session ends. Geared keeps only the pull request URL of
-          <code>gh pr create</code>
-          and the SHA of <code>git commit</code>. It drops the command output.
-        </:help>
-        <:help>
-          The client reads each prompt on the machine and sends only fixed values: the length, the share of pasted text, flags such as "has a stack trace", and acknowledgements such as "continue". The prompt text never leaves the machine.
-        </:help>
-      </.snippet>
+        <.snippet id="claude-hooks" title="Claude Code: the hook" code={claude_hooks(@cfg)}>
+          <:help>
+            Add the <code>hooks</code>
+            block to <code>~/.claude/settings.json</code>
+            after you install the client. Merge it with the hooks that the file already has. The hooks send tool calls, turns, permission prompts, interrupts, notifications and session ends. Geared keeps only the pull request URL of
+            <code>gh pr create</code>
+            and the SHA of <code>git commit</code>. It drops the command output.
+          </:help>
+          <:help>
+            The client reads each prompt on the machine and sends only fixed values: the length, the share of pasted text, flags such as "has a stack trace", and acknowledgements such as "continue". The prompt text never leaves the machine.
+          </:help>
+        </.snippet>
 
-      <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@cfg)}>
-        <:help>
-          Add this block to <code>~/.codex/hooks.json</code>, or to <code>/etc/codex/hooks.json</code>
-          for every user of a machine. Merge it with the hooks that the file already has.
-        </:help>
-        <:help>
-          Codex runs a new hook only after you trust it. Open <code>/hooks</code>
-          in Codex once and trust the Geared hook.
-        </:help>
-      </.snippet>
+        <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@cfg)}>
+          <:help>
+            Add this block to <code>~/.codex/hooks.json</code>, or to
+            <code>/etc/codex/hooks.json</code>
+            for every user of a machine. Merge it with the hooks that the file already has.
+          </:help>
+          <:help>
+            Codex runs a new hook only after you trust it. Open <code>/hooks</code>
+            in Codex once and trust the Geared hook.
+          </:help>
+        </.snippet>
+      </details>
 
       <h2 class="mt-4 text-base font-semibold">
         Other agents
@@ -331,6 +353,9 @@ defmodule GearedWeb.SetupLive do
     </.card>
     """
   end
+
+  defp install_command(%{url: url, token: ""}), do: "curl -fsSL #{url}/install.sh | sh"
+  defp install_command(c), do: "curl -fsSL #{c.url}/install.sh | sh -s -- #{c.token}"
 
   defp client_install do
     """
