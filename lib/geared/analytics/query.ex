@@ -108,24 +108,47 @@ defmodule Geared.Analytics.Query do
     do: is_binary(team) and String.downcase(team) in team_keys(filters)
 
   @doc """
-  SQL that joins the display name of the team in `column` as `team_name`:
-  the name of the team with the same lower name (`Geared.Accounts.Team`),
-  else the value as it is. So the breakdowns show one row for the team
-  names that differ only in case, once an admin made the team.
+  SQL for the display name of each team, one row for each lower name
+  (`team_key`, `team_name`). The display name is the name of the team that
+  an admin made (`Geared.Accounts.Team`), else the spelling on the most
+  session facts. So the team list and the breakdowns show one name for the
+  team names that differ only in case.
   """
-  def team_name_join(column),
-    do:
-      "LEFT JOIN (SELECT lower(name) AS team_key, name AS team_name FROM teams) team_names ON team_names.team_key = lower(#{column})"
+  def team_names_sql do
+    """
+    SELECT lower(s.team) AS team_key,
+      coalesce(max(t.name), (array_agg(s.team ORDER BY s.n DESC, s.team))[1]) AS team_name
+    FROM (SELECT team, count(*) AS n FROM session_facts WHERE team IS NOT NULL GROUP BY team) s
+    LEFT JOIN teams t ON lower(t.name) = lower(s.team)
+    GROUP BY lower(s.team)
+    """
+  end
 
-  @doc "The display name of the team in `column`, with `team_name_join/1`."
+  @doc """
+  The display names of `team_names_sql/0` as a map from the lower name. The
+  query reads all session facts (about 10 ms on 72,000 rows), so a page
+  reads it once: `GearedWeb.Access` puts the map in the filters as
+  `team_names`, and every query of the page takes it from there.
+  """
+  def team_names(filters \\ %{}),
+    do:
+      Map.get_lazy(filters, :team_names, fn ->
+        Map.new(Geared.Repo.query!(team_names_sql()).rows, &List.to_tuple/1)
+      end)
+
+  @doc """
+  SQL that joins `team_names` (`team_names_sql/0`) on the team in `column`.
+  `source` is the SQL or the CTE name of the names.
+  """
+  def team_name_join(column, source \\ "(#{team_names_sql()})"),
+    do: "LEFT JOIN #{source} team_names ON team_names.team_key = lower(#{column})"
+
+  @doc "The display name of the team in `column`, with `team_name_join/2`."
   def team_name_sql(column), do: "coalesce(team_names.team_name, #{column})"
 
   @doc "A function that gives the display name of a team, as `team_name_sql/1` does."
-  def team_namer do
-    names =
-      from(t in Geared.Accounts.Team, select: {fragment("lower(?)", t.name), t.name})
-      |> Geared.Repo.all()
-      |> Map.new()
+  def team_namer(filters) do
+    names = team_names(filters)
 
     fn
       nil -> nil

@@ -88,17 +88,18 @@ defmodule Geared.TeamNamesTest do
     people = growth |> Health.rows() |> Enum.map(& &1.person) |> Enum.sort()
     assert people == ["ana@acme.com", "bob@acme.com", "cid@acme.com"]
 
-    # The same totals from the raw rows and from the rollups.
+    assert Enum.all?(Health.rows(growth), &(&1.teams == ["Growth"]))
+
+    # The breakdowns show one row with the most used spelling, the same from
+    # the raw rows and from the rollups.
     for run <- [false, true] do
       if run, do: assert(Rollups.run() == 4)
 
-      assert growth |> Analytics.cost_by_team() |> Enum.sum_by(&elem(&1, 1)) == 7.0
-
-      assert %{"growth" => 1.0, "Growth" => 6.0, "data" => 8.0} ==
-               Map.new(Analytics.cost_by_team(all))
+      assert Analytics.cost_by_team(growth) == [{"Growth", 7.0}]
+      assert Map.new(Analytics.cost_by_team(all)) == %{"Growth" => 7.0, "data" => 8.0}
     end
 
-    # Once an admin made the team, the breakdowns show one row with its name.
+    # Once an admin made the team, the breakdowns show its name.
     {:ok, _} = Accounts.create_team(%{name: "GROWTH"})
     assert Analytics.teams() == ["data", "GROWTH"]
     assert %{"GROWTH" => 7.0, "data" => 8.0} == Map.new(Analytics.cost_by_team(all))

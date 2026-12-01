@@ -335,7 +335,7 @@ defmodule Geared.Analytics.TeamWeeks do
     ids = Enum.map(all, & &1.session_id)
     modes = Modes.of(ids)
 
-    teams = if by == :team, do: session_teams(ids), else: %{}
+    teams = if by == :team, do: session_teams(ids, filters), else: %{}
 
     Enum.group_by(
       all,
@@ -344,8 +344,8 @@ defmodule Geared.Analytics.TeamWeeks do
     )
   end
 
-  defp session_teams(ids) do
-    name = Query.team_namer()
+  defp session_teams(ids, filters) do
+    name = Query.team_namer(filters)
 
     from(f in SessionFacts,
       where: f.session_id in ^Enum.uniq(ids),

@@ -33,8 +33,12 @@ defmodule GearedWeb.Access do
     case Geared.Accounts.analytics_filters(scope, params, level) do
       {:ok, access} ->
         teams? = Geared.Accounts.teams?()
-        known = if connected?(socket) and teams?, do: Geared.Analytics.teams(), else: []
-        {access, unknown} = known_spellings(access, known)
+
+        names =
+          if connected?(socket) and teams?, do: Geared.Analytics.Query.team_names(), else: %{}
+
+        known = Geared.Analytics.teams(%{team_names: names})
+        {access, unknown} = known_spellings(Map.put(access, :team_names, names), known)
         unknown = if connected?(socket), do: unknown, else: []
         loaded = connected?(socket) and unknown == []
 

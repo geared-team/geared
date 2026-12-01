@@ -344,9 +344,16 @@ defmodule Geared.Accounts do
         select: {h.practice, u.email}
 
     query =
-      if teams == :all,
-        do: query,
-        else: from([h, u] in query, join: t in assoc(u, :teams), where: t.name in ^teams)
+      case Geared.Analytics.Query.team_keys(%{teams: teams}) do
+        nil ->
+          query
+
+        keys ->
+          from([h, u] in query,
+            join: t in assoc(u, :teams),
+            where: fragment("lower(?)", t.name) in ^keys
+          )
+      end
 
     query |> Repo.all() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end

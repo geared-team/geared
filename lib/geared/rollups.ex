@@ -812,8 +812,12 @@ defmodule Geared.Rollups do
       for {name, t} <- Keyword.get(opts, :also, []),
           do: ", #{name} AS (#{named(source(t), columns(t))} WHERE #{access})"
 
+    names = Query.team_names(filters)
+    n = length(params) + length(days) + 9
+
     query = """
-    WITH src AS (#{source}),
+    WITH team_names AS (SELECT * FROM unnest($#{n}::text[], $#{n + 1}::text[]) n(team_key, team_name)),
+    src AS (#{source}),
     rows AS (
       #{named("SELECT * FROM src", cols)}
       WHERE #{access}
@@ -833,7 +837,7 @@ defmodule Geared.Rollups do
         Query.team_keys(filters),
         filters[:person],
         filters[:agent],
-        built | params ++ days
+        built | params ++ days ++ [Map.keys(names), Map.values(names)]
       ]
     )
     |> then(&if(Keyword.get(opts, :lists, false), do: &1.rows, else: maps(&1)))
@@ -849,7 +853,7 @@ defmodule Geared.Rollups do
         col -> "a.#{col}"
       end)
 
-    "SELECT #{select} FROM (#{source}) a #{Query.team_name_join("a.team")}"
+    "SELECT #{select} FROM (#{source}) a #{Query.team_name_join("a.team", "team_names")}"
   end
 
   # The rows of a window in three parts: the whole UTC days from
