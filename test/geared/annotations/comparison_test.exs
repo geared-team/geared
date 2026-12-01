@@ -91,6 +91,10 @@ defmodule Geared.Annotations.ComparisonTest do
       everyone = a(4, "web", DateTime.add(@at, @day))
 
       assert Comparison.overlaps(ana, [bo, ana_again, everyone], w) == [ana_again, everyone]
+
+      # A change for one person does not hide the result of a change for everyone.
+      assert Comparison.overlaps(%{everyone | at: @at}, [%{ana | at: DateTime.add(@at, @day)}], w) ==
+               []
     end
 
     test "the start of the before window is inside, the end of the after window is not", %{w: w} do

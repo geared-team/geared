@@ -24,12 +24,14 @@ defmodule Geared.Annotations.Comparison do
     have, because older merges had more time to lose lines. The escape
     rate has the same bias (later merges had less time for a revert), and
     the page says so.
-  - Two annotations overlap when one of them falls inside the windows of
-    the other and their scopes meet: the teams meet (one of them is for all
-    teams, or both are for the same team) and the people meet (one of them
-    is for all people, or both are for the same person, without case). A
-    change for one person and no team meets every change for all people.
-    The repository is a label, so it does not narrow the overlap.
+  - Another annotation overlaps when it falls inside the windows and it
+    touches the numbers: the teams meet (one of them is for all teams, or
+    both are for the same team), and the other annotation is for all
+    people or for the same person (without case). So a change for all
+    people overlaps a change for one person, but a change for one person
+    does not overlap a change for more people: one coaching session does
+    not hide the result of an org change. The repository is a label, so it
+    does not narrow the overlap.
   - A change for one person compares only the data of that person. The
     "Active people" row is then 1 or 0, and the spend per active person is
     the spend of the person.
@@ -86,8 +88,13 @@ defmodule Geared.Annotations.Comparison do
     }
   end
 
-  @doc "Whether the scopes of two annotations meet. Team nil is all teams."
-  def same_scope?(a, b), do: meet?(a.team, b.team) and meet?(person(a), person(b))
+  @doc """
+  Whether `other` touches the numbers of `annotation`: the teams meet (team
+  nil is all teams), and `other` is for all people or for the person of
+  `annotation`.
+  """
+  def touches?(other, annotation),
+    do: meet?(other.team, annotation.team) and person(other) in [nil, person(annotation)]
 
   defp meet?(nil, _), do: true
   defp meet?(_, nil), do: true
@@ -97,12 +104,12 @@ defmodule Geared.Annotations.Comparison do
   defp person(_annotation), do: nil
 
   @doc """
-  The `others` that fall inside the windows of `annotation` and share its
-  scope. Pass only the annotations that the viewer may see.
+  The `others` that fall inside the windows of `annotation` and touch its
+  numbers (`touches?/2`). Pass only the annotations that the viewer may see.
   """
   def overlaps(annotation, others, %{before: {since, _}, after: {_, until}}) do
     Enum.filter(others, fn other ->
-      other.id != annotation.id and same_scope?(annotation, other) and
+      other.id != annotation.id and touches?(other, annotation) and
         DateTime.compare(other.at, since) != :lt and DateTime.compare(other.at, until) == :lt
     end)
   end
@@ -232,6 +239,10 @@ defmodule Geared.Annotations.Comparison do
     |> Enum.group_by(& &1.model, &(&1.cost || 0))
     |> Map.new(fn {model, costs} -> {model, Enum.sum(costs)} end)
   end
+
+  # Spend calls the spend without a model name Unassigned.
+  defp model_label(nil), do: "Unassigned"
+  defp model_label(model), do: model
 
   defp rows(sides, age) do
     deliveries = pair(sides.total, & &1.deliveries)
@@ -389,7 +400,12 @@ defmodule Geared.Annotations.Comparison do
     |> Enum.with_index()
     |> Enum.map(fn {{model, _cost}, i} ->
       row(
-        %{key: {:model, i}, per: "sessions", label: "Model mix: #{model}", unit: :share},
+        %{
+          key: {:model, i},
+          per: "sessions",
+          label: "Model mix: #{model_label(model)}",
+          unit: :share
+        },
         divide({Map.get(before, model, 0), Map.get(later, model, 0)}, totals),
         sessions
       )

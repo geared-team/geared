@@ -140,7 +140,7 @@ defmodule Geared.AnnotationsTest do
       {:ok, api} = Annotations.create(@admin, attrs("api"))
 
       ids = fn teams ->
-        %{teams: teams} |> Annotations.list() |> Enum.map(& &1.id) |> Enum.sort()
+        %{teams: teams, visible: :all} |> Annotations.list() |> Enum.map(& &1.id) |> Enum.sort()
       end
 
       assert ids.(["web"]) == Enum.sort([all.id, web.id])
@@ -284,7 +284,7 @@ defmodule Geared.AnnotationsTest do
       # 22:30 on Nov 1 in São Paulo is 01:30 on Nov 2 in UTC.
       {:ok, a} = Annotations.create(@admin, attrs("", ~N[2026-11-01 22:30:00]))
       assert a.at == ~U[2026-11-02 01:30:00Z]
-      assert [%{local_at: local}] = Annotations.list(%{teams: :all})
+      assert [%{local_at: local}] = Annotations.list(%{teams: :all, visible: :all})
       assert NaiveDateTime.truncate(local, :second) == ~N[2026-11-01 22:30:00]
 
       filters = %{since: ~U[2026-10-30 00:00:00Z], until: ~U[2026-11-05 00:00:00Z], teams: :all}

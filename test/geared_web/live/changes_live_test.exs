@@ -319,6 +319,7 @@ defmodule GearedWeb.ChangesLiveTest do
       # The tooling rows show for one person too, without a verdict.
       assert has_element?(view, "#metric-approvals_per_session", "Approvals by hand per session")
       assert has_element?(view, "#metric-tool_failures")
+      assert has_element?(view, "#metric-model-0", "Model mix: Unassigned")
       refute has_element?(view, "#impact")
       refute has_element?(view, "[id^=weekly-]")
       refute has_element?(view, "#metrics", "within noise")

@@ -15,7 +15,8 @@ defmodule Geared.Annotations.Impact do
   - Comparison teams: the other teams that the viewer may see, without the
     teams that have their own change in these weeks. A change for all
     teams has none. A lead never gets numbers of a team outside their
-    teams.
+    teams. A change for one person does not take a team out of the
+    comparison.
   - Method, for each metric:
     - Comparison, when each of the four groups (with and without the
       change, before and after it) has #{3} team weeks with a value, and
@@ -102,6 +103,7 @@ defmodule Geared.Annotations.Impact do
       for a <- annotations,
           a.id != annotation.id,
           a.team != nil,
+          is_nil(a.person),
           DateTime.compare(a.at, since) != :lt and DateTime.compare(a.at, until) == :lt,
           do: a.team
 

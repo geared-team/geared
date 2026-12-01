@@ -594,7 +594,11 @@ defmodule GearedWeb.PersonLive do
                 />
               <% :not_started -> %>
                 <p class="text-xs text-muted-foreground">Not started yet.</p>
-              <% _ -> %>
+              <% nil -> %>
+                <p class="text-xs text-muted-foreground">
+                  Your access does not include the numbers of this change.
+                </p>
+              <% :no_before -> %>
                 <p class="text-xs text-muted-foreground">
                   No before data. Geared has no data for the whole {@change_days} days before the change.
                 </p>

@@ -35,7 +35,7 @@ defmodule Geared.Annotations do
   def list(access) do
     access.teams
     |> visible()
-    |> people(Map.get(access, :visible, :all))
+    |> people(access.visible)
     |> local()
     |> Repo.all()
   end
@@ -47,7 +47,7 @@ defmodule Geared.Annotations do
   def for_person(access, person) do
     access.teams
     |> visible()
-    |> people(Map.get(access, :visible, :all))
+    |> people(access.visible)
     |> where([a], fragment("lower(?)", a.person) == ^String.downcase(person))
     |> local()
     |> Repo.all()
