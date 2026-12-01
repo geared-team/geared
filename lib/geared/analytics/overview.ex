@@ -27,6 +27,8 @@ defmodule Geared.Analytics.Overview do
     branch, or the checks on the merge commit (or the pushed commit)
     failed. `escaped` is the count of the escaped deliveries, and `escape`
     is that count divided by the deliveries, so the two always agree.
+    `total.escapes` lists the same deliveries with the reason
+    (`Geared.Outcomes.Deployments.escape/2`), for the drill of the count.
   - The size of a delivery is the lines added plus the lines deleted of a
     merged pull request. A direct push has no line counts, so
     `median_size` is the median over the merged pull requests of
@@ -109,7 +111,12 @@ defmodule Geared.Analytics.Overview do
     days = human[:days] && days(human.days, deliveries, spend_rows, deploy_repos)
 
     %{
-      total: Map.merge(total, %{days: days, repos: repos(deliveries, deploy_repos)}),
+      total:
+        Map.merge(total, %{
+          days: days,
+          repos: repos(deliveries, deploy_repos),
+          escapes: escapes(deliveries, deploy_repos)
+        }),
       teams: team_rows,
       coverage: Delivery.hook_coverage(filters)
     }
@@ -156,6 +163,15 @@ defmodule Geared.Analytics.Overview do
       }
     end)
     |> Enum.sort_by(&{not &1.deployed, -&1.deliveries, &1.repo})
+  end
+
+  # The escaped deliveries, each with the reason of
+  # `Geared.Outcomes.Deployments.escape/2`, newest first. `escaped` of
+  # `numbers/7` counts the same deliveries with the same rule.
+  defp escapes(deliveries, deploy_repos) do
+    for d <- Enum.sort_by(deliveries, & &1.at, {:desc, DateTime}),
+        reason = Deployments.escape(d, deploy_repos),
+        do: Map.put(d, :reason, reason)
   end
 
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
@@ -248,6 +264,7 @@ defmodule Geared.Analytics.Overview do
       where: d.committed_at >= ^filters.since and d.committed_at < ^filters.until,
       select: %{
         repo: d.repo,
+        sha: d.sha,
         at: d.committed_at,
         session_id: d.session_id,
         agent: d.agent,

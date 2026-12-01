@@ -519,11 +519,26 @@ defmodule Geared.Outcomes.Deployments do
   merge rule: reverted on the default branch, or failed checks on the merge
   commit or the pushed commit.
   """
-  def escaped?(delivery, deploy_repos) do
-    if MapSet.member?(deploy_repos, delivery.repo),
-      do: delivery.escape != nil,
-      else: delivery.reverted_at != nil or delivery.checks == "failure"
+  def escaped?(delivery, deploy_repos), do: escape(delivery, deploy_repos) != nil
+
+  @doc """
+  Why a delivery escaped, by the rule of `escaped?/2`: `:reverted`,
+  `:checks_failed`, `:rolled_back` or `:failed_deployment`. Nil when it
+  did not escape. A revert wins over failed checks.
+  """
+  def escape(delivery, deploy_repos) do
+    cond do
+      MapSet.member?(deploy_repos, delivery.repo) -> production_escape(delivery.escape)
+      delivery.reverted_at != nil -> :reverted
+      delivery.checks == "failure" -> :checks_failed
+      true -> nil
+    end
   end
+
+  defp production_escape(nil), do: nil
+  defp production_escape("reverted"), do: :reverted
+  defp production_escape("rolled_back"), do: :rolled_back
+  defp production_escape("failed_deployment"), do: :failed_deployment
 
   @doc "The repositories with at least one successful production deployment."
   def deploy_repos do
