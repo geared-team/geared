@@ -6,17 +6,15 @@ defmodule GearedWeb.DashboardLive do
   1. The question, as the title.
   2. The answer: the spend with its change, and the forecast of the month
      against the budget (`GearedWeb.Answers.spend/4`). One freshness line.
-  3. Breakdown: the spend by day or week as bars, by agent, and the budget
-     of this month with its forecast.
+  3. Breakdown: the spend by day or week as bars, and the budget of this
+     month with its forecast.
   4. The findings of the area.
-  5. The budget by month, the spend by person with the Unassigned row (the
-     rows of the page, with pages and a CSV export), by team when the org
-     uses teams, the models with the unpriced mark, the seats, the costliest
-     sessions, the cost by repository or by agent (`split`, `repo` by
-     default) with the Unassigned row (`Geared.Analytics.Delivery.cost_split/1`)
-     and the spend by issue key of the agent pull requests. The cost split
-     and the spend by issue read data older than the raw rows, as the
-     delivery page does, so all time starts at 1970.
+  5. One table with a switch (`split`): the spend by person with the
+     Unassigned row (the default), by model with the unpriced mark, by
+     repository, by agent, by issue key, and by team when the org uses
+     teams (`breakdown/4`). It has pages, and its CSV export follows the
+     switch. A link opens the sessions with the highest cost.
+  6. Two small cards: the budget by month and the seats.
 
   A member sees the totals, not the spend or the names of other people.
   """
@@ -29,46 +27,243 @@ defmodule GearedWeb.DashboardLive do
   alias Geared.Analytics.{Allocation, Health, Outcomes, Overview}
   alias GearedWeb.{Answers, Charts, CostViz, Leverage, Metrics, PageAnswer, Table}
 
+  @splits [
+    {"person", "Person"},
+    {"model", "Model"},
+    {"repo", "Repository"},
+    {"agent", "Agent"},
+    {"issue", "Issue"},
+    {"team", "Team"}
+  ]
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
     {:ok, socket}
   end
 
-  @doc "The columns of the spend by person, on the page and in the CSV export."
-  def columns do
-    [
-      %{key: "person", label: "Person", numeric: false, csv: & &1.person},
-      %{key: "spend", label: "#{Metrics.name(:spend)} (USD)", numeric: true, csv: & &1.spend},
-      %{key: nil, label: "Share of spend (%)", numeric: true, csv: &(&1.share && &1.share * 100)}
-    ]
+  @doc """
+  The breakdowns of the main table, as `{key, label}`. By team shows only
+  when the org uses teams.
+  """
+  def splits(teams?), do: Enum.filter(@splits, &(teams? or elem(&1, 0) != "team"))
+
+  # Only admins and leads see the spend of each person.
+  defp visible?("person", access), do: access.visible == :all
+  defp visible?(_split, _access), do: true
+
+  defp split(params, teams?) do
+    keys = for {key, _} <- splits(teams?), do: key
+    if params["split"] in keys, do: params["split"], else: "person"
+  end
+
+  defp label(split), do: @splits |> List.keyfind(split, 0) |> elem(1)
+
+  @doc "The columns of a breakdown, on the page and in the CSV export."
+  def columns(split) do
+    name = %{key: "name", label: label(split), numeric: false, csv: & &1.name}
+
+    spend = %{
+      key: "spend",
+      label: "#{Metrics.name(:spend)} (USD)",
+      numeric: true,
+      csv: & &1.spend
+    }
+
+    share = %{
+      key: nil,
+      label: "Share of spend (%)",
+      numeric: true,
+      csv: &(&1[:share] && &1.share * 100)
+    }
+
+    sessions = %{key: "sessions", label: "Sessions", numeric: true, csv: & &1[:sessions]}
+
+    case split do
+      "model" ->
+        [
+          name,
+          %{
+            key: "agent",
+            label: "Agent",
+            numeric: false,
+            csv: &(&1[:agent] && agent_label(&1.agent))
+          },
+          %{key: "tokens", label: "Tokens", numeric: true, csv: & &1[:tokens]},
+          spend
+        ]
+
+      "issue" ->
+        [
+          name,
+          %{key: "prs", label: "Pull requests", numeric: true, csv: & &1.prs},
+          %{key: "merged", label: "Merged", numeric: true, csv: & &1.merged},
+          spend
+        ]
+
+      split when split in ["repo", "agent"] ->
+        [name, sessions, spend, share]
+
+      _person_or_team ->
+        [name, spend, share]
+    end
+  end
+
+  defp table(split, params) do
+    default = if split == "person", do: {"name", "asc"}, else: {"spend", "desc"}
+    Table.params(params, columns(split), default)
   end
 
   @doc """
-  All rows of the spend by person for `params`, for the CSV export, with
-  the Unassigned row last. A member gets no rows.
+  All rows of the breakdown of `params` (`split`, by person without it),
+  for the CSV export, with the Unassigned and total rows last. A member
+  gets no rows by person.
   """
-  def export(range, %{visible: :all} = access, params) do
-    filters = DateRange.filters(range, access)
-    total = Analytics.total_spend(filters)
-    split = split(filters, total)
-    unassigned = %{person: "Unassigned", spend: split.unassigned, share: nil}
+  def export(range, access, params) do
+    split = split(params, Geared.Accounts.teams?())
 
-    {:ok, "spend-by-person", columns(),
-     Table.sort(person_rows(split, total), table(params), columns()) ++ [unassigned]}
+    if visible?(split, access) do
+      b = breakdown(split, range, access)
+      rows = Table.sort(b.rows, table(split, params), columns(split)) ++ b.footer
+      {:ok, "spend-by-" <> String.downcase(label(split)), columns(split), rows}
+    else
+      :error
+    end
   end
 
-  def export(_range, _access, _params), do: :error
+  @doc """
+  The rows of a breakdown of the spend, with the numbers of the cards that
+  it replaced:
 
-  defp table(params), do: Table.params(params, columns(), {"person", "asc"})
+  - `rows`: the rows with a person, model, repository, agent, issue key or
+    team. Each row has a `name`, an `id` for the DOM, an `href` or nil, the
+    `spend` and the values of the other columns of `columns/1`.
+  - `footer`: the rows that stay last: Unassigned, the pull requests
+    without an issue key, and the total of the sessions for the repository
+    and agent splits.
+  - `coverage`: the share of the spend in `rows`, or nil.
+  - `total`: the spend that the shares divide, or nil without shares.
 
-  defp split(filters, total),
-    do: Allocation.split(Overview.spend_by_person(filters), total, &elem(&1, 0), &elem(&1, 1))
+  Person, model and team split the spend of the answer (`Analytics.headline/1`). Repository and
+  agent split the whole cost of the sessions with an event in the range
+  (`Geared.Analytics.Delivery.cost_split/1`), and issue the cost of the
+  sessions of the agent pull requests (`Outcomes.spend_by_issue/1`). These
+  two read data older than the raw rows, as the delivery page does, so all
+  time starts at 1970.
+  """
+  def breakdown(split, range, access, now \\ DateTime.utc_now()) do
+    filters = DateRange.filters(range, access, now: now)
 
-  defp person_rows(split, total) do
-    for {person, spend} <- split.rows,
-        do: %{person: person, spend: spend, share: if(total > 0, do: spend / total)}
+    pr_filters =
+      DateRange.filters(range, access, now: now, all_since: ~U[1970-01-01 00:00:00Z])
+
+    rows(split, filters, pr_filters, range, access)
   end
+
+  defp rows(split, filters, _pr_filters, range, access)
+       when split in ["person", "model", "team"] do
+    total = Analytics.headline(filters).cost
+
+    {source, key, cost} =
+      case split do
+        "person" -> {Overview.spend_by_person(filters), &elem(&1, 0), &elem(&1, 1)}
+        "team" -> {Analytics.cost_by_team(filters), &elem(&1, 0), &elem(&1, 1)}
+        "model" -> {Analytics.models(filters), & &1.model, & &1.cost}
+      end
+
+    allocation = Allocation.split(source, total, key, cost)
+    unassigned = unassigned(allocation.unassigned)
+
+    %{
+      rows: Enum.map(allocation.rows, &row(split, &1, total, range, access)),
+      footer: [
+        if(split == "model",
+          do: unassigned,
+          else: Map.put(unassigned, :share, fraction(unassigned.spend, total))
+        )
+      ],
+      coverage: allocation.coverage,
+      total: total
+    }
+  end
+
+  defp rows(split, _filters, pr_filters, range, access) when split in ["repo", "agent"] do
+    c = Analytics.Delivery.cost_split(pr_filters)
+    allocation = if split == "agent", do: c.agents, else: c.repos
+
+    rows =
+      for r <- allocation.rows do
+        %{
+          name: if(split == "agent", do: agent_label(r.name), else: r.name),
+          id: slug(r.name),
+          href: if(split == "repo", do: Filters.path(range, access, "/sessions", repo: r.name)),
+          sessions: r.sessions,
+          spend: r.cost,
+          share: r.cost && fraction(r.cost, c.total)
+        }
+      end
+
+    unassigned =
+      allocation.unassigned
+      |> unassigned()
+      |> Map.put(:share, fraction(allocation.unassigned, c.total))
+
+    total = %{name: "All sessions", id: "total", href: nil, spend: c.total, total: true}
+
+    %{rows: rows, footer: [unassigned, total], coverage: allocation.coverage, total: c.total}
+  end
+
+  defp rows("issue", _filters, pr_filters, _range, _access) do
+    {keyed, none} = pr_filters |> Outcomes.spend_by_issue() |> Enum.split_with(& &1.key)
+
+    to_row = fn i ->
+      %{
+        name: i.key || "No issue key",
+        id: if(i.key, do: slug(i.key), else: "none"),
+        href: nil,
+        prs: i.prs,
+        merged: i.merged,
+        spend: i.cost
+      }
+    end
+
+    %{rows: Enum.map(keyed, to_row), footer: Enum.map(none, to_row), coverage: nil, total: nil}
+  end
+
+  defp row("person", {person, spend}, total, range, _access),
+    do: %{
+      name: person,
+      id: slug(person),
+      href: ~p"/people/#{person}?#{DateRange.query(range)}",
+      spend: spend,
+      share: fraction(spend, total)
+    }
+
+  defp row("team", {team, cost}, total, range, access),
+    do: %{
+      name: team,
+      id: slug(team),
+      href: Filters.path(range, access, "/sessions", team: team),
+      spend: cost,
+      share: cost && fraction(cost, total)
+    }
+
+  defp row("model", m, _total, range, access),
+    do: %{
+      name: m.model,
+      id: slug("#{m.model}-#{m.agent}"),
+      href: Filters.path(range, access, "/sessions", model: m.model, agent: m.agent),
+      agent: m.agent,
+      tokens: m.tokens,
+      spend: m.cost
+    }
+
+  defp unassigned(spend), do: %{name: "Unassigned", id: "unassigned", href: nil, spend: spend}
+
+  defp fraction(_spend, total) when total == 0, do: nil
+  defp fraction(spend, total), do: spend / total
+
+  defp slug(name), do: String.replace(name, ~r/[^\w-]/, "-")
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -76,13 +271,17 @@ defmodule GearedWeb.DashboardLive do
       socket,
       params,
       :team,
-      &(&1
+      fn socket ->
+        split = split(params, socket.assigns.teams?)
+
+        socket
         |> assign(
           agent: blank(params["agent"]),
-          table: table(params),
-          split: if(params["split"] == "agent", do: "agent", else: "repo")
+          split: split,
+          table: table(split, params)
         )
-        |> load())
+        |> load()
+      end
     )
   end
 
@@ -90,12 +289,9 @@ defmodule GearedWeb.DashboardLive do
   def handle_info({:ingested, _signal}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    %{range: range, access: access} = socket.assigns
+    %{range: range, access: access, split: split, table: table} = socket.assigns
     now = DateTime.utc_now()
     filters = DateRange.filters(range, access, now: now)
-    # The cost split and the spend by issue read data older than the raw
-    # rows, as the delivery page does, so all time starts at 1970.
-    pr_filters = DateRange.filters(range, access, now: now, all_since: ~U[1970-01-01 00:00:00Z])
     days = DateRange.days(range, now: now)
     range_query = DateRange.query(range)
 
@@ -107,50 +303,30 @@ defmodule GearedWeb.DashboardLive do
       end
 
     previous = PageAnswer.previous(filters, &Analytics.headline/1)
-    s = Analytics.summary(filters)
+    cost = Analytics.headline(filters).cost
     series = Analytics.series(filters, bucket)
     agents = Analytics.agents()
-    all? = access.visible == :all
-    people = split(filters, s.headline.cost)
-
-    {person_page, table} =
-      if all?,
-        do:
-          people
-          |> person_rows(s.headline.cost)
-          |> Table.sort(socket.assigns.table, columns())
-          |> Table.slice(socket.assigns.table),
-        else: {[], socket.assigns.table}
 
     assign(socket,
       agents: agents,
-      s: s,
-      answer: Answers.spend(s.headline.cost, previous && previous.cost, range, filters),
+      answer: Answers.spend(cost, previous && previous.cost, range, filters),
       compared: previous != nil,
       bucket: bucket,
       buckets: series.buckets,
       markers: Geared.Annotations.markers(filters, bucket),
       agent_series: Enum.map(agents, &{&1, agent_label(&1), agent_color(&1)}),
       cost_by: Map.new(series.rows, &{{&1.bucket, &1.agent}, &1[:cost] || 0}),
-      by_team: Allocation.split(s.cost_by_team, s.headline.cost, &elem(&1, 0), &elem(&1, 1)),
-      by_model: Allocation.split(s.models, s.headline.cost, & &1.model, & &1.cost),
-      people: people,
-      person_rows: person_page,
-      table: table,
       seats: Analytics.seats(filters, Seats.counts(), filters.until),
       priced: Analytics.priced(filters),
-      unpriced: Enum.any?(s.models, &(is_nil(&1.cost) and &1.tokens > 0)),
+      splits: splits(socket.assigns.teams?),
       empty?: agents == []
     )
     # These cards load after the others, so the page is not slower.
+    |> assign_async(:breakdown, fn ->
+      {:ok, %{breakdown: if(visible?(split, access), do: page(split, range, access, now, table))}}
+    end)
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
     |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
-    |> assign_async(:cost_split, fn ->
-      {:ok, %{cost_split: Analytics.Delivery.cost_split(pr_filters)}}
-    end)
-    |> assign_async(:issues, fn ->
-      {:ok, %{issues: Outcomes.spend_by_issue(pr_filters)}}
-    end)
     |> assign_async(:findings, fn ->
       {:ok, %{findings: Leverage.area_findings(filters, ["/spend"], range_query)}}
     end)
@@ -160,6 +336,13 @@ defmodule GearedWeb.DashboardLive do
 
       {:ok, %{cursor_gap: if(cursor?, do: Health.gap(Map.put(filters, :agent, "cursor"), :otel))}}
     end)
+  end
+
+  # The breakdown with the sorted rows of the current page of the table.
+  defp page(split, range, access, now, table) do
+    b = breakdown(split, range, access, now)
+    {rows, table} = b.rows |> Table.sort(table, columns(split)) |> Table.slice(table)
+    Map.merge(b, %{rows: rows, table: table, split: split})
   end
 
   @impl true
@@ -220,9 +403,6 @@ defmodule GearedWeb.DashboardLive do
             bucket_label={&bucket_label(&1, @bucket)}
             markers={@markers}
           />
-          <p :if={@unpriced} class="mt-3 text-xs text-muted-foreground">
-            Codex sends no cost. Geared estimates it from tokens and list prices, and models without a price stay out.
-          </p>
           <p :if={@markers != []} id="markers-note" class="mt-3 text-xs text-muted-foreground">
             Vertical lines mark changes. Open
             <.link navigate={~p"/changes"} class="underline hover:text-foreground">Changes</.link>
@@ -253,71 +433,29 @@ defmodule GearedWeb.DashboardLive do
         <Leverage.trim findings={findings} title="What to change" />
       </.async_result>
 
-      <.card id="budget-months" title="Budget and actual by month">
-        <.async_result :let={budgets} assign={@budgets}>
+      <.card id="spend-breakdown" title={"Spend by #{String.downcase(label(@split))}"}>
+        <nav id="split-switch" aria-label="Breakdown" class="mb-3">
+          <.pill_group>
+            <.pill
+              :for={{key, label} <- @splits}
+              id={"split-#{key}"}
+              active={@split == key}
+              patch={
+                Table.with_query(@range,
+                  split: if(key != "person", do: key),
+                  sort: nil,
+                  dir: nil,
+                  page: nil
+                )
+              }
+            >
+              By {String.downcase(label)}
+            </.pill>
+          </.pill_group>
+        </nav>
+        <.async_result :let={b} assign={@breakdown}>
           <:loading><.loading_card /></:loading>
-          <.budget_months budgets={budgets} />
-        </.async_result>
-      </.card>
-
-      <.card id="cost-by-person" title="Spend by person">
-        <%= if @access.visible == :all do %>
-          <div :if={@table.total > 0} class="mb-3">
-            <Table.tools
-              for="cost-by-person-table"
-              export="spend-by-person"
-              range={@range}
-              total={@table.total}
-            />
-          </div>
-          <div class="overflow-x-auto">
-            <table id="cost-by-person-table" class="w-full text-sm">
-              <thead>
-                <tr>
-                  <Table.header :for={c <- columns()} column={c} table={@table} range={@range} />
-                </tr>
-              </thead>
-              <tbody class="text-xs">
-                <tr
-                  :for={row <- @person_rows}
-                  id={"cost-by-person-#{row.person}"}
-                  class="border-t border-border"
-                >
-                  <td class="py-2.5 pr-4 text-sm">
-                    <.link
-                      navigate={~p"/people/#{row.person}?#{DateRange.query(@range)}"}
-                      class="hover:text-accent-ink"
-                    >
-                      {row.person}
-                    </.link>
-                  </td>
-                  <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.spend)}</td>
-                  <td class="py-2.5 text-right tabular-nums">
-                    {share_label(row.spend, @s.headline.cost)}
-                  </td>
-                </tr>
-                <tr id="cost-by-person-unassigned" class="border-t border-border">
-                  <td class="py-2.5 pr-4 text-sm">Unassigned</td>
-                  <td class="py-2.5 pr-4 text-right tabular-nums">{usd(@people.unassigned)}</td>
-                  <td class="py-2.5 text-right tabular-nums">
-                    {share_label(@people.unassigned, @s.headline.cost)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <Table.pager :if={@table.total > 0} id="cost-by-person-pager" table={@table} range={@range} />
-          <CostViz.coverage id="person-coverage" noun="People" coverage={@people.coverage} />
-          <p class="mt-3 text-xs text-muted-foreground">
-            The spend of each person at API list price. A person opens their page.
-          </p>
-          <.how id="cost-by-person-how">
-            <p>
-              The rows are in name order until you pick a column. Unassigned is the spend of sessions without a person, such as OpenCode sessions.
-            </p>
-          </.how>
-        <% else %>
-          <p id="cost-by-person-hidden" class="text-sm text-muted-foreground">
+          <p :if={is_nil(b)} id="spend-hidden" class="text-sm text-muted-foreground">
             Only admins and leads see the spend of each person. Your own spend is on <.link
               navigate={~p"/people/#{@current_scope.user.email}"}
               class="underline"
@@ -325,186 +463,31 @@ defmodule GearedWeb.DashboardLive do
               your page
             </.link>.
           </p>
-        <% end %>
+          <.breakdown_table :if={b} breakdown={b} range={@range} />
+        </.async_result>
+        <p :if={@access.visible == :all} class="mt-3">
+          <.link
+            id="costliest-sessions"
+            navigate={Filters.path(@range, @access, "/sessions", sort: "cost", dir: "desc")}
+            class="text-sm font-medium text-accent-ink hover:underline"
+          >
+            Open the costliest sessions
+          </.link>
+        </p>
       </.card>
 
       <div class="grid gap-3 md:grid-cols-2">
-        <.card id="models" title="Models">
-          <.rows rows={
-            for m <- @by_model.rows do
-              {"#{m.model} · #{agent_label(m.agent)}", usd(m.cost), compact(m.tokens), nil,
-               Filters.path(@range, @access, "/sessions", model: m.model, agent: m.agent)}
-            end ++ [unassigned(@by_model, "–")]
-          } />
-          <CostViz.coverage id="model-coverage" noun="Models" coverage={@by_model.coverage} />
-        </.card>
-
-        <.card :if={@teams?} id="cost-by-team" title="Spend by team">
-          <.rows rows={
-            for {team, cost} <- @by_team.rows do
-              {team, usd(cost), share_label(cost, @s.headline.cost), nil,
-               Filters.path(@range, @access, "/sessions", team: team)}
-            end ++ [unassigned(@by_team, share_label(@by_team.unassigned, @s.headline.cost))]
-          } />
-          <CostViz.coverage id="team-coverage" noun="Teams" coverage={@by_team.coverage} />
+        <.card id="budget-months" title="Budget and actual by month">
+          <.async_result :let={budgets} assign={@budgets}>
+            <:loading><.loading_card /></:loading>
+            <.budget_months budgets={budgets} />
+          </.async_result>
         </.card>
 
         <.card id="seats" title="Seats">
-          <table :if={@seats != []} class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Agent</.th>
-                <.th numeric>Paid seats</.th>
-                <.th numeric>Active, 30 days</.th>
-                <.th numeric>In use</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr :for={s <- @seats} id={"seats-#{s.agent}"} class="border-t border-border">
-                <td class="py-2.5 pr-4 text-sm">{agent_label(s.agent)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{s.seats}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{s.active}</td>
-                <td class={["py-2.5 text-right tabular-nums", s.active < s.seats && "text-warning"]}>
-                  {round(s.active / s.seats * 100)}%
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <div :if={@seats != [] and @access.visible == :all} id="idle-seats" class="mt-4">
-            <p class="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-              No session in 30 days
-            </p>
-            <ul class="divide-y divide-border text-sm">
-              <li
-                :for={{agent, i} <- for(s <- @seats, i <- s.idle, do: {s.agent, i})}
-                id={"idle-#{agent}-#{i.person}"}
-                class="flex items-center gap-2 py-2"
-              >
-                <.link
-                  navigate={~p"/people/#{i.person}?#{DateRange.query(@range)}"}
-                  class="flex-1 truncate hover:text-accent-ink"
-                >
-                  {i.person}
-                </.link>
-                <span class="text-muted-foreground">{agent_label(agent)}</span>
-                <span class="w-24 text-right text-xs text-muted-foreground">{ago(i.last)}</span>
-              </li>
-            </ul>
-            <.empty :if={Enum.all?(@seats, &(&1.idle == []))}>
-              Everyone who used an agent in the {DateRange.trailing(@range, "90 days")} also used it in the {DateRange.trailing(
-                @range,
-                "30 days"
-              )}.
-            </.empty>
-          </div>
-          <.empty :if={@seats == []}>
-            No paid seats yet. An admin enters them on the settings page.
-          </.empty>
-          <.how id="seats-how">
-            <p>
-              Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
-            </p>
-          </.how>
+          <.seats seats={@seats} access={@access} range={@range} />
         </.card>
       </div>
-
-      <.card
-        id="cost-split"
-        title={"Spend by #{if @split == "agent", do: "agent", else: "repository"}"}
-      >
-        <nav id="split-switch" aria-label="Split" class="mb-3">
-          <.pill_group>
-            <.pill
-              :for={{key, label} <- [{"repo", "Repository"}, {"agent", "Agent"}]}
-              id={"split-#{key}"}
-              active={@split == key}
-              patch={Table.with_query(@range, split: key)}
-            >
-              {label}
-            </.pill>
-          </.pill_group>
-        </nav>
-        <.async_result :let={c} assign={@cost_split}>
-          <:loading><.loading_card /></:loading>
-          <.split_table
-            split={@split}
-            allocation={if @split == "agent", do: c.agents, else: c.repos}
-            total={c.total}
-            range={@range}
-            access={@access}
-          />
-        </.async_result>
-      </.card>
-
-      <.card id="issues" title="Spend by issue">
-        <.async_result :let={issues} assign={@issues}>
-          <:loading><.loading_card /></:loading>
-          <div :if={issues != []} class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead>
-                <tr>
-                  <.th>Issue</.th>
-                  <.th numeric>Pull requests</.th>
-                  <.th numeric>Merged</.th>
-                  <.th numeric>Spend, USD</.th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  :for={issue <- Enum.take(issues, 12)}
-                  id={"issue-#{issue.key || "none"}"}
-                  class="border-t border-border transition-colors hover:bg-muted"
-                >
-                  <td class={["py-2 pr-4 text-xs", is_nil(issue.key) && "text-muted-foreground"]}>
-                    {issue.key || "No issue key"}
-                  </td>
-                  <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.prs}</td>
-                  <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.merged}</td>
-                  <td class="py-2 text-right text-xs tabular-nums">
-                    {if issue.cost, do: usd(issue.cost), else: "–"}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <.empty :if={issues == []}>No agent pull requests in this range.</.empty>
-        </.async_result>
-        <p class="mt-3 text-xs text-muted-foreground">
-          The spend of the sessions of the agent pull requests, by the issue key of each pull request.
-        </p>
-        <.how id="issues-how">
-          <p>
-            Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests.
-          </p>
-        </.how>
-      </.card>
-
-      <%!-- A member sees the org totals, not the sessions of other people. --%>
-      <.card :if={@access.visible == :all} id="top-sessions" title="Sessions with the highest cost">
-        <dl class="divide-y divide-border text-sm">
-          <div :for={t <- @s.top_sessions} class="flex items-center gap-2 py-2">
-            <dt class="flex-1 truncate">
-              <.link
-                navigate={~p"/sessions/#{t.session_id}"}
-                class="font-medium hover:text-accent-ink"
-              >
-                {t.project || String.slice(t.session_id, 0, 8)}
-              </.link>
-              <span class="text-muted-foreground">· {agent_label(t.agent)}</span>
-            </dt>
-            <dd class="w-24 text-right text-xs tabular-nums text-muted-foreground">
-              {t.requests} req
-            </dd>
-            <dd class="w-24 text-right text-xs tabular-nums">{usd(t.cost)}</dd>
-          </div>
-        </dl>
-        <.empty :if={@s.top_sessions == []} />
-        <p class="mt-3">
-          <.button id="all-sessions" navigate={Filters.path(@range, @access, "/sessions")}>
-            All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
-          </.button>
-        </p>
-      </.card>
     </Layouts.app>
     """
   end
@@ -512,6 +495,188 @@ defmodule GearedWeb.DashboardLive do
   defp loading_card(assigns) do
     ~H"""
     <p class="py-10 text-center text-sm text-muted-foreground">Loading the data...</p>
+    """
+  end
+
+  attr :breakdown, :map, required: true, doc: "the result of `page/5`, with its own `split`"
+  attr :range, :map, required: true
+
+  # The one table of the page: the rows of the breakdown, then its footer
+  # rows, which keep their place in every sort. The columns come from the
+  # split of the loaded rows, not from the URL, so the old rows show with
+  # their own columns while a new split loads.
+  defp breakdown_table(assigns) do
+    %{split: split, table: table} = assigns.breakdown
+    assigns = assign(assigns, split: split, columns: columns(split), table: table)
+
+    ~H"""
+    <div :if={@table.total > 0} class="mb-3">
+      <Table.tools for="spend-table" export="spend" range={@range} total={@table.total} />
+    </div>
+    <div class="overflow-x-auto">
+      <table id="spend-table" class="w-full text-sm">
+        <thead>
+          <tr>
+            <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
+          </tr>
+        </thead>
+        <tbody class="text-xs">
+          <tr
+            :for={row <- @breakdown.rows ++ @breakdown.footer}
+            id={"spend-#{row.id}"}
+            class={[
+              "border-t border-border",
+              row.id == "unassigned" && "text-muted-foreground",
+              row[:total] && "font-medium"
+            ]}
+          >
+            <td
+              :for={c <- @columns}
+              class={[
+                "py-2.5 pr-4 last:pr-0",
+                if(c.numeric, do: "text-right tabular-nums", else: "text-sm")
+              ]}
+            >
+              <.link
+                :if={c.key == "name" and row.href}
+                navigate={row.href}
+                class="hover:text-accent-ink"
+              >
+                {row.name}
+              </.link>
+              <span :if={c.key != "name" or !row.href}>{cell(c, row, @breakdown.total)}</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <Table.pager :if={@table.total > 0} id="spend-pager" table={@table} range={@range} />
+    <CostViz.coverage
+      :if={@breakdown.coverage}
+      id="spend-coverage"
+      noun={coverage_noun(@split)}
+      coverage={@breakdown.coverage}
+    />
+    <p class="mt-3 text-xs text-muted-foreground">{note(@split)}</p>
+    <.how id="spend-how">
+      <p>{how_text(@split)}</p>
+    </.how>
+    """
+  end
+
+  # A cell shows the CSV value of its column, with the format of money,
+  # tokens and shares of `total`. A missing value is a dash.
+  defp cell(%{key: "spend"}, row, _total), do: usd(row.spend)
+
+  defp cell(%{key: "tokens"}, row, _total),
+    do: if(row[:tokens], do: compact(row.tokens), else: "–")
+
+  defp cell(%{key: key}, %{total: true}, _total) when key not in ["name", "spend"], do: ""
+
+  defp cell(%{key: nil}, row, total),
+    do: if(row[:share], do: share_label(row.spend, total), else: "–")
+
+  defp cell(column, row, _total), do: column.csv.(row) || "–"
+
+  defp coverage_noun("person"), do: "People"
+  defp coverage_noun("model"), do: "Models"
+  defp coverage_noun("repo"), do: "Repositories"
+  defp coverage_noun("agent"), do: "Agents"
+  defp coverage_noun("team"), do: "Teams"
+
+  defp note("person"),
+    do: "The spend of each person at API list price. A person opens their page."
+
+  defp note("model"), do: "The spend of each model at API list price. A model opens its sessions."
+  defp note("team"), do: "The spend of each team at API list price. A team opens its sessions."
+
+  defp note("issue"),
+    do:
+      "The spend of the sessions of the agent pull requests, by the issue key of each pull request."
+
+  defp note(_repo_or_agent),
+    do:
+      "The whole cost of each session with an event in this range, so it can differ from the spend above."
+
+  defp how_text("person"),
+    do:
+      "The rows are in name order until you pick a column. Unassigned is the spend of sessions without a person, such as OpenCode sessions."
+
+  defp how_text("model"),
+    do:
+      "Codex sends no cost. Geared estimates it from tokens and list prices. A model without a list price shows \"not priced\" and stays out of the spend. Unassigned is the spend without a model."
+
+  defp how_text("team"), do: "Unassigned is the spend of the sessions without a team."
+
+  defp how_text("issue"),
+    do:
+      "Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests."
+
+  defp how_text(_repo_or_agent),
+    do:
+      "The cost of a session includes its requests before the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the cost of the sessions without a repository or an agent."
+
+  attr :seats, :list, required: true
+  attr :access, :map, required: true
+  attr :range, :map, required: true
+
+  defp seats(assigns) do
+    ~H"""
+    <table :if={@seats != []} class="w-full text-sm">
+      <thead>
+        <tr>
+          <.th>Agent</.th>
+          <.th numeric>Paid seats</.th>
+          <.th numeric>Active, 30 days</.th>
+          <.th numeric>In use</.th>
+        </tr>
+      </thead>
+      <tbody class="text-xs">
+        <tr :for={s <- @seats} id={"seats-#{s.agent}"} class="border-t border-border">
+          <td class="py-2.5 pr-4 text-sm">{agent_label(s.agent)}</td>
+          <td class="py-2.5 pr-4 text-right tabular-nums">{s.seats}</td>
+          <td class="py-2.5 pr-4 text-right tabular-nums">{s.active}</td>
+          <td class={["py-2.5 text-right tabular-nums", s.active < s.seats && "text-warning"]}>
+            {round(s.active / s.seats * 100)}%
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <details :if={@seats != [] and @access.visible == :all} id="idle-seats" class="mt-3 text-sm">
+      <summary class="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+        No session in 30 days
+      </summary>
+      <ul class="mt-2 divide-y divide-border">
+        <li
+          :for={{agent, i} <- for(s <- @seats, i <- s.idle, do: {s.agent, i})}
+          id={"idle-#{agent}-#{i.person}"}
+          class="flex items-center gap-2 py-2"
+        >
+          <.link
+            navigate={~p"/people/#{i.person}?#{DateRange.query(@range)}"}
+            class="flex-1 truncate hover:text-accent-ink"
+          >
+            {i.person}
+          </.link>
+          <span class="text-muted-foreground">{agent_label(agent)}</span>
+          <span class="w-24 text-right text-xs text-muted-foreground">{ago(i.last)}</span>
+        </li>
+      </ul>
+      <.empty :if={Enum.all?(@seats, &(&1.idle == []))}>
+        Everyone who used an agent in the {DateRange.trailing(@range, "90 days")} also used it in the {DateRange.trailing(
+          @range,
+          "30 days"
+        )}.
+      </.empty>
+    </details>
+    <.empty :if={@seats == []}>
+      No paid seats yet. An admin enters them on the settings page.
+    </.empty>
+    <.how id="seats-how">
+      <p>
+        Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
+      </p>
+    </.how>
     """
   end
 
@@ -570,80 +735,6 @@ defmodule GearedWeb.DashboardLive do
       <p :if={@burn.region}>Public holidays of {@burn.region} count as holidays.</p>
       <p :if={!@burn.region}>
         Public holidays count as normal days. <.link navigate={~p"/settings"} class="underline">Set a holiday region</.link>.
-      </p>
-    </.how>
-    """
-  end
-
-  attr :split, :string, required: true
-  attr :allocation, :map, required: true
-  attr :total, :float, required: true
-  attr :range, :map, required: true
-  attr :access, :map, required: true
-
-  # The cost by repository or by agent, with the Unassigned row last.
-  defp split_table(assigns) do
-    ~H"""
-    <div class="overflow-x-auto">
-      <table id="cost-split-table" class="w-full text-sm">
-        <thead>
-          <tr>
-            <.th>{if @split == "agent", do: "Agent", else: "Repository"}</.th>
-            <.th numeric>Sessions</.th>
-            <.th numeric>Cost, USD</.th>
-            <.th numeric>Share</.th>
-          </tr>
-        </thead>
-        <tbody class="text-xs">
-          <tr
-            :for={row <- @allocation.rows}
-            id={"cost-split-#{String.replace(row.name, ~r/[^\w-]/, "-")}"}
-            class="border-t border-border"
-          >
-            <td class="py-2.5 pr-4 text-sm">
-              <.link
-                :if={@split == "repo"}
-                navigate={Filters.path(@range, @access, "/sessions", repo: row.name)}
-                class="hover:text-accent-ink"
-              >
-                {row.name}
-              </.link>
-              <span :if={@split == "agent"}>{agent_label(row.name)}</span>
-            </td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{row.sessions}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.cost)}</td>
-            <td class="py-2.5 text-right tabular-nums">
-              {if row.cost, do: share_label(row.cost, @total), else: "–"}
-            </td>
-          </tr>
-          <tr id="cost-split-unassigned" class="border-t border-border text-muted-foreground">
-            <td class="py-2.5 pr-4 text-sm">Unassigned</td>
-            <td class="py-2.5 pr-4 text-right">–</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(@allocation.unassigned)}</td>
-            <td class="py-2.5 text-right tabular-nums">
-              {share_label(@allocation.unassigned, @total)}
-            </td>
-          </tr>
-          <tr id="cost-split-total" class="border-t border-border font-medium">
-            <td class="py-2.5 pr-4 text-sm">All sessions</td>
-            <td class="py-2.5 pr-4 text-right"></td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(@total)}</td>
-            <td class="py-2.5 text-right"></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <CostViz.coverage
-      id="split-coverage"
-      noun={if @split == "agent", do: "Agents", else: "Repositories"}
-      coverage={@allocation.coverage}
-    />
-    <p class="mt-3 text-xs text-muted-foreground">
-      The whole cost of each session with an event in this range, so it can differ from the spend above.
-    </p>
-    <.how id="cost-split-how">
-      <p>
-        The cost of a session includes its requests before the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the cost of the sessions without a repository or an agent.
       </p>
     </.how>
     """
@@ -745,9 +836,6 @@ defmodule GearedWeb.DashboardLive do
 
   defp budget_share(burn),
     do: " of the #{usd(burn.budget)} budget, #{round(burn.spent / burn.budget * 100)}%"
-
-  # The last row of an allocation card: the spend without a team or model.
-  defp unassigned(allocation, extra), do: {"Unassigned", usd(allocation.unassigned), extra, nil}
 
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v

@@ -409,7 +409,11 @@ defmodule Geared.Analytics do
     Map.new(t, fn {k, v} -> {Atom.to_string(k), v} end)
   end
 
-  defp models(filters) do
+  @doc """
+  The tokens and the cost of each model and agent in the filters, the
+  highest cost first. A model without a list price has the cost nil.
+  """
+  def models(filters) do
     Rollups.all(
       "session_hour_models",
       filters,
@@ -456,7 +460,8 @@ defmodule Geared.Analytics do
     |> Enum.map(& &1.id)
   end
 
-  defp cost_by_team(filters) do
+  @doc "The spend of each team in the filters as `{team, cost}`, the highest first."
+  def cost_by_team(filters) do
     Rollups.all(
       "session_hours",
       filters,

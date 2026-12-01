@@ -178,7 +178,7 @@ defmodule GearedWeb.MetricAgreementTest do
             usage
             |> render()
             |> LazyHTML.from_fragment()
-            |> LazyHTML.query("#cost-by-person-table tbody td:nth-child(2)") do
+            |> LazyHTML.query("#spend-table tbody td:nth-child(2)") do
         money(LazyHTML.text(td), ~r/\$([\d,]+\.\d\d)/)
       end
 
