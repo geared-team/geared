@@ -179,7 +179,7 @@ defmodule GearedWeb.ExportControllerTest do
     range = GearedWeb.DateRange.parse(%{"range" => "7d"}, "30d")
     access = %{teams: :all, chosen_teams: nil, person: nil, agent: nil, visible: :all}
     spend = Geared.Analytics.headline(GearedWeb.DateRange.filters(range, access)).cost
-    costs = column(header, rows, "Spend (USD)") |> Enum.map(&String.to_float/1)
+    costs = for c <- column(header, rows, "Spend (USD)"), c != "", do: String.to_float(c)
     # Each line is rounded to cents.
     assert_in_delta Enum.sum(costs), spend, length(rows) * 0.005
     assert_in_delta spend, 1 / 3 + 2.35, 1.0e-9
@@ -197,10 +197,10 @@ defmodule GearedWeb.ExportControllerTest do
     mystery = Enum.filter(lines, &(&1["Model"] == "mystery-model"))
 
     assert Enum.map(mystery, &{&1["Token type"], &1["Tokens"], &1["Spend (USD)"]}) == [
-             {"input", "1001", "0.00"},
-             {"cache read", "20000", "0.00"},
-             {"cache write", "4000", "0.00"},
-             {"output", "333", "0.00"},
+             {"input", "1001", ""},
+             {"cache read", "20000", ""},
+             {"cache write", "4000", ""},
+             {"output", "333", ""},
              {"not split", "", "0.25"}
            ]
   end

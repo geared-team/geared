@@ -21,7 +21,9 @@ defmodule Geared.Analytics.CostLines do
     (`Geared.Analytics.Outcomes.session_issue_pairs/1`), split in the same
     way. This is the cost of the requests in the window, not the whole
     cost of the sessions, as in the issue table of the spend page.
-  - A line without a priced request has no cost (nil), not zero.
+  - A line has the cost split to it, or no cost (nil), never zero: a
+    line without a priced request, and the token types of a model without
+    a list price, whose cost is on "not split".
   - Days and months are in the dashboard time zone. The rollups have UTC
     hours, so in a time zone with a half hour offset a request near
     midnight can count on the next or previous day.
@@ -61,12 +63,12 @@ defmodule Geared.Analytics.CostLines do
       typed =
         for {type, tokens, split} <- @types,
             line =
-              Map.merge(key, %{type: type, tokens: round(g[tokens]), cost: g.priced && g[split]}),
-            line.tokens > 0 or (line.cost || 0) > 0,
+              Map.merge(key, %{type: type, tokens: round(g[tokens]), cost: positive(g[split])}),
+            line.tokens > 0 or line.cost != nil,
             do: line
 
       unsplit =
-        if g.priced && g.unpriced > 0,
+        if g.unpriced > 0,
           do: [Map.merge(key, %{type: "not split", tokens: nil, cost: g.unpriced})],
           else: []
 
@@ -85,9 +87,10 @@ defmodule Geared.Analytics.CostLines do
   - `rows`: one map for each value, with `name` (nil for the cost without
     a value), `costs` by month and `total`, the highest total first and
     the nil name last.
-  - `total`: the cost of each month, which is the spend of the month.
+  - `total`: the sum of the rows (`add/2`): the cost of each month, which
+    is the spend of the month, and of the 12 months.
 
-  A month without a priced request of a value has no cost there.
+  A month without a priced request of a value has no cost there (nil).
   """
   def by_month(filters, dim) when is_map_key(@dims, dim) do
     %{rows: [[since]]} =
@@ -107,13 +110,21 @@ defmodule Geared.Analytics.CostLines do
       end
       |> Enum.sort_by(&{is_nil(&1.name), -(&1.total || 0), &1.name})
 
-    total =
-      Map.new(months, fn m ->
-        {m, rows |> Enum.map(& &1.costs[m]) |> Enum.reject(&is_nil/1) |> sum()}
-      end)
-
-    %{months: months, rows: rows, total: total}
+    %{months: months, rows: rows, total: add(rows, months)}
   end
+
+  @doc """
+  The sum of rows of `by_month/2` in `months`, as `%{costs, total}`: the
+  cost of each month and of all months. A month where no row has a cost
+  is not in `costs`, and `total` is nil when no month has a cost.
+  """
+  def add(rows, months) do
+    costs = for m <- months, c = sum(for(r <- rows, c = r.costs[m], do: c)), into: %{}, do: {m, c}
+    %{costs: costs, total: sum(Map.values(costs))}
+  end
+
+  defp positive(cost) when cost > 0, do: cost
+  defp positive(_cost), do: nil
 
   defp cost(%{priced: nil}), do: nil
 

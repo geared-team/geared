@@ -314,6 +314,28 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#spend-priced-codex", "Codex: 1 session without a cost")
     assert has_element?(view, "#spend-priced-cursor", "Cursor: 1 session without a cost")
     refute has_element?(view, "#spend-priced-claude_code")
+
+    # By month shows no cost for a month with requests but no priced one.
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d&agent=codex&view=months&split=model")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-months-gpt-unlisted td:last-child", "–")
+    assert has_element?(view, "#spend-months-total td:last-child", "–")
+  end
+
+  test "by month keeps the 15 people with the highest spend and adds up the others", %{
+    conn: conn
+  } do
+    for i <- 1..17, do: claude_request("m#{i}", nil, i * 1.0, "p#{i}@acme.dev")
+
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d&view=months")
+    render_async(view, 5_000)
+
+    assert has_element?(view, "#spend-months-p17-acme-dev")
+    refute has_element?(view, "#spend-months-p2-acme-dev")
+    # People 1 and 2 spent $1.00 and $2.00, and all 17 spent $153.00.
+    assert has_element?(view, "#spend-months-others", "2 others")
+    assert has_element?(view, "#spend-months-others td:last-child", "$3.00")
+    assert has_element?(view, "#spend-months-total td:last-child", "$153.00")
   end
 
   test "the cost split by repository and by agent ends with Unassigned", %{conn: conn} do

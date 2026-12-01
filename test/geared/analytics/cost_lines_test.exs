@@ -85,7 +85,7 @@ defmodule Geared.Analytics.CostLinesTest do
         since = DateTime.new!(month, ~T[00:00:00], "Etc/UTC")
         spend = Analytics.headline(%{filters | since: since, until: until}).cost
 
-        assert_in_delta m.total[month], spend, 1.0e-9, dim
+        assert_in_delta m.total.costs[month], spend, 1.0e-9, dim
         rows = for r <- m.rows, c = r.costs[month], do: c
         assert_in_delta Enum.sum(rows), spend, 1.0e-9, dim
       end

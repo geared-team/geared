@@ -404,38 +404,18 @@ defmodule GearedWeb.DashboardLive do
     {top, rest} = Enum.split(named, @month_rows)
 
     others =
-      if rest != [] do
-        costs =
-          Map.new(m.months, fn mo ->
-            {mo, rest |> Enum.map(& &1.costs[mo]) |> Enum.reject(&is_nil/1) |> Enum.sum()}
-          end)
-
-        [
-          %{
-            name: "#{length(rest)} others",
-            id: "others",
-            costs: costs,
-            total: Enum.sum(Map.values(costs))
-          }
-        ]
-      else
-        []
-      end
+      if rest != [],
+        do: [
+          Map.merge(CostLines.add(rest, m.months), %{name: "#{length(rest)} others", id: "others"})
+        ],
+        else: []
 
     rows =
       for r <- top, do: Map.merge(r, %{name: name(split, r.name), id: slug(r.name)})
 
     footer =
       Enum.map(unassigned, &Map.merge(&1, %{name: "Unassigned", id: "unassigned"})) ++
-        [
-          %{
-            name: "Total",
-            id: "total",
-            costs: m.total,
-            total: Enum.sum(Map.values(m.total)),
-            total?: true
-          }
-        ]
+        [Map.merge(m.total, %{name: "Total", id: "total", total?: true})]
 
     %{view: "months", split: split, months: m.months, rows: rows ++ others, footer: footer}
   end

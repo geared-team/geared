@@ -224,9 +224,10 @@ defmodule GearedWeb.PersonLive do
 
   defp stage_change(stage, previous, filters) do
     earlier =
-      case round(DateTime.diff(filters.until, filters.since) / 86_400) do
-        days when days <= 1 -> "1 day earlier"
-        days -> "#{days} days earlier"
+      case {filters[:step], round(DateTime.diff(filters.until, filters.since) / 86_400)} do
+        {step, _days} when step in [:month, :month_to_date] -> "a month earlier"
+        {_step, days} when days <= 1 -> "1 day earlier"
+        {_step, days} -> "#{days} days earlier"
       end
 
     was = String.downcase(Stages.label(previous))
