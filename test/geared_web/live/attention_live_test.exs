@@ -82,10 +82,16 @@ defmodule GearedWeb.AttentionLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/attention?range=all")
     render_async(view)
-    assert has_element?(view, "#active-time", "Keyboard")
+    assert has_element?(view, "#active-time", "Typing time")
     assert has_element?(view, "#calendar-agent svg")
     assert has_element?(view, "#calendar-human svg")
-    assert has_element?(view, "#calendar-off-hours", "Overnight and weekend agent time")
+    assert has_element?(view, "#calendar-off-hours", "Overnight and weekend session time")
+
+    # The two totals of agent work have two names, and the second says why it differs.
+    assert has_element?(view, "#active-time", "Agent time")
+    assert has_element?(view, "#calendar-agent-total", "Total")
+    assert has_element?(view, "#calendar-agent-note", "It is not the agent time below")
+    refute has_element?(view, "#calendar", "Agent time")
   end
 
   test "the turn classes of a team with 50 turns show as shares", %{conn: conn} do

@@ -44,7 +44,7 @@ defmodule GearedWeb.LabelsLiveTest do
     assert Geared.Repo.query!("SELECT count(*) FROM turn_labels").rows == [[0]]
 
     view |> form("#turn-0-form", %{"label" => "plan"}) |> render_submit()
-    assert has_element?(view, "#turn-0-result", "Rules: Instruct")
+    assert has_element?(view, "#turn-0-result", "Rules: Instruction")
     assert has_element?(view, "#turn-0-result", "Different")
 
     view |> element("#delete-labels") |> render_click()

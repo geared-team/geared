@@ -44,18 +44,16 @@ defmodule Geared.Analytics.Skills do
 
   @doc """
   Everything that the toolset page shows about skills for the filters,
-  as `aggregates`: the skill rows, the people who sent a list
-  (`reporting`) of the `active` people, the `unnamed` runs and the `cost`
-  of each skill.
+  as `aggregates`: the skill rows, the `unnamed` runs and the `cost` of
+  each skill. The people who send a skill list come from
+  `Geared.Analytics.Health.coverage/2`.
   """
   def page(filters) do
     %{aliases: aliases, unnamed: unnamed} = runs = runs(filters)
-    %{skills: rows, reporting: reporting} = window(runs, filters)
+    %{skills: rows} = window(runs, filters)
 
     aggregates = %{
       skills: rows,
-      reporting: reporting,
-      active: filters |> active_people() |> length(),
       unnamed:
         unnamed
         |> Enum.filter(&in_window?(&1.last, filters))
@@ -259,16 +257,6 @@ defmodule Geared.Analytics.Skills do
   defp canonical(row, aliases), do: %{row | skill: Map.get(aliases, row.skill, row.skill)}
 
   defp split_unnamed(rows), do: Enum.split_with(rows, & &1.skill)
-
-  # The distinct people in the filters.
-  defp active_people(filters) do
-    Rollups.all(
-      "session_hours",
-      filters,
-      "SELECT DISTINCT person FROM rows WHERE person IS NOT NULL"
-    )
-    |> Enum.map(& &1.person)
-  end
 
   ## Skill rows
 

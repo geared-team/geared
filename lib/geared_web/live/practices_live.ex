@@ -291,7 +291,7 @@ defmodule GearedWeb.PracticesLive do
   @doc "The columns of the configuration list and of its CSV export."
   def config_columns do
     [
-      %{key: nil, label: "Fingerprint", numeric: false, csv: & &1.fingerprint},
+      %{key: nil, label: "Configuration", numeric: false, csv: & &1.fingerprint},
       %{key: nil, label: "Files", numeric: false, csv: &files/1},
       %{key: nil, label: "First seen", numeric: false, csv: & &1.first_seen},
       %{key: nil, label: "Sessions", numeric: true, csv: & &1.sessions}
@@ -430,12 +430,15 @@ defmodule GearedWeb.PracticesLive do
         </ul>
       </.card>
 
-      <.card id="relay-slip" title={"#{Metrics.name(:escape_rate)} by relay share"}>
+      <.card
+        id="relay-slip"
+        title={"#{Metrics.name(:escape_rate)} and #{String.downcase(TurnClasses.group_label("relay"))} prompts"}
+      >
         <.empty :if={@relay == []}>No delivered sessions with turns in this period.</.empty>
         <table :if={@relay != []} class="w-full text-sm">
           <thead>
             <tr>
-              <.th>Relay share of the session</.th>
+              <.th>{TurnClasses.group_label("relay")} prompts in the session</.th>
               <.th numeric>Delivered changes</.th>
               <.th numeric>{Metrics.name(:escape_rate)}</.th>
             </tr>
@@ -457,13 +460,15 @@ defmodule GearedWeb.PracticesLive do
           </tbody>
         </table>
         <p class="mt-3 text-xs text-muted-foreground">
-          A relay turn is a continue, a retry or a pasted error. This is a correlation, not a cause.
+          {TurnClasses.group_label("relay")}: a prompt that only says continue, asks for a retry or pastes an error. This is a correlation, not a cause.
         </p>
         <.how id="relay-slip-how">
           <p>
-            The delivered sessions with turns in this period, by the share of relay turns in their steering and relay turns. {Metrics.label(
+            The delivered sessions with prompts in this period, by the share of {String.downcase(
+              TurnClasses.group_label("relay")
+            )} prompts among the prompts that give direction or say continue. {Metrics.label(
               :escape_rate
-            )}. A session with many relay turns can also be a harder task. A band with fewer than {TurnClasses.min_turns()} turns is low confidence.
+            )}. A session with many of these prompts can also be a harder task. A band with fewer than {TurnClasses.min_turns()} turns is low confidence.
           </p>
         </.how>
       </.card>

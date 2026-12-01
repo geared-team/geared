@@ -510,11 +510,11 @@ defmodule GearedWeb.PeopleSections do
           for c <- @configs,
               do: {String.slice(c.fingerprint || "none", 0, 12), "#{c.sessions} sessions"}
         }
-        empty="No configuration fingerprint in this period. The hook sends it at the start of each session."
+        empty="No configuration in this period. The hook sends it at the start of each session."
       />
     </div>
     <p class="mt-3 text-xs text-muted-foreground">
-      A session that uses two models counts for each model. Approvals by a rule: the tool calls that the configuration or a hook approved, of all approvals. The permission mode is the mode of each human turn. A configuration group is the sessions with the same fingerprint of CLAUDE.md, AGENTS.md and the skills (see the configurations page).
+      A session that uses two models counts for each model. Approvals by a rule: the tool calls that the configuration or a hook approved, of all approvals. The permission mode is the mode of each human turn. A configuration group is the sessions with the same versions of CLAUDE.md, AGENTS.md and the skills (see the configurations page).
     </p>
     """
   end

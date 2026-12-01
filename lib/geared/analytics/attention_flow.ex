@@ -344,11 +344,14 @@ defmodule Geared.Analytics.AttentionFlow do
   end
 
   @activities %{
-    "steering" => "Steering",
-    "relaying" => "Relaying",
-    "other" => "Other",
+    "steering" => TurnClasses.group_label("steering"),
+    "relaying" => TurnClasses.group_label("relay"),
+    "other" => TurnClasses.group_label("neutral"),
     "running" => "Agent running"
   }
+
+  @doc "The plain name of an activity of the flow (`steering`, `relaying`, `other`, `running`)."
+  def activity_label(activity), do: Map.fetch!(@activities, activity)
 
   @nodes %{
     "delivered" => {"Delivered sessions", :neutral},
@@ -397,7 +400,7 @@ defmodule Geared.Analytics.AttentionFlow do
     {"low", "Under 10%"},
     {"mid", "10% to 30%"},
     {"high", "30% or more"},
-    {"none", "No steering or relay turns"}
+    {"none", "No prompt that gives direction or says continue"}
   ]
 
   defp bands(sessions, deliveries) do

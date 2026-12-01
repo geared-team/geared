@@ -4,9 +4,10 @@ defmodule GearedWeb.AttentionLive do
   `docs/vision.md`: the human time with its change, then the flow of the
   human hours (`Geared.Analytics.AttentionFlow`), the time of day of agents
   and people, the session modes, human attention and the work types
-  (`GearedWeb.Leverage.attention_cards/1`), the turn classes, the active
-  time that the agents report, and the supervision load of each person as
-  the rows. The reverted or failed share by relay share is on the
+  (`GearedWeb.Leverage.attention_cards/1`), the prompt types
+  (`Geared.Analytics.TurnClasses`), the active time that the agents
+  report, and the agent work of each person as the rows. The reverted or
+  failed share by the share of continue or retry prompts is on the
   practices page. The cards after the flow load after it, so the page is not
   slower. A member sees no row of another person.
   """
@@ -29,17 +30,32 @@ defmodule GearedWeb.AttentionLive do
   @impl true
   def mount(_params, _session, socket), do: {:ok, assign(socket, class_groups: @class_groups)}
 
-  @doc "The columns of the CSV export of the supervision load, one row for each person."
+  @doc "The columns of the CSV export of the agent work of each person, one row for each person."
   def columns do
     [
       %{key: nil, label: "Person", numeric: false, csv: & &1.person},
       %{key: nil, label: "Team", numeric: false, csv: & &1.team},
-      %{key: nil, label: "Parallel sessions, median peak", numeric: true, csv: & &1.median_peak},
-      %{key: nil, label: "Parallel sessions, highest peak", numeric: true, csv: & &1.max_peak},
+      %{
+        key: nil,
+        label: "Sessions at the same time, usual day",
+        numeric: true,
+        csv: & &1.median_peak
+      },
+      %{
+        key: nil,
+        label: "Sessions at the same time, busiest day",
+        numeric: true,
+        csv: & &1.max_peak
+      },
       %{key: nil, label: "Agent hours", numeric: true, csv: & &1.agent_hours},
       %{key: nil, label: "Human hours", numeric: true, csv: & &1.human_hours},
-      %{key: nil, label: "Keyboard hours", numeric: true, csv: & &1.keyboard_hours},
-      %{key: nil, label: "Agents waiting (hours)", numeric: true, csv: & &1.wait_hours},
+      %{key: nil, label: "Typing hours", numeric: true, csv: & &1.keyboard_hours},
+      %{
+        key: nil,
+        label: "Agent waiting for a reply (hours)",
+        numeric: true,
+        csv: & &1.wait_hours
+      },
       %{key: nil, label: "Short prompts per agent hour", numeric: true, csv: & &1.short_per_hour},
       %{key: nil, label: "Approvals per agent hour", numeric: true, csv: & &1.approvals_per_hour},
       %{key: nil, label: "Sessions after hours", numeric: true, csv: & &1.after_hours},
@@ -49,7 +65,7 @@ defmodule GearedWeb.AttentionLive do
     ]
   end
 
-  @doc "The supervision load of each person, for the CSV export. A member gets no rows."
+  @doc "The agent work of each person, for the CSV export. A member gets no rows."
   def export(range, %{visible: :all} = access, _params),
     do: {:ok, "supervision", columns(), Analytics.supervision(DateRange.filters(range, access))}
 
@@ -176,7 +192,15 @@ defmodule GearedWeb.AttentionLive do
                                                                                                         " and #{hours(@flow.autonomous_hours)} of agent time in their turns"}. They use no human hours.
           </p>
           <p>
-            Agent running: the time inside a turn, while the agent works, until 15 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. A person can leave the desk during a turn, so this value can still be too high. Steering, relaying and other: the wait after a turn, up to 15 minutes, goes to the human action that ends it. The wait includes the time that the person reads and checks the agent output. Steering is a plan, a correction, an answer or an instruction. Relaying is a continue, a retry or an error paste. Geared finds relaying from the shape of the prompt, so it is a heuristic. Other is a housekeeping or unclassified prompt, or the end of the session. A wait at the end of the period goes to the class of its prompt after the period. A wait before a prompt that an agent started is not human time. When a person works in parallel sessions, each instant goes to the highest activity in the order steering, relaying, other, agent running, split evenly across the sessions with that activity. The even split is a guess. So no hour counts twice, and each column adds up to the human hours. The hours of a delivered session split evenly across its deliveries: deliveries that lasted, and deliveries that were reverted or failed by the rule of their repository. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence.
+            Agent running: the time inside a turn, while the agent works, until 15 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. A person can leave the desk during a turn, so this value can still be too high. {AttentionFlow.activity_label(
+              "steering"
+            )}, {String.downcase(AttentionFlow.activity_label("relaying"))} and other: the wait after a turn, up to 15 minutes, goes to the human action that ends it. The wait includes the time that the person reads and checks the agent output. {AttentionFlow.activity_label(
+              "steering"
+            )} is a plan, a correction, an answer or an instruction. {AttentionFlow.activity_label(
+              "relaying"
+            )} is a prompt that only says continue, asks for a retry or pastes an error. Geared finds these prompts from the shape of the prompt, so it is a heuristic. Other is a session command such as /compact, a prompt that Geared cannot classify, or the end of the session. A wait at the end of the period goes to the type of its prompt after the period. A wait before a prompt that an agent started is not human time. When a person works in parallel sessions, each instant goes to the highest activity in the order {String.downcase(
+              AttentionFlow.activity_label("steering")
+            )}, {String.downcase(AttentionFlow.activity_label("relaying"))}, other, agent running, split evenly across the sessions with that activity. The even split is a guess. So no hour counts twice, and each column adds up to the human hours. The hours of a delivered session split evenly across its deliveries: deliveries that lasted, and deliveries that were reverted or failed by the rule of their repository. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence.
           </p>
         </.how>
       </.card>
@@ -187,7 +211,7 @@ defmodule GearedWeb.AttentionLive do
           <GearedWeb.CostViz.calendar id="calendar" calendar={calendar} />
         </.async_result>
         <p class="mt-2 text-xs text-muted-foreground">
-          Hours of the range in the {Analytics.timezone()} time zone, with human steering as the waits before prompts.
+          Hours of the range in the {Analytics.timezone()} time zone.
         </p>
       </.card>
 
@@ -208,7 +232,7 @@ defmodule GearedWeb.AttentionLive do
       <div class="grid gap-3 lg:grid-cols-3">
         <.card
           id="turn-classes"
-          title={"Turn classes#{if @teams?, do: " by team"}"}
+          title={"Prompt types#{if @teams?, do: " by team"}"}
           class="lg:col-span-2"
         >
           <div class="overflow-x-auto">
@@ -228,7 +252,7 @@ defmodule GearedWeb.AttentionLive do
                   id={"turn-classes-#{t.team || "none"}"}
                   class="border-t border-border"
                 >
-                  <td :if={@teams?} class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
+                  <td :if={@teams?} class="py-2.5 pr-4 text-sm">{team_label(t.team)}</td>
                   <td class="py-2.5 pr-4 text-right tabular-nums">
                     {t.turns}
                     <.low_confidence
@@ -243,7 +267,7 @@ defmodule GearedWeb.AttentionLive do
                     <div class="flex h-2 w-32 overflow-hidden rounded-full bg-muted">
                       <div
                         :for={{group, color} <- @class_groups}
-                        title={String.capitalize(group)}
+                        title={TurnClasses.group_label(group)}
                         class="h-full transition-[width] duration-300"
                         style={"width: #{group_share(t, group)}%; background: #{color}"}
                       />
@@ -271,19 +295,26 @@ defmodule GearedWeb.AttentionLive do
           </p>
           <.how id="turn-classes-how">
             <p>
-              Fixed rules (version {TurnClasses.version()}) give each human turn of an interactive session one class. The groups are steering (plan, correction, answer, instruct), relay (continue, retry, error paste), neutral (housekeeping, unclassified) and excluded (agent-started). Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A turn without the features, for example from an older client, is unclassified. No study validates these rules yet. A row with fewer than {TurnClasses.min_turns()} turns is low confidence. The card shows no person.
+              Fixed rules (version {TurnClasses.version()}) give each human prompt of an interactive session one type. The groups are: {TurnClasses.group_label(
+                "steering"
+              )} (plan, correction, answer, instruction), {TurnClasses.group_label("relay")} (continue, retry, error paste), {TurnClasses.group_label(
+                "neutral"
+              )} (session command, unclassified) and {TurnClasses.group_label("excluded")}, which is not in the human time. Agent prompts are hand-backs of subagents and task notifications inside the turns. They are not in the shares. The client sends features of each prompt, never its text. A prompt without the features, for example from an older client, is unclassified. No study validates these rules yet. A row with fewer than {TurnClasses.min_turns()} turns is low confidence. The card shows no person.
             </p>
           </.how>
         </.card>
 
         <.card id="active-time" title="Active time">
           <.rows rows={[
-            {"Keyboard", duration(@measures["human_seconds"]), nil, nil},
-            {"Agent", duration(@measures["agent_seconds"]), nil, nil}
+            {"Typing time", duration(@measures["human_seconds"]), nil, nil},
+            {Metrics.name(:agent_time), duration(@measures["agent_seconds"]), nil, nil}
           ]} />
+          <p id="active-time-note" class="mt-3 text-xs text-muted-foreground">
+            The time while the agent works, as the agents report it. The session time of the calendar is a different number: it also counts the waits for a person.
+          </p>
           <.how id="active-time-how">
             <p>
-              Claude Code reports both. Keyboard time is the time a person types. It is not the {String.downcase(
+              Claude Code reports both. Typing time is the time a person types. It is not the {String.downcase(
                 Metrics.name(:human_hours)
               )} of the answer above. Codex reports agent turn time only. Imported transcripts have neither.
             </p>
@@ -324,7 +355,7 @@ defmodule GearedWeb.AttentionLive do
     teams = Analytics.supervision_teams(load)
 
     Enum.flat_map(teams, fn t ->
-      [{t.team || "no team.name", nil, true, t}] ++
+      [{team_label(t.team), nil, true, t}] ++
         person_rows(Enum.filter(load, &(&1.team == t.team)), range_query)
     end)
   end
@@ -336,7 +367,7 @@ defmodule GearedWeb.AttentionLive do
         do: {r.person || "unknown", r.person && ~p"/people/#{r.person}?#{range_query}", false, r}
   end
 
-  # The turn classes of all teams as one row. Each turn belongs to one
+  # The prompt types of all teams as one row. Each turn belongs to one
   # team, so the counts add up.
   defp everyone_turns([]), do: []
 

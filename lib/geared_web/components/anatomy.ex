@@ -171,7 +171,9 @@ defmodule GearedWeb.Anatomy do
         </span>
       </div>
       <p class="text-xs text-muted-foreground">
-        Steering, Relaying and Other are the waits before the next human action, by the class of the next prompt. Agent running counts until 15 minutes after the last human action in a turn. The faint bar after it is the upper bound: the agent still ran, but nobody acted. Approvals have no time yet, so they are markers.
+        {Geared.Analytics.AttentionFlow.activity_label("steering")}, {Geared.Analytics.AttentionFlow.activity_label(
+          "relaying"
+        )} and Other are the waits before the next human action, by the type of the next prompt. Agent running counts until 15 minutes after the last human action in a turn. The faint bar after it is the upper bound: the agent still ran, but nobody acted. Approvals have no time yet, so they are markers.
       </p>
       <ul :if={@anatomy.later != []} id={"#{@id}-later"} class="text-xs text-muted-foreground">
         <li :for={l <- @anatomy.later}>

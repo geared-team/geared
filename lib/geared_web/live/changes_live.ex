@@ -500,7 +500,7 @@ defmodule GearedWeb.ChangesLive do
   defp name_label("skill"), do: "Skill name"
   defp name_label("model"), do: "Model name"
   defp name_label("rule"), do: "Tool"
-  defp name_label("config"), do: "Configuration fingerprint"
+  defp name_label("config"), do: "Configuration"
 
   # The known values of a kind, as {value, label}.
   defp known_values("skill", known), do: Enum.map(known.skill, &{&1, &1})

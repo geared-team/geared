@@ -73,7 +73,7 @@ defmodule Geared.Analytics.ActivityCalendarTest do
     # 03:05 to 03:10, then 15:00 to 15:30.
     assert c.agent == %{{7, 23} => 300.0, {1, 0} => 300.0, {1, 12} => 1800.0}
 
-    # Human steering: the waits, cut at the local midnight. The time while
+    # Human reply time: the waits, cut at the local midnight. The time while
     # the agent runs is not in it.
     assert c.human == %{{7, 23} => 300.0, {1, 0} => 300.0, {1, 12} => 600.0}
     total = c.human |> Map.values() |> Enum.sum()

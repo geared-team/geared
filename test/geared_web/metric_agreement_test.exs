@@ -187,7 +187,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
     {:ok, adoption, _} = live(conn, ~p"/adoption?range=30d")
     assert text(adoption, "#answer-text") =~ "2 people used the agents in the last 30 days"
-    assert text(context, "#answer-text") =~ "Context read again cost $"
+    assert text(context, "#answer-text") =~ "Repeated context cost $"
 
     deliveries = number(text(home, "#total-deliveries-value"), ~r/([\d,]+)/)
     assert deliveries > 0

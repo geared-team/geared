@@ -216,6 +216,7 @@ defmodule GearedWeb.SessionLive do
             <tbody>
               <tr
                 :for={row <- @rows}
+                :if={not empty_config?(row)}
                 class={[
                   "border-t border-border transition-colors hover:bg-muted",
                   failed?(row) && "text-destructive"
@@ -267,6 +268,10 @@ defmodule GearedWeb.SessionLive do
   defp failed?(%{kind: "tool_decision", data: %{"decision" => "reject"}}), do: true
   defp failed?(_), do: false
 
+  # A configuration row without a part tells nothing.
+  defp empty_config?(%{kind: "session_config"} = row), do: details(row) == ""
+  defp empty_config?(_row), do: false
+
   defp label(%{kind: "request"}), do: "Model request"
   defp label(%{kind: "tool_result"}), do: "Tool call"
   defp label(%{kind: "tool_decision"}), do: "Permission"
@@ -276,7 +281,11 @@ defmodule GearedWeb.SessionLive do
   defp label(%{kind: "subagent_start"}), do: "Subagent start"
   defp label(%{kind: "subagent_stop"}), do: "Subagent stop"
   defp label(%{kind: "skill"}), do: "Skill run"
-  defp label(%{kind: kind}), do: kind
+  defp label(%{kind: "tool_size"}), do: "Tool result"
+  defp label(%{kind: "session_config"}), do: "Configuration"
+
+  defp label(%{kind: kind}),
+    do: kind |> to_string() |> String.replace("_", " ") |> String.capitalize()
 
   defp details(%{kind: "request", data: d}) do
     tokens =
@@ -304,6 +313,19 @@ defmodule GearedWeb.SessionLive do
   defp details(%{kind: "prompt", data: d}), do: "#{d["prompt_length"]} characters"
   defp details(%{kind: "api_error", data: d}), do: "#{d["status_code"]}"
   defp details(%{kind: "skill", data: d}), do: d["skill"] || "a skill without a name"
+
+  defp details(%{kind: "tool_size", data: d}),
+    do:
+      Enum.join(
+        Enum.reject(
+          [d["tool"], d["result_bytes"] && "#{compact(d["result_bytes"])} bytes"],
+          &is_nil/1
+        ),
+        " · "
+      )
+
+  defp details(%{kind: "session_config", data: d}),
+    do: d |> Map.get("parts", %{}) |> Map.keys() |> Enum.sort() |> Enum.join(", ")
 
   defp details(%{data: d}),
     do:

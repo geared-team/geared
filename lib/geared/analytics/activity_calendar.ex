@@ -1,18 +1,20 @@
 defmodule Geared.Analytics.ActivityCalendar do
   @moduledoc """
-  Agent time and human time by weekday and hour of day, in the dashboard
-  time zone, for the activity calendar of the usage page.
+  Session time and human reply time by weekday and hour of day, in the
+  dashboard time zone, for the activity calendar of the attention page.
 
-  - Agent time: for each session and hour, the time from its first to its
+  - Session time (`agent`): for each session and hour, the time from its first to its
     last row in that hour (`session_hours`). All sessions count,
-    interactive and autonomous. Parallel sessions add up.
-  - Human steering: the waits before the prompts, the wait segments of
+    interactive and autonomous. Parallel sessions add up. It is not
+    the agent time that the agents report (`agent_seconds`), which
+    counts only the time while the agent works.
+  - Human reply time (`human`): the waits before the prompts, the wait segments of
     `Geared.Analytics.Timing.segments/2` (from the end of a turn to the
     human action that answers it, when that is 15 minutes or less), cut
     at the window and at each hour. The time of a person is the union of
     their parallel sessions in each hour, and a cell sums the people. The
-    time while the agent runs is not in this layer: it is agent time.
-  - Overnight and weekend agent time: the share of agent time on Saturday
+    time while the agent runs is not in this layer: it is session time.
+  - Overnight and weekend session time: the share of session time on Saturday
     and Sunday, and before 08:00 or from 20:00 on the other days.
 
   There is no calendar of one person.

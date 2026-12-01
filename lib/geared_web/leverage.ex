@@ -115,7 +115,7 @@ defmodule GearedWeb.Leverage do
            if(@attention.approvals_per_session,
              do: "#{Float.round(@attention.approvals_per_session, 1)} / session"
            ), nil},
-          {"Agents waiting for a person",
+          {"Agent waiting for a reply",
            if(@attention.waits > 0,
              do: "#{Float.round(@attention.wait_hours, 1)} h",
              else: "–"

@@ -49,6 +49,19 @@ defmodule Geared.Analytics.HealthTest do
     assert %DateTime{} = plain.signals.otel.at
   end
 
+  test "the skill list of each agent names the agent behind a gap" do
+    # Ana sends the list from Claude Code, and has a Codex session with a prompt and no list.
+    ana = %{"user_email" => "ana@example.com"}
+    hook("a1", "SessionStart", Map.put(ana, "geared_config", %{"skills" => []}))
+    hook("a2", "UserPromptSubmit", Map.put(ana, "prompt_id", "p1"), "codex")
+
+    rows = Health.rows(today())
+
+    assert Health.summary(rows).skills == {0, 1}
+    assert Health.by_agent(rows).skills == [{"claude_code", 1, 1}, {"codex", 0, 1}]
+    assert Health.coverage(today(), :skills) == [{"claude_code", 1, 1}, {"codex", 0, 1}]
+  end
+
   test "a signal that no agent of the person can send is unknown, not missing" do
     # Cursor sends the person in its hooks, a skill list, and prompt
     # features, but no permission mode and no OpenTelemetry here.

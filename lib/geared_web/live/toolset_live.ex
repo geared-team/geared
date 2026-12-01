@@ -5,9 +5,12 @@ defmodule GearedWeb.ToolsetLive do
   `docs/vision.md`:
 
   1. The question as the title.
-  2. The answer (`answer/2`): the tool with the most failures and its
-     base, and the failure rate of all tools against the period before,
-     from `Geared.Analytics.tool_results/1`. One freshness line.
+  2. The answer follows the kind. Tools (`answer/2`): the tool with the
+     most failures and its base, and the failure rate of all tools against
+     the period before, from `Geared.Analytics.tool_results/1`. MCP servers
+     (`mcp_answer/1`): the server with the most failures. Skills
+     (`skill_answer/1`): the skill with the most runs and the installed
+     skills that did not run. One freshness line.
   3. A kind switch (`kind`: `tool`, `mcp` or `skill`) and the charts of
      the kind: the most failures and the highest cost, or for skills the
      people who installed and ran each skill and the highest cost. For
@@ -159,6 +162,51 @@ defmodule GearedWeb.ToolsetLive do
     end
   end
 
+  @doc """
+  The answer of the MCP servers tab, from the server rows of
+  `Geared.Analytics.Mcp.page/1`: the server with the most failures with
+  its base, and the failures of all MCP servers.
+  """
+  def mcp_answer(servers) do
+    calls = Enum.sum_by(servers, & &1.calls)
+    failures = Enum.sum_by(servers, & &1.failures)
+    top = Enum.max_by(servers, &{&1.failures, &1.calls}, fn -> nil end)
+
+    cond do
+      calls == 0 ->
+        "No MCP call with a server name in this period."
+
+      failures == 0 ->
+        "No MCP call failed in this period: 0 of #{calls(calls)}."
+
+      true ->
+        "The MCP server #{top.server} had the most failures: #{Table.count(top.failures)} of #{calls(top.calls)} (#{Metrics.format(:tool_failure_rate, rate(top))}). " <>
+          "All MCP servers: #{Table.count(failures)} of #{calls(calls)} failed (#{Metrics.format(:tool_failure_rate, failures / calls)})."
+    end
+  end
+
+  @doc """
+  The answer of the skills tab, from the skill rows of the table: the
+  skill with the most runs and its people, and the installed skills that
+  nobody ran.
+  """
+  def skill_answer(skills) do
+    top = skills |> Enum.filter(&(&1.runs > 0)) |> Enum.max_by(&{&1.runs, &1.used}, fn -> nil end)
+    unused = Enum.count(skills, &(&1.installed > 0 and &1.used == 0))
+
+    ran =
+      if top,
+        do:
+          "#{top.name} ran the most: #{count(top.runs, "run")} by #{count(top.used, "person", "people")}.",
+        else: "No skill ran in this period."
+
+    cond do
+      skills == [] -> "No installed skill and no skill run in this period."
+      unused == 0 -> ran
+      true -> "#{ran} #{count(unused, "installed skill")} did not run."
+    end
+  end
+
   defp before(nil), do: ""
 
   defp before(rows) do
@@ -212,7 +260,7 @@ defmodule GearedWeb.ToolsetLive do
     |> assign(
       kind: kind,
       kinds: @kinds,
-      answer: answer(data.now, data.before),
+      answer: kind_answer(kind, data),
       tool_errors: %{
         calls: Enum.sum_by(data.now, & &1.calls),
         failures: Enum.sum_by(data.now, & &1.failures),
@@ -229,11 +277,21 @@ defmodule GearedWeb.ToolsetLive do
     |> assign_kind(kind, data.kind, filters)
   end
 
-  defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, _filters) do
+  # The answer follows the tab. It reads all rows of the kind, not the page of the table.
+  defp kind_answer("skill", data), do: skill_answer(data.kind.rows)
+  defp kind_answer("mcp", data), do: mcp_answer(data.kind.rows)
+  defp kind_answer(_kind, data), do: answer(data.now, data.before)
+
+  defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, filters) do
     by_cost = rows |> Enum.filter(&(&1.cost && &1.cost > 0)) |> Enum.sort_by(&(-&1.cost))
     a = page.aggregates
 
-    assign(socket,
+    socket
+    # The coverage reads every event of the window, so it loads after the page.
+    |> assign_async(:coverage, fn ->
+      {:ok, %{coverage: Geared.Analytics.Health.coverage(filters, :skills)}}
+    end)
+    |> assign(
       a: a,
       installed: Enum.take(a.skills, @chart_rows),
       loads: loads,
@@ -420,7 +478,7 @@ defmodule GearedWeb.ToolsetLive do
           gap={@gap}
           bucket={@bucket}
         />
-        <.skill_notes :if={@kind == "skill"} a={@a} />
+        <.skill_notes :if={@kind == "skill"} a={@a} coverage={@coverage} />
       </.card>
     </Layouts.app>
     """
@@ -839,18 +897,21 @@ defmodule GearedWeb.ToolsetLive do
   end
 
   attr :a, :map, required: true
+  attr :coverage, Phoenix.LiveView.AsyncResult, required: true
 
   defp skill_notes(assigns) do
     ~H"""
-    <p id="skills-coverage" class="mt-3 text-xs text-muted-foreground">
-      {@a.reporting} of {@a.active} active people sent a list of installed skills, and only they count as installed.
-      <.link
-        :if={@a.reporting < @a.active}
-        id="skills-health"
-        navigate={~p"/data-health"}
-        class="underline hover:text-foreground"
-      >Data health shows who does not send the skill list.</.link>
-    </p>
+    <.async_result :let={agents} assign={@coverage}>
+      <p id="skills-coverage" class="mt-3 text-xs text-muted-foreground">
+        {coverage_text(agents)}
+        <.link
+          :if={Enum.any?(agents, fn {_, p, a} -> p < a end)}
+          id="skills-health"
+          navigate={~p"/data-health"}
+          class="underline hover:text-foreground"
+        >Data health shows who does not send the skill list.</.link>
+      </p>
+    </.async_result>
     <p :if={@a.unnamed > 0} id="skills-unnamed" class="mt-2 text-xs text-muted-foreground">
       {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
     </p>
@@ -864,6 +925,26 @@ defmodule GearedWeb.ToolsetLive do
     """
   end
 
-  defp count(1, noun), do: "1 #{noun}"
-  defp count(n, noun), do: "#{Table.count(n)} #{noun}s"
+  @doc """
+  The people who sent a list of installed skills with each agent, from
+  `Geared.Analytics.Health.coverage/2`, the same numbers as the data
+  health page. Claude Code comes first, because the installed skills come
+  from its lists only.
+  """
+  def coverage_text([]),
+    do:
+      "No person had a session start with an agent that sends a skill list in the last 30 days of the period."
+
+  def coverage_text(agents) do
+    agents = Enum.sort_by(agents, fn {agent, _, _} -> agent != "claude_code" end)
+
+    "People who sent a skill list in the last 30 days of the period: " <>
+      GearedWeb.HealthLive.agents_line(agents) <>
+      ". Only the Claude Code lists count as installed."
+  end
+
+  defp count(n, noun), do: count(n, noun, "#{noun}s")
+
+  defp count(1, noun, _plural), do: "1 #{noun}"
+  defp count(n, _noun, plural), do: "#{Table.count(n)} #{plural}"
 end

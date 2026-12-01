@@ -290,7 +290,7 @@ defmodule GearedWeb.PeopleLive do
                   id={"habit-#{t.team || "none"}"}
                   class="border-t border-border"
                 >
-                  <td :if={@teams?} class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
+                  <td :if={@teams?} class="py-2.5 pr-4 text-sm">{team_label(t.team)}</td>
                   <td :for={stage <- Stages.stages()} class="py-2.5 pr-4 text-right tabular-nums">
                     <.link
                       :if={t.stages[stage] > 0}
@@ -329,7 +329,7 @@ defmodule GearedWeb.PeopleLive do
             class="mt-4 rounded-xl bg-muted/50 p-3 text-sm"
           >
             <p class="font-medium">
-              {if @teams?, do: "#{t.team || "no team.name"}, "}{if @teams?,
+              {if @teams?, do: "#{team_label(t.team)}, "}{if @teams?,
                 do: String.downcase(Stages.label(stage)),
                 else: Stages.label(stage)}: {length(names)}
             </p>
@@ -378,7 +378,7 @@ defmodule GearedWeb.PeopleLive do
                 id={"by-team-#{t.team || "none"}"}
                 class="border-t border-border"
               >
-                <td class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
+                <td class="py-2.5 pr-4 text-sm">{team_label(t.team)}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
                 <td class="py-2.5 text-right tabular-nums">
