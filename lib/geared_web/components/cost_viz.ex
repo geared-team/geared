@@ -281,9 +281,11 @@ defmodule GearedWeb.CostViz do
     {cell_w, cell_h, left, top} = {29, 22, 44, 18}
 
     layers =
-      for {key, label, color} <- [
-            {:agent, "Agent time", "var(--author-agent)"},
-            {:human, "Human steering", "var(--author-human)"}
+      for {key, label, color, note} <- [
+            {:agent, "Session time", "var(--author-agent)",
+             "Each session counts from its first to its last event in each hour, also while it waits for a person. It is not the agent time below, which counts only the time while the agent works."},
+            {:human, "Human reply time", "var(--author-human)",
+             "The wait from the end of a turn to the next prompt, up to 15 minutes. Parallel sessions of one person count once."}
           ] do
         cells = Map.fetch!(assigns.calendar, key)
         max = cells |> Map.values() |> Enum.max(fn -> 0 end)
@@ -292,6 +294,7 @@ defmodule GearedWeb.CostViz do
           key: key,
           label: label,
           color: color,
+          note: note,
           total: cells |> Map.values() |> Enum.sum(),
           legend: for(i <- 1..5, do: {step_opacity(i), max * i / 5}),
           cells:
@@ -421,8 +424,9 @@ defmodule GearedWeb.CostViz do
             style={"background: #{layer.color}; opacity: #{opacity}"}
           />
           <span>{hours(layer.legend |> List.last() |> elem(1))}</span>
-          <span class="ml-2">Total {hours(layer.total)}</span>
+          <span id={"#{@id}-#{layer.key}-total"} class="ml-2">Total {hours(layer.total)}</span>
         </div>
+        <p id={"#{@id}-#{layer.key}-note"} class="text-xs text-muted-foreground">{layer.note}</p>
         <details id={"#{@id}-#{layer.key}-table"} class="text-xs">
           <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
             Table view
@@ -451,7 +455,7 @@ defmodule GearedWeb.CostViz do
         </details>
       </div>
       <p id={"#{@id}-off-hours"} class="text-xs text-muted-foreground">
-        Overnight and weekend agent time: {pct(@off)} (Saturday, Sunday, and before 08:00 or from 20:00 on the other days).
+        Overnight and weekend session time: {pct(@off)} (Saturday, Sunday, and before 08:00 or from 20:00 on the other days).
       </p>
     </figure>
     """

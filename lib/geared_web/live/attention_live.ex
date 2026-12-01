@@ -187,7 +187,7 @@ defmodule GearedWeb.AttentionLive do
           <GearedWeb.CostViz.calendar id="calendar" calendar={calendar} />
         </.async_result>
         <p class="mt-2 text-xs text-muted-foreground">
-          Hours of the range in the {Analytics.timezone()} time zone, with human steering as the waits before prompts.
+          Hours of the range in the {Analytics.timezone()} time zone.
         </p>
       </.card>
 
@@ -278,12 +278,15 @@ defmodule GearedWeb.AttentionLive do
 
         <.card id="active-time" title="Active time">
           <.rows rows={[
-            {"Keyboard", duration(@measures["human_seconds"]), nil, nil},
-            {"Agent", duration(@measures["agent_seconds"]), nil, nil}
+            {"Typing time", duration(@measures["human_seconds"]), nil, nil},
+            {Metrics.name(:agent_time), duration(@measures["agent_seconds"]), nil, nil}
           ]} />
+          <p id="active-time-note" class="mt-3 text-xs text-muted-foreground">
+            The time while the agent works, as the agents report it. The session time of the calendar is a different number: it also counts the waits for a person.
+          </p>
           <.how id="active-time-how">
             <p>
-              Claude Code reports both. Keyboard time is the time a person types. It is not the {String.downcase(
+              Claude Code reports both. Typing time is the time a person types. It is not the {String.downcase(
                 Metrics.name(:human_hours)
               )} of the answer above. Codex reports agent turn time only. Imported transcripts have neither.
             </p>
