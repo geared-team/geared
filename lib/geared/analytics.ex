@@ -33,13 +33,19 @@ defmodule Geared.Analytics do
   alias Geared.Outcomes.PullRequest
 
   @doc """
-  The priced coverage of the spend of the filters: the `tokens` of all
-  model requests, the `priced_tokens` of the requests with a cost
-  (reported, or estimated from list prices), their `share` (nil without
-  tokens), and for each agent the main sessions of the window that have no
-  cost at any time (`unpriced`, the most first). Cursor sends no tokens and
-  no cost, so its sessions show only in `unpriced`. A row of a session
-  hour adds its tokens in the share of its priced requests.
+  The priced coverage of the spend of the filters:
+
+  - `sessions`: the main sessions with an event in the window, and
+    `session_share`, the share of them with a cost at any time (nil without
+    sessions). Cursor sends no tokens and no cost without OpenTelemetry, so
+    its sessions lower this share and not the share of the tokens.
+  - `unpriced`: for each agent, the main sessions of the window that have
+    no cost at any time, the most first.
+  - `tokens` of all model requests, `priced_tokens` of the requests with a
+    cost, and their `share` (nil without tokens). A row of a session hour
+    adds its tokens in the share of its priced requests.
+  - `cost` and `estimated`: the spend, and the part of it that Geared
+    estimated from tokens and list prices (`Geared.Activity.Prices`).
   """
   def priced(filters) do
     [t] =
@@ -48,9 +54,11 @@ defmodule Geared.Analytics do
         filters,
         """
         SELECT coalesce(sum(t), 0) AS tokens,
-          coalesce(sum(t * priced::float8 / requests) FILTER (WHERE requests > 0), 0) AS priced_tokens
+          coalesce(sum(t * priced::float8 / requests) FILTER (WHERE requests > 0), 0) AS priced_tokens,
+          coalesce(sum(cost), 0) AS cost, coalesce(sum(estimated_cost), 0) AS estimated,
+          count(DISTINCT root) FILTER (WHERE events > 0) AS sessions
         FROM (SELECT input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens AS t,
-          priced, requests FROM rows) r
+          priced, requests, cost, estimated_cost, root, events FROM rows) r
         """
       )
 
@@ -75,8 +83,11 @@ defmodule Geared.Analytics do
       |> Enum.map(fn {agent, n} -> %{agent: agent, sessions: n} end)
       |> Enum.sort_by(&{-&1.sessions, &1.agent})
 
+    without = Enum.sum_by(unpriced, & &1.sessions)
+
     Map.merge(t, %{
       share: if(t.tokens > 0, do: t.priced_tokens / t.tokens),
+      session_share: if(t.sessions > 0, do: (t.sessions - without) / t.sessions),
       unpriced: unpriced
     })
   end
@@ -430,6 +441,8 @@ defmodule Geared.Analytics do
   @doc """
   The tokens and the cost of each model and agent in the filters, the
   highest cost first. A model without a list price has the cost nil.
+  `estimated` is the part of the cost that is an estimate from tokens and
+  list prices, nil without one.
   """
   def models(filters) do
     Rollups.all(
@@ -438,7 +451,7 @@ defmodule Geared.Analytics do
       """
       SELECT model, agent,
         coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
-        sum(cost) AS cost
+        sum(cost) AS cost, sum(estimated_cost) AS estimated
       FROM rows GROUP BY model, agent
       ORDER BY sum(cost) DESC NULLS LAST, 3 DESC
       """
@@ -486,6 +499,20 @@ defmodule Geared.Analytics do
       "SELECT team, sum(cost) AS cost FROM rows WHERE requests > 0 GROUP BY team ORDER BY 2 DESC NULLS LAST"
     )
     |> Enum.map(&{&1.team, &1.cost})
+  end
+
+  @doc """
+  The part of the spend of each `person` or `team` in the filters that is
+  an estimate from tokens and list prices (`Geared.Activity.Prices`), as a
+  map. A key without an estimate is not in the map.
+  """
+  def estimated_by(filters, group) when group in ~w(person team) do
+    Rollups.all(
+      "session_hours",
+      filters,
+      "SELECT #{group} AS key, sum(estimated_cost) AS estimated FROM rows WHERE estimated_cost > 0 GROUP BY 1"
+    )
+    |> Map.new(&{&1.key, &1.estimated})
   end
 
   @doc """

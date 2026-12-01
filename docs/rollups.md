@@ -141,7 +141,8 @@ Known limits:
 
 - During a rolling deploy, nodes of the older release add rows but do not queue their sessions. If such a row has a time after `backfill_before`, no batch builds it. After such a deploy, set `backfill_before` to the current hour again, and the job builds the history again.
 - While a session is in the queue, a page builds it from raw rows, so its hours before the retention limit are missing until the job runs (at most a few seconds).
-- The price list, the tool categories and the timing limits are in the stored rows. After a change of one of them, set `backfill_before` to the current hour, so the job builds all rows again.
+- The tool categories and the timing limits are in the stored rows. After a change of one of them, set `backfill_before` to the current hour, so the job builds all rows again.
+- The price list is in the stored rows too, but a price change needs no step. `Geared.Rollups.reprice/0` compares the fingerprint of the price list with `rollup_state.prices` on each tick of the job. When they differ, it builds again the sessions with an estimated or unpriced request, in one transaction with the new fingerprint (section 21). The split of a reported cost by token type keeps the prices of its build until the session gets new rows.
 
 ## 10. Slower cells: causes and fixes
 
@@ -620,3 +621,38 @@ An earlier run on `geared_scale_phasec` (119,793 sessions, load average 11 to 18
 - The bootstrap of the impact (3 metrics, 2,000 samples) and of the trend (200 samples of 24 fits) takes less than 0.1 s.
 - The slowest queries at 13 weeks on `geared_scale_phasec`: the hour rows of `session_hours` (1.2 s), the MCP servers (1.1 s), the turns (0.8 s) and the human time (0.5 s), at the same time.
 - The demo data has 4 teams and 28 days: at most 16 team weeks, and fewer with 5 people. So the drivers page shows "Not enough data" there, and the change impact shows "Not enough data" for the platform change.
+
+## 21. Prices at build time
+
+Codex sends tokens and no cost. Before this change, ingest stored an estimate in each event (`cost_estimated`). A price that came later did not price the old events, and a corrected price did not change them.
+
+The design:
+
+- One cost rule (`Geared.Activity.Prices`): the cost that the agent reports (`cost_usd` without `cost_estimated`), else the tokens times the price of the model at the time of the request, else NULL. The rule ignores the estimates that older releases stored in the events, so no backfill of events is necessary.
+- Ingest stores the tokens only. The builders of `session_hours` and `session_hour_models` apply the rule through a price CTE (`Prices.sql/0`), so the edges of a window and the queued sessions get the current prices at read time. The session page runs the same SQL.
+- A price applies from a UTC date until the next price of the model (`config :geared, :model_prices`). A price without a date applies from the start of the data.
+- `rollup_state.prices` keeps the fingerprint of the price list of the last build. On each tick, `Geared.Rollups.reprice/0` compares it with the configuration. When they differ, it builds again the sessions with an estimated or unpriced request (`estimated_cost > 0 OR priced < requests` in `session_hours`), in one transaction with the new fingerprint. Pages read the old rows until the commit.
+- `session_hour_models` has a new column `estimated_cost`. The migration sets the fingerprint to NULL, so the first tick after the deploy builds those sessions again and fills the column.
+
+Pricing each page at read time would need every reader of the stored cost to join the requests with the prices. The hour and day rows do not keep the model, so that is a rewrite of most pages.
+
+Limits:
+
+- Rows older than the retention limit keep their prices, because their raw rows are gone.
+- The split of a reported cost by token type keeps the prices of its build. A change of an Anthropic price does not build the Claude Code sessions again.
+- The savings use the price of today, not the price at the time of the request.
+
+Timings on `geared_viz_scale` (96 people, 3.56 M events, 32,108 sessions, 6,371 of them with Codex estimates), read-only, with a load average of 8 to 9 from other work on the laptop:
+
+| Work | Before | After |
+|---|---|---|
+| `session_hours` builder for the 6,371 sessions | 3.1 to 6.4 s | 2.9 to 5.4 s |
+| `session_hour_models` builder for the 6,371 sessions | 0.68 s | 0.68 to 0.74 s |
+| Sessions to build again (`session_hours` query) | none | 0.05 s |
+| `Analytics.headline/1`, 7, 30 and 90 days | | 0.014, 0.032 and 0.057 s |
+| `Analytics.priced/1`, 7, 30 and 90 days | | 0.018, 0.040 and 0.069 s |
+| Session page, largest Codex session (198 events) | | 0.005 s |
+
+The first version of the price join read the model of every event and was about 10% slower for `session_hours`. The join now reads the model of the requests only.
+
+All builders for the 6,371 sessions took 40 s in one run (savings 17 s, spans 9 s, turns 5 s, hours 5 s) and 81 s in the next run. The load of the laptop was not recorded for these two runs. The delete and the insert were not timed on the shared database. So the first reprice after the deploy, or after a price change, takes 1 to 2 minutes on this data, under the rollup lock. On `geared_demo` it builds 86 sessions. The builder sums of cost before and after are equal on `geared_demo` ($9,224.26) and `geared_viz_scale` ($538,258.38). The estimates per event differ by less than 4e-13 USD in total.

@@ -50,13 +50,16 @@ defmodule GearedWeb.ContextLiveTest do
     # 5 requests read 1,000,000 tokens of context each.
     assert has_element?(view, "#tokens-cache_read", "5.0M")
     assert has_element?(view, "#tokens-output", "75.0k")
-    # The requests have no cost, so the answer says so, never $0.
-    assert has_element?(view, "#answer-text", "No model request had a cost in the last 7 days.")
-    assert has_element?(view, "#cost-waste", "No spend in this period.")
+    # The requests have no reported cost, so Geared estimates it from the
+    # list price: $0.20 for the context read and $0.30 for the output.
+    assert has_element?(
+             view,
+             "#by-type-priced-estimated",
+             "$2.50 (100%) of the spend is an estimate"
+           )
   end
 
-  test "a request without a stored cost is unpriced in the split too", %{conn: conn} do
-    # Ingested before its model had a price, so the request has no cost.
+  test "a request of a model without a price is unpriced in the split too", %{conn: conn} do
     Geared.Activity.insert(Geared.Activity.Event, [
       %{
         source: "otel",
@@ -67,7 +70,7 @@ defmodule GearedWeb.ContextLiveTest do
         session_id: "codex-unpriced",
         time: DateTime.add(DateTime.utc_now(), -3600),
         data: %{
-          "model" => "gpt-5.6-terra",
+          "model" => "gpt-unlisted",
           "input_tokens" => 1_000_000,
           "output_tokens" => 100_000,
           "cache_read_tokens" => 0,
@@ -79,8 +82,12 @@ defmodule GearedWeb.ContextLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/context?range=7d&person=bo@acme.dev")
 
+    # The request has no cost, so the answer says so, never $0.
+    assert has_element?(view, "#answer-text", "No model request had a cost in the last 7 days.")
+    assert has_element?(view, "#cost-waste", "No spend in this period.")
     assert has_element?(view, "#by-type", "not priced")
     refute has_element?(view, "#by-type", "$0.00")
+    assert has_element?(view, "#by-type-priced-sessions", "0 of 1 sessions (0%) have a cost")
     assert has_element?(view, "#by-type-priced-share", "0% of the tokens")
     assert has_element?(view, "#by-type-priced-codex", "Codex: 1 session without a cost")
     refute has_element?(view, "#by-type", "$2.00")

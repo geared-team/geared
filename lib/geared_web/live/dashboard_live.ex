@@ -82,6 +82,15 @@ defmodule GearedWeb.DashboardLive do
       csv: &(&1[:share] && &1.share * 100)
     }
 
+    # The part of the spend that is an estimate from tokens and list prices
+    # (`Geared.Activity.Prices`). The page shows it when a row has one.
+    estimated = %{
+      key: "estimated",
+      label: "Estimated (USD)",
+      numeric: true,
+      csv: &(&1[:estimated] || 0.0)
+    }
+
     sessions = %{key: "sessions", label: "Sessions", numeric: true, csv: & &1[:sessions]}
 
     case split do
@@ -95,7 +104,8 @@ defmodule GearedWeb.DashboardLive do
             csv: &(&1[:agent] && agent_label(&1.agent))
           },
           %{key: "tokens", label: "Tokens", numeric: true, csv: & &1[:tokens]},
-          spend
+          spend,
+          estimated
         ]
 
       "issue" ->
@@ -103,14 +113,15 @@ defmodule GearedWeb.DashboardLive do
           name,
           %{key: "prs", label: "Pull requests", numeric: true, csv: & &1.prs},
           %{key: "merged", label: "Merged", numeric: true, csv: & &1.merged},
-          spend
+          spend,
+          estimated
         ]
 
       split when split in ["repo", "agent"] ->
-        [name, sessions, spend, share]
+        [name, sessions, spend, estimated, share]
 
       _person_or_team ->
-        [name, spend, share]
+        [name, spend, estimated, share]
     end
   end
 
@@ -195,18 +206,31 @@ defmodule GearedWeb.DashboardLive do
        when split in ["person", "model", "team"] do
     total = Analytics.headline(filters).cost
 
-    {source, key, cost} =
+    {source, key, cost, estimates} =
       case split do
-        "person" -> {Overview.spend_by_person(filters), &elem(&1, 0), &elem(&1, 1)}
-        "team" -> {Analytics.cost_by_team(filters), &elem(&1, 0), &elem(&1, 1)}
-        "model" -> {Analytics.models(filters), & &1.model, & &1.cost}
+        "person" ->
+          {Overview.spend_by_person(filters), &elem(&1, 0), &elem(&1, 1),
+           Analytics.estimated_by(filters, "person")}
+
+        "team" ->
+          {Analytics.cost_by_team(filters), &elem(&1, 0), &elem(&1, 1),
+           Analytics.estimated_by(filters, "team")}
+
+        "model" ->
+          models = Analytics.models(filters)
+
+          {models, & &1.model, & &1.cost,
+           %{nil => models |> Enum.filter(&is_nil(&1.model)) |> Enum.sum_by(&(&1.estimated || 0))}}
       end
 
     allocation = Allocation.split(source, total, key, cost)
-    unassigned = unassigned(allocation.unassigned)
+    unassigned = allocation.unassigned |> unassigned() |> Map.put(:estimated, estimates[nil])
 
     %{
-      rows: Enum.map(allocation.rows, &row(split, &1, total, range, access)),
+      rows:
+        Enum.map(allocation.rows, fn r ->
+          split |> row(r, total, range, access) |> Map.put_new(:estimated, estimates[key.(r)])
+        end),
       footer: [
         if(split == "model",
           do: unassigned,
@@ -230,6 +254,7 @@ defmodule GearedWeb.DashboardLive do
           href: if(split == "repo", do: Filters.path(range, access, "/sessions", repo: r.name)),
           sessions: r.sessions,
           spend: r.cost,
+          estimated: r.estimated,
           share: r.cost && fraction(r.cost, c.total)
         }
       end
@@ -241,6 +266,8 @@ defmodule GearedWeb.DashboardLive do
       allocation.unassigned
       |> unassigned()
       |> Map.merge(%{
+        estimated:
+          max((c.estimated || 0.0) - Enum.sum_by(allocation.rows, &(&1.estimated || 0.0)), 0.0),
         share: fraction(allocation.unassigned, c.total),
         note:
           if(split == "repo",
@@ -249,7 +276,14 @@ defmodule GearedWeb.DashboardLive do
           )
       })
 
-    total = %{name: "All sessions", id: "total", href: nil, spend: c.total, total: true}
+    total = %{
+      name: "All sessions",
+      id: "total",
+      href: nil,
+      spend: c.total,
+      estimated: c.estimated,
+      total: true
+    }
 
     %{rows: rows, footer: [unassigned, total], coverage: allocation.coverage, total: c.total}
   end
@@ -264,7 +298,8 @@ defmodule GearedWeb.DashboardLive do
         href: nil,
         prs: i.prs,
         merged: i.merged,
-        spend: i.cost
+        spend: i.cost,
+        estimated: i.estimated
       }
     end
 
@@ -296,7 +331,8 @@ defmodule GearedWeb.DashboardLive do
       href: Filters.path(range, access, "/sessions", model: m.model, agent: m.agent),
       agent: m.agent,
       tokens: m.tokens,
-      spend: m.cost
+      spend: m.cost,
+      estimated: m.estimated
     }
 
   defp unassigned(spend), do: %{name: "Unassigned", id: "unassigned", href: nil, spend: spend}
@@ -423,11 +459,13 @@ defmodule GearedWeb.DashboardLive do
   defp name("agent", agent), do: agent_label(agent)
   defp name(_split, name), do: name
 
-  # The breakdown with the sorted rows of the current page of the table.
+  # The breakdown with the sorted rows of the current page of the table,
+  # and whether a row of any page has an estimated cost.
   defp page(split, range, access, now, table) do
     b = breakdown(split, range, access, now)
     {rows, table} = b.rows |> Table.sort(table, columns(split)) |> Table.slice(table)
-    Map.merge(b, %{rows: rows, table: table, split: split})
+    estimated? = Enum.any?(b.rows ++ b.footer, &((&1[:estimated] || 0) > 0))
+    Map.merge(b, %{rows: rows, table: table, split: split, estimated?: estimated?})
   end
 
   @impl true
@@ -687,7 +725,11 @@ defmodule GearedWeb.DashboardLive do
   # their own columns while a new split loads.
   defp breakdown_table(assigns) do
     %{split: split, table: table} = assigns.breakdown
-    assigns = assign(assigns, split: split, columns: columns(split), table: table)
+
+    columns =
+      Enum.filter(columns(split), &(&1.key != "estimated" or assigns.breakdown.estimated?))
+
+    assigns = assign(assigns, split: split, columns: columns, table: table)
 
     ~H"""
     <div :if={@table.total > 0} class="mb-3">
@@ -755,6 +797,9 @@ defmodule GearedWeb.DashboardLive do
   # A cell shows the CSV value of its column, with the format of money,
   # tokens and shares of `total`. A missing value is a dash.
   defp cell(%{key: "spend"}, row, _total), do: usd(row.spend)
+
+  defp cell(%{key: "estimated"}, row, _total),
+    do: if((row[:estimated] || 0) > 0, do: usd(row.estimated), else: "–")
 
   defp cell(%{key: "tokens"}, row, _total),
     do: if(row[:tokens], do: compact(row.tokens), else: "–")

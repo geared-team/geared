@@ -329,7 +329,7 @@ defmodule Geared.Analytics.Savings do
     model = d["model"]
     read = d["cache_read_tokens"] || 0
     list = Prices.estimate(model, d)
-    cost = d["cost_usd"]
+    cost = Prices.reported(d)
 
     %{
       key: r.key,
