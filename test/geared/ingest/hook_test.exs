@@ -57,7 +57,7 @@ defmodule Geared.Ingest.HookTest do
 
   test "reads the SHA and the URL that a new client sends, and the output of an old client" do
     # What the client sends for the commit and the pull request lines of
-    # client/tests/fixtures/claude_code_hooks.jsonl, and what an older
+    # tests/fixtures/claude_code_hooks.jsonl of geared-team/geared-cli, and what an older
     # client sent for the same commands. A pull request row has the tool
     # call ID in its key, so the old calls have other IDs.
     sent = %{
@@ -277,7 +277,7 @@ defmodule Geared.Ingest.HookTest do
            ]
 
     # Older clients sent the FNV-1a hash of the sorted names. The same value
-    # is in the client tests (client/tests/queue_test.rs).
+    # is in the client tests (tests/queue_test.rs of geared-team/geared-cli).
     three = Hook.rows(put_in(new, ["geared_config", "skills"], Enum.take(skills, 3)), @headers)
     assert [%{data: %{"parts" => %{"skills" => "9611a64aa83a1d7a"}}}] = three
 

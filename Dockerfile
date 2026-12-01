@@ -54,15 +54,14 @@ RUN mix deps.compile
 
 RUN mix assets.setup
 
-# The deploy job of CI puts the Geared client binaries and latest.json in
-# priv/client, and the server serves them at /install.sh and /client/. A
-# build without them works too: the Setup page then shows the manual steps.
+# The deploy job of CI puts the Geared client binaries and latest.json from
+# the newest release of geared-team/geared-cli in priv/client, and the
+# server serves them at /install.sh and /client/. A build without them works
+# too: the Setup page then shows the manual steps. The Setup page reads the
+# OpenCode plugin in priv/opencode at compile time.
 COPY priv priv
 
 COPY lib lib
-
-# The setup page shows the OpenCode plugin, and reads it at compile time.
-COPY client/opencode client/opencode
 
 # Compile the release
 RUN mix compile

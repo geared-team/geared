@@ -321,7 +321,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
 
   test "a session end within 15 minutes closes the last wait", %{at: at, filters: f} do
     # What the client sends for the last lines of
-    # client/tests/fixtures/claude_code_hooks.jsonl: a turn end, an
+    # tests/fixtures/claude_code_hooks.jsonl of geared-team/geared-cli: a turn end, an
     # idle_prompt notification about 60 s later, and the session end.
     prompt("a", at.(0), "ana@acme.com")
     stop("a", at.(3), "ana@acme.com")

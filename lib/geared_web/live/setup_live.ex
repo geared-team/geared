@@ -10,7 +10,7 @@ defmodule GearedWeb.SetupLive do
   alias Geared.{Accounts, Activity}
   alias GearedWeb.ClientController
 
-  @plugin_path Path.expand("../../../client/opencode/geared.ts", __DIR__)
+  @plugin_path Path.expand("../../../priv/opencode/geared.ts", __DIR__)
   @external_resource @plugin_path
   @opencode_plugin File.read!(@plugin_path)
 
@@ -261,8 +261,9 @@ defmodule GearedWeb.SetupLive do
             it sends only the commit SHA and the pull request URL, and for other tool calls only sizes.
           </:help>
           <:help>
-            Build it from the <code>client</code>
-            folder of the Geared repository with Rust, and put it on the PATH. Run
+            Install it with Homebrew on macOS or Linux, or download the binary for your system from the releases of
+            <a href="https://github.com/geared-team/geared-cli" class="underline">geared-team/geared-cli</a>
+            and put it on the PATH. The source is in the same repository. Run
             <code>geared status</code>
             to see the queue.
           </:help>
@@ -359,7 +360,7 @@ defmodule GearedWeb.SetupLive do
 
   defp client_install do
     """
-    cargo install --path client
+    brew install geared-team/tap/geared-cli
     geared status\
     """
   end

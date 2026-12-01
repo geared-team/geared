@@ -33,7 +33,7 @@ defmodule Geared.Analytics.TurnClassesTest do
     })
   end
 
-  # A hook event as the client sends it (`keep` in client/src/lib.rs).
+  # A hook event as the client sends it (`keep` in src/lib.rs of geared-team/geared-cli).
   defp hook(session, event, at, extra, agent \\ "claude_code") do
     Ingest.hook(
       Map.merge(%{"session_id" => session, "hook_event_name" => event}, extra),
