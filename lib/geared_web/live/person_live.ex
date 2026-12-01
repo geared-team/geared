@@ -3,8 +3,9 @@ defmodule GearedWeb.PersonLive do
   One person, as a coaching page. It follows the page anatomy of
   `docs/vision.md`:
 
-  1. The answer: one sentence with the delivered changes of the person,
-     their change, the spend and the human time.
+  1. The answer: the adoption stage of the person and its change from the
+     previous window, then the delivered changes, the spend and the human
+     time.
   2. The coaching summary: the adoption stage with the active days of each
      week (`Geared.Analytics.Stages`), the three totals of the person,
      Delivered (with the reverted or failed count), Spend and Human time,
@@ -14,9 +15,14 @@ defmodule GearedWeb.PersonLive do
      are the cells of `GearedWeb.Review.period/5` for the person, the same
      function as the cards of the home page.
   3. What to change: the findings for the person.
-  4. The changes per human hour week by week, as one line.
-  5. Rows: their recent sessions and agent pull requests, their agent
-     profile and their supervision load.
+  4. The skills of the person, installed and run, with a "Not used" mark,
+     and where the person gets stuck (`Geared.Analytics.People.stuck/1`):
+     tool failures, approvals by hand, interrupts and long waits.
+  5. The changes per human hour week by week, as one line.
+  6. Rows: their recent sessions and agent pull requests, their agent
+     profile and their agent work by week.
+
+  "Copy as text" copies the page as Markdown (`markdown/1`).
 
   The page has 3 charts: the active days, the practices and the weekly
   line. It ranks nobody: a median shows with its count of people, never
@@ -38,7 +44,7 @@ defmodule GearedWeb.PersonLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Accounts, Activity, Analytics}
-  alias Geared.Analytics.{People, Practices, Profile, SessionList, Stages}
+  alias Geared.Analytics.{People, Practices, Profile, SessionList, Skills, Stages}
 
   alias GearedWeb.{
     Freshness,
@@ -48,7 +54,8 @@ defmodule GearedWeb.PersonLive do
     PeopleSections,
     PeopleViz,
     Review,
-    Supervision
+    Supervision,
+    Table
   }
 
   @totals [:deliveries, :spend, :human_hours]
@@ -150,9 +157,15 @@ defmodule GearedWeb.PersonLive do
         findings: fn -> Analytics.findings(filters, period.overview, who) end,
         medians: fn -> People.medians(filters, team) end,
         practices: fn -> Practices.compare(filters, person, team) end,
-        stage: fn ->
-          Analytics.adoption(filters, [{person, team}]).persons[String.downcase(person)]
+        stage: fn -> stage_of(filters, person, team) end,
+        previous_stage: fn ->
+          case Analytics.previous_window(filters) do
+            nil -> nil
+            window -> stage_of(window, person, team).stage
+          end
         end,
+        skills: fn -> Skills.list(filters) end,
+        stuck: fn -> People.stuck(filters) end,
         weeks: fn -> People.trend(filters, trend_weeks(range)) end,
         profile: fn -> Profile.profile(filters) end,
         configs: fn -> Analytics.configs(filters) end,
@@ -170,7 +183,10 @@ defmodule GearedWeb.PersonLive do
       team: team,
       cells: hd(review.columns).cells,
       compared: period.previous != nil,
-      answer: answer(who, period.overview.total, period.previous, range, filters),
+      stage_change: stage_change(data.stage.stage, data.previous_stage, filters),
+      answer:
+        stage_answer(who, data.stage, data.previous_stage, filters) <>
+          " " <> answer(who, period.overview.total, period.previous, range, filters),
       # Without changes per human hour, the answer says why, as on the
       # home page.
       hint: if(ratio.value == "–", do: ratio.sentence),
@@ -179,6 +195,121 @@ defmodule GearedWeb.PersonLive do
       github?: period.context.github != :no_token,
       findings: Enum.map(data.findings, &Leverage.with_range(&1, range_query))
     )
+    |> then(&assign(&1, markdown: markdown(&1.assigns)))
+  end
+
+  defp stage_of(filters, person, team),
+    do: Analytics.adoption(filters, [{person, team}]).persons[String.downcase(person)]
+
+  # "Ana is in the regular stage, with 12 active days in the last 28 days,
+  # up from occasional 30 days earlier."
+  defp stage_answer(who, %{stage: "not_started"}, _previous, _filters),
+    do:
+      "#{String.capitalize(who)} #{if who == "you", do: "have", else: "has"} not started: no active day in the data."
+
+  defp stage_answer(who, stage, previous, filters) do
+    days =
+      if stage.stage == "lapsed",
+        do: "no active day",
+        else: "#{stage.days} active #{if stage.days == 1, do: "day", else: "days"}"
+
+    change = stage_change(stage.stage, previous, filters)
+
+    "#{String.capitalize(who)} #{if who == "you", do: "are", else: "is"} in the #{String.downcase(Stages.label(stage.stage))} stage, with #{days} in the last #{Stages.window_days()} days#{if change, do: ", " <> change}."
+  end
+
+  # The stage against the stage at the end of the previous window, in
+  # words, or nil when the data does not cover that window.
+  defp stage_change(_stage, nil, _filters), do: nil
+
+  defp stage_change(stage, previous, filters) do
+    earlier = "#{round(DateTime.diff(filters.until, filters.since) / 86_400)} days earlier"
+    was = String.downcase(Stages.label(previous))
+
+    cond do
+      Stages.rank(stage) > Stages.rank(previous) -> "up from #{was} #{earlier}"
+      Stages.rank(stage) < Stages.rank(previous) -> "down from #{was} #{earlier}"
+      true -> "the same as #{earlier}"
+    end
+  end
+
+  @doc """
+  The person page as Markdown, for "Copy as text": the name, the window,
+  the answer, the totals, the ratios next to the median, the skills and
+  where the person gets stuck. Links are absolute.
+  """
+  def markdown(assigns) do
+    %{person: person, cells: cells, medians: medians, team: team} = assigns
+    base = GearedWeb.Endpoint.url()
+
+    totals =
+      for m <- @totals ++ @ratios do
+        cell = cells[m]
+
+        median =
+          if m in @ratios && medians[m].median,
+            do: ", #{median_of(team)} #{Metrics.format(m, medians[m].median)}"
+
+        change = if cell.change, do: ", #{Metrics.change_text(cell.change)}"
+        "- #{Metrics.name(m)}: #{cell.value}#{change}#{median}"
+      end
+
+    Enum.join(
+      [
+        "# #{person}",
+        DateRange.label(assigns.range),
+        assigns.answer,
+        "## Totals",
+        Enum.join(totals, "\n"),
+        "## Skills",
+        skills_text(assigns.skills),
+        "## " <> stuck_title(assigns.who),
+        assigns.stuck |> stuck_lines() |> Enum.map_join("\n", &"- #{&1}"),
+        "#{base}/people/#{URI.encode_www_form(person)}?#{URI.encode_query(DateRange.query(assigns.range))}"
+      ],
+      "\n\n"
+    )
+  end
+
+  defp stuck_title("you"), do: "Where you get stuck"
+  defp stuck_title(who), do: "Where #{who} gets stuck"
+
+  defp skills_text(%{skills: []}), do: "No installed skill and no skill run."
+
+  defp skills_text(%{skills: skills}) do
+    Enum.map_join(skills, "\n", fn s -> "- #{s.name}: #{skill_state(s)}" end)
+  end
+
+  defp skill_state(%{installed: i, used: 0}) when i > 0, do: "Not used"
+  defp skill_state(%{sessions: n}), do: "ran in #{sessions(n)}"
+
+  defp sessions(1), do: "1 session"
+  defp sessions(n), do: "#{n} sessions"
+
+  @doc """
+  The lines of the card "Where this person gets stuck", from
+  `Geared.Analytics.People.stuck/1`.
+  """
+  def stuck_lines(stuck) do
+    failures =
+      if stuck.calls > 0,
+        do:
+          "Tool failures: #{stuck.failures} of #{stuck.calls} calls (#{Metrics.percent(stuck.failures / stuck.calls)})" <>
+            if(stuck.tools != [],
+              do: ". Most: " <> Enum.map_join(stuck.tools, ", ", &"#{&1.tool} #{&1.failures}"),
+              else: ""
+            ),
+        else: "Tool failures: no tool call"
+
+    turns =
+      if stuck.turns > 0,
+        do: [
+          "Interrupts: #{stuck.interrupted} of #{stuck.turns} turns",
+          "Long waits: #{stuck.long_waits} of #{stuck.turns} turns waited more than #{div(Geared.Analytics.Timing.away(), 60)} minutes for an answer"
+        ],
+        else: ["Interrupts and long waits: no turn with a human prompt"]
+
+    [failures, "Approvals by hand: #{stuck.approvals}" | turns]
   end
 
   # "You delivered 12 changes with agents in the last 30 days, 20% more
@@ -237,11 +368,14 @@ defmodule GearedWeb.PersonLive do
           </span>
         </:subtitle>
         <:actions>
+          <Table.copy id="person-copy" text="person-markdown" />
           <.button navigate={~p"/adoption"} variant="ghost">
             <.icon name="hero-arrow-left-micro" class="size-4" /> Adoption
           </.button>
         </:actions>
       </.page_header>
+
+      <pre id="person-markdown" class="hidden">{@markdown}</pre>
 
       <PageAnswer.answer range={@range} compared={@compared} synced={@synced}>
         {@answer}
@@ -259,6 +393,9 @@ defmodule GearedWeb.PersonLive do
               </span>
               <PeopleViz.sparkline id="stage-spark" weeks={@stage.weekly} />
             </div>
+            <p :if={@stage_change} id="stage-change" class="mt-2 text-sm font-medium">
+              {String.capitalize(@stage_change)}
+            </p>
             <p class="mt-3 text-sm">{stage_text(@stage)}</p>
             <p class="mt-2 text-xs text-muted-foreground">
               The bars show the active days of each of the last 8 weeks. An active day has a human prompt in an interactive session or a permission prompt answered by hand.
@@ -382,6 +519,78 @@ defmodule GearedWeb.PersonLive do
       </section>
 
       <Leverage.trim findings={@findings} title="What to change" synced={@synced} />
+
+      <div class="grid items-start gap-3 lg:grid-cols-2">
+        <.card id="skills" title="Skills">
+          <ul :if={@skills.skills != []} class="divide-y divide-border text-sm">
+            <li
+              :for={s <- @skills.skills}
+              id={"skill-#{s.name}"}
+              class="flex items-baseline justify-between gap-4 py-2"
+            >
+              <span class="truncate font-mono text-xs">{s.name}</span>
+              <span class="shrink-0 text-xs tabular-nums">
+                <span
+                  :if={s.installed > 0 and s.used == 0}
+                  id={"skill-#{s.name}-unused"}
+                  class="rounded bg-warning/15 px-1.5 py-0.5 text-warning"
+                >
+                  Not used
+                </span>
+                <.link
+                  :if={s.sessions > 0}
+                  navigate={
+                    ~p"/sessions?#{Map.merge(DateRange.query(@range), %{person: @person, skill: s.name})}"
+                  }
+                  class="text-muted-foreground hover:text-accent-ink"
+                >
+                  Ran in {sessions(s.sessions)}
+                </.link>
+              </span>
+            </li>
+          </ul>
+          <.empty :if={@skills.skills == []}>
+            No installed skill and no skill run in this period.
+          </.empty>
+          <p class="mt-3 text-xs text-muted-foreground">
+            <%= if @skills.reporting > 0 do %>
+              Installed: the skills in the list that the Geared client sends at each session start. Not used: installed, but no run in this period.
+            <% else %>
+              The Geared client of {@who} sends no list of installed skills, so the card shows only the skills that ran.
+            <% end %>
+          </p>
+        </.card>
+
+        <.card id="stuck" title={stuck_title(@who)}>
+          <ul class="divide-y divide-border text-sm">
+            <li
+              :for={{line, i} <- Enum.with_index(stuck_lines(@stuck))}
+              id={"stuck-#{i}"}
+              class="py-2"
+            >
+              {line}
+            </li>
+          </ul>
+          <p :if={@stuck.tools != []} class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            <.link
+              :for={t <- @stuck.tools}
+              id={"stuck-tool-#{t.tool}"}
+              navigate={
+                ~p"/tool-failures?#{Map.merge(DateRange.query(@range), %{person: @person, tool: t.tool})}"
+              }
+              class="text-accent-ink hover:underline"
+            >
+              {t.tool} failures
+            </.link>
+          </p>
+          <p class="mt-3 text-xs text-muted-foreground">
+            From the telemetry of the sessions of {@who} in this period. An interrupt stops the agent during a turn. A long wait is a turn that waited more than {div(
+              Geared.Analytics.Timing.away(),
+              60
+            )} minutes for the next prompt.
+          </p>
+        </.card>
+      </div>
 
       <.card
         id="trend"

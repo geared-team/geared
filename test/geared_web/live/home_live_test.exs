@@ -246,7 +246,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#total-deliveries-leverage", "4.00 / h")
     assert has_element?(view, "#by-team-platform", "4.00")
 
-    {:ok, people, _html} = live(conn, ~p"/adoption?range=7d")
+    {:ok, people, _html} = live(conn, ~p"/adoption?range=7d&outcomes=1")
     assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "4.00 / h")
 
     {:ok, person, _html} = live(conn, ~p"/people/lev@acme.dev?range=7d")

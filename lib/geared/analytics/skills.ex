@@ -49,15 +49,12 @@ defmodule Geared.Analytics.Skills do
   of each skill.
   """
   def page(filters) do
-    %{installed: installed, aliases: aliases, used: used, unnamed: unnamed} = runs(filters)
-
-    window_used = Enum.filter(used, &in_window?(&1.last, filters))
-    window_installed = Enum.filter(installed, &in_window?(&1.last, filters))
-    rows = skill_rows(window_installed, window_used, used)
+    %{aliases: aliases, unnamed: unnamed} = runs = runs(filters)
+    %{skills: rows, reporting: reporting} = window(runs, filters)
 
     aggregates = %{
       skills: rows,
-      reporting: window_installed |> Enum.map(& &1.person) |> people() |> length(),
+      reporting: reporting,
       active: filters |> active_people() |> length(),
       unnamed:
         unnamed
@@ -69,6 +66,23 @@ defmodule Geared.Analytics.Skills do
     }
 
     %{aggregates: aggregates}
+  end
+
+  @doc """
+  The skill rows of `page/1` and the people who sent a list
+  (`reporting`), without the cost: for the person page, with a person
+  filter.
+  """
+  def list(filters), do: filters |> runs() |> window(filters)
+
+  defp window(%{installed: installed, used: used}, filters) do
+    window_installed = Enum.filter(installed, &in_window?(&1.last, filters))
+    window_used = Enum.filter(used, &in_window?(&1.last, filters))
+
+    %{
+      skills: skill_rows(window_installed, window_used, used),
+      reporting: window_installed |> Enum.map(& &1.person) |> people() |> length()
+    }
   end
 
   @doc """

@@ -111,6 +111,43 @@ defmodule Geared.Analytics.People do
   end
 
   @doc """
+  Where the people of the filters get stuck, from the telemetry, for the
+  person page:
+
+  - `calls` and `failures`: all tool calls and the failed ones, and
+    `tools`, the 3 tools with the most failures (`Geared.Analytics.tool_results/1`).
+  - `approvals`: the approvals by hand
+    (`Geared.Analytics.Permissions.approvals_by_hand/1`).
+  - `turns`: the turns that a person started in interactive sessions in
+    the window, `interrupted`: those with an interrupt, and `long_waits`:
+    those whose answer came more than #{div(Timing.away(), 60)} minutes after
+    the end of the turn, the threshold of `Geared.Analytics.Timing`.
+  """
+  def stuck(filters) do
+    tools = Geared.Analytics.tool_results(filters)
+
+    [turns] =
+      Rollups.all(
+        "session_turns",
+        filters,
+        """
+        SELECT count(*) AS turns, count(*) FILTER (WHERE interrupts > 0) AS interrupted,
+          count(*) FILTER (WHERE answer_at - ended_at > interval '#{Timing.away()} seconds') AS long_waits
+        FROM rows
+        WHERE interactive AND NOT coalesce(agent_started, false)
+          AND started_at >= $1 AND started_at < $2
+        """
+      )
+
+    Map.merge(turns, %{
+      calls: Enum.sum_by(tools, & &1.calls),
+      failures: Enum.sum_by(tools, & &1.failures),
+      tools: tools |> Enum.filter(&(&1.failures > 0)) |> Enum.take(3),
+      approvals: Geared.Analytics.Permissions.approvals_by_hand(filters)
+    })
+  end
+
+  @doc """
   Adoption by team at the end of the window of the filters, from the
   stage of each person (`Geared.Analytics.Stages.people/3`). `extra`
   names more people as `{email, team}`, for example the rows of a table:
