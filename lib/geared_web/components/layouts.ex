@@ -337,7 +337,7 @@ defmodule GearedWeb.Layouts do
                 <.link
                   :if={admin?(@current_scope)}
                   id="teams-off-admin"
-                  navigate="/admin"
+                  navigate="/admin#data-teams"
                   class="font-medium text-accent-ink hover:underline"
                 >
                   Create teams on the Admin page.

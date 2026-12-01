@@ -164,6 +164,108 @@ defmodule Geared.Accounts do
   def create_team(attrs), do: %Team{admin_made: true} |> Team.changeset(attrs) |> Repo.insert()
 
   @doc """
+  The team names in the data, for the Admin page while teams are off. The
+  team and the person of a session are those of the rollups
+  (`Geared.Rollups`): the OpenTelemetry values when the session has them.
+  So a team made from a name gets the same sessions on every page.
+
+  Names that differ only in case or in spaces at the ends are one row. Each
+  row has:
+
+  - `spellings`: the names of the row as the data sends them, the most
+    used first.
+  - `name`: the first spelling that is a valid team name as it is, or nil.
+    Only data with exactly this name goes into the team.
+  - `people`: the number of people whose sessions carry the row.
+  - `shared`: how many of those people also send under another row.
+  - `last_seen`: the date of the newest event or session with the row.
+  """
+  def data_teams do
+    %{rows: rows} =
+      Repo.query!("""
+      SELECT team, person, max(first_at) FROM (
+        SELECT coalesce(max(otel_team), max(team)) AS team,
+          coalesce(max(otel_person), max(person)) AS person, min(first_at) AS first_at
+        FROM session_facts GROUP BY session_id
+      ) s
+      WHERE btrim(team) <> ''
+      GROUP BY team, person
+      """)
+
+    groups = Enum.group_by(rows, fn [team | _] -> team |> String.trim() |> String.downcase() end)
+
+    rows_of_person =
+      for {key, rows} <- groups, [_, person, _] <- rows, person, uniq: true, do: {person, key}
+
+    groups_per_person = Enum.frequencies_by(rows_of_person, &elem(&1, 0))
+    last_events = last_event_dates(Enum.map(rows, &hd/1))
+
+    groups
+    |> Enum.map(fn {_key, rows} ->
+      spellings =
+        rows
+        |> Enum.frequencies_by(&hd/1)
+        |> Enum.sort_by(fn {spelling, n} -> {-n, spelling} end)
+        |> Enum.map(&elem(&1, 0))
+
+      people = for [_, person, _] <- rows, person, uniq: true, do: person
+
+      %{
+        spellings: spellings,
+        name: Enum.find(spellings, &valid_team_name?/1),
+        people: length(people),
+        shared: Enum.count(people, &(groups_per_person[&1] > 1)),
+        last_seen:
+          rows
+          |> Enum.flat_map(fn [team, _, first_at] -> [first_at, last_events[team]] end)
+          |> Enum.reject(&is_nil/1)
+          |> Enum.max(NaiveDateTime, fn -> nil end)
+          |> then(&(&1 && NaiveDateTime.to_date(&1)))
+      }
+    end)
+    |> Enum.sort_by(&String.downcase(String.trim(hd(&1.spellings))))
+  end
+
+  # The time of the newest event of each team name, through the team index.
+  defp last_event_dates(names) do
+    %{rows: rows} =
+      Repo.query!(
+        """
+        SELECT t, (SELECT max(time) FROM events WHERE attributes->>'team.name' = t)
+        FROM unnest($1::text[]) t
+        """,
+        [Enum.uniq(names)]
+      )
+
+    Map.new(rows, &List.to_tuple/1)
+  end
+
+  defp valid_team_name?(name),
+    do: String.trim(name) == name and Team.changeset(%Team{}, %{name: name}).valid?
+
+  @doc """
+  Creates one team for each row of `data_teams/0` that has a valid name.
+  A team that the old setup page made with the same name becomes an admin
+  team. So `teams?/0` becomes true. Returns the number of teams.
+  """
+  def create_data_teams do
+    now = DateTime.utc_now(:second)
+
+    teams =
+      for %{name: name} <- data_teams(),
+          name,
+          do: %{name: name, admin_made: true, inserted_at: now, updated_at: now}
+
+    {count, _} =
+      Repo.insert_all(Team, teams,
+        on_conflict: {:replace, [:admin_made, :updated_at]},
+        conflict_target: :name
+      )
+
+    count
+  end
+
+  @doc """
   Removes a team and its members. Its tokens stay valid without a team, so
   their agents keep sending data.
   """

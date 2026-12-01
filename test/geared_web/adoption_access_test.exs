@@ -108,7 +108,7 @@ defmodule GearedWeb.AdoptionAccessTest do
 
       assert has_element?(
                view,
-               "#teams-off-admin[href='/admin']",
+               "#teams-off-admin[href='/admin#data-teams']",
                "Create teams on the Admin page."
              )
 

@@ -26,12 +26,16 @@ defmodule GearedWeb.AdminLive do
     assign(socket,
       users: users,
       teams: Accounts.list_teams(),
+      data_teams: if(Accounts.teams?(), do: [], else: Accounts.data_teams()),
       member_teams: member_teams,
       tokens: Accounts.list_ingest_tokens()
     )
   end
 
   defp token_form, do: to_form(%{"team_id" => "", "name" => ""}, as: :token)
+
+  # Names in quotes, so a space at the end shows.
+  defp quoted(names), do: Enum.map_join(names, ", ", &~s("#{&1}"))
 
   @impl true
   def handle_event("invite", %{"invite" => params}, socket) do
@@ -57,6 +61,17 @@ defmodule GearedWeb.AdminLive do
       {:error, changeset} ->
         {:noreply, assign(socket, team_form: to_form(changeset, as: :team))}
     end
+  end
+
+  def handle_event("create_data_teams", _params, socket) do
+    socket =
+      case Accounts.create_data_teams() do
+        0 -> put_flash(socket, :error, "None of the names can be a team name.")
+        1 -> put_flash(socket, :info, "Geared created 1 team.")
+        n -> put_flash(socket, :info, "Geared created #{n} teams.")
+      end
+
+    {:noreply, load(socket)}
   end
 
   def handle_event("delete_team", %{"id" => id}, socket) do
@@ -315,6 +330,67 @@ defmodule GearedWeb.AdminLive do
             </tbody>
           </table>
         </div>
+      </.card>
+
+      <.card :if={@data_teams != []} id="data-teams" title="Team names in your data">
+        <p class="mb-3 text-sm text-muted-foreground">
+          Teams are off, so the pages show the whole org. Create these teams to turn on the team filter and the team breakdowns.
+        </p>
+        <details class="mb-4 text-sm text-muted-foreground">
+          <summary class="cursor-pointer">How a team gets its data</summary>
+          <p class="mt-2 max-w-3xl">
+            A team gets every session that carries its name, from the agent or from the ingest token. You do not need to add people to the team. Add a person to a team only to show them in its roster before they send data.
+          </p>
+        </details>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Name</.th>
+                <.th>People</.th>
+                <.th>Last seen</.th>
+                <.th>Note</.th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={{row, i} <- Enum.with_index(@data_teams)}
+                id={"data-team-#{i}"}
+                class="border-t border-border align-top"
+              >
+                <td class="py-2.5 pr-4">{row.name || hd(row.spellings)}</td>
+                <td class="py-2.5 pr-4 tabular-nums">{row.people}</td>
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
+                  {row.last_seen && Calendar.strftime(row.last_seen, "%b %-d, %Y")}
+                </td>
+                <td class="space-y-1 py-2.5 text-xs text-muted-foreground">
+                  <p :if={is_nil(row.name)} id={"data-team-#{i}-invalid"}>
+                    Not a valid team name. Use letters, digits, dots, dashes and underscores.
+                  </p>
+                  <p :if={row.name && length(row.spellings) > 1} id={"data-team-#{i}-spellings"}>
+                    Also sent as {quoted(List.delete(row.spellings, row.name))}. Only the data sent as {quoted(
+                      [row.name]
+                    )} goes into the team.
+                  </p>
+                  <p :if={row.shared > 0} id={"data-team-#{i}-shared"}>
+                    {if row.shared == 1,
+                      do: "1 person also sends",
+                      else: "#{row.shared} people also send"} under another name.
+                  </p>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <.button
+          :if={Enum.any?(@data_teams, & &1.name)}
+          id="create-data-teams"
+          variant="primary"
+          class="mt-4"
+          phx-click="create_data_teams"
+        >
+          Create these teams
+        </.button>
       </.card>
 
       <.card id="teams" title="Teams (optional)" class="max-w-3xl">
