@@ -99,4 +99,25 @@ defmodule GearedWeb.PersonPageTest do
     assert markdown =~ "- deploy: Not used"
     assert markdown =~ "Tool failures: 1 of 2 calls"
   end
+
+  test "the stage answer names the window of a past range", %{conn: conn} do
+    at = DateTime.to_unix(DateTime.utc_now()) - 2 * 86_400
+
+    for {event, offset} <- [{"UserPromptSubmit", 0}, {"Stop", 600}] do
+      Ingest.hook(
+        %{"session_id" => "b1", "hook_event_name" => event, "user_email" => "bo@acme.dev"},
+        %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{at + offset}"}
+      )
+    end
+
+    to = Date.add(Date.utc_today(), -1)
+    range = %{from: Date.to_iso8601(Date.add(to, -6)), to: Date.to_iso8601(to)}
+    {:ok, view, _} = live(conn, ~p"/people/bo@acme.dev?#{range}")
+
+    assert has_element?(
+             view,
+             "#answer-text",
+             "Bo is in the tried stage, with 1 active day in the 28 days to #{Calendar.strftime(to, "%b %-d")}."
+           )
+  end
 end

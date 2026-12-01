@@ -23,9 +23,10 @@ defmodule GearedWeb.AdoptionPeopleTest do
     Geared.Ingest.ingest("logs", body)
   end
 
-  # An interactive session with one human prompt an hour ago: one active day.
-  defp prompt(session, email) do
-    at = DateTime.to_unix(DateTime.utc_now()) - 3600
+  # An interactive session with one human prompt `ago` seconds ago: one
+  # active day. `headers` can add a team.
+  defp prompt(session, email, ago \\ 3600, headers \\ %{}) do
+    at = DateTime.to_unix(DateTime.utc_now()) - ago
 
     for {event, offset, extra} <- [
           {"UserPromptSubmit", 0, %{"prompt_id" => "#{session}-1", "prompt_origin" => "human"}},
@@ -36,7 +37,10 @@ defmodule GearedWeb.AdoptionPeopleTest do
           %{"session_id" => session, "hook_event_name" => event, "user_email" => email},
           extra
         ),
-        %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{at + offset}"}
+        Map.merge(headers, %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-time" => "#{at + offset}"
+        })
       )
     end
   end
@@ -89,5 +93,31 @@ defmodule GearedWeb.AdoptionPeopleTest do
 
     view |> element("#people-filter-clear") |> render_click()
     assert length(row_ids(view)) == 3
+  end
+
+  test "a stage list has the people without a session in the range", %{conn: conn} do
+    prompt("a1", "ana@acme.dev")
+    prompt("c1", "cy@acme.dev", 10 * 86_400)
+
+    # cy has no session in the last 7 days, so no row without the filter.
+    {:ok, view, _} = live(conn, ~p"/adoption?range=7d")
+    assert row_ids(view) == ["person-numbers-ana@acme.dev"]
+    assert has_element?(view, "#habit-none-tried", "2")
+
+    view |> element("#habit-none-tried") |> render_click()
+    assert has_element?(view, "#people-filter", "Tried: 2 people")
+    assert row_ids(view) == ["person-numbers-ana@acme.dev", "person-numbers-cy@acme.dev"]
+  end
+
+  test "with teams, the stage count of a team lists the people of that team", %{conn: conn} do
+    Geared.AccountsFixtures.team_fixture("web")
+    prompt("a1", "ana@acme.dev", 3600, %{"x-geared-team" => "web"})
+    prompt("b1", "bo@acme.dev", 3600, %{"x-geared-team" => "api"})
+
+    {:ok, view, _} = live(conn, ~p"/adoption")
+    view |> element("#habit-web-tried") |> render_click()
+    assert_patch(view, "/adoption?stage=tried&stage_team=web")
+    assert has_element?(view, "#people-filter", "web, tried: 1 person")
+    assert row_ids(view) == ["person-numbers-ana@acme.dev"]
   end
 end

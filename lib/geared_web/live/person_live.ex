@@ -185,7 +185,7 @@ defmodule GearedWeb.PersonLive do
       compared: period.previous != nil,
       stage_change: stage_change(data.stage.stage, data.previous_stage, filters),
       answer:
-        stage_answer(who, data.stage, data.previous_stage, filters) <>
+        stage_answer(who, data.stage, data.previous_stage, range, filters) <>
           " " <> answer(who, period.overview.total, period.previous, range, filters),
       # Without changes per human hour, the answer says why, as on the
       # home page.
@@ -203,11 +203,11 @@ defmodule GearedWeb.PersonLive do
 
   # "Ana is in the regular stage, with 12 active days in the last 28 days,
   # up from occasional 30 days earlier."
-  defp stage_answer(who, %{stage: "not_started"}, _previous, _filters),
+  defp stage_answer(who, %{stage: "not_started"}, _previous, _range, _filters),
     do:
       "#{String.capitalize(who)} #{if who == "you", do: "have", else: "has"} not started: no active day in the data."
 
-  defp stage_answer(who, stage, previous, filters) do
+  defp stage_answer(who, stage, previous, range, filters) do
     days =
       if stage.stage == "lapsed",
         do: "no active day",
@@ -215,7 +215,7 @@ defmodule GearedWeb.PersonLive do
 
     change = stage_change(stage.stage, previous, filters)
 
-    "#{String.capitalize(who)} #{if who == "you", do: "are", else: "is"} in the #{String.downcase(Stages.label(stage.stage))} stage, with #{days} in the last #{Stages.window_days()} days#{if change, do: ", " <> change}."
+    "#{String.capitalize(who)} #{if who == "you", do: "are", else: "is"} in the #{String.downcase(Stages.label(stage.stage))} stage, with #{days} in the #{DateRange.trailing(range, "#{Stages.window_days()} days")}#{if change, do: ", " <> change}."
   end
 
   # The stage against the stage at the end of the previous window, in
@@ -223,7 +223,12 @@ defmodule GearedWeb.PersonLive do
   defp stage_change(_stage, nil, _filters), do: nil
 
   defp stage_change(stage, previous, filters) do
-    earlier = "#{round(DateTime.diff(filters.until, filters.since) / 86_400)} days earlier"
+    earlier =
+      case round(DateTime.diff(filters.until, filters.since) / 86_400) do
+        days when days <= 1 -> "1 day earlier"
+        days -> "#{days} days earlier"
+      end
+
     was = String.downcase(Stages.label(previous))
 
     cond do
@@ -302,14 +307,22 @@ defmodule GearedWeb.PersonLive do
         else: "Tool failures: no tool call"
 
     turns =
-      if stuck.turns > 0,
-        do: [
-          "Interrupts: #{stuck.interrupted} of #{stuck.turns} turns",
-          "Long waits: #{stuck.long_waits} of #{stuck.turns} turns waited more than #{div(Geared.Analytics.Timing.away(), 60)} minutes for an answer"
-        ],
-        else: ["Interrupts and long waits: no turn with a human prompt"]
+      cond do
+        stuck.turns == 0 ->
+          ["Interrupts and long waits: no turn with a human prompt"]
+
+        stuck.ended == 0 ->
+          ["Interrupts: not collected, the turns have no end from the hook", long_waits(stuck)]
+
+        true ->
+          ["Interrupts: #{stuck.interrupted} of #{stuck.ended} turns", long_waits(stuck)]
+      end
 
     [failures, "Approvals by hand: #{stuck.approvals}" | turns]
+  end
+
+  defp long_waits(stuck) do
+    "Long waits: #{stuck.long_waits} of #{stuck.turns} turns waited more than #{div(Geared.Analytics.Timing.away(), 60)} minutes for an answer"
   end
 
   # "You delivered 12 changes with agents in the last 30 days, 20% more
@@ -584,7 +597,7 @@ defmodule GearedWeb.PersonLive do
             </.link>
           </p>
           <p class="mt-3 text-xs text-muted-foreground">
-            From the telemetry of the sessions of {@who} in this period. An interrupt stops the agent during a turn. A long wait is a turn that waited more than {div(
+            An interrupt stops the agent during a turn, and only the hook sends it. A long wait is a turn that waited more than {div(
               Geared.Analytics.Timing.away(),
               60
             )} minutes for the next prompt.

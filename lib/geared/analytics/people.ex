@@ -119,9 +119,12 @@ defmodule Geared.Analytics.People do
   - `approvals`: the approvals by hand
     (`Geared.Analytics.Permissions.approvals_by_hand/1`).
   - `turns`: the turns that a person started in interactive sessions in
-    the window, `interrupted`: those with an interrupt, and `long_waits`:
-    those whose answer came more than #{div(Timing.away(), 60)} minutes after
-    the end of the turn, the threshold of `Geared.Analytics.Timing`.
+    the window, and `long_waits`: those whose answer came more than
+    #{div(Timing.away(), 60)} minutes after the end of the turn, the
+    threshold of `Geared.Analytics.Timing`.
+  - `ended`: the turns with a known end (`end_status`, from the hook), and
+    `interrupted`: those that ended with an interrupt. Without the hook,
+    `ended` is 0 and the interrupts are not collected.
   """
   def stuck(filters) do
     tools = Geared.Analytics.tool_results(filters)
@@ -131,7 +134,8 @@ defmodule Geared.Analytics.People do
         "session_turns",
         filters,
         """
-        SELECT count(*) AS turns, count(*) FILTER (WHERE interrupts > 0) AS interrupted,
+        SELECT count(*) AS turns, count(*) FILTER (WHERE end_status IS NOT NULL) AS ended,
+          count(*) FILTER (WHERE end_status = 'interrupted') AS interrupted,
           count(*) FILTER (WHERE answer_at - ended_at > interval '#{Timing.away()} seconds') AS long_waits
         FROM rows
         WHERE interactive AND NOT coalesce(agent_started, false)

@@ -451,7 +451,7 @@ defmodule GearedWeb.PeopleLive do
           range={@range}
         />
         <p class="mt-2 text-xs text-muted-foreground">
-          The table shows adoption first. "Show outcomes" adds the changes per human hour, the cost per change, the reverted or failed share and the median size. The small bars compare each person with the largest value in the table.
+          "Show outcomes" adds the changes per human hour, the cost per change, the reverted or failed share and the median size. The small bars compare each person with the largest value in the table.
         </p>
       </.card>
 
