@@ -22,10 +22,10 @@ defmodule Geared.Analytics.AttentionFlow do
      after the end of the window keeps the class of that prompt. The wait
      includes the time that the person reads and checks the agent output.
      Relaying comes from the shape of the prompt, so it is a heuristic.
-     Approving has no time yet, because Geared collects no time blocked on
-     an approval. Its time stays inside Agent running, and the page shows
-     the count of approvals by hand
-     (`Geared.Analytics.Permissions.approvals_by_hand/1`).
+     Approving is not a column: the wait for a permission decision is
+     inside a turn, so its time stays inside Agent running. The page shows
+     the count of approvals by hand and the measured wait
+     (`Geared.Analytics.Permissions.waits/1`).
   3. Session: delivered (a merged agent pull request or a direct push,
      at any time, also through a Codex thread of the session), committed
      only, or no commit.

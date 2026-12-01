@@ -288,55 +288,11 @@ defmodule Geared.Rollups do
     """
   end
 
-  # One row for each permission prompt (`Geared.Analytics.Permissions`):
-  # a decision by hand, or a prompt that opened and got no decision. The
-  # hook `PermissionRequest` gives the time when a prompt opens. Today it
-  # sends no call ID, so the open of a decision by hand is the latest open
-  # of the same session and tool before it, when no other decision by hand
-  # of that tool came between them. `wait` is the seconds from the open to
-  # the decision, or NULL when the decision has no open. An open without
-  # a decision by hand before the next open of its tool is a row with no
-  # decision and no wait. The lookups read the raw rows of the whole
-  # session, so a window edge does not cut a pair.
+  # One row for each permission prompt of `prompts/1`, in the hour of its
+  # decision, or of its open when it has no decision.
   def build("session_hour_prompts", filter) do
-    same = fn a, b ->
-      "#{a}.session_id = #{b}.session_id AND #{a}.data->>'tool' IS NOT DISTINCT FROM #{b}.data->>'tool'"
-    end
-
-    by_hand = fn a -> "#{a}.kind = 'tool_decision' AND #{a}.data->>'decided_by' = 'user'" end
-
     """
-    WITH #{events(filter, ["tool_decision", "permission_request"])},
-    p AS (
-      SELECT e.session_id, e.time, e.data->>'tool' AS tool,
-        coalesce(e.data->>'command', c.command) AS command, e.data->>'decision' AS decision,
-        extract(epoch FROM e.time - o.time)::float8 AS wait
-      FROM e
-      LEFT JOIN LATERAL (
-        SELECT max(t.data->>'command') AS command FROM events t
-        WHERE t.kind = 'tool_result' AND t.session_id = e.session_id
-          AND t.data->>'call_id' = e.data->>'call_id'
-      ) c ON true
-      LEFT JOIN LATERAL (
-        SELECT r.time FROM events r
-        WHERE r.kind = 'permission_request' AND #{same.("r", "e")} AND r.time <= e.time
-        ORDER BY r.time DESC LIMIT 1
-      ) o ON NOT EXISTS (
-        SELECT 1 FROM events d
-        WHERE #{by_hand.("d")} AND #{same.("d", "e")} AND d.time >= o.time AND (d.time, d.id) < (e.time, e.id)
-      )
-      WHERE #{by_hand.("e")}
-      UNION ALL
-      SELECT e.session_id, e.time, e.data->>'tool', NULL, NULL, NULL FROM e
-      WHERE e.kind = 'permission_request' AND NOT EXISTS (
-        SELECT 1 FROM events d
-        WHERE #{by_hand.("d")} AND #{same.("d", "e")} AND d.time >= e.time
-          AND NOT EXISTS (
-            SELECT 1 FROM events n
-            WHERE n.kind = 'permission_request' AND #{same.("n", "e")} AND n.time > e.time AND n.time <= d.time
-          )
-      )
-    ),
+    WITH #{prompts(filter)},
     #{facts("SELECT DISTINCT session_id FROM p")}
     SELECT #{session_select("p")}, date_trunc('hour', p.time), p.tool, p.command, p.decision, p.wait
     FROM p #{facts_join("p")}
@@ -548,6 +504,63 @@ defmodule Geared.Rollups do
   # facts of the session are in the key, so the rows of hours with other
   # facts stay apart.
   @day_key ~w(interactive committed delivered)
+
+  @doc """
+  SQL for the query `p` of the permission prompts in the raw rows that
+  match `filter` (`Geared.Analytics.Permissions`), to follow a `WITH`:
+  one row for each decision by hand, and for each prompt that opened and
+  got no decision, with `session_id`, `time`, `tool`, `command`,
+  `decision` (NULL without a decision) and `wait` in seconds.
+
+  The hook `PermissionRequest` gives the time when a prompt opens. Today
+  it sends no call ID, so the open of a decision by hand is the latest
+  open of the same session and tool before it, when no other decision by
+  hand of that tool came between them. `wait` is NULL when the decision
+  has no open. An open without a decision by hand before the next open of
+  its tool is a row with no decision and no wait. The lookups read the
+  raw rows of the whole session, so a window edge does not cut a pair.
+  """
+  def prompts(filter) do
+    same = fn a, b ->
+      "#{a}.session_id = #{b}.session_id AND #{a}.data->>'tool' IS NOT DISTINCT FROM #{b}.data->>'tool'"
+    end
+
+    by_hand = fn a -> "#{a}.kind = 'tool_decision' AND #{a}.data->>'decided_by' = 'user'" end
+
+    """
+    #{events(filter, ["tool_decision", "permission_request"])},
+    p AS (
+      SELECT e.session_id, e.time, e.data->>'tool' AS tool,
+        coalesce(e.data->>'command', c.command) AS command, e.data->>'decision' AS decision,
+        extract(epoch FROM e.time - o.time)::float8 AS wait
+      FROM e
+      LEFT JOIN LATERAL (
+        SELECT max(t.data->>'command') AS command FROM events t
+        WHERE t.kind = 'tool_result' AND t.session_id = e.session_id
+          AND t.data->>'call_id' = e.data->>'call_id'
+      ) c ON true
+      LEFT JOIN LATERAL (
+        SELECT r.time FROM events r
+        WHERE r.kind = 'permission_request' AND #{same.("r", "e")} AND r.time <= e.time
+        ORDER BY r.time DESC LIMIT 1
+      ) o ON NOT EXISTS (
+        SELECT 1 FROM events d
+        WHERE #{by_hand.("d")} AND #{same.("d", "e")} AND d.time >= o.time AND (d.time, d.id) < (e.time, e.id)
+      )
+      WHERE #{by_hand.("e")}
+      UNION ALL
+      SELECT e.session_id, e.time, e.data->>'tool', NULL, NULL, NULL FROM e
+      WHERE e.kind = 'permission_request' AND NOT EXISTS (
+        SELECT 1 FROM events d
+        WHERE #{by_hand.("d")} AND #{same.("d", "e")} AND d.time >= e.time
+          AND NOT EXISTS (
+            SELECT 1 FROM events n
+            WHERE n.kind = 'permission_request' AND #{same.("n", "e")} AND n.time > e.time AND n.time <= d.time
+          )
+      )
+    )
+    """
+  end
 
   defp days_sql do
     values =

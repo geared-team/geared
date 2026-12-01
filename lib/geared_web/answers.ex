@@ -401,9 +401,10 @@ defmodule GearedWeb.Answers do
 
   @doc """
   The answer of the permissions page. `removable` is the count of the
-  approvals by hand that a suggested allow rule would remove.
+  approvals by hand that a suggested allow rule would remove, and
+  `saved_seconds` their measured wait.
   """
-  def permissions(now, before, removable, range, filters) do
+  def permissions(now, before, removable, saved_seconds, range, filters) do
     prompts =
       if now == 1,
         do: "1 tool permission prompt",
@@ -411,7 +412,8 @@ defmodule GearedWeb.Answers do
 
     "People approved #{prompts} by hand #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:approvals_by_hand, now, before, filters)}." <>
       if(removable > 0,
-        do: " The allow rules that Geared suggests below would remove #{removable} of them.",
+        do:
+          " The allow rules that Geared suggests below would remove #{removable} of them#{if saved_seconds > 0, do: " and #{GearedWeb.Format.duration(saved_seconds)} of measured waiting"}.",
         else: ""
       )
   end

@@ -12,8 +12,9 @@ defmodule Geared.Analytics.SessionAnatomy do
       of the session closes is Other.
     - Agent running: the Agent running segments. The rest of each turn is
       the upper bound, the in-turn time without the cap.
-  - Approvals: the decisions by hand, as markers. Geared has no time for an
-    approval yet.
+  - Approvals: the decisions by hand, as markers at the decision. The title
+    has the wait from the open of the prompt (`Geared.Rollups.prompts/1`),
+    when the prompt has a wait time.
   - Tool calls: one lane for each of the most used tools, and one for the
     others. A call runs from its end minus its duration to its end.
   - Subagents: each Claude Code subagent from its start to its stop, and
@@ -56,7 +57,7 @@ defmodule Geared.Analytics.SessionAnatomy do
         lanes =
           human_lanes(turns) ++
             [
-              lane("approvals", "Approvals", :markers, approvals(events)),
+              lane("approvals", "Approvals", :markers, approvals(session_id)),
               lane("subagents", "Subagents", :bars, subagents(session_id, events))
             ] ++
             tool_lanes(events) ++ [lane("commits", "Commits", :markers, commits(events))]
@@ -185,9 +186,17 @@ defmodule Geared.Analytics.SessionAnatomy do
 
   defp outside(t), do: [{t.started_at, t.ended_at}]
 
-  defp approvals(events) do
-    for %{kind: "tool_decision", data: %{"decided_by" => "user"} = d} = e <- events do
-      %{s: e.time, f: e.time, title: "#{d["tool"]} #{verb(d["decision"])} by hand"}
+  defp approvals(session_id) do
+    %{rows: rows} =
+      Repo.query!(
+        "WITH #{Rollups.prompts("session_id = $1")} SELECT time, tool, decision, wait FROM p WHERE decision IS NOT NULL ORDER BY time",
+        [session_id]
+      )
+
+    for [time, tool, decision, wait] <- rows do
+      at = DateTime.from_naive!(time, "Etc/UTC")
+      waited = if wait, do: " after a wait of #{duration(wait * 1000)}"
+      %{s: at, f: at, title: "#{tool} #{verb(decision)} by hand#{waited}"}
     end
   end
 
