@@ -332,7 +332,17 @@ defmodule GearedWeb.Layouts do
               class="flex items-center gap-1.5 text-sm text-muted-foreground"
             >
               <.icon name="hero-information-circle-micro" class="size-4 shrink-0" />
-              Teams are off. This page shows the whole org.
+              <span>
+                Teams are off. This page shows the whole org.
+                <.link
+                  :if={admin?(@current_scope)}
+                  id="teams-off-admin"
+                  navigate="/admin"
+                  class="font-medium text-accent-ink hover:underline"
+                >
+                  Create teams on the Admin page.
+                </.link>
+              </span>
             </p>
             {render_slot(@inner_block)}
           </div>

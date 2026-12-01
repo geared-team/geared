@@ -96,7 +96,8 @@ defmodule GearedWeb.AdoptionAccessTest do
     assert has_element?(view, "#habit-names-none-lapsed", "lars@acme.com")
   end
 
-  test "without teams, a page says that it ignores the team of the URL", %{admin: admin} do
+  test "without teams, a page says that it ignores the team of the URL",
+       %{admin: admin, lead: lead} do
     Geared.Repo.delete_all(Geared.Accounts.Team)
     refute Accounts.teams?()
     conn = log_in_user(build_conn(), admin)
@@ -105,9 +106,20 @@ defmodule GearedWeb.AdoptionAccessTest do
       {:ok, view, _} = live(conn, path <> "?team=growth")
       assert has_element?(view, "#teams-off", "Teams are off. This page shows the whole org.")
 
+      assert has_element?(
+               view,
+               "#teams-off-admin[href='/admin']",
+               "Create teams on the Admin page."
+             )
+
       {:ok, view, _} = live(conn, path)
       refute has_element?(view, "#teams-off")
     end
+
+    # Only a viewer who can open the Admin page gets the link.
+    {:ok, view, _} = live(log_in_user(build_conn(), lead), "/adoption?team=growth")
+    assert has_element?(view, "#teams-off", "Teams are off.")
+    refute has_element?(view, "#teams-off-admin")
 
     # With teams, the team filter applies and the page shows no notice.
     team_fixture("web")
