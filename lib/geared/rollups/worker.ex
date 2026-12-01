@@ -1,8 +1,9 @@
 defmodule Geared.Rollups.Worker do
   @moduledoc """
   The one process that writes rollup rows (`Geared.Rollups`). Each tick
-  refreshes the queued sessions, then builds one day of history while the
-  backfill is not done.
+  builds the rows with estimated costs again after a price change
+  (`Geared.Rollups.reprice/0`), refreshes the queued sessions, then builds
+  one day of history while the backfill is not done.
 
   `config :geared, Geared.Rollups.Worker, enabled: false` turns it off. The
   test configuration does that: pages give the same result without the
@@ -40,6 +41,7 @@ defmodule Geared.Rollups.Worker do
   def handle_info(:tick, interval) do
     next =
       try do
+        Rollups.reprice()
         Rollups.run()
 
         if Rollups.backfill() == :more, do: 0, else: interval

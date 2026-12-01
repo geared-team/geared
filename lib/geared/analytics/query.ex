@@ -27,7 +27,6 @@ defmodule Geared.Analytics.Query do
     end
   end
 
-  defmacro cost_sql(data), do: quote(do: fragment("(?->>'cost_usd')::float", unquote(data)))
   defmacro team_sql(attrs), do: quote(do: fragment("?->>'team.name'", unquote(attrs)))
 
   @doc """

@@ -1,19 +1,165 @@
 defmodule Geared.Activity.Prices do
   @moduledoc """
-  Estimates the cost of a model request from its tokens and list prices,
-  for agents that report tokens but no cost (Codex). The prices are USD
-  per million tokens: `{input, cached input, output}` with
-  an optional fourth price for cache writes, in `config :geared, :model_prices`.
+  The list prices of the models and the cost rule of a model request.
 
-  The estimate leaves out long context prices (above 272K input tokens),
-  cache write prices and fast mode, so it can be low. A model without a
-  price gets nil, never zero.
+  The prices are USD per million tokens: `{input, cached input, output}`
+  with an optional fourth price for cache writes (else they cost as
+  input), in `config :geared, :model_prices`. A model maps to one price,
+  or to a list of `{from, price}` in date order: each price applies from
+  its UTC date (`nil` for the start of the data) until the next one. So a
+  price change applies from its date, and older usage keeps the older
+  price.
+
+  ## Cost rule
+
+  The cost of a request is the cost that the agent reports (Claude Code
+  and OpenCode send `cost_usd`). A request without a reported cost (Codex,
+  Gemini CLI) gets an estimate: its stored tokens times the price of its
+  model at its time. A model without a price gives nil, never zero. Older
+  releases stored the estimate in the event with `cost_estimated`, and the
+  rule ignores that stored value, so old events get the current prices too.
+
+  The estimate leaves out long context prices (above 272K input tokens)
+  and fast mode, so it can be low.
+
+  ## Where the rule runs
+
+  Geared computes costs when it builds the rollup rows, not at ingest
+  (`Geared.Rollups`): the builders join the requests with `sql/0` and use
+  `cost_sql/2`. The parts of a window outside the stored hours and the
+  session page run the same SQL at read time. A stored rollup row keeps
+  the prices of its build, so `Geared.Rollups.reprice/0` builds the rows
+  again after a price change: it compares `fingerprint/0` with the
+  fingerprint of the last build and refreshes the sessions with an
+  estimated or unpriced request. Pricing every page at read time would
+  need every reader of the stored cost to join the requests, which the
+  hour and day rows do not keep.
+
+  `estimate/2` and `split/2` give the estimate at the current price, for
+  the savings and the context sizes.
   """
 
   @doc """
-  The estimated cost in USD, or nil. `tokens` has the normalized keys:
-  `input_tokens` (without cache reads and writes), `cache_read_tokens`,
-  `cache_creation_tokens` and `output_tokens`.
+  The prices of each model in date order, from the configuration:
+  `%{model, from, until, input, cache_read, cache_write, output}`, with
+  `from` and `until` as UTC dates or nil for no limit.
+  """
+  def periods do
+    Application.get_env(:geared, :model_prices, %{})
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.flat_map(fn {model, prices} -> periods(model, prices) end)
+  end
+
+  defp periods(model, prices) when is_tuple(prices), do: periods(model, [{nil, prices}])
+
+  defp periods(model, list) when is_list(list) do
+    untils = tl(Enum.map(list, &elem(&1, 0))) ++ [nil]
+
+    for {{from, price}, until} <- Enum.zip(list, untils) do
+      {input, cached, output, write} = parts(price)
+
+      %{
+        model: model,
+        from: from,
+        until: until,
+        input: input / 1,
+        cache_read: cached / 1,
+        cache_write: write / 1,
+        output: output / 1
+      }
+    end
+  end
+
+  defp parts({input, cached, output}), do: {input, cached, output, input}
+  defp parts({input, cached, output, write}), do: {input, cached, output, write}
+
+  @doc "A hash of `periods/0`. It changes when a price or a date changes."
+  def fingerprint do
+    :crypto.hash(:sha256, :erlang.term_to_binary(periods()))
+    |> Base.encode16(case: :lower)
+    |> binary_part(0, 16)
+  end
+
+  @doc """
+  The SQL of the price periods, for a CTE: `model`, `valid_from`,
+  `valid_until` (timestamps without a zone, UTC) and the four prices of one
+  token. It has no rows without prices.
+  """
+  def sql do
+    rows =
+      for p <- periods() do
+        "(#{quote_text(p.model)}, #{date(p.from, "-infinity")}, #{date(p.until, "infinity")}, " <>
+          Enum.map_join(
+            [p.input, p.cache_read, p.cache_write, p.output],
+            ", ",
+            &"#{&1 / 1_000_000}::float8"
+          ) <> ")"
+      end
+
+    case rows do
+      [] ->
+        "SELECT NULL::text AS model, NULL::timestamp AS valid_from, NULL::timestamp AS valid_until, 0::float8 AS input, 0::float8 AS cache_read, 0::float8 AS cache_write, 0::float8 AS output WHERE false"
+
+      rows ->
+        "SELECT * FROM (VALUES #{Enum.join(rows, ", ")}) AS v(model, valid_from, valid_until, input, cache_read, cache_write, output)"
+    end
+  end
+
+  defp date(nil, infinity), do: "'#{infinity}'::timestamp"
+  defp date(%Date{} = d, _infinity), do: "'#{Date.to_iso8601(d)}'::timestamp"
+
+  defp quote_text(v), do: "'" <> String.replace(v, "'", "''") <> "'"
+
+  @doc """
+  The join of the events `e` with the price CTE `p` (`sql/0`): the price of
+  the model of each request at its time.
+  """
+  def join_sql(e, p),
+    do:
+      "LEFT JOIN #{p} ON #{p}.model = #{e}.data->>'model' AND #{e}.time >= #{p}.valid_from AND #{e}.time < #{p}.valid_until"
+
+  @doc "Whether the agent reported the cost of the request in the event `e`."
+  def reported_sql(e),
+    do:
+      "(#{e}.data ? 'cost_usd' AND NOT coalesce((#{e}.data->>'cost_estimated')::boolean, false))"
+
+  @doc "The estimate of each token type of the event `e` at the price `p`, as SQL."
+  def parts_sql(e, p) do
+    for {part, tokens} <- [
+          {"input", "input_tokens"},
+          {"cache_read", "cache_read_tokens"},
+          {"cache_write", "cache_creation_tokens"},
+          {"output", "output_tokens"}
+        ],
+        into: %{},
+        do: {part, "coalesce((#{e}.data->>'#{tokens}')::float8, 0) * #{p}.#{part}"}
+  end
+
+  @doc """
+  The cost of the event `e` with the price `p` by the cost rule: the
+  reported cost, else the estimate, else NULL.
+  """
+  def cost_sql(e, p) do
+    estimate = parts_sql(e, p) |> Map.values() |> Enum.join(" + ")
+    "CASE WHEN #{reported_sql(e)} THEN (#{e}.data->>'cost_usd')::float8 ELSE #{estimate} END"
+  end
+
+  @doc "Whether the cost of the event `e` with the price `p` is an estimate, as SQL."
+  def estimated_sql(e, p), do: "(NOT #{reported_sql(e)} AND #{p}.model IS NOT NULL)"
+
+  @doc """
+  The reported cost of a request from its event data, or nil when the cost
+  is an estimate or missing.
+  """
+  def reported(%{"cost_usd" => cost} = data) when is_number(cost),
+    do: if(data["cost_estimated"], do: nil, else: cost)
+
+  def reported(_data), do: nil
+
+  @doc """
+  The estimated cost in USD at the current price, or nil. `tokens` has the
+  normalized keys: `input_tokens` (without cache reads and writes),
+  `cache_read_tokens`, `cache_creation_tokens` and `output_tokens`.
   """
   def estimate(model, tokens) do
     case split(model, tokens) do
@@ -23,24 +169,39 @@ defmodule Geared.Activity.Prices do
   end
 
   @doc """
-  The estimated cost of each token type in USD: `input`, `cache_read`,
-  `cache_write` and `output`, or nil without a price. A price has an
-  optional fourth value for cache writes, else they cost as input.
+  The estimated cost of each token type in USD at the current price:
+  `input`, `cache_read`, `cache_write` and `output`, or nil without a price.
   """
   def split(model, tokens) do
-    case Application.get_env(:geared, :model_prices, %{})[model] do
-      {input, cached, output} -> split(tokens, input, cached, output, input)
-      {input, cached, output, write} -> split(tokens, input, cached, output, write)
-      _ -> nil
+    case current(model) do
+      nil ->
+        nil
+
+      p ->
+        %{
+          "input" => (tokens["input_tokens"] || 0) * p.input / 1_000_000,
+          "cache_read" => (tokens["cache_read_tokens"] || 0) * p.cache_read / 1_000_000,
+          "cache_write" => (tokens["cache_creation_tokens"] || 0) * p.cache_write / 1_000_000,
+          "output" => (tokens["output_tokens"] || 0) * p.output / 1_000_000
+        }
     end
   end
 
-  defp split(tokens, input, cached, output, write) do
-    %{
-      "input" => (tokens["input_tokens"] || 0) * input / 1_000_000,
-      "cache_read" => (tokens["cache_read_tokens"] || 0) * cached / 1_000_000,
-      "cache_write" => (tokens["cache_creation_tokens"] || 0) * write / 1_000_000,
-      "output" => (tokens["output_tokens"] || 0) * output / 1_000_000
-    }
+  # The price of `model` today.
+  defp current(model) do
+    today = Date.utc_today()
+
+    case Application.get_env(:geared, :model_prices, %{})[model] do
+      nil ->
+        nil
+
+      prices ->
+        model
+        |> periods(prices)
+        |> Enum.find(fn p ->
+          (p.from == nil or Date.compare(p.from, today) != :gt) and
+            (p.until == nil or Date.compare(today, p.until) == :lt)
+        end)
+    end
   end
 end
