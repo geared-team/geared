@@ -159,11 +159,22 @@ survive = fn
     :ok
 end
 
-# A few configurations for each team, changed every 30 days.
+# A few configurations for each team, changed every 30 days. The MCP
+# servers, plugins and rule counts come from the same seed, so they add no
+# random draw and the rest of the data stays the same.
 config = fn team, day, variant ->
   seed = :erlang.phash2({team, div(day, 30), variant})
   h = fn part -> :crypto.hash(:sha256, "#{seed}#{part}") |> Base.encode16(case: :lower) |> binary_part(0, 16) end
-  %{"CLAUDE.md" => h.("claude"), "AGENTS.md" => h.("agents"), "skills" => h.("skills")}
+  servers = Enum.take(["github", "linear", "sentry"], 1 + rem(seed, 3))
+
+  %{
+    "CLAUDE.md" => h.("claude"),
+    "AGENTS.md" => h.("agents"),
+    "skills" => h.("skills"),
+    "mcp_servers" => Enum.map(servers, &%{"name" => &1, "scope" => "project"}),
+    "plugins" => if(rem(seed, 2) == 0, do: ["review-kit@tools"], else: []),
+    "rules" => %{"allow" => 5 + rem(seed, 40), "deny" => rem(seed, 3)}
+  }
 end
 
 session = fn person, team, repos, date, day ->
@@ -340,7 +351,8 @@ session = fn person, team, repos, date, day ->
   start_rows =
     hook_rows.(
       %{"session_id" => id, "hook_event_name" => "SessionStart", "geared_config" => config.(team, day, Enum.random(0..2))},
-      headers,
+      # The repository where the session starts, as the client sends it.
+      Map.put(headers, "x-geared-repo", "github.com/#{Enum.at(repos, :erlang.phash2(id, length(repos)))}"),
       start
     )
 

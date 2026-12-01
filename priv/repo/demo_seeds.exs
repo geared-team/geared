@@ -506,9 +506,27 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           Enum.map(project_skills.(team, start), &installed_skill.(elem(&1, 0), "project")) ++
             Enum.map(personal_skills.(person), &installed_skill.(&1, "personal"))
 
+        # The MCP servers, rule counts and start repository come from a hash,
+        # not a random draw, so the rest of the data stays the same.
+        servers = if :erlang.phash2(person, 3) == 0, do: ["github", "linear"], else: ["github"]
+
         Ingest.hook(
-          %{"session_id" => id, "hook_event_name" => "SessionStart", "geared_config" => %{"skills" => installed}},
-          %{"x-geared-agent" => "claude_code", "x-geared-team" => team, "x-geared-time" => "#{DateTime.to_unix(start)}"}
+          %{
+            "session_id" => id,
+            "hook_event_name" => "SessionStart",
+            "geared_config" => %{
+              "skills" => installed,
+              "mcp_servers" => Enum.map(servers, &%{"name" => &1, "scope" => "project"}),
+              "plugins" => [],
+              "rules" => %{"allow" => 3 + :erlang.phash2(person, 30), "deny" => 1}
+            }
+          },
+          %{
+            "x-geared-agent" => "claude_code",
+            "x-geared-team" => team,
+            "x-geared-repo" => "github.com/#{Enum.at(repos, :erlang.phash2(id, length(repos)))}",
+            "x-geared-time" => "#{DateTime.to_unix(start)}"
+          }
         )
       end
 
