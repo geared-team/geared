@@ -89,7 +89,13 @@ defmodule GearedWeb.PageAnatomyTest do
           select: max(f.person)
       )
 
-    ["/waste", "/tool-failures", "/sessions/#{session}", "/people/#{URI.encode(person)}"]
+    [
+      "/waste",
+      "/tool-failures",
+      "/practices/configurations",
+      "/sessions/#{session}",
+      "/people/#{URI.encode(person)}"
+    ]
   end
 
   defp problems(conn, path, stopped?) do

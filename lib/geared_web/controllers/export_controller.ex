@@ -21,7 +21,7 @@ defmodule GearedWeb.ExportController do
     "spend" => {GearedWeb.DashboardLive, :team, "30d"},
     "supervision" => {GearedWeb.AttentionLive, :team, "30d"},
     "tool-failures" => {GearedWeb.ToolFailuresLive, :person, "30d"},
-    "configs" => {GearedWeb.PracticesLive, :team, "90d"},
+    "configs" => {GearedWeb.ConfigurationsLive, :team, "90d"},
     "practices" => {GearedWeb.PracticesLive, :team, "90d"}
   }
 

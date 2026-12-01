@@ -271,53 +271,6 @@ defmodule GearedWeb.PracticesLiveTest do
       refute has_element?(view, "#configs-table td", "CLAUDE.md")
     end
 
-    test "each configuration shows what it holds and what changed from the one before", %{
-      conn: conn
-    } do
-      config = fn days, hash, servers ->
-        Geared.Ingest.hook(
-          %{
-            "session_id" => "c#{days}",
-            "hook_event_name" => "SessionStart",
-            "user_email" => "ana@acme.dev",
-            "geared_config" => %{
-              "CLAUDE.md" => hash,
-              "skills" => [%{"name" => "review", "scope" => "project"}],
-              "mcp_servers" => Enum.map(servers, &%{"name" => &1, "scope" => "user"}),
-              "plugins" => [],
-              "rules" => %{"allow" => 4, "deny" => 1}
-            }
-          },
-          %{
-            "x-geared-agent" => "claude_code",
-            "x-geared-repo" => "github.com/acme/api",
-            "x-geared-time" =>
-              "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -days * 86_400))}"
-          }
-        )
-      end
-
-      config.(3, "aaaaaaaaaaaaaaaa", ["github"])
-      config.(1, "bbbbbbbbbbbbbbbb", ["github", "sentry"])
-      fresh_data()
-
-      {:ok, view, _} = live(conn, ~p"/practices")
-      # The newest configuration comes first.
-      [new, old] = doc_ids(view, "#configs-table tbody tr")
-
-      assert has_element?(view, "#config-#{new}-contents", "MCP servers: github, sentry")
-      assert has_element?(view, "#config-#{new}-contents", "Skills: review")
-      assert has_element?(view, "#config-#{new}-contents", "Rules: 4 allow, 1 deny")
-
-      assert has_element?(
-               view,
-               "#config-#{new}-change",
-               "ana@acme.dev: CLAUDE.md changed, MCP server sentry added"
-             )
-
-      assert has_element?(view, "#config-#{old}-change", "No earlier configuration")
-    end
-
     test "an empty list names the missing configuration and links the health page", %{
       conn: conn
     } do
