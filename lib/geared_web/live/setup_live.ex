@@ -76,8 +76,9 @@ defmodule GearedWeb.SetupLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/setup"}>
-      <.page_header eyebrow="Setup">
-        Connect an agent
+      <.page_header>
+        Setup
+        <:line>Connect an agent</:line>
         <:subtitle>
           Three steps: make a token, run one command, see the first event. The agents send nothing until you turn telemetry on.
         </:subtitle>

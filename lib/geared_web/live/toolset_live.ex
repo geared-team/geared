@@ -306,8 +306,9 @@ defmodule GearedWeb.ToolsetLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Toolset">
-        Which skills, MCP servers and tools help, fail or cost too much?
+      <.page_header>
+        Toolset
+        <:line>Which skills, MCP servers and tools help, fail or cost too much?</:line>
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />

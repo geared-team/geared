@@ -91,8 +91,9 @@ defmodule GearedWeb.WasteLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Spend with no lasting code">
-        {@title}
+      <.page_header>
+        Spend with no lasting code
+        <:line>{@title}</:line>
         <:subtitle>
           {DateRange.label(@range)}. {@detail}
         </:subtitle>

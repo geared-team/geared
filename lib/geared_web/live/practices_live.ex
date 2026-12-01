@@ -337,8 +337,9 @@ defmodule GearedWeb.PracticesLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Practices">
-        Which ways of working go with more delivered changes or a lower cost?
+      <.page_header>
+        Practices
+        <:line>Which ways of working go with more delivered changes or a lower cost?</:line>
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />

@@ -174,8 +174,8 @@ defmodule GearedWeb.CoreComponents do
   end
 
   @doc "Renders the title block of a page."
-  attr :eyebrow, :string, default: nil
-  slot :inner_block, required: true
+  slot :inner_block, required: true, doc: "the page name or title"
+  slot :line, doc: "one short line under the title, such as the question the page answers"
   slot :subtitle
   slot :actions
 
@@ -183,15 +183,12 @@ defmodule GearedWeb.CoreComponents do
     ~H"""
     <header class="flex flex-wrap items-end justify-between gap-4">
       <div class="min-w-0">
-        <p
-          :if={@eyebrow}
-          class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink"
-        >
-          {@eyebrow}
-        </p>
         <h1 class="text-balance font-display text-3xl font-semibold leading-[1.1] tracking-[-0.03em] sm:text-4xl">
           {render_slot(@inner_block)}
         </h1>
+        <p :if={@line != []} class="mt-1.5 max-w-2xl text-pretty text-base text-muted-foreground">
+          {render_slot(@line)}
+        </p>
         <p :if={@subtitle != []} class="mt-2 max-w-2xl text-sm text-muted-foreground">
           {render_slot(@subtitle)}
         </p>

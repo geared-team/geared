@@ -166,8 +166,9 @@ defmodule GearedWeb.PeopleLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Adoption">
-        Who uses the agents, and how?
+      <.page_header>
+        Adoption
+        <:line>Who uses the agents, and how?</:line>
       </.page_header>
 
       <Filters.teams

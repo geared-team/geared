@@ -77,8 +77,9 @@ defmodule GearedWeb.HealthLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Data health">
-        Can we trust the numbers?
+      <.page_header>
+        Data health
+        <:line>Can we trust the numbers?</:line>
         <:subtitle>
           A card counts only the people who send the signal that it needs. A missing signal is not a zero.
         </:subtitle>

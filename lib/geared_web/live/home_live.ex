@@ -203,8 +203,9 @@ defmodule GearedWeb.HomeLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Home">
-        What did the agents deliver, at what cost and human time?
+      <.page_header>
+        Home
+        <:line>What did the agents deliver, at what cost and human time?</:line>
         <:actions>
           <Table.copy id="home-copy" text="home-markdown" />
         </:actions>

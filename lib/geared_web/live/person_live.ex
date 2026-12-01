@@ -226,8 +226,9 @@ defmodule GearedWeb.PersonLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow={"Person#{if @team, do: " · #{@team}"}"}>
+      <.page_header>
         {@person |> String.split("@") |> hd()}
+        <:line :if={@team}>Team {@team}</:line>
         <:subtitle>
           <span class="text-xs">{@person}</span>
           <span id="who-can-see" class="mt-1 flex items-center gap-1.5 text-xs">

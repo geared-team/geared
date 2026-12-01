@@ -198,8 +198,9 @@ defmodule GearedWeb.ChangesLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/changes"}>
-      <.page_header eyebrow="Changes">
-        Did our change help?
+      <.page_header>
+        Changes
+        <:line>Did our change help?</:line>
       </.page_header>
 
       <GearedWeb.PageAnswer.answer events={@events} synced={@synced}>

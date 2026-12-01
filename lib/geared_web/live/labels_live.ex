@@ -64,8 +64,9 @@ defmodule GearedWeb.LabelsLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Labels">
-        Label your turns
+      <.page_header>
+        Labels
+        <:line>Label your turns</:line>
         <:subtitle>
           Tell Geared which class you meant for some of your own turns of the last {TurnLabels.days()} days. Nobody else sees your labels.
         </:subtitle>

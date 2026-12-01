@@ -10,7 +10,7 @@ defmodule GearedWeb.UserLive.Login do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope}>
       <div class="mx-auto max-w-sm space-y-6 pt-8">
-        <.page_header eyebrow="Geared">
+        <.page_header>
           Log in
           <:subtitle>
             Enter your email. Geared sends you a link that logs you in. An admin must invite you first.

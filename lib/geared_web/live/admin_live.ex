@@ -111,8 +111,9 @@ defmodule GearedWeb.AdminLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/admin"}>
-      <.page_header eyebrow="Admin">
-        People
+      <.page_header>
+        Admin
+        <:line>People</:line>
         <:subtitle>
           Invite people by email. Admins and leads see every person. A member sees the org totals and their own person page.
         </:subtitle>

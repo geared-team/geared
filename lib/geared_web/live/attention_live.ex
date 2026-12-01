@@ -112,8 +112,9 @@ defmodule GearedWeb.AttentionLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Attention">
-        Where do people spend their time with the agents?
+      <.page_header>
+        Attention
+        <:line>Where do people spend their time with the agents?</:line>
         <:actions>
           <.button id="labels-link" navigate={~p"/labels?#{DateRange.query(@range)}"} variant="ghost">
             <.icon name="hero-tag-micro" class="size-4" /> Label your turns

@@ -351,8 +351,9 @@ defmodule GearedWeb.DashboardLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Spend">
-        What do we spend, and do we stay in budget?
+      <.page_header>
+        Spend
+        <:line>What do we spend, and do we stay in budget?</:line>
       </.page_header>
 
       <div

@@ -164,8 +164,9 @@ defmodule GearedWeb.SessionsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Sessions">
-        Which sessions ran, and what did they cost?
+      <.page_header>
+        Sessions
+        <:line>Which sessions ran, and what did they cost?</:line>
       </.page_header>
 
       <GearedWeb.PageAnswer.answer range={@range}>

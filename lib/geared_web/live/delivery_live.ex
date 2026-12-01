@@ -226,8 +226,9 @@ defmodule GearedWeb.DeliveryLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Delivery">
-        Which agent changes merged, and which were reverted or failed?
+      <.page_header>
+        Delivery
+        <:line>Which agent changes merged, and which were reverted or failed?</:line>
         <:actions>
           <.button id="sync-button" phx-click="sync" disabled={@sync != nil} variant="primary">
             {if @sync, do: "Reading GitHub…", else: "Sync with GitHub"}

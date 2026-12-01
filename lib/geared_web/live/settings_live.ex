@@ -203,8 +203,9 @@ defmodule GearedWeb.SettingsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/settings"}>
-      <.page_header eyebrow="Settings">
-        Digest and budgets
+      <.page_header>
+        Settings
+        <:line>Digest and budgets</:line>
         <:subtitle>
           Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. It also sends one alert a month when the forecast for the month passes the budget, and at most one alert a day when the spend of the day is far above normal and at least {usd(
             Application.get_env(:geared, :spike_alert)[:min_usd]

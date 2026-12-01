@@ -13,7 +13,7 @@ defmodule GearedWeb.UserLive.Confirmation do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope}>
       <div class="mx-auto max-w-sm space-y-6 pt-8">
-        <.page_header eyebrow="Geared">
+        <.page_header>
           Welcome
           <:subtitle>{@user.email}</:subtitle>
         </.page_header>

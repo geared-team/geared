@@ -5,7 +5,7 @@ defmodule GearedWeb.FirstAdminHTML do
     ~H"""
     <Layouts.app flash={@flash}>
       <div class="mx-auto max-w-sm space-y-6 pt-8">
-        <.page_header eyebrow="Geared">
+        <.page_header>
           Create the first admin
           <:subtitle>
             Geared runs open until the first person exists. After that, every page needs a login, and this page is gone.

@@ -86,8 +86,9 @@ defmodule GearedWeb.SessionLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/sessions/#{@id}"}>
-      <.page_header eyebrow={"Session · #{agent_label(@session.agent)}"}>
+      <.page_header>
         {@session.project || String.slice(@id, 0, 8)}
+        <:line>A {agent_label(@session.agent)} session</:line>
         <:subtitle>
           <.link
             :if={@session.person}

@@ -80,8 +80,9 @@ defmodule GearedWeb.ContextLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow={if @person, do: "Context · #{@person}", else: "Context"}>
-        What fills the context, and what does it cost?
+      <.page_header>
+        {if @person, do: "Context for #{@person}", else: "Context"}
+        <:line>What fills the context, and what does it cost?</:line>
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
