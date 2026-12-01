@@ -75,17 +75,6 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :deliveries
     },
-    cost_per_merged_pr: %{
-      name: "Token cost per merged pull request (variant)",
-      base:
-        "the token spend of each session split evenly across its pull requests, as a mean over the merged pull requests. A variant of the token cost per delivered change: it leaves out direct pushes and the spend of sessions without a merged pull request",
-      short: "variant: session spend per merged pull request",
-      unit: "USD",
-      format: &Format.usd/1,
-      direction: :down,
-      rate: false,
-      count: :merged
-    },
     escape_rate: %{
       name: "Reverted or failed share",
       base:

@@ -64,7 +64,13 @@ defmodule GearedWeb.PracticesLiveTest do
 
     # The weeks need a long window, so the page opens on 90 days.
     assert has_element?(view, "#range-90d[aria-current]")
-    assert has_element?(view, "#overall", "No practice, skill or configuration group has enough")
+
+    assert has_element?(
+             view,
+             "#answer-text",
+             "No practice, skill or configuration group has enough"
+           )
+
     assert has_element?(view, "#how-sure", "30 sessions and 10 delivered changes on each side")
     assert has_element?(view, "#freshness")
     assert has_element?(view, "#not-proof", "Correlation, not proof")

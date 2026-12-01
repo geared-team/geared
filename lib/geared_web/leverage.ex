@@ -96,8 +96,12 @@ defmodule GearedWeb.Leverage do
         <span class="ml-3 mr-1 inline-block size-2.5 rounded-sm bg-muted-foreground/50" />Autonomous: the agent runs alone, for example <code>claude -p</code>,
         <code>codex exec</code>
         or a CI job.
-        Changes per human hour count only the deliveries of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
       </p>
+      <.how id="modes-how">
+        <p>
+          Changes per human hour count only the delivered changes of interactive sessions: merged pull requests and direct pushes. Geared calls a session autonomous only when the agent says so and no person acted in it.
+        </p>
+      </.how>
     </.card>
 
     <div class="grid gap-3 lg:grid-cols-2">
@@ -120,9 +124,11 @@ defmodule GearedWeb.Leverage do
              do: "median #{duration(@attention.median_wait_seconds)}"
            ), nil}
         ]} />
-        <p class="mt-3 text-xs text-muted-foreground">
-          A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
-        </p>
+        <.how id="human-attention-how">
+          <p>
+            A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
+          </p>
+        </.how>
         <.link
           :if={@link}
           id="attention-link"
@@ -163,6 +169,9 @@ defmodule GearedWeb.Leverage do
           <div class="min-w-0 flex-1">
             <p class="font-medium">{f.title}</p>
             <p class="text-sm text-muted-foreground">{f.detail}</p>
+            <.how :if={f[:more]} id={"finding-#{f.id}-how"} class="mt-1">
+              <p>{f.more}</p>
+            </.how>
             <.link
               :if={f[:savings]}
               id={"finding-#{f.id}-savings"}

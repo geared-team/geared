@@ -165,11 +165,12 @@ defmodule GearedWeb.SessionsLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Sessions">
-        All sessions
-        <:subtitle>
-          {DateRange.label(@range)}. The start, the duration, the human time and the cost count only the part of each session in this range.
-        </:subtitle>
+        Which sessions ran, and what did they cost?
       </.page_header>
+
+      <GearedWeb.PageAnswer.answer range={@range}>
+        {answer(@table.total, @cost, @range)}
+      </GearedWeb.PageAnswer.answer>
 
       <.form
         for={@form}
@@ -215,10 +216,23 @@ defmodule GearedWeb.SessionsLive do
           teams?={@teams?}
         />
         <Table.pager id="sessions-pager" table={@table} range={@range} />
+        <p class="mt-3 text-xs text-muted-foreground">
+          The start, the duration, the human time and the cost count only the part of each session in this range.
+        </p>
       </.card>
     </Layouts.app>
     """
   end
+
+  # The answer: the count and the cost of the sessions of the filters.
+  defp answer(total, nil, range),
+    do: "#{count(total)} ran #{GearedWeb.PageAnswer.window_words(range)}, with no known cost."
+
+  defp answer(total, cost, range),
+    do: "#{count(total)} cost #{usd(cost)} #{GearedWeb.PageAnswer.window_words(range)}."
+
+  defp count(1), do: "1 session"
+  defp count(n), do: "#{Table.count(n)} sessions"
 
   defp modes, do: @modes
   defp outcomes, do: @outcomes

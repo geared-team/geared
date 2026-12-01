@@ -2,7 +2,7 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared reports for the whole org and for each person. Teams are optional and off by default. Admins and leads see the numbers of every person. A member sees the org totals and only their own person page. The people page compares the people, and each person has a page with their own numbers for each week, their agent profile, their supervision load, their sessions and their pull requests (see "Per-person numbers"). People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). After the first person exists, everyone must log in, and each person sees only the data of their role (see "People, roles and login").
+Geared reports for the whole org and for each person. Teams are optional and off by default. Admins and leads see the numbers of every person. A member sees the org totals and only their own person page. The adoption page compares the people, and each person has a page with their own numbers for each week, their agent profile, their supervision load, their sessions and their pull requests (see "Per-person numbers"). People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). After the first person exists, everyone must log in, and each person sees only the data of their role (see "People, roles and login").
 
 ## Run Geared
 
@@ -123,8 +123,8 @@ You can also use `GEARED_ADMIN_EMAIL`:
 ### Roles
 
 - **admin:** sees all data. Invites people, sets their roles, makes ingest tokens and manages the optional teams on `/admin`.
-- **lead:** sees all data: the people page, every person page and every session.
-- **member:** sees the org totals on the aggregate pages, and only their own person page and sessions. A member who opens the people page goes to their own person page. A member who opens the page of another person goes back to the home page.
+- **lead:** sees all data: the adoption page, every person page and every session.
+- **member:** sees the org totals on the aggregate pages, and only their own person page and sessions. A member who opens the adoption page goes to their own person page. A member who opens the page of another person goes back to the home page.
 
 Access does not depend on teams. One function, `Geared.Accounts.analytics_filters/3`, decides what each person can read.
 
@@ -220,7 +220,7 @@ To send data from every session, add the same variables to the `env` block in `~
 
 Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
 
-`OTEL_LOG_TOOL_DETAILS=1` lets the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command. The same variable gives the names of the skills of a person, a project or a plugin. Without it, Claude Code sends `custom_skill` instead of the name, and the skills page counts these runs without a name.
+`OTEL_LOG_TOOL_DETAILS=1` lets the permission report show Bash commands and suggest rules such as `Bash(git status *)`. Geared keeps only the command and its subcommand, for example `git status`, and removes the full command. The same variable gives the names of the skills of a person, a project or a plugin. Without it, Claude Code sends `custom_skill` instead of the name, and the toolset page counts these runs without a name.
 
 ### Codex
 
@@ -252,7 +252,7 @@ The setup page shows the configuration for each one.
 
 ## Pull request outcomes
 
-The outcomes page shows what happened to the pull requests that agents opened: merged, closed or open, the time to merge, the cost and the code survival.
+The delivery page shows what happened to the pull requests that agents opened: merged, closed or open, the time to merge, the cost and the code survival.
 
 Geared links a session to a pull request in these ways:
 
@@ -265,7 +265,7 @@ Claude Code does not pass `OTEL_*` variables to hooks, so the hook command has t
 
 ### Human baseline
 
-The outcomes page shows agent pull requests next to human pull requests in the same repositories and the same range. A human pull request is a pull request that no agent session is linked to. Geared does not keep pull requests that bots open, for example Dependabot. A pull request from a machine without the agent hook counts as human.
+The delivery page shows agent pull requests next to human pull requests in the same repositories and the same range. A human pull request is a pull request that no agent session is linked to. Geared does not keep pull requests that bots open, for example Dependabot. A pull request from a machine without the agent hook counts as human.
 
 The sync reads the pull request list of each repository that has agent pull requests. Each sync reads at most 3 list pages (300 pull requests) for each repository, and at most 30 human pull requests that were opened in the last 30 days. When a sync links a pull request to an agent session later, the pull request becomes an agent pull request.
 
@@ -294,7 +294,7 @@ The `client` folder has the Geared client, a small Rust program. It works like t
    - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. The content never leaves the machine.
    - For a prompt, it sends only the length, the origin and the features in the table below. Only the client sees the text.
    - For any other event, it sends only the fields in the table below. The last assistant message, the notification text, the tool input of a permission request, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
-   - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders. Only the hashes leave the machine. Geared groups sessions by these hashes on the configurations page.
+   - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders. Only the hashes leave the machine. Geared groups sessions by these hashes on the practices page.
    - At `SessionStart`, it also adds the names of the installed skills (see "Skills").
 2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
@@ -345,10 +345,10 @@ Build it with `cargo install --path client`. Run `geared status` to see the queu
 To read the pull requests from GitHub:
 
 1. Set `GEARED_GITHUB_TOKEN` to a token that can read pull requests and contents.
-2. Wait for the hourly sync, which starts 1 min after Geared starts. To read GitHub now, click "Sync with GitHub" on the outcomes page, or run `mix geared.outcomes`.
+2. Wait for the hourly sync, which starts 1 min after Geared starts. To read GitHub now, click "Sync with GitHub" on the delivery page, or run `mix geared.outcomes`.
 3. In a release, run `bin/geared rpc "Geared.Outcomes.sync()"` while the server runs.
 
-The outcomes page shows the time of the last stored pull request next to the button, for example "Synced 12 min ago". A merged pull request is not read again, so this time does not change when a sync finds nothing new.
+The delivery page shows the time of the last stored pull request next to the button, for example "Synced 12 min ago". A merged pull request is not read again, so this time does not change when a sync finds nothing new.
 
 Rules of the metrics:
 
@@ -357,7 +357,7 @@ Rules of the metrics:
 - A merged pull request is not read again. A closed pull request is read again, because it can be reopened.
 - Escape rate is the share of merged pull requests that were reverted on the default branch, or whose merge commit failed its checks. A revert commit says "This reverts commit <sha>", and in a squash merge that SHA is the merge commit. Geared checks merged pull requests of the last 90 days on each sync. This is the merge rule. A repository with production deployments uses the production rule (see "Deliveries and production").
 - Review load: reviews per pull request, the time to the first review, pull requests with changes requested, and the share that the busiest reviewer reviewed.
-- Code survival is the share of added lines of merged pull requests that git blame still gives to the pull request in the default branch. The commits of the pull request and its merge commit count, so squash merges work. Rebase merges with more than one commit, moved lines and reformatted lines count as removed. Geared measures it on the merge day and again 7, 30 and 90 days after the merge, and the outcomes page shows the curve.
+- Code survival is the share of added lines of merged pull requests that git blame still gives to the pull request in the default branch. The commits of the pull request and its merge commit count, so squash merges work. Rebase merges with more than one commit, moved lines and reformatted lines count as removed. Geared measures it on the merge day and again 7, 30 and 90 days after the merge, and the delivery page shows the curve.
 
 ## Deliveries and production
 
@@ -396,7 +396,7 @@ On each sync, for each repository with an agent delivery:
 4. The deployments of each production environment, at most 300 (3 requests).
 5. One request for the statuses of each deployment, until it has a final state.
 
-The sync button on the outcomes page and `mix geared.outcomes` read the deliveries and deployments after the pull requests.
+The sync button on the delivery page and `mix geared.outcomes` read the deliveries and deployments after the pull requests.
 
 ## Weekly digest, budgets and alerts
 
@@ -428,7 +428,7 @@ The task prints the number of webhooks that it encrypted. A second run encrypts 
 
 ## Skills
 
-The skills page (`/skills`) shows which Claude Code skills people have installed, which skills they run, and how sessions with a skill compare with other sessions.
+The toolset page (`/toolset?kind=skill`) shows which Claude Code skills people have installed, which skills they run, and how sessions with a skill compare with other sessions.
 
 ### Installed skills
 
@@ -446,7 +446,7 @@ The rules:
 - The client also sends `body_bytes`: the length in bytes of the text of `SKILL.md` after the front matter, at most 1,000,000. When the file has no front matter, the client counts the full file. The client does not send the text. When the text is empty, the client does not send the field.
 - The client and the server keep at most 100 skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
 - The client always sends the list, also when it is empty. So Geared can tell a person without skills from an older client.
-- Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the configurations page, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
+- Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the practices page, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
 - Plugin skills and the skills of Claude Code itself are not in the list. The page shows them as "Not in a list" when people run them.
 
 ### Skill runs
@@ -518,16 +518,15 @@ The change from the previous period shows only when the data covers the whole pr
 
 `GearedWeb.Metrics` defines each shared metric once: its name, its base, its formatter, its direction and whether it is a rate. A ratio with a base of 0 shows "–".
 
-### The people page
+### The adoption page
 
-- **Table:** the people of the selected teams with Leverage, Cost, Slip, deliveries, human hours, spend and sessions. Each column sorts. A row "No person in the data" has the sessions without a person, so the rows add up to the team.
-- **Map:** each person at their human hours (across) and deliveries of interactive sessions (up), with the ratio rays of the leverage map. The color is the escape rate: 0%, under 10%, 10% to 25%, and 25% or more. Gray is a person without a delivery.
-- **Team view** (`/people?view=team`): the agent fleet of the selected teams. A chart shows the sessions or the spend of each agent and model over time, by day up to 30 days and by week for 90 days. The four models with the most spend have their own color, and the other models are gray. Three counts show the MCP servers, the slash commands and the subagent types in use. The fleet reads tables without day rows, so it is on its own view and does not make the people view slower.
+- **Table:** one row for each person, with the adoption stage and small bars for the human time and the delivered changes. Each column sorts, and the table opens in name order, so the page does not open on a rank. A row "No person in the data" has the sessions without a person, so the rows add up to the org.
+- **Charts:** the active people per week and the adoption stages, and the numbers by team when teams exist.
 
 ### The person page
 
-- **Trend:** Leverage, Cost and Slip for each of the last 8 weeks of 7 days, one chart for each metric.
-- **Agent profile:** the agents and models, with their share of the sessions and of the spend. The MCP servers, the slash commands and the subagent types. The permission mode of the human turns, and the share of approvals that a rule gave. The configuration groups, as on `/configs`.
+- **Weekly line:** changes per human hour for each of the last 8 weeks of 7 days, as one line.
+- **Agent profile:** the agents and models, with their share of the sessions and of the spend. The MCP servers, the slash commands and the subagent types. The permission mode of the human turns, and the share of approvals that a rule gave. The configuration groups, as on `/practices`.
 
 Limits:
 
@@ -540,9 +539,9 @@ Limits:
 
 ### Active days and habit
 
-An active day is a local date with at least one human prompt in an interactive session or one permission prompt that the person answered by hand. A human prompt follows the rules of human time: a hook prompt with the origin `human`, or the OpenTelemetry prompts of a session without hook prompt IDs. Agent work alone does not count, for example a model request, a Stop while a background task runs, a task notification or an autonomous session. The "Active days" column of the people page uses this rule.
+An active day is a local date with at least one human prompt in an interactive session or one permission prompt that the person answered by hand. A human prompt follows the rules of human time: a hook prompt with the origin `human`, or the OpenTelemetry prompts of a session without hook prompt IDs. Agent work alone does not count, for example a model request, a Stop while a background task runs, a task notification or an autonomous session. The "Active days" column of the adoption page uses this rule.
 
-The people page shows the habit of each team in the 28 local days that end today. 28 days have 20 weekdays. Each person gets a band from their active days in these 28 days:
+The adoption page shows the habit of each team in the 28 local days that end today. 28 days have 20 weekdays. Each person gets a band from their active days in these 28 days:
 
 - Tried: 1 day.
 - Occasional: 2 to 7 days.
@@ -555,7 +554,7 @@ The bands count the people with an active day for the team. The coverage counts 
 
 ### Seats
 
-An admin enters the number of paid seats of each agent (Claude Code, Codex, Cursor, Gemini CLI and OpenCode) on `/settings`. The seats are for the whole organization. The people page shows for each agent with seats:
+An admin enters the number of paid seats of each agent (Claude Code, Codex, Cursor, Gemini CLI and OpenCode) on `/settings`. The seats are for the whole organization. The seats card of the spend page shows for each agent with seats:
 
 - The paid seats.
 - Active: the people who used the agent in the last 30 days. This number follows the team filter.
@@ -577,7 +576,7 @@ The supervision load shows how much agent work each person watches over. These a
 - **After hours:** sessions that started before 8:00 or from 19:00, or on a Saturday or Sunday.
 - **Long days:** days with more than 10 agent hours.
 
-The people page has one row for each person, under a total row for each team. The person page shows the period and each of the last 8 weeks. A week ends at local midnight.
+The adoption page has one row for each person, under a total row for each team. The person page shows the period and each of the last 8 weeks. A week ends at local midnight.
 
 The Codex terminal UI starts an internal thread with its own conversation ID and no marker. That thread counts as one more interactive session in the session and after-hours counts.
 
@@ -607,7 +606,7 @@ Planned work, not built yet:
 
 ## Turn classes
 
-The people page shows how each team works with its agents: the share of human turns in each class. This is a description, not a score. No study validates these rules yet, so the page always shows the unclassified share.
+The attention page shows how each team works with its agents: the share of human turns in each class. This is a description, not a score. No study validates these rules yet, so the page always shows the unclassified share.
 
 The client computes fixed features of each prompt on the machine and sends no text (see "The Geared client"). Geared adds what it knows about the turn:
 
@@ -662,16 +661,15 @@ No study validates the rules, so a person can label some of their own turns on t
 
 ## Flow charts
 
-Geared draws three flows as Sankey charts (`GearedWeb.Viz.sankey/1`). Each chart has columns of nodes. Every flow goes through every column, so each column adds up to the total. A flow that ends early goes on through a light "carry" node, for example "Not merged". Waste and escape nodes are orange. Each chart has a table view with the values.
+Geared follows the spend, the agent pull requests and the human hours of a period from start to end. The attention flow is a Sankey chart (`GearedWeb.Viz.sankey/1`). Every flow goes through every column, so each column adds up to the total. A flow that ends early goes on through a light "carry" node, for example "Not merged". The chart has a table view with the values.
 
-### Cost flow
+### Where the spend goes
 
-The overview and the person page follow all spend of the period in dollars (`Geared.Analytics.CostFlow`):
+The spend waterfall of the context page splits all spend of the period in dollars (`Geared.Analytics.CostFlow`) by:
 
-1. All spend: the cost of all model requests.
-2. A breakdown that you select: work type (code, research, operations, reading or chat), team or agent. A breakdown by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
-3. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
-4. After the merge: still in the default branch, rewritten within 30 days, reverted, or not measured yet.
+1. The work type (code, research, operations, reading or chat), the team and the agent. A split by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
+2. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
+3. After the merge: still in the default branch, rewritten within 30 days, reverted, or not measured yet.
 
 Waste needs the intent to write code:
 
@@ -680,11 +678,11 @@ Waste needs the intent to write code:
 - A reverted pull request. A revert wins over the survival check.
 - The share of added lines that are no longer in the default branch at the last survival check of at most 30 days after the merge. A pull request with only a later check is "not measured yet".
 
-A research, operations, reading or chat session without a commit is not waste. A line above the chart gives the waste in dollars and as a share of all spend. Each waste node links to the page `/waste`, which lists the sessions of that node for the same period and filters, the largest first.
+A research, operations, reading or chat session without a commit is not waste. Each waste step links to the page `/waste`, which lists the sessions of that step for the same period and filters, the largest first.
 
-### Slip flow
+### Path of the agent pull requests
 
-The outcomes page follows the agent pull requests of the period (`Geared.Analytics.SlipFlow`). A pull request counts when one of its links is in the period. Direct pushes are not in this chart.
+The delivery page follows the agent pull requests of the period (`Geared.Analytics.SlipFlow`). A pull request counts when one of its links is in the period. Direct pushes are not in this path.
 
 1. Agent pull requests.
 2. First pass (no commit after the pull request opened), follow-up commits, or not known.
@@ -693,7 +691,7 @@ The outcomes page follows the agent pull requests of the period (`Geared.Analyti
 5. Reached production or not yet, for a repository with a successful production deployment. Other repositories have no deployment data.
 6. Held, reverted, rolled back (also a failed deployment) or escaped by failed checks, by the escape rule of the repository (see "Escape rate"). Failed checks on the merge commit are an escape only under the merge rule.
 
-The end nodes of an escape are orange, so they add up to the escapes in the line above the chart. A toggle changes the width from a count of pull requests to their cost, with the session cost split evenly across its pull requests.
+The ends reverted, rolled back and failed checks add up to the reverted or failed pull requests. Each step opens its pull requests in the pull request table.
 
 ### Attention flow
 
@@ -732,11 +730,11 @@ The human lanes come from the same human segments as the human hours, so their s
 
 ## Cost charts
 
-Four charts answer where the money goes, what it buys and when the agents run (`GearedWeb.CostViz`). Each chart has hover tooltips and a table view.
+Three charts answer where the money goes, what it buys and when the agents run. Each chart has hover tooltips or a table view.
 
 ### Spend waterfall
 
-The overview and the person page show the spend of the period as steps, above the cost flow (`Geared.Analytics.CostFlow.waterfall/2`). The steps come from the same rows as the cost flow, so the two charts always agree.
+The context page shows the spend of the period as steps (`Geared.Analytics.CostFlow.waterfall/2`), from the rows of "Where the spend goes".
 
 1. All spend.
 2. Minus the waste, in orange: code with no commit, pull requests closed, reverted, and rewritten within 30 days.
@@ -744,24 +742,11 @@ The overview and the person page show the spend of the period as steps, above th
 4. Minus the spend whose outcome is not known yet, in gray: a pull request that is open or not synced, a commit without a pull request, and a merge that Geared did not measure yet.
 5. The end: the spend still in the default branch.
 
-Each waste step links to the same `/waste` list as the waste node of the cost flow.
-
-### Cost and quality
-
-The outcomes page has one dot for each agent, model or repository (`Geared.Analytics.CostQuality`). A selector changes the unit. The page fits this chart better than the usage page: the escape rate and the cost of each pull request are already on it, so the agent and repository dots need no new query.
-
-- Across: the cost per delivery. A delivery is a merged agent pull request of the period. The cost is the cost of all pull requests of the unit (merged, closed and open, each with its share of the session cost), divided by the deliveries.
-- Up: the escape rate, by the escape rule of each repository (see "Escape rate").
-- Dot area: the deliveries.
-- A pull request counts for the model with the most spend in its sessions in the period.
-- A unit without deliveries or without cost has no position. It is listed below the chart and not plotted.
-- A unit with fewer than 10 deliveries is a hollow dot with a low confidence label in its tooltip and in the table view. It has no quadrant.
-- The dashed lines are the medians of the dots with 10 deliveries or more, and need at least two of them. They split the chart into "cheap and safe", "costly but safe", "cheap but risky" and "costly and risky". A dot at a median is on the cheap or the safe side.
-- The pull requests are those of the slip flow, so the dots add up to its escapes. Direct pushes and spend without a pull request are not in this chart.
+Each waste step links to the `/waste` list of its sessions.
 
 ### Budget burn-up
 
-The usage page shows the spend of the current calendar month against the budget (`Geared.Analytics.Burn`). The month and its days are in the dashboard time zone, as for the budget alerts.
+The spend page shows the spend of the current calendar month against the budget (`Geared.Analytics.Burn`). The month and its days are in the dashboard time zone, as for the budget alerts.
 
 - The budget is the setting of the one team of the view, or the setting for all teams. A view of some teams, but not all, has no budget. The budget covers all agents, so this chart ignores the agent filter.
 - A week is 7 full days that end before today. The history starts on the first day with spend. With fewer than 2 full weeks of history, the card shows no forecast and the number of days it has.
@@ -773,7 +758,7 @@ The usage page shows the spend of the current calendar month against the budget 
 
 ### Activity calendar
 
-The usage page shows agent time and human steering time by weekday and hour of day, in the dashboard time zone (`Geared.Analytics.ActivityCalendar`). A switch changes the layer. Each layer has its own color, darker for more hours.
+The attention page shows agent time and human steering time by weekday and hour of day, in the dashboard time zone (`Geared.Analytics.ActivityCalendar`). A switch changes the layer. Each layer has its own color, darker for more hours.
 
 - Agent time: for each session and hour, the time from its first to its last row in that hour. All sessions count, interactive and autonomous. Parallel sessions add up.
 - Human steering: the waits before the prompts, from the end of a turn to the human action that answers it, when the wait is 15 minutes or less (the wait segments of `Geared.Analytics.Timing`). The time while the agent runs is not in this layer, because the agent layer has it. Parallel sessions of one person count once in each hour.
@@ -785,7 +770,7 @@ The calendar has no view for one person.
 
 ### Parallel sessions
 
-The team view of the people page (`/people?view=team`) shows a chart: each dot is one team in one week. The x axis is the average number of sessions that run at the same time while a person is active. The y axis is Leverage. The color is the escape rate of the deliveries of the team week, in four bands of one hue. A smoothed trend with its 95% band shows from 20 team weeks with a delivery.
+Parallel sessions are one practice of the team-week view on the practices page: the average number of sessions that run at the same time while a person is active, for each team week.
 
 - **Run time:** a session runs during its human segments: from the first human action of a turn to its end, for at most 15 minutes after the last human action, and through the wait after the turn when the wait is 15 minutes or less (`Geared.Analytics.Timing`).
 - **Active time:** a person is active while at least one of their sessions runs.
@@ -799,7 +784,7 @@ The supervision load counts a different number: the daily peak of sessions in a 
 
 ### Practice drivers
 
-The page `/drivers` shows which practices go with better outcomes. Only admins and leads can open it, as for the fleet view of the people page.
+The team-week view of the practices page (`/practices`) shows which practices go with better outcomes. Only admins and leads can open it.
 
 Each cell is the Spearman rank correlation of one practice and one outcome over the team weeks of the period (4, 13 or 26 weeks, the default is 13), with a 95% interval from the Fisher transform with the variance 1.06 / (n - 3). Click a cell to see the team weeks behind it. The page says "Correlation, not proof".
 
@@ -880,7 +865,7 @@ The thresholds come from local Claude Code transcripts: the median session has 2
 
 ## Demo data
 
-`priv/repo/demo_seeds.exs` makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Each Claude Code session sends its installed skills: project skills for each team and personal skills for each person. Growth adds `pr-review` with the review skill change and runs it in 70% of its sessions. `legacy-release` and `ios-build` are installed and never run. Use a separate database:
+`priv/repo/demo_seeds.exs` is a development tool. Geared shows only real telemetry. The script makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Each Claude Code session sends its installed skills: project skills for each team and personal skills for each person. Growth adds `pr-review` with the review skill change and runs it in 70% of its sessions. `legacy-release` and `ios-build` are installed and never run. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -888,16 +873,6 @@ GEARED_DEV_DB=geared_demo mix ecto.migrate
 GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused GEARED_GITHUB_SYNC=off PORT=4001 mix phx.server
 ```
-
-### Sample data of older versions
-
-Geared shows only real telemetry. Older versions could load the demo data into an instance as sample data, and kept the keys of its rows in the `sample_data` table. The migration `RemoveSampleData` deletes these rows and drops the table. It deletes:
-
-- the rows of the sample sessions in each table with a `session_id` column, rollup rows included;
-- the rows with the kept IDs in the other tables;
-- the seats whose count did not change after the load.
-
-Rows that arrived after the load stay. Pull requests of `acme/*` that a GitHub sync added after the load are not in the keys, so they stay too.
 
 ## Scale
 
@@ -979,7 +954,7 @@ Older versions of Geared stored all attributes except 7. Those rows keep the ext
 - `delivery_production`: the first successful deployment that contains each delivery, and the escape of the delivery.
 - `turn_labels`: the opt-in labels of the turn classes (see "Labels").
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
-- `session_skills`: the installed skills of each session start, one row for each session and skill list: the names, the scopes and the folder names (see "Skills"). The skills page reads this narrow table, not the `session_config` rows of the large `events` table.
+- `session_skills`: the installed skills of each session start, one row for each session and skill list: the names, the scopes and the folder names (see "Skills"). The toolset page reads this narrow table, not the `session_config` rows of the large `events` table.
 - `session_facts`: the agent, the team, the person and the first time of each session, from its raw rows. Each insert of raw rows adds the facts of its sessions. The pages read the team and the person of a session from here, also after retention deleted its raw rows.
 
 The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared, and set `PHX_HOST` to the public host name.
@@ -1013,31 +988,52 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 
 ## Pages
 
-Every page opens on the last 30 days. The drivers and labels pages open on the last 90 days, because their statistics need team weeks or labels. The range row at the top of each page changes the window.
+Every page opens on the last 30 days. The practices and labels pages open on the last 90 days, because their statistics need team weeks or labels. The range row at the top of each page changes the window.
 
-The long tables (sessions, waste, the pull requests of `/outcomes` and the people table) show 50 rows for each page, with the total count and page links at the bottom. The page, the sort and the direction are in the URL, so a link gives the same rows. "Export CSV" downloads all rows of the same query, with the same access rules and filters, from `/export/<table>`. The CSV has raw numbers, with the unit in the header, for example "Cost (USD)". "Copy as text" copies the rows of the page as a Markdown table.
+Each page in the navigation has the same order: the question as the title, one answer sentence with a freshness line, at most 3 charts, the findings of its area and one table. A test checks the answer line and the freshness line of each page (`test/geared_web/page_anatomy_test.exs`).
 
-- **Overview (`/`):** three answers for the period. Leverage: agent deliveries (merged pull requests and direct pushes) of interactive sessions per hour of human attention, and how many reached production in the repositories with deployment data. Cost: agent spend per delivery, and the share of spend in sessions without a commit. Slip: the escape rate of the deliveries, with the rule that applies, then code survival, follow-up commits and pull requests closed without a merge. Each answer has one sentence, the change from the previous period and a caveat when the data is incomplete. Below: the sessions, spend and merged changes of interactive and autonomous sessions, human attention (short prompts, approvals by hand, and the time agents wait for a person after the Stop hook), what the sessions did (code, research, operations, reading or chat, from their tool calls), the leverage map (each team at its human hours and deliveries for each of the last 4 weeks, with rays for the ratios), the spend waterfall and the cost flow (all spend followed to the code that is still in the default branch, with the waste in orange, see "Cost charts" and "Flow charts"), the numbers by team, and "trim" findings that point at something to change.
-- **Context and cost (`/context`):** what the money pays for (context read again, context written, new input and output, split from the reported cost by list prices), the cost per request by session age, what fills the context (bytes of tool output for each tool), the skills that the agents loaded with their size, and the savings estimates (see "Savings estimates").
-- **Skills (`/skills`):** adoption of each skill by team with a weekly trend, installed and used skills, the lifecycle of each skill, sessions with a skill against other sessions, and the skills of each person (see "Skills").
-- **Configurations (`/configs`):** sessions grouped by their configuration fingerprint, with spend, merged changes and survival for each group. A group with fewer than 5 sessions has a low confidence label.
-- **People (`/people`):** Leverage, Cost and Slip for each person in a table that sorts on each column and opens sorted by name, the map of human hours and deliveries for each person, active people per week, paid seats and their use, the session loom of the last 7 days, adoption by team, the habit bands and the coverage of each team in the last 28 days, the turn classes of each team, the supervision load of each team and person, and one row for each person. The team view (`/people?view=team`) has the agent fleet and the parallel sessions against Leverage by team week (see "Parallel sessions"). Only a lead or an admin opens the page. A member goes to their own person page.
-- **Person (`/people/:email`):** the Leverage, Cost and Slip of one person, the same three numbers for each of the last 8 weeks, their agent profile, their interactive and autonomous sessions, their supervision load for each of the last 8 weeks, their session loom, their recent sessions and their agent pull requests. A member opens only their own person page. The header names who can open the page: the person when they have an account, the leads of the teams in the data of the person, and the admins. Before the first person exists, everyone with access to the server can open it.
-- **Delivery (`/delivery`):** how sessions turn into commits, pull requests and merges, the lead times, the deliveries of each repository with direct pushes, production and the escape rule, and hook coverage.
-- **Usage (`/usage`):** sessions, tokens and cost by agent over time, compared with the previous period. The spend of the month against the budget, the activity calendar (see "Cost charts"), tokens by type, models, cost by team, edit decisions, tool errors, active time, sessions with the highest cost and recent sessions.
-- **Changes (`/changes`):** the changes that people marked, the numbers before and after the selected change, and its impact by week against the comparison teams or the weeks before the change (see "Changes: before and after").
-- **Drivers (`/drivers`):** the rank correlation of practices and outcomes over team weeks, for admins and leads (see "Practice drivers").
-- **Waste (`/waste`):** the sessions behind one waste node of the cost flow, with the waste of each session.
-- **Sessions (`/sessions`):** all sessions of the range, with filters for team, person, agent, mode (interactive or autonomous) and outcome (pull request, commit or no commit). Each row shows the start, person, team, agent, duration, human time, cost, commits and pull requests, and links to the session, the person and the team. A member sees only their own sessions. The person page, the waste page and the usage page link here.
-- **Session (`/sessions/:id`):** the anatomy of the session (see "Session anatomy"), then the table of its prompts, model requests, tool calls, decisions and errors, with a running cost.
-- **Attention (`/attention`):** the attention flow and the escape rate by relay share (see "Attention flow").
-- **Labels (`/labels`):** the opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
-- **Outcomes (`/outcomes`):** the slip flow (see "Flow charts"), cost and quality for each agent, model or repository (see "Cost charts"), agent pull requests, merge rate, median time to merge, cost per merged pull request and code survival. Agent pull requests next to human pull requests in the same repositories, the verification signals, and the spend by issue key.
-- **Permission prompts (`/permissions`):** the tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
+The long tables (sessions, waste, pull requests, people, spend, toolset and permissions) show 50 rows for each page, with the total count and page links at the bottom. The page, the sort and the direction are in the URL, so a link gives the same rows. "Export CSV" downloads all rows of the same query, with the same access rules and filters, from `/export/<table>`. The CSV has raw numbers, with the unit in the header, for example "Cost (USD)". "Copy as text" copies the rows of the page as a Markdown table.
+
+The navigation has Home and Delivery at the top, then four groups.
+
+- **Home (`/`):** are the agents paying off? One answer sentence and the three totals: Delivered (with the count of reverted or failed changes), Spend and Human time, each with its change. Under the totals: changes per human hour, cost per change and the reverted or failed share, each with its base. Then the signals, the top 3 findings, the totals week by week, the numbers by team when teams exist, and the metrics table with "Copy as text".
+- **Delivery (`/delivery`):** does agent work ship and last? The delivered changes, the reverted or failed count and the code kept. The path from session to production, what happened to the agent pull requests, code survival, agent and human pull requests, verification signals and review load. One pull request table with an agent and a repository switch.
+
+People:
+
+- **Adoption (`/adoption`):** who uses the agents, and how? The active people per week, the adoption stages and one row for each person, with the stage and small bars for human time and delivered changes. Only a lead or an admin opens the page. A member goes to their own person page.
+- **Attention (`/attention`):** where does human attention go? The flow of the human hours (see "Attention flow"), the time of day, interactive and autonomous sessions, human attention, work types, turn classes and the supervision load of each person.
+- **Sessions (`/sessions`):** which sessions ran, and what did they cost? All sessions of the range, with filters for team, person, agent, mode and outcome. Each row links to the session, the person and the team. A member sees only their own sessions. Every drill link of the other pages opens this list with the same filters.
+
+Cost:
+
+- **Spend (`/spend`):** what do we spend, and do we stay in budget? The spend with its change and the forecast of the month. The spend by day or week, the budget of this month, the findings, and one table with a switch: by person (with the Unassigned row), by model (a model without a list price shows "not priced"), by repository, by agent, by issue key, and by team when teams exist. The CSV export follows the switch. A link opens the sessions sorted by cost. Two small cards show the budget by month and the paid seats.
+- **Context (`/context`):** what does the money pay for? Context read again, context written, new input and output, split from the reported cost by list prices. The spend waterfall (see "Cost charts"), the cost per request by session age, what fills the context, and the savings estimates (see "Savings estimates").
+
+Improve:
+
+- **Practices (`/practices`):** which ways of working pay off? Sessions with and without a practice, a skill or a named configuration group, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
+- **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers and skills, each with the most failures or the most use, the highest cost and one table (see "Skills").
+- **Permissions (`/permissions`):** where do agents wait for a person? The tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
+- **Changes (`/changes`):** did our change help? The changes that people marked, the numbers before and after the selected change, and its impact by week (see "Changes: before and after").
+
+Workspace:
+
 - **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
+- **Data health (`/data-health`):** can we trust the numbers? The people who send OpenTelemetry and the hook, the hook coverage, and the signals of each person. Every empty card links here.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.
+
+Drill pages have no entry of their own. The navigation shows them under their parent:
+
+- **Person (`/people/:email`):** under Adoption. The answer, the adoption stage, the three totals of the person with their change, and changes per human hour and cost per change next to the median of everyone (of the team when teams exist). Then the practices, the findings, the weekly line and the rows. A member opens only their own person page. The header names who can open the page.
+- **Session (`/sessions/:id`):** under Sessions. The anatomy of the session (see "Session anatomy"), then its prompts, model requests, tool calls, decisions and errors, with a running cost.
+- **Tool failures (`/tool-failures`):** under Toolset. The failed calls of one tool or MCP server, by error kind.
+- **Waste (`/waste`):** under Context. The sessions behind one waste step of the spend waterfall, with the waste of each session.
+- **Labels (`/labels`):** under Attention. The opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
 - **First admin (`/first-admin/<code>`):** adds the first admin with the setup code from the log. It gives 404 after the first person exists.
+
+Old links still work: `/review` opens Home, `/usage` opens Spend, `/people` opens Adoption, `/outcomes` opens Delivery, `/drivers` and `/configs` open Practices, `/mcp` and `/skills` open Toolset, and `/health` opens Data health.
 
 ## Metric labels
 

@@ -150,12 +150,6 @@
   --tok-2: #df5ba1;
   --tok-3: #b73e81;
   --tok-4: #8d2661;
-  /* Skill adoption: one violet ramp, light to dark. It passes the
-     ordinal checks of the dataviz validator on --card. */
-  --heat-1: #ad8dfd;
-  --heat-2: #955bff;
-  --heat-3: #7933e0;
-  --heat-4: #5e00b9;
   /* Escape rate of a person: one orange ramp, low to high. Validated
      as an ordinal ramp on the card surface (#ffffff). */
   --escape-1: #f0986f;
@@ -167,24 +161,6 @@
   --author-agent: #7b2ff7;
   --author-human: #ff2e97;
   --grid-line: rgb(123 47 247 / 0.06);
-  /* Escape rate of a team week: the token ramp, more is darker. */
-  --esc-1: var(--tok-1);
-  --esc-2: var(--tok-2);
-  --esc-3: var(--tok-3);
-  --esc-4: var(--tok-4);
-  /* Correlations: blue for positive, magenta for negative, a neutral gray
-     midpoint. Each arm passes the ordinal checks of the dataviz validator,
-     and the two ends pass on all pairs. --div-ink-N is the text on step N. */
-  --div-pos-1: #84b4f0;
-  --div-pos-2: #4c8adc;
-  --div-pos-3: #2460b7;
-  --div-neg-1: #ed90b5;
-  --div-neg-2: #d0598e;
-  --div-neg-3: #a72a68;
-  --div-mid: #ebeaed;
-  --div-ink-1: #1b1030;
-  --div-ink-2: #ffffff;
-  --div-ink-3: #ffffff;
 }
 
 [data-theme="dark"] {
@@ -213,10 +189,6 @@
   --tok-2: #f779ba;
   --tok-3: #cd5394;
   --tok-4: #a42c71;
-  --heat-1: #6028b2;
-  --heat-2: #7644cd;
-  --heat-3: #8c5ee8;
-  --heat-4: #a37aff;
   --escape-1: #994920;
   --escape-2: #cd632d;
   --escape-3: #f38651;
@@ -224,21 +196,6 @@
   --author-agent: #b47cff;
   --author-human: #ff4fae;
   --grid-line: rgb(180 124 255 / 0.07);
-  /* On the dark surface, more is lighter. */
-  --esc-1: var(--tok-4);
-  --esc-2: var(--tok-3);
-  --esc-3: var(--tok-2);
-  --esc-4: var(--tok-1);
-  --div-pos-1: #264f8b;
-  --div-pos-2: #3674c5;
-  --div-pos-3: #5f9eea;
-  --div-neg-1: #832953;
-  --div-neg-2: #b84379;
-  --div-neg-3: #dd74a0;
-  --div-mid: #272629;
-  --div-ink-1: #f2eefc;
-  --div-ink-2: #ffffff;
-  --div-ink-3: #0d0b14;
 }
 
 @media (prefers-contrast: more) {

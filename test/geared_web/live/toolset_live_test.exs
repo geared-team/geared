@@ -136,7 +136,7 @@ defmodule GearedWeb.ToolsetLiveTest do
 
     assert has_element?(
              view,
-             "#toolset-answer",
+             "#answer-text",
              "Bash had the most failures: 3 of 4 calls (75.0%). All tools: 4 of 6 calls failed"
            )
 

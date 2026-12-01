@@ -5,8 +5,6 @@ defmodule Geared.Analytics.SlipFlowTest do
   # production.
   use Geared.DataCase, async: true, group: :pull_requests
 
-  import Geared.SankeyAssertions
-
   alias Geared.{Analytics, Ingest, Repo}
   alias Geared.Analytics.SlipFlow
   alias Geared.Outcomes.{Deployment, Deployments}
@@ -138,56 +136,40 @@ defmodule Geared.Analytics.SlipFlowTest do
     %{flows: SlipFlow.flows(Analytics.outcomes(filters).rows)}
   end
 
+  # The count of the flows for each key of column `i`.
+  defp column(flows, i), do: Enum.frequencies_by(flows, &Enum.at(&1.keys, i))
+
   test "follows each pull request to its end by the escape rule of its repository", %{
     flows: flows
   } do
-    chart = SlipFlow.chart(flows, :count)
-    assert_conserved(chart)
-    assert chart.total == 6.0
+    assert length(flows) == 6
 
-    assert column(chart, 1) == %{"first_pass" => 2.0, "follow_up" => 3.0, "unknown" => 1.0}
-    assert column(chart, 2) == %{"merged" => 4.0, "closed" => 1.0, "open" => 1.0}
+    assert column(flows, 1) == %{"first_pass" => 2, "follow_up" => 3, "unknown" => 1}
+    assert column(flows, 2) == %{"merged" => 4, "closed" => 1, "open" => 1}
 
-    assert column(chart, 3) == %{
-             "checks_passed" => 2.0,
-             "checks_failed" => 2.0,
-             "not_merged" => 2.0
+    assert column(flows, 3) == %{
+             "checks_passed" => 2,
+             "checks_failed" => 2,
+             "not_merged" => 2
            }
 
-    assert column(chart, 4) == %{
-             "production" => 1.0,
-             "not_deployed" => 1.0,
-             "no_deploy_data" => 2.0,
-             "not_merged" => 2.0
+    assert column(flows, 4) == %{
+             "production" => 1,
+             "not_deployed" => 1,
+             "no_deploy_data" => 2,
+             "not_merged" => 2
            }
 
-    assert column(chart, 5) == %{
-             "held" => 2.0,
-             "reverted" => 1.0,
-             "failed_checks" => 1.0,
-             "not_merged" => 2.0
+    assert column(flows, 5) == %{
+             "held" => 2,
+             "reverted" => 1,
+             "failed_checks" => 1,
+             "not_merged" => 2
            }
 
     # The headline rule: the failed checks under the merge rule and the
-    # revert escaped. The orange end nodes add up to the escapes.
-    assert Enum.count(flows, & &1.merged) == 4
-    assert Enum.count(flows, & &1.escaped) == 2
-
-    waste = for c <- chart.columns, n <- c.nodes, n.tone == :waste, do: n
-    assert waste |> Enum.map(& &1.key) |> Enum.sort() == ["failed_checks", "reverted"]
-    assert Enum.sum_by(waste, & &1.value) == Enum.count(flows, & &1.escaped)
-  end
-
-  test "the dollar view has the same paths with the cost of each pull request", %{flows: flows} do
-    chart = SlipFlow.chart(flows, :cost)
-    assert_conserved(chart)
-    assert_in_delta chart.total, 16.0, 1.0e-9
-
-    assert column(chart, 5) == %{
-             "held" => 9.0,
-             "reverted" => 2.0,
-             "failed_checks" => 3.0,
-             "not_merged" => 2.0
-           }
+    # revert escaped. The escape ends add up to the escapes.
+    ends = for f <- flows, f.escaped, do: List.last(f.keys)
+    assert Enum.sort(ends) == ["failed_checks", "reverted"]
   end
 end

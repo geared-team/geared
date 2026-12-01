@@ -68,9 +68,35 @@ defmodule GearedWeb.ChangesLive do
       manage?: manage?,
       team_options: team_options(socket.assigns.teams?),
       known: known(socket, manage?),
-      synced: GearedWeb.Freshness.pull_requests()
+      synced: GearedWeb.Freshness.pull_requests(),
+      events: GearedWeb.Freshness.events()
     )
   end
+
+  # The answer: the selected change and the state of its comparison, or
+  # how to start without a change.
+  defp answer(nil, _count, _days, _status),
+    do:
+      "No change is marked yet. Mark a change, such as a new default model or a new CLAUDE.md, and Geared compares the same length of time before and after it."
+
+  defp answer(selected, count, days, status) do
+    "\"#{selected.title}\" (#{Calendar.strftime(selected.local_at, "%b %-d, %Y")}) is #{if count == 1, do: "the only marked change", else: "one of #{count} marked changes"}. " <>
+      "Geared compares the #{days} days before and after it" <> status_words(status)
+  end
+
+  defp status_words(nil), do: "."
+  defp status_words(:not_started), do: ", but the change has not started yet."
+  defp status_words(:no_before), do: ", but it has no data for the whole time before the change."
+
+  defp status_words({:reach_below, reach}),
+    do: ". The effect waits: #{reach.users} of #{reach.active} people use the change."
+
+  defp status_words(:few_weeks), do: ". The effect needs more complete weeks."
+
+  defp status_words({:overlaps, _}),
+    do: ". Other changes overlap, so the numbers show all of them."
+
+  defp status_words({:verdict, _metrics, _gate}), do: ". The result by week is below."
 
   # The values of the data for the form, read once, in the access of the
   # viewer.
@@ -173,11 +199,12 @@ defmodule GearedWeb.ChangesLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/changes"}>
       <.page_header eyebrow="Changes">
-        Before and after
-        <:subtitle>
-          Mark a change, such as a new default model or a new CLAUDE.md. Geared compares the same length of time before and after it.
-        </:subtitle>
+        Did our change help?
       </.page_header>
+
+      <GearedWeb.PageAnswer.answer events={@events} synced={@synced}>
+        {answer(@selected, length(@annotations), @days, @status)}
+      </GearedWeb.PageAnswer.answer>
 
       <div class="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
         <div class="space-y-3">

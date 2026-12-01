@@ -15,6 +15,10 @@ defmodule Geared.Analytics.Trim do
   `link`) when an estimate applies to it, else nil. The link opens the
   rule on the context page for the same period, team and person.
 
+  The `detail` of a finding has at most two sentences. A longer note is in
+  `more`, else nil, and the pages show it behind a detail (rule 10 of
+  `docs/vision.md`).
+
   Every link to data opens the period, the team and the person of the
   filters (`view/2`). Only the context page filters by person, so for a
   person the other links open the person page.
@@ -91,8 +95,8 @@ defmodule Geared.Analytics.Trim do
     String.upcase(first) <> rest
   end
 
-  defp finding(id, title, detail, link, savings \\ nil),
-    do: %{id: id, title: title, detail: detail, link: link, savings: savings}
+  defp finding(id, title, detail, link, savings \\ nil, more \\ nil),
+    do: %{id: id, title: title, detail: detail, link: link, savings: savings, more: more}
 
   # The link to a page of data for the period, team and person of the
   # filters. A page that does not filter by person becomes the person page.
@@ -134,9 +138,10 @@ defmodule Geared.Analytics.Trim do
       finding(
         "savings-model",
         "Small work on expensive models",
-        "#{rule.sessions} small sessions ran on a model with a cheaper alternative. Most of the saving is from #{top_label(rule)}. The cheaper model can need more turns, so the saving is an upper bound.",
+        "#{rule.sessions} small sessions ran on a model with a cheaper alternative. Most of the saving is from #{top_label(rule)}.",
         rule.link,
-        rule
+        rule,
+        "The cheaper model can need more turns, so the saving is an upper bound."
       )
     end
   end
@@ -241,8 +246,10 @@ defmodule Geared.Analytics.Trim do
         finding(
           "long-sessions",
           "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
-          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
-          view("/sessions", filters, sort: "duration")
+          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests.",
+          view("/sessions", filters, sort: "duration"),
+          nil,
+          "Long sessions read more context again on each turn. Compare their tasks before you change how people work."
         )
       end
     end

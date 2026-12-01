@@ -238,7 +238,7 @@ defmodule GearedWeb.DeliveryLive do
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <section id="answer" class="space-y-2">
-        <p id="overall" class="max-w-4xl text-lg font-medium leading-snug text-balance">
+        <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
           {@answer.lead}
           <.change
             :if={@answer.change}

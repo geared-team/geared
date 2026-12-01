@@ -5,6 +5,9 @@ defmodule Geared.Analytics do
   `Geared.Analytics.Permissions` has the permission report and
   `Geared.Analytics.Outcomes` has the pull request outcomes.
   `Geared.Analytics.Query` has the shared SQL and the rules for summing.
+
+  Filters: `since` and `until` (DateTime), `teams` (`:all` or a list) and
+  `agent` and `person` (nil for all). See `Geared.Analytics.Query.scope/2`.
   """
 
   import Ecto.Query
@@ -28,21 +31,6 @@ defmodule Geared.Analytics do
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, MetricPoint, SessionFacts}
   alias Geared.Outcomes.PullRequest
-
-  @doc """
-  Filters: `since` and `until` (DateTime), `teams` (`:all` or a list) and
-  `agent` and `person` (nil for all). See `Geared.Analytics.Query.scope/2`.
-  """
-  def summary(filters) do
-    %{
-      headline: headline(filters),
-      cost_by_team: cost_by_team(filters),
-      models: models(filters),
-      tokens: tokens(filters),
-      measures: measures(filters),
-      top_sessions: top_sessions(filters)
-    }
-  end
 
   @doc """
   The priced coverage of the spend of the filters: the `tokens` of all
@@ -184,7 +172,6 @@ defmodule Geared.Analytics do
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
-  defdelegate person_numbers(filters), to: People, as: :numbers
   defdelegate total_spend(filters), to: Overview
 
   defdelegate findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil),
@@ -409,7 +396,11 @@ defmodule Geared.Analytics do
     Map.new(t, fn {k, v} -> {Atom.to_string(k), v} end)
   end
 
-  defp models(filters) do
+  @doc """
+  The tokens and the cost of each model and agent in the filters, the
+  highest cost first. A model without a list price has the cost nil.
+  """
+  def models(filters) do
     Rollups.all(
       "session_hour_models",
       filters,
@@ -423,7 +414,7 @@ defmodule Geared.Analytics do
     )
   end
 
-  @doc "The main sessions with requests of `model`, as in the model rows of `summary/1`."
+  @doc "The main sessions with requests of `model`, as in the rows of `models/1`."
   def model_sessions(filters, model) do
     Rollups.all(
       "session_hour_models",
@@ -456,7 +447,8 @@ defmodule Geared.Analytics do
     |> Enum.map(& &1.id)
   end
 
-  defp cost_by_team(filters) do
+  @doc "The spend of each team in the filters as `{team, cost}`, the highest first."
+  def cost_by_team(filters) do
     Rollups.all(
       "session_hours",
       filters,
@@ -496,19 +488,6 @@ defmodule Geared.Analytics do
       FROM rows
       GROUP BY tool HAVING sum(calls) > 0
       ORDER BY 3 DESC, 2 DESC
-      """
-    )
-  end
-
-  defp top_sessions(filters) do
-    Rollups.all(
-      "session_hours",
-      filters,
-      """
-      SELECT session_id, max(agent) AS agent, max(project) AS project, sum(cost) AS cost,
-        sum(requests) AS requests
-      FROM rows WHERE requests > 0 GROUP BY session_id
-      ORDER BY sum(cost) DESC NULLS LAST LIMIT 10
       """
     )
   end

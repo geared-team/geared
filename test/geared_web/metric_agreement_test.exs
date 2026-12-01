@@ -178,7 +178,7 @@ defmodule GearedWeb.MetricAgreementTest do
             usage
             |> render()
             |> LazyHTML.from_fragment()
-            |> LazyHTML.query("#cost-by-person-table tbody td:nth-child(2)") do
+            |> LazyHTML.query("#spend-table tbody td:nth-child(2)") do
         money(LazyHTML.text(td), ~r/\$([\d,]+\.\d\d)/)
       end
 
@@ -198,7 +198,7 @@ defmodule GearedWeb.MetricAgreementTest do
     assert text(attention, "#answer-text") =~ "People spent #{hours} with agents"
     assert text(attention, "#attention-total") =~ hours
 
-    assert text(home, "#overall") =~
+    assert text(home, "#answer-text") =~
              "Agents delivered #{deliveries} changes for $#{:erlang.float_to_binary(spend, decimals: 2)} and #{hours} of your people."
 
     # The escaped count of Delivered and the escape rate count the same
@@ -210,7 +210,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
     # The answer of /delivery says the same delivered and reverted or
     # failed counts, and its table by repository adds up to them.
-    answer = text(delivery, "#overall")
+    answer = text(delivery, "#answer-text")
     assert number(answer, ~r/delivered ([\d,]+) changes/) == deliveries
     assert answer =~ "1 of #{deliveries} (#{round(100 / deliveries)}%) were reverted or failed"
 

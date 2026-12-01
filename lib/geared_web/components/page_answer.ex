@@ -54,12 +54,23 @@ defmodule GearedWeb.PageAnswer do
     end
   end
 
-  attr :range, :map, required: true
-  attr :compared, :boolean, required: true, doc: "whether the data covers the previous window"
+  attr :range, :map, default: nil, doc: "nil on a page without a time window"
+
+  attr :events, :map,
+    default: nil,
+    doc: "the result of `GearedWeb.Freshness.events/1` on a page without a range"
+
+  attr :compared, :boolean,
+    default: true,
+    doc: "false when the answer has a change, but the data does not cover the previous window"
+
   attr :synced, :map, default: nil, doc: "the result of `GearedWeb.Freshness.pull_requests/1`"
   slot :inner_block, required: true, doc: "the answer sentence"
 
   def answer(assigns) do
+    assigns =
+      assign(assigns, events: assigns.events || (assigns.range && assigns.range.data_until))
+
     ~H"""
     <section id="answer" class="space-y-2">
       <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
@@ -69,15 +80,11 @@ defmodule GearedWeb.PageAnswer do
         id="freshness"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
       >
-        <span>
+        <span :if={@range}>
           {DateRange.label(@range)}{if !@compared,
             do: ". The data does not cover the period before, so no change shows."}
         </span>
-        <Freshness.events_line
-          :if={@range.data_until}
-          id="answer-data-until"
-          data={@range.data_until}
-        />
+        <Freshness.events_line :if={@events} id="answer-data-until" data={@events} />
         <Freshness.pull_requests_line :if={@synced} id="answer-synced" data={@synced} />
       </div>
     </section>
