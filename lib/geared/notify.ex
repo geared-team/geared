@@ -231,7 +231,10 @@ defmodule Geared.Notify do
   def mask(:unreadable), do: "hooks.slack.com/… (cannot decrypt)"
   def mask(webhook), do: "hooks.slack.com/…" <> String.slice(webhook, -4, 4)
 
-  @doc "The digest of a team (nil for all teams) for the 7 days before `now`."
+  @doc """
+  The digest of a team (nil for all teams) at `now`, for the 7 days to the
+  newest event (`Geared.Notify.Digest`).
+  """
   def digest(team, now \\ DateTime.utc_now()), do: Digest.build(team, now)
 
   @doc """

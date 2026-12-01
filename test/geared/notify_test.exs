@@ -331,7 +331,7 @@ defmodule Geared.NotifyTest do
   test "when the data stops, the digest and Copy as text start with the day and keep its window",
        %{conn: conn} do
     at = DateTime.add(DateTime.utc_now(:second), -3 * 86_400)
-    session("quiet", "platform", 5.0, at, 300.0)
+    session("quiet", "platform", 5.0, at)
     stopped = "No data since #{Calendar.strftime(DateTime.to_date(at), "%b %-d")}."
 
     digest = Notify.digest("platform")
