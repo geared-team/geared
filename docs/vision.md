@@ -38,7 +38,7 @@ Geared shows three totals first. Every screen explains one of them or helps to c
 Geared reports at two grains: the whole org and each person. Teams are optional and off by default.
 
 - **No upkeep.** A person belongs to the org through the data that they send. Nobody keeps a list of teams up to date. Team lists drift, as GitHub teams do in most companies.
-- **Teams are an option.** The team filter and the team breakdowns show only after an admin creates a team on the admin page or adds a person to a team (`Geared.Accounts.teams?/0`). A team that the old setup page made does not count. An org that keeps teams current gets them, and an org that does not loses nothing.
+- **Teams are an option.** The team filter and the team breakdowns show only after an admin creates a team on the admin page or adds a person to a team (`Geared.Accounts.teams?/0`). A team that the old setup page made does not count. Teams never turn on by themselves from the team names in the data. When the data has team names and teams are off, the admin page lists each name with its number of people and the date it was last seen, and one click creates a team for each name. A team gets every session that carries its name, so nobody adds people to it. An org that keeps teams current gets them, and an org that does not loses nothing.
 - **Access does not depend on teams.** Admins and leads see every person. A member sees the org totals and their own page, and their page says who can see it.
 
 **Adoption explains the totals.** A person who does not use agents adds no delivered work and no human time. So adoption (who uses agents, how often, with which practices) explains the totals. It is not a fourth number.
@@ -164,3 +164,4 @@ Every page has the same order, so a reader learns one layout.
 - Nov 30, 2026: the nav groups are People, Cost, Improve and Workspace, with Home and Delivery as top entries. The groups are not named after the three totals, because a page and its group then have the same name.
 - Nov 30, 2026: the sample data feature is removed. A migration deletes the sample rows that an install loaded and keeps all other rows.
 - Nov 30, 2026: the weekly digest leads with the three totals and their change, then the ratios on one line, then the top 3 findings, from the same cells as Home. Without teams, alerts and signals are for the org, and old team names do not split them.
+- Dec 1, 2026: teams stay off until an admin turns them on. The admin page shows the team names in the data, and one click creates a team for each name. Leads and members see every team.
