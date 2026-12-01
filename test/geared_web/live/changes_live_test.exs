@@ -264,6 +264,16 @@ defmodule GearedWeb.ChangesLiveTest do
     refute has_element?(view, "#comparison", "platform")
     assert people_cells(view) == ["2", "2"]
 
+    # An edit without teams keeps the stored team.
+    view |> element("#edit-change") |> render_click()
+
+    view
+    |> form("#annotation-form", annotation: %{title: "Opus 5.5 for platform"})
+    |> render_submit()
+
+    assert %{team: "platform", title: "Opus 5.5 for platform"} =
+             Geared.Repo.get!(Geared.Annotations.Annotation, change.id)
+
     # With teams, the change is for its team again.
     Geared.AccountsFixtures.team_fixture("platform")
     {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")

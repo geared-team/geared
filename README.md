@@ -824,7 +824,8 @@ Rules:
 
 - **Cut at now:** the after window never goes past now. When the after window is not complete, the before window gets the same length, and the page says how many days the windows cover.
 - **Full data:** when the data does not cover the whole before window, the page shows no comparison. The home page uses the same rule.
-- **Minimum sample:** the values, the samples and the change always show. A change has color only when both windows have at least 10 sessions (cost per session, active people), 5 deliveries (Leverage, Cost, Slip) or 5 pull requests (survival, agent and human numbers). Below this size, one session or pull request can move a number by 10% or more. The page then shows the change in gray with "too few".
+- **One verdict for each metric:** the values, the samples and the change always show, in gray. The rows of Leverage, Cost and Slip also show the effect by week (see "Change impact by week"), with its 95% band and the same verdict as the status line. When the band includes 0, the verdict is "within noise". The other rows have no band, so they have no verdict.
+- **Teams off:** when the org has no teams, every change is for the whole org. The numbers and the labels do not use the team of the change, and the page says that teams are off.
 - **Same age for survival:** older merges had more time to lose lines. So Geared compares survival at one age after the merge: the oldest age where both windows reach the minimum sample.
 - **Escape rate:** recent merges had less time for a revert, so the escape rate of the after window can be low at first. The page says so.
 - **Overlap:** when another change falls inside the windows, the page shows a warning. Two changes overlap when one of them is for all teams, or when both are for the same team.
@@ -918,7 +919,7 @@ Some numbers need a minimum sample, because a ratio or a correlation from few da
 - Person numbers and the answers: a low confidence label marks a ratio from fewer than 10 deliveries, or for Leverage fewer than 10 human hours (`config :geared, :low_confidence`).
 - Cost and quality chart: 10 deliveries for a full dot and its quadrant. A unit with fewer is a hollow dot.
 - Configurations: 5 sessions for each configuration, for the low confidence label.
-- Changes: the color of a change from the before window to the after window needs 10 sessions, 5 deliveries or 5 pull requests in both windows, by metric.
+- Changes: the verdict of Leverage, Cost and Slip comes from the effect by week, which needs 3 team weeks before and after the change. The other rows have no verdict.
 - Change impact: 3 team weeks in each group and 2 comparison teams, else 3 calendar weeks before and after the change.
 - Practice drivers: 30 team weeks for a cell, and 20 team weeks for a trend. The parallel sessions chart also needs 20 team weeks for a trend.
 

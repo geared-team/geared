@@ -240,10 +240,24 @@ defmodule GearedWeb.DrillTest do
     assert has_element?(drill, "#escaped-table", "Checks failed, direct push")
     assert has_element?(drill, "#pull-request-filters-chips")
 
+    # The export of the list has the same rows.
+    [export] =
+      drill |> doc() |> LazyHTML.query("#escaped-table-export") |> LazyHTML.attribute("href")
+
+    csv = conn |> get(export) |> response(200)
+    assert csv |> String.split("\n", trim: true) |> length() == count + 1
+    assert csv =~ "Checks failed, direct push"
+
     {merged, href} = count_link(view, "#step-merged-link")
     assert merged == 2
     {:ok, table, _html} = live(conn, href)
     assert pull_request_rows(table) == 2
+  end
+
+  test "the waste page without a kind shows all parts of the waste", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/waste?range=7d")
+    assert has_element?(view, "h1", "Spend with no lasting code")
+    assert has_element?(view, "#waste-sessions")
   end
 
   test "the chips show the filters, and each one or all of them go away", %{conn: conn} do
