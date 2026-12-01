@@ -535,4 +535,10 @@ defmodule Geared.RollupsTest do
     assert_in_delta ana.agent_hours * 60, 20, 0.01
     assert Analytics.attention(f).prompts == 2
   end
+
+  test "the backfill waits as long as its last day took, so it never holds the database" do
+    assert Geared.Rollups.Worker.next_tick(:more, 0, 2_000) == 1_000
+    assert Geared.Rollups.Worker.next_tick(:more, 8_000, 2_000) == 8_000
+    assert Geared.Rollups.Worker.next_tick(:done, 8_000, 2_000) == 2_000
+  end
 end

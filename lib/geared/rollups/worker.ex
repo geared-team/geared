@@ -39,12 +39,13 @@ defmodule Geared.Rollups.Worker do
 
   @impl true
   def handle_info(:tick, interval) do
+    started = System.monotonic_time(:millisecond)
+
     next =
       try do
         Rollups.reprice()
         Rollups.run()
-
-        if Rollups.backfill() == :more, do: 0, else: interval
+        next_tick(Rollups.backfill(), System.monotonic_time(:millisecond) - started, interval)
       rescue
         e ->
           Logger.error("Geared.Rollups failed: #{Exception.message(e)}")
@@ -54,4 +55,11 @@ defmodule Geared.Rollups.Worker do
     Process.send_after(self(), :tick, next)
     {:noreply, interval}
   end
+
+  @doc """
+  The wait before the next tick: as long as the last tick took (at least
+  1 s) while the backfill has more days, else the normal `interval`.
+  """
+  def next_tick(:more, took_ms, _interval), do: max(took_ms, 1_000)
+  def next_tick(_done, _took_ms, interval), do: interval
 end
