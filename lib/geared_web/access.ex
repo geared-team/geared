@@ -60,9 +60,11 @@ defmodule GearedWeb.Access do
 
   # Without teams, `Geared.Accounts.analytics_filters/3` drops the team of
   # the URL. The range keeps the dropped teams, so the header says that
-  # the page shows the whole org (`GearedWeb.Layouts.app/1`).
+  # the page shows the whole org (`GearedWeb.Layouts.app/1`). A page
+  # without a range (`GearedWeb.ChangesLive`) gets them as
+  # `ignored_teams` and passes them to the layout.
   defp ignore_teams(%{assigns: %{range: %GearedWeb.DateRange{} = range}} = socket, teams),
     do: assign(socket, range: %{range | ignored_teams: teams})
 
-  defp ignore_teams(socket, _teams), do: socket
+  defp ignore_teams(socket, teams), do: assign(socket, ignored_teams: teams)
 end
