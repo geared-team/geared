@@ -52,18 +52,6 @@ defmodule GearedWeb.PracticesLiveTest do
     )
   end
 
-  # A Stop hook now, so the data reaches now and a preset window ends now
-  # (`GearedWeb.DateRange`).
-  defp fresh_data do
-    Geared.Ingest.hook(
-      %{"session_id" => "fresh", "hook_event_name" => "Stop"},
-      %{
-        "x-geared-agent" => "claude_code",
-        "x-geared-time" => "#{DateTime.to_unix(DateTime.utc_now())}"
-      }
-    )
-  end
-
   defp admin(conn), do: log_in_user(conn, user_fixture(role: "admin"))
 
   test "an admin sees the answer, the freshness line and the not-enough-data states", %{
@@ -72,7 +60,7 @@ defmodule GearedWeb.PracticesLiveTest do
     sessions([{"web", "ana@acme.com"}])
     {:ok, view, _} = live(admin(conn), ~p"/practices")
 
-    # The weeks need a long window, so the page opens on 90 days.
+    # The comparisons need many sessions, so the page opens on 90 days.
     assert has_element?(view, "#range-90d[aria-current]")
 
     assert has_element?(
@@ -83,23 +71,8 @@ defmodule GearedWeb.PracticesLiveTest do
 
     assert has_element?(view, "#how-sure", "30 sessions and 10 delivered changes on each side")
     assert has_element?(view, "#freshness")
-    assert has_element?(view, "#not-proof", "Correlation, not proof")
-    assert has_element?(view, "#not-enough")
     assert has_element?(view, "#sidebar a[href='/practices']")
     refute has_element?(view, "#findings")
-  end
-
-  test "the weeks are of the org without teams, and of each team with teams", %{conn: conn} do
-    sessions([{"web", "ana@acme.com"}, {"api", "bo@acme.com"}])
-    fresh_data()
-    conn = log_in_user(conn, user_fixture(role: "lead"))
-
-    {:ok, view, _} = live(conn, ~p"/practices")
-    assert has_element?(view, "#weeks-count", "1 week in this range")
-
-    team_fixture("web")
-    {:ok, view, _} = live(conn, ~p"/practices")
-    assert has_element?(view, "#weeks-count", "2 team weeks in this range")
   end
 
   test "the session comparison shows the counts, the gate and a missing signal, inside the team filter",
@@ -111,6 +84,7 @@ defmodule GearedWeb.PracticesLiveTest do
 
     assert has_element?(view, "#sessions-not-proof", "Correlation, not a cause")
     assert has_element?(view, "#work-type-rule", "work type mix")
+    assert has_element?(view, "#practice-mcp", "An MCP server")
     # The capture sends no permission mode, so plan mode is not collected.
     assert has_element?(view, "#not-collected-plan")
     assert has_element?(view, "#difference-plan", "Not collected")

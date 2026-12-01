@@ -8,14 +8,8 @@ defmodule GearedWeb.PracticesLive do
      of all comparisons and metrics, "How sure is this?" with its interval
      (`how_sure/1`), and one freshness line.
   3. Breakdown: the difference of each comparison from the sessions
-     without it, sorted, with its 95% interval as a range, and the weeks
-     of each team (of the org when the org does not use teams) with the
-     rank correlation of each practice with each outcome.
+     without it, sorted, with its 95% interval as a range.
   4. Findings: the differences whose interval excludes 0.
-     Then the reverted or failed share of the delivered sessions by
-     their relay share (`Geared.Analytics.AttentionFlow.relay_bands/1`),
-     which moved from the attention page. The bands do not have the
-     with and without shape, so they stay a small table.
   5. Rows: one table of the comparisons with all metrics.
 
   A comparison is a practice, a skill that sessions ran, or a named
@@ -34,7 +28,7 @@ defmodule GearedWeb.PracticesLive do
   on_mount {GearedWeb.DateRange, "90d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{AttentionFlow, Configs, Drivers, SessionDrivers, TurnClasses}
+  alias Geared.Analytics.{Configs, SessionDrivers}
   alias GearedWeb.{Metrics, Table}
 
   @impl true
@@ -48,30 +42,21 @@ defmodule GearedWeb.PracticesLive do
   end
 
   defp load(socket) do
-    %{range: range, access: access, teams?: teams?} = socket.assigns
-    filters = DateRange.filters(range, access)
-    weeks = max(round(DateRange.days(range) / 7), 1)
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
     groups = Configs.list_groups()
 
     data =
       Analytics.concurrently(%{
         comparison: fn -> SessionDrivers.table(filters, groups) end,
-        weeks: fn ->
-          Drivers.team_weeks(access, weeks, filters.until, if(teams?, do: :team, else: :org))
-        end,
-        relay: fn -> AttentionFlow.relay_bands(filters) end,
         synced: fn -> GearedWeb.Freshness.pull_requests() end
       })
 
     plan = Enum.find(data.comparison, &(&1.key == :plan))
-    mode_gap? = plan.known == 0 or Enum.all?(data.weeks, &is_nil(&1.plan_share))
+    mode_gap? = plan.known == 0
 
     socket
     |> assign(
       comparison: data.comparison,
-      team_weeks: length(data.weeks),
-      cells: Drivers.matrix(data.weeks),
-      relay: data.relay,
       synced: data.synced,
       admin?: admin?(socket.assigns.current_scope)
     )
@@ -370,91 +355,6 @@ defmodule GearedWeb.PracticesLive do
         </ul>
       </.card>
 
-      <.card
-        id="relay-slip"
-        title={"#{Metrics.name(:escape_rate)} and #{String.downcase(TurnClasses.group_label("relay"))} prompts"}
-      >
-        <.empty :if={@relay == []}>No delivered sessions with turns in this period.</.empty>
-        <table :if={@relay != []} class="w-full text-sm">
-          <thead>
-            <tr>
-              <.th>{TurnClasses.group_label("relay")} prompts in the session</.th>
-              <.th numeric>Delivered changes</.th>
-              <.th numeric>{Metrics.name(:escape_rate)}</.th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={b <- @relay} id={"band-#{b.band}"} class="border-t border-border">
-              <td class="py-2 pr-4">
-                {b.label}
-                <.low_confidence
-                  :if={b.turns < TurnClasses.min_turns()}
-                  id={"band-#{b.band}-low-confidence"}
-                  n={b.turns}
-                  unit="turns"
-                />
-              </td>
-              <td class="py-2 pr-4 text-right tabular-nums">{b.deliveries}</td>
-              <td class="py-2 text-right tabular-nums">{Metrics.format(:escape_rate, b.escape)}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p class="mt-3 text-xs text-muted-foreground">
-          {TurnClasses.group_label("relay")}: a prompt that only says continue, asks for a retry or pastes an error. This is a correlation, not a cause.
-        </p>
-        <.how id="relay-slip-how">
-          <p>
-            The delivered sessions with prompts in this period, by the share of {String.downcase(
-              TurnClasses.group_label("relay")
-            )} prompts among the prompts that give direction or say continue. {Metrics.label(
-              :escape_rate
-            )}. A session with many of these prompts can also be a harder task. A band with fewer than {TurnClasses.min_turns()} turns is low confidence.
-          </p>
-        </.how>
-      </.card>
-
-      <.card
-        id="drivers"
-        title={
-          if(@teams?,
-            do: "Team weeks: practices and outcomes",
-            else: "Weeks: practices and outcomes"
-          )
-        }
-      >
-        <div class="mb-3 flex flex-wrap items-center gap-2">
-          <span
-            id="not-proof"
-            class="rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning"
-          >
-            Correlation, not proof
-          </span>
-          <span id="weeks-count" class="text-xs text-muted-foreground">
-            {count(@team_weeks, if(@teams?, do: "team week", else: "week"))} in this range.
-          </span>
-        </div>
-        <.correlations
-          id="correlations"
-          cells={@cells}
-          unit={if(@teams?, do: "team weeks", else: "weeks")}
-        />
-        <GearedWeb.HealthLive.gap
-          id="drivers-mode-gap"
-          signal={:permission_mode}
-          gap={@mode_gap.result}
-        />
-        <p class="mt-3 text-xs text-muted-foreground">
-          Near +1, the weeks with more of the practice had more of the outcome. Near 0, the two do not move together.
-        </p>
-        <.how id="drivers-how">
-          <p>
-            {if @teams?,
-              do: "The data has one row for each team and week.",
-              else: "The data has one row for each week of the whole org."} The value is a rank correlation from −1 to +1. The range is its 95% interval. Weeks of one team are not independent, so the interval is too narrow.
-          </p>
-        </.how>
-      </.card>
-
       <.card id="practice-rows" title="All comparisons">
         <div class="mb-3">
           <Table.tools
@@ -620,108 +520,6 @@ defmodule GearedWeb.PracticesLive do
   defp dot_class(:better), do: "bg-success"
   defp dot_class(:worse), do: "bg-destructive"
   defp dot_class(_verdict), do: "bg-muted-foreground"
-
-  attr :id, :string, required: true
-  attr :cells, :map, required: true
-  attr :unit, :string, required: true
-
-  # The cells with enough weeks, sorted by the strength of the correlation,
-  # each with its interval as a range on -1 to +1. The cells with too few
-  # weeks are one line.
-  defp correlations(assigns) do
-    min = Drivers.min_team_weeks()
-
-    {small, enough} =
-      assigns.cells
-      |> Enum.map(fn {{practice, outcome}, cell} -> Map.merge(cell, pair(practice, outcome)) end)
-      |> Enum.split_with(&(&1.status == :small))
-
-    enough =
-      Enum.sort_by(enough, fn c -> {c.status != :ok, -abs(c.rho || 0.0), c.practice_label} end)
-
-    assigns = assign(assigns, enough: enough, small: length(small), min: min)
-
-    ~H"""
-    <div id={@id}>
-      <p
-        :if={@enough == []}
-        id="not-enough"
-        class="mb-3 flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground"
-      >
-        <.icon name="hero-information-circle-micro" class="mt-0.5 size-4 shrink-0" />
-        <span>
-          Not enough data: a pair of a practice and an outcome needs {@min} {@unit} with both values. Choose a longer range, or wait for more data.
-        </span>
-      </p>
-      <div :if={@enough != []} class="overflow-x-auto">
-        <table class="w-full min-w-[640px] text-sm">
-          <thead>
-            <tr>
-              <.th>Practice</.th>
-              <.th>Outcome</.th>
-              <.th numeric>{String.capitalize(@unit)}</.th>
-              <.th>−1 to +1</.th>
-              <.th numeric>Value</.th>
-            </tr>
-          </thead>
-          <tbody class="text-xs">
-            <tr
-              :for={c <- @enough}
-              id={"cell-#{c.practice}-#{c.outcome}"}
-              class="border-t border-border"
-            >
-              <td class="py-2 pr-4">{c.practice_label}</td>
-              <td class="py-2 pr-4 text-muted-foreground">{Metrics.name(c.metric)}</td>
-              <td class="py-2 pr-4 text-right tabular-nums">{c.n}</td>
-              <td class="w-1/4 min-w-32 py-2 pr-4">
-                <.range_bar
-                  :if={c.rho}
-                  point={c.rho}
-                  low={c.low}
-                  high={c.high}
-                  reach={1.0}
-                  verdict={correlation_verdict(c)}
-                />
-              </td>
-              <td class="py-2 text-right tabular-nums">
-                <span :if={c.rho}>
-                  {signed(c.rho)}
-                  <span class="block text-[11px] text-muted-foreground">
-                    95%: {signed(c.low)} to {signed(c.high)}
-                  </span>
-                </span>
-                <span :if={!c.rho} class="text-muted-foreground">No variation</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p :if={@small > 0 and @enough != []} class="mt-2 text-xs text-muted-foreground">
-        {@small} more pairs have fewer than {@min} {@unit} with both values.
-      </p>
-    </div>
-    """
-  end
-
-  defp pair(practice, outcome) do
-    %{
-      practice: practice,
-      outcome: outcome,
-      practice_label: Enum.find_value(Drivers.practices(), fn {k, l} -> k == practice && l end),
-      metric: Keyword.fetch!(Drivers.outcomes(), outcome)
-    }
-  end
-
-  # A correlation is better when the outcome moves in its good direction
-  # with the practice, and only when its interval excludes 0.
-  defp correlation_verdict(%{status: :ok, rho: rho, metric: metric}) do
-    if rho > 0 == (Metrics.get(metric).direction == :up), do: :better, else: :worse
-  end
-
-  defp correlation_verdict(_cell), do: :noise
-
-  defp signed(v) when v >= 0, do: "+" <> :erlang.float_to_binary(v * 1.0, decimals: 2)
-  defp signed(v), do: "−" <> :erlang.float_to_binary(abs(v) * 1.0, decimals: 2)
 
   attr :rows, :list, required: true
   attr :range, :map, required: true
