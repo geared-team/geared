@@ -552,7 +552,7 @@ defmodule GearedWeb.PersonLive do
       <Leverage.trim findings={@findings} title="What to change" synced={@synced} />
 
       <p :if={@changes != []} id="person-changes" class="text-sm">
-        {String.capitalize(changes_for(length(@changes), @who))}. The newest:
+        {changes_for(length(@changes), @who)}. The newest:
         <.link
           id="person-change-newest"
           navigate={~p"/changes?#{%{id: hd(@changes).id}}"}

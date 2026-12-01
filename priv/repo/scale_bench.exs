@@ -111,31 +111,14 @@ pages = [
   # earlier active day reads the whole history.
   {"stages", fn f -> Geared.Analytics.Stages.people(f, %{}) end},
   {"stages (roster)", fn f -> Geared.Analytics.Stages.people(f, %{"platform" => roster}) end},
-  {"/people?view=team",
-   fn f ->
-     bucket = if DateTime.diff(f.until, f.since) > 30 * 86_400, do: "week", else: "day"
-     Geared.Analytics.Profile.fleet(f, bucket)
-     Analytics.teams(:all)
-   end},
   {"/people/:person",
    fn f ->
      f = %{f | person: person}
-
-     extra =
-       Task.async(fn ->
-         Geared.Analytics.People.trend(f)
-         Geared.Analytics.Profile.profile(f)
-         Analytics.configs(f)
-       end)
-
      period = Analytics.period(f)
      Geared.Analytics.SessionList.list(f, limit: 10)
-     Analytics.loom(f)
-     Leverage.report_data(f, period)
-     Analytics.supervision_trend(f)
-     Analytics.supervision(f)
-     Analytics.person_pull_requests(f)
-     Task.await(extra, :infinity)
+     Geared.Analytics.People.stuck(f)
+     Geared.Analytics.Skills.list(f)
+     Analytics.findings(f, period.overview, person)
    end},
   {"/delivery",
    fn f ->
