@@ -892,6 +892,12 @@ fn a_queued_session_start_sends_no_file_content_secret_or_path() {
     let entry = entry(&path);
 
     assert_eq!(entry["headers"]["x-geared-repo"], "github.com/acme/api");
+    // The repository root and the session folder are one folder, also when
+    // their paths differ only by a symlink, so each rule counts once.
+    assert_eq!(
+        entry["body"]["geared_config"]["rules"],
+        json!({ "allow": 3, "deny": 2 })
+    );
     assert_eq!(
         entry["body"]["geared_config"]["mcp_servers"]
             .as_array()

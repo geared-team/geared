@@ -334,7 +334,13 @@ defmodule Geared.Ingest.HookTest do
     assert data["rules"] == %{"allow" => 12, "deny" => 1}
     # A plugin skill keeps its scope.
     assert %{"name" => "kit:pr", "scope" => "plugin"} in data["skills"]
-    assert Map.keys(data["parts"]) |> Enum.sort() == ~w(CLAUDE.md mcp plugins skills)
+
+    assert Map.keys(data["parts"]) |> Enum.sort() == [
+             "CLAUDE.md",
+             "MCP servers",
+             "plugins",
+             "skills"
+           ]
 
     # The skills part leaves out plugin skills, and empty lists add no part,
     # so an update of the client without MCP servers or plugins keeps the

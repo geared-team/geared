@@ -578,8 +578,11 @@ pub fn toolset(
     root: Option<&Path>,
     home: &Path,
 ) -> (serde_json::Map<String, Value>, Vec<Value>) {
+    // Git gives the real path of the root, so a folder behind a symlink
+    // compares by its real path too, and its settings count once.
+    let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let mut projects = vec![cwd.to_path_buf()];
-    if let Some(root) = root.filter(|r| *r != cwd) {
+    if let Some(root) = root.filter(|r| real(r) != real(cwd)) {
         projects.push(root.to_path_buf());
     }
     let user = read_json(&home.join(".claude.json"));

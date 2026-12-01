@@ -25,7 +25,7 @@ defmodule Geared.Analytics.Configs do
   @lookback_weeks 13
 
   # The parts that hold the hash of a list, not of a file.
-  @list_parts ~w(skills mcp plugins)
+  @list_parts ["skills", "MCP servers", "plugins"]
 
   @doc """
   One row for each fingerprint of the filters, the newest first, with

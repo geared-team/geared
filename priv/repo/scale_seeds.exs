@@ -177,6 +177,11 @@ config = fn team, day, variant ->
   }
 end
 
+# Only Claude Code sends the toolset (client/src/lib.rs).
+toolset_of = fn config, "claude_code" -> config
+  config, _agent -> Map.drop(config, ~w(mcp_servers plugins rules))
+end
+
 session = fn person, team, repos, date, day ->
   id = uuid.()
   agent = if :rand.uniform() < 0.8, do: "claude_code", else: "codex"
@@ -350,7 +355,7 @@ session = fn person, team, repos, date, day ->
 
   start_rows =
     hook_rows.(
-      %{"session_id" => id, "hook_event_name" => "SessionStart", "geared_config" => config.(team, day, Enum.random(0..2))},
+      %{"session_id" => id, "hook_event_name" => "SessionStart", "geared_config" => toolset_of.(config.(team, day, Enum.random(0..2)), agent)},
       # The repository where the session starts, as the client sends it.
       Map.put(headers, "x-geared-repo", "github.com/#{Enum.at(repos, :erlang.phash2(id, length(repos)))}"),
       start

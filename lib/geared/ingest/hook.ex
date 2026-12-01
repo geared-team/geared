@@ -269,7 +269,8 @@ defmodule Geared.Ingest.Hook do
   # the skill names in `skills`. A newer client sends the list, and Geared
   # adds a hash of the names as the `skills` part, so the fingerprint still
   # changes when the skills change. The MCP servers and the plugins add the
-  # parts `mcp` and `plugins` the same way. Each part is there only for a
+  # parts `MCP servers` and `plugins` the same way, named as
+  # the pages show the parts. Each part is there only for a
   # list that is not empty, and the `skills` part leaves out plugin skills,
   # so a person whose configuration did not change keeps the fingerprint
   # after an update of the client. The rule counts are not in the
@@ -283,7 +284,10 @@ defmodule Geared.Ingest.Hook do
       config
       |> Map.filter(fn {k, v} -> is_binary(k) and is_binary(v) and v =~ ~r/\A[0-9a-f]{16}\z/ end)
       |> put_hash("skills", for(s <- skills || [], s["scope"] != "plugin", do: s["name"]))
-      |> put_hash("mcp", for(s <- toolset["mcp_servers"] || [], do: "#{s["scope"]}:#{s["name"]}"))
+      |> put_hash(
+        "MCP servers",
+        for(s <- toolset["mcp_servers"] || [], do: "#{s["scope"]}:#{s["name"]}")
+      )
       |> put_hash("plugins", toolset["plugins"] || [])
 
     fingerprint =
