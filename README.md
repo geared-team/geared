@@ -538,7 +538,7 @@ Limits:
 - Claude Code sends the name of a built-in slash command. It sends `custom` or `mcp` for the commands of a project or an MCP server, so all of these count as one command each.
 - The permission mode comes from the hook prompt. A session without the hook has no mode.
 
-## Habit, seats and supervision load
+## Habit and supervision load
 
 ### Active days and habit
 
@@ -554,18 +554,6 @@ The adoption page shows the habit of each team in the 28 local days that end tod
 For each team, the page shows how many people are in each band, and the coverage: the people on the team roster in the regular or daily band, divided by the people on the roster. The roster is the members of the team on the admin page. A team without members shows "No roster". The band of a person counts all their active days that the page shows: with a team filter, or for a lead, only the days in those teams. A person counts for each team that they worked for.
 
 The bands count the people with an active day for the team. The coverage counts the roster. A cell shows its numbers for any number of people.
-
-### Seats
-
-An admin enters the number of paid seats of each agent (Claude Code, Codex, Cursor, Gemini CLI and OpenCode) on `/settings`. The seats are for the whole organization. The seats card of the spend page shows for each agent with seats:
-
-- The paid seats.
-- Active: the people who used the agent in the last 30 days. This number follows the team filter.
-- Idle: the people who last used the agent 30 to 90 days ago, by name.
-
-Both use the last session of each person, so no person is active and idle at the same time.
-
-Geared does not know who holds a seat. A person who used an agent counts as a holder. OpenCode sends no person, so OpenCode shows no active people.
 
 ### Supervision load
 
@@ -975,7 +963,7 @@ The pages read the raw rows. A range that starts before the limit shows only the
 - **Delivery:** the pull requests, the direct pushes and production. The sessions, the cost and the hook coverage are not there.
 - **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
 - **Configurations:** reads the last 90 days. A limit under 90 days shows fewer sessions.
-- **People:** the seats read the last 90 days. The supervision trend and the Leverage, Cost and Slip trend of a person read the last 8 weeks.
+- **People:** the supervision trend and the Leverage, Cost and Slip trend of a person read the last 8 weeks.
 - **Usage, context and cost, skills, permission prompts and session pages:** nothing.
 
 On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160,000 metric points in 77 s. Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
@@ -1001,7 +989,7 @@ People:
 
 Cost:
 
-- **Spend (`/spend`):** what do we spend, and do we stay in budget? The spend with its change and the forecast of the month. The spend by day or week, the budget of this month, the findings, and one table with a switch: by person (with the Unassigned row), by model (a model without a list price shows "not priced"), by repository, by agent, by issue key, and by team when teams exist. The CSV export follows the switch. A link opens the sessions sorted by cost. Two small cards show the budget by month and the paid seats.
+- **Spend (`/spend`):** what do we spend, and do we stay in budget? The spend with its change and the forecast of the month. The spend by day or week, the budget of this month, the findings, and one table with a switch: by person (with the Unassigned row), by model (a model without a list price shows "not priced"), by repository, by agent, by issue key, and by team when teams exist. The CSV export follows the switch. A second switch shows the same table by month: the last 12 months as columns, with a total row. A link opens the sessions sorted by cost.
 - **Context (`/context`):** what fills the context, and what does it cost? Context read again, context written, new input and output, split from the reported cost by list prices. The spend waterfall (see "Cost charts"), the cost per request by session age, what fills the context, and the savings estimates (see "Savings estimates").
 
 Improve:
