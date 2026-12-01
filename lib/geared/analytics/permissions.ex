@@ -34,17 +34,16 @@ defmodule Geared.Analytics.Permissions do
       FROM (
         SELECT agent, tool, command, sum(by_user) AS by_user, sum(automatic) AS automatic,
           sum(rejected_by_user) AS rejected_by_user, sum(rejected_by_rule) AS rejected_by_rule,
-          count(DISTINCT root) FILTER (WHERE by_user > 0) AS sessions, sum(decisions) AS decisions
+          count(DISTINCT root) FILTER (WHERE by_user > 0) AS sessions
         FROM rows GROUP BY agent, tool, command
       ) d
       LEFT JOIN w ON w.agent IS NOT DISTINCT FROM d.agent AND w.tool IS NOT DISTINCT FROM d.tool
         AND w.command IS NOT DISTINCT FROM d.command
-      ORDER BY d.by_user DESC, d.decisions DESC
+      ORDER BY d.by_user DESC, d.by_user + d.automatic + d.rejected_by_user + d.rejected_by_rule DESC
       """,
       [],
       also: [prompts: "session_hour_prompts"]
     )
-    |> Enum.map(&Map.delete(&1, :decisions))
   end
 
   @doc """
