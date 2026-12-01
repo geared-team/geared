@@ -228,7 +228,7 @@ defmodule GearedWeb.AttentionLive do
                   id={"turn-classes-#{t.team || "none"}"}
                   class="border-t border-border"
                 >
-                  <td :if={@teams?} class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
+                  <td :if={@teams?} class="py-2.5 pr-4 text-sm">{team_label(t.team)}</td>
                   <td class="py-2.5 pr-4 text-right tabular-nums">
                     {t.turns}
                     <.low_confidence
@@ -324,7 +324,7 @@ defmodule GearedWeb.AttentionLive do
     teams = Analytics.supervision_teams(load)
 
     Enum.flat_map(teams, fn t ->
-      [{t.team || "no team.name", nil, true, t}] ++
+      [{team_label(t.team), nil, true, t}] ++
         person_rows(Enum.filter(load, &(&1.team == t.team)), range_query)
     end)
   end

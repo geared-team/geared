@@ -11,6 +11,10 @@ defmodule GearedWeb.Format do
 
   def agent_label(agent), do: Map.get(@agents, agent, agent || "unknown")
 
+  @doc "The name of a team in a row. Rows of people without a team have a nil team."
+  def team_label(nil), do: "No team"
+  def team_label(team), do: team
+
   @doc """
   The color of each agent, the same on every chart. The four validated
   categorical colors go to the first four agents, and the rest are gray.
