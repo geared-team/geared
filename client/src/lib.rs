@@ -8,6 +8,8 @@
 //! times is safe.
 
 mod features;
+pub mod install;
+pub mod update;
 
 use features::{ends_with_question, prompt_features};
 use serde_json::{json, Value};
