@@ -1,7 +1,7 @@
 defmodule Geared.RemoveSampleDataMigrationTest do
   use Geared.DataCase, async: true
 
-  alias Geared.{Annotations, Ingest, Seats}
+  alias Geared.{Annotations, Ingest}
 
   Code.require_file("priv/repo/migrations/20261130233423_remove_sample_data.exs")
   alias Geared.Repo.Migrations.RemoveSampleData
@@ -35,7 +35,12 @@ defmodule Geared.RemoveSampleDataMigrationTest do
     sample_note = annotation("Sample change")
     real_note = annotation("Real change")
     # The admin changed the claude_code seats after the load. Codex keeps the count of the load.
-    {:ok, _} = Seats.save(%{"claude_code" => "3", "codex" => "22", "cursor" => ""})
+    now = DateTime.utc_now(:second)
+
+    Repo.insert_all("seats", [
+      %{agent: "claude_code", count: 3, inserted_at: now, updated_at: now},
+      %{agent: "codex", count: 22, inserted_at: now, updated_at: now}
+    ])
 
     Repo.insert_all("sample_data", [
       %{
@@ -55,7 +60,7 @@ defmodule Geared.RemoveSampleDataMigrationTest do
     assert sessions.("events") == ["real-1"]
     assert sessions.("session_facts") == ["real-1"]
     assert Repo.all(from(a in "annotations", select: a.id)) == [real_note]
-    assert Seats.counts() == %{"claude_code" => 3}
+    assert Repo.all(from(s in "seats", select: {s.agent, s.count})) == [{"claude_code", 3}]
   end
 
   test "deletes nothing without the sample data table" do

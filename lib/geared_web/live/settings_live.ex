@@ -1,21 +1,20 @@
 defmodule GearedWeb.SettingsLive do
   @moduledoc """
   Monthly budgets and Slack webhooks for all spend and, when the org uses
-  teams, for each team, a
-  button that builds and sends a test digest, and the paid seats of each
-  agent, and how long Geared keeps raw rows. The page never shows a stored
-  webhook URL, only its end.
+  teams, for each team, a button that builds and sends a test digest, and
+  how long Geared keeps raw rows. The page never shows a stored webhook
+  URL, only its end.
   """
 
   use GearedWeb, :live_view
 
-  alias Geared.{Accounts, Analytics, Holidays, Notify, Retention, Seats}
+  alias Geared.{Accounts, Analytics, Holidays, Notify, Retention}
 
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(digest: nil, seats_form: to_form(Seats.change(), as: :seats))
+     |> assign(digest: nil)
      |> reset_form()
      |> retention_form()
      |> region_form(Holidays.setting())
@@ -60,24 +59,6 @@ defmodule GearedWeb.SettingsLive do
       {:error, changeset} ->
         {:noreply,
          assign(socket, retention_form: to_form(changeset, action: :insert, as: :retention))}
-    end
-  end
-
-  def handle_event("validate_seats", %{"seats" => params}, socket) do
-    form = params |> Seats.change() |> Map.put(:action, :validate) |> to_form(as: :seats)
-    {:noreply, assign(socket, seats_form: form)}
-  end
-
-  def handle_event("save_seats", %{"seats" => params}, socket) do
-    case Seats.save(params) do
-      {:ok, _counts} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Saved the seats.")
-         |> assign(seats_form: to_form(Seats.change(), as: :seats))}
-
-      {:error, changeset} ->
-        {:noreply, assign(socket, seats_form: to_form(changeset, as: :seats))}
     end
   end
 
@@ -450,33 +431,6 @@ defmodule GearedWeb.SettingsLive do
             do:
               "Geared deletes events, metric points and payloads older than #{@retention_days} days, once an hour.",
             else: "Geared keeps every raw row."} The links between sessions and pull requests, and the pull requests, stay. A range that starts before the limit shows only the rows that are left. Leave the field blank to keep every row. The minimum is 32 days, because a budget alert needs the spend of the whole month.
-        </p>
-      </.card>
-
-      <.card id="seats" title="Paid seats">
-        <.form
-          for={@seats_form}
-          id="seats-form"
-          phx-change="validate_seats"
-          phx-submit="save_seats"
-        >
-          <div class="grid gap-x-3 sm:grid-cols-3 lg:grid-cols-5">
-            <.input
-              :for={agent <- Seats.agents()}
-              field={@seats_form[String.to_existing_atom(agent)]}
-              type="number"
-              min="0"
-              step="1"
-              label={agent_label(agent)}
-              placeholder="No seats"
-            />
-          </div>
-          <.button type="submit" variant="primary" class="mt-2" phx-disable-with="Saving…">
-            Save seats
-          </.button>
-        </.form>
-        <p class="mt-3 text-xs text-muted-foreground">
-          The number of paid seats of each agent, for the whole organization. Leave a field blank for an agent without seats.
         </p>
       </.card>
     </Layouts.app>

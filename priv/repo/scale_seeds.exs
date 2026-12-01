@@ -4,8 +4,8 @@
 # (`demo_seeds.exs`), with 15% autonomous sessions, plus the hook rows that
 # an installed Geared client sends: a configuration fingerprint at the
 # start of each session, the sizes of each tool call, and the end and the
-# next prompt of each turn of an interactive session. The seed also saves
-# paid seats, three changes, direct pushes and a production deployment
+# next prompt of each turn of an interactive session. The seed also adds
+# three changes, direct pushes and a production deployment
 # each working day.
 #
 # OpenTelemetry goes through `Geared.Ingest.ingest/2`, the same path as
@@ -22,7 +22,7 @@
 # Change the size with GEARED_SEED_PEOPLE, GEARED_SEED_TEAMS and
 # GEARED_SEED_DAYS.
 
-alias Geared.{Activity, Ingest, Repo, Seats}
+alias Geared.{Activity, Ingest, Repo}
 alias Geared.Activity.Event
 alias Geared.Ingest.Hook
 import Ecto.Query
@@ -496,7 +496,6 @@ end
 
 started = System.monotonic_time(:second)
 
-{:ok, _} = Seats.save(%{"claude_code" => "180", "codex" => "120"})
 
 for {days_ago, title, team} <- [{60, "Default model is Sonnet 5.5", "platform"}, {30, "New CI runners", nil}, {10, "Review skill for all teams", nil}] do
   at = now |> DateTime.add(-days_ago * 86_400) |> DateTime.truncate(:second)

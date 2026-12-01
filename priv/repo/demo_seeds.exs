@@ -1,7 +1,7 @@
 # Synthetic demo data: 4 teams, 22 people and 28 days of Claude Code,
 # Codex and Cursor sessions, sent through the same ingest paths as real data
-# (OpenTelemetry and agent hooks), plus GitHub pull request rows, paid
-# seats, three changes for the changes page, direct pushes and production
+# (OpenTelemetry and agent hooks), plus GitHub pull request rows,
+# three changes for the changes page, direct pushes and production
 # deployments for acme/api and acme/web.
 #
 # About 15% of the sessions are autonomous (claude -p, codex exec). ana runs
@@ -15,7 +15,7 @@
 #     GEARED_DEV_DB=geared_demo mix ecto.migrate
 #     GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 
-alias Geared.{Ingest, Repo, Seats}
+alias Geared.{Ingest, Repo}
 import Ecto.Query
 alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery, PullRequest}
 
@@ -78,7 +78,6 @@ now = DateTime.utc_now()
 pr_number = :counters.new(1, [])
 stopped = ~w(felix iris jun omar)
 
-{:ok, _} = Seats.save(%{"claude_code" => "20", "codex" => "22", "cursor" => "4"})
 
 # Cursor sends hooks only, with the person on each row.
 for {person, team} <- [{"lena", "mobile"}, {"omar", "growth"}, {"nina", "growth"}],
