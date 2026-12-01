@@ -190,11 +190,11 @@ defmodule GearedWeb.DashboardLiveTest do
 
     # The export follows the switch and keeps the footer rows last.
     csv = conn |> get("/export/spend?range=7d&split=issue") |> response(200)
-    assert csv =~ "Issue,Pull requests,Merged,Spend (USD)\r\nENG-7,1,1,1.5\r\nENG-8,1,1,1.5\r\n"
+    assert csv =~ "Issue,Pull requests,Merged,Spend (USD)\r\nENG-7,1,1,1.50\r\nENG-8,1,1,1.50\r\n"
 
     csv = conn |> get("/export/spend?range=7d&split=repo&sort=spend&dir=asc") |> response(200)
-    assert csv =~ "acme/api,1,3.0,66.6"
-    assert csv =~ ~r/Unassigned,,1.5,33.3\d*\r\nAll sessions,,4.5,\r\n$/
+    assert csv =~ "acme/api,1,3.00,66.6667"
+    assert csv =~ ~r/Unassigned,,1.50,33.3333\r\nAll sessions,,4.50,\r\n$/
   end
 
   test "the switch keeps the drill links and resets the sort", %{conn: conn} do
@@ -240,8 +240,8 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#seats-claude_code", "3")
 
     csv = conn |> get("/export/spend?range=7d") |> response(200)
-    assert csv =~ "ana@acme.dev,3.0,75.0"
-    assert csv =~ "Unassigned,1.0,25.0"
+    assert csv =~ "ana@acme.dev,3.00,75.0"
+    assert csv =~ "Unassigned,1.00,25.0"
 
     member = Geared.AccountsFixtures.user_fixture(email: "bo@acme.dev", role: "member")
     member_conn = log_in_user(build_conn(), member)
