@@ -606,7 +606,7 @@ Planned work, not built yet:
 
 ## Turn classes
 
-The attention page shows how each team works with its agents: the share of human turns in each class. This is a description, not a score. No study validates these rules yet, so the page always shows the unclassified share.
+The turn classes split the waits in the flow of the human hours on the attention page into Steering, Relaying and Other. They also give the relay share on the practices page. This is a description, not a score. No study validates these rules yet.
 
 The client computes fixed features of each prompt on the machine and sends no text (see "The Geared client"). Geared adds what it knows about the turn:
 
@@ -614,7 +614,7 @@ The client computes fixed features of each prompt on the machine and sends no te
 - Decisions by hand, also plan decisions.
 - Interrupts, the permission mode and permission waits.
 
-Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The page shows the version of the rules. This is version 2. Version 2 has the same rules as version 1 and adds the labels (see "Labels"). `TurnClasses.classify/2` keeps the rules of each version, so version 1 gives the same classes when a later version changes a rule. The first rule that matches gives the class:
+Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one class. Geared classifies when a page reads the turns, so a change of the rules applies to all history at once. The labels page shows the version of the rules. This is version 2. Version 2 has the same rules as version 1 and adds the labels (see "Labels"). `TurnClasses.classify/2` keeps the rules of each version, so version 1 gives the same classes when a later version changes a rule. The first rule that matches gives the class:
 
 1. **Agent-started** (excluded): an agent started the prompt (origin `agent`, `cross_session` or `task`), or the turn before ended with a session cron.
 2. **Housekeeping** (neutral): a built-in slash command such as `compact`, `clear`, `context`, `model` or `exit`.
@@ -755,16 +755,6 @@ The spend page shows the spend of the current calendar month against the budget 
 - The card says what a typical week costs: the median of the drawn weeks, from the 10th to the 90th percentile.
 - Next month and next quarter: a least squares line through the last 8 to 12 weekly totals. The band adds the 10th and the 90th percentile of the distances of the weeks from the line, once for each week of the period. The next quarter is the calendar quarter after the current one. With fewer than 8 full weeks, the card says how many more weeks it needs.
 - A day is far above normal when its spend is more than twice the median of the 14 days before it, and more than that median plus 3 times the median absolute deviation of those days. A day after 14 days with a median of zero is not marked. An orange dot marks such a day.
-
-### Activity calendar
-
-The attention page shows agent time and human steering time by weekday and hour of day, in the dashboard time zone (`Geared.Analytics.ActivityCalendar`). A switch changes the layer. Each layer has its own color, darker for more hours.
-
-- Agent time: for each session and hour, the time from its first to its last row in that hour. All sessions count, interactive and autonomous. Parallel sessions add up.
-- Human steering: the waits before the prompts, from the end of a turn to the human action that answers it, when the wait is 15 minutes or less (the wait segments of `Geared.Analytics.Timing`). The time while the agent runs is not in this layer, because the agent layer has it. Parallel sessions of one person count once in each hour.
-- A line under the chart gives the share of agent time on Saturday, Sunday, and before 08:00 or from 20:00 on the other days.
-
-The calendar has no view for one person.
 
 ## Parallel sessions and practice drivers
 
@@ -1003,7 +993,7 @@ The navigation has Home and Delivery at the top, then four groups.
 People:
 
 - **Adoption (`/adoption`):** who uses the agents, and how? The active people per week, the adoption stages and one row for each person, with the stage and small bars for human time and delivered changes. Only a lead or an admin opens the page. A member goes to their own person page.
-- **Attention (`/attention`):** where do people spend their time with the agents? The flow of the human hours (see "Attention flow"), the time of day, interactive and autonomous sessions, human attention, work types, turn classes and the supervision load of each person.
+- **Attention (`/attention`):** where do people spend their time with the agents? The flow of the human hours (see "Attention flow"), the prompts and waits, and the agent work of each person.
 - **Sessions (`/sessions`):** which sessions ran, and what did they cost? All sessions of the range, with filters for team, person, agent, mode and outcome. Each row links to the session, the person and the team. A member sees only their own sessions. Every drill link of the other pages opens this list with the same filters.
 
 Cost:
