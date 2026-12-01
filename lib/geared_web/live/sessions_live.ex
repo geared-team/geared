@@ -235,7 +235,7 @@ defmodule GearedWeb.SessionsLive do
         />
         <Table.pager id="sessions-pager" table={@table} range={@range} />
         <p class="mt-3 text-xs text-muted-foreground">
-          The start, the duration and the cost count only the part of each session in this range. The export also has the team, the mode, the human time, the commits and the pull requests.
+          The start, the duration and the cost count only the part of each session in this range. The export has all columns.
         </p>
       </.card>
     </Layouts.app>
