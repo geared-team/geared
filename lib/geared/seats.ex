@@ -2,7 +2,7 @@ defmodule Geared.Seats do
   @moduledoc """
   The number of paid seats of each agent, for the whole organization. An
   admin enters them on the settings page. A blank or zero count removes the
-  agent from the seat report.
+  agent.
   """
 
   import Ecto.Query

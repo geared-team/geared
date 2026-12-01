@@ -100,7 +100,6 @@ pages = [
      numbers = Task.async(fn -> Geared.Analytics.People.numbers(f, human) end)
      f |> Analytics.supervision(human[{f.since, f.until}]) |> Analytics.supervision_teams()
      Analytics.loom(%{f | since: DateTime.add(f.until, -7 * 86_400)})
-     Analytics.seats(f, Geared.Seats.counts(), f.until)
      Analytics.adoption(f, for(r <- p.people, r.person, do: {r.person, r.team}))
      Analytics.turn_mix(f)
      Analytics.teams(:all)

@@ -476,7 +476,7 @@ defmodule GearedWeb.SettingsLive do
           </.button>
         </.form>
         <p class="mt-3 text-xs text-muted-foreground">
-          The number of paid seats of each agent, for the whole organization. The spend page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
+          The number of paid seats of each agent, for the whole organization. Leave a field blank for an agent without seats.
         </p>
       </.card>
     </Layouts.app>

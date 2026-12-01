@@ -19,7 +19,6 @@ defmodule GearedWeb.DashboardLive do
      "Export cost lines" downloads the long file of one row for each day,
      person, team, agent, model, repository and token type
      (`Geared.Analytics.CostLines`), for a spreadsheet pivot.
-  6. Two small cards: the budget by month and the seats.
 
   A member sees the totals, not the spend or the names of other people.
   """
@@ -28,7 +27,7 @@ defmodule GearedWeb.DashboardLive do
 
   on_mount {GearedWeb.DateRange, "30d"}
 
-  alias Geared.{Activity, Analytics, Seats}
+  alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{Allocation, CostLines, Health, Outcomes, Overview}
   alias GearedWeb.{Answers, Charts, CostViz, Leverage, Metrics, PageAnswer, Table}
 
@@ -394,7 +393,6 @@ defmodule GearedWeb.DashboardLive do
       markers: Geared.Annotations.markers(filters, bucket),
       agent_series: Enum.map(agents, &{&1, agent_label(&1), agent_color(&1)}),
       cost_by: Map.new(series.rows, &{{&1.bucket, &1.agent}, &1[:cost] || 0}),
-      seats: Analytics.seats(filters, Seats.counts(), filters.until),
       priced: Analytics.priced(filters),
       splits: splits(socket.assigns.teams?),
       empty?: agents == []
@@ -411,7 +409,6 @@ defmodule GearedWeb.DashboardLive do
       {:ok, %{breakdown: breakdown}}
     end)
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
-    |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
     |> assign_async(:findings, fn ->
       {:ok, %{findings: Leverage.area_findings(filters, ["/spend", "/waste"], range_query)}}
     end)
@@ -630,19 +627,6 @@ defmodule GearedWeb.DashboardLive do
           Cost lines have one row for each day, person, team, agent, model, repository and token type, for a pivot table.
         </p>
       </.card>
-
-      <div class="grid gap-3 md:grid-cols-2">
-        <.card id="budget-months" title="Budget and actual by month">
-          <.async_result :let={budgets} assign={@budgets}>
-            <:loading><.loading_card /></:loading>
-            <.budget_months budgets={budgets} />
-          </.async_result>
-        </.card>
-
-        <.card id="seats" title="Seats">
-          <.seats seats={@seats} access={@access} range={@range} />
-        </.card>
-      </div>
     </Layouts.app>
     """
   end
@@ -849,70 +833,6 @@ defmodule GearedWeb.DashboardLive do
     do:
       "The cost of a session includes its requests before the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the cost of the sessions without a repository or an agent."
 
-  attr :seats, :list, required: true
-  attr :access, :map, required: true
-  attr :range, :map, required: true
-
-  defp seats(assigns) do
-    ~H"""
-    <table :if={@seats != []} class="w-full text-sm">
-      <thead>
-        <tr>
-          <.th>Agent</.th>
-          <.th numeric>Paid seats</.th>
-          <.th numeric>Active, 30 days</.th>
-          <.th numeric>In use</.th>
-        </tr>
-      </thead>
-      <tbody class="text-xs">
-        <tr :for={s <- @seats} id={"seats-#{s.agent}"} class="border-t border-border">
-          <td class="py-2.5 pr-4 text-sm">{agent_label(s.agent)}</td>
-          <td class="py-2.5 pr-4 text-right tabular-nums">{s.seats}</td>
-          <td class="py-2.5 pr-4 text-right tabular-nums">{s.active}</td>
-          <td class={["py-2.5 text-right tabular-nums", s.active < s.seats && "text-warning"]}>
-            {round(s.active / s.seats * 100)}%
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <details :if={@seats != [] and @access.visible == :all} id="idle-seats" class="mt-3 text-sm">
-      <summary class="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-        No session in 30 days
-      </summary>
-      <ul class="mt-2 divide-y divide-border">
-        <li
-          :for={{agent, i} <- for(s <- @seats, i <- s.idle, do: {s.agent, i})}
-          id={"idle-#{agent}-#{i.person}"}
-          class="flex items-center gap-2 py-2"
-        >
-          <.link
-            navigate={~p"/people/#{i.person}?#{DateRange.query(@range)}"}
-            class="flex-1 truncate hover:text-accent-ink"
-          >
-            {i.person}
-          </.link>
-          <span class="text-muted-foreground">{agent_label(agent)}</span>
-          <span class="w-24 text-right text-xs text-muted-foreground">{ago(i.last)}</span>
-        </li>
-      </ul>
-      <.empty :if={Enum.all?(@seats, &(&1.idle == []))}>
-        Everyone who used an agent in the {DateRange.trailing(@range, "90 days")} also used it in the {DateRange.trailing(
-          @range,
-          "30 days"
-        )}.
-      </.empty>
-    </details>
-    <.empty :if={@seats == []}>
-      No paid seats yet. An admin enters them on the settings page.
-    </.empty>
-    <.how id="seats-how">
-      <p>
-        Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
-      </p>
-    </.how>
-    """
-  end
-
   attr :burn, :map, required: true
   attr :agent, :string, required: true
 
@@ -971,83 +891,6 @@ defmodule GearedWeb.DashboardLive do
       </p>
     </.how>
     """
-  end
-
-  attr :budgets, :list, required: true
-
-  defp budget_months(assigns) do
-    ~H"""
-    <p :if={@budgets == []} id="budget-months-none" class="text-sm text-muted-foreground">
-      This view has no budget. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
-    </p>
-    <div :for={b <- @budgets} id={"budget-months-#{b.team || "all"}"} class="mb-5 last:mb-0">
-      <h3 class="mb-2 text-sm font-medium">
-        {b.team || "All spend"}
-        <span :if={b.kept_since} class="ml-1 text-xs font-normal text-muted-foreground">
-          Budget changes kept from {Calendar.strftime(b.kept_since, "%-d %B %Y")}
-        </span>
-      </h3>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead>
-            <tr>
-              <.th>Month</.th>
-              <.th numeric>Budget</.th>
-              <.th numeric>Actual</.th>
-              <.th numeric>Difference</.th>
-              <.th numeric>Forecast</.th>
-            </tr>
-          </thead>
-          <tbody class="text-xs">
-            <tr
-              :for={m <- b.months}
-              id={"budget-month-#{b.team || "all"}-#{m.month}"}
-              class="border-t border-border"
-            >
-              <td class="py-2 pr-4">{m.month}</td>
-              <td class="py-2 pr-4 text-right tabular-nums">
-                {if m.budget, do: usd(m.budget), else: "–"}<span
-                  :if={m.budget && m.assumed}
-                  class="text-muted-foreground"
-                  title="Before the first budget change that Geared kept"
-                >*</span>
-              </td>
-              <td class="py-2 pr-4 text-right tabular-nums">{usd(m.actual)}</td>
-              <td class={[
-                "py-2 pr-4 text-right tabular-nums",
-                m.difference && m.difference > 0 && "text-destructive"
-              ]}>
-                {difference(m.difference)}
-              </td>
-              <td class="py-2 text-right tabular-nums">
-                {if m[:forecast], do: usd(m.forecast.end), else: "–"}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-    <.how :if={@budgets != []} id="budget-months-how">
-      <p>
-        Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. The table starts at the first month with data. Geared keeps each budget change from the date under the team name. A month before that date uses the first budget that Geared kept, with a *.
-      </p>
-    </.how>
-    """
-  end
-
-  defp difference(nil), do: "–"
-  defp difference(d) when d > 0, do: "#{usd(d)} over"
-  defp difference(d), do: "#{usd(-d)} under"
-
-  # The budget months of the teams of the view, with the forecast of the
-  # current month (`Analytics.Burn`) on the newest month.
-  defp budgets(filters, now) do
-    for b <- Geared.Notify.budget_months(filters.teams, now) do
-      teams = if b.team, do: [b.team], else: :all
-      forecast = Analytics.Burn.burn(%{filters | teams: teams}, now).forecast
-      [current | past] = b.months
-      %{b | months: [Map.put(current, :forecast, forecast) | past]}
-    end
   end
 
   defp outlook_rows(%{month: m, quarter: q}),

@@ -5,7 +5,7 @@ defmodule Geared.Analytics.People do
   missing. Sessions without either count as `nil` (unknown).
 
   This module shows adoption (sessions, active days, adoption stages and
-  agents) and seat use. `Geared.Analytics.Supervision` has the supervision
+  agents). `Geared.Analytics.Supervision` has the supervision
   load.
 
   An active day is a local date with at least one human prompt in an
@@ -387,48 +387,5 @@ defmodule Geared.Analytics.People do
       values = for r <- rows, v = Map.fetch!(r, field), v != nil, do: v
       {metric, %{median: Practices.median(values), people: length(values)}}
     end)
-  end
-
-  @doc """
-  Seat use, for each agent in `seats` (a map of agent to paid seats):
-
-  - `active`: the people who used the agent in the 30 days before `now`.
-  - `idle`: the people who last used the agent 30 to 90 days before `now`,
-    with the time of their last row, oldest first.
-
-  Both read the last row of each person, so no person is active and idle.
-
-  Geared knows the number of seats, not who holds them, so a person who
-  used an agent counts as a holder. The person of a row is `user.email`,
-  also on hook rows (Cursor sends it). OpenCode rows carry no person.
-  """
-  def seats(filters, seats, now) do
-    last =
-      Rollups.all(
-        "session_hours",
-        Map.merge(filters, %{since: DateTime.add(now, -90 * 86_400), until: now}),
-        """
-        SELECT agent, person, max(last) AS last FROM rows
-        WHERE events > 0 AND person IS NOT NULL AND agent = ANY($9)
-        GROUP BY agent, person
-        """,
-        [Map.keys(seats)]
-      )
-      |> Enum.map(&%{&1 | last: utc(&1.last)})
-      |> Enum.group_by(& &1.agent)
-
-    for {agent, count} <- Enum.sort(seats) do
-      {active, idle} =
-        last
-        |> Map.get(agent, [])
-        |> Enum.split_with(&(DateTime.diff(now, &1.last) < 30 * 86_400))
-
-      %{
-        agent: agent,
-        seats: count,
-        active: length(active),
-        idle: Enum.sort_by(idle, & &1.last, DateTime)
-      }
-    end
   end
 end

@@ -52,7 +52,7 @@ defmodule Geared.Notify do
   import Ecto.Query
   require Logger
 
-  alias Geared.{Accounts, Analytics, Repo, Rollups}
+  alias Geared.{Accounts, Analytics, Repo}
   alias Geared.Analytics.{Alerts, Burn}
   alias Geared.Notify.{Digest, Setting, Slack}
   alias GearedWeb.Format
@@ -104,109 +104,11 @@ defmodule Geared.Notify do
     end)
   end
 
-  # Each change of a budget, so a past month keeps the budget that it had.
+  # Each change of a budget, as the history of the budgets.
   defp record_budget(team, budget, now) do
     Repo.insert_all("budget_changes", [
       %{team: team, budget_usd: budget, changed_at: DateTime.truncate(now, :second)}
     ])
-  end
-
-  @doc """
-  The budget against the actual spend of the last 12 calendar months, the
-  current month included, from the first month with data (the first raw
-  row or rollup day, because retention keeps the rollups), for each
-  setting with a budget that `teams` covers (`:all` also covers the
-  setting for all teams). Months and spend are in the dashboard time zone,
-  as for the budget alerts.
-
-  The budget of a month is the last change before the end of the month
-  (`budget_changes`). A month that ends before the first change takes the
-  first budget that Geared kept, with `assumed: true`. `kept_since` is the
-  time of that first change. The difference is the actual spend minus the
-  budget. The months come newest first.
-  """
-  def budget_months(teams, now) do
-    settings =
-      for %Setting{budget_usd: budget} = s <- list_settings(),
-          budget,
-          Analytics.Query.team_allowed?(%{teams: teams}, s.team),
-          do: s
-
-    if settings == [], do: [], else: budget_months(settings, teams, now)
-  end
-
-  defp budget_months(settings, teams, now) do
-    %{rows: months} =
-      Repo.query!(
-        """
-        SELECT to_char(m, 'YYYY-MM'), m AT TIME ZONE $2, (m + interval '1 month') AT TIME ZONE $2
-        FROM generate_series(
-          date_trunc('month', $1::timestamptz AT TIME ZONE $2) - interval '11 months',
-          date_trunc('month', $1::timestamptz AT TIME ZONE $2), interval '1 month') m
-        WHERE m = date_trunc('month', $1::timestamptz AT TIME ZONE $2)
-          OR (m + interval '1 month') AT TIME ZONE $2 >
-            least($3::timestamptz, (SELECT min(day) FROM session_days)::timestamp AT TIME ZONE 'UTC')
-        """,
-        [now, Analytics.timezone(), Analytics.first_time()]
-      )
-
-    [[_, first, _] | _] = months
-
-    spend =
-      Rollups.all(
-        "session_hours",
-        %{since: first, until: now, teams: teams, person: nil, agent: nil},
-        """
-        SELECT to_char((hour AT TIME ZONE 'UTC') AT TIME ZONE $9, 'YYYY-MM') AS month, team,
-          coalesce(sum(cost), 0) AS cost
-        FROM rows WHERE requests > 0 GROUP BY 1, 2
-        """,
-        [Analytics.timezone()],
-        hours: true
-      )
-
-    changes =
-      Repo.all(
-        from c in "budget_changes",
-          order_by: [c.changed_at, c.id],
-          select: %{team: c.team, budget: c.budget_usd, at: type(c.changed_at, :utc_datetime)}
-      )
-      |> Enum.group_by(& &1.team)
-
-    for s <- settings do
-      rows =
-        for [month, _start, stop] <- months do
-          {budget, assumed} = budget_at(Map.get(changes, s.team, []), stop, s.budget_usd)
-
-          actual =
-            spend
-            |> Enum.filter(
-              &(&1.month == month and
-                  (is_nil(s.team) or Analytics.Query.team_allowed?(%{teams: [s.team]}, &1.team)))
-            )
-            |> Enum.reduce(0.0, &(&1.cost + &2))
-
-          %{
-            month: month,
-            budget: budget,
-            assumed: assumed,
-            actual: actual,
-            difference: budget && actual - budget
-          }
-        end
-
-      kept = List.first(Map.get(changes, s.team, []))
-      %{team: s.team, months: Enum.reverse(rows), kept_since: kept && kept.at}
-    end
-  end
-
-  # The budget at the end of a month: the last change before `stop`, else
-  # the first change, else the budget of today.
-  defp budget_at(changes, stop, current) do
-    case Enum.filter(changes, &(DateTime.compare(&1.at, stop) == :lt)) do
-      [] -> {(List.first(changes) || %{budget: current}).budget, true}
-      before -> {List.last(before).budget, false}
-    end
   end
 
   @doc """

@@ -636,60 +636,14 @@ defmodule Geared.NotifyTest do
              |> Enum.filter(&(&1.id =~ ~r/^(tool|silent)-/))
   end
 
-  test "each past month keeps the budget that it had" do
-    {:ok, _} =
-      Notify.save_setting(
-        %{"team" => "platform", "budget_usd" => "100"},
-        ~U[2026-09-15 12:00:00Z]
-      )
+  test "each budget change is kept, and saving the same budget again is not a change" do
+    {:ok, _} = Notify.save_setting(%{"team" => "platform", "budget_usd" => "100"})
+    {:ok, setting} = Notify.save_setting(%{"team" => "platform", "budget_usd" => "200"})
+    {:ok, _} = Notify.save_setting(%{"team" => "platform", "budget_usd" => "200"})
+    {:ok, _} = Notify.delete_setting(setting)
 
-    {:ok, _} =
-      Notify.save_setting(
-        %{"team" => "platform", "budget_usd" => "200"},
-        ~U[2026-11-10 12:00:00Z]
-      )
-
-    # Saving the same budget again is not a change.
-    {:ok, _} =
-      Notify.save_setting(
-        %{"team" => "platform", "budget_usd" => "200"},
-        ~U[2026-11-11 12:00:00Z]
-      )
-
-    session("a", "platform", 30.0, ~U[2026-10-05 10:00:00Z])
-    session("b", "platform", 250.0, ~U[2026-11-12 10:00:00Z])
-    session("c", "data", 70.0, ~U[2026-11-12 10:00:00Z])
-    # The first data: the table starts in July, not 12 months back.
-    session("d", "data", 5.0, ~U[2026-07-10 10:00:00Z])
-
-    assert [%{team: "platform", months: months, kept_since: ~U[2026-09-15 12:00:00Z]}] =
-             Notify.budget_months(:all, ~U[2026-11-20 12:00:00Z])
-
-    assert Enum.map(months, & &1.month) == ~w(2026-11 2026-10 2026-09 2026-08 2026-07)
-    [nov, oct, sep, aug | _] = months
-
-    assert nov == %{
-             month: "2026-11",
-             budget: 200.0,
-             assumed: false,
-             actual: 250.0,
-             difference: 50.0
-           }
-
-    assert oct == %{
-             month: "2026-10",
-             budget: 100.0,
-             assumed: false,
-             actual: 30.0,
-             difference: -70.0
-           }
-
-    assert %{month: "2026-09", budget: 100.0, assumed: false, difference: -100.0} = sep
-    # Before the first change that Geared kept, the month takes that budget.
-    assert %{month: "2026-08", budget: 100.0, assumed: true} = aug
-
-    # A lead of another team does not see the budget of platform.
-    assert Notify.budget_months(["data"], ~U[2026-11-20 12:00:00Z]) == []
+    assert Geared.Repo.query!("SELECT team, budget_usd FROM budget_changes ORDER BY id").rows ==
+             [["platform", 100.0], ["platform", 200.0], ["platform", nil]]
   end
 
   test "a blank webhook keeps the stored one, and the webhook is redacted" do

@@ -275,7 +275,6 @@ defmodule Geared.RollupsTest do
       attention: Analytics.attention(f),
       supervision: Analytics.supervision(f),
       people: Analytics.people(f),
-      seats: Analytics.seats(f, %{"claude_code" => 3, "codex" => 1}, f.until),
       by_type: Analytics.cost_by_type(f),
       by_thread: Analytics.cost_by_thread(f),
       by_age: Analytics.cost_by_age(f),

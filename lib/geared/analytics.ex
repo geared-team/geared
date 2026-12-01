@@ -175,7 +175,6 @@ defmodule Geared.Analytics do
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters, human \\ nil), to: Overview
   defdelegate people(filters), to: People
-  defdelegate seats(filters, seats, now), to: People
   defdelegate adoption(filters, extra \\ []), to: People
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
   defdelegate supervision_teams(rows), to: Supervision, as: :teams

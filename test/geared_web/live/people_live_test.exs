@@ -5,8 +5,6 @@ defmodule GearedWeb.PeopleLiveTest do
   import Phoenix.LiveViewTest
 
   setup do
-    {:ok, _} = Geared.Seats.save(%{"claude_code" => "3"})
-
     # The real captures of an interactive Claude Code session and of claude -p.
     for name <- ~w(claude_interactive_logs claude_logs) do
       body =
@@ -30,11 +28,7 @@ defmodule GearedWeb.PeopleLiveTest do
     :ok
   end
 
-  test "the seats show on the spend page and the supervision load of each person and team on the attention page",
-       %{conn: conn} do
-    {:ok, spend, _} = live(conn, ~p"/spend")
-    assert has_element?(spend, "#seats-claude_code", "3")
-
+  test "the supervision load of each person and team shows on the attention page", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/attention")
     assert has_element?(view, "#supervision-table a", "redacted-user.email")
     refute has_element?(view, "#supervision-table", "probe")

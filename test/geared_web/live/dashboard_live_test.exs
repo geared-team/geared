@@ -60,7 +60,7 @@ defmodule GearedWeb.DashboardLiveTest do
     {:ok, _} = Geared.Notify.save_setting(%{"budget_usd" => "10"})
 
     {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
-    # The two cards load after the page.
+    # The card loads after the page.
     render_async(view, 5_000)
     assert has_element?(view, "#burn-summary", "$10.00 budget")
     assert has_element?(view, "#burn svg")
@@ -68,7 +68,6 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#burn-thin", "Forecast needs 2 weeks of data. It has")
     assert has_element?(view, "#outlook-month", "needs 8 more weeks of data")
     assert has_element?(view, "#answer-forecast", "of the $10.00 budget is spent in")
-    assert has_element?(view, "#budget-months-all tbody tr", "$10.00")
   end
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
@@ -273,7 +272,6 @@ defmodule GearedWeb.DashboardLiveTest do
        %{conn: conn} do
     claude_request("p1", nil, 3.0, "ana@acme.dev")
     claude_request("p2", nil, 1.0)
-    {:ok, _} = Geared.Seats.save(%{"claude_code" => "3"})
 
     {:ok, view, _html} = live(conn, ~p"/spend?range=7d")
     render_async(view, 5_000)
@@ -281,7 +279,6 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#spend-table tbody tr:first-child", "$3.00")
     assert has_element?(view, "#spend-unassigned", "$1.00")
     assert has_element?(view, "#spend-coverage", "75%")
-    assert has_element?(view, "#seats-claude_code", "3")
 
     # By month is a view of the same table, with the total of each month.
     view |> element("#view-months") |> render_click()
