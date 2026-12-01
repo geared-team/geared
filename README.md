@@ -601,7 +601,7 @@ Limits:
 
 Planned work, not built yet:
 
-- **Approving:** time from a `PermissionRequest` hook to the decision by hand of the same tool, as a node of its own above Agent running. Approval time would also leave the agent hours. It needs a real capture of a Claude Code session with `PermissionRequest`, a `permission_prompt` notification and a hand `tool_decision`, and a Codex session with a hand decision, to confirm the order, the gap and the `User` casing. Until then, approval time stays in Agent running, and the page shows the count of approvals by hand.
+- **Approving:** a node of its own above Agent running. Geared already measures the wait of each permission prompt: from the `PermissionRequest` hook to the decision by hand of the same session and tool (`Geared.Analytics.Permissions.waits/1`). The flow does not use it yet. A real capture of a Claude Code session with `PermissionRequest` and a hand `tool_decision` must first confirm the order and the gap. Until then, approval time stays in Agent running, and the page shows the count of approvals by hand and the measured wait.
 - **Traces:** the Claude Code span `claude_code.tool.blocked_on_user` gives the approval wait directly. Geared does not accept `/v1/traces` yet, and the span needs the same capture first.
 
 ## Turn classes
@@ -701,7 +701,7 @@ The attention page (`/attention`) follows the human hours of the period (`Geared
 2. Activity:
    - Agent running: the time inside a turn, until 15 minutes after the last human action in the turn. A person can leave the desk during a turn, so this value can still be too high. The page also shows the in-turn time without the limit, as an upper bound.
    - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
-   - Approving: Geared collects no time blocked on an approval yet. So this time stays in Agent running, and the page shows the count of approvals by hand. Every page reads this count from the permission decisions, the same source as `/permissions`.
+   - Approving: the wait for a permission decision is inside a turn. So this time stays in Agent running, and the page shows the count of approvals by hand and the measured wait (`Geared.Analytics.Permissions.waits/1`). Every page reads this count from the permission decisions, the same source as `/permissions`.
 3. Session: delivered (a merged agent pull request or a direct push of the session or its Codex threads, at any time), committed only, or no commit.
 4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
 
@@ -721,7 +721,7 @@ The session page shows the whole session on one time axis (`Geared.Analytics.Ses
 
 - **Steering, Relaying and Other:** the waits before the next human action, by the class of the next prompt. A wait that the end of the session closes is Other.
 - **Agent running:** the time inside a turn until 15 minutes after the last human action. The rest of the turn shows as a faint bar: the upper bound, which is not counted.
-- **Approvals:** the decisions by hand, as markers, because Geared has no time for an approval yet.
+- **Approvals:** the decisions by hand, as markers at the decision. The tooltip has the wait from the `PermissionRequest` hook, when the prompt has one.
 - **Subagents:** each subagent from its start to its stop, and each Codex thread of the session.
 - **Tool calls:** one lane for each of the 6 most used tools and one for the others. A call runs from its end minus its duration to its end.
 - **Commits and pull requests:** each commit with its short SHA, and the link, the merge, the close and the revert of each pull request. A merge also gives the share of its lines that are still in the default branch at day 30. A fact after the end of the session shows below the chart with its date.

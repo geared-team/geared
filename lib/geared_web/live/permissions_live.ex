@@ -27,7 +27,12 @@ defmodule GearedWeb.PermissionsLive do
       %{key: nil, label: "Tool", numeric: false, csv: & &1.tool},
       %{key: nil, label: "Command", numeric: false, csv: & &1.command},
       %{key: nil, label: "Approved by hand", numeric: true, csv: & &1.by_user},
-      %{key: nil, label: "Waiting (minutes)", numeric: true, csv: & &1.wait_seconds/60},
+      %{
+        key: nil,
+        label: "Waiting (minutes)",
+        numeric: true,
+        csv: &Float.round(&1.wait_seconds / 60, 1)
+      },
       %{key: nil, label: "Sessions with these approvals", numeric: true, csv: & &1.sessions},
       %{key: nil, label: "Rejected by hand", numeric: true, csv: & &1.rejected_by_user},
       %{key: nil, label: "Rejected by a rule", numeric: true, csv: & &1.rejected_by_rule},

@@ -80,8 +80,12 @@ defmodule Geared.Analytics.PermissionsTest do
   test "an allow rule with fewer but longer waits ranks above one with more but shorter waits",
        %{t0: t0} do
     # Edit: 5 prompts of 120 s, 10 minutes. Write: 8 prompts of 10 s.
-    for {tool, n, wait} <- [{"Edit", 5, 120}, {"Write", 8, 10}], i <- 1..n do
-      at = DateTime.add(t0, i * 300 + if(tool == "Write", do: 150, else: 0))
+    # ExitPlanMode: 5 plan reviews of 240 s, which no allow rule removes.
+    offsets = %{"Edit" => 0, "Write" => 150, "ExitPlanMode" => 75}
+
+    for {tool, n, wait} <- [{"Edit", 5, 120}, {"Write", 8, 10}, {"ExitPlanMode", 5, 240}],
+        i <- 1..n do
+      at = DateTime.add(t0, i * 300 + offsets[tool])
       open("s1", tool, at)
       decision("s1", tool, DateTime.add(at, wait), "#{tool}-#{i}")
     end

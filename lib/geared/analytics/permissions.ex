@@ -126,9 +126,12 @@ defmodule Geared.Analytics.Permissions do
   @doc """
   An allow rule for Claude Code `permissions.allow`, or nil. Geared never
   suggests a rule for all Bash commands: a Bash rule needs a command prefix.
+  `ExitPlanMode` is a plan review, not a tool permission, so it gets no
+  rule.
   """
   def suggestion(%{agent: "claude_code", by_user: n}) when n == 0, do: nil
   def suggestion(%{agent: "claude_code", tool: "Bash", command: nil}), do: nil
+  def suggestion(%{agent: "claude_code", tool: "ExitPlanMode"}), do: nil
 
   def suggestion(%{agent: "claude_code", tool: "Bash", command: command}),
     do: "Bash(#{command} *)"
