@@ -4,6 +4,8 @@ defmodule GearedWeb.DateRange do
   and the range row of the header (`GearedWeb.Layouts.app/1`) shows them.
 
   - `?range=30d` is a preset: 24 hours, 7, 14, 30 or 90 days.
+  - `?range=this-month` and `?range=last-month` are the calendar month of
+    the data end so far, and the whole month before it.
   - `?range=all` is all time: from the first data.
   - `?from=2026-10-01&to=2026-10-31` is a custom range of whole days in
     the dashboard time zone. The window starts at the local midnight of
@@ -20,11 +22,21 @@ defmodule GearedWeb.DateRange do
     window has its full length back from that end. For example, when the
     data stops on Nov 26 and today is Nov 30, "30 days" is the 30 days to
     Nov 26.
+  - "This month" starts at the local midnight of the first day of the
+    month of the data end, and ends at the data end. When the data stops
+    on Nov 26 and today is Dec 1, it is Nov 1 to Nov 26, not the empty
+    days of December.
+  - "Last month" is the whole calendar month before the month of "This
+    month". Its days are fixed, as for a custom range.
   - A custom range is what the reader asked for, so it keeps its days,
     also when the data stops inside them.
   - The previous window of a change has the same length as the window and
     ends where the window starts (`Geared.Analytics.previous_window/1`).
-    So the two windows never compare missing days with real days.
+    So the two windows never compare missing days with real days. A month
+    preset is the exception: its previous window is the same window one
+    calendar month earlier (`step` in the filters). "Last month" compares
+    with the whole month before. "This month" to Nov 26 compares with Oct
+    1 to Oct 26, the same days of the month before.
   - When the newest event is more than two days older than the end that
     the reader asked for (now, or the end of the custom days), `stopped`
     holds its local day (`GearedWeb.Freshness.stopped/2`). Every answer
@@ -86,8 +98,13 @@ defmodule GearedWeb.DateRange do
     {"14d", "14 days", 14},
     {"30d", "30 days", 30},
     {"90d", "90 days", 90},
+    {"this-month", "This month", nil},
+    {"last-month", "Last month", nil},
     {"all", "All time", nil}
   ]
+
+  # The ranges with fixed days: the window ends where the days end.
+  @fixed ~w(custom last-month)
 
   @range_keys ~w(range from to)
 
@@ -136,13 +153,7 @@ defmodule GearedWeb.DateRange do
 
     case custom_days(params, today) do
       {from, to} ->
-        %{rows: [[since, ends_at]]} =
-          Repo.query!(
-            "SELECT ($1::date::timestamp AT TIME ZONE $3), (($2::date + 1)::timestamp AT TIME ZONE $3)",
-            [from, to, tz]
-          )
-
-        %{base | key: "custom", from: from, to: to, since: since, ends_at: ends_at}
+        local_days(%{base | key: "custom"}, from, to)
 
       nil ->
         key = if List.keymember?(@presets, params["range"], 0), do: params["range"], else: default
@@ -163,17 +174,35 @@ defmodule GearedWeb.DateRange do
         do: Enum.min([NaiveDateTime.to_date(events.local), range.today], Date),
         else: range.today
 
-    %{
-      put_days(range, last)
-      | data_until: events,
-        stopped: Freshness.stopped(events, asked_until(range, now))
-    }
+    range = put_days(range, last)
+    %{range | data_until: events, stopped: Freshness.stopped(events, asked_until(range, now))}
   end
 
   # The first day of a rolling window is the day of its start.
   defp put_days(%{key: "custom"} = range, _last), do: range
+
+  defp put_days(%{key: "this-month"} = range, last),
+    do: local_days(range, Date.beginning_of_month(last), last)
+
+  defp put_days(%{key: "last-month"} = range, last) do
+    first = last |> Date.beginning_of_month() |> Date.shift(month: -1)
+    local_days(range, first, Date.end_of_month(first))
+  end
+
   defp put_days(%{days: nil} = range, last), do: %{range | from: range.first || last, to: last}
   defp put_days(%{days: days} = range, last), do: %{range | from: Date.add(last, -days), to: last}
+
+  # The window of the whole local days `from` to `to`: from the local
+  # midnight of `from` to the local midnight after `to`.
+  defp local_days(range, from, to) do
+    %{rows: [[since, ends_at]]} =
+      Repo.query!(
+        "SELECT ($1::date::timestamp AT TIME ZONE $3), (($2::date + 1)::timestamp AT TIME ZONE $3)",
+        [from, to, Analytics.timezone()]
+      )
+
+    %{range | from: from, to: to, since: since, ends_at: ends_at}
+  end
 
   defp custom_days(%{"from" => from, "to" => to}, today) when is_binary(from) and is_binary(to) do
     with {:ok, a} <- Date.from_iso8601(from), {:ok, b} <- Date.from_iso8601(to) do
@@ -189,19 +218,32 @@ defmodule GearedWeb.DateRange do
   @doc """
   The `since` and `until` of the window at `now`, merged into `filters`.
   All time starts at the first data, or at `:all_since` for a page that
-  also reads data older than the raw rows, such as pull requests.
+  also reads data older than the raw rows, such as pull requests. A month
+  preset adds `step`, so its previous window is one calendar month
+  earlier (`Geared.Analytics.previous_window/1`): `:month` for the whole
+  month of "Last month", `:month_to_date` for "This month".
   """
   def filters(range, filters, opts \\ []) do
     {since, until} = bounds(range, opts)
-    Map.merge(filters, %{since: since, until: until})
+
+    filters
+    |> Map.merge(%{since: since, until: until})
+    |> Map.merge(step(range))
   end
+
+  defp step(%{key: "this-month"}), do: %{step: :month_to_date}
+  defp step(%{key: "last-month"}), do: %{step: :month}
+  defp step(_range), do: %{}
 
   defp bounds(range, opts) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
 
     case range do
-      %{key: "custom", since: since} ->
+      %{key: key, since: since} when key in @fixed ->
         {since, asked_until(range, now)}
+
+      %{key: "this-month", since: since} ->
+        {since, data_end(range.data_until, now)}
 
       %{days: nil, since: first} ->
         until = data_end(range.data_until, now)
@@ -215,9 +257,12 @@ defmodule GearedWeb.DateRange do
 
   @doc """
   The end of the window that the reader asked for at `now`: now for a
-  preset and all time, the end of the days of a custom range.
+  preset and all time, the end of the days of a custom range and of "Last
+  month".
   """
-  def asked_until(%{key: "custom", ends_at: ends_at}, now), do: Enum.min([ends_at, now], DateTime)
+  def asked_until(%{key: key, ends_at: ends_at}, now) when key in @fixed,
+    do: Enum.min([ends_at, now], DateTime)
+
   def asked_until(_range, now), do: now
 
   @doc """
@@ -236,7 +281,7 @@ defmodule GearedWeb.DateRange do
   range up to today, and no `stopped` day.
   """
   def live?(%{stopped: %Date{}}), do: false
-  def live?(%{key: "custom", to: to, today: today}), do: to == today
+  def live?(%{key: key, to: to, today: today}) when key in @fixed, do: to == today
   def live?(_range), do: true
 
   @doc "The length of the window in days, for the choice of a chart bucket."

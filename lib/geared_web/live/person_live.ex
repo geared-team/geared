@@ -754,7 +754,7 @@ defmodule GearedWeb.PersonLive do
   defp trend_weeks(range),
     do: range |> DateRange.days() |> Kernel./(7) |> ceil() |> max(8) |> min(26)
 
-  defp period_label(%{key: "custom"} = range), do: DateRange.label(range)
+  defp period_label(%{days: nil} = range), do: DateRange.label(range)
   defp period_label(%{days: days}), do: "Last #{days} days"
 
   defp load_rows(filters, label) do
