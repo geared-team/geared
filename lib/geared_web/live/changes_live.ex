@@ -8,6 +8,17 @@ defmodule GearedWeb.ChangesLive do
   The result opens with one status line (`Geared.Annotations.status/4`).
   Below the reach gate, the values and counts show, but the table has no
   color and the weekly impact has no effect.
+
+  Each metric has one verdict on the page. The table shows the values and
+  the change of the two windows in gray. The rows of Leverage, Cost and
+  Slip also show the effect by week of `Geared.Annotations.Impact`, with
+  its band and the same verdict as the status line: within noise when the
+  band includes 0. The other rows have no interval, so they have no
+  verdict.
+
+  Without teams (`Geared.Accounts.teams?/0`), every change is for the
+  whole org (`Geared.Annotations.scoped/2`): the numbers and the labels
+  ignore the team of the change.
   """
 
   use GearedWeb, :live_view
@@ -20,6 +31,9 @@ defmodule GearedWeb.ChangesLive do
 
   # The registry metric of each weekly impact metric, for its direction.
   @impact_metrics %{leverage: :leverage, cost: :cost_per_change, slip: :escape_rate}
+
+  # The weekly impact metric of each table row that has one.
+  @row_impact %{ratio: :leverage, friction: :cost, slip: :slip}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -42,7 +56,11 @@ defmodule GearedWeb.ChangesLive do
 
   defp load(socket, id, days) do
     scope = socket.assigns.current_scope
-    annotations = Annotations.list(socket.assigns.access.teams)
+
+    annotations =
+      socket.assigns.access.teams
+      |> Annotations.list()
+      |> Enum.map(&Annotations.scoped(&1, socket.assigns.teams?))
 
     selected =
       Enum.find(annotations, &(Integer.to_string(&1.id) == id)) || List.first(annotations)
@@ -205,7 +223,12 @@ defmodule GearedWeb.ChangesLive do
 
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/changes"}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={~p"/changes"}
+      ignored_teams={@ignored_teams}
+    >
       <.page_header>
         Changes
         <:line>Did our change help?</:line>
@@ -408,10 +431,20 @@ defmodule GearedWeb.ChangesLive do
                         {value(row.unit, row.after)}
                       </td>
                       <td class="py-2.5 pr-4 text-right">
-                        <.change :if={row.status != :unknown} change={row_change(row, @gate)} />
+                        <.change
+                          :if={row.status != :unknown}
+                          change={%{text: change_text(row.change), verdict: :neutral}}
+                        />
                         <span :if={row.status == :unknown} class="text-muted-foreground">
                           Not known
                         </span>
+                        <.change
+                          :if={weekly_change(row.key, @impact)}
+                          id={"weekly-#{row_id(row.key)}"}
+                          class="mt-1 block"
+                          title="Effect by week, with its 95% band"
+                          change={weekly_change(row.key, @impact)}
+                        />
                       </td>
                       <td class="py-2.5 text-right tabular-nums text-muted-foreground">
                         {elem(row.sample, 0)} → {elem(row.sample, 1)} {row.per}
@@ -428,7 +461,9 @@ defmodule GearedWeb.ChangesLive do
               >
                 <summary class="cursor-pointer font-medium">How Geared compares</summary>
                 <p class="mt-2">
-                  These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says within noise. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), no change has color. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the reverted or failed share of the after window can be low at first.
+                  These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. The change of each row is gray. The rows of {and_join(
+                    Enum.map(Impact.metrics(), &elem(&1, 1))
+                  )} also show the effect by week, with its 95% band and the verdict of the status line. When the band includes 0, the verdict is within noise. The other rows have no band, so they have no verdict. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), the effect waits. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the reverted or failed share of the after window can be low at first.
                   <span :if={@selected.repo}>
                     The repository is a label. The numbers cover the whole team.
                   </span>
@@ -616,20 +651,39 @@ defmodule GearedWeb.ChangesLive do
   # The verdict of a weekly impact metric, for the change component: better
   # or worse by the direction of the metric when the band excludes 0,
   # within noise when it includes 0.
-  defp metric_verdict(%{status: :ok} = m) do
-    direction = Metrics.get(@impact_metrics[m.key]).direction
-
-    verdict =
-      cond do
-        m.low <= 0 and m.high >= 0 -> :noise
-        m.effect > 0 == (direction == :up) -> :better
-        true -> :worse
-      end
-
-    %{text: "#{m.label} #{effect(m.unit, m.effect)}", verdict: verdict}
-  end
+  defp metric_verdict(%{status: :ok} = m),
+    do: %{text: "#{m.label} #{effect(m.unit, m.effect)}", verdict: verdict(m)}
 
   defp metric_verdict(m), do: %{text: "#{m.label}: not enough weeks", verdict: :neutral}
+
+  defp verdict(m) do
+    direction = Metrics.get(@impact_metrics[m.key]).direction
+
+    cond do
+      m.low <= 0 and m.high >= 0 -> :noise
+      m.effect > 0 == (direction == :up) -> :better
+      true -> :worse
+    end
+  end
+
+  # The effect by week of a table row, with its band and the verdict of
+  # `metric_verdict/1`, or nil when the row has no weekly metric or the
+  # metric has no effect.
+  defp weekly_change(key, %{status: :ok, metrics: metrics}) do
+    case Enum.find(metrics, &(&1.key == @row_impact[key])) do
+      %{status: :ok} = m ->
+        %{
+          text:
+            "By week #{effect(m.unit, m.effect)} (#{effect(m.unit, m.low)} to #{effect(m.unit, m.high)})",
+          verdict: verdict(m)
+        }
+
+      _ ->
+        nil
+    end
+  end
+
+  defp weekly_change(_key, _impact), do: nil
 
   attr :impact, :map, required: true
 
@@ -810,33 +864,11 @@ defmodule GearedWeb.ChangesLive do
 
   defp days_text(seconds), do: "#{Float.round(seconds / 86_400, 1)} days"
 
-  defp min_text do
-    m = Comparison.minimums()
-
-    "#{m.sessions} sessions for the session numbers, #{m.deliveries} changes for the changes per human hour, the cost per change and the reverted or failed share, and #{m.prs} pull requests for the other numbers"
-  end
-
   defp row_id({side, key}), do: "#{side}-#{key}"
   defp row_id(key), do: "#{key}"
 
   defp row_label(%{metric: metric}), do: Metrics.label(metric)
   defp row_label(row), do: row.label
-
-  # The change of a table row for the change component. Color needs a
-  # metric with a direction, the minimum sample and reach at the gate.
-  # Below the gate, the change is gray without a word: the status line
-  # says why.
-  defp row_change(row, gate) do
-    verdict =
-      cond do
-        is_nil(row.better) or is_nil(row.change) or gate == :waits -> :neutral
-        row.status == :small or elem(row.change, 1) == 0 -> :noise
-        elem(row.change, 1) > 0 == (row.better == :up) -> :better
-        true -> :worse
-      end
-
-    %{text: change_text(row.change), verdict: verdict}
-  end
 
   defp value(_unit, nil), do: "–"
   defp value(:ratio, v), do: "#{deliveries_per_hour(v)} per h"

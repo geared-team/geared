@@ -14,15 +14,10 @@ defmodule Geared.Annotations.Comparison do
   - The before window needs data for all of its time, as for the change
     on the home page (`Geared.Analytics.period/1`). Without it, Geared
     shows no comparison.
-  - The values, their samples and the change always show. A change is a
-    verdict only when both windows have the minimum sample: 10 sessions
-    for the session numbers, 5 deliveries for Leverage, Cost and Slip,
-    and 5 pull requests for survival and for each side of the agent and
-    human numbers. Below these sizes, one session or pull request can
-    move a number by 10% or more, so the page shows the change as within
-    noise.
-  - Total spend and spend per active person show for both windows. They
-    are neutral: a change of spend is not good or bad.
+  - The values, their samples and the change always show. A row is not a
+    verdict: the page takes the verdict of Leverage, Cost and Slip from
+    the weekly impact (`Geared.Annotations.Impact`), which has a band.
+  - Total spend and spend per active person show for both windows.
   - The reach of the after window does not need the before data, because
     the reach gate of the weekly impact reads it too.
   - Code survival compares both windows at the oldest age that both
@@ -49,12 +44,9 @@ defmodule Geared.Annotations.Comparison do
   alias Geared.Repo
 
   @days [7, 14, 28]
-  @min_sessions 10
-  @min_deliveries 5
   @min_prs 5
 
   def days, do: @days
-  def minimums, do: %{sessions: @min_sessions, deliveries: @min_deliveries, prs: @min_prs}
 
   @doc """
   The before and after windows of an annotation at `at`, for `days` days,
@@ -88,26 +80,19 @@ defmodule Geared.Annotations.Comparison do
 
   @doc """
   One metric row. `values` and `sample` are `{before, later}`. The status
-  is `:unknown` when a value is nil, `:small` when the smaller sample is
-  below `min`, else `:ok`. A known row has a change for any sample. A share
-  changes in percentage points, the other units change in percent of the
-  before value.
+  is `:unknown` when a value is nil, else `:ok`. A known row has a change
+  for any sample. A share changes in percentage points, the other units
+  change in percent of the before value.
   """
-  def row(spec, {before, later} = values, {_, _} = sample, min) do
-    status =
-      cond do
-        is_nil(before) or is_nil(later) -> :unknown
-        Kernel.min(elem(sample, 0), elem(sample, 1)) < min -> :small
-        true -> :ok
-      end
+  def row(spec, {before, later} = values, {_, _} = sample) do
+    status = if is_nil(before) or is_nil(later), do: :unknown, else: :ok
 
     Map.merge(spec, %{
       before: before,
       after: later,
       sample: sample,
-      min: min,
       status: status,
-      change: if(status != :unknown, do: change(spec.unit, values))
+      change: if(status == :ok, do: change(spec.unit, values))
     })
   end
 
@@ -190,78 +175,65 @@ defmodule Geared.Annotations.Comparison do
           key: :ratio,
           per: "changes",
           label: label(:leverage),
-          unit: :ratio,
-          better: :up
+          unit: :ratio
         },
         pair(sides.total, & &1.ratio),
-        deliveries,
-        @min_deliveries
+        deliveries
       ),
       row(
         %{
           key: :friction,
           per: "changes",
           label: label(:cost_per_change),
-          unit: :usd,
-          better: :down
+          unit: :usd
         },
         pair(sides.total, & &1.spend_per_delivery),
-        deliveries,
-        @min_deliveries
+        deliveries
       ),
       row(
-        %{key: :slip, per: "changes", label: label(:escape_rate), unit: :share, better: :down},
+        %{key: :slip, per: "changes", label: label(:escape_rate), unit: :share},
         pair(sides.total, & &1.escape),
-        deliveries,
-        @min_deliveries
+        deliveries
       ),
       row(
         %{
           key: :cost_per_session,
           per: "sessions",
           label: "Cost per session",
-          unit: :usd,
-          better: :down
+          unit: :usd
         },
         pair(sides.headline, &if(&1.sessions > 0, do: &1.cost / &1.sessions)),
-        sessions,
-        @min_sessions
+        sessions
       ),
       row(
-        %{key: :people, per: "sessions", label: "Active people", unit: :count, better: nil},
+        %{key: :people, per: "sessions", label: "Active people", unit: :count},
         sides.people,
-        sessions,
-        @min_sessions
+        sessions
       ),
       row(
-        %{key: :spend, metric: :spend, per: "sessions", unit: :usd, better: nil},
+        %{key: :spend, metric: :spend, per: "sessions", unit: :usd},
         spend,
-        sessions,
-        @min_sessions
+        sessions
       ),
       row(
         %{
           key: :spend_per_person,
           metric: :spend_per_person,
           per: "sessions",
-          unit: :usd,
-          better: nil
+          unit: :usd
         },
         {per_person(spend, sides.people, 0), per_person(spend, sides.people, 1)},
-        sessions,
-        @min_sessions
+        sessions
       ),
       row(
         %{
           key: :survival,
           per: "pull requests",
           label: if(age, do: "Code survival at day #{age}", else: "Code survival"),
-          unit: :share,
-          better: :up
+          unit: :share
         },
         pair(sides.survival, &(age && &1[age][:share])),
-        pair(sides.survival, &((age && &1[age][:prs]) || 0)),
-        @min_prs
+        pair(sides.survival, &((age && &1[age][:prs]) || 0))
       )
     ] ++
       for {side, name} <- [agent: "agent", human: "human"],
@@ -274,12 +246,10 @@ defmodule Geared.Annotations.Comparison do
             key: {side, key},
             per: "pull requests",
             label: "#{label}, #{name}",
-            unit: unit,
-            better: :down
+            unit: unit
           },
           pair(sides.baseline, &Map.fetch!(&1[side], key)),
-          pair(sides.baseline, & &1[side].merged),
-          @min_prs
+          pair(sides.baseline, & &1[side].merged)
         )
       end
   end
