@@ -64,14 +64,18 @@ defmodule GearedWeb.ExportControllerTest do
 
     {header, rows} = csv(conn, href)
 
-    # The CSV headers are the headers of the table on the page. The page
-    # marks an estimated cost under the cost, and the CSV has a column.
-    assert List.delete(header, "Estimated (USD)") ==
-             view
-             |> render()
-             |> LazyHTML.from_fragment()
-             |> LazyHTML.query("#sessions-table thead th")
-             |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+    # The table on the page shows a part of the CSV columns, in the same
+    # order. The CSV keeps every column, also the estimated cost that the
+    # page marks under the cost.
+    shown =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#sessions-table thead th")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+
+    assert shown == Enum.filter(header, &(&1 in shown))
+    assert header == Enum.map(GearedWeb.SessionsLive.columns(), & &1.label)
 
     assert length(rows) == 55
     assert column(header, rows, "Team") |> Enum.uniq() == ["web"]

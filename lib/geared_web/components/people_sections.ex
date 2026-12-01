@@ -1,8 +1,7 @@
 defmodule GearedWeb.PeopleSections do
   @moduledoc """
   The per-person sections of the adoption page and the person page: the
-  table of each person, the points of the person map of the home page and
-  the "Show outcomes" switch.
+  table of each person and the "Show outcomes" switch.
   """
 
   use GearedWeb, :html
@@ -329,25 +328,6 @@ defmodule GearedWeb.PeopleSections do
 
   @doc "A value of a column of the people table in the unit of its metric."
   def format(key, value), do: key |> column() |> elem(0) |> Metrics.format(value)
-
-  @doc "The points of the person map from the rows of `Geared.Analytics.People.numbers/1`."
-  def map_points(rows) do
-    for row <- rows, row.person do
-      interactive = row.deliveries - row.autonomous_deliveries
-
-      %{
-        label: row.person |> String.split("@") |> hd(),
-        hours: row.human_hours,
-        deliveries: interactive,
-        escape: row.escape,
-        small: row.small.leverage,
-        title:
-          "#{row.person}: #{interactive} deliveries in #{format("hours", row.human_hours)}, " <>
-            "#{format("leverage", row.ratio)}, #{format("slip", row.escape)} reverted or failed" <>
-            if(row.small.leverage, do: ", low confidence", else: "")
-      }
-    end
-  end
 
   attr :on, :boolean, required: true
   attr :patch, :string, required: true, doc: "the same page with the switch the other way"

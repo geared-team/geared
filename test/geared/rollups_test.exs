@@ -276,8 +276,6 @@ defmodule Geared.RollupsTest do
       supervision: Analytics.supervision(f),
       people: Analytics.people(f),
       by_type: Analytics.cost_by_type(f),
-      by_thread: Analytics.cost_by_thread(f),
-      by_age: Analytics.cost_by_age(f),
       tools: Analytics.context_by_tool(f),
       skills: Analytics.skills(f),
       savings: Savings.estimates(f),

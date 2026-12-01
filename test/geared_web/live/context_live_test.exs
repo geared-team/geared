@@ -84,7 +84,6 @@ defmodule GearedWeb.ContextLiveTest do
 
     # The request has no cost, so the answer says so, never $0.
     assert has_element?(view, "#answer-text", "No model request had a cost in the last 7 days.")
-    assert has_element?(view, "#cost-waste", "No spend in this period.")
     assert has_element?(view, "#by-type", "not priced")
     refute has_element?(view, "#by-type", "$0.00")
     assert has_element?(view, "#by-type-priced-sessions", "0 of 1 sessions (0%) have a cost")

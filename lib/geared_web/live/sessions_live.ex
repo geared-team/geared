@@ -2,8 +2,10 @@ defmodule GearedWeb.SessionsLive do
   @moduledoc """
   The list of sessions (`Geared.Analytics.SessionList`) as a
   `GearedWeb.Table`, with filters for the team, the agent, the mode and the
-  outcome, next to the range and the person of the URL. Each row links to
-  its session, person and team. A member sees only their own sessions
+  outcome, next to the range and the person of the URL. The table shows
+  the columns that a reader needs to pick a session (`table_columns/0`).
+  The CSV export has all columns (`columns/0`). Each row links to its
+  session and person. A member sees only their own sessions
   (`Geared.Accounts.analytics_filters/3`).
 
   The dimensions of a drill link (`GearedWeb.Filters.path/4`) narrow the
@@ -42,6 +44,7 @@ defmodule GearedWeb.SessionsLive do
       %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
       %{key: "model", label: "Main model", numeric: false, csv: & &1.model},
       %{key: "mode", label: "Mode", numeric: false, csv: &mode_label(&1.mode)},
+      %{key: "outcome", label: "Outcome", numeric: false, csv: &outcome_label(&1.outcome)},
       %{key: "duration", label: "Duration (min)", numeric: true, csv: &minutes(&1.duration)},
       %{key: "human", label: "Human time (min)", numeric: true, csv: &minutes(&1.human)},
       %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost},
@@ -50,6 +53,13 @@ defmodule GearedWeb.SessionsLive do
       %{key: "pull_requests", label: "Pull requests", numeric: true, csv: & &1.pull_requests}
     ]
   end
+
+  # The columns of the table on the page. Duration is the seventh column,
+  # because the long sessions finding opens this list sorted by it.
+  @table_columns ~w(started person agent model outcome cost duration)
+
+  @doc "The columns of the table on the page, a part of `columns/0`."
+  def table_columns, do: Enum.filter(columns(), &(&1.key in @table_columns))
 
   @doc "All rows of the page for `params`, for the CSV export."
   def export(range, access, params) do
@@ -120,6 +130,7 @@ defmodule GearedWeb.SessionsLive do
   defp minutes(seconds), do: Float.round(seconds / 60, 1)
 
   defp mode_label(mode), do: @modes |> Enum.find(&(elem(&1, 1) == mode)) |> elem(0)
+  defp outcome_label(outcome), do: @outcomes |> Enum.find(&(elem(&1, 1) == outcome)) |> elem(0)
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -222,12 +233,11 @@ defmodule GearedWeb.SessionsLive do
           rows={@rows}
           table={@table}
           range={@range}
-          teams?={@teams?}
           session_query={@session_query}
         />
         <Table.pager id="sessions-pager" table={@table} range={@range} />
         <p class="mt-3 text-xs text-muted-foreground">
-          The start, the duration, the human time and the cost count only the part of each session in this range.
+          The start, the duration and the cost count only the part of each session in this range. The export has all columns.
         </p>
         <p
           :if={(@estimated || 0) > 0}
@@ -263,26 +273,19 @@ defmodule GearedWeb.SessionsLive do
   end
 
   @doc """
-  The table of sessions rows. With `table`, the headers sort the rows.
+  The table of sessions rows, with the columns of `table_columns/0`. The
+  start links to the session. With `table`, the headers sort the rows.
   The person page shows its first rows without it.
   """
   attr :id, :string, required: true
   attr :rows, :list, required: true
   attr :range, :map, required: true
   attr :table, Table, default: nil
-  attr :teams?, :boolean, required: true, doc: "whether the table has a team column"
+  attr :teams?, :boolean, default: false, doc: "not used: the table has no team column"
   attr :session_query, :map, default: %{}, doc: "more params of the session links"
 
   def sessions_table(assigns) do
-    assigns =
-      assign(assigns,
-        columns:
-          Enum.filter(
-            columns(),
-            &((&1.key != "team" or assigns.teams?) and &1.key != "estimated")
-          ),
-        query: DateRange.query(assigns.range)
-      )
+    assigns = assign(assigns, columns: table_columns(), query: DateRange.query(assigns.range))
 
     ~H"""
     <div class="overflow-x-auto">
@@ -301,64 +304,12 @@ defmodule GearedWeb.SessionsLive do
             id={"session-#{row.session_id}"}
             class="border-t border-border transition-colors hover:bg-muted"
           >
-            <td class="py-2.5 pr-4">
-              <.link
-                navigate={~p"/sessions/#{row.session_id}?#{Map.merge(@query, @session_query)}"}
-                class="font-mono text-xs hover:text-accent-ink"
-              >
-                {String.slice(row.session_id, 0, 8)}
-              </.link>
+            <td
+              :for={c <- @columns}
+              class={["py-2.5 pr-4 last:pr-0", c.numeric && "text-right tabular-nums"]}
+            >
+              <.cell key={c.key} row={row} query={@query} session_query={@session_query} />
             </td>
-            <td class="whitespace-nowrap py-2.5 pr-4 text-muted-foreground">
-              {Calendar.strftime(row.started_local, "%b %-d, %H:%M")}
-            </td>
-            <td class="py-2.5 pr-4">
-              <.link
-                :if={row.person}
-                navigate={~p"/people/#{row.person}?#{@query}"}
-                class="hover:text-accent-ink"
-              >
-                {row.person |> String.split("@") |> hd()}
-              </.link>
-              <span :if={!row.person} class="text-muted-foreground">–</span>
-            </td>
-            <td :if={@teams?} class="py-2.5 pr-4">
-              <.link
-                :if={row.team}
-                navigate={~p"/?#{Map.put(@query, :team, row.team)}"}
-                class="hover:text-accent-ink"
-              >
-                {row.team}
-              </.link>
-              <span :if={!row.team} class="text-muted-foreground">–</span>
-            </td>
-            <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
-            <td class="py-2.5 pr-4">
-              <span class="font-mono">{row.model || "–"}</span>
-              <span
-                :if={row.other_models != []}
-                class="block text-muted-foreground"
-                title={Enum.join(row.other_models, ", ")}
-              >
-                +{length(row.other_models)} more
-              </span>
-            </td>
-            <td class="py-2.5 pr-4">{mode_label(row.mode)}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.duration)}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.human)}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">
-              {if row.cost, do: usd(row.cost), else: "–"}
-              <span
-                :if={(row.estimated || 0) > 0}
-                id={"estimated-#{row.session_id}"}
-                class="block text-muted-foreground"
-                title="Estimated from tokens and list prices"
-              >
-                estimated
-              </span>
-            </td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{row.commits}</td>
-            <td class="py-2.5 text-right tabular-nums">{row.pull_requests}</td>
           </tr>
         </tbody>
       </table>
@@ -366,4 +317,66 @@ defmodule GearedWeb.SessionsLive do
     </div>
     """
   end
+
+  attr :key, :string, required: true
+  attr :row, :map, required: true
+  attr :query, :map, required: true
+  attr :session_query, :map, required: true
+
+  defp cell(%{key: "started"} = assigns) do
+    ~H"""
+    <.link
+      navigate={~p"/sessions/#{@row.session_id}?#{Map.merge(@query, @session_query)}"}
+      class="whitespace-nowrap font-medium underline decoration-border underline-offset-2 hover:text-accent-ink"
+    >
+      {Calendar.strftime(@row.started_local, "%b %-d, %H:%M")}
+    </.link>
+    """
+  end
+
+  defp cell(%{key: "person"} = assigns) do
+    ~H"""
+    <.link
+      :if={@row.person}
+      navigate={~p"/people/#{@row.person}?#{@query}"}
+      class="hover:text-accent-ink"
+    >
+      {@row.person |> String.split("@") |> hd()}
+    </.link>
+    <span :if={!@row.person} class="text-muted-foreground">–</span>
+    """
+  end
+
+  defp cell(%{key: "agent"} = assigns), do: ~H"{agent_label(@row.agent)}"
+
+  defp cell(%{key: "model"} = assigns) do
+    ~H"""
+    <span class="font-mono">{@row.model || "–"}</span>
+    <span
+      :if={@row.other_models != []}
+      class="block text-muted-foreground"
+      title={Enum.join(@row.other_models, ", ")}
+    >
+      +{length(@row.other_models)} more
+    </span>
+    """
+  end
+
+  defp cell(%{key: "outcome"} = assigns), do: ~H"{outcome_label(@row.outcome)}"
+
+  defp cell(%{key: "cost"} = assigns) do
+    ~H"""
+    {if @row.cost, do: usd(@row.cost), else: "–"}
+    <span
+      :if={(@row.estimated || 0) > 0}
+      id={"estimated-#{@row.session_id}"}
+      class="block text-muted-foreground"
+      title="Estimated from tokens and list prices"
+    >
+      estimated
+    </span>
+    """
+  end
+
+  defp cell(%{key: "duration"} = assigns), do: ~H"{minutes(@row.duration)}"
 end

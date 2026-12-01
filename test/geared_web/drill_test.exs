@@ -108,7 +108,7 @@ defmodule GearedWeb.DrillTest do
     start.("c2", "0123456789abcdef")
     start.("c3", "fedcba9876543210")
 
-    {:ok, view, _html} = live(conn, ~p"/practices?range=7d")
+    {:ok, view, _html} = live(conn, ~p"/practices/configurations?range=7d")
 
     links =
       for row <- view |> doc() |> LazyHTML.query("#configs-table tbody tr") do
@@ -248,8 +248,11 @@ defmodule GearedWeb.DrillTest do
     assert csv |> String.split("\n", trim: true) |> length() == count + 1
     assert csv =~ "Checks failed, direct push"
 
-    {merged, href} = count_link(view, "#step-merged-link")
-    assert merged == 2
+    # The link of Delivered on home opens the merged agent pull requests.
+    [href] =
+      home |> doc() |> LazyHTML.query("#total-deliveries-link") |> LazyHTML.attribute("href")
+
+    assert href =~ "slip=merged"
     {:ok, table, _html} = live(conn, href)
     assert pull_request_rows(table) == 2
   end

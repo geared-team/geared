@@ -92,7 +92,7 @@ defmodule GearedWeb.SessionsLiveTest do
 
     assert has_element?(view, ~s(#session-w2 a[href="/sessions/w2?range=7d"]))
     assert has_element?(view, ~s(#session-w2 a[href="/people/bo%40acme.com?range=7d"]))
-    assert has_element?(view, ~s(#session-w2 a[href="/?range=7d&team=web"]))
+    assert has_element?(view, "#session-w2", "No commit")
 
     {:ok, view, _html} = live(conn, ~p"/sessions?outcome=commit")
     assert row_ids(view) == ["session-w1"]
@@ -100,6 +100,20 @@ defmodule GearedWeb.SessionsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/sessions?person=cy@acme.com")
     assert row_ids(view) == ["session-a1"]
     assert has_element?(view, "#filters-chips", "cy@acme.com")
+  end
+
+  test "the table shows the outcome, sorts by it and links the start to the session", %{
+    conn: conn
+  } do
+    # w2 starts after w1, so a sort by the start gives the other order.
+    sessions("web", [{"w1", "ana@acme.com", 1.0}, {"w2", "bo@acme.com", 2.0}])
+    commit("w2")
+
+    {:ok, view, _html} = live(conn, ~p"/sessions?range=7d&sort=outcome&dir=desc")
+    assert row_ids(view) == ["session-w1", "session-w2"]
+    assert has_element?(view, "#session-w2", "Commit, no pull request")
+    assert has_element?(view, ~s(#session-w2 a[href="/sessions/w2?range=7d"]))
+    refute has_element?(view, "#sessions-table th", "Human time")
   end
 
   test "a member sees only their own sessions", %{conn: conn} do

@@ -1,7 +1,7 @@
 defmodule Geared.Analytics.CostFlow do
   @moduledoc """
-  Where the spend of a window went, in dollars, for the waterfall of the
-  context page and its waste drill. Each row of `rows/1` has:
+  Where the spend of a window went, in dollars, for the spend with no
+  lasting code (`summary/1`) and its waste drill. Each row of `rows/1` has:
 
   - The work type (`Geared.Analytics.Attention.work_type_sql/0`), the team
     and the agent of the spend.
@@ -45,8 +45,7 @@ defmodule Geared.Analytics.CostFlow do
 
   @doc """
   The main sessions with spend on one waste outcome, with
-  the cost of that outcome. The costs of all sessions add up to the waste
-  step of `waterfall/2` for the same filters. With `"all"`, the sessions
+  the cost of that outcome. With `"all"`, the sessions
   with spend on any waste outcome, with the cost of all of them: the
   costs add up to `waste/1`.
 
@@ -136,74 +135,6 @@ defmodule Geared.Analytics.CostFlow do
     )
     """
   end
-
-  # The parts of the step of the spend whose outcome is not known yet.
-  @parts %{
-    "open" => "Pull request open or not synced",
-    "commit_only" => "Commit, no pull request",
-    "unmeasured" => "Not measured yet"
-  }
-
-  @steps [
-    {"no_commit_code", "Code sessions with no commit", :waste, ~w(no_commit_code)},
-    {"closed", "Closed pull requests", :waste, ~w(closed)},
-    {"reverted", "Reverted", :waste, ~w(reverted)},
-    {"rewritten", "Rewritten within 30 days", :waste, ~w(rewritten)},
-    {"no_commit_other", "Other work, no commit", :neutral, ~w(no_commit_other)},
-    {"unknown", "Outcome not known yet", :neutral, ~w(open commit_only unmeasured)}
-  ]
-
-  @doc """
-  The spend waterfall of `rows/1`: all spend, then one step down for each
-  waste key, one for other work without a commit, and one for the spend
-  whose outcome is not known yet (a pull request that is open or not
-  synced, a commit without a pull request, a merge that is not measured
-  yet). The end is the spend still in the default branch. Each step is the
-  sum of the rows with one of its `keys`, so the end is the
-  total minus the steps. `href` makes the link of a waste step from its
-  key, or is nil.
-  """
-  def waterfall(rows, href \\ nil) do
-    value = fn keys ->
-      rows
-      |> Enum.filter(&(&1.outcome in keys or &1.after in keys))
-      |> Enum.sum_by(& &1.cost)
-    end
-
-    total = Enum.sum_by(rows, & &1.cost)
-
-    {steps, kept} =
-      Enum.map_reduce(@steps, total, fn {key, label, tone, keys}, level ->
-        v = value.(keys)
-        parts = for k <- keys, length(keys) > 1, do: {Map.fetch!(@parts, k), value.([k])}
-
-        {%{
-           key: key,
-           label: label,
-           tone: tone,
-           value: v,
-           from: level,
-           to: level - v,
-           parts: parts,
-           href: if(tone == :waste and href, do: href.(key))
-         }, level - v}
-      end)
-
-    [bar("total", "All spend", total)] ++
-      steps ++ [bar("kept", "Still in the default branch", kept)]
-  end
-
-  defp bar(key, label, value),
-    do: %{
-      key: key,
-      label: label,
-      tone: :total,
-      value: value,
-      from: 0.0,
-      to: value,
-      parts: [],
-      href: nil
-    }
 
   @doc """
   The spend with no lasting code of `rows/1`: `%{waste, total, share}`,

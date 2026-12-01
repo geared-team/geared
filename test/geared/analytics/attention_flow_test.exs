@@ -203,22 +203,11 @@ defmodule Geared.Analytics.AttentionFlowTest do
       assert_in_delta minutes(outcome["escaped"]), 2.75, 1.0e-6
       assert_in_delta minutes(outcome["clean"]), 2.75, 1.0e-6
 
-      # b has two steering turns and no relay turn.
-      assert [%{band: "low", turns: 2, deliveries: 2, escape: 0.5}] =
-               AttentionFlow.relay_bands(f)
-
       # At 5 minutes, a runs from 0 to 5, and b fills 5 to 12. At 30
       # minutes, a runs from 0 to 30.
       assert_in_delta minutes(flow.band[300]), 12.0, 1.0e-6
       assert_in_delta minutes(flow.band[1800]), 30.0, 1.0e-6
     end)
-
-    # The band of b has 2 turns, fewer than the minimum, and still shows
-    # its values.
-    min_turns(3)
-
-    assert [%{band: "low", turns: 2, deliveries: 2, escape: 0.5}] =
-             AttentionFlow.relay_bands(f)
   end
 
   test "agent running lasts until 15 minutes after the last human action", %{
@@ -387,7 +376,6 @@ defmodule Geared.Analytics.AttentionFlowTest do
     # A period without turns gives an empty flow.
     empty = %{f | since: DateTime.add(f.since, -3600), until: f.since}
     assert %{turns: 0, chart: chart} = AttentionFlow.flow(empty)
-    assert AttentionFlow.relay_bands(empty) == []
     assert chart.total == 0
   end
 end

@@ -9,11 +9,9 @@ defmodule GearedWeb.DeliveryLive do
      (`GearedWeb.Answers.delivery/3`). These numbers come from
      `Geared.Analytics.period/1`, as on the home page, so both pages show
      the same values. One freshness line for the pull request sync.
-  3. Breakdown, three charts: the path from session to production, what
-     happened to the agent pull requests, and the code kept by days after
-     the merge. Then the deliveries by repository, agent and human pull
-     requests, verification signals and review load. The page warns in
-     one line under the answer when the hook coverage is low
+  3. Breakdown: the path from session to production, the deliveries by
+     repository, and agent and human pull requests side by side. The page
+     warns in one line under the answer when the hook coverage is low
      (`Geared.Analytics.Trim.hooks_ok?/1`). The coverage itself is on the
      data health page.
   4. What to do: the findings of the delivery rules
@@ -43,19 +41,9 @@ defmodule GearedWeb.DeliveryLive do
 
   alias Geared.{Activity, Analytics}
   alias Geared.Analytics.{SlipFlow, Trim}
-  alias GearedWeb.{Answers, Charts, CostViz, Freshness, Leverage, Metrics, Table}
+  alias GearedWeb.{Answers, CostViz, Freshness, Leverage, Metrics, Table}
 
   @dims ~w(slip escaped repo)
-
-  # The bars of "What happened to the agent pull requests": the label and
-  # the drill dimensions of each bar.
-  @steps [
-    {"merged", "Merged", slip: "merged"},
-    {"first_pass", "Needed no commit after it opened", slip: "first_pass"},
-    {"closed", "Closed without a merge", slip: "closed"},
-    {"open", "Open, or not synced yet", slip: "open"},
-    {"production", "Reached production", slip: "production"}
-  ]
 
   @doc "The columns of the pull request table and of its CSV export."
   def columns do
@@ -207,13 +195,12 @@ defmodule GearedWeb.DeliveryLive do
         waste: fn -> Analytics.waste(home_filters) end,
         delivery: fn -> Analytics.delivery(filters) end,
         outcomes: fn -> Analytics.outcomes(filters) end,
-        curve: fn -> Analytics.survival_curve(filters) end,
         priced: fn -> Analytics.priced(filters) end,
         agents: fn -> Analytics.agents() end,
         synced: fn -> Freshness.pull_requests() end
       })
 
-    %{period: period, outcomes: o, curve: curve} = data
+    %{period: period, outcomes: o} = data
     total = period.overview.total
     flows = SlipFlow.flows(o.rows)
 
@@ -237,10 +224,6 @@ defmodule GearedWeb.DeliveryLive do
       top: data.delivery.funnel |> hd() |> Map.fetch!(:sessions),
       priced: data.priced,
       o: o,
-      steps: steps(flows),
-      curve: curve,
-      curve_ages: Enum.map(curve, & &1.age),
-      curve_values: Map.new(curve, &{{&1.age, "kept"}, round(&1.survival * 100)}),
       agents: data.agents,
       repos: o.rows |> Enum.map(& &1.repo) |> Enum.uniq() |> Enum.sort(),
       rows: rows,
@@ -248,12 +231,6 @@ defmodule GearedWeb.DeliveryLive do
       columns: columns(),
       synced: data.synced
     )
-  end
-
-  # The count of each bar of `@steps`, from the flows of the pull requests.
-  defp steps(flows) do
-    for {key, label, dims} <- @steps,
-        do: %{key: key, label: label, dims: dims, count: Enum.count(flows, &(key in &1.keys))}
   end
 
   @impl true
@@ -464,124 +441,25 @@ defmodule GearedWeb.DeliveryLive do
         </.how>
       </.card>
 
-      <div class="grid gap-3 lg:grid-cols-2">
-        <.card id="pull-request-steps" title="What happened to the agent pull requests">
-          <p id="stat-opened" class="mb-4 text-sm">
-            {Metrics.name(:pull_requests)}: <span class="font-semibold tabular-nums">{@o.opened}</span>, {Metrics.get(
-              :pull_requests
-            ).base}. {@o.open} open, {@o.merged} merged, {@o.closed} closed.
+      <.card id="baseline" title="Agent and human pull requests">
+        <.compare
+          :if={@o.human.prs > 0}
+          agent={@o.agent}
+          human={@o.human}
+          rows={baseline_rows(@o.agent, @o.human)}
+        />
+        <.empty :if={@o.human.prs == 0}>
+          No human pull requests in the repositories of these agent pull requests and this range. Click "Sync with GitHub" to read them.
+        </.empty>
+        <p class="mt-3 text-xs text-muted-foreground">
+          Pull requests opened in this range, in the same repositories.
+        </p>
+        <.how id="baseline-how">
+          <p>
+            A human pull request has no linked agent session. Pull requests from bots are not here. A pull request from a machine without the agent hook counts as human. Each sync reads human pull requests from the last 30 days, at most 30 for each repository.
           </p>
-          <div :if={@o.opened > 0} class="space-y-3">
-            <div :for={step <- @steps} id={"step-#{step.key}"}>
-              <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
-                <span>{step.label}</span>
-                <span class="text-xs tabular-nums">
-                  <.link
-                    id={"step-#{step.key}-link"}
-                    patch={Filters.path(@range, @access, "/delivery#pull-requests", step.dims)}
-                    class="font-semibold underline decoration-border underline-offset-2 hover:text-accent-ink"
-                  >
-                    {step.count}
-                  </.link>
-                  <span class="text-muted-foreground">· {share_label(step.count, @o.opened)}</span>
-                </span>
-              </div>
-              <div class="h-3 overflow-hidden rounded-sm bg-muted">
-                <div
-                  class="h-full rounded-sm bg-chart-2"
-                  style={"width: #{share(step.count, @o.opened)}%"}
-                />
-              </div>
-            </div>
-          </div>
-          <.empty :if={@o.opened == 0}>No agent pull requests in this range.</.empty>
-          <p class="mt-3 text-xs text-muted-foreground">
-            Select a count to see its pull requests in the table below.
-          </p>
-          <.how id="pull-request-steps-how">
-            <p>
-              The bars count the agent pull requests with a link in this range. Reached production: only for repositories with a successful production deployment. The reverted or failed changes, with the direct pushes, are in the table above.
-            </p>
-          </.how>
-        </.card>
-
-        <.card id="code-kept" title="Code kept, by days after the merge">
-          <Charts.stacked_columns
-            :if={@curve != []}
-            id="chart-code-kept"
-            buckets={@curve_ages}
-            series={[{"kept", Metrics.name(:code_kept), "var(--chart-2)"}]}
-            values={@curve_values}
-            format={&"#{&1}%"}
-            bucket_label={&"Day #{&1}"}
-            width={520}
-          />
-          <.empty :if={@curve == []}>
-            Geared measures the code kept on the merge day and again after 7, 30 and 90 days.
-          </.empty>
-          <p class="mt-3 text-xs text-muted-foreground">
-            The share of added lines still in the main branch, for the {length_prs(@curve)} agent pull requests merged in this range.
-          </p>
-          <.how id="code-kept-how">
-            <p>
-              The later days have only the older pull requests of the range, so a short range shows few of them. Moved or reformatted lines count as removed.
-            </p>
-          </.how>
-        </.card>
-      </div>
-
-      <div class="grid gap-3 lg:grid-cols-2">
-        <.card id="baseline" title="Agent and human pull requests">
-          <.compare
-            :if={@o.human.prs > 0}
-            agent={@o.agent}
-            human={@o.human}
-            rows={baseline_rows(@o.agent, @o.human)}
-          />
-          <.empty :if={@o.human.prs == 0}>
-            No human pull requests in the repositories of these agent pull requests and this range. Click "Sync with GitHub" to read them.
-          </.empty>
-          <p class="mt-3 text-xs text-muted-foreground">
-            Pull requests opened in this range, in the same repositories.
-          </p>
-          <.how id="baseline-how">
-            <p>
-              A human pull request has no linked agent session. Pull requests from bots are not here. A pull request from a machine without the agent hook counts as human. Each sync reads human pull requests from the last 30 days, at most 30 for each repository.
-            </p>
-          </.how>
-        </.card>
-        <div class="space-y-3">
-          <.card id="verification" title="Tests, CI and reviews">
-            <.compare
-              agent={@o.agent}
-              human={@o.human}
-              rows={[
-                {"Change test files", @o.agent.test_files, @o.human.test_files, :share},
-                {"CI failed before the merge", @o.agent.ci_failed, @o.human.ci_failed, :share},
-                {"Quick approval", @o.agent.rubber_stamp, @o.human.rubber_stamp, :share}
-              ]}
-            />
-            <.how id="verification-how">
-              <p>
-                Test files: paths with test/, tests/, spec/, __tests__, _test., .test. or _spec. CI: a failed or timed-out check run on one of the last 5 commits, before the merge, of the pull requests with check runs. Quick approval: of the approved pull requests, an approval with no review comments, or an approval at most 5 minutes after the last commit.
-              </p>
-            </.how>
-          </.card>
-          <.card id="review-load" title="Review load">
-            <.rows rows={[
-              {"Reviews per pull request", number(@o.reviews.per_pr), nil, nil},
-              {"Median time to first review", hours(@o.reviews.median_hours_to_first), nil, nil},
-              {"Pull requests with changes requested", percent(@o.reviews.changes_requested), nil,
-               nil},
-              {"Reviewed by the busiest reviewer", percent(@o.reviews.top_share),
-               if(@access.visible == :all, do: @o.reviews.top_reviewer), nil}
-            ]} />
-            <p class="mt-3 text-xs text-muted-foreground">
-              Agents shift human work to the people who review. One reviewer with most of the reviews is a bottleneck.
-            </p>
-          </.card>
-        </div>
-      </div>
+        </.how>
+      </.card>
 
       <.card
         id="pull-requests"
@@ -885,16 +763,14 @@ defmodule GearedWeb.DeliveryLive do
 
   defp dims, do: @dims
 
-  # The chip labels of the drill dimensions: the label of a bar when the
-  # step has a bar, else the label of the step of `SlipFlow`.
+  # The chip labels of the drill dimensions: the label of the step of
+  # `SlipFlow`.
   defp labels(query) do
     slip = query["slip"]
-    bars = for {key, label, [slip: _]} <- @steps, into: %{}, do: {key, label}
 
     %{
       {"escaped", "1"} => "yes",
-      {"slip", slip} =>
-        if(slip in SlipFlow.node_keys(), do: bars[slip] || SlipFlow.node_label(slip))
+      {"slip", slip} => if(slip in SlipFlow.node_keys(), do: SlipFlow.node_label(slip))
     }
   end
 
@@ -908,7 +784,4 @@ defmodule GearedWeb.DeliveryLive do
   defp blank(value) when value in [nil, ""], do: nil
   defp blank(value) when is_binary(value), do: value
   defp blank(_value), do: nil
-
-  defp length_prs([]), do: 0
-  defp length_prs(curve), do: curve |> Enum.map(& &1.prs) |> Enum.max()
 end
