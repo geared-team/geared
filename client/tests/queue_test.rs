@@ -1,7 +1,7 @@
 use geared::{
-    installed_skills, keep, next_wait, outcome, queue_event, queued, request, status, sync,
-    HookOptions, Sent, SyncOptions, MAX_BODY_BYTES, MAX_DESCRIPTION_BYTES, MAX_SKILLS,
-    MAX_SKILL_NAME,
+    config_fingerprint, installed_skills, keep, next_wait, outcome, queue_event, queued, repo_name,
+    request, status, sync, HookOptions, Sent, SyncOptions, MAX_BODY_BYTES, MAX_DESCRIPTION_BYTES,
+    MAX_NAMES, MAX_SKILLS, MAX_SKILL_NAME,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -49,6 +49,9 @@ fn opts(server: &str) -> HookOptions {
         server: server.into(),
         team: Some("platform".into()),
         token: Some("gt_abc".into()),
+        // A home folder that does not exist, so the tests never read the
+        // settings of the person who runs them.
+        user_home: std::env::temp_dir().join("geared-test-no-home"),
     }
 }
 
@@ -703,6 +706,238 @@ fn caps_the_number_of_skills_and_the_length_of_a_name() {
         skills[MAX_SKILLS - 1]["name"],
         format!("skill-{:03}", MAX_SKILLS - 2)
     );
+}
+
+fn write(path: PathBuf, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// A home folder and a project with MCP servers, plugins and permission
+/// rules in each place that Claude Code reads. Every command, argument,
+/// environment value and rule holds the word "secret" or a name that the
+/// tests look for.
+fn toolset_home(name: &str) -> (PathBuf, PathBuf) {
+    let home = temp_home(&format!("{name}-home"));
+    let project = temp_home(&format!("{name}-project"));
+    let plugin = home.join(".claude/plugins/cache/tools/review-kit/1.0.0");
+    let server =
+        r#"{"command": "npx", "args": ["--token", "secret-arg"], "env": {"TOKEN": "secret-env"}}"#;
+    write(
+        home.join(".claude.json"),
+        &format!(
+            r#"{{"oauthAccount": {{"email": "secret@acme.dev"}}, "mcpServers": {{"linear": {server}}},
+               "projects": {{"{}": {{"mcpServers": {{"postgres": {server}}}}}}}}}"#,
+            project.display()
+        ),
+    );
+    write(
+        project.join(".mcp.json"),
+        &format!(r#"{{"mcpServers": {{"github": {server}, "linear": {server}}}}}"#),
+    );
+    write(
+        home.join(".claude/settings.json"),
+        r#"{"permissions": {"allow": ["Bash(secret:*)", "Read"], "deny": ["Bash(rm:*)"]},
+           "env": {"API_KEY": "secret-key"},
+           "enabledPlugins": {"review-kit@tools": true, "old@tools": true, "off@tools": false}}"#,
+    );
+    write(
+        project.join(".claude/settings.json"),
+        r#"{"permissions": {"allow": ["Edit"]}, "enabledPlugins": {"old@tools": false}}"#,
+    );
+    write(
+        project.join(".claude/settings.local.json"),
+        r#"{"permissions": {"deny": ["WebFetch"], "ask": ["Bash"]}}"#,
+    );
+    write(
+        home.join(".claude/plugins/installed_plugins.json"),
+        &format!(
+            r#"{{"version": 2, "plugins": {{"review-kit@tools": [{{"scope": "user", "installPath": "{}"}}]}}}}"#,
+            plugin.display()
+        ),
+    );
+    write(
+        plugin.join(".claude-plugin/plugin.json"),
+        r#"{"name": "review"}"#,
+    );
+    skill(
+        &plugin.join("skills"),
+        "pr",
+        "---\nname: pr\ndescription: Review.\n---\nSecret steps.",
+    );
+    skill(&plugin.join("skills"), "lint", "Secret lint steps.");
+    (home, project)
+}
+
+#[test]
+fn claude_code_session_starts_send_the_mcp_servers_plugins_and_rule_counts() {
+    let (home, project) = toolset_home("toolset");
+
+    let config = config_fingerprint(&project, &home, "claude_code");
+
+    assert_eq!(
+        config["mcp_servers"],
+        json!([
+            { "name": "github", "scope": "project" },
+            { "name": "linear", "scope": "project" },
+            { "name": "linear", "scope": "user" },
+            { "name": "postgres", "scope": "local" }
+        ])
+    );
+    // The project turns off `old`, and `off` is off.
+    assert_eq!(config["plugins"], json!(["review-kit@tools"]));
+    assert_eq!(config["rules"], json!({ "allow": 3, "deny": 2 }));
+    // A plugin skill has the name that Claude Code reports when it runs, and
+    // no folder.
+    assert_eq!(
+        config["skills"],
+        json!([
+            { "name": "review:lint", "scope": "plugin", "body_bytes": 18 },
+            { "name": "review:pr", "scope": "plugin", "description_bytes": 7, "body_bytes": 13 }
+        ])
+    );
+
+    // Codex keeps its MCP servers and rules in other files.
+    let codex = config_fingerprint(&project, &home, "codex");
+    assert!(codex.get("mcp_servers").is_none());
+    assert_eq!(codex["skills"], json!([]));
+
+    // Without settings, the lists are still there, so the server can tell
+    // "none" from an older client.
+    let empty = config_fingerprint(
+        &temp_home("toolset-none"),
+        &temp_home("toolset-none-home"),
+        "claude_code",
+    );
+    assert_eq!(empty["mcp_servers"], json!([]));
+    assert_eq!(empty["plugins"], json!([]));
+    assert_eq!(empty["rules"], json!({ "allow": 0, "deny": 0 }));
+}
+
+#[test]
+fn caps_the_mcp_servers_and_the_plugin_skills_on_their_own() {
+    let home = temp_home("toolset-caps-home");
+    let project = temp_home("toolset-caps-project");
+    let servers: Vec<String> = (0..MAX_NAMES + 5)
+        .map(|i| format!(r#""s{i:03}": {{}}"#))
+        .collect();
+    write(
+        project.join(".mcp.json"),
+        &format!(r#"{{"mcpServers": {{{}}}}}"#, servers.join(",")),
+    );
+    for i in 0..MAX_SKILLS {
+        skill(&home.join(".claude/skills"), &format!("own-{i:03}"), "x");
+    }
+    let plugin = home.join("plugin");
+    for i in 0..MAX_NAMES + 5 {
+        skill(&plugin.join("skills"), &format!("p{i:03}"), "x");
+    }
+    write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins": {"kit@m": true}}"#,
+    );
+    write(
+        home.join(".claude/plugins/installed_plugins.json"),
+        &format!(
+            r#"{{"plugins": {{"kit@m": [{{"installPath": "{}"}}]}}}}"#,
+            plugin.display()
+        ),
+    );
+
+    let config = config_fingerprint(&project, &home, "claude_code");
+
+    assert_eq!(config["mcp_servers"].as_array().unwrap().len(), MAX_NAMES);
+    let skills = config["skills"].as_array().unwrap();
+    let scope = |s: &str| skills.iter().filter(|k| k["scope"] == s).count();
+    assert_eq!(
+        (scope("personal"), scope("plugin")),
+        (MAX_SKILLS, MAX_NAMES)
+    );
+    // Without a plugin.json, the plugin name comes from the key.
+    assert_eq!(skills[MAX_SKILLS]["name"], "kit:p000");
+}
+
+#[test]
+fn a_queued_session_start_sends_no_file_content_secret_or_path() {
+    let (home, project) = toolset_home("privacy");
+    let run = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "{args:?}");
+    };
+    run(&["init", "-q"]);
+    run(&[
+        "remote",
+        "add",
+        "origin",
+        "https://ci:secret-token@github.com/acme/api.git",
+    ]);
+    fs::write(project.join("CLAUDE.md"), "Secret instructions.").unwrap();
+    let start = json!({ "session_id": "s1", "hook_event_name": "SessionStart", "cwd": project });
+    let queue = temp_home("privacy-queue");
+    let options = HookOptions {
+        user_home: home.clone(),
+        ..opts("http://x")
+    };
+
+    let path = queue_event(&queue, &start.to_string(), &options)
+        .unwrap()
+        .unwrap();
+    let entry = entry(&path);
+
+    assert_eq!(entry["headers"]["x-geared-repo"], "github.com/acme/api");
+    assert_eq!(
+        entry["body"]["geared_config"]["mcp_servers"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    let sent = entry.to_string().to_lowercase();
+    for word in [
+        "secret", "npx", "--token", "api_key", "bash(", "webfetch", "acme.dev",
+    ] {
+        assert!(!sent.contains(word), "the entry has {word}: {sent}");
+    }
+    assert!(!sent.contains(&project.display().to_string().to_lowercase()));
+    assert!(!sent.contains(&home.display().to_string().to_lowercase()));
+}
+
+#[test]
+fn repo_names_keep_only_the_host_owner_and_name() {
+    for (remote, name) in [
+        ("git@github.com:acme/api.git", Some("github.com/acme/api")),
+        ("https://github.com/acme/api", Some("github.com/acme/api")),
+        (
+            "https://github.com/acme/api.git/",
+            Some("github.com/acme/api"),
+        ),
+        (
+            "https://x-access-token:ghp_abc@github.com/acme/api.git",
+            Some("github.com/acme/api"),
+        ),
+        (
+            "ssh://git@GitHub.com:22/acme/api.git",
+            Some("github.com/acme/api"),
+        ),
+        (
+            "git@gitlab.com:acme/tools/cli.git",
+            Some("gitlab.com/acme/tools/cli"),
+        ),
+        ("/Users/ana/src/api", None),
+        ("file:///Users/ana/src/api.git", None),
+        ("../api", None),
+        ("../acme/api", None),
+        ("", None),
+    ] {
+        assert_eq!(repo_name(remote).as_deref(), name, "{remote}");
+    }
 }
 
 #[test]

@@ -23,10 +23,15 @@ pub fn home() -> PathBuf {
     if let Ok(dir) = std::env::var("GEARED_HOME") {
         return PathBuf::from(dir);
     }
-    let base = std::env::var("HOME")
+    user_home().join(".geared")
+}
+
+/// The home folder of the person: `HOME`, or `USERPROFILE` on Windows.
+pub fn user_home() -> PathBuf {
+    std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
-        .unwrap_or_else(|_| ".".into());
-    PathBuf::from(base).join(".geared")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
 }
 
 fn queue_dir(home: &Path) -> PathBuf {
@@ -166,12 +171,54 @@ fn git(cwd: &str, args: &[&str]) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// The repository of a remote URL as `host/owner/name`, as
+/// `github.com/acme/api` for `git@github.com:acme/api.git`. A user name, a
+/// password or a token in the URL, a port and the `.git` end go away. A
+/// remote without a host, such as a folder on the machine, gives None, so
+/// no path leaves the machine. The server reads the same form as a remote
+/// URL (`Geared.Ingest.Hook.github_repo/1`).
+pub fn repo_name(remote: &str) -> Option<String> {
+    let remote = remote.trim();
+    let (rest, scp) = match remote.split_once("://") {
+        Some((_, rest)) => (rest, false),
+        None => (remote, true),
+    };
+    let host_end = rest.find('/').unwrap_or(rest.len());
+    let rest = match rest[..host_end].rfind('@') {
+        Some(at) => &rest[at + 1..],
+        None => rest,
+    };
+    // `git@host:owner/name` has a colon before the path. A URL can have a
+    // port after the host.
+    let (host, path) = match (scp, rest.split_once(':'), rest.split_once('/')) {
+        (true, Some((host, path)), _) if !host.contains('/') => (host, path),
+        (_, _, Some((host, path))) => (host.split(':').next().unwrap_or(host), path),
+        _ => return None,
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let parts: Vec<&str> = path.split('/').collect();
+    let valid = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+    };
+    (host.contains('.')
+        && !host.starts_with('.')
+        && valid(host)
+        && parts.len() >= 2
+        && parts.iter().all(|p| valid(p)))
+    .then(|| format!("{}/{}", host.to_ascii_lowercase(), parts.join("/")))
+}
+
 pub struct HookOptions {
     pub agent: String,
     pub server: String,
     pub team: Option<String>,
     /// The ingest token. It decides the team on the server.
     pub token: Option<String>,
+    /// The home folder of the person, where the agent keeps its settings.
+    pub user_home: PathBuf,
 }
 
 /// The fields that the client sends from every event. A field that is not
@@ -364,7 +411,8 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
     if let Some(token) = &opts.token {
         headers["authorization"] = json!(format!("Bearer {token}"));
     }
-    if let Some(repo) = git(&cwd, &["remote", "get-url", "origin"]) {
+    if let Some(repo) = git(&cwd, &["remote", "get-url", "origin"]).and_then(|url| repo_name(&url))
+    {
         headers["x-geared-repo"] = json!(repo);
     }
     if let Some(head) = git(&cwd, &["rev-parse", "HEAD"]) {
@@ -372,7 +420,7 @@ pub fn queue_event(home: &Path, input: &str, opts: &HookOptions) -> io::Result<O
     }
 
     if start {
-        event["geared_config"] = config_fingerprint(Path::new(&cwd));
+        event["geared_config"] = config_fingerprint(Path::new(&cwd), &opts.user_home, &opts.agent);
     }
 
     let entry = json!({ "server": opts.server, "headers": headers, "body": event });
@@ -461,16 +509,22 @@ pub const MAX_DESCRIPTION_BYTES: usize = 100_000;
 /// The largest `body_bytes` that a skill reports.
 pub const MAX_BODY_BYTES: usize = 1_000_000;
 
+/// The most MCP servers, plugins or plugin skills that one session start
+/// sends. Each list has its own cap, so plugin skills never push out the
+/// skills of the project and of the person.
+pub const MAX_NAMES: usize = 100;
+
 /// Hashes of the files that shape how an agent works, and the names of the
 /// installed skills, so Geared can compare sessions with different
 /// configurations. Only the hashes, the skill names and the lengths of the
 /// skill descriptions and texts leave the machine, never the content. A
 /// missing file has no entry.
-pub fn config_fingerprint(cwd: &Path) -> Value {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
+///
+/// A Claude Code session also sends its toolset (`toolset`): the names of
+/// the MCP servers and of the enabled plugins, the skills of the plugins in
+/// the skill list, and the number of allow and deny rules. Other agents keep
+/// their MCP servers and rules in other files, so they send none of these.
+pub fn config_fingerprint(cwd: &Path, home: &Path, agent: &str) -> Value {
     let files = [
         ("CLAUDE.md", cwd.join("CLAUDE.md")),
         ("AGENTS.md", cwd.join("AGENTS.md")),
@@ -485,9 +539,187 @@ pub fn config_fingerprint(cwd: &Path) -> Value {
     }
     let root = git(&cwd.to_string_lossy(), &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
     // Always a list, so the server can tell "no skills" from an older client.
-    let skills = installed_skills(cwd, root.as_deref(), &home);
+    let mut skills = installed_skills(cwd, root.as_deref(), home);
+    if agent == "claude_code" {
+        let (fields, plugin_skills) = toolset(cwd, root.as_deref(), home);
+        skills.extend(plugin_skills);
+        parts.extend(fields);
+    }
     parts.insert("skills".into(), Value::Array(skills));
     Value::Object(parts)
+}
+
+/// The toolset of a Claude Code session in `cwd`, as the fields
+/// `mcp_servers`, `plugins` and `rules`, and the skills of the enabled
+/// plugins. Each list is always there, also when it is empty, so the server
+/// can tell "none" from an older client. Only names and counts leave the
+/// machine: the commands, the arguments, the environment values and the
+/// rules stay on it.
+///
+/// - `mcp_servers`: `{name, scope}` for each server in `.mcp.json` of the
+///   project (`project`), in `mcpServers` of `~/.claude.json` (`user`) and
+///   in the entry of the project in `projects` of `~/.claude.json`
+///   (`local`). Sorted, at most `MAX_NAMES`.
+/// - `plugins`: the keys (`name@marketplace`) that `enabledPlugins` turns
+///   on in the settings of the person, then of the project, then in the
+///   local settings of the project. A later file wins. Sorted, at most
+///   `MAX_NAMES`.
+/// - `rules`: `{allow, deny}`, the number of `permissions.allow` and
+///   `permissions.deny` rules in these settings files together.
+/// - The plugin skills: the skills in `skills/` of the folder where Claude
+///   Code installed each enabled plugin (`~/.claude/plugins/
+///   installed_plugins.json`), with the scope `plugin` and the name
+///   `plugin:skill`, which is the name that Claude Code reports when the
+///   skill runs. At most `MAX_NAMES`.
+///
+/// The project is `cwd` and the repository `root`.
+pub fn toolset(
+    cwd: &Path,
+    root: Option<&Path>,
+    home: &Path,
+) -> (serde_json::Map<String, Value>, Vec<Value>) {
+    let mut projects = vec![cwd.to_path_buf()];
+    if let Some(root) = root.filter(|r| *r != cwd) {
+        projects.push(root.to_path_buf());
+    }
+    let user = read_json(&home.join(".claude.json"));
+
+    let mut servers: Vec<(String, &str)> = vec![];
+    let mut add = |list: &Value, scope| {
+        if let Some(map) = list.as_object() {
+            servers.extend(map.keys().map(|name| (clean_name(name), scope)));
+        }
+    };
+    add(&user["mcpServers"], "user");
+    for dir in &projects {
+        add(&read_json(&dir.join(".mcp.json"))["mcpServers"], "project");
+        let canonical = fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
+        for key in [dir, &canonical] {
+            add(
+                &user["projects"][key.to_string_lossy().as_ref()]["mcpServers"],
+                "local",
+            );
+        }
+    }
+    servers.retain(|(name, _)| !name.is_empty());
+    servers.sort();
+    servers.dedup();
+
+    let mut settings = vec![read_json(&home.join(".claude/settings.json"))];
+    for name in ["settings.json", "settings.local.json"] {
+        for dir in &projects {
+            settings.push(read_json(&dir.join(".claude").join(name)));
+        }
+    }
+    let rules = |kind: &str| -> usize {
+        settings
+            .iter()
+            .map(|s| s["permissions"][kind].as_array().map_or(0, Vec::len))
+            .sum()
+    };
+    let mut enabled = std::collections::BTreeMap::new();
+    for file in &settings {
+        if let Some(map) = file["enabledPlugins"].as_object() {
+            for (key, on) in map {
+                enabled.insert(clean_name(key), on.as_bool() == Some(true));
+            }
+        }
+    }
+    let plugins: Vec<String> = enabled
+        .into_iter()
+        .filter(|(key, on)| *on && !key.is_empty())
+        .map(|(key, _)| key)
+        .take(MAX_NAMES)
+        .collect();
+
+    let mut fields = serde_json::Map::new();
+    fields.insert(
+        "mcp_servers".into(),
+        servers
+            .into_iter()
+            .take(MAX_NAMES)
+            .map(|(name, scope)| json!({ "name": name, "scope": scope }))
+            .collect(),
+    );
+    fields.insert(
+        "rules".into(),
+        json!({ "allow": rules("allow"), "deny": rules("deny") }),
+    );
+    let skills = plugin_skills(home, &plugins);
+    fields.insert("plugins".into(), json!(plugins));
+    (fields, skills)
+}
+
+/// The skills of the enabled `plugins`, as `toolset` says. A plugin without
+/// an install folder gives no skills.
+fn plugin_skills(home: &Path, plugins: &[String]) -> Vec<Value> {
+    let installed = read_json(&home.join(".claude/plugins/installed_plugins.json"));
+    let mut skills: Vec<(String, String)> = vec![];
+    for key in plugins {
+        let Some(dir) = installed["plugins"][key.as_str()]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|install| install["installPath"].as_str())
+            .map(PathBuf::from)
+            .find(|dir| dir.is_dir())
+        else {
+            continue;
+        };
+        let plugin = read_json(&dir.join(".claude-plugin/plugin.json"))["name"]
+            .as_str()
+            .map(String::from)
+            .unwrap_or_else(|| key.split('@').next().unwrap_or(key).to_string());
+        for (folder, text) in skill_files(&dir.join("skills")) {
+            let name = front_matter_name(&text)
+                .map(|n| clean_name(&n))
+                .filter(|n| !n.is_empty())
+                .unwrap_or(folder);
+            skills.push((clean_name(&format!("{plugin}:{name}")), text));
+        }
+    }
+    skills.sort();
+    skills.dedup_by(|a, b| a.0 == b.0);
+    skills
+        .into_iter()
+        .take(MAX_NAMES)
+        .map(|(name, text)| skill_entry(json!({ "name": name, "scope": "plugin" }), &text))
+        .collect()
+}
+
+/// The JSON of a file, or null when the file is missing or is not JSON.
+fn read_json(path: &Path) -> Value {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null)
+}
+
+/// The skills in a skills folder: the folder name and the text of each
+/// subfolder with a `SKILL.md`.
+fn skill_files(dir: &Path) -> Vec<(String, String)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return vec![];
+    };
+    entries
+        .filter_map(|e| e.ok())
+        .filter_map(|entry| {
+            let text = fs::read_to_string(entry.path().join("SKILL.md")).ok()?;
+            Some((clean_name(&entry.file_name().to_string_lossy()), text))
+        })
+        .collect()
+}
+
+/// A skill with the lengths of its description and of its text, each only
+/// when it is not empty.
+fn skill_entry(mut skill: Value, text: &str) -> Value {
+    if let Some(bytes) = description_bytes(text) {
+        skill["description_bytes"] = json!(bytes);
+    }
+    if let Some(bytes) = body_bytes(text) {
+        skill["body_bytes"] = json!(bytes);
+    }
+    skill
 }
 
 /// The skills that Claude Code loads at the start of a session in `cwd`:
@@ -520,14 +752,7 @@ pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Val
 
     let mut skills: Vec<(String, &str, String, String)> = vec![];
     for (scope, dir) in dirs {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.filter_map(|e| e.ok()) {
-            let Ok(text) = fs::read_to_string(entry.path().join("SKILL.md")) else {
-                continue;
-            };
-            let folder = clean_name(&entry.file_name().to_string_lossy());
+        for (folder, text) in skill_files(&dir) {
             let name = front_matter_name(&text)
                 .map(|n| clean_name(&n))
                 .filter(|n| !n.is_empty())
@@ -545,13 +770,7 @@ pub fn installed_skills(cwd: &Path, root: Option<&Path>, home: &Path) -> Vec<Val
             if folder != name {
                 skill["folder"] = json!(folder);
             }
-            if let Some(bytes) = description_bytes(&text) {
-                skill["description_bytes"] = json!(bytes);
-            }
-            if let Some(bytes) = body_bytes(&text) {
-                skill["body_bytes"] = json!(bytes);
-            }
-            skill
+            skill_entry(skill, &text)
         })
         .collect()
 }
