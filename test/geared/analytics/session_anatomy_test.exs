@@ -13,7 +13,7 @@ defmodule Geared.Analytics.SessionAnatomyTest do
     %{at: &DateTime.add(t0, round(&1 * 60))}
   end
 
-  # A hook event as the client sends it (`keep` in client/src/lib.rs).
+  # A hook event as the client sends it (`keep` in src/lib.rs of geared-team/geared-cli).
   defp hook(at, event, extra) do
     Ingest.hook(
       Map.merge(

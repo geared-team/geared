@@ -36,10 +36,7 @@ npm-debug.log
 /assets/node_modules/
 
 
-# The Rust build of the Geared client.
-/client/target/
-
-# The client binaries that CI puts into the image.
+# The client binaries that the deploy job puts into the image.
 /priv/client/
 
 # Git worktrees of agents.

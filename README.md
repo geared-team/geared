@@ -176,7 +176,7 @@ The hooks and the Geared client add these facts:
 - The end of each turn (Stop), so the turns, the waits and the human hours are exact.
 - The features of each prompt for the turn classes, the subagents, the permission prompts, the interrupts, the configuration fingerprints and the names of the installed skills.
 
-The client is a Rust program in the `client` folder. Each Geared server serves its own client. The setup page shows one command that installs it and adds the hooks (see "Install and update the client").
+The client is a Rust program. Its source is in the public repository [geared-team/geared-cli](https://github.com/geared-team/geared-cli). Each Geared server serves its own client, and Homebrew has it too. The setup page shows one command that installs it and adds the hooks (see "Install and update the client").
 
 ### Ingest tokens
 
@@ -242,7 +242,7 @@ The setup page shows the configuration for each one.
 
 - **Gemini CLI:** OpenTelemetry over HTTP (`telemetry.otlpProtocol: "http"` in `~/.gemini/settings.json`) and hooks on `AfterTool`, `BeforeAgent`, `AfterAgent`, `Notification`, `SessionStart` and `SessionEnd`. Geared maps the documented event names, but it has no capture of real Gemini CLI data yet. Gemini CLI sends no cost, and Geared has no Gemini prices.
 - **Cursor:** hooks in `~/.cursor/hooks.json` on `afterShellExecution`, `postToolUse`, `postToolUseFailure`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop`, `sessionStart` and `sessionEnd`. They give commits, pull requests, turns, interrupts, session ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, and its Admin API gives daily totals for each person without sessions, so Geared does not use them yet. Cursor sessions show without tokens or cost.
-- **OpenCode:** a plugin, `client/opencode/geared.ts`, that sends the prompts of a person, shell commands, turn ends and the tokens and cost of each step to the Geared client. The prompt goes through the client as a `UserPromptSubmit` event, so only its length and fixed features leave the machine, and OpenCode sessions get turns and human hours. OpenCode 1.x sends the prompt from the `chat.message` hook, and 2.x from the session `prompt` hook. The current OpenCode documentation does not list the 1.x hook, so it is not verified. The 2.x documentation lists no turn end, so a 2.x turn ends at the last event before the next prompt when the event stream has no `session.idle`. OpenCode has no OpenTelemetry metrics. The plugin follows the OpenCode documentation and is not tested with a real OpenCode yet.
+- **OpenCode:** a plugin, `priv/opencode/geared.ts`, that sends the prompts of a person, shell commands, turn ends and the tokens and cost of each step to the Geared client. The prompt goes through the client as a `UserPromptSubmit` event, so only its length and fixed features leave the machine, and OpenCode sessions get turns and human hours. OpenCode 1.x sends the prompt from the `chat.message` hook, and 2.x from the session `prompt` hook. The current OpenCode documentation does not list the 1.x hook, so it is not verified. The 2.x documentation lists no turn end, so a 2.x turn ends at the last event before the next prompt when the event stream has no `session.idle`. OpenCode has no OpenTelemetry metrics. The plugin follows the OpenCode documentation and is not tested with a real OpenCode yet.
 
 ### Variables that Geared uses
 
@@ -287,7 +287,7 @@ Geared reads issue keys from the title, the body and the head branch of each pul
 
 ### The Geared client
 
-The `client` folder has the Geared client, a small Rust program. It works like the local agents of other tools: the hook writes, and a background process sends.
+The Geared client is a small Rust program in [geared-team/geared-cli](https://github.com/geared-team/geared-cli). It works like the local agents of other tools: the hook writes, and a background process sends.
 
 1. `geared hook` reads the hook event on stdin. It keeps tool calls (the SHA of `git commit` and the URLs of `gh pr create`, the others as sizes), prompts (as lengths and features), and the IDs and fixed values of other events. It writes each one to a file in `~/.geared/queue`. It always exits 0.
    - For `git commit`, it sends only the short SHA from the output, as `commit_sha`. For `gh pr create`, it sends only the pull request URLs from the output, as `pr_urls`. The client finds these commands and values with the same rules as the server. The command, the commit message and the rest of the output never leave the machine.
@@ -346,7 +346,16 @@ Run `geared status` to see the queued and failed events and the last error.
 
 #### Install and update the client
 
-Each Geared server serves its own client, so a private repository needs no GitHub login. The setup page shows the command with the token of the page:
+Install the client with Homebrew on macOS or Linux:
+
+```sh
+brew install geared-team/tap/geared-cli
+geared install --server https://app.geared.team --token gt_...
+```
+
+Run `brew upgrade geared-cli` to get a new version. For a Homebrew install, the hook command is `<prefix>/bin/geared` (for example `/opt/homebrew/bin/geared`), so the hooks still work after `brew upgrade`.
+
+Each Geared server also serves its own client, with no Homebrew and no GitHub login. The setup page shows the command with the token of the page:
 
 ```sh
 curl -fsSL https://app.geared.team/install.sh | sh -s -- gt_...
@@ -361,14 +370,14 @@ curl -fsSL https://app.geared.team/install.sh | sh -s -- gt_...
 
 For Claude Code, the command also sets the telemetry variables in the `env` block of `~/.claude/settings.json` (metrics and logs over OTLP to the server, with the token as a bearer header), so cost and tokens arrive with no other step. It keeps the other `env` keys. Codex reads its telemetry from `~/.codex/config.toml`, which the command does not change, so Codex telemetry still needs step 2 of the setup page.
 
-`geared update` reads `<server>/client/latest.json`. When the version differs from its own, it downloads the file for this OS and CPU, checks the SHA-256 and renames the file over the binary. `geared version` prints the Cargo version and the git commit of the build.
+`geared update` reads `<server>/client/latest.json`. When the version differs from its own, it downloads the file for this OS and CPU, checks the SHA-256 and renames the file over the binary. A Homebrew binary does not change: the command tells you to run `brew upgrade geared-cli`. `geared version` prints the Cargo version and the git commit of the build.
 
 The server serves `/install.sh`, `/client/latest.json` and `/client/geared-<target>` without a login. The binaries hold no secret, and the token stays with the person. The server serves only the four names below, never a path from the URL:
 
 - `geared-aarch64-apple-darwin` and `geared-x86_64-apple-darwin`, built on a macOS runner.
 - `geared-x86_64-unknown-linux-musl` and `geared-aarch64-unknown-linux-musl`, static Linux binaries built with `cross`.
 
-On a push to main, CI builds the four binaries and `latest.json`, and the deploy job puts them in `priv/client` of the image. An image without them (a local `fly deploy`, the image of `image.yml` or a dev server) answers 404 on these routes, and the setup page shows the manual steps. To build the client from the source, run `cargo install --path client`, then `geared install --server <url> --token <token>`.
+On each version tag, the release workflow of [geared-team/geared-cli](https://github.com/geared-team/geared-cli) builds the four binaries and `latest.json` and puts them in a GitHub Release. On a push to main, the deploy job of Geared downloads them from the newest release, checks each SHA-256 and puts them in `priv/client` of the image. So a new client reaches the server with the next deploy. When the download or a check fails, the image has no client. An image without them (a local `fly deploy`, the image of `image.yml` or a dev server) answers 404 on these routes, and the setup page shows the manual steps. To build the client from the source, run `cargo install --path .` in a clone of geared-team/geared-cli, then `geared install --server <url> --token <token>`.
 
 To read the pull requests from GitHub:
 
@@ -1056,13 +1065,13 @@ Old links still work: `/review` opens Home, `/usage` opens Spend, `/people` open
 The tests use no stubs, fakes or mocks. The decisions are in functions that the tests call with real data: rows in Postgres, real files, responses that were recorded from the public GitHub API (in `test/support/fixtures/github`) and real Slack response shapes. Only a thin network layer talks to GitHub, Slack or the Geared server, and the external tests below cover it.
 
 - **Server:** run `mix test`. No test sends a message to Slack or a request to GitHub.
-- **Client:** run `cargo test` in `client/`. The tests use a temporary queue folder and a closed port for a server that is down.
+- **Client:** run `cargo test` in a clone of geared-team/geared-cli. The tests use a temporary queue folder and a closed port for a server that is down.
 
 The external tests send real requests. They do not run by default.
 
 - **GitHub:** run `mix test --only external`. The tests call the public GitHub API without a token. GitHub allows 60 anonymous requests an hour, and one run makes 12.
 - **Slack:** make an incoming webhook for a test channel. Then run `GEARED_SLACK_TEST_WEBHOOK=<webhook URL> mix test --include external`. The channel gets two digests. Without the variable, the test is skipped.
-- **Client and server:** start a Geared server. Then run `GEARED_TEST_SERVER=http://localhost:4000 cargo test -- --ignored` in `client/`. If the server has ingest tokens, also set `GEARED_TEST_TOKEN`. The test sends one turn end in the session `geared-client-test`.
+- **Client and server:** start a Geared server. Then run `GEARED_TEST_SERVER=http://localhost:4000 cargo test -- --ignored` in a clone of geared-team/geared-cli. If the server has ingest tokens, also set `GEARED_TEST_TOKEN`. The test sends one turn end in the session `geared-client-test`.
 
 ## Prototype scripts
 

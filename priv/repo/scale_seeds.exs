@@ -177,7 +177,7 @@ config = fn team, day, variant ->
   }
 end
 
-# Only Claude Code sends the toolset (client/src/lib.rs).
+# Only Claude Code sends the toolset (src/lib.rs of geared-team/geared-cli).
 toolset_of = fn config, "claude_code" -> config
   config, _agent -> Map.drop(config, ~w(mcp_servers plugins rules))
 end
