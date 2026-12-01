@@ -76,9 +76,17 @@ defmodule GearedWeb.PageAnswer do
     assigns = assign(assigns, :day, stopped(assigns.range, assigns.events))
 
     ~H"""
-    <span :if={@day} id="no-data-since">No data since {day(@day)}.</span>
+    <span :if={@day} id="no-data-since">{no_data_since_text(@day)}</span>
     """
   end
+
+  @doc """
+  The sentence of `no_data_since/1` as text, for the stopped day (`stopped`
+  of `GearedWeb.DateRange`), or nil without one. "Copy as text" and the
+  digest start with it.
+  """
+  def no_data_since_text(nil), do: nil
+  def no_data_since_text(%Date{} = stopped), do: "No data since #{day(stopped)}."
 
   defp stopped(%DateRange{} = range, _events), do: range.stopped
   defp stopped(nil, events), do: Freshness.stopped(events, DateTime.utc_now())

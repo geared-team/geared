@@ -11,7 +11,8 @@ defmodule GearedWeb.HomeLive do
      hour and the reverted or failed count under Delivered, the cost per change under Spend. One freshness
      line for the page.
   3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
-  4. Focus: the top 3 trim findings, with a link to all of them.
+  4. Focus: the top trim findings, at most one of each kind
+     (`Geared.Analytics.Trim.focus/1`), with a link to all of them.
   5. Breakdown: the map of changes per human hour with a dot for each person, the three
      totals week by week, and the numbers by team when the org uses teams
      (`teams?` of `GearedWeb.Access`).
@@ -28,10 +29,8 @@ defmodule GearedWeb.HomeLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Allocation, Overview, People}
+  alias Geared.Analytics.{Allocation, Overview, People, Trim}
   alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleSections, PeopleViz, Review, Table}
-
-  @focus 3
 
   # The three totals: the metric, the ratios of its second line, the answer
   # of `GearedWeb.Answers.answers/3` with its caveats, and the link.
@@ -168,9 +167,19 @@ defmodule GearedWeb.HomeLive do
   defp markdown(assigns) do
     review = %{
       window: assigns.review.window,
-      answer: assigns.overall.text,
+      answer:
+        Enum.join(
+          Enum.reject(
+            [
+              GearedWeb.PageAnswer.no_data_since_text(assigns.range.stopped),
+              assigns.overall.text
+            ],
+            &is_nil/1
+          ),
+          " "
+        ),
       signals: signals(assigns),
-      findings: Enum.take(assigns.findings, @focus),
+      findings: Trim.focus(assigns.findings),
       metrics: metrics(assigns)
     }
 
@@ -202,11 +211,7 @@ defmodule GearedWeb.HomeLive do
         signals: signals(assigns),
         metrics: metrics(assigns),
         totals: @totals,
-        focus:
-          if(assigns.all_findings?,
-            do: assigns.findings,
-            else: Enum.take(assigns.findings, @focus)
-          )
+        top: Trim.focus(assigns.findings)
       )
 
     ~H"""
@@ -294,15 +299,18 @@ defmodule GearedWeb.HomeLive do
           </p>
         </.card>
 
-        <Leverage.trim findings={@focus} title="Focus: what to change">
+        <Leverage.trim
+          findings={if(@all_findings?, do: @findings, else: @top)}
+          title="Focus: what to change"
+        >
           <.link
-            :if={length(@findings) > @focus}
+            :if={length(@findings) > length(@top)}
             id="all-findings"
             patch={Table.with_query(@range, findings: if(!@all_findings?, do: "all"))}
             class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
           >
             {if @all_findings?,
-              do: "Show the top #{@focus}",
+              do: "Show the top #{length(@top)}",
               else: "See all #{length(@findings)} findings"}
           </.link>
         </Leverage.trim>
