@@ -11,7 +11,7 @@ defmodule GearedWeb.ToolFailuresLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics.ToolFailures
-  alias GearedWeb.Table
+  alias GearedWeb.{PageAnswer, Table}
 
   @doc "The columns of the table and of its CSV export."
   def columns do
@@ -56,6 +56,7 @@ defmodule GearedWeb.ToolFailuresLive do
         scope: scope(params),
         rows: page,
         failures: total,
+        top: Enum.max_by(rows, & &1.failures, fn -> nil end),
         table: t,
         columns: columns()
       )
@@ -70,10 +71,7 @@ defmodule GearedWeb.ToolFailuresLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Tool failures
-        <:line>{title(@scope)}</:line>
-        <:subtitle>
-          {DateRange.label(@range)}. The agent sends an error type with a failed tool call, such as ShellError. Geared groups the spellings of one type into one kind, and never stores the error message.
-        </:subtitle>
+        <:line>Which errors make the tools fail?</:line>
         <:actions>
           <.button
             :if={@scope[:tool]}
@@ -92,6 +90,15 @@ defmodule GearedWeb.ToolFailuresLive do
         teams={@known_teams}
         dims={["tool", "mcp_server"]}
       />
+
+      <PageAnswer.answer range={@range}>
+        {answer(@scope, @failures, @top, @range)}
+      </PageAnswer.answer>
+      <.how id="tool-failures-how">
+        <p>
+          The agent sends an error type with a failed tool call, such as ShellError. Geared groups the spellings of one type into one kind, and never stores the error message.
+        </p>
+      </.how>
 
       <.card id="tool-failures" title={"#{Table.count(@failures)} failures"}>
         <div :if={@rows != []} class="mb-3">
@@ -149,6 +156,19 @@ defmodule GearedWeb.ToolFailuresLive do
       </.card>
     </Layouts.app>
     """
+  end
+
+  @doc "The answer line: the failures in the scope and their most common kind."
+  def answer(scope, total, top, range) do
+    lead = "#{title(scope)}: #{Table.count(total)} #{PageAnswer.window_words(range)}."
+
+    case top do
+      %{kind: kind, failures: n} when total > 0 ->
+        "#{lead} The most common kind is #{kind}, with #{Table.count(n)} (#{round(n * 100 / total)}%)."
+
+      _ ->
+        lead
+    end
   end
 
   defp title(tool: tool), do: "Failures of #{tool}"

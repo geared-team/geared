@@ -128,6 +128,15 @@ defmodule GearedWeb.SessionLive do
         </:actions>
       </.page_header>
 
+      <section id="answer" class="space-y-2">
+        <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
+          {answer(@session)}
+        </p>
+        <div id="freshness" class="text-xs text-muted-foreground">
+          Last event of the session: {last_event(@session)} ({Analytics.timezone()})
+        </div>
+      </section>
+
       <section id="session-summary" class="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
         <.fact
           label="Started"
@@ -283,6 +292,29 @@ defmodule GearedWeb.SessionLive do
 
   defp label(%{kind: kind}),
     do: kind |> to_string() |> String.replace("_", " ") |> String.capitalize()
+
+  @doc "The answer line of a session: how long it ran, what it did and what it cost."
+  def answer(session) do
+    cost =
+      if session.cost,
+        do: "cost $" <> :erlang.float_to_binary(session.cost * 1.0, decimals: 2),
+        else: "has no price"
+
+    commits = if session.commits == 1, do: "1 commit", else: "#{int(session.commits)} commits"
+    requests = if session.requests == 1, do: "1 request", else: "#{session.requests} requests"
+
+    "This session ran for #{duration(DateTime.diff(session.ended, session.started))}, " <>
+      "made #{requests} and #{commits}, and #{cost}."
+  end
+
+  defp last_event(session) do
+    session.started_local
+    |> NaiveDateTime.add(
+      DateTime.diff(session.ended, session.started, :microsecond),
+      :microsecond
+    )
+    |> Calendar.strftime("%Y-%m-%d %H:%M")
+  end
 
   defp details(%{kind: "request", data: d}) do
     tokens =

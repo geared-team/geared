@@ -146,7 +146,7 @@ Every page has the same order, so a reader learns one layout.
 ## How we know it works
 
 - A manager answers "what did the agents deliver, at what cost and human time, and what do we change?" from Home in under one minute, without a scroll past the findings.
-- Each page passes the anatomy above. Done (Nov 30, 2026): `test/geared_web/page_anatomy_test.exs` reads the pages from `GearedWeb.Layouts.answer_paths/1`, which is every page in the navigation without the Workspace forms Setup, Settings and Admin. It checks `#answer-text`, `#freshness` and the old names Leverage, Slip and Escape rate.
+- Each page passes the anatomy above. Done (Nov 30, 2026): `test/geared_web/page_anatomy_test.exs` reads the pages from `GearedWeb.Layouts.answer_paths/1`, which is every page in the navigation without the Workspace forms Setup, Settings and Admin. It checks `#answer-text`, `#freshness` and the old names Leverage, Slip and Escape rate. Since Dec 1, 2026, it also checks the drill pages /waste, /tool-failures, a session page and a person page, and the jargon words that the persona review found, such as Steering, Relaying and Fingerprint.
 - The navigation has 12 pages or fewer. The cards drop from about 120 to about 60.
 - The metric agreement test covers Home, Adoption, Spend, Delivery and Permissions.
 - A persona review (`.claude/skills/persona-review`) after the change finds no page that a persona calls "just charts".

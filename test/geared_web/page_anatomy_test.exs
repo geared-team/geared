@@ -1,8 +1,9 @@
 defmodule GearedWeb.PageAnatomyTest do
   @moduledoc """
   "How we know it works" in `docs/vision.md`: every page in the navigation
-  has an answer line and a freshness line (the page anatomy), and no page
-  uses the old names of the ratios (rule 10). When the data stops more
+  and every drill page that a number opens has an answer line and a
+  freshness line (the page anatomy), and no page uses the old names of the
+  ratios or the jargon words that the persona review found (rule 10). When the data stops more
   than one day ago, every answer starts with "No data since"
   (`GearedWeb.PageAnswer.no_data_since/1`). The pages come from the
   navigation itself (`GearedWeb.Layouts.answer_paths/1`), so a new page is
@@ -17,7 +18,7 @@ defmodule GearedWeb.PageAnatomyTest do
 
   alias Geared.AccountsFixtures
 
-  @old_names ~r/\b(Leverage|Slip|Escape rate)\b/i
+  @old_names ~r/\b(Leverage|Slip|Escape rate|Steering|Relaying|Relay share|Keyboard|Agents waiting|Supervision load|Turn classes|Housekeeping|Fingerprint|Context read again|Parallel median|Parallel peak)\b/i
 
   # Five weeks of work for two teams with merged agent pull requests, one
   # reverted pull request, the Claude Code and Codex payloads with tool
@@ -71,9 +72,24 @@ defmodule GearedWeb.PageAnatomyTest do
     assert "/" in paths and "/spend" in paths and "/data-health" in paths
     refute "/setup" in paths
 
-    for path <- paths,
+    for path <- paths ++ drill_paths(),
         problem <- problems(conn, path, stopped?),
         do: "#{path}: #{problem}"
+  end
+
+  # The pages that a number opens. They are not in the navigation, but a
+  # reader lands on them from a page that is.
+  defp drill_paths do
+    session = Geared.Repo.one(from e in Geared.Activity.Event, select: max(e.session_id))
+
+    person =
+      Geared.Repo.one(
+        from f in Geared.Activity.SessionFacts,
+          where: not is_nil(f.person),
+          select: max(f.person)
+      )
+
+    ["/waste", "/tool-failures", "/sessions/#{session}", "/people/#{URI.encode(person)}"]
   end
 
   defp problems(conn, path, stopped?) do
@@ -87,11 +103,14 @@ defmodule GearedWeb.PageAnatomyTest do
       answer == "" && "no answer line",
       text(doc, "#freshness") == "" && "no freshness line",
       old_names != [] && "says #{Enum.join(old_names, ", ")}",
-      String.starts_with?(answer, "No data since") != stopped? &&
+      # A session page describes one session, not a window of the data.
+      (windowed?(path) and String.starts_with?(answer, "No data since") != stopped?) &&
         "the answer starts with #{inspect(String.slice(answer, 0, 30))}"
     ]
     |> Enum.filter(& &1)
   end
+
+  defp windowed?(path), do: not String.starts_with?(path, "/sessions/")
 
   defp text(doc, selector),
     do: doc |> LazyHTML.query(selector) |> LazyHTML.text() |> String.trim()

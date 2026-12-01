@@ -12,7 +12,7 @@ defmodule GearedWeb.WasteLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics.CostFlow
-  alias GearedWeb.Table
+  alias GearedWeb.{PageAnswer, Table}
 
   @kinds %{
     "all" =>
@@ -98,10 +98,7 @@ defmodule GearedWeb.WasteLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Spend with no lasting code
-        <:line>{@title}</:line>
-        <:subtitle>
-          {DateRange.label(@range)}. {@detail}
-        </:subtitle>
+        <:line>Which sessions spent money and left no lasting code?</:line>
         <:actions>
           <.button
             id="all-sessions"
@@ -117,6 +114,15 @@ defmodule GearedWeb.WasteLive do
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
+
+      <PageAnswer.answer range={@range}>
+        {Table.count(@table.total)} sessions spent {if @cost, do: usd(@cost), else: "$0.00"} with no lasting code {PageAnswer.window_words(
+          @range
+        )}.
+      </PageAnswer.answer>
+      <.how id="waste-how" summary={"What counts here: #{@title}"}>
+        <p>{@detail}</p>
+      </.how>
 
       <.card
         id="waste-sessions"
