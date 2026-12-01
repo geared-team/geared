@@ -12,11 +12,16 @@ defmodule Geared.Analytics.Sessions do
   rollups: the OpenTelemetry value first, then any row of the session. `limit` caps the events, because an imported session can have
   thousands.
 
+  Each event has `total`, the running cost of the session up to it. With
+  `only` set to `:failed`, the list has only the failed calls and the
+  approvals (`failed_or_approval/0`), and `shown` counts them. Without it,
+  `shown` counts all events.
+
   Returns nil when no row of the session is inside the `teams` and `person`
   filters. A visible session shows all its rows, also hook rows that have
   no team or person.
   """
-  def session(session_id, filters, limit \\ 500, offset \\ 0) do
+  def session(session_id, filters, limit \\ 500, offset \\ 0, only \\ nil) do
     rows = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
 
     # A row of another team or person hides the session, so a token holder
@@ -24,8 +29,25 @@ defmodule Geared.Analytics.Sessions do
     visible? =
       Repo.exists?(access(rows, filters)) and not Repo.exists?(foreign(rows, filters))
 
-    if visible?, do: timeline(session_id, limit, offset)
+    if visible?, do: timeline(session_id, limit, offset, only)
   end
+
+  # The failed calls and the approvals: a failed tool call, an API error, a
+  # permission that a person decided (as `by_user` on the permissions
+  # page), and a rejected permission.
+  defp failed_or_approval do
+    dynamic(
+      [e],
+      (e.kind == "tool_result" and fragment("(?->>'success')::boolean = false", e.data)) or
+        e.kind == "api_error" or
+        (e.kind == "tool_decision" and
+           (fragment("?->>'decided_by' = 'user'", e.data) or
+              fragment("?->>'decision' = 'reject'", e.data)))
+    )
+  end
+
+  defp only(query, nil), do: query
+  defp only(query, :failed), do: where(query, ^failed_or_approval())
 
   defp foreign(rows, filters) do
     team =
@@ -50,7 +72,7 @@ defmodule Geared.Analytics.Sessions do
     where(rows, ^dynamic(^team or ^person))
   end
 
-  defp timeline(session_id, limit, offset) do
+  defp timeline(session_id, limit, offset, only) do
     tz = Analytics.timezone()
     base = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
 
@@ -79,14 +101,39 @@ defmodule Geared.Analytics.Sessions do
       )
       |> Repo.one()
 
-    events =
+    # The running cost counts every event, also under the filter.
+    running =
       from(e in base,
+        select: %{
+          id: e.id,
+          time: e.time,
+          kind: e.kind,
+          data: e.data,
+          source: e.source,
+          total:
+            over(sum(fragment("coalesce((?->>'cost_usd')::float, 0)", e.data)),
+              order_by: [e.time, e.id]
+            )
+        }
+      )
+
+    events =
+      from(e in subquery(running),
         order_by: [e.time, e.id],
         limit: ^limit,
         offset: ^offset,
-        select: %{time: e.time, kind: e.kind, data: e.data, source: e.source}
+        select: %{
+          time: type(e.time, :utc_datetime_usec),
+          kind: e.kind,
+          data: e.data,
+          source: e.source,
+          total: e.total
+        }
       )
+      |> only(only)
       |> Repo.all()
+
+    shown = if only, do: base |> only(only) |> Repo.aggregate(:count), else: summary.events
 
     measures =
       from(p in MetricPoint,
@@ -111,19 +158,6 @@ defmodule Geared.Analytics.Sessions do
       do: nil,
       else:
         %{summary | tokens: to_number(summary.tokens), team: owner.team || summary.team}
-        |> Map.merge(%{list: events, measures: measures, person: owner.person})
-  end
-
-  @doc "The cost of the first `offset` events of a session, in time order."
-  def session_cost_before(session_id, offset) do
-    first =
-      from(e in Event,
-        where: e.session_id == ^session_id and not is_nil(e.kind),
-        order_by: [e.time, e.id],
-        limit: ^offset,
-        select: %{cost: cost_sql(e.data)}
-      )
-
-    from(f in subquery(first), select: coalesce(sum(f.cost), 0.0)) |> Repo.one()
+        |> Map.merge(%{list: events, shown: shown, measures: measures, person: owner.person})
   end
 end

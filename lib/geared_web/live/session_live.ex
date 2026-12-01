@@ -2,6 +2,9 @@ defmodule GearedWeb.SessionLive do
   @moduledoc """
   One session: its anatomy on one time axis (`GearedWeb.Anatomy`), and the
   table of its prompts, model requests, tool calls, decisions and errors.
+  `?only=failed` keeps only the failed calls and the approvals in the
+  table, so a drill from a failure count opens them
+  (`GearedWeb.SessionsLive`).
   """
 
   use GearedWeb, :live_view
@@ -17,28 +20,29 @@ defmodule GearedWeb.SessionLive do
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
+    only = if params["only"] == "failed", do: :failed
+    socket = assign(socket, only: only)
     authorize(socket, params, :person, &load(&1, id, page_number(params["page"])))
   end
 
   # The same message for a session that does not exist and for a session
   # that the viewer may not see.
   defp load(socket, id, requested) do
-    access = socket.assigns.access
+    %{access: access, only: only} = socket.assigns
 
-    case Analytics.session(id, access, @limit, (requested - 1) * @limit) do
+    case Analytics.session(id, access, @limit, (requested - 1) * @limit, only) do
       nil ->
         socket |> put_flash(:error, "No data for this session.") |> push_navigate(to: ~p"/")
 
       session ->
-        pages = max(ceil(session.events / @limit), 1)
+        pages = max(ceil(session.shown / @limit), 1)
         page = min(requested, pages)
         offset = (page - 1) * @limit
 
         session =
-          if page == requested, do: session, else: Analytics.session(id, access, @limit, offset)
-
-        # The running cost of a later page starts from the cost of the earlier pages.
-        before = if offset > 0, do: Analytics.session_cost_before(id, offset), else: 0.0
+          if page == requested,
+            do: session,
+            else: Analytics.session(id, access, @limit, offset, only)
 
         assign(socket,
           id: id,
@@ -52,7 +56,7 @@ defmodule GearedWeb.SessionLive do
           synced: GearedWeb.Freshness.pull_requests(),
           page: page,
           pages: pages,
-          rows: with_running_cost(session.list, before)
+          rows: session.list
         )
     end
   end
@@ -70,14 +74,15 @@ defmodule GearedWeb.SessionLive do
 
   defp short_name(person), do: person |> String.split("@") |> hd()
 
-  defp with_running_cost(events, start) do
-    {rows, _} =
-      Enum.map_reduce(events, start, fn e, total ->
-        total = total + (e.data["cost_usd"] || 0)
-        {Map.put(e, :total, total), total}
-      end)
+  # The path of the session page with the filter and the page.
+  defp page_path(id, range, only, page) do
+    query =
+      range
+      |> DateRange.query()
+      |> Map.merge(%{only: only && "failed", page: if(page > 1, do: page)})
+      |> Enum.reject(fn {_k, v} -> is_nil(v) end)
 
-    rows
+    ~p"/sessions/#{id}?#{query}"
   end
 
   @impl true
@@ -158,13 +163,30 @@ defmodule GearedWeb.SessionLive do
       </.card>
 
       <.card id="timeline" title="Events">
+        <div class="mb-3 flex flex-wrap items-center gap-3 text-xs">
+          <.pill_group>
+            <.pill id="only-all" active={!@only} patch={page_path(@id, @range, nil, 1)}>
+              All events
+            </.pill>
+            <.pill
+              id="only-failed"
+              active={@only == :failed}
+              patch={page_path(@id, @range, :failed, 1)}
+            >
+              Failed calls and approvals only
+            </.pill>
+          </.pill_group>
+          <span :if={@only} id="only-count" class="text-muted-foreground">
+            {@session.shown} of {@session.events} events
+          </span>
+        </div>
         <div :if={@pages > 1} id="pages" class="mb-3 flex items-center gap-3 text-xs">
           <span class="text-muted-foreground">
-            Page {@page} of {@pages} ({@session.events} events)
+            Page {@page} of {@pages} ({@session.shown} events)
           </span>
           <.link
             :if={@page > 1}
-            patch={~p"/sessions/#{@id}?#{Map.put(DateRange.query(@range), :page, @page - 1)}"}
+            patch={page_path(@id, @range, @only, @page - 1)}
             class="text-accent-ink hover:underline"
           >
             Previous
@@ -172,7 +194,7 @@ defmodule GearedWeb.SessionLive do
           <.link
             :if={@page < @pages}
             id="next-page"
-            patch={~p"/sessions/#{@id}?#{Map.put(DateRange.query(@range), :page, @page + 1)}"}
+            patch={page_path(@id, @range, @only, @page + 1)}
             class="text-accent-ink hover:underline"
           >
             Next
@@ -218,6 +240,7 @@ defmodule GearedWeb.SessionLive do
             </tbody>
           </table>
         </div>
+        <.empty :if={@rows == []}>No failed call or approval in this session.</.empty>
       </.card>
     </Layouts.app>
     """

@@ -156,8 +156,7 @@ defmodule Geared.Analytics do
     %{buckets: buckets(filters, bucket), rows: rows}
   end
 
-  defdelegate session(session_id, filters, limit \\ 500, offset \\ 0), to: Sessions
-  defdelegate session_cost_before(session_id, offset), to: Sessions
+  defdelegate session(session_id, filters, limit \\ 500, offset \\ 0, only \\ nil), to: Sessions
   defdelegate permissions(filters), to: Permissions
   defdelegate outcomes(filters), to: Outcomes
   defdelegate survival_curve(filters), to: Outcomes

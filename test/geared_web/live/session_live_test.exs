@@ -110,4 +110,75 @@ defmodule GearedWeb.SessionLiveTest do
   test "goes back to the dashboard for an unknown session", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/sessions/unknown")
   end
+
+  test "the failure drill opens the session with only its failed calls and approvals", %{
+    conn: conn
+  } do
+    attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
+    start = System.os_time(:nanosecond) - 3_600_000_000_000
+
+    record = fn i, body, attrs ->
+      %{
+        "timeUnixNano" => "#{start + i * 1_000_000_000}",
+        "body" => %{"stringValue" => body},
+        "attributes" => [
+          attr.("session.id", "drill") | Enum.map(attrs, fn {k, v} -> attr.(k, v) end)
+        ]
+      }
+    end
+
+    records = [
+      record.(1, "claude_code.api_request", [{"request_id", "r1"}, {"cost_usd", "0.5"}]),
+      record.(2, "claude_code.tool_result", [{"tool_name", "Read"}, {"success", "true"}]),
+      record.(3, "claude_code.tool_result", [
+        {"tool_name", "WebFetch"},
+        {"success", "false"},
+        {"error_type", "FetchError"}
+      ]),
+      record.(4, "claude_code.tool_decision", [
+        {"tool_name", "Bash"},
+        {"decision", "accept"},
+        {"source", "user_temporary"}
+      ]),
+      record.(5, "claude_code.tool_decision", [
+        {"tool_name", "Edit"},
+        {"decision", "accept"},
+        {"source", "config"}
+      ]),
+      record.(6, "claude_code.api_request", [{"request_id", "r2"}, {"cost_usd", "0.25"}])
+    ]
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]
+    })
+
+    # The sessions of a tool failure link to the session with the filter on.
+    {:ok, list, _html} = live(conn, ~p"/sessions?tool_error=WebFetch")
+    path = "/sessions/drill?only=failed&range=30d"
+    assert has_element?(list, ~s(#session-drill a[href="#{path}"]))
+
+    {:ok, view, _html} = live(conn, path)
+
+    details =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#timeline tbody tr td:nth-child(3)")
+      |> Enum.map(&LazyHTML.text/1)
+
+    # The failed call and the approval by hand stay. The rule approval,
+    # the good call and the requests do not.
+    assert [failed, approval] = details
+    assert failed =~ "WebFetch"
+    assert approval =~ "Bash"
+    assert has_element?(view, "#only-count", "2 of 6 events")
+
+    # The running cost still counts the requests before each row.
+    assert has_element?(view, "#timeline td", "0.500")
+
+    view |> element("#only-all") |> render_click()
+    assert_patch(view, "/sessions/drill?range=30d")
+    assert has_element?(view, "#timeline td", "0.750")
+    refute has_element?(view, "#only-count")
+  end
 end

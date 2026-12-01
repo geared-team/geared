@@ -9,7 +9,9 @@ defmodule GearedWeb.SessionsLive do
   The dimensions of a drill link (`GearedWeb.Filters.path/4`) narrow the
   list to the sessions behind a count of another page. Each dimension gets
   its sessions from the module that made the count, so the list has the
-  rows of that count (`drilled/2`).
+  rows of that count (`drilled/2`). A drill from failures or approvals
+  opens each session with only its failed calls and approvals
+  (`?only=failed` of `GearedWeb.SessionLive`).
   """
 
   use GearedWeb, :live_view
@@ -28,6 +30,7 @@ defmodule GearedWeb.SessionsLive do
   ]
   @filters ~w(agent mode outcome)
   @dims ~w(skill config config_group approval tool_error error_kind tool mcp_server model repo mode outcome)
+  @failure_dims ~w(approval tool_error error_kind)
 
   @doc "The columns of the table and of its CSV export."
   def columns do
@@ -144,7 +147,9 @@ defmodule GearedWeb.SessionsLive do
               Map.new(Keyword.take(opts, [:mode, :outcome]), fn {k, v} -> {"#{k}", v || ""} end)
             )
           ),
-        agents: Analytics.agents()
+        agents: Analytics.agents(),
+        session_query:
+          if(Enum.any?(@failure_dims, &blank(params[&1])), do: %{only: "failed"}, else: %{})
       )
     end)
   end
@@ -216,6 +221,7 @@ defmodule GearedWeb.SessionsLive do
           table={@table}
           range={@range}
           teams?={@teams?}
+          session_query={@session_query}
         />
         <Table.pager id="sessions-pager" table={@table} range={@range} />
         <p class="mt-3 text-xs text-muted-foreground">
@@ -256,6 +262,7 @@ defmodule GearedWeb.SessionsLive do
   attr :range, :map, required: true
   attr :table, Table, default: nil
   attr :teams?, :boolean, required: true, doc: "whether the table has a team column"
+  attr :session_query, :map, default: %{}, doc: "more params of the session links"
 
   def sessions_table(assigns) do
     assigns =
@@ -283,7 +290,7 @@ defmodule GearedWeb.SessionsLive do
           >
             <td class="py-2.5 pr-4">
               <.link
-                navigate={~p"/sessions/#{row.session_id}?#{@query}"}
+                navigate={~p"/sessions/#{row.session_id}?#{Map.merge(@query, @session_query)}"}
                 class="font-mono text-xs hover:text-accent-ink"
               >
                 {String.slice(row.session_id, 0, 8)}
