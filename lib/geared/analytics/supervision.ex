@@ -36,7 +36,7 @@ defmodule Geared.Analytics.Supervision do
   session in the session and after-hours counts.
   """
 
-  alias Geared.{Repo, Rollups}
+  alias Geared.Rollups
   alias Geared.Analytics.Timing
 
   @long_day 10 * 3600
@@ -208,31 +208,6 @@ defmodule Geared.Analytics.Supervision do
       )
     )
     |> with_rates()
-  end
-
-  @doc """
-  `load/1` for each of the last `weeks` weeks of 7 local days, oldest
-  first, as `{last_day, row}`. The last week ends at the local midnight
-  after `filters.until`, so no day is cut in two. The row is nil for a week
-  without sessions.
-  """
-  def trend(filters, weeks \\ 8) do
-    Repo.query!(
-      """
-      SELECT d::date - 1, d AT TIME ZONE $2
-      FROM generate_series(
-        date_trunc('day', $1::timestamptz AT TIME ZONE $2) + interval '1 day' - $3 * interval '7 days',
-        date_trunc('day', $1::timestamptz AT TIME ZONE $2) + interval '1 day',
-        interval '7 days'
-      ) AS d
-      """,
-      [filters.until, Geared.Analytics.timezone(), weeks]
-    ).rows
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.map(fn [[_, since], [last_day, until]] ->
-      week = %{filters | since: since, until: until}
-      {last_day, week |> load() |> List.first()}
-    end)
   end
 
   defp with_rates(row) do

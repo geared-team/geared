@@ -127,22 +127,14 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(attention, ~s(#supervision-table a[href*="range=30d"]))
   end
 
-  test "the person page shows the period and each of the last 8 weeks", %{conn: conn} do
+  test "the person page says that everyone can see it without accounts", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/people/redacted-user.email")
-
-    assert has_element?(view, "#supervision-table", "Last 30 days")
 
     assert has_element?(
              view,
              "#who-can-see",
              "Everyone with access to this server can see this page."
            )
-
-    assert view
-           |> render()
-           |> LazyHTML.from_fragment()
-           |> LazyHTML.query("#supervision-table tbody tr")
-           |> Enum.count() == 9
   end
 
   test "home and a view without a viewer show a team of one person", %{conn: conn} do

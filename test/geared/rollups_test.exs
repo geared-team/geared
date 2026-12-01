@@ -276,7 +276,6 @@ defmodule Geared.RollupsTest do
       work_types: Analytics.work_types(f),
       modes: Analytics.mode_split(f, period.overview.total),
       supervision: Analytics.supervision(f),
-      trend: Analytics.supervision_trend(f),
       people: Analytics.people(f),
       seats: Analytics.seats(f, %{"claude_code" => 3, "codex" => 1}, f.until),
       by_type: Analytics.cost_by_type(f),

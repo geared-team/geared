@@ -275,7 +275,7 @@ defmodule GearedWeb.MetricAgreementTest do
              "| #{GearedWeb.Metrics.label(:spend)} | $#{:erlang.float_to_binary(spend, decimals: 2)}"
 
     # The labels of home and the person page come from the registry.
-    {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d")
+    {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d&outcomes=1")
 
     for metric <- ~w(deliveries spend human_hours)a do
       assert has_element?(home, "#total-#{metric}-metric", GearedWeb.Metrics.label(metric))
