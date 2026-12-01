@@ -331,25 +331,6 @@ defmodule GearedWeb.PeopleSections do
   @doc "A value of a column of the people table in the unit of its metric."
   def format(key, value), do: key |> column() |> elem(0) |> Metrics.format(value)
 
-  @doc "The points of the person map from the rows of `Geared.Analytics.People.numbers/1`."
-  def map_points(rows) do
-    for row <- rows, row.person do
-      interactive = row.deliveries - row.autonomous_deliveries
-
-      %{
-        label: row.person |> String.split("@") |> hd(),
-        hours: row.human_hours,
-        deliveries: interactive,
-        escape: row.escape,
-        small: row.small.leverage,
-        title:
-          "#{row.person}: #{interactive} deliveries in #{format("hours", row.human_hours)}, " <>
-            "#{format("leverage", row.ratio)}, #{format("slip", row.escape)} reverted or failed" <>
-            if(row.small.leverage, do: ", low confidence", else: "")
-      }
-    end
-  end
-
   # The columns of the table view of the weeks: {metric, row field}.
   @trend [
     {:deliveries, :deliveries},

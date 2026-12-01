@@ -13,15 +13,14 @@ defmodule GearedWeb.HomeLive do
   3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
   4. Focus: the top trim findings, at most one of each kind
      (`Geared.Analytics.Trim.focus/1`), with a link to all of them.
-  5. Breakdown: the map of changes per human hour with a dot for each person, the three
-     totals week by week, and the numbers by team when the org uses teams
-     (`teams?` of `GearedWeb.Access`).
-  6. Rows: the metrics of the registry for the window, or for 3 calendar
-     months side by side (`view=month`), with "Copy as text".
+  5. Breakdown: the three totals week by week, and the numbers by team
+     when the org uses teams (`teams?` of `GearedWeb.Access`).
 
-  The page loads again after an ingest, but the alert signals and the
-  month view load only with the params, because the silent source rule
-  reads the raw events.
+  "Copy as text" copies the answer, the signals, the focus and the
+  metrics of the registry for the window (`GearedWeb.Review.markdown/2`).
+
+  The page loads again after an ingest, but the alert signals load only
+  with the params, because the silent source rule reads the raw events.
   """
 
   use GearedWeb, :live_view
@@ -29,8 +28,8 @@ defmodule GearedWeb.HomeLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Allocation, Overview, People, Trim}
-  alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleSections, PeopleViz, Review, Table}
+  alias Geared.Analytics.{Allocation, Trim}
+  alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleViz, Review, Table}
 
   # The three totals: the metric, the ratios of its second line, the answer
   # of `GearedWeb.Answers.answers/3` with its caveats, and the link.
@@ -48,23 +47,18 @@ defmodule GearedWeb.HomeLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    socket =
-      assign(socket,
-        view: if(params["view"] == "month", do: :month, else: :period),
-        all_findings?: params["findings"] == "all"
-      )
-
+    socket = assign(socket, all_findings?: params["findings"] == "all")
     authorize(socket, params, :team, &load(&1, true))
   end
 
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket, false)}
 
-  # `full?` also loads the alert signals and the month view. A page without
+  # `full?` also loads the alert signals. A page without
   # its data gets no ingest (`GearedWeb.DateRange`), so a reload always
   # follows a full load.
   defp load(socket, full?) do
-    %{range: range, access: access, view: view} = socket.assigns
+    %{range: range, access: access} = socket.assigns
     now = DateTime.utc_now()
     filters = DateRange.filters(range, access, now: now)
     range_query = DateRange.query(range)
@@ -75,11 +69,6 @@ defmodule GearedWeb.HomeLive do
           alerts: fn ->
             asked = DateRange.asked_until(range, now)
             Review.alert_signals(filters, range_query, socket.assigns.teams?, asked)
-          end,
-          # A month after the newest event is not complete.
-          months: fn ->
-            if view == :month,
-              do: Review.months(filters, range.to, DateRange.data_end(range.data_until, now))
           end
         },
         else: %{}
@@ -97,31 +86,20 @@ defmodule GearedWeb.HomeLive do
     period = first.period
 
     # The findings reuse the tool calls of the metrics.
-    second =
-      Analytics.concurrently(%{
-        findings: fn ->
-          Analytics.findings(filters, period.overview, "people", first.extras.now.tools)
-        end,
-        people: fn ->
-          filters
-          |> Overview.by_person(period.human[{filters.since, filters.until}])
-          |> Enum.map(&Map.put(&1, :small, People.small_sample(&1)))
-        end
-      })
+    findings = Analytics.findings(filters, period.overview, "people", first.extras.now.tools)
 
     review = Review.period(filters, range_query, DateRange.label(range), period, first.extras)
     overview = period.overview
     teams = Allocation.split(overview.teams, overview.total.spend, & &1.team, & &1.spend)
 
     socket
-    |> assign(Map.take(first, [:alerts, :months]))
+    |> assign(Map.take(first, [:alerts]))
     |> assign(
       no_data?: first.no_data?,
       synced: first.synced,
       review: review,
       overall: Answers.overall(overview.total, review.answers),
-      findings: Enum.map(second.findings, &Leverage.with_range(&1, range_query)),
-      people: visible_people(second.people, access.visible),
+      findings: Enum.map(findings, &Leverage.with_range(&1, range_query)),
       weeks: weeks(overview.total.days, period.previous && period.previous.days),
       teams: teams,
       # The team rows end with the row of the spend without a team.
@@ -129,10 +107,6 @@ defmodule GearedWeb.HomeLive do
     )
     |> then(&assign(&1, markdown: markdown(&1.assigns)))
   end
-
-  # A member sees only their own dot. Admins and leads see every person.
-  defp visible_people(rows, :all), do: rows
-  defp visible_people(rows, visible), do: Enum.filter(rows, &(&1.person in visible))
 
   @doc """
   The weeks of the week by week chart, oldest first, from the day rows of
@@ -180,7 +154,7 @@ defmodule GearedWeb.HomeLive do
         ),
       signals: signals(assigns),
       findings: Trim.focus(assigns.findings),
-      metrics: metrics(assigns)
+      metrics: assigns.review
     }
 
     Review.markdown(review, title(assigns))
@@ -188,16 +162,8 @@ defmodule GearedWeb.HomeLive do
 
   defp signals(assigns), do: assigns.review.signals ++ assigns.alerts
 
-  defp metrics(%{view: :month, months: months}), do: months
-  defp metrics(%{review: review}), do: review
-
-  defp title(%{view: view, range: range, access: access}) do
-    title =
-      case view do
-        :month -> "Monthly review"
-        :period when range.key == "7d" -> "Weekly review"
-        :period -> "Review"
-      end
+  defp title(%{range: range, access: access}) do
+    title = if range.key == "7d", do: "Weekly review", else: "Review"
 
     if access.chosen_teams, do: "#{title}: #{Enum.join(access.chosen_teams, ", ")}", else: title
   end
@@ -209,7 +175,6 @@ defmodule GearedWeb.HomeLive do
     assigns =
       assign(assigns,
         signals: signals(assigns),
-        metrics: metrics(assigns),
         totals: @totals,
         top: Trim.focus(assigns.findings)
       )
@@ -316,25 +281,6 @@ defmodule GearedWeb.HomeLive do
         </Leverage.trim>
       </div>
 
-      <.card id="leverage" title="Changes per human hour, by person">
-        <div class="mx-auto max-w-3xl">
-          <PeopleViz.person_map id="leverage-map" people={PeopleSections.map_points(@people)} />
-        </div>
-        <p class="mt-2 text-xs text-muted-foreground">
-          Each dot is one person in this period: human time across, delivered changes from sessions with a person up. The rays show changes per human hour: a dot on a steeper ray gets more changes from each hour. The color is the share of the changes of the person that were reverted or failed.
-          <span :if={@access.visible != :all}>
-            You see only your own dot. Admins and leads see every person.
-          </span>
-          <.link
-            :if={@access.visible == :all}
-            navigate={Filters.path(@range, @access, "/adoption")}
-            class="font-medium text-accent-ink hover:underline"
-          >
-            Open the people table
-          </.link>
-        </p>
-      </.card>
-
       <.card id="weeks" title="Week by week">
         <div :if={@weeks != []} class="grid gap-6 lg:grid-cols-3">
           <div :for={{metric, _, _, _} <- @totals} id={"weeks-#{metric}"}>
@@ -419,60 +365,6 @@ defmodule GearedWeb.HomeLive do
         <CostViz.coverage id="team-coverage" noun="Teams" coverage={@teams.coverage} />
         <p class="mt-3 text-xs text-muted-foreground">
           A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Delivered counts the deliveries of all sessions. Changes per human hour counts only the interactive deliveries, because an autonomous session has no human hours. The cost per change divides all agent spend at API list price by the deliveries, so work that did not ship counts too. Unassigned is the work of sessions without a team.
-        </p>
-      </.card>
-
-      <.card id="review-metrics" title="All metrics">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p id="metrics-window" class="text-sm text-muted-foreground">{@metrics.window}</p>
-          <.pill_group>
-            <.pill
-              id="view-period"
-              active={@view == :period}
-              patch={Table.with_query(@range, view: nil)}
-            >
-              Period
-            </.pill>
-            <.pill
-              id="view-month"
-              active={@view == :month}
-              patch={Table.with_query(@range, view: "month")}
-            >
-              3 months
-            </.pill>
-          </.pill_group>
-        </div>
-        <div class="overflow-x-auto">
-          <table id="review-table" class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Metric</.th>
-                <.th :for={c <- @metrics.columns} numeric>{c.label}</.th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                :for={m <- Review.metrics()}
-                id={"review-row-#{m}"}
-                class="border-t border-border align-top"
-              >
-                <td class="min-w-36 py-2.5 pr-4 sm:min-w-44">
-                  <span class="block font-medium">{Metrics.name(m)}</span>
-                  <span class="block text-xs text-muted-foreground">{Metrics.get(m).base}</span>
-                </td>
-                <td
-                  :for={c <- @metrics.columns}
-                  id={"review-#{c.id}-#{m}"}
-                  class="min-w-28 py-2.5 pr-4 text-right last:pr-0 sm:min-w-36"
-                >
-                  <.cell cell={c.cells[m]} />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="mt-3 text-xs text-muted-foreground">
-          The period view compares the window with the window of the same length before it. The 3 months view shows the calendar month of the end of the window and the 2 months before. Every change is within noise when either window has fewer than {Metrics.low_confidence_events()} events of its base. A rate changes in percentage points, other values in percent. Select a value to see the rows behind it.
         </p>
       </.card>
     </Layouts.app>
@@ -572,30 +464,6 @@ defmodule GearedWeb.HomeLive do
     if Metrics.get(metric).unit == "USD",
       do: &GearedWeb.Format.usd_short/1,
       else: &Metrics.format(metric, &1)
-  end
-
-  attr :cell, :map, required: true
-
-  defp cell(assigns) do
-    ~H"""
-    <div class="flex flex-col items-end gap-1">
-      <.link
-        navigate={@cell.href}
-        class="font-semibold tabular-nums underline decoration-border underline-offset-4 hover:text-accent-ink hover:decoration-accent-ink"
-      >
-        {@cell.value}
-      </.link>
-      <span :if={@cell.detail} class="text-xs tabular-nums text-muted-foreground">
-        {@cell.detail}
-      </span>
-      <.change :if={@cell.change} change={@cell.change} />
-      <.low_confidence
-        :if={@cell.low_confidence}
-        n={elem(@cell.low_confidence, 0)}
-        unit={elem(@cell.low_confidence, 1)}
-      />
-    </div>
-    """
   end
 
   attr :metric, :atom, required: true

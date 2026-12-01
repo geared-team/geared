@@ -12,32 +12,23 @@ defmodule GearedWeb.Review do
     so the page and the alerts agree.
   - Metrics: the metrics of the registry (`GearedWeb.Metrics`), each with
     its value, its base counts, its change and its low confidence label.
-    Each value links to the rows behind it.
+    Each value links to the rows behind it. The three totals of the home
+    page, Copy as text and the digest read them.
 
-  The period view reviews the window of the page against the window of
-  the same length before it. Leverage, the cost per change and the escape
+  The review compares the window of the page with the window of the same
+  length before it. Leverage, the cost per change and the escape
   rate come from `GearedWeb.Answers`, with the interval of the change, as
   in the three answers of the home page. The other changes use only the
   count gate.
-
-  The month view shows the calendar month of the end of the window and the
-  2 months before, side by side, in the dashboard time zone. Each month
-  compares with the month before, with the count gate only. A month that
-  is not complete has no change of its totals, because a part of a month
-  is always smaller than a whole month. Its rates and ratios have a change.
   """
 
-  alias Geared.{Analytics, Repo}
+  alias Geared.Analytics
   alias Geared.Analytics.{Alerts, Burn, Permissions}
   alias GearedWeb.{Answers, Filters, Format, Metrics}
 
   # The three totals of the home page and the escaped count lead, then the
   # ratios under them.
   @metrics ~w(deliveries escaped spend human_hours leverage cost_per_change escape_rate interactive_deliveries pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
-
-  # The metrics that add up over a window. A part of a month has no change
-  # of these.
-  @totals ~w(interactive_deliveries deliveries human_hours spend pull_requests sessions approvals_by_hand agent_time)a
 
   # The metrics of the three answers of the home page.
   @answers %{leverage: :ratio, cost_per_change: :friction, escape_rate: :slip}
@@ -115,103 +106,15 @@ defmodule GearedWeb.Review do
     days = round(DateTime.diff(filters.until, filters.since) / 86_400)
 
     %{
-      view: :period,
       answers: answers,
       window:
         if(before,
           do: "#{label}, compared with the #{days(days)} before.",
           else: "#{label}. The data does not cover the #{days(days)} before, so no change shows."
         ),
-      columns: [%{id: "period", label: label, partial: false, cells: cells}],
+      columns: [%{id: "period", label: label, cells: cells}],
       signals: metric_signals(cells)
     }
-  end
-
-  @doc """
-  The review of the calendar month of `to` (a local date) and the 2 months
-  before, side by side, at `now`. The month before them gives the change
-  of the first month.
-  """
-  def months(filters, to, now \\ DateTime.utc_now()) do
-    months = month_windows(to, now)
-
-    numbers =
-      months
-      |> Map.new(fn m ->
-        w = Map.merge(filters, %{since: m.since, until: m.until})
-        {m.key, fn -> %{total: Analytics.overview(w).total, extra: extra(w)} end}
-      end)
-      |> Analytics.concurrently()
-
-    rows = Map.new(numbers, fn {key, n} -> {key, row(n.total, n.extra)} end)
-
-    # Leverage without a GitHub token is "–", as on the home page.
-    no_token? = Geared.Outcomes.status() == :no_token
-
-    columns =
-      for [before, m] <- Enum.chunk_every(months, 2, 1, :discard) do
-        row = rows[m.key]
-        before = rows[before.key]
-        range_query = %{from: Date.to_iso8601(m.first), to: Date.to_iso8601(m.last)}
-        w = Map.merge(filters, %{since: m.since, until: m.until})
-
-        cells =
-          Map.new(@metrics, fn metric ->
-            cell =
-              cell(metric, row, range_query, w, fn metric ->
-                change =
-                  if m.partial and metric in @totals, do: nil, else: change(metric, row, before)
-
-                {change, Metrics.low_confidence(metric, row)}
-              end)
-
-            {metric,
-             if(metric == :leverage and no_token?, do: %{cell | raw: nil, value: "–"}, else: cell)}
-          end)
-
-        %{
-          id: m.key,
-          label: Calendar.strftime(m.first, "%B %Y") <> if(m.partial, do: " (to date)", else: ""),
-          partial: m.partial,
-          cells: cells
-        }
-      end
-
-    %{
-      view: :month,
-      window:
-        "#{Enum.map_join(columns, ", ", & &1.label)}. Each month compares with the month before. A month to date has no change of its totals.",
-      columns: columns
-    }
-  end
-
-  # The calendar months of `to` and the 3 months before, in the dashboard
-  # time zone. Postgres converts the times. The current month ends at now.
-  defp month_windows(to, now) do
-    %{rows: rows} =
-      Repo.query!(
-        """
-        SELECT to_char(m, 'YYYY-MM'), m::date, (m + interval '1 month' - interval '1 day')::date,
-          m AT TIME ZONE $2, (m + interval '1 month') AT TIME ZONE $2,
-          least((m + interval '1 month' - interval '1 day')::date, ($3::timestamptz AT TIME ZONE $2)::date)
-        FROM generate_series(date_trunc('month', $1::date::timestamp) - interval '3 months',
-          date_trunc('month', $1::date::timestamp), interval '1 month') m
-        """,
-        [to, Analytics.timezone(), now]
-      )
-
-    for [key, first, last, since, stop, so_far] <- rows do
-      partial = DateTime.compare(stop, now) == :gt
-
-      %{
-        key: key,
-        first: first,
-        last: if(partial, do: so_far, else: last),
-        since: since,
-        until: if(partial, do: now, else: stop),
-        partial: partial
-      }
-    end
   end
 
   # The headline numbers, the approvals by hand and the tool calls of a
@@ -467,8 +370,8 @@ defmodule GearedWeb.Review do
   The home page as Markdown, for "Copy as text": the title, the window,
   the overall answer, the signals, the focus and a table of the metrics
   with one column for each window. `review` has `window`, `answer`,
-  `signals`, `findings` and `metrics`, the result of `period/5` or
-  `months/3`. Links are absolute.
+  `signals`, `findings` and `metrics`, the result of `period/5`. Links
+  are absolute.
   """
   def markdown(review, title) do
     base = GearedWeb.Endpoint.url()

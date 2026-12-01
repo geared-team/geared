@@ -54,38 +54,13 @@ defmodule GearedWeb.HomeLiveTest do
     for m <- ~w(deliveries spend human_hours),
         do: refute(has_element?(view, "#total-#{m}-value", "–"))
 
-    assert has_element?(view, "#leverage-map")
     assert has_element?(view, "#weeks")
-    assert has_element?(view, "#review-period-spend", "$2.50")
     refute has_element?(view, "#connect-first")
 
     # The money cards moved to the context page.
     refute has_element?(view, "#cost-sankey-type")
     # Teams in the data are not enough: the by-team view waits for an admin.
     refute has_element?(view, "#by-team")
-  end
-
-  test "the 3 months view shows calendar months, and the copy follows the view", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/?view=month")
-
-    assert has_element?(view, "#view-month[aria-current]")
-    month = Calendar.strftime(Date.utc_today(), "%B %Y")
-    assert has_element?(view, "#review-table th", month)
-    assert has_element?(view, "#home-markdown", "# Monthly review")
-
-    view |> element("#view-period") |> render_click()
-    assert has_element?(view, "#home-markdown", "# Review")
-    refute has_element?(view, "#home-markdown", "all teams")
-    refute has_element?(view, "#review-table th", month)
-  end
-
-  test "in the 3 months view, the month of the newest event is not complete", %{conn: conn} do
-    # The data stops 40 days ago, inside an earlier month.
-    Geared.Repo.query!("UPDATE events SET time = time - interval '40 days'")
-    {:ok, view, _html} = live(conn, ~p"/?view=month")
-
-    month = Calendar.strftime(Date.add(Date.utc_today(), -40), "%B %Y")
-    assert has_element?(view, "#review-table th", "#{month} (to date)")
   end
 
   test "the weeks add the edge day of both periods and show only whole weeks" do
@@ -113,8 +88,7 @@ defmodule GearedWeb.HomeLiveTest do
   end
 
   test "an old review link opens home with the same query", %{conn: conn} do
-    assert redirected_to(get(conn, "/review?view=month&team=platform")) ==
-             "/?view=month&team=platform&range=7d"
+    assert redirected_to(get(conn, "/review?team=platform")) == "/?team=platform&range=7d"
 
     assert redirected_to(get(conn, "/review?range=90d")) == "/?range=90d"
   end
