@@ -167,7 +167,7 @@ defmodule Geared.Analytics.Skills do
         SELECT #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
           coalesce(f.otel_person, f.person) AS person,
           c.list, min(c.time) AS first, max(c.time) AS last
-        FROM c JOIN f USING (session_id) #{Query.team_name_join("coalesce(f.otel_team, f.team)")}
+        FROM c JOIN f USING (session_id) #{Query.team_name_join("coalesce(f.otel_team, f.team)", 5)}
         WHERE f.agent = 'claude_code'
           AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
           AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
@@ -180,7 +180,7 @@ defmodule Geared.Analytics.Skills do
       FROM g JOIN l USING (list) LEFT JOIN LATERAL jsonb_array_elements(l.skills) s ON true
       GROUP BY 1, 2, 3, 4, 5
       """,
-      [filters.since, filters.until, teams, filters[:person]]
+      [filters.since, filters.until, teams, filters[:person] | Query.team_name_params(filters)]
     ).rows
     |> Enum.map(fn [team, person, name, scope, folder, first, last] ->
       %{

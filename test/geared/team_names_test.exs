@@ -116,7 +116,7 @@ defmodule Geared.TeamNamesTest do
     assert Rollups.run() == 2
 
     # The rows as Geared stored them before it trimmed at ingest.
-    for {session, team} <- [{"m-1", "growth "}, {"m-2", "  "}] do
+    for {session, team} <- [{"m-1", "growth \r\n"}, {"m-2", " \t "}] do
       Repo.query!(
         "UPDATE events SET attributes = jsonb_set(attributes, '{team.name}', to_jsonb($2::text)) WHERE session_id = $1",
         [session, team]

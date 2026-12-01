@@ -360,14 +360,17 @@ defmodule Geared.Analytics.Health do
         lower(coalesce(f.otel_team, f.team)) AS team_key,
         coalesce(f.otel_person, f.person) AS person, coalesce(f.first_at >= $1, false) AS started
       FROM e LEFT JOIN f ON f.session_id = e.session_id LEFT JOIN s ON s.session_id = e.session_id
-        #{Query.team_name_join("coalesce(f.otel_team, f.team)")}
+        #{Query.team_name_join("coalesce(f.otel_team, f.team)", 6)}
     )
     SELECT agent, team, person, started, otel_at, hook_at, detail_calls, details_at, prompts,
       features_at, mode_at, config_at, skills_at, version
     FROM x
     WHERE ($3::text[] IS NULL OR team_key = ANY($3)) AND ($4::text IS NULL OR person = $4)
     """
-    |> Repo.query!([filters.since, filters.until, teams, filters[:person], filters[:agent]])
+    |> Repo.query!(
+      [filters.since, filters.until, teams, filters[:person], filters[:agent]] ++
+        Query.team_name_params(filters)
+    )
     |> then(fn %{columns: columns, rows: rows} ->
       keys = Enum.map(columns, &String.to_existing_atom/1)
       Enum.map(rows, fn row -> keys |> Enum.zip(Enum.map(row, &utc/1)) |> Map.new() end)

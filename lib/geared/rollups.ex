@@ -808,18 +808,17 @@ defmodule Geared.Rollups do
     access =
       "($5::text[] IS NULL OR lower(a.team) = ANY($5)) AND ($6::text IS NULL OR a.person = $6) AND ($7::text IS NULL OR a.agent = $7)"
 
-    also =
-      for {name, t} <- Keyword.get(opts, :also, []),
-          do: ", #{name} AS (#{named(source(t), columns(t))} WHERE #{access})"
-
-    names = Query.team_names(filters)
+    # The parameters of the team names (`Geared.Analytics.Query.team_name_join/2`).
     n = length(params) + length(days) + 9
 
+    also =
+      for {name, t} <- Keyword.get(opts, :also, []),
+          do: ", #{name} AS (#{named(source(t), columns(t), n)} WHERE #{access})"
+
     query = """
-    WITH team_names AS (SELECT * FROM unnest($#{n}::text[], $#{n + 1}::text[]) n(team_key, team_name)),
-    src AS (#{source}),
+    WITH src AS (#{source}),
     rows AS (
-      #{named("SELECT * FROM src", cols)}
+      #{named("SELECT * FROM src", cols, n)}
       WHERE #{access}
         AND ($1::timestamp, $2::timestamp, $3::timestamp, $4::timestamp, $8::timestamp) IS NOT NULL
     )
@@ -837,7 +836,7 @@ defmodule Geared.Rollups do
         Query.team_keys(filters),
         filters[:person],
         filters[:agent],
-        built | params ++ days ++ [Map.keys(names), Map.values(names)]
+        built | params ++ days ++ Query.team_name_params(filters)
       ]
     )
     |> then(&if(Keyword.get(opts, :lists, false), do: &1.rows, else: maps(&1)))
@@ -846,14 +845,14 @@ defmodule Geared.Rollups do
   # The rows of `source` with the columns `cols`, as `a`. The team is its
   # display name (`Geared.Analytics.Query.team_name_sql/1`), so the team
   # names that differ only in case group as one team.
-  defp named(source, cols) do
+  defp named(source, cols, n) do
     select =
       Enum.map_join(cols, ", ", fn
         "team" -> "#{Query.team_name_sql("a.team")} AS team"
         col -> "a.#{col}"
       end)
 
-    "SELECT #{select} FROM (#{source}) a #{Query.team_name_join("a.team", "team_names")}"
+    "SELECT #{select} FROM (#{source}) a #{Query.team_name_join("a.team", n)}"
   end
 
   # The rows of a window in three parts: the whole UTC days from

@@ -137,11 +137,18 @@ defmodule Geared.Analytics.Query do
       end)
 
   @doc """
-  SQL that joins `team_names` (`team_names_sql/0`) on the team in `column`.
-  `source` is the SQL or the CTE name of the names.
+  SQL that joins `team_names` on the team in `column`. The names come from
+  the parameters `$n` and `$n + 1`, the lists of `team_name_params/1`.
   """
-  def team_name_join(column, source \\ "(#{team_names_sql()})"),
-    do: "LEFT JOIN #{source} team_names ON team_names.team_key = lower(#{column})"
+  def team_name_join(column, n),
+    do:
+      "LEFT JOIN unnest($#{n}::text[], $#{n + 1}::text[]) team_names(team_key, team_name) ON team_names.team_key = lower(#{column})"
+
+  @doc "The two parameters of `team_name_join/2`: the lower names and the display names."
+  def team_name_params(filters) do
+    names = team_names(filters)
+    [Map.keys(names), Map.values(names)]
+  end
 
   @doc "The display name of the team in `column`, with `team_name_join/2`."
   def team_name_sql(column), do: "coalesce(team_names.team_name, #{column})"

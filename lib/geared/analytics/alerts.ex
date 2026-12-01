@@ -133,13 +133,13 @@ defmodule Geared.Analytics.Alerts do
         s AS (
           SELECT #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
             e.agent, e.source, e.n, e.last
-          FROM e LEFT JOIN f USING (session_id) #{Query.team_name_join("coalesce(f.otel_team, f.team)")}
+          FROM e LEFT JOIN f USING (session_id) #{Query.team_name_join("coalesce(f.otel_team, f.team)", 6)}
         )
         SELECT CASE WHEN $5 THEN team END, agent, source, sum(n)::bigint, max(last) FROM s
         WHERE $4::text[] IS NULL OR lower(team) = ANY($4)
         GROUP BY 1, 2, 3
         """,
-        [since, quiet, now, teams, by == :team]
+        [since, quiet, now, teams, by == :team | Query.team_name_params(filters)]
       )
 
     for [team, agent, source, n, last] <- rows do
