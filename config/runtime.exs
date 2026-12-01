@@ -93,7 +93,13 @@ if config_env() == :prod do
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
     # For machines with several cores, consider starting multiple pools of `pool_size`
     # pool_count: 4,
-    socket_options: maybe_ipv6
+    socket_options: maybe_ipv6,
+    # A small managed database can take 40 s or more to open a new
+    # connection, while open connections answer fast. The defaults (5 s and
+    # 15 s) then fail every new connection, also the one of the release
+    # migrations. The pool keeps a connection once it is open.
+    connect_timeout: 60_000,
+    handshake_timeout: 60_000
 
   # The key that signs the login cookies. SECRET_KEY_BASE wins. Without it,
   # Geared reads the key from GEARED_DATA_DIR, and makes a random key there
