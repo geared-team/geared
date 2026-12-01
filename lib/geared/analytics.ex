@@ -160,7 +160,6 @@ defmodule Geared.Analytics do
   defdelegate session(session_id, filters, limit \\ 500, offset \\ 0, only \\ nil), to: Sessions
   defdelegate permissions(filters), to: Permissions
   defdelegate outcomes(filters), to: Outcomes
-  defdelegate survival_curve(filters), to: Outcomes
   defdelegate baseline(filters), to: Outcomes
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters, human \\ nil), to: Overview

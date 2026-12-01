@@ -410,8 +410,8 @@ defmodule Geared.OutcomesTest do
       o = Analytics.outcomes(@all)
       cost = Map.new(o.rows, &{&1.number, &1.cost})
 
-      assert o.opened == 3
-      assert_in_delta o.merge_rate, 2 / 3, 0.001
+      assert length(o.rows) == 3
+      assert_in_delta o.agent.merge_rate, 2 / 3, 0.001
       assert cost == %{1904 => 1.5, 1906 => 2.0, 1902 => 0.5}
     end
 

@@ -174,7 +174,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert number(text(attention, "#attention-approvals"), ~r/([\d,]+)/) == approvals
 
-    pull_requests = number(text(delivery, "#stat-opened"), ~r/Agent pull requests\D*([\d,]+)/)
+    pull_requests = number(text(delivery, "#pull-request-table-export"), ~r/Export ([\d,]+) row/)
     assert pull_requests > 0
 
     spend = money(text(usage, "#answer-text"), ~r/Spend was \$([\d,]+\.\d\d)/)
