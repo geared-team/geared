@@ -138,6 +138,7 @@ defmodule GearedWeb.ConfigurationsLiveTest do
     refute has_element?(view, "#group-form")
     refute has_element?(view, "#select-#{fp}")
 
+    render_hook(view, "toggle", %{"fingerprint" => fp})
     render_hook(view, "save_group", %{"group" => %{"name" => "forged"}})
     assert Enum.map(Configs.list_groups(), & &1.name) == ["baseline"]
 
