@@ -902,9 +902,9 @@ defmodule GearedWeb.ToolsetLive do
   def coverage_text(agents) do
     agents = Enum.sort_by(agents, fn {agent, _, _} -> agent != "claude_code" end)
 
-    "People who sent a list of installed skills in the last 30 days of the period: " <>
+    "People who sent a skill list in the last 30 days of the period: " <>
       GearedWeb.HealthLive.agents_line(agents) <>
-      " Only the Claude Code lists count as installed."
+      ". Only the Claude Code lists count as installed."
   end
 
   defp count(n, noun), do: count(n, noun, "#{noun}s")

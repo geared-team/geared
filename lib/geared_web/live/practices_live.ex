@@ -432,7 +432,7 @@ defmodule GearedWeb.PracticesLive do
 
       <.card
         id="relay-slip"
-        title={"#{Metrics.name(:escape_rate)} by share of #{String.downcase(TurnClasses.group_label("relay"))} prompts"}
+        title={"#{Metrics.name(:escape_rate)} and #{String.downcase(TurnClasses.group_label("relay"))} prompts"}
       >
         <.empty :if={@relay == []}>No delivered sessions with turns in this period.</.empty>
         <table :if={@relay != []} class="w-full text-sm">

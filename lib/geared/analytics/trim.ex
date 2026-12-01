@@ -227,8 +227,8 @@ defmodule Geared.Analytics.Trim do
     if total > 1_000_000 and read / total >= 0.9 do
       finding(
         "context",
-        "Most tokens are conversation history that the model reads again",
-        "#{round(read / total * 100)}% of the tokens were cache reads: the conversation so far, which long sessions read again on each turn. Shorter sessions and handoffs keep it small.",
+        "Most tokens are repeated context",
+        "#{round(read / total * 100)}% of the tokens were cache reads: the conversation so far and the fixed context, which long sessions read again on each turn. Shorter sessions and handoffs keep it small.",
         view("/context", filters),
         savings
       )

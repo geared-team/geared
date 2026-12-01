@@ -339,7 +339,7 @@ defmodule GearedWeb.ToolsetLiveTest do
       assert has_element?(
                view,
                "#skills-coverage",
-               "Claude Code: 2 of 2 people. Codex: 0 of 1 people."
+               "Claude Code 2 of 2, Codex 0 of 1."
              )
 
       assert has_element?(view, "#skills-health")

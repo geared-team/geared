@@ -367,7 +367,7 @@ defmodule GearedWeb.AttentionLive do
         do: {r.person || "unknown", r.person && ~p"/people/#{r.person}?#{range_query}", false, r}
   end
 
-  # The turn classes of all teams as one row. Each turn belongs to one
+  # The prompt types of all teams as one row. Each turn belongs to one
   # team, so the counts add up.
   defp everyone_turns([]), do: []
 

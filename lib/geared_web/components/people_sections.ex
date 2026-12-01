@@ -411,7 +411,7 @@ defmodule GearedWeb.PeopleSections do
       />
     </div>
     <p class="mt-3 text-xs text-muted-foreground">
-      A session that uses two models counts for each model. Approvals by a rule: the tool calls that the configuration or a hook approved, of all approvals. The permission mode is the mode of each human turn. A configuration group is the sessions with the same fingerprint of CLAUDE.md, AGENTS.md and the skills (see the configurations page).
+      A session that uses two models counts for each model. Approvals by a rule: the tool calls that the configuration or a hook approved, of all approvals. The permission mode is the mode of each human turn. A configuration group is the sessions with the same versions of CLAUDE.md, AGENTS.md and the skills (see the configurations page).
     </p>
     """
   end

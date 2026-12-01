@@ -116,7 +116,7 @@ defmodule GearedWeb.HealthLive do
                 id={"summary-#{key}-agents"}
                 class="mt-1 text-xs tabular-nums text-muted-foreground"
               >
-                {agents_line(@by_agent[key])}
+                By agent: {agents_line(@by_agent[key])} people.
               </p>
               <p :if={missing(@summary[key]) > 0} class="mt-1 text-xs text-muted-foreground">
                 {fix}
@@ -309,14 +309,11 @@ defmodule GearedWeb.HealthLive do
 
   @doc """
   The people who send a signal with each agent, from
-  `Geared.Analytics.Health.by_agent/1`, as one line: "Claude Code: 21 of
-  21 people. Codex: 0 of 19 people."
+  `Geared.Analytics.Health.by_agent/1`, as one list: "Claude Code 21 of
+  21, Codex 0 of 19".
   """
   def agents_line(agents),
-    do:
-      Enum.map_join(agents, " ", fn {agent, p, a} ->
-        "#{agent_label(agent)}: #{p} of #{a} people."
-      end)
+    do: Enum.map_join(agents, ", ", fn {agent, p, a} -> "#{agent_label(agent)} #{p} of #{a}" end)
 
   @doc """
   The line of a card that is empty because people do not send `signal`:
