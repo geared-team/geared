@@ -7,30 +7,30 @@ defmodule GearedWeb.PersonLive do
      previous window, then the delivered changes, the spend and the human
      time.
   2. The coaching summary: the adoption stage with the active days of each
-     week (`Geared.Analytics.Stages`), the three totals of the person,
+     week (`Geared.Analytics.Stages`) and the three totals of the person,
      Delivered (with the reverted or failed count), Spend and Human time,
-     with their change, then the changes per human hour and the cost per
-     change next to the median of everyone, and the practices next to the
-     same median (`Geared.Analytics.Practices`). The totals and the ratios
-     are the cells of `GearedWeb.Review.period/5` for the person, the same
-     function as the cards of the home page.
-  3. What to change: the findings for the person.
-  4. The skills of the person, installed and run, with a "Not used" mark,
+     with their change. The totals are the cells of
+     `GearedWeb.Review.period/5` for the person, the same function as the
+     cards of the home page.
+  3. The "Show outcomes" switch (`outcomes=1`), as on the adoption page.
+     When it is on, the changes per human hour and the cost per change
+     show next to the median of everyone, and the practices next to the
+     same median (`Geared.Analytics.Practices`).
+  4. What to change: the findings for the person.
+  5. One line with the count of the changes for the person
+     (`Geared.Annotations.for_person/2`) and a link to the newest one on
+     the Changes page.
+  6. The skills of the person, installed and run, with a "Not used" mark,
      and where the person gets stuck (`Geared.Analytics.People.stuck/1`):
      tool failures, approvals by hand, interrupts and long waits.
-  5. The changes per human hour week by week, as one line.
-  6. Rows: their recent sessions and agent pull requests, their agent
-     profile and their agent work by week.
-  7. The changes for the person (`Geared.Annotations.for_person/2`), the
-     newest #{3}, with the numbers of the #{14} days before and after each
-     one, from the same comparison as the Changes page
-     (`Geared.Annotations.compare/4`). The rows have no verdict.
+  7. Rows: their recent sessions.
 
-  "Copy as text" copies the page as Markdown (`markdown/1`).
+  "Copy as text" copies the page as Markdown (`markdown/1`), with the
+  ratios only when the switch is on.
 
-  The page has 3 charts: the active days, the practices and the weekly
-  line. It ranks nobody: a median shows with its count of people, never
-  with the values of other people.
+  The page has 1 chart, the active days, and 2 with the switch on. It
+  ranks nobody: a median shows with its count of people, never with the
+  values of other people.
 
   A member opens only their own page (`Geared.Accounts.analytics_filters/3`),
   and admins and leads open every page. The header says so in one line.
@@ -48,7 +48,7 @@ defmodule GearedWeb.PersonLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Accounts, Activity, Analytics, Annotations}
-  alias Geared.Analytics.{People, Practices, Profile, SessionList, Skills, Stages}
+  alias Geared.Analytics.{People, Practices, SessionList, Skills, Stages}
 
   alias GearedWeb.{
     Freshness,
@@ -58,23 +58,10 @@ defmodule GearedWeb.PersonLive do
     PeopleSections,
     PeopleViz,
     Review,
-    Supervision,
     Table
   }
 
   @totals [:deliveries, :spend, :human_hours]
-  @changes 3
-  @change_days 14
-  @change_rows [
-    :ratio,
-    :friction,
-    :spend,
-    :cost_per_session,
-    :approvals_per_session,
-    :tool_failures,
-    :skill_runs,
-    :context_share
-  ]
   @ratios [:leverage, :cost_per_change]
 
   @impl true
@@ -85,7 +72,13 @@ defmodule GearedWeb.PersonLive do
 
   @impl true
   def handle_params(%{"person" => person} = params, _uri, socket) do
-    authorize(socket, params, :person, &(&1 |> assign_person(person) |> log_view() |> load()))
+    authorize(socket, params, :person, fn socket ->
+      socket
+      |> assign(outcomes: params["outcomes"] == "1")
+      |> assign_person(person)
+      |> log_view()
+      |> load()
+    end)
   end
 
   # One log row for each mount: a new range patches the page and does not
@@ -157,7 +150,7 @@ defmodule GearedWeb.PersonLive do
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    %{range: range, person: person, who: who} = socket.assigns
+    %{range: range, person: person, who: who, outcomes: outcomes} = socket.assigns
     filters = DateRange.filters(range, socket.assigns.access)
     range_query = DateRange.query(range)
     period = Analytics.period(filters)
@@ -171,8 +164,8 @@ defmodule GearedWeb.PersonLive do
         extras: fn -> Review.extras(filters) end,
         synced: fn -> Freshness.pull_requests() end,
         findings: fn -> Analytics.findings(filters, period.overview, who) end,
-        medians: fn -> People.medians(filters, team) end,
-        practices: fn -> Practices.compare(filters, person, team) end,
+        medians: fn -> if outcomes, do: People.medians(filters, team) end,
+        practices: fn -> if outcomes, do: Practices.compare(filters, person, team) end,
         stage: fn -> stage_of(filters, person, team) end,
         previous_stage: fn ->
           case Analytics.previous_window(filters) do
@@ -182,13 +175,8 @@ defmodule GearedWeb.PersonLive do
         end,
         skills: fn -> Skills.list(filters) end,
         stuck: fn -> People.stuck(filters) end,
-        weeks: fn -> People.trend(filters, trend_weeks(range)) end,
-        profile: fn -> Profile.profile(filters) end,
-        configs: fn -> Analytics.configs(filters) end,
-        load_rows: fn -> load_rows(filters, period_label(range)) end,
         sessions: fn -> SessionList.list(filters, limit: 10) end,
-        changes: fn -> changes(socket.assigns.current_scope, socket.assigns.access, person) end,
-        prs: fn -> filters |> Analytics.person_pull_requests() |> Enum.take(15) end
+        changes: fn -> Annotations.for_person(socket.assigns.access, person) end
       })
 
     review = Review.period(filters, range_query, DateRange.label(range), period, data.extras)
@@ -204,26 +192,12 @@ defmodule GearedWeb.PersonLive do
       answer:
         stage_answer(who, data.stage, data.previous_stage, range, filters) <>
           " " <> answer(who, period.overview.total, period.previous, range, filters),
-      # Without changes per human hour, the answer says why, as on the
-      # home page.
+      # Without changes per human hour, the ratios say why, as on the home
+      # page.
       hint: if(ratio.value == "–", do: ratio.sentence),
-      # Without a GitHub token, Geared cannot know which changes merged, so
-      # the page shows no changes per human hour, as the home page.
-      github?: period.context.github != :no_token,
       findings: Enum.map(data.findings, &Leverage.with_range(&1, range_query))
     )
     |> then(&assign(&1, markdown: markdown(&1.assigns)))
-  end
-
-  # The newest changes for the person, each with its comparison. The
-  # windows end at the data end, as on the Changes page.
-  defp changes(scope, access, person) do
-    now = DateRange.data_end(Freshness.events(), DateTime.utc_now())
-
-    access
-    |> Annotations.for_person(person)
-    |> Enum.take(@changes)
-    |> Enum.map(&{&1, Annotations.compare(scope, &1, @change_days, now)})
   end
 
   defp stage_of(filters, person, team),
@@ -268,15 +242,15 @@ defmodule GearedWeb.PersonLive do
 
   @doc """
   The person page as Markdown, for "Copy as text": the name, the window,
-  the answer, the totals, the ratios next to the median, the skills and
-  where the person gets stuck. Links are absolute.
+  the answer, the totals, the ratios next to the median when the switch is
+  on, the skills and where the person gets stuck. Links are absolute.
   """
   def markdown(assigns) do
     %{person: person, cells: cells, medians: medians, team: team} = assigns
     base = GearedWeb.Endpoint.url()
 
     totals =
-      for m <- @totals ++ @ratios do
+      for m <- @totals ++ if(assigns.outcomes, do: @ratios, else: []) do
         cell = cells[m]
 
         median =
@@ -304,11 +278,14 @@ defmodule GearedWeb.PersonLive do
         skills_text(assigns.skills),
         "## " <> stuck_title(assigns.who),
         assigns.stuck |> stuck_lines() |> Enum.map_join("\n", &"- #{&1}"),
-        "#{base}/people/#{URI.encode_www_form(person)}?#{URI.encode_query(DateRange.query(assigns.range))}"
+        "#{base}#{person_path(person, DateRange.query(assigns.range), assigns.outcomes)}"
       ],
       "\n\n"
     )
   end
+
+  defp person_path(person, query, outcomes),
+    do: ~p"/people/#{person}?#{PeopleSections.outcomes_query(query, outcomes)}"
 
   defp stuck_title("you"), do: "Where you get stuck"
   defp stuck_title(who), do: "Where #{who} gets stuck"
@@ -378,6 +355,9 @@ defmodule GearedWeb.PersonLive do
   defp changes(1), do: "1 change"
   defp changes(n), do: "#{n} changes"
 
+  defp changes_for(1, who), do: "1 change for #{who}"
+  defp changes_for(n, who), do: "#{n} changes for #{who}"
+
   defp people(1), do: "1 person"
   defp people(n), do: "#{n} people"
 
@@ -400,13 +380,7 @@ defmodule GearedWeb.PersonLive do
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
 
   def render(assigns) do
-    assigns =
-      assign(assigns,
-        totals: @totals,
-        ratios: @ratios,
-        change_days: @change_days,
-        change_rows: @change_rows
-      )
+    assigns = assign(assigns, totals: @totals, ratios: @ratios)
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
@@ -463,10 +437,14 @@ defmodule GearedWeb.PersonLive do
             extra={if(m == :deliveries, do: Review.escaped_line(@cells.escaped))}
           />
         </div>
-        <p :if={@hint} id="totals-hint" class="text-sm text-muted-foreground">{@hint}</p>
+        <PeopleSections.outcomes_switch
+          on={@outcomes}
+          patch={person_path(@person, @range.query, !@outcomes)}
+        />
 
-        <div class="grid items-start gap-3 lg:grid-cols-3">
+        <div :if={@outcomes} class="grid items-start gap-3 lg:grid-cols-3">
           <.card id="ratios" title={"Ratios next to #{median_of(@team)}"}>
+            <p :if={@hint} id="ratios-hint" class="mb-3 text-sm text-muted-foreground">{@hint}</p>
             <div class="divide-y divide-border">
               <div :for={m <- @ratios} id={"ratio-#{m}"} class="py-3 first:pt-0 last:pb-0">
                 <p id={"ratio-#{m}-metric"} class="text-sm font-medium" title={Metrics.label(m)}>
@@ -573,42 +551,19 @@ defmodule GearedWeb.PersonLive do
 
       <Leverage.trim findings={@findings} title="What to change" synced={@synced} />
 
-      <.card :if={@changes != []} id="person-changes" title={"Changes for #{@who}"}>
-        <div class="space-y-4">
-          <div :for={{change, comparison} <- @changes} id={"person-change-#{change.id}"}>
-            <.link
-              navigate={~p"/changes?#{%{id: change.id, days: @change_days}}"}
-              class="text-sm font-medium text-accent-ink hover:underline"
-            >
-              {change.title}
-            </.link>
-            <span class="ml-1 text-[11px] text-muted-foreground">
-              {Calendar.strftime(change.local_at, "%b %-d, %Y %H:%M")}
-            </span>
-            <%= case comparison && comparison.status do %>
-              <% :ok -> %>
-                <GearedWeb.ChangesLive.metric_table
-                  id={"person-change-#{change.id}-rows"}
-                  rows={comparison.rows}
-                  keys={@change_rows}
-                />
-              <% :not_started -> %>
-                <p class="text-xs text-muted-foreground">Not started yet.</p>
-              <% nil -> %>
-                <p class="text-xs text-muted-foreground">
-                  Your access does not include the numbers of this change.
-                </p>
-              <% :no_before -> %>
-                <p class="text-xs text-muted-foreground">
-                  No before data. Geared has no data for the whole {@change_days} days before the change.
-                </p>
-            <% end %>
-          </div>
-        </div>
-        <p class="mt-3 text-xs text-muted-foreground">
-          The {@change_days} days before and after each change, for {@who} only. The numbers show what changed in the same period, and they do not prove that the change caused it.
-        </p>
-      </.card>
+      <p :if={@changes != []} id="person-changes" class="text-sm">
+        {String.capitalize(changes_for(length(@changes), @who))}. The newest:
+        <.link
+          id="person-change-newest"
+          navigate={~p"/changes?#{%{id: hd(@changes).id}}"}
+          class="font-medium text-accent-ink hover:underline"
+        >
+          {hd(@changes).title}
+        </.link>
+        <span class="text-xs text-muted-foreground">
+          ({Calendar.strftime(hd(@changes).local_at, "%b %-d, %Y")})
+        </span>
+      </p>
 
       <div class="grid items-start gap-3 lg:grid-cols-2">
         <.card id="skills" title="Skills">
@@ -682,15 +637,6 @@ defmodule GearedWeb.PersonLive do
         </.card>
       </div>
 
-      <.card
-        id="trend"
-        title={"#{Metrics.name(:leverage)}: #{DateRange.trailing(@range, "#{trend_weeks(@range)} weeks")}"}
-        synced={@synced}
-      >
-        <PeopleSections.trend :if={@github?} weeks={@weeks} />
-        <p :if={!@github?} id="trend-hint" class="text-sm text-muted-foreground">{@hint}</p>
-      </.card>
-
       <.card id="recent" title="Recent sessions">
         <GearedWeb.SessionsLive.sessions_table
           id="recent-table"
@@ -716,51 +662,6 @@ defmodule GearedWeb.PersonLive do
         </p>
       </.card>
 
-      <div class="grid gap-3">
-        <.card id="prs" title="Agent pull requests" synced={@synced}>
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Pull request</.th>
-                <.th>State</.th>
-                <.th numeric>Lines</.th>
-                <.th numeric>Survival</.th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr :for={pr <- @prs} class="border-t border-border">
-                <td class="py-2 pr-4">
-                  <a
-                    href={pr.url}
-                    target="_blank"
-                    rel="noopener"
-                    class="text-xs hover:text-accent-ink"
-                  >
-                    {pr.repo}#{pr.number}
-                  </a>
-                </td>
-                <td class="py-2 pr-4 text-[11px] font-semibold uppercase tracking-[0.08em]">
-                  {pr.state}
-                </td>
-                <td class="py-2 pr-4 text-right text-xs tabular-nums">
-                  +{pr.additions || 0}
-                </td>
-                <td class="py-2 text-right text-xs tabular-nums">
-                  {if pr.surviving_lines && pr.additions && pr.additions > 0,
-                    do: "#{round(pr.surviving_lines / pr.additions * 100)}%",
-                    else: "–"}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@prs == []}>No agent pull requests yet.</.empty>
-        </.card>
-      </div>
-
-      <.card id="profile" title="Agent profile">
-        <PeopleSections.profile profile={@profile} configs={@configs} />
-      </.card>
-
       <p>
         <.button
           navigate={~p"/context?#{Map.put(DateRange.query(@range), :person, @person)}"}
@@ -770,11 +671,6 @@ defmodule GearedWeb.PersonLive do
           <.icon name="hero-arrow-right-micro" class="size-4" />
         </.button>
       </p>
-
-      <.card id="supervision" title="Agent work by week">
-        <Supervision.table id="supervision-table" first="Period" rows={@load_rows} />
-        <Supervision.note />
-      </.card>
 
       <.card :if={@views} id="viewed-by" title="Viewed by: last 30 days">
         <ul :if={@views != []} class="divide-y divide-border text-sm">
@@ -819,23 +715,5 @@ defmodule GearedWeb.PersonLive do
       </p>
     </div>
     """
-  end
-
-  # The weeks of the range, at least 8 for a trend and at most 26.
-  defp trend_weeks(range),
-    do: range |> DateRange.days() |> Kernel./(7) |> ceil() |> max(8) |> min(26)
-
-  defp period_label(%{key: "custom"} = range), do: DateRange.label(range)
-  defp period_label(%{days: days}), do: "Last #{days} days"
-
-  defp load_rows(filters, label) do
-    trend =
-      for {until, row} <- Analytics.supervision_trend(filters) do
-        label = "Week to #{Calendar.strftime(until, "%b %-d")}"
-        {label, nil, false, row}
-      end
-
-    [{label, nil, true, filters |> Analytics.supervision() |> List.first()}] ++
-      Enum.reverse(trend)
   end
 end

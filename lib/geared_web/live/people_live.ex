@@ -416,24 +416,10 @@ defmodule GearedWeb.PeopleLive do
             range={@range}
             total={@table.total}
           />
-          <.link
-            id="outcomes-switch"
-            role="switch"
-            aria-checked={to_string(@outcomes)}
-            patch={outcomes_path(@range, !@outcomes)}
-            class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <span class={[
-              "relative inline-block h-4 w-7 rounded-full transition-colors",
-              if(@outcomes, do: "bg-accent-ink", else: "bg-muted")
-            ]}>
-              <span class={[
-                "absolute top-0.5 size-3 rounded-full bg-card shadow transition-all",
-                if(@outcomes, do: "left-3.5", else: "left-0.5")
-              ]} />
-            </span>
-            Show outcomes
-          </.link>
+          <PeopleSections.outcomes_switch
+            on={@outcomes}
+            patch={path(PeopleSections.outcomes_query(@range.query, !@outcomes))}
+          />
         </div>
         <PeopleSections.numbers_table
           rows={@number_rows}
@@ -513,7 +499,4 @@ defmodule GearedWeb.PeopleLive do
     query = if teams?, do: Map.put(query, "stage_team", team || "none"), else: query
     path(query) <> "#person-numbers"
   end
-
-  defp outcomes_path(range, true), do: path(Map.put(range.query, "outcomes", "1"))
-  defp outcomes_path(range, false), do: path(Map.delete(range.query, "outcomes"))
 end

@@ -324,10 +324,15 @@ defmodule GearedWeb.ChangesLiveTest do
       refute has_element?(view, "[id^=weekly-]")
       refute has_element?(view, "#metrics", "within noise")
 
-      # The person page lists the change with the numbers before and after it.
+      # The person page counts the change and links to it.
       {:ok, person, _} = live(conn, ~p"/people/platform@acme.com")
-      assert has_element?(person, "#person-change-#{change.id}", "Pairing with Ana")
-      assert has_element?(person, "#person-change-#{change.id}-rows-spend", "$12.00")
+      assert has_element?(person, "#person-changes", "1 change for platform")
+
+      assert has_element?(
+               person,
+               ~s(#person-change-newest[href="/changes?id=#{change.id}"]),
+               "Pairing with Ana"
+             )
 
       {:ok, other, _} = live(conn, ~p"/people/web@acme.com")
       refute has_element?(other, "#person-changes")

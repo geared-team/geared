@@ -170,8 +170,6 @@ defmodule Geared.Analytics do
   defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
-  defdelegate supervision_trend(filters), to: Supervision, as: :trend
-  defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate total_spend(filters), to: Overview
 
   @doc """

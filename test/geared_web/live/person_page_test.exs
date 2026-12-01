@@ -100,6 +100,26 @@ defmodule GearedWeb.PersonPageTest do
     assert markdown =~ "Tool failures: 1 of 2 calls"
   end
 
+  test "the ratios next to the median and their lines in Copy as text show only with the switch",
+       %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/people/ana@acme.dev?range=7d")
+    assert has_element?(view, ~s(#outcomes-switch[aria-checked="false"][href*="outcomes=1"]))
+    refute has_element?(view, "#ratios")
+    refute has_element?(view, "#practices")
+    markdown = view |> element("#person-markdown") |> render()
+    assert markdown =~ "- #{GearedWeb.Metrics.name(:spend)}:"
+    refute markdown =~ GearedWeb.Metrics.name(:leverage)
+
+    {:ok, view, _} = live(conn, ~p"/people/ana@acme.dev?range=7d&outcomes=1")
+    assert has_element?(view, ~s(#outcomes-switch[aria-checked="true"]))
+    refute has_element?(view, ~s(#outcomes-switch[href*="outcomes"]))
+    assert has_element?(view, "#ratio-leverage")
+    assert has_element?(view, "#practice-plan")
+    markdown = view |> element("#person-markdown") |> render()
+    assert markdown =~ "- #{GearedWeb.Metrics.name(:leverage)}:"
+    assert markdown =~ "outcomes=1"
+  end
+
   test "the stage answer names the window of a past range", %{conn: conn} do
     at = DateTime.to_unix(DateTime.utc_now()) - 2 * 86_400
 

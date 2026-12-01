@@ -249,7 +249,7 @@ defmodule GearedWeb.HomeLiveTest do
     {:ok, people, _html} = live(conn, ~p"/adoption?range=7d&outcomes=1")
     assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "4.00 / h")
 
-    {:ok, person, _html} = live(conn, ~p"/people/lev@acme.dev?range=7d")
+    {:ok, person, _html} = live(conn, ~p"/people/lev@acme.dev?range=7d&outcomes=1")
     assert has_element?(person, "#ratio-leverage-value", "4.00 / h")
   end
 
@@ -361,7 +361,7 @@ defmodule GearedWeb.HomeLiveTest do
     {:ok, people, _html} = live(conn, ~p"/adoption")
     assert has_element?(people, ~s(a[href^="/people/ana"]))
 
-    {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev")
+    {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev?outcomes=1")
     assert has_element?(person, "#total-spend-value", "$2.50")
     assert has_element?(person, "#ratio-cost_per_change-value", "–")
     assert has_element?(person, "#trim")

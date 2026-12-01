@@ -552,6 +552,8 @@ In the calendar card, the human steering query takes 340 to 450 ms at 30 days an
 
 The people page shows Leverage, Cost and Slip for each person, with the change from the previous period. The person page shows the three numbers for each of the last 8 weeks and the agent profile. The team view of the people page shows the agent fleet.
 
+Since Dec 1, 2026, the person page has no 8-week trend, no agent profile and no agent work by week. `People.trend/2`, `Geared.Analytics.Profile` and `Supervision.trend/2` are gone, so the notes below about them are history.
+
 ### Queries
 
 - `Overview.by_person/2` reads all people at once, with one query for each metric: the merged pull requests, the direct pushes, the resolved pull requests, the session teams, the modes, the spend by person and the sessions by person. It runs for the window and for the previous window, at the same time.
