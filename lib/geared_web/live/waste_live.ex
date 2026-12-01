@@ -17,7 +17,7 @@ defmodule GearedWeb.WasteLive do
   @kinds %{
     "all" =>
       {"All parts",
-       "Code sessions with no commit, closed and reverted pull requests, and lines rewritten within 30 days. A session with several of these counts once, with their whole cost."},
+       "Code sessions with no commit, closed and reverted pull requests, and lines rewritten within 30 days. A session with several of these counts once, with the cost of those parts."},
     "no_commit_code" =>
       {"Code sessions with no commit",
        "Sessions that edited code and made no commit. Geared counts all the spend of these sessions here."},

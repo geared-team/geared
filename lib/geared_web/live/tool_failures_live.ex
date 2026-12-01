@@ -56,10 +56,7 @@ defmodule GearedWeb.ToolFailuresLive do
         scope: scope(params),
         rows: page,
         failures: total,
-        top:
-          rows
-          |> Enum.filter(&ToolFailures.named?(&1.kind))
-          |> Enum.max_by(& &1.failures, fn -> nil end),
+        top: top_kind(rows),
         table: t,
         columns: columns()
       )

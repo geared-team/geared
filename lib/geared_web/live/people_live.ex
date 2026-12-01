@@ -123,11 +123,13 @@ defmodule GearedWeb.PeopleLive do
   - `installed` and `ran`: the people who installed or ran the skill
     (`Geared.Analytics.Skills.people/2`).
   """
-  def people_filter(%{"stage" => stage} = params, _filters, adoption) do
+  def people_filter(%{"stage" => stage} = params, filters, adoption) do
     if stage in Stages.stages() do
       team = params["stage_team"]
       names = for {_key, p} <- adoption.persons, p.stage == stage, in_team?(p, team), do: p.person
       %{label: stage_label(stage, team), names: Enum.sort(names)}
+    else
+      people_filter(Map.delete(params, "stage"), filters, adoption)
     end
   end
 

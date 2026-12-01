@@ -276,8 +276,6 @@ defmodule GearedWeb.SessionLive do
   defp failed?(%{kind: "tool_decision", data: %{"decision" => "reject"}}), do: true
   defp failed?(_), do: false
 
-  # A configuration row without a part tells nothing.
-
   defp label(%{kind: "request"}), do: "Model request"
   defp label(%{kind: "tool_result"}), do: "Tool call"
   defp label(%{kind: "tool_decision"}), do: "Permission"

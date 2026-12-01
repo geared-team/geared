@@ -22,14 +22,23 @@ defmodule Geared.Analytics.Sessions do
   no team or person.
   """
   def session(session_id, filters, limit \\ 500, offset \\ 0, only \\ nil) do
-    rows = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
+    ids = ids(session_id)
+    rows = from(e in Event, where: e.session_id in ^ids and not is_nil(e.kind))
 
     # A row of another team or person hides the session, so a token holder
     # cannot open a foreign session by sending one row with its ID.
     visible? =
       Repo.exists?(access(rows, filters)) and not Repo.exists?(foreign(rows, filters))
 
-    if visible?, do: timeline(session_id, limit, offset, only)
+    if visible?, do: timeline(session_id, ids, limit, offset, only)
+  end
+
+  # The session and its Codex subagent threads (`root` of
+  # `Geared.Activity.SessionFacts`): a thread belongs to its main session,
+  # as in the sessions list and the drills.
+  defp ids(session_id) do
+    threads = Repo.all(from f in SessionFacts, where: f.root == ^session_id, select: f.session_id)
+    [session_id | threads]
   end
 
   # The failed calls and the approvals: a failed tool call, an API error, a
@@ -72,14 +81,14 @@ defmodule Geared.Analytics.Sessions do
     where(rows, ^dynamic(^team or ^person))
   end
 
-  defp timeline(session_id, limit, offset, only) do
+  defp timeline(session_id, ids, limit, offset, only) do
     tz = Analytics.timezone()
     # A configuration event with no parts says nothing, so the page, its
     # counts and its pages leave it out.
     base =
       from(e in Event,
         where:
-          e.session_id == ^session_id and not is_nil(e.kind) and
+          e.session_id in ^ids and not is_nil(e.kind) and
             not (e.kind == "session_config" and
                    fragment("coalesce(?->'parts', '{}'::jsonb) = '{}'::jsonb", e.data))
       )
@@ -145,7 +154,7 @@ defmodule Geared.Analytics.Sessions do
 
     measures =
       from(p in MetricPoint,
-        where: p.session_id == ^session_id and not is_nil(p.measure) and p.temporality == delta(),
+        where: p.session_id in ^ids and not is_nil(p.measure) and p.temporality == delta(),
         group_by: p.measure,
         select: {p.measure, sum(p.value)}
       )

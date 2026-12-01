@@ -160,9 +160,8 @@ defmodule Geared.Annotations.Comparison do
     end
   end
 
-  # The known active people of a window, as the "Active people" row counts
-  # them.
-  defp active(filters), do: for(p <- Analytics.people(filters).people, p.person, do: p.person)
+  # The people with an active day in a window, the same rule as Adoption.
+  defp active(filters), do: Geared.Analytics.People.active_people(filters)
 
   defp rows(sides, age) do
     deliveries = pair(sides.total, & &1.deliveries)

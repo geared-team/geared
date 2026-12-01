@@ -77,6 +77,14 @@ defmodule Geared.Analytics.People do
   defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
   defp utc(t), do: t
 
+  @doc "The people with at least one active day in the filters, the `active` of `people/1`."
+  def active_people(filters) do
+    filters
+    |> active_days(Geared.Analytics.timezone())
+    |> Enum.map(fn {_team, person, _date} -> person end)
+    |> Enum.uniq()
+  end
+
   @doc """
   The active days in the filters, as a list of `{team, person, date}`, one
   for each team, person and local date. A person who worked for two teams
@@ -91,7 +99,8 @@ defmodule Geared.Analytics.People do
         filters,
         """
         SELECT DISTINCT team, person, #{local.("started_at")} AS date FROM rows
-        WHERE interactive AND person IS NOT NULL AND started_at >= $1 AND started_at < $2
+        WHERE interactive AND NOT coalesce(agent_started, false) AND person IS NOT NULL
+          AND started_at >= $1 AND started_at < $2
         """,
         [tz]
       )

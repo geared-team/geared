@@ -209,4 +209,44 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#timeline td", "0.750")
     refute has_element?(view, "#only-count")
   end
+
+  test "a Codex subagent thread shows on the page of its main session, also under the filter",
+       %{conn: conn} do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+    nanos = "#{DateTime.to_unix(at, :nanosecond)}"
+    a = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
+
+    log = fn session, attrs ->
+      Geared.Ingest.ingest("logs", %{
+        "resourceLogs" => [
+          %{
+            "resource" => %{"attributes" => []},
+            "scopeLogs" => [
+              %{
+                "logRecords" => [
+                  %{
+                    "timeUnixNano" => nanos,
+                    "body" => %{"stringValue" => "codex.tool_result"},
+                    "attributes" => [a.("session.id", session) | attrs]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      })
+    end
+
+    log.("c-root", [a.("tool_name", "exec_command"), a.("success", "true")])
+    log.("c-sub", [a.("tool_name", "get_issue"), a.("success", "false")])
+
+    Geared.Ingest.hook(
+      %{"session_id" => "c-root", "hook_event_name" => "SubagentStart", "agent_id" => "c-sub"},
+      %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/c-root?only=failed")
+    assert has_element?(view, "#only-count", "1 of 3 events")
+    assert has_element?(view, "#timeline", "get_issue")
+  end
 end

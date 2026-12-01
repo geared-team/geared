@@ -67,8 +67,8 @@ defmodule GearedWeb.AdminLive do
     socket =
       case Accounts.create_data_teams() do
         0 -> put_flash(socket, :error, "None of the names can be a team name.")
-        1 -> put_flash(socket, :info, "Geared created 1 team.")
-        n -> put_flash(socket, :info, "Geared created #{n} teams.")
+        1 -> put_flash(socket, :info, "Teams are on, with 1 team from the data.")
+        n -> put_flash(socket, :info, "Teams are on, with #{n} teams from the data.")
       end
 
     {:noreply, load(socket)}
