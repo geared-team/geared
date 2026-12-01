@@ -95,6 +95,7 @@ defmodule GearedWeb.AttentionLive do
       compared: previous != nil,
       autonomous_deliveries: overview.total.autonomous_deliveries,
       approvals: Analytics.Permissions.approvals_by_hand(filters),
+      permission_waits: Analytics.Permissions.waits(filters),
       measures: Analytics.measures(filters),
       turn_mix: turn_mix,
       turn_rows: if(teams?, do: turn_mix, else: everyone_turns(turn_mix)),
@@ -168,7 +169,9 @@ defmodule GearedWeb.AttentionLive do
         </div>
         <.how id="attention-how">
           <p id="attention-approvals">
-            Approving: {@approvals} approvals by hand. Geared has no time for an approval yet, so this time is in Agent running.
+            Approving: {@approvals} approvals by hand. The agents waited {hours(
+              @permission_waits.wait_seconds / 3600
+            )} for permission decisions, measured for {@permission_waits.waited} of {@permission_waits.prompts} prompts. A prompt stops the agent inside a turn, so this time is in Agent running, not in the waits after a turn.
           </p>
 
           <p id="attention-band">

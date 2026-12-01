@@ -25,18 +25,28 @@ defmodule Geared.Analytics.Trim do
 
   ## Ranking
 
-  Each finding has a `kind`, its rule. The kinds have no shared unit:
-  Geared does not measure how long a permission prompt waits, so an allow
-  rule has no hours or dollars to compare with a saving. So the list ranks
-  in two steps:
+  Each finding has a `kind`, its rule. Geared puts no money value on
+  human time, so the kinds are in two lists with their own unit:
 
-  1. Inside a kind, the larger finding first: the most approvals by hand,
-     the most failures.
-  2. The best finding of each kind comes first, in the order of the kinds
-     in `findings/4`: the hook coverage (the data is wrong without it), the
-     prompts and the failures that stop the agent, the context, the long
-     sessions and the spend without a commit, then the savings estimates.
-     The other findings follow in the same order.
+  - Time findings carry `minutes` (measured, or nil) and `count`. The hook
+    coverage comes first: it is a setup problem, and the other numbers are
+    wrong without it. Then the findings with measured minutes, the most
+    minutes first. An allow rule has the measured wait of the approvals by
+    hand that it would remove (`Geared.Analytics.Permissions.waits/1`).
+    Then the findings without measured minutes, by count: an allow rule
+    whose prompts have no wait time, and the tool failures. Geared has no
+    measured time for a failure (the recovery turn has no own time), so
+    the tool failures always rank by count inside this list.
+  - Cost findings carry `usd`, the dollars that the finding names, and
+    rank by it: the saving estimate of the context, model choice, skill
+    and large output rules (`Geared.Analytics.Savings`), the spend of the
+    long sessions above their share of the merges, and the spend that
+    left no lasting code.
+
+  The list starts with the best finding of each kind, taken in turn from
+  the two lists: the best time finding, the best cost finding, the next
+  time finding of another kind, and so on. When one list has no more
+  kinds, the other continues. The other findings follow in the same way.
 
   `focus/1` is the top of this list with at most one finding of each kind.
   The home page, its "Copy as text" and the digest show it.
@@ -44,6 +54,7 @@ defmodule Geared.Analytics.Trim do
 
   alias Geared.{Analytics, Rollups}
   alias Geared.Analytics.{Permissions, Savings}
+  alias GearedWeb.Format
 
   @focus 3
   @long_session_hours 4
@@ -90,12 +101,30 @@ defmodule Geared.Analytics.Trim do
     |> rank()
   end
 
-  # The best finding of each kind first, then the others, each part in
-  # the order of the kinds.
-  defp rank(findings) do
-    best = Enum.uniq_by(findings, & &1.kind)
-    best ++ (findings -- best)
+  @time_kinds [:hook_coverage, :permission, :tool_failure]
+
+  @doc """
+  The findings in the order of the moduledoc: the best finding of each
+  kind first, taken in turn from the time list and the cost list, then
+  the others in the same way. Each finding has its `kind`, and `minutes`
+  and `count` for a time kind or `usd` for a cost kind.
+  """
+  def rank(findings) do
+    {time, cost} = Enum.split_with(findings, &(&1.kind in @time_kinds))
+
+    time =
+      Enum.sort_by(time, fn f ->
+        {f.kind != :hook_coverage, f.minutes == nil, -(f.minutes || 0), -f.count}
+      end)
+
+    cost = Enum.sort_by(cost, &(-&1.usd))
+    {best_time, best_cost} = {Enum.uniq_by(time, & &1.kind), Enum.uniq_by(cost, & &1.kind)}
+
+    alternate(best_time, best_cost) ++ alternate(time -- best_time, cost -- best_cost)
   end
+
+  defp alternate([a | as], [b | bs]), do: [a, b | alternate(as, bs)]
+  defp alternate(as, bs), do: as ++ bs
 
   @doc """
   The top #{@focus} of the ranked `findings` of `findings/4`, with at most
@@ -132,6 +161,9 @@ defmodule Geared.Analytics.Trim do
 
   defp finding(id, title, detail, link, savings \\ nil, more \\ nil),
     do: %{id: id, title: title, detail: detail, link: link, savings: savings, more: more}
+
+  defp time(finding, minutes, count), do: Map.merge(finding, %{minutes: minutes, count: count})
+  defp cost(finding, usd), do: Map.put(finding, :usd, usd)
 
   # The link to a page of data for the period, team and person of the
   # filters. A page that does not filter by person becomes the person page.
@@ -178,6 +210,7 @@ defmodule Geared.Analytics.Trim do
         rule,
         "The cheaper model can need more turns, so the saving is an upper bound."
       )
+      |> cost(rule.usd)
     end
   end
 
@@ -190,6 +223,7 @@ defmodule Geared.Analytics.Trim do
         rule.link,
         rule
       )
+      |> cost(rule.usd)
     end
   end
 
@@ -202,6 +236,7 @@ defmodule Geared.Analytics.Trim do
         rule.link,
         rule
       )
+      |> cost(rule.usd)
     end
   end
 
@@ -212,28 +247,46 @@ defmodule Geared.Analytics.Trim do
       "#{n - h} of #{n} Claude Code sessions made a commit but sent no hook call. Their commits and pull requests are missing from delivery numbers.",
       "/setup"
     )
+    |> time(nil, n - h)
   end
 
   defp hook_coverage(_coverage), do: nil
 
   # Prompts that a person approved by hand at least 5 times, with an allow
-  # rule that would remove them.
+  # rule that would remove them. The rules with the most measured wait
+  # come first, then the rules without a measured wait, by count.
   defp permission_prompts(filters, who) do
     filters
     |> Permissions.permissions()
     |> Enum.filter(&(&1.by_user >= 5))
     |> Enum.map(&{&1, Permissions.suggestion(&1)})
     |> Enum.filter(fn {_row, rule} -> rule end)
+    |> Enum.sort_by(fn {row, _rule} ->
+      {row.approvals_waited == 0, -row.approval_wait_seconds, -row.by_user}
+    end)
     |> Enum.take(3)
     |> Enum.map(fn {row, rule} ->
+      minutes = if row.approvals_waited > 0, do: row.approval_wait_seconds / 60
+
       finding(
         "permission-#{rule}",
         "Allow #{rule}",
-        "#{upcase_first(who)} approved #{row.tool}#{if row.command, do: " #{row.command}"} by hand #{row.by_user} times. Each prompt stops the agent until someone answers.",
+        "#{upcase_first(who)} approved #{row.tool}#{if row.command, do: " #{row.command}"} by hand #{row.by_user} times. #{wait_text(row)}",
         view("/permissions", filters)
       )
+      |> time(minutes, row.by_user)
     end)
   end
+
+  defp wait_text(%{approvals_waited: 0}),
+    do: "Geared has no wait time for these prompts, so this rule ranks by count."
+
+  defp wait_text(%{approvals_waited: n, by_user: n} = row),
+    do: "The agent waited #{Format.duration(row.approval_wait_seconds)} for these answers."
+
+  defp wait_text(row),
+    do:
+      "The agent waited #{Format.duration(row.approval_wait_seconds)} for the #{row.approvals_waited} of these answers with a wait time."
 
   @doc """
   The findings of the tools with at least 20 calls that fail 10% of the
@@ -251,6 +304,7 @@ defmodule Geared.Analytics.Trim do
         "#{t.failures} of #{t.calls} calls failed. Each failure costs a model turn to recover.",
         view("/tool-failures", filters, tool: t.tool)
       )
+      |> time(nil, t.failures)
     end)
   end
 
@@ -267,6 +321,7 @@ defmodule Geared.Analytics.Trim do
         view("/context", filters),
         savings
       )
+      |> cost(if(savings, do: savings.usd, else: 0))
     end
   end
 
@@ -286,6 +341,7 @@ defmodule Geared.Analytics.Trim do
           nil,
           "Long sessions read more context again on each turn. Compare their tasks before you change how people work."
         )
+        |> cost((long_spend - long_delivered) * s.spend)
       end
     end
   end
@@ -329,9 +385,10 @@ defmodule Geared.Analytics.Trim do
       finding(
         "spend-no-lasting-code",
         "#{round(share * 100)}% of the spend left no lasting code",
-        "Code sessions with no commit, closed and reverted pull requests, and lines rewritten within 30 days took #{GearedWeb.Format.usd(w.waste)} of #{GearedWeb.Format.usd(w.total)}.",
+        "Code sessions with no commit, closed and reverted pull requests, and lines rewritten within 30 days took #{Format.usd(w.waste)} of #{Format.usd(w.total)}.",
         view("/waste", filters)
       )
+      |> cost(w.waste)
     end
   end
 end

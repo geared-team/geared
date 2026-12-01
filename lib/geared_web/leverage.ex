@@ -122,11 +122,22 @@ defmodule GearedWeb.Leverage do
            ),
            if(@attention.median_wait_seconds,
              do: "median #{duration(@attention.median_wait_seconds)}"
+           ), nil},
+          {"Agent waiting for a permission decision",
+           if(@attention.permission_waits > 0,
+             do: "#{Float.round(@attention.permission_wait_hours, 1)} h",
+             else: "–"
+           ),
+           if(@attention.median_permission_wait_seconds,
+             do: "median #{duration(@attention.median_permission_wait_seconds)}"
            ), nil}
         ]} />
         <.how id="human-attention-how">
           <p>
-            A short prompt such as "continue" is a push to an agent that stopped. Waiting is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
+            A short prompt such as "continue" is a push to an agent that stopped. Waiting for a reply is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
+          </p>
+          <p id="permission-wait-note">
+            Waiting for a permission decision is the time from a permission prompt to the decision by hand, inside a turn. It is not part of the wait for a reply. {@attention.permission_waits} of {@attention.permission_prompts} prompts have a wait time. The others miss the PermissionRequest hook or the OpenTelemetry decision.
           </p>
         </.how>
         <.link

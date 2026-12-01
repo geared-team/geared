@@ -446,7 +446,7 @@ defmodule Geared.RollupsTest do
 
     # A backfill builds the same rows again, in day batches.
     for t <-
-          ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_turns session_spans session_savings),
+          ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_hour_prompts session_turns session_spans session_savings),
         do: Repo.query!("DELETE FROM #{t}")
 
     Repo.query!("UPDATE rollup_state SET backfill_before = $1 WHERE id = 1", [DateTime.utc_now()])

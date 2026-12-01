@@ -9,9 +9,12 @@ defmodule Geared.Analytics.Attention do
   - Approvals: permission prompts that a person approved by hand, from
     `Geared.Analytics.Permissions.approvals_by_hand/1`, the count of every
     page.
-  - Waiting: the human response time of `Geared.Analytics.Timing`, from the
+  - Waiting for a reply: the human response time of `Geared.Analytics.Timing`, from the
     end of a turn to the human action that answers it. A wait of more than 15 minutes
     is time away, so it is not in the waits.
+  - Waiting for a permission decision: the measured waits of the permission
+    prompts (`Geared.Analytics.Permissions.waits/1`). A prompt stops the
+    agent inside a turn, so this time is not part of the wait for a reply.
   - Work type: each session gets one type from its tool calls and commits.
   """
 
@@ -22,6 +25,7 @@ defmodule Geared.Analytics.Attention do
     p = Timing.prompts(filters)
 
     approvals = Geared.Analytics.Permissions.approvals_by_hand(filters)
+    permission = Geared.Analytics.Permissions.waits(filters)
 
     [%{sessions: sessions}] =
       Rollups.all(
@@ -39,7 +43,11 @@ defmodule Geared.Analytics.Attention do
       approvals_per_session: if(sessions > 0, do: approvals / sessions),
       wait_hours: p.wait_seconds / 3600,
       waits: p.waits,
-      median_wait_seconds: p.median_wait_seconds
+      median_wait_seconds: p.median_wait_seconds,
+      permission_wait_hours: permission.wait_seconds / 3600,
+      permission_waits: permission.waited,
+      permission_prompts: permission.prompts,
+      median_permission_wait_seconds: permission.median_seconds
     }
   end
 
