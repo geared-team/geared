@@ -3,7 +3,9 @@ defmodule GearedWeb.ExportController do
   The CSV export of the tables (`GearedWeb.Table`). A table gets all rows
   of the same query as its page, without pages: the same access rules
   (`Geared.Accounts.analytics_filters/3`), range, filters and sort. The
-  `export/3` function of the page gives the rows.
+  `export/3` function of the page gives the rows. `cost-lines` is the
+  long file of the spend page, one row for each day, person, team, agent,
+  model, repository and token type (`Geared.Analytics.CostLines`).
 
   The file goes out in parts of 1,000 lines, so a large file does not
   wait for its last line. `GearedWeb.Table.csv/2` rounds every number.
@@ -24,6 +26,7 @@ defmodule GearedWeb.ExportController do
     "toolset" => {GearedWeb.ToolsetLive, :team, "30d"},
     "permissions" => {GearedWeb.PermissionsLive, :team, "30d"},
     "spend" => {GearedWeb.DashboardLive, :team, "30d"},
+    "cost-lines" => {GearedWeb.DashboardLive, :team, "30d"},
     "supervision" => {GearedWeb.AttentionLive, :team, "30d"},
     "tool-failures" => {GearedWeb.ToolFailuresLive, :person, "30d"},
     "configs" => {GearedWeb.PracticesLive, :team, "90d"},

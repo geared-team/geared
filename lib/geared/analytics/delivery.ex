@@ -115,6 +115,18 @@ defmodule Geared.Analytics.Delivery do
     for {id, r} <- work ++ start, r == repo, uniq: true, do: id
   end
 
+  @doc """
+  The repositories of the main sessions `ids` by the rule of this module,
+  as `{session_id, repo}` pairs: the repositories of the commits and pull
+  requests of a session, else the repository where it started. A session
+  without them has no pair. The cost lines read them
+  (`Geared.Analytics.CostLines`).
+  """
+  def session_repo_pairs(ids) do
+    {work, start} = session_repos(commits(ids), links(ids), starts(ids))
+    work ++ start
+  end
+
   # The pairs `{session_id, repo}` of the work in a repository (commits and
   # pull request links), and of the start repository of the sessions
   # without work in a repository.
