@@ -18,7 +18,7 @@ Starting questions: What did we spend this month, by team, agent and model, and 
 
 An internal tools engineer (developer productivity, platform). They own the shared agent setup: the skills everyone uses, CLAUDE.md and agent configuration, MCP servers, permission rules, hooks and CI integration. Their job is to remove friction and raise everyone's throughput. They want to find where people fight the agents (approvals by hand, failing tools, relay prompts like "continue", long waits, context bloat), which skills and MCP servers people use and whether they pay off, which configurations work best, whether a rollout reached people and changed anything, and what to fix next. They look at sessions in detail.
 
-Starting questions: Which permission prompts should become allow rules? Which tools fail most and cost turns? Which skills are used, by whom, and do they pay off or waste context? Which skills are installed but never used? What fills the context? Which configuration or MCP setup goes with better outcomes? Did my skill rollout reach the teams and change Leverage or Cost? Where do agents wait for people? What do I fix first this sprint?
+Starting questions: Which permission prompts should become allow rules? Which tools fail most and cost turns? Which skills are used, by whom, and do they pay off or waste context? Which skills are installed but never used? What fills the context? Which configuration or MCP setup goes with better outcomes? Did my skill rollout reach the teams and change what they deliver or what it costs? Where do agents wait for people? What do I fix first this sprint?
 
 ## adoption: adoption-focused engineering manager
 
@@ -26,4 +26,4 @@ An engineering manager of one team of 8 who wants to help each person adopt AI c
 
 Starting questions: Who uses agents daily, now and then, or not at all, and is this changing? What do my strongest users do that others do not? Who is stuck, and on what? Did this person improve after our pairing session? Which skills does each person use? What can I bring to a one-on-one? What does each engineer see about themselves, and would they feel watched? Does the product work for a team of 8?
 
-Extra focus: /people, /people/<person>, /people?view=team, /skills, /attention, /labels, /sessions/<id>, and the role question. Without logins, read `lib/geared_web/live/person_live.ex`, `people_live.ex`, `lib/geared_web/user_auth.ex` and the access code to describe what a member and a lead see, and say that the answer comes from the code.
+Extra focus: /adoption, /people/<person>, /toolset?kind=skill, /attention, /sessions/<id>, and the role question. Without logins, read `lib/geared_web/live/person_live.ex`, `people_live.ex` (the /adoption page), `lib/geared_web/user_auth.ex` and the access code to describe what a member and a lead see, and say that the answer comes from the code.
