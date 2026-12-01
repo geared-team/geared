@@ -190,11 +190,55 @@ defmodule GearedWeb.DashboardLiveTest do
 
     # The export follows the switch and keeps the footer rows last.
     csv = conn |> get("/export/spend?range=7d&split=issue") |> response(200)
-    assert csv =~ "Issue,Pull requests,Merged,Spend (USD)\r\nENG-7,1,1,1.5\r\nENG-8,1,1,1.5\r\n"
+
+    assert csv =~
+             "Issue,Pull requests,Merged,Spend (USD),Estimated (USD)\r\nENG-7,1,1,1.5,0.0\r\nENG-8,1,1,1.5,0.0\r\n"
 
     csv = conn |> get("/export/spend?range=7d&split=repo&sort=spend&dir=asc") |> response(200)
-    assert csv =~ "acme/api,1,3.0,66.6"
-    assert csv =~ ~r/Unassigned,,1.5,33.3\d*\r\nAll sessions,,4.5,\r\n$/
+    assert csv =~ "acme/api,1,3.0,0.0,66.6"
+    assert csv =~ ~r/Unassigned,,1.5,0.0,33.3\d*\r\nAll sessions,,4.5,0.0,\r\n$/
+  end
+
+  test "the Spend table and its CSV mark the estimated cost", %{conn: conn} do
+    claude_request("c1", nil, 3.0, "ana@acme.dev")
+
+    # Codex sends tokens and no cost: 1M input tokens of gpt-5.6-terra at
+    # $2 per million is an estimate of $2.00.
+    Geared.Activity.insert(Geared.Activity.Event, [
+      %{
+        source: "otel",
+        source_key: "codex-estimated",
+        agent: "codex",
+        name: "codex.sse_event",
+        kind: "request",
+        session_id: "x1",
+        time: DateTime.add(DateTime.utc_now(), -3600),
+        data: %{"model" => "gpt-5.6-terra", "input_tokens" => 1_000_000},
+        attributes: %{"user.email" => "bo@acme.dev"}
+      }
+    ])
+
+    assert rows(conn, "") == [
+             ["Person", "Spend (USD)", "Estimated (USD)", "Share of spend (%)"],
+             ["ana@acme.dev", "$3.00", "–", "60.0%"],
+             ["bo@acme.dev", "$2.00", "$2.00", "40.0%"],
+             ["Unassigned", "$0.00", "–", "0.0%"]
+           ]
+
+    assert ["gpt-5.6-terra", "Codex", "1.0M", "$2.00", "$2.00"] in rows(conn, "&split=model")
+
+    csv = conn |> get("/export/spend?range=7d&split=model") |> response(200)
+    assert csv =~ "Model,Agent,Tokens,Spend (USD),Estimated (USD)\r\n"
+    assert csv =~ "gpt-5.6-terra,Codex,1000000,2.0,2.0\r\n"
+    assert csv =~ "claude-sonnet-5-5,Claude Code,1000,3.0,0.0\r\n"
+
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d")
+
+    assert has_element?(
+             view,
+             "#spend-priced-estimated",
+             "$2.00 (40%) of the spend is an estimate"
+           )
   end
 
   test "the switch keeps the drill links and resets the sort", %{conn: conn} do
@@ -240,8 +284,8 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#seats-claude_code", "3")
 
     csv = conn |> get("/export/spend?range=7d") |> response(200)
-    assert csv =~ "ana@acme.dev,3.0,75.0"
-    assert csv =~ "Unassigned,1.0,25.0"
+    assert csv =~ "ana@acme.dev,3.0,0.0,75.0"
+    assert csv =~ "Unassigned,1.0,0.0,25.0"
 
     member = Geared.AccountsFixtures.user_fixture(email: "bo@acme.dev", role: "member")
     member_conn = log_in_user(build_conn(), member)

@@ -64,8 +64,9 @@ defmodule GearedWeb.ExportControllerTest do
 
     {header, rows} = csv(conn, href)
 
-    # The CSV headers are the headers of the table on the page.
-    assert header ==
+    # The CSV headers are the headers of the table on the page. The page
+    # marks an estimated cost under the cost, and the CSV has a column.
+    assert List.delete(header, "Estimated (USD)") ==
              view
              |> render()
              |> LazyHTML.from_fragment()

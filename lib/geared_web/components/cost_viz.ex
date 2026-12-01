@@ -65,14 +65,23 @@ defmodule GearedWeb.CostViz do
   attr :class, :string, default: nil
 
   @doc """
-  The priced coverage of a spend total: the share of the tokens with a cost
-  at API list price, and the sessions without a cost by agent.
+  The priced coverage of a spend total: the share of the sessions with a
+  cost, the share of the tokens with a cost when it is below 100%, the part
+  of the spend that is an estimate, and the sessions without a cost by
+  agent. A session without tokens (Cursor without OpenTelemetry) has no
+  cost, so the sessions share counts it.
   """
   def priced(assigns) do
     ~H"""
     <p id={@id} class={["text-xs text-muted-foreground", @class]}>
-      <span :if={@priced.share} id={"#{@id}-share"}>
-        {priced_share(@priced.share)} of the tokens have a cost at API list price.
+      <span :if={@priced.session_share} id={"#{@id}-sessions"}>
+        {sessions_priced(@priced)}
+      </span>
+      <span :if={@priced.share && @priced.share < 1} id={"#{@id}-share"}>
+        {priced_share(@priced.share)} of the tokens have a cost.
+      </span>
+      <span :if={@priced.estimated > 0} id={"#{@id}-estimated"}>
+        {usd(@priced.estimated)} ({priced_share(@priced.estimated / @priced.cost)}) of the spend is an estimate from tokens and list prices.
       </span>
       <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
         {agent_label(u.agent)}: {u.sessions} {if u.sessions == 1,
@@ -82,6 +91,12 @@ defmodule GearedWeb.CostViz do
     </p>
     """
   end
+
+  defp sessions_priced(%{session_share: 1.0, sessions: 1}), do: "The session has a cost."
+  defp sessions_priced(%{session_share: 1.0, sessions: n}), do: "All #{n} sessions have a cost."
+
+  defp sessions_priced(%{session_share: share, sessions: n}),
+    do: "#{round(share * n)} of #{n} sessions (#{priced_share(share)}) have a cost."
 
   # A share under 100% never rounds up to 100%.
   defp priced_share(share) when share < 1 and share >= 0.995, do: ">99%"

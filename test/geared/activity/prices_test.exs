@@ -1,0 +1,143 @@
+defmodule Geared.Activity.PricesTest do
+  # The tests change the price list of the application and run the rollup
+  # job, which holds the rollup lock until the end of the test transaction.
+  use Geared.DataCase, async: false
+
+  alias Geared.{Analytics, Ingest, Repo, Rollups}
+
+  defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
+
+  # A Codex request of `model` at `at` through OpenTelemetry: 1M input
+  # tokens and 100k output tokens.
+  defp codex_request(session, model, at) do
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+                  "body" => %{"stringValue" => "codex.sse_event"},
+                  "attributes" =>
+                    Enum.map(
+                      [
+                        "conversation.id": session,
+                        "user.email": "ana@acme.dev",
+                        "event.kind": "response.completed",
+                        model: model,
+                        input_token_count: 1_000_000,
+                        output_token_count: 100_000
+                      ],
+                      fn {k, v} -> attr(k, v) end
+                    )
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
+  defp put_prices(extra) do
+    prices = Application.get_env(:geared, :model_prices)
+    on_exit(fn -> Application.put_env(:geared, :model_prices, prices) end)
+    Application.put_env(:geared, :model_prices, Map.merge(prices, extra))
+  end
+
+  # The stored rows of the session, not the raw rows of a page edge.
+  defp stored(session) do
+    %{rows: [[cost, estimated]]} =
+      Repo.query!(
+        "SELECT sum(cost), sum(estimated_cost) FROM session_hours WHERE session_id = $1",
+        [session]
+      )
+
+    %{rows: [[model_estimated]]} =
+      Repo.query!(
+        "SELECT sum(estimated_cost) FROM session_hour_models WHERE session_id = $1",
+        [session]
+      )
+
+    %{cost: cost, estimated: estimated, model_estimated: model_estimated}
+  end
+
+  test "a Codex request with no price at ingest gets a cost after the price is added" do
+    codex_request("x1", "gpt-later", DateTime.add(DateTime.utc_now(), -2 * 3600))
+    Rollups.run()
+    Rollups.reprice()
+
+    assert %{cost: nil, estimated: nil} = stored("x1")
+
+    # $2 and $10 per million input and output tokens: $2 + $1.
+    put_prices(%{"gpt-later" => {2.0, 0.2, 10.0}})
+    assert Rollups.reprice() == 1
+
+    assert %{cost: cost, estimated: estimated, model_estimated: model_estimated} = stored("x1")
+    assert_in_delta cost, 3.0, 1.0e-9
+    assert_in_delta estimated, 3.0, 1.0e-9
+    assert_in_delta model_estimated, 3.0, 1.0e-9
+
+    # The fingerprint of the build is stored, so the next run does nothing.
+    assert Rollups.reprice() == 0
+  end
+
+  test "a price with an effective date applies only to usage after that date" do
+    from = Date.add(Date.utc_today(), -2)
+    midnight = DateTime.new!(from, ~T[00:00:00])
+
+    put_prices(%{"gpt-dated" => [{nil, {1.0, 0.1, 10.0}}, {from, {2.0, 0.2, 20.0}}]})
+
+    codex_request("before", "gpt-dated", DateTime.add(midnight, -3600))
+    codex_request("after", "gpt-dated", DateTime.add(midnight, 3600))
+    Rollups.run()
+
+    # Before: $1 + $1. After: $2 + $2.
+    assert_in_delta stored("before").cost, 2.0, 1.0e-9
+    assert_in_delta stored("after").cost, 4.0, 1.0e-9
+
+    # The session page and the raw rows of a window inside one hour use the
+    # same rule.
+    assert_in_delta Analytics.Sessions.session("before", %{teams: :all}).cost, 2.0, 1.0e-9
+    assert_in_delta Analytics.Sessions.session("after", %{teams: :all}).cost, 4.0, 1.0e-9
+
+    for {at, cost} <- [{-3600, 2.0}, {3600, 4.0}] do
+      t = DateTime.add(midnight, at)
+      filters = %{since: DateTime.add(t, -1800), until: DateTime.add(t, 1800), teams: :all}
+      assert Rollups.split(filters) |> then(fn {h1, h2} -> h1 == h2 end)
+      assert_in_delta Analytics.headline(filters).cost, cost, 1.0e-9
+    end
+
+    # The estimates of the savings use the price of today.
+    assert_in_delta Geared.Activity.Prices.estimate("gpt-dated", %{"input_tokens" => 1_000_000}),
+                    2.0,
+                    1.0e-9
+  end
+
+  test "the coverage counts a Cursor session without a cost, also with all tokens priced" do
+    codex_request("x1", "gpt-5.6-terra", DateTime.add(DateTime.utc_now(), -3600))
+
+    # Cursor sends hooks, but no tokens and no cost.
+    Ingest.hook(%{"conversation_id" => "k1", "hook_event_name" => "stop"}, %{
+      "x-geared-agent" => "cursor"
+    })
+
+    now = DateTime.utc_now()
+    priced = Analytics.priced(%{since: DateTime.add(now, -86_400), until: now, teams: :all})
+
+    assert priced.share == 1.0
+    assert priced.sessions == 2
+    assert priced.session_share == 0.5
+
+    html =
+      Phoenix.LiveViewTest.rendered_to_string(
+        GearedWeb.CostViz.priced(%{id: "p", priced: priced, class: nil})
+      )
+
+    assert html =~ "1 of 2 sessions (50%) have a cost."
+    assert html =~ "Cursor: 1 session without a cost."
+    assert html =~ "of the spend is an estimate from tokens and list prices."
+    refute html =~ "of the tokens"
+  end
+end

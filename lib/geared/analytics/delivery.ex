@@ -71,28 +71,41 @@ defmodule Geared.Analytics.Delivery do
 
   @doc """
   The cost of the sessions of the window by repository and by agent, the
-  spend page shows it. Returns `%{total, repos, agents}`: `total` is the
-  cost of all sessions, and `repos` and `agents` are allocations
-  (`Geared.Analytics.Allocation.split/4`) of rows with `name`, `sessions`
-  and `cost`. The rows have the highest cost first.
+  spend page shows it. Returns `%{total, estimated, repos, agents}`:
+  `total` is the cost of all sessions, `estimated` the part of it that is
+  an estimate, and `repos` and `agents` are allocations
+  (`Geared.Analytics.Allocation.split/4`) of rows with `name`, `sessions`,
+  `cost` and `estimated`, the part of the cost that is an estimate. The
+  rows have the highest cost first.
   """
   def cost_split(filters) do
     sessions = sessions(filters)
     ids = Map.keys(sessions)
     costs = session_costs(ids)
+    estimates = Geared.Rollups.session_costs(ids, "estimated_cost")
     total = stage(:all, "Sessions", ids, costs).cost || 0.0
     {work, start} = session_repos(commits(ids), links(ids), starts(ids))
     pairs = work ++ start
     repo_cost = split_cost(pairs, costs)
+    repo_estimate = split_cost(pairs, estimates)
 
     repos =
       for {repo, ps} <- Enum.group_by(pairs, &elem(&1, 1)),
-          do: %{name: repo, sessions: length(ps), cost: repo_cost[repo]}
+          do: %{
+            name: repo,
+            sessions: length(ps),
+            cost: repo_cost[repo],
+            estimated: repo_estimate[repo]
+          }
 
     agents =
       for {agent, ids} <- Enum.group_by(ids, &sessions[&1].agent) do
-        priced = for id <- ids, c = costs[id], do: c
-        %{name: agent, sessions: length(ids), cost: if(priced != [], do: Enum.sum(priced))}
+        %{
+          name: agent,
+          sessions: length(ids),
+          cost: sum_cost(ids, costs),
+          estimated: sum_cost(ids, estimates)
+        }
       end
 
     split = fn rows ->
@@ -101,7 +114,12 @@ defmodule Geared.Analytics.Delivery do
       |> Allocation.split(total, & &1.name, & &1.cost)
     end
 
-    %{total: total, repos: split.(repos), agents: split.(agents)}
+    %{
+      total: total,
+      estimated: sum_cost(ids, estimates),
+      repos: split.(repos),
+      agents: split.(agents)
+    }
   end
 
   @doc """
@@ -124,15 +142,13 @@ defmodule Geared.Analytics.Delivery do
     {work, for({id, repo} <- starts, not MapSet.member?(worked, id), do: {id, repo})}
   end
 
-  defp stage(key, label, ids, costs) do
-    priced = for id <- ids, c = costs[id], do: c
+  defp stage(key, label, ids, costs),
+    do: %{key: key, label: label, sessions: Enum.count(ids), cost: sum_cost(ids, costs)}
 
-    %{
-      key: key,
-      label: label,
-      sessions: Enum.count(ids),
-      cost: if(priced != [], do: Enum.sum(priced))
-    }
+  # The cost of the sessions `ids`, nil when none has a cost.
+  defp sum_cost(ids, costs) do
+    priced = for id <- ids, c = costs[id], do: c
+    if priced != [], do: Enum.sum(priced)
   end
 
   # Median hours for three steps: session start to its first commit, the

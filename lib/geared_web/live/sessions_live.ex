@@ -45,6 +45,7 @@ defmodule GearedWeb.SessionsLive do
       %{key: "duration", label: "Duration (min)", numeric: true, csv: &minutes(&1.duration)},
       %{key: "human", label: "Human time (min)", numeric: true, csv: &minutes(&1.human)},
       %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost},
+      %{key: "estimated", label: "Estimated (USD)", numeric: true, csv: &(&1.estimated || 0.0)},
       %{key: "commits", label: "Commits", numeric: true, csv: & &1.commits},
       %{key: "pull_requests", label: "Pull requests", numeric: true, csv: & &1.pull_requests}
     ]
@@ -139,6 +140,7 @@ defmodule GearedWeb.SessionsLive do
       assign(socket,
         rows: page.rows,
         cost: page.cost,
+        estimated: page.estimated,
         table: table,
         form:
           to_form(
@@ -227,6 +229,13 @@ defmodule GearedWeb.SessionsLive do
         <p class="mt-3 text-xs text-muted-foreground">
           The start, the duration, the human time and the cost count only the part of each session in this range.
         </p>
+        <p
+          :if={(@estimated || 0) > 0}
+          id="sessions-estimated"
+          class="mt-1 text-xs text-muted-foreground"
+        >
+          {usd(@estimated)} of the cost is an estimate from tokens and list prices. These sessions show "estimated" under the cost.
+        </p>
       </.card>
     </Layouts.app>
     """
@@ -267,7 +276,11 @@ defmodule GearedWeb.SessionsLive do
   def sessions_table(assigns) do
     assigns =
       assign(assigns,
-        columns: Enum.filter(columns(), &(&1.key != "team" or assigns.teams?)),
+        columns:
+          Enum.filter(
+            columns(),
+            &((&1.key != "team" or assigns.teams?) and &1.key != "estimated")
+          ),
         query: DateRange.query(assigns.range)
       )
 
@@ -335,6 +348,14 @@ defmodule GearedWeb.SessionsLive do
             <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.human)}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">
               {if row.cost, do: usd(row.cost), else: "–"}
+              <span
+                :if={(row.estimated || 0) > 0}
+                id={"estimated-#{row.session_id}"}
+                class="block text-muted-foreground"
+                title="Estimated from tokens and list prices"
+              >
+                estimated
+              </span>
             </td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{row.commits}</td>
             <td class="py-2.5 text-right tabular-nums">{row.pull_requests}</td>

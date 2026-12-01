@@ -59,12 +59,13 @@ defmodule Geared.Analytics.Outcomes do
   end
 
   @doc """
-  The spend by issue key (`issues/3`) of the agent pull requests of the
+  The spend by issue key (`issues/4`) of the agent pull requests of the
   window, by the rule of `outcomes/1`. The spend page shows it.
   """
   def spend_by_issue(filters) do
     %{pairs: pairs, costs: costs, prs: prs} = agent_links(filters)
-    issues(pairs, prs, costs)
+    ids = pairs |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    issues(pairs, prs, costs, Geared.Rollups.session_costs(ids, "estimated_cost"))
   end
 
   # The agent pull requests with a link in the window: every link of them
@@ -287,13 +288,16 @@ defmodule Geared.Analytics.Outcomes do
   split evenly across the issue keys of its pull requests. A pull request
   without a key, or without GitHub data, counts under the key nil. So the
   sum over all keys is the cost of the linked sessions, as for the cost of
-  each pull request.
+  each pull request. `estimates` maps a session to the part of its cost
+  that is an estimate, and splits the same way.
   """
-  def issues(pairs, prs, session_costs) do
+  def issues(pairs, prs, session_costs, estimates \\ %{}) do
     keyed =
       for {session, url} <- Enum.uniq(pairs), key <- keys(prs[url]), do: {session, url, key}
 
-    cost = split_cost(Enum.map(keyed, fn {s, _url, key} -> {s, key} end), session_costs)
+    key_pairs = Enum.map(keyed, fn {s, _url, key} -> {s, key} end)
+    cost = split_cost(key_pairs, session_costs)
+    estimated = split_cost(key_pairs, estimates)
 
     keyed
     |> Enum.group_by(&elem(&1, 2), &elem(&1, 1))
@@ -304,7 +308,8 @@ defmodule Geared.Analytics.Outcomes do
         key: key,
         prs: length(urls),
         merged: Enum.count(urls, &(prs[&1] && prs[&1].state == "merged")),
-        cost: cost[key]
+        cost: cost[key],
+        estimated: estimated[key]
       }
     end)
     |> Enum.sort_by(&{&1.key == nil, -(&1.cost || 0), &1.key})
