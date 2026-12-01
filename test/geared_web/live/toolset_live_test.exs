@@ -319,6 +319,32 @@ defmodule GearedWeb.ToolsetLiveTest do
       assert has_element?(view, "#answer-text", "No MCP call with a server name in this period.")
     end
 
+    test "the skill list coverage names each agent, with Claude Code first", %{conn: conn} do
+      Geared.Ingest.hook(
+        %{
+          "session_id" => "x1",
+          "hook_event_name" => "UserPromptSubmit",
+          "prompt_id" => "p1",
+          "user_email" => "wren@acme.com"
+        },
+        %{
+          "x-geared-agent" => "codex",
+          "x-geared-time" => "#{System.system_time(:millisecond) - 60_000}"
+        }
+      )
+
+      {:ok, view, _} = live(conn, ~p"/toolset?kind=skill")
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "#skills-coverage",
+               "Claude Code: 2 of 2 people. Codex: 0 of 1 people."
+             )
+
+      assert has_element?(view, "#skills-health")
+    end
+
     test "show installed and run and cost to a lead, without the comparison" do
       lead = user_fixture(role: "lead", teams: ["design"])
       {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/toolset?kind=skill")

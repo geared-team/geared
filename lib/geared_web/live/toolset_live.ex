@@ -282,11 +282,16 @@ defmodule GearedWeb.ToolsetLive do
   defp kind_answer("mcp", data), do: mcp_answer(data.kind.rows)
   defp kind_answer(_kind, data), do: answer(data.now, data.before)
 
-  defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, _filters) do
+  defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, filters) do
     by_cost = rows |> Enum.filter(&(&1.cost && &1.cost > 0)) |> Enum.sort_by(&(-&1.cost))
     a = page.aggregates
 
-    assign(socket,
+    socket
+    # The coverage reads every event of the window, so it loads after the page.
+    |> assign_async(:coverage, fn ->
+      {:ok, %{coverage: Geared.Analytics.Health.coverage(filters, :skills)}}
+    end)
+    |> assign(
       a: a,
       installed: Enum.take(a.skills, @chart_rows),
       loads: loads,
@@ -473,7 +478,7 @@ defmodule GearedWeb.ToolsetLive do
           gap={@gap}
           bucket={@bucket}
         />
-        <.skill_notes :if={@kind == "skill"} a={@a} />
+        <.skill_notes :if={@kind == "skill"} a={@a} coverage={@coverage} />
       </.card>
     </Layouts.app>
     """
@@ -856,18 +861,21 @@ defmodule GearedWeb.ToolsetLive do
   end
 
   attr :a, :map, required: true
+  attr :coverage, Phoenix.LiveView.AsyncResult, required: true
 
   defp skill_notes(assigns) do
     ~H"""
-    <p id="skills-coverage" class="mt-3 text-xs text-muted-foreground">
-      {@a.reporting} of {@a.active} active people sent a list of installed skills, and only they count as installed.
-      <.link
-        :if={@a.reporting < @a.active}
-        id="skills-health"
-        navigate={~p"/data-health"}
-        class="underline hover:text-foreground"
-      >Data health shows who does not send the skill list.</.link>
-    </p>
+    <.async_result :let={agents} assign={@coverage}>
+      <p id="skills-coverage" class="mt-3 text-xs text-muted-foreground">
+        {coverage_text(agents)}
+        <.link
+          :if={Enum.any?(agents, fn {_, p, a} -> p < a end)}
+          id="skills-health"
+          navigate={~p"/data-health"}
+          class="underline hover:text-foreground"
+        >Data health shows who does not send the skill list.</.link>
+      </p>
+    </.async_result>
     <p :if={@a.unnamed > 0} id="skills-unnamed" class="mt-2 text-xs text-muted-foreground">
       {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
     </p>
@@ -879,6 +887,24 @@ defmodule GearedWeb.ToolsetLive do
       </p>
     </.how>
     """
+  end
+
+  @doc """
+  The people who sent a list of installed skills with each agent, from
+  `Geared.Analytics.Health.coverage/2`, the same numbers as the data
+  health page. Claude Code comes first, because the installed skills come
+  from its lists only.
+  """
+  def coverage_text([]),
+    do:
+      "No person had a session start with an agent that sends a skill list in the last 30 days of the period."
+
+  def coverage_text(agents) do
+    agents = Enum.sort_by(agents, fn {agent, _, _} -> agent != "claude_code" end)
+
+    "People who sent a list of installed skills in the last 30 days of the period: " <>
+      GearedWeb.HealthLive.agents_line(agents) <>
+      " Only the Claude Code lists count as installed."
   end
 
   defp count(n, noun), do: count(n, noun, "#{noun}s")

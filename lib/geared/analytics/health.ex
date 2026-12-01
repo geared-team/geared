@@ -122,7 +122,8 @@ defmodule Geared.Analytics.Health do
   person), `agents`, `teams`, `versions` (the newest version of each
   agent), `last_seen` and `signals`: a map from each signal key to
   `%{state: :present | :missing | :unknown, at: time or nil, missing:
-  agents}`, where `missing` lists the agents that miss the signal.
+  agents, agents: %{agent => state}}`, where `missing` lists the agents
+  that miss the signal and `agents` has the state of each agent.
   """
   def rows(filters), do: rows(filters, nil)
 
@@ -187,7 +188,8 @@ defmodule Geared.Analytics.Health do
     %{
       state: state,
       at: latest(Enum.map(sessions, &arrived(key, &1))),
-      missing: Enum.sort(missing)
+      missing: Enum.sort(missing),
+      agents: Map.new(agents)
     }
   end
 
@@ -248,6 +250,40 @@ defmodule Geared.Analytics.Health do
     end)
   end
 
+  @doc """
+  For each signal, the people who send it with each agent, as `%{key =>
+  [{agent, present, applicable}]}`, where `applicable` counts the people
+  for whom the agent can send it (present or missing). A person who uses
+  two agents counts for each. An agent for whom the signal applies to
+  nobody is not in the list. Rows without a person and people without
+  data do not count. The person total of `summary/1` counts a person as
+  present only when every agent of the person sends the signal, so this
+  list names the agent behind a gap, such as Codex without a skill list.
+  """
+  def by_agent(rows) do
+    states =
+      for r <- rows,
+          r.person,
+          {key, signal} <- r.signals,
+          {agent, st} <- signal.agents,
+          agent,
+          st != :unknown,
+          do: {key, agent, st}
+
+    Map.new(@signals, fn {key, _, _, _} ->
+      counts =
+        for {^key, agent, st} <- states, reduce: %{} do
+          acc -> Map.update(acc, agent, count(st), &add(&1, count(st)))
+        end
+
+      {key, counts |> Enum.map(fn {agent, {p, a}} -> {agent, p, a} end) |> Enum.sort()}
+    end)
+  end
+
+  defp count(:present), do: {1, 1}
+  defp count(:missing), do: {0, 1}
+  defp add({p, a}, {q, b}), do: {p + q, a + b}
+
   # The event kinds that carry a signal and its chance. A session without a
   # row of these kinds is unknown for the signal, so the gap of the signal
   # reads only these rows. The other signals need every row of a session:
@@ -267,6 +303,13 @@ defmodule Geared.Analytics.Health do
     {present, applicable} = filters |> rows(@kinds[signal]) |> summary() |> Map.fetch!(signal)
     {applicable - present, applicable}
   end
+
+  @doc """
+  The people who send `signal` with each agent in the filters, as in
+  `by_agent/1`, from the rows that the signal needs.
+  """
+  def coverage(filters, signal),
+    do: filters |> rows(@kinds[signal]) |> by_agent() |> Map.fetch!(signal)
 
   # The filters with at most the last @max_days days of their window.
   defp window(%{since: since, until: until} = filters),

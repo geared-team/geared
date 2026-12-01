@@ -164,9 +164,6 @@ defmodule Geared.Analytics.SkillsTest do
     refute skill(page, "hello-dir")
     refute skill(page, "standup")
     assert page.aggregates.unnamed == 1
-    # bruno and dave sent lists. Four people were active.
-    assert page.aggregates.reporting == 2
-    assert page.aggregates.active == 4
 
     assert skill(page, "review").last_used
   end
@@ -185,7 +182,6 @@ defmodule Geared.Analytics.SkillsTest do
 
     page = Skills.page(filters())
     assert %{installed: 0, used: 1} = skill(page, "review")
-    assert page.aggregates.reporting == 0
   end
 
   test "a member sees the numbers of each team and skill" do
@@ -195,7 +191,6 @@ defmodule Geared.Analytics.SkillsTest do
 
     # deploy has one person.
     assert %{installed: 1, used: 0} = skill(page, "deploy")
-    assert page.aggregates.active == 4
   end
 
   describe "cost" do

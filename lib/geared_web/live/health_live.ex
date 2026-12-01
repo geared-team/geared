@@ -42,6 +42,7 @@ defmodule GearedWeb.HealthLive do
     assign(socket,
       rows: rows,
       summary: summary,
+      by_agent: Health.by_agent(rows),
       coverage: coverage,
       answer: answer(summary, socket.assigns.range.data_until)
     )
@@ -110,6 +111,13 @@ defmodule GearedWeb.HealthLive do
                 <span class="tabular-nums text-muted-foreground">{coverage(@summary[key])}</span>
               </div>
               <.share_bar part={elem(@summary[key], 0)} total={elem(@summary[key], 1)} />
+              <p
+                :if={length(@by_agent[key]) > 1}
+                id={"summary-#{key}-agents"}
+                class="mt-1 text-xs tabular-nums text-muted-foreground"
+              >
+                {agents_line(@by_agent[key])}
+              </p>
               <p :if={missing(@summary[key]) > 0} class="mt-1 text-xs text-muted-foreground">
                 {fix}
                 <.link navigate={"/setup##{section}"} class="underline hover:text-foreground">
@@ -295,7 +303,20 @@ defmodule GearedWeb.HealthLive do
   defp missing({present, applicable}), do: applicable - present
 
   defp coverage({_present, 0}), do: "Unknown for all people"
-  defp coverage({present, applicable}), do: "#{present} of #{applicable} people"
+
+  defp coverage({present, applicable}),
+    do: "#{present} of #{applicable} people, from every agent they use"
+
+  @doc """
+  The people who send a signal with each agent, from
+  `Geared.Analytics.Health.by_agent/1`, as one line: "Claude Code: 21 of
+  21 people. Codex: 0 of 19 people."
+  """
+  def agents_line(agents),
+    do:
+      Enum.map_join(agents, " ", fn {agent, p, a} ->
+        "#{agent_label(agent)}: #{p} of #{a} people."
+      end)
 
   @doc """
   The line of a card that is empty because people do not send `signal`:
