@@ -119,9 +119,9 @@ defmodule GearedWeb.Metrics do
       count: :requests
     },
     context_cost: %{
-      name: "Context read again",
+      name: "Conversation history",
       base:
-        "cost of the cache read tokens: the context that the model reads again on each request, at API list price",
+        "cost of the cache read tokens: the conversation so far, which the model reads again on each request, at API list price",
       short: "cache read tokens",
       unit: "USD",
       format: &Format.usd/1,

@@ -407,7 +407,7 @@ defmodule GearedWeb.PeopleSections do
           for c <- @configs,
               do: {String.slice(c.fingerprint || "none", 0, 12), "#{c.sessions} sessions"}
         }
-        empty="No configuration fingerprint in this period. The hook sends it at the start of each session."
+        empty="No configuration in this period. The hook sends it at the start of each session."
       />
     </div>
     <p class="mt-3 text-xs text-muted-foreground">

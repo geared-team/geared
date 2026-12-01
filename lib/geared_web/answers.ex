@@ -376,7 +376,7 @@ defmodule GearedWeb.Answers do
   end
 
   @doc """
-  The answer of the context page, from the cost of the context read again
+  The answer of the context page, from the cost of the conversation history
   and `total`, the cost of all token types.
   """
   def context(_now, _before, total, range, _filters) when total == 0,

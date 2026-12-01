@@ -159,20 +159,25 @@ defmodule Geared.Analytics.SessionAnatomy do
     by = Enum.group_by(waits, &elem(&1, 0), &elem(&1, 1))
 
     [
-      lane("steering", "Steering", :bars, Map.get(by, "steering", [])),
-      lane("relaying", "Relaying", :bars, Map.get(by, "relaying", [])),
-      lane("other", "Other", :bars, Map.get(by, "other", [])),
-      lane("running", "Agent running", :bars, running),
+      lane("steering", label("steering"), :bars, Map.get(by, "steering", [])),
+      lane("relaying", label("relaying"), :bars, Map.get(by, "relaying", [])),
+      lane("other", label("other"), :bars, Map.get(by, "other", [])),
+      lane("running", label("running"), :bars, running),
       lane("uncapped", "Agent running, upper bound", :bars, uncapped)
     ]
     |> Enum.reject(&(not interactive and &1.key in ~w(steering relaying other)))
   end
 
-  defp wait_title("steering"),
-    do: "Steering: the wait before a plan, correction, answer or instruction"
+  defp label(activity), do: Geared.Analytics.AttentionFlow.activity_label(activity)
 
-  defp wait_title("relaying"), do: "Relaying: the wait before a continue, retry or error paste"
-  defp wait_title("other"), do: "Other: the wait before another prompt or the session end"
+  defp wait_title("steering"),
+    do: "#{label("steering")}: the wait before a plan, correction, answer or instruction"
+
+  defp wait_title("relaying"),
+    do: "#{label("relaying")}: the wait before a continue, retry or error paste"
+
+  defp wait_title("other"),
+    do: "#{label("other")}: the wait before another prompt or the session end"
 
   # The parts of a turn outside its Agent running segment.
   defp outside(%{interactive: true, first_action: s0, running_end: f0} = t) when not is_nil(s0),

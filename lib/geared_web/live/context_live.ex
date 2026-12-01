@@ -11,7 +11,7 @@ defmodule GearedWeb.ContextLive do
 
   # The cost key of each token type, its token key, its label and color.
   @types [
-    {"cache_read", "cache_read_tokens", "Context read again (cache read)", "var(--tok-3)"},
+    {"cache_read", "cache_read_tokens", "Conversation history (cache read)", "var(--tok-3)"},
     {"cache_write", "cache_creation_tokens", "Context written (cache write)", "var(--tok-2)"},
     {"input", "input_tokens", "New input", "var(--tok-1)"},
     {"output", "output_tokens", "Output", "var(--tok-4)"}

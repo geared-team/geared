@@ -66,14 +66,25 @@ defmodule Geared.Analytics.TurnClasses do
     {"plan", "Plan", "steering"},
     {"correction", "Correction", "steering"},
     {"answer", "Answer", "steering"},
-    {"instruct", "Instruct", "steering"},
+    {"instruct", "Instruction", "steering"},
     {"continue", "Continue", "relay"},
     {"retry", "Retry", "relay"},
     {"failure_report", "Error paste", "relay"},
-    {"housekeeping", "Housekeeping", "neutral"},
+    {"housekeeping", "Session command", "neutral"},
     {"unclassified", "Unclassified", "neutral"},
-    {"agent_started", "Agent-started", "excluded"}
+    {"agent_started", "Started by an agent", "excluded"}
   ]
+
+  # The plain name of each group, for every page that shows one: the
+  # prompts that give the agent direction, the prompts that only say
+  # continue, retry or paste an error, the other prompts, and the prompts
+  # that an agent started.
+  @groups %{
+    "steering" => "Giving direction",
+    "relay" => "Continue or retry",
+    "neutral" => "Other",
+    "excluded" => "Started by an agent"
+  }
 
   @housekeeping ~w(compact clear context cost memory model config status resume rewind help exit)
 
@@ -93,6 +104,9 @@ defmodule Geared.Analytics.TurnClasses do
 
   @doc "The classes as `{class, label, group}`, by group."
   def classes, do: @classes
+
+  @doc "The plain name of a group (`steering`, `relay`, `neutral` or `excluded`)."
+  def group_label(group), do: Map.fetch!(@groups, group)
 
   @doc "The group of a class: steering, relay, neutral or excluded."
   def group(class), do: Enum.find_value(@classes, fn {c, _, g} -> c == class && g end)
