@@ -115,6 +115,11 @@ jobs:
         run: |
           chmod +x geared-x86_64-unknown-linux-musl
           version="$(./geared-x86_64-unknown-linux-musl version)"
+          # The cross build must get the commit from Cross.toml.
+          case "$version" in
+            *"+${GITHUB_SHA::12}") ;;
+            *) echo "The client version $version does not end with this commit." >&2; exit 1 ;;
+          esac
           jq -n --arg v "$version" '{version: $v, targets: {}}' > latest.json
           for file in geared-*; do
             target="${file#geared-}"
