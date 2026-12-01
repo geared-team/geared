@@ -108,7 +108,7 @@ defmodule GearedWeb.DrillTest do
     start.("c2", "0123456789abcdef")
     start.("c3", "fedcba9876543210")
 
-    {:ok, view, _html} = live(conn, ~p"/practices?range=7d")
+    {:ok, view, _html} = live(conn, ~p"/practices/configurations?range=7d")
 
     links =
       for row <- view |> doc() |> LazyHTML.query("#configs-table tbody tr") do

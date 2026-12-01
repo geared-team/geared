@@ -4,8 +4,6 @@ defmodule GearedWeb.PracticesLiveTest do
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
 
-  alias Geared.Analytics.Configs
-
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
   # The real capture of an interactive Claude Code session for each team
@@ -255,89 +253,5 @@ defmodule GearedWeb.PracticesLiveTest do
              "/practices?from=2026-11-01&to=2026-11-20"
 
     assert redirected_to(get(conn, "/configs")) == "/practices"
-  end
-
-  describe "configurations" do
-    test "the list has the configurations of the selected range, 90 days by default", %{
-      conn: conn
-    } do
-      start("s1", "0123456789abcdef", 10)
-      fresh_data()
-
-      {:ok, view, _} = live(conn, ~p"/practices")
-      assert has_element?(view, "#configs-table td", "CLAUDE.md")
-
-      {:ok, view, _} = live(conn, ~p"/practices?range=7d")
-      refute has_element?(view, "#configs-table td", "CLAUDE.md")
-    end
-
-    test "an empty list names the missing configuration and links the health page", %{
-      conn: conn
-    } do
-      sessions([{"web", "nora@example.com"}])
-
-      {:ok, view, _} = live(conn, ~p"/practices")
-      render_async(view)
-      assert has_element?(view, "#configs-gap", "Configuration: missing for 1 of 1 people.")
-      assert has_element?(view, ~s(#configs-gap a[href="/data-health"]))
-    end
-
-    test "an admin names selected configurations, and the group joins the comparisons" do
-      start("g1", "aaaaaaaaaaaaaaaa", 1)
-      start("g2", "bbbbbbbbbbbbbbbb", 1)
-      conn = admin(build_conn())
-      {:ok, view, _} = live(conn, ~p"/practices")
-      [fp_a, fp_b] = view |> doc_ids("#configs-table tbody tr") |> Enum.sort()
-
-      view |> element("#select-#{fp_a}") |> render_click()
-      view |> element("#select-#{fp_b}") |> render_click()
-      view |> form("#group-form", group: %{name: "with the security MCP"}) |> render_submit()
-
-      [group] = Configs.list_groups()
-      assert has_element?(view, "#group-names", "with the security MCP")
-      assert has_element?(view, "#practice-group-#{group.id}", "with the security MCP")
-      assert has_element?(view, "#difference-group-#{group.id}")
-
-      {:ok, sessions, _} = live(conn, ~p"/sessions?config_group=with the security MCP")
-      assert has_element?(sessions, "#session-g1")
-      assert has_element?(sessions, "#session-g2")
-
-      # A second group with the same name fails.
-      view |> element("#select-#{fp_a}") |> render_click()
-      view |> form("#group-form", group: %{name: "with the security MCP"}) |> render_submit()
-      assert has_element?(view, "#group-form", "a group has this name")
-
-      view |> element("#delete-group-#{group.id}") |> render_click()
-      assert Configs.list_groups() == []
-    end
-
-    test "a lead sees the groups, and the page refuses to save a group for a lead" do
-      start("g1", "aaaaaaaaaaaaaaaa", 1)
-      until = DateTime.utc_now()
-      filters = %{since: DateTime.add(until, -30 * 86_400), until: until, teams: :all}
-      [%{fingerprint: fp}] = Configs.configs(filters)
-      {:ok, _} = Configs.create_group(%{name: "baseline", fingerprints: [fp]})
-
-      lead = user_fixture(role: "lead", teams: ["design"])
-      {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/practices")
-
-      assert has_element?(view, "#group-names", "baseline")
-      refute has_element?(view, "#group-form")
-      refute has_element?(view, "[id^='delete-group-']")
-
-      render_hook(view, "save_group", %{"group" => %{"name" => "forged"}})
-      assert Enum.map(Configs.list_groups(), & &1.name) == ["baseline"]
-    end
-  end
-
-  # The fingerprints of the configuration rows, from their DOM IDs.
-  defp doc_ids(view, selector) do
-    view
-    |> render()
-    |> LazyHTML.from_fragment()
-    |> LazyHTML.query(selector)
-    |> Enum.map(fn row ->
-      row |> LazyHTML.attribute("id") |> hd() |> String.trim_leading("config-")
-    end)
   end
 end
