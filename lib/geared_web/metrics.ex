@@ -131,8 +131,9 @@ defmodule GearedWeb.Metrics do
     },
     active_people: %{
       name: "Active people",
-      base: "people with at least one session in the period",
-      short: "with a session",
+      base:
+        "people with at least one active day in the period: a human prompt or an approval by hand",
+      short: "with an active day",
       unit: "people",
       format: &Format.int/1,
       direction: :up,

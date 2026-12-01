@@ -357,15 +357,28 @@ defmodule GearedWeb.Answers do
   def spend_forecast(_burn), do: nil
 
   @doc """
-  The answer of the adoption page. `regular` is the count of active people
-  in the regular or daily stage (`Geared.Analytics.Stages`).
+  The answer of the adoption page. `now` and `before` are the people with
+  an active day (`Geared.Analytics.People.people/1`), `regular` is the
+  count of people in the regular or daily stage
+  (`Geared.Analytics.Stages`), and `agent_only` the people with sessions
+  but no active day, who do not count as users.
   """
-  def adoption(now, before, regular, range, filters) do
+  def adoption(now, before, regular, agent_only, range, filters) do
     {_, min} = List.keyfind(Geared.Analytics.Stages.cuts(), "regular", 0)
     days = DateRange.trailing(range, "#{Geared.Analytics.Stages.window_days()} days")
 
-    "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} used them on #{min} or more days in the #{days}."
+    "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} used them on #{min} or more days in the #{days}." <>
+      agent_only_part(agent_only)
   end
+
+  defp agent_only_part(0), do: ""
+
+  defp agent_only_part(n),
+    do:
+      " #{others(n)} had sessions, but no human prompt and no approval by hand, so they do not count."
+
+  defp others(1), do: "1 other person"
+  defp others(n), do: "#{Metrics.format(:active_people, n)} other people"
 
   defp people(1), do: "1 person"
   defp people(n), do: "#{Metrics.format(:active_people, n)} people"

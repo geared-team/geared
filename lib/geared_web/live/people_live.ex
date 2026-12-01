@@ -9,13 +9,20 @@ defmodule GearedWeb.PeopleLive do
      freshness line.
   3. Breakdown: the active people per week and the adoption stages, and
      the numbers by team when the org uses teams.
-  4. Rows: the numbers of each person, with the stage and small bars for
-     the human time and the deliveries, with pages and a CSV export.
+  4. Rows: each person with their adoption first (the stage, the active
+     days, the weekly bars and the practices), then the totals with small
+     bars, with pages and a CSV export. The outcome ratios show only with
+     the "Show outcomes" switch (`outcomes=1`).
   5. The people who offer help.
 
   Only a lead or an admin opens the page: a member goes to their own
   person page. The table sorts by name until the viewer picks a column, so
   the page does not open on a rank.
+
+  The page is also the list of people behind each count of people: with
+  `stage` (and `stage_team` when teams are on), `installed` or `ran` (a
+  skill), the table shows exactly the people of that count
+  (`people_filter/3`).
   """
 
   use GearedWeb, :live_view
@@ -23,7 +30,7 @@ defmodule GearedWeb.PeopleLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Accounts, Activity, Analytics}
-  alias Geared.Analytics.{People, Practices, Stages}
+  alias Geared.Analytics.{People, Practices, Skills, Stages}
   alias GearedWeb.{Answers, Charts, PageAnswer, PeopleSections, Table}
 
   @impl true
@@ -40,6 +47,8 @@ defmodule GearedWeb.PeopleLive do
     [
       %{key: "person", label: "Person", numeric: false, csv: & &1.person},
       %{key: nil, label: "Team", numeric: false, csv: & &1.team},
+      %{key: "stage", label: "Stage", numeric: true, csv: &(&1.stage && Stages.label(&1.stage))},
+      %{key: "days", label: "Active days", numeric: true, csv: & &1.days},
       %{
         key: "leverage",
         label: "Changes per human hour",
@@ -75,12 +84,16 @@ defmodule GearedWeb.PeopleLive do
   @doc "All rows of the people table for `params`, for the CSV export. A member gets no rows."
   def export(range, %{person: nil} = access, params) do
     filters = DateRange.filters(range, access)
-    teams = Map.new(Analytics.people(filters).people, &{&1.person, &1.team})
+    p = Analytics.people(filters)
+    teams = Map.new(p.people, &{&1.person, &1.team})
+    adoption = Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team}))
     t = table(params)
 
     rows =
       filters
       |> People.numbers()
+      |> only(people_filter(params, filters, adoption))
+      |> PeopleSections.with_adoption(adoption.persons, Practices.by_person(filters))
       |> PeopleSections.sort(t.sort, t.dir)
       |> Enum.map(&Map.put(&1, :team, teams[&1.person]))
 
@@ -89,17 +102,67 @@ defmodule GearedWeb.PeopleLive do
 
   def export(_range, _access, _params), do: :error
 
-  defp table(params), do: Table.params(params, columns(), {"person", "asc"})
+  # Without the switch, an outcome ratio is no sort key, so the table
+  # never sorts by a hidden column.
+  defp table(params) do
+    hidden = if outcomes?(params), do: [], else: PeopleSections.outcome_keys()
+    params = if params["sort"] in hidden, do: Map.drop(params, ~w(sort dir)), else: params
+    Table.params(params, columns(), {"person", "asc"})
+  end
+
+  defp outcomes?(params), do: params["outcomes"] == "1"
+
+  @doc """
+  The people of one count of people of the URL `params`, as
+  `%{label, names}`, or nil without a people filter. The names come from
+  the same data as the count, so the list has exactly that many people:
+
+  - `stage`: the people in the stage (`Geared.Analytics.People.adoption/2`),
+    and with `stage_team` only the people that count for that team (`none`
+    for the sessions without a team).
+  - `installed` and `ran`: the people who installed or ran the skill
+    (`Geared.Analytics.Skills.people/2`).
+  """
+  def people_filter(%{"stage" => stage} = params, _filters, adoption) do
+    if stage in Stages.stages() do
+      team = params["stage_team"]
+      names = for {_key, p} <- adoption.persons, p.stage == stage, in_team?(p, team), do: p.person
+      %{label: stage_label(stage, team), names: Enum.sort(names)}
+    end
+  end
+
+  def people_filter(%{"installed" => skill}, filters, _adoption) when skill != "",
+    do: %{label: "Installed #{skill}", names: Skills.people(filters, skill).installed}
+
+  def people_filter(%{"ran" => skill}, filters, _adoption) when skill != "",
+    do: %{label: "Ran #{skill}", names: Skills.people(filters, skill).ran}
+
+  def people_filter(_params, _filters, _adoption), do: nil
+
+  defp in_team?(_person, team) when team in [nil, ""], do: true
+  defp in_team?(person, "none"), do: nil in person.teams
+  defp in_team?(person, team), do: team in person.teams
+
+  defp stage_label(stage, team) when team in [nil, ""], do: Stages.label(stage)
+  defp stage_label(stage, "none"), do: "No team, #{String.downcase(Stages.label(stage))}"
+  defp stage_label(stage, team), do: "#{team}, #{String.downcase(Stages.label(stage))}"
+
+  # The rows of the people of a filter, one for each name: their row of
+  # `People.numbers/1`, or a blank row without a session in the window.
+  defp only(rows, nil), do: rows
+
+  defp only(rows, %{names: names}) do
+    by_key = for r <- rows, r.person, into: %{}, do: {String.downcase(r.person), r}
+    for name <- names, do: Map.get(by_key, String.downcase(name)) || People.blank_row(name)
+  end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    team = if params["team"] in [nil, ""], do: nil, else: params["team"]
-
     authorize(socket, params, :person, fn socket ->
       case socket.assigns.access.person do
         nil ->
           socket
-          |> assign(team: team, table: table(params))
+          |> assign(table: table(params), params: params, outcomes: outcomes?(params))
           |> assign(synced: GearedWeb.Freshness.pull_requests())
           |> load()
 
@@ -121,9 +184,17 @@ defmodule GearedWeb.PeopleLive do
     # sections, so the page waits for the slowest part, not for the sum.
     numbers = Task.async(fn -> People.numbers(filters) end)
     previous = Task.async(fn -> PageAnswer.previous(filters, &Analytics.people(&1).active) end)
+    practices = Task.async(fn -> Practices.by_person(filters) end)
     p = Analytics.people(filters)
     adoption = Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team}))
-    numbers = Task.await(numbers, :infinity)
+    filter = people_filter(socket.assigns.params, filters, adoption)
+
+    numbers =
+      numbers
+      |> Task.await(:infinity)
+      |> only(filter)
+      |> PeopleSections.with_adoption(adoption.persons, Task.await(practices, :infinity))
+
     previous = Task.await(previous, :infinity)
     %{sort: sort, dir: dir} = socket.assigns.table
 
@@ -138,10 +209,12 @@ defmodule GearedWeb.PeopleLive do
           p.active,
           previous,
           (stages["regular"] || 0) + (stages["daily"] || 0),
+          p.agent_only,
           range,
           filters
         ),
       compared: previous != nil,
+      filter: filter,
       number_rows: number_rows,
       table: table,
       p: p,
@@ -194,7 +267,7 @@ defmodule GearedWeb.PeopleLive do
             bucket_label={&Calendar.strftime(&1, "%b %-d")}
           />
           <p class="mt-2 text-xs text-muted-foreground">
-            People with at least one session in each week.
+            People with at least one active day in each week: a human prompt or an approval by hand.
           </p>
         </.card>
 
@@ -219,7 +292,15 @@ defmodule GearedWeb.PeopleLive do
                 >
                   <td :if={@teams?} class="py-2.5 pr-4 text-sm">{t.team || "no team.name"}</td>
                   <td :for={stage <- Stages.stages()} class="py-2.5 pr-4 text-right tabular-nums">
-                    {t.stages[stage]}
+                    <.link
+                      :if={t.stages[stage] > 0}
+                      id={"habit-#{t.team || "none"}-#{stage}"}
+                      patch={stage_path(@range, @teams?, t.team, stage)}
+                      class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                    >
+                      {t.stages[stage]}
+                    </.link>
+                    <span :if={t.stages[stage] == 0}>0</span>
                   </td>
                   <td :if={@teams?} class="py-2.5 text-right tabular-nums">
                     <%= case t.coverage do %>
@@ -310,23 +391,56 @@ defmodule GearedWeb.PeopleLive do
         </div>
       </.card>
 
-      <.card id="person-numbers" title="The numbers of each person">
-        <div :if={@numbers != []} class="mb-3">
+      <.card id="person-numbers" title="Each person">
+        <div
+          :if={@filter}
+          id="people-filter"
+          class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-muted/50 p-3 text-sm"
+        >
+          <span class="font-medium">{@filter.label}: {people_text(length(@filter.names))}</span>
+          <.link
+            id="people-filter-clear"
+            patch={path(Map.drop(@range.query, ~w(stage stage_team installed ran page)))}
+            class="text-xs text-accent-ink hover:underline"
+          >
+            Show everyone
+          </.link>
+        </div>
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <Table.tools
+            :if={@numbers != []}
             for="person-numbers-table"
             export="people"
             range={@range}
             total={@table.total}
           />
+          <.link
+            id="outcomes-switch"
+            role="switch"
+            aria-checked={to_string(@outcomes)}
+            patch={outcomes_path(@range, !@outcomes)}
+            class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <span class={[
+              "relative inline-block h-4 w-7 rounded-full transition-colors",
+              if(@outcomes, do: "bg-accent-ink", else: "bg-muted")
+            ]}>
+              <span class={[
+                "absolute top-0.5 size-3 rounded-full bg-card shadow transition-all",
+                if(@outcomes, do: "left-3.5", else: "left-0.5")
+              ]} />
+            </span>
+            Show outcomes
+          </.link>
         </div>
         <PeopleSections.numbers_table
           rows={@number_rows}
           teams={@person_teams}
-          stages={@adoption.persons}
+          outcomes={@outcomes}
           max={@max}
           sort={@table.sort}
           dir={@table.dir}
-          href={&~p"/adoption?#{Map.merge(params(@range, @team), %{sort: &1, dir: &2})}"}
+          href={&path(Map.merge(Map.delete(@range.query, "page"), %{"sort" => &1, "dir" => &2}))}
           range_query={DateRange.query(@range)}
         />
         <.empty :if={@numbers == []} />
@@ -337,7 +451,7 @@ defmodule GearedWeb.PeopleLive do
           range={@range}
         />
         <p class="mt-2 text-xs text-muted-foreground">
-          The stage uses the {Stages.window_days()} days to the end of the range, and its bars show the active days of each of the last 8 weeks. The small bars compare each person with the largest value in the table.
+          "Show outcomes" adds the changes per human hour, the cost per change, the reverted or failed share and the median size. The small bars compare each person with the largest value in the table.
         </p>
       </.card>
 
@@ -381,10 +495,23 @@ defmodule GearedWeb.PeopleLive do
   defp names_note("not_started"),
     do: "No active day in the data. Access, setup or a tool Geared does not see can cause this."
 
-  defp params(range, team) do
-    range
-    |> DateRange.query()
-    |> Map.merge(%{team: team})
-    |> Map.reject(fn {_, v} -> is_nil(v) end)
+  defp people_text(1), do: "1 person"
+  defp people_text(n), do: "#{n} people"
+
+  defp path(query), do: "/adoption?" <> URI.encode_query(query)
+
+  # The list of the people of one stage count, with the other filters of
+  # the page. With teams, the count of a team row.
+  defp stage_path(range, teams?, team, stage) do
+    query =
+      range.query
+      |> Map.drop(~w(stage stage_team installed ran page))
+      |> Map.put("stage", stage)
+
+    query = if teams?, do: Map.put(query, "stage_team", team || "none"), else: query
+    path(query) <> "#person-numbers"
   end
+
+  defp outcomes_path(range, true), do: path(Map.put(range.query, "outcomes", "1"))
+  defp outcomes_path(range, false), do: path(Map.delete(range.query, "outcomes"))
 end

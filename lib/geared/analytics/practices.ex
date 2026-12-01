@@ -79,6 +79,18 @@ defmodule Geared.Analytics.Practices do
     }
   end
 
+  @doc """
+  The practices of each person in the filters, by lower case email, as a
+  list of `{key, share}` in the order of `all/0`, with the share of
+  `compare/3` (nil when not collected). A person without a base session
+  has no entry.
+  """
+  def by_person(filters) do
+    for {person, p} <- sessions(filters), into: %{} do
+      {person, for({practice, _label} <- all(), do: {practice, share(p, practice)})}
+    end
+  end
+
   defp share(p, practice), do: p |> share_known(practice) |> elem(0)
 
   defp share_known(%{base: base} = p, practice) do

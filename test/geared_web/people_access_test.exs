@@ -255,10 +255,25 @@ defmodule GearedWeb.PeopleAccessTest do
 
     conn = log_in_user(build_conn(), admin)
 
-    # The table opens sorted by name, and an output column stays a choice.
+    # The table opens sorted by name with the adoption columns. The outcome
+    # ratios show only with the switch, and no URL sorts by a hidden ratio.
     {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#sort-person .hero-chevron-up-micro")
-    assert has_element?(view, ~s(#sort-leverage[href*="sort=leverage"][href*="dir=desc"]))
+    assert has_element?(view, "#sort-stage")
+    assert has_element?(view, "#sort-days")
+    refute has_element?(view, "#sort-leverage")
+    assert has_element?(view, ~s(#outcomes-switch[aria-checked="false"][href*="outcomes=1"]))
+
+    {:ok, view, _} = live(conn, ~p"/adoption?sort=leverage&dir=desc")
+    assert has_element?(view, "#sort-person .hero-chevron-up-micro")
+
+    {:ok, view, _} = live(conn, ~p"/adoption?outcomes=1")
+    assert has_element?(view, ~s(#outcomes-switch[aria-checked="true"]))
+
+    assert has_element?(
+             view,
+             ~s(#sort-leverage[href*="sort=leverage"][href*="dir=desc"][href*="outcomes=1"])
+           )
 
     assert row_ids(view) == [
              "person-numbers-arno@acme.com",
@@ -296,7 +311,7 @@ defmodule GearedWeb.PeopleAccessTest do
     assert %{spend: 3.0, deliveries: 1, previous: %{spend: 6.0, deliveries: 1}} = wendy
     assert wendy.small.cost
 
-    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/adoption?range=7d")
+    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/adoption?range=7d&outcomes=1")
 
     [row] =
       view

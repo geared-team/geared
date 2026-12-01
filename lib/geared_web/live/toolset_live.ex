@@ -703,6 +703,28 @@ defmodule GearedWeb.ToolsetLive do
   end
 
   attr :id, :string, required: true
+  attr :n, :integer, required: true
+  attr :range, :map, required: true
+  attr :access, :map, required: true
+  attr :dims, :list, required: true
+
+  # A count of people opens the list of those people on the adoption page,
+  # for a viewer who may see every person.
+  defp people_count(assigns) do
+    ~H"""
+    <.link
+      :if={@n > 0 and @access.visible == :all}
+      id={@id}
+      navigate={Filters.path(@range, @access, "/adoption", @dims) <> "#person-numbers"}
+      class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+    >
+      {Table.count(@n)}
+    </.link>
+    <span :if={@n == 0 or @access.visible != :all}>{Table.count(@n)}</span>
+    """
+  end
+
+  attr :id, :string, required: true
   attr :rows, :list, required: true
   attr :range, :map, required: true
   attr :access, :map, required: true
@@ -725,9 +747,23 @@ defmodule GearedWeb.ToolsetLive do
             class="border-t border-border transition-colors hover:bg-muted"
           >
             <td class="py-2.5 pr-4 font-medium">{row.name}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.installed)}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">
-              {Table.count(row.used)}
+              <.people_count
+                id={"#{@id}-#{dom(row.name)}-installed"}
+                n={row.installed}
+                range={@range}
+                access={@access}
+                dims={[installed: row.name]}
+              />
+            </td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">
+              <.people_count
+                id={"#{@id}-#{dom(row.name)}-ran"}
+                n={row.used}
+                range={@range}
+                access={@access}
+                dims={[ran: row.name]}
+              />
               <span
                 :if={row.installed > 0 and row.used == 0}
                 id={"#{@id}-#{dom(row.name)}-unused"}
