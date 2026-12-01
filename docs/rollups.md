@@ -228,7 +228,7 @@ The overview reads the session and the agent of the first link of each pull requ
 The code has two definitions of a link between a session and a pull request:
 
 - The first link: the earliest link of a pull request, from all sessions. Only the overview (`linked_prs` in `Geared.Analytics.Overview`) uses it. This site now reads the new columns.
-- Any link: a pull request counts when one of its links matches the window or the filters. The outcomes page (`outcomes/1`, `baseline/1`, `survival_curve/1`), the survival of the changes page, the person page (`pull_requests/1`, `loom/1`), delivery, configurations, the long sessions finding, the spend flow, `mark_authors/0` and the deployments use it. These sites did not change. The moduledoc of `Geared.Analytics.Outcomes` says that a pull request counts when its first link is in the window, but the code counts a pull request with any link in the window.
+- Any link: a pull request counts when one of its links matches the window or the filters. The outcomes page (`outcomes/1`, `baseline/1`), the survival of the changes page, the person page (`pull_requests/1`, `loom/1`), delivery, configurations, the long sessions finding, the spend flow, `mark_authors/0` and the deployments use it. These sites did not change. The moduledoc of `Geared.Analytics.Outcomes` says that a pull request counts when its first link is in the window, but the code counts a pull request with any link in the window.
 
 Known limits:
 

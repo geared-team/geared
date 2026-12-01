@@ -1,8 +1,7 @@
 defmodule GearedWeb.PeopleSections do
   @moduledoc """
   The per-person sections of the adoption page and the person page: the
-  table of each person, the points of the person map of the home page,
-  the changes per human hour of one person week by week and their agent
+  table of each person, the changes per human hour of one person week by week and their agent
   profile.
   """
 
