@@ -66,29 +66,40 @@ defmodule GearedWeb.CostViz do
 
   @doc """
   The priced coverage of a spend total: the share of the sessions with a
-  cost, the share of the tokens with a cost when it is below 100%, the part
-  of the spend that is an estimate, and the sessions without a cost by
-  agent. A session without tokens (Cursor without OpenTelemetry) has no
-  cost, so the sessions share counts it.
+  cost and the part of the spend that is an estimate. A session without
+  tokens (Cursor without OpenTelemetry) has no cost, so the sessions share
+  counts it. The share of the tokens with a cost, when it is below 100%,
+  and the sessions without a cost by agent are behind a toggle.
   """
   def priced(assigns) do
     ~H"""
-    <p id={@id} class={["text-xs text-muted-foreground", @class]}>
-      <span :if={@priced.session_share} id={"#{@id}-sessions"}>
-        {sessions_priced(@priced)}
-      </span>
-      <span :if={@priced.share && @priced.share < 1} id={"#{@id}-share"}>
-        {priced_share(@priced.share)} of the tokens have a cost.
-      </span>
-      <span :if={@priced.estimated > 0} id={"#{@id}-estimated"}>
-        {usd(@priced.estimated)} ({priced_share(@priced.estimated / @priced.cost)}) of the spend is an estimate from tokens and list prices.
-      </span>
-      <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
-        {agent_label(u.agent)}: {u.sessions} {if u.sessions == 1,
-          do: "session",
-          else: "sessions"} without a cost.
-      </span>
-    </p>
+    <div id={@id} class={["text-xs text-muted-foreground", @class]}>
+      <p>
+        <span :if={@priced.session_share} id={"#{@id}-sessions"}>
+          {sessions_priced(@priced)}
+        </span>
+        <span :if={@priced.estimated > 0} id={"#{@id}-estimated"}>
+          {usd(@priced.estimated)} ({priced_share(@priced.estimated / @priced.cost)}) of the spend is an estimate from tokens and list prices.
+        </span>
+      </p>
+      <details
+        :if={(@priced.share && @priced.share < 1) || @priced.unpriced != []}
+        id={"#{@id}-details"}
+        class="mt-1"
+      >
+        <summary class="cursor-pointer hover:text-foreground">What has no cost</summary>
+        <p class="mt-1">
+          <span :if={@priced.share && @priced.share < 1} id={"#{@id}-share"}>
+            {priced_share(@priced.share)} of the tokens have a cost.
+          </span>
+          <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
+            {agent_label(u.agent)}: {u.sessions} {if u.sessions == 1,
+              do: "session",
+              else: "sessions"} without a cost.
+          </span>
+        </p>
+      </details>
+    </div>
     """
   end
 

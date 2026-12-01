@@ -83,6 +83,39 @@ defmodule Geared.Activity.PricesTest do
     assert Rollups.reprice() == 0
   end
 
+  test "an estimate that an older release stored is priced again, and a corrected price reprices it" do
+    Geared.Activity.insert(Geared.Activity.Event, [
+      %{
+        source: "otel",
+        source_key: "codex-legacy",
+        agent: "codex",
+        name: "codex.sse_event",
+        kind: "request",
+        session_id: "legacy",
+        time: DateTime.add(DateTime.utc_now(), -2 * 3600),
+        data: %{
+          "model" => "gpt-fixed",
+          "input_tokens" => 1_000_000,
+          "cost_usd" => 9.99,
+          "cost_estimated" => true
+        },
+        attributes: %{}
+      }
+    ])
+
+    put_prices(%{"gpt-fixed" => {2.0, 0.2, 10.0}})
+    Rollups.run()
+    Rollups.reprice()
+
+    assert %{cost: cost, estimated: estimated} = stored("legacy")
+    assert_in_delta cost, 2.0, 1.0e-9
+    assert_in_delta estimated, 2.0, 1.0e-9
+
+    put_prices(%{"gpt-fixed" => {3.0, 0.3, 15.0}})
+    assert Rollups.reprice() == 1
+    assert_in_delta stored("legacy").cost, 3.0, 1.0e-9
+  end
+
   test "a price with an effective date applies only to usage after that date" do
     from = Date.add(Date.utc_today(), -2)
     midnight = DateTime.new!(from, ~T[00:00:00])
