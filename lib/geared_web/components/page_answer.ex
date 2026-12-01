@@ -5,6 +5,11 @@ defmodule GearedWeb.PageAnswer do
   freshness line for the whole page. The words of the window and of the
   change come from here and from `GearedWeb.Metrics.change_words/4`, so
   every page says them the same way.
+
+  When the data stops more than one day before the end of the window
+  (`stopped` of `GearedWeb.DateRange`), the answer starts with "No data
+  since Nov 26." (`no_data_since/1`). A page with its own answer line
+  puts `no_data_since/1` at its start.
   """
 
   use GearedWeb, :html
@@ -13,13 +18,17 @@ defmodule GearedWeb.PageAnswer do
 
   @doc """
   The window of `range` in words, for an answer sentence: "in the last 30
-  days", "in all the data" or "from Nov 1 to Nov 7".
+  days" (or "in the 30 days to Nov 26" when the data stops,
+  `GearedWeb.DateRange.trailing/2`), "in all the data" or "from Nov 1 to
+  Nov 7".
   """
-  def window_words(%{key: "24h"}), do: "in the last 24 hours"
   def window_words(%{key: "all"}), do: "in all the data"
   def window_words(%{key: "custom", from: d, to: d}), do: "on #{day(d)}"
   def window_words(%{key: "custom", from: from, to: to}), do: "from #{day(from)} to #{day(to)}"
-  def window_words(%{days: days}), do: "in the last #{days} days"
+  def window_words(%{key: "24h"} = range), do: "in the " <> DateRange.trailing(range, "24 hours")
+
+  def window_words(%{days: days} = range),
+    do: "in the " <> DateRange.trailing(range, "#{days} days")
 
   defp day(date), do: Calendar.strftime(date, "%b %-d")
 
@@ -54,6 +63,26 @@ defmodule GearedWeb.PageAnswer do
     end
   end
 
+  @doc """
+  "No data since Nov 26." at the start of an answer, when the data stops
+  more than one day before the end of the window. `range` gives the day
+  (`stopped` of `GearedWeb.DateRange`). A page without a range gives
+  `events` (`GearedWeb.Freshness.events/1`), and the end is now.
+  """
+  attr :range, :map, default: nil
+  attr :events, :map, default: nil
+
+  def no_data_since(assigns) do
+    assigns = assign(assigns, :day, stopped(assigns.range, assigns.events))
+
+    ~H"""
+    <span :if={@day} id="no-data-since">No data since {day(@day)}.</span>
+    """
+  end
+
+  defp stopped(%DateRange{} = range, _events), do: range.stopped
+  defp stopped(nil, events), do: Freshness.stopped(events, DateTime.utc_now())
+
   attr :range, :map, default: nil, doc: "nil on a page without a time window"
 
   attr :events, :map,
@@ -74,6 +103,7 @@ defmodule GearedWeb.PageAnswer do
     ~H"""
     <section id="answer" class="space-y-2">
       <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
+        <.no_data_since range={@range} events={@events} />
         {render_slot(@inner_block)}
       </p>
       <div

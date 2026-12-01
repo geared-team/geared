@@ -347,8 +347,9 @@ defmodule GearedWeb.PracticesLive do
       <section id="answers" class="space-y-3">
         <p
           id="answer-text"
-          class="flex max-w-4xl gap-3 text-lg font-medium leading-snug text-balance"
+          class="max-w-4xl text-lg font-medium leading-snug text-balance"
         >
+          <GearedWeb.PageAnswer.no_data_since range={@range} />
           {@answer}
         </p>
         <.how id="how-sure" summary="How sure is this?" class="">

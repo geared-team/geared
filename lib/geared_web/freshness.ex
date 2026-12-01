@@ -4,7 +4,10 @@ defmodule GearedWeb.Freshness do
   record, not from the time of the page:
 
   - Events: "Data until 14:05", from the newest event. The range row of
-    every page shows it (`GearedWeb.DateRange` keeps it up to date).
+    every page shows it (`GearedWeb.DateRange` keeps it up to date). When
+    the data stops more than one day before the end of the window
+    (`stopped/2`), the answer of the page starts with "No data since Nov
+    26." (`GearedWeb.PageAnswer.no_data_since/1`).
   - Pull requests: "Pull requests synced 12 min ago", from the newest
     `synced_at`. The cards that use pull request data show it.
 
@@ -62,6 +65,18 @@ defmodule GearedWeb.Freshness do
   """
   def late_events?(nil, _active, _now), do: false
   def late_events?(at, active, now), do: active and DateTime.diff(now, at) > @hour
+
+  @doc """
+  The local day of the newest event when the data stops more than one day
+  before `until`, the end of the window that the reader asked for. Nil
+  when the data reaches that end, or without events. `events` is the
+  result of `events/1`.
+  """
+  def stopped(%{at: %DateTime{} = at, local: local}, until) do
+    if DateTime.diff(until, at) > 24 * @hour, do: NaiveDateTime.to_date(local)
+  end
+
+  def stopped(_events, _until), do: nil
 
   @doc "The newest pull request sync at `now`, and whether it is `late`."
   def pull_requests(now \\ DateTime.utc_now()) do

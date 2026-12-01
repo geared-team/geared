@@ -3,21 +3,56 @@ defmodule GearedWeb.DateRange do
   The time window of the pages, from the URL. All pages share the presets,
   and the range row of the header (`GearedWeb.Layouts.app/1`) shows them.
 
-  - `?range=30d` is a preset: the last 30 days up to now. The window moves
-    with the clock. `all` starts at the first data.
+  - `?range=30d` is a preset: 24 hours, 7, 14, 30 or 90 days.
+  - `?range=all` is all time: from the first data.
   - `?from=2026-10-01&to=2026-10-31` is a custom range of whole days in
     the dashboard time zone. The window starts at the local midnight of
     `from` and ends at the local midnight after `to`, or now when `to` is
     today. A future day becomes today, and a reversed range is swapped.
 
+  ## Where a window ends
+
+  A day without data is not a day without work: an exporter can stop. So
+  the window does not count the time after the newest event as zero.
+
+  - A preset and all time end at the data end: the newest event of the
+    org, or now when the newest event is newer or there is no event. The
+    window has its full length back from that end. For example, when the
+    data stops on Nov 26 and today is Nov 30, "30 days" is the 30 days to
+    Nov 26.
+  - A custom range is what the reader asked for, so it keeps its days,
+    also when the data stops inside them.
+  - The previous window of a change has the same length as the window and
+    ends where the window starts (`Geared.Analytics.previous_window/1`).
+    So the two windows never compare missing days with real days.
+  - When the newest event is more than one day older than the end that
+    the reader asked for (now, or the end of the custom days), `stopped`
+    holds its local day (`GearedWeb.Freshness.stopped/2`). Every answer
+    then starts with "No data since Nov 26." and the words of the window
+    name its last day ("30 days to Nov 26", `trailing/2`).
+  - The data end is the newest event of the whole org, not of the team or
+    person filter. One quiet team is the job of the silent source signal,
+    which still looks back from the end that the reader asked for
+    (`asked_until/2`).
+  - A pull request merged after the newest event is outside a preset
+    window until new data comes.
+
+  Every page, the adoption stage window (`Geared.Analytics.Stages`) and
+  the windows of a change (`GearedWeb.ChangesLive`, through `data_end/2`)
+  follow from these rules, because they read the window from here.
+
   A page declares `on_mount {GearedWeb.DateRange, default}` with its
   default preset. The hook assigns `:range` before each `handle_params`.
   In the browser, the range follows the tab to the next page (`app.js`).
 
-  The range also holds `data_until`, the newest event
-  (`GearedWeb.Freshness.events/1`), for the range row. The hook reads it
-  again after each ingest that the page receives. A page that has not
-  loaded its data does not get the ingest message.
+  The range holds `data_until`, the newest event
+  (`GearedWeb.Freshness.events/1`). The hook reads it again after each
+  ingest that the page receives. A page that has not loaded its data does
+  not get the ingest message. Without `data_until`, the window ends now.
+
+  `ignored_teams` holds the teams of the URL that the page does not apply
+  because the org does not use teams (`GearedWeb.Access`). The header then
+  says so.
 
   Elixir has no time zone database here, so Postgres converts the local
   days.
@@ -27,6 +62,7 @@ defmodule GearedWeb.DateRange do
   import Phoenix.Component, only: [assign: 3, update: 3]
 
   alias Geared.{Analytics, Repo}
+  alias GearedWeb.Freshness
 
   defstruct [
     :key,
@@ -38,6 +74,8 @@ defmodule GearedWeb.DateRange do
     :ends_at,
     :days,
     :data_until,
+    :stopped,
+    :ignored_teams,
     path: "/",
     query: %{}
   ]
@@ -63,12 +101,7 @@ defmodule GearedWeb.DateRange do
        range = parse(params, default)
 
        {:cont,
-        assign(socket, :range, %{
-          range
-          | path: path,
-            query: URI.decode_query(query || ""),
-            data_until: GearedWeb.Freshness.events()
-        })}
+        assign(socket, :range, %{range | path: path, query: URI.decode_query(query || "")})}
      end)
      |> attach_hook(:data_until, :handle_info, fn
        # A page without its data (a team without data, `GearedWeb.Access`)
@@ -77,7 +110,8 @@ defmodule GearedWeb.DateRange do
          {:halt, socket}
 
        {:ingested, _}, %{assigns: %{range: %__MODULE__{}}} = socket ->
-         {:cont, update(socket, :range, &%{&1 | data_until: GearedWeb.Freshness.events()})}
+         now = DateTime.utc_now()
+         {:cont, update(socket, :range, &put_data(&1, Freshness.events(now), now))}
 
        _message, socket ->
          {:cont, socket}
@@ -85,8 +119,8 @@ defmodule GearedWeb.DateRange do
   end
 
   @doc """
-  The window of `params`, with the `default` preset key when the URL has
-  no valid range.
+  The window of `params` at `now`, with the `default` preset key when the
+  URL has no valid range, and with the newest event (`put_data/3`).
   """
   def parse(params, default, now \\ DateTime.utc_now()) do
     first = Analytics.first_time()
@@ -113,11 +147,33 @@ defmodule GearedWeb.DateRange do
       nil ->
         key = if List.keymember?(@presets, params["range"], 0), do: params["range"], else: default
         {_, _, days} = List.keyfind(@presets, key, 0)
-        # The first day of a rolling window is the day of its start.
-        from = if days, do: Date.add(today, -days), else: first_day || today
-        %{base | key: key, days: days, since: first, from: from, to: today}
+        %{base | key: key, days: days, since: first}
     end
+    |> put_data(Freshness.events(now), now)
   end
+
+  @doc """
+  The range with the newest event `events` (`GearedWeb.Freshness.events/1`)
+  at `now`: `data_until`, `stopped`, and the days of a preset or of all
+  time, which end on the local day of the data end.
+  """
+  def put_data(range, events, now) do
+    last =
+      if events.at && DateTime.compare(events.at, now) == :lt,
+        do: Enum.min([NaiveDateTime.to_date(events.local), range.today], Date),
+        else: range.today
+
+    %{
+      put_days(range, last)
+      | data_until: events,
+        stopped: Freshness.stopped(events, asked_until(range, now))
+    }
+  end
+
+  # The first day of a rolling window is the day of its start.
+  defp put_days(%{key: "custom"} = range, _last), do: range
+  defp put_days(%{days: nil} = range, last), do: %{range | from: range.first || last, to: last}
+  defp put_days(%{days: days} = range, last), do: %{range | from: Date.add(last, -days), to: last}
 
   defp custom_days(%{"from" => from, "to" => to}, today) when is_binary(from) and is_binary(to) do
     with {:ok, a} <- Date.from_iso8601(from), {:ok, b} <- Date.from_iso8601(to) do
@@ -144,18 +200,41 @@ defmodule GearedWeb.DateRange do
     now = Keyword.get(opts, :now, DateTime.utc_now())
 
     case range do
-      %{key: "custom", since: since, ends_at: ends_at} ->
-        {since, Enum.min([ends_at, now], DateTime)}
+      %{key: "custom", since: since} ->
+        {since, asked_until(range, now)}
 
       %{days: nil, since: first} ->
-        {opts[:all_since] || first || DateTime.add(now, -30 * 86_400), now}
+        until = data_end(range.data_until, now)
+        {opts[:all_since] || first || DateTime.add(until, -30 * 86_400), until}
 
       %{days: days} ->
-        {DateTime.add(now, -days * 86_400), now}
+        until = data_end(range.data_until, now)
+        {DateTime.add(until, -days * 86_400), until}
     end
   end
 
-  @doc "True when the window ends now: a preset, or a custom range up to today."
+  @doc """
+  The end of the window that the reader asked for at `now`: now for a
+  preset and all time, the end of the days of a custom range.
+  """
+  def asked_until(%{key: "custom", ends_at: ends_at}, now), do: Enum.min([ends_at, now], DateTime)
+  def asked_until(_range, now), do: now
+
+  @doc """
+  The data end at `now`: just after the newest event of `events`
+  (`GearedWeb.Freshness.events/1`), so that the window counts it, or now
+  when there is no event or the newest event is not older.
+  """
+  def data_end(%{at: %DateTime{} = at}, now),
+    do: Enum.min([DateTime.add(at, 1, :microsecond), now], DateTime)
+
+  def data_end(_events, now), do: now
+
+  @doc """
+  True when the window ends now with data up to now: a preset or a custom
+  range up to today, and no `stopped` day.
+  """
+  def live?(%{stopped: %Date{}}), do: false
   def live?(%{key: "custom", to: to, today: today}), do: to == today
   def live?(_range), do: true
 
@@ -185,7 +264,8 @@ defmodule GearedWeb.DateRange do
 
   @doc """
   The name of a part of the window that ends with it, for a card title:
-  "last 7 days" when the window ends now, else "7 days to Nov 19".
+  "last 7 days" when the window ends now (`live?/1`), else "7 days to Nov
+  19".
   """
   def trailing(range, length) do
     if live?(range),

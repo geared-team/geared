@@ -6,8 +6,11 @@ defmodule Geared.Annotations.Comparison do
   Window rules (pure functions, see the tests):
 
   - Both windows have the same length: the chosen days (7, 14 or 28), cut
-    at now. When the after window is not complete, the before window is
-    cut to the same length, so the two windows stay equal.
+    at `now`. The page passes the data end as `now`
+    (`GearedWeb.DateRange.data_end/2`), so the days after the newest
+    event do not count as zero. When the after window is not complete,
+    the before window is cut to the same length, so the two windows stay
+    equal.
   - The before window needs data for all of its time, as for the change
     on the home page (`Geared.Analytics.period/1`). Without it, Geared
     shows no comparison.

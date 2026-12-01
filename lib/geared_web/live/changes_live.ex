@@ -47,13 +47,21 @@ defmodule GearedWeb.ChangesLive do
     selected =
       Enum.find(annotations, &(Integer.to_string(&1.id) == id)) || List.first(annotations)
 
-    comparison = selected && compare(scope, selected, days)
+    # The windows end at the data end, as the windows of the other pages
+    # (`GearedWeb.DateRange`), so missing days do not count as zero.
+    events = GearedWeb.Freshness.events()
+    now = DateRange.data_end(events, DateTime.utc_now())
+
+    comparison = selected && compare(scope, selected, days, now)
     overlaps = if comparison, do: Comparison.overlaps(selected, annotations, comparison.windows)
     gate = Reach.gate(comparison && comparison.reach)
 
     impact =
       if selected,
-        do: selected |> Impact.estimate(socket.assigns.access, annotations) |> gate_impact(gate)
+        do:
+          selected
+          |> Impact.estimate(socket.assigns.access, annotations, now)
+          |> gate_impact(gate)
 
     manage? = Annotations.can_manage?(scope)
 
@@ -69,7 +77,7 @@ defmodule GearedWeb.ChangesLive do
       team_options: team_options(socket.assigns.teams?),
       known: known(socket, manage?),
       synced: GearedWeb.Freshness.pull_requests(),
-      events: GearedWeb.Freshness.events()
+      events: events
     )
   end
 
@@ -127,9 +135,9 @@ defmodule GearedWeb.ChangesLive do
 
   # The filters of the comparison come from the same rule as every page:
   # the scope of the viewer with the team of the annotation.
-  defp compare(scope, annotation, days) do
+  defp compare(scope, annotation, days, now) do
     case Accounts.analytics_filters(scope, %{"team" => annotation.team}, :team) do
-      {:ok, filters} -> Comparison.compare(annotation, filters, days)
+      {:ok, filters} -> Comparison.compare(annotation, filters, days, now)
       :error -> nil
     end
   end

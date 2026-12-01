@@ -54,6 +54,18 @@ defmodule GearedWeb.PracticesLiveTest do
     )
   end
 
+  # A Stop hook now, so the data reaches now and a preset window ends now
+  # (`GearedWeb.DateRange`).
+  defp fresh_data do
+    Geared.Ingest.hook(
+      %{"session_id" => "fresh", "hook_event_name" => "Stop"},
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.utc_now())}"
+      }
+    )
+  end
+
   defp admin(conn), do: log_in_user(conn, user_fixture(role: "admin"))
 
   test "an admin sees the answer, the freshness line and the not-enough-data states", %{
@@ -81,6 +93,7 @@ defmodule GearedWeb.PracticesLiveTest do
 
   test "the weeks are of the org without teams, and of each team with teams", %{conn: conn} do
     sessions([{"web", "ana@acme.com"}, {"api", "bo@acme.com"}])
+    fresh_data()
     conn = log_in_user(conn, user_fixture(role: "lead"))
 
     {:ok, view, _} = live(conn, ~p"/practices")
@@ -249,6 +262,7 @@ defmodule GearedWeb.PracticesLiveTest do
       conn: conn
     } do
       start("s1", "0123456789abcdef", 10)
+      fresh_data()
 
       {:ok, view, _} = live(conn, ~p"/practices")
       assert has_element?(view, "#configs-table td", "CLAUDE.md")

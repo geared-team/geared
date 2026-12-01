@@ -240,6 +240,7 @@ defmodule GearedWeb.DeliveryLive do
 
       <section id="answer" class="space-y-2">
         <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
+          <GearedWeb.PageAnswer.no_data_since range={@range} />
           {@answer.lead}
           <.change
             :if={@answer.change}

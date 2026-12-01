@@ -7,7 +7,7 @@ defmodule GearedWeb.Review do
     changes per human hour, the cost per change or the reverted or failed
     share that is better or worse
     (`period/5`), and a tool failure jump, a silent source, a spike day and
-    a forecast over the budget (`alert_signals/3`). The alert signals use
+    a forecast over the budget (`alert_signals/4`). The alert signals use
     the rules of the alerts (`Geared.Notify`, `Geared.Analytics.Alerts`),
     so the page and the alerts agree.
   - Metrics: the metrics of the registry (`GearedWeb.Metrics`), each with
@@ -316,24 +316,28 @@ defmodule GearedWeb.Review do
   end
 
   @doc """
-  The signals of the alert rules for the window of `filters`, at `now`: a
-  tool failure jump, a silent source, a spike day and a forecast over the
-  budget. The rules look back from the end of the window. The silent
+  The signals of the alert rules for the window of `filters`: a tool
+  failure jump, a silent source, a spike day and a forecast over the
+  budget. `asked` is the end of the window that the reader asked for
+  (`GearedWeb.DateRange.asked_until/2`). The tool failure rule looks back
+  from the end of the window, which ends at the newest event. The silent
+  source rule looks back from `asked`, because a source that stopped is
+  what it looks for. The forecast shows when `asked` is now. The silent
   source rule reads the raw events, so a page loads these signals once and
   not again after each ingest. With `teams?`, the rules check each team and
   a signal of a team names the team. Without it, the rules check the whole
   org, as the alerts do.
   """
-  def alert_signals(filters, range_query, teams?, now \\ DateTime.utc_now()) do
-    live? = abs(DateTime.diff(now, filters.until)) < 60
+  def alert_signals(filters, range_query, teams?, asked \\ DateTime.utc_now()) do
+    live? = abs(DateTime.diff(DateTime.utc_now(), asked)) < 60
     by = if teams?, do: :team, else: :org
 
     found =
       Analytics.concurrently(%{
         tools: fn -> Alerts.tool_failures(filters, filters.until, by) end,
-        sources: fn -> Alerts.sources(filters, filters.until, by) end,
+        sources: fn -> Alerts.sources(filters, asked, by) end,
         spikes: fn -> Burn.spike_days(filters) end,
-        burn: fn -> if live?, do: Burn.burn(filters, now) end
+        burn: fn -> if live?, do: Burn.burn(filters, asked) end
       })
 
     who = if teams?, do: &who/1, else: fn _team -> "" end

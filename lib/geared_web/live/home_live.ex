@@ -72,7 +72,10 @@ defmodule GearedWeb.HomeLive do
     once =
       if full?,
         do: %{
-          alerts: fn -> Review.alert_signals(filters, range_query, socket.assigns.teams?) end,
+          alerts: fn ->
+            asked = DateRange.asked_until(range, DateTime.utc_now())
+            Review.alert_signals(filters, range_query, socket.assigns.teams?, asked)
+          end,
           months: fn -> if view == :month, do: Review.months(filters, range.to) end
         },
         else: %{}
@@ -229,7 +232,7 @@ defmodule GearedWeb.HomeLive do
           class="flex max-w-4xl gap-3 text-lg font-medium leading-snug text-balance"
         >
           <span class={["mt-2 size-2.5 shrink-0 rounded-full", tone_color(@overall.tone)]} />
-          <span>{@overall.text}</span>
+          <span><GearedWeb.PageAnswer.no_data_since range={@range} /> {@overall.text}</span>
         </p>
         <div class="grid gap-3 lg:grid-cols-3">
           <.total

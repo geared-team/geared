@@ -2,7 +2,9 @@ defmodule GearedWeb.PageAnatomyTest do
   @moduledoc """
   "How we know it works" in `docs/vision.md`: every page in the navigation
   has an answer line and a freshness line (the page anatomy), and no page
-  uses the old names of the ratios (rule 10). The pages come from the
+  uses the old names of the ratios (rule 10). When the data stops more
+  than one day ago, every answer starts with "No data since"
+  (`GearedWeb.PageAnswer.no_data_since/1`). The pages come from the
   navigation itself (`GearedWeb.Layouts.answer_paths/1`), so a new page is
   in the test without a change here.
   """
@@ -43,30 +45,50 @@ defmodule GearedWeb.PageAnatomyTest do
 
   test "every page in the navigation has an answer, a freshness line and no old names",
        %{conn: conn, admin: admin} do
+    # The data stops 2 days ago, as when an exporter stops.
+    Geared.Repo.query!("UPDATE events SET time = time - interval '2 days'")
+    assert GearedWeb.Freshness.stopped(GearedWeb.Freshness.events(), DateTime.utc_now())
+
+    assert all_problems(conn, admin, true) == []
+  end
+
+  test "with data up to now, no answer starts with \"No data since\"", %{conn: conn, admin: admin} do
+    Geared.Ingest.hook(
+      %{"session_id" => "fresh", "hook_event_name" => "Stop"},
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.utc_now())}"
+      }
+    )
+
+    assert all_problems(conn, admin, false) == []
+  end
+
+  # All problems of all pages, so one run shows every page to fix.
+  defp all_problems(conn, admin, stopped?) do
     paths = GearedWeb.Layouts.answer_paths(Geared.Accounts.scope_for(admin))
     # The tree has pages in every group, so the list is not empty by mistake.
     assert "/" in paths and "/spend" in paths and "/data-health" in paths
     refute "/setup" in paths
 
-    # All problems of all pages, so one run shows every page to fix.
-    problems =
-      for path <- paths,
-          problem <- problems(conn, path),
-          do: "#{path}: #{problem}"
-
-    assert problems == []
+    for path <- paths,
+        problem <- problems(conn, path, stopped?),
+        do: "#{path}: #{problem}"
   end
 
-  defp problems(conn, path) do
+  defp problems(conn, path, stopped?) do
     {:ok, view, _html} = live(conn, path)
     render_async(view, 10_000)
     doc = view |> render() |> LazyHTML.from_fragment()
     old_names = Regex.scan(@old_names, LazyHTML.text(doc)) |> Enum.map(&hd/1) |> Enum.uniq()
+    answer = text(doc, "#answer-text")
 
     [
-      text(doc, "#answer-text") == "" && "no answer line",
+      answer == "" && "no answer line",
       text(doc, "#freshness") == "" && "no freshness line",
-      old_names != [] && "says #{Enum.join(old_names, ", ")}"
+      old_names != [] && "says #{Enum.join(old_names, ", ")}",
+      String.starts_with?(answer, "No data since") != stopped? &&
+        "the answer starts with #{inspect(String.slice(answer, 0, 30))}"
     ]
     |> Enum.filter(& &1)
   end
