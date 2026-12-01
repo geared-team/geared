@@ -2,6 +2,7 @@ defmodule Geared.Analytics.TrimTest do
   use Geared.DataCase, async: true
 
   alias Geared.{Analytics, Ingest}
+  alias Geared.Analytics.Trim
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
@@ -78,5 +79,52 @@ defmodule Geared.Analytics.TrimTest do
 
     assert_in_delta finding.savings.usd, 1.25, 1.0e-9
     assert finding.savings.link == "/context?range=7d#savings-model"
+  end
+
+  # `n` approvals by hand of `tool`, each with its own call.
+  defp approvals(tool, n) do
+    records =
+      for i <- 1..n do
+        %{
+          "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_decision"},
+          "attributes" => [
+            attr("session.id", "s1"),
+            attr("tool_name", tool),
+            attr("decision", "accept"),
+            attr("source", "user_temporary"),
+            attr("tool_use_id", "#{tool}-ok-#{i}")
+          ]
+        }
+      end
+
+    Ingest.ingest("logs", %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]})
+  end
+
+  test "the focus takes the best finding of each kind, not three allow rules" do
+    # More allow rules than the focus has places, and fewer approvals in
+    # each than the failures of one tool, in another unit.
+    for {tool, n} <- [{"Edit", 9}, {"Write", 8}, {"Glob", 7}, {"Grep", 6}], do: approvals(tool, n)
+    tool_results("WebFetch", 40, 12)
+    tool_results("Task", 20, 4)
+
+    filters = %{
+      since: DateTime.add(DateTime.utc_now(), -3600),
+      until: DateTime.utc_now(),
+      teams: :all,
+      agent: nil
+    }
+
+    findings = Analytics.findings(filters)
+    focus = Trim.focus(findings)
+
+    assert Enum.map(focus, & &1.id) == ["permission-Edit", "tool-WebFetch"]
+    assert Enum.uniq_by(focus, & &1.kind) == focus
+
+    # The full list starts with the same findings, then the other allow
+    # rules and failures.
+    assert Enum.take(findings, 2) == focus
+    assert "permission-Write" in Enum.map(findings, & &1.id)
+    assert "tool-Task" in Enum.map(findings, & &1.id)
   end
 end

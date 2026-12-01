@@ -156,8 +156,7 @@ defmodule Geared.Analytics do
     %{buckets: buckets(filters, bucket), rows: rows}
   end
 
-  defdelegate session(session_id, filters, limit \\ 500, offset \\ 0), to: Sessions
-  defdelegate session_cost_before(session_id, offset), to: Sessions
+  defdelegate session(session_id, filters, limit \\ 500, offset \\ 0, only \\ nil), to: Sessions
   defdelegate permissions(filters), to: Permissions
   defdelegate outcomes(filters), to: Outcomes
   defdelegate survival_curve(filters), to: Outcomes
@@ -251,16 +250,28 @@ defmodule Geared.Analytics do
   Runs the functions of the map `funs` at the same time and returns a map
   from each key to the result of its function. Each function runs in a
   task, which keeps the callers chain of the caller, so the task uses the
-  Ecto sandbox of a test.
+  Ecto sandbox of a test. An exception in a function raises again in the
+  caller, so a page shows the error page of that exception, such as the
+  busy page for a database error.
   """
   def concurrently(funs) when is_map(funs) do
     funs
-    |> Task.async_stream(fn {key, fun} -> {key, fun.()} end,
+    |> Task.async_stream(
+      fn {key, fun} ->
+        try do
+          {:ok, {key, fun.()}}
+        rescue
+          e -> {:raise, e, __STACKTRACE__}
+        end
+      end,
       timeout: :infinity,
       ordered: false,
       max_concurrency: max(map_size(funs), 1)
     )
-    |> Map.new(fn {:ok, pair} -> pair end)
+    |> Map.new(fn
+      {:ok, {:ok, pair}} -> pair
+      {:ok, {:raise, e, stacktrace}} -> reraise e, stacktrace
+    end)
   end
 
   # The UTC days of the window, cut at its ends, as a map from the day to

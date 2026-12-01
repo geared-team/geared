@@ -114,4 +114,48 @@ defmodule GearedWeb.SessionsLiveTest do
     assert {:error, {:live_redirect, %{to: "/"}}} =
              live(conn, ~p"/sessions?person=max@sessions.test")
   end
+
+  test "each row shows the main model of the session, also under a model filter", %{conn: conn} do
+    request = fn session, id, model, cost ->
+      %{
+        "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
+        "body" => %{"stringValue" => "claude_code.api_request"},
+        "attributes" => [
+          attr("session.id", session),
+          attr("request_id", id),
+          attr("model", model),
+          attr("cost_usd", "#{cost}")
+        ]
+      }
+    end
+
+    records = [
+      request.("mixed", "r1", "claude-sonnet-5-5", 1.0),
+      request.("mixed", "r2", "claude-opus-5-5", 5.0),
+      request.("small", "r3", "claude-sonnet-5-5", 0.5)
+    ]
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]
+    })
+
+    # The filter has the sessions with a request on the model. The main
+    # model of a session is the model with the most cost.
+    {:ok, view, _html} = live(conn, ~p"/sessions?model=claude-sonnet-5-5")
+    assert Enum.sort(row_ids(view)) == ["session-mixed", "session-small"]
+    assert has_element?(view, "#session-mixed td", "claude-opus-5-5")
+    assert has_element?(view, ~s(#session-mixed span[title="claude-sonnet-5-5"]), "+1 more")
+    assert has_element?(view, "#session-small td", "claude-sonnet-5-5")
+    refute has_element?(view, "#session-small span[title]")
+
+    # The CSV has the same column.
+    range = GearedWeb.DateRange.parse(%{}, "30d")
+    access = %{teams: :all, chosen_teams: nil, person: nil, agent: nil, visible: :all}
+
+    {:ok, _name, columns, rows} =
+      GearedWeb.SessionsLive.export(range, access, %{"sort" => "model", "dir" => "asc"})
+
+    model = Enum.find(columns, &(&1.key == "model"))
+    assert Enum.map(rows, model.csv) == ["claude-opus-5-5", "claude-sonnet-5-5"]
+  end
 end

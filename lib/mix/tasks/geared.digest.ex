@@ -2,8 +2,8 @@ defmodule Mix.Tasks.Geared.Digest do
   @shortdoc "Prints the weekly digest as plain text"
 
   @moduledoc """
-  Prints the digest of the last 7 days, for one team or for the whole org. It
-  sends nothing.
+  Prints the digest of the 7 days to the newest event, for one team or for
+  the whole org. It sends nothing.
 
       mix geared.digest [--team NAME]
   """

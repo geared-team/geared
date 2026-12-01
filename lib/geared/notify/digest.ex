@@ -7,33 +7,43 @@ defmodule Geared.Notify.Digest do
      Spend and Human time, with their change from the 7 days before.
   2. The ratios on one line: changes per human hour and cost per change,
      with their base counts.
-  3. The top 3 findings, and a link to the home page.
+  3. The focus findings of the home page (`Geared.Analytics.Trim.focus/1`),
+     and a link to the home page.
 
-  The values, base counts and changes are the cells of
-  `GearedWeb.Review.period/5`, the same cells as the cards of the home
-  page, so the digest says what the home page says for the 7-day range.
-  The names come from `GearedWeb.Metrics`.
+  The window is the 7-day range of the home page (`GearedWeb.DateRange`):
+  it ends at the newest event, and when the data stops more than one day
+  before `now`, the digest starts with "No data since Nov 26."
+  (`GearedWeb.PageAnswer.no_data_since_text/1`). The values, base counts
+  and changes are the cells of `GearedWeb.Review.period/5`, the same cells
+  as the cards of the home page, so the digest says what the home page
+  says for the 7-day range. The names come from `GearedWeb.Metrics`.
   """
 
   alias Geared.Analytics
-  alias GearedWeb.{Metrics, Review}
+  alias Geared.Analytics.Trim
+  alias GearedWeb.{DateRange, Metrics, PageAnswer, Review}
 
   @totals [:deliveries, :spend, :human_hours]
   @ratios [:leverage, :cost_per_change]
 
   @doc "The digest as plain data."
   def build(team, now) do
-    filters = %{
-      since: DateTime.add(now, -7 * 86_400),
-      until: now,
-      teams: if(team, do: [team], else: :all),
-      chosen_teams: if(team, do: [team]),
-      person: nil,
-      agent: nil,
-      visible: :all
-    }
+    range = DateRange.parse(%{"range" => "7d"}, "7d", now)
 
-    range_query = %{range: "7d"}
+    filters =
+      DateRange.filters(
+        range,
+        %{
+          teams: if(team, do: [team], else: :all),
+          chosen_teams: if(team, do: [team]),
+          person: nil,
+          agent: nil,
+          visible: :all
+        },
+        now: now
+      )
+
+    range_query = DateRange.query(range)
     base = GearedWeb.Endpoint.url()
 
     %{period: period, extras: extras} =
@@ -42,13 +52,15 @@ defmodule Geared.Notify.Digest do
         extras: fn -> Review.extras(filters) end
       })
 
-    review = Review.period(filters, range_query, "The last 7 days", period, extras)
+    label = "The " <> DateRange.trailing(range, "7 days")
+    review = Review.period(filters, range_query, label, period, extras)
     [%{cells: cells}] = review.columns
     ratio = review.answers.ratio
 
     %{
       team: team,
       title: if(team, do: "Geared weekly digest: #{team}", else: "Geared weekly digest"),
+      no_data_since: PageAnswer.no_data_since_text(range.stopped),
       window: review.window,
       totals:
         for m <- @totals do
@@ -72,7 +84,7 @@ defmodule Geared.Notify.Digest do
       findings:
         filters
         |> Analytics.findings(period.overview)
-        |> Enum.take(3)
+        |> Trim.focus()
         |> Enum.map(&Map.put(&1, :url, base <> &1.link)),
       url:
         base <>
@@ -117,6 +129,7 @@ defmodule Geared.Notify.Digest do
 
     [
       digest.title,
+      digest.no_data_since,
       window(digest),
       Enum.map_join(digest.totals, "\n", &total_line/1),
       ratios(digest),
@@ -148,6 +161,7 @@ defmodule Geared.Notify.Digest do
       [
         # Slack refuses a header text longer than 150 characters.
         %{type: "header", text: %{type: "plain_text", text: String.slice(digest.title, 0, 150)}},
+        digest.no_data_since && section(escape(digest.no_data_since)),
         %{type: "context", elements: [mrkdwn(escape(window(digest)))]},
         section(totals),
         (r = ratios(digest)) && section(escape(r)),

@@ -9,7 +9,9 @@ defmodule GearedWeb.SessionsLive do
   The dimensions of a drill link (`GearedWeb.Filters.path/4`) narrow the
   list to the sessions behind a count of another page. Each dimension gets
   its sessions from the module that made the count, so the list has the
-  rows of that count (`drilled/2`).
+  rows of that count (`drilled/2`). A drill from failures or approvals
+  opens each session with only its failed calls and approvals
+  (`?only=failed` of `GearedWeb.SessionLive`).
   """
 
   use GearedWeb, :live_view
@@ -28,6 +30,7 @@ defmodule GearedWeb.SessionsLive do
   ]
   @filters ~w(agent mode outcome)
   @dims ~w(skill config config_group approval tool_error error_kind tool mcp_server model repo mode outcome)
+  @failure_dims ~w(approval tool_error error_kind)
 
   @doc "The columns of the table and of its CSV export."
   def columns do
@@ -37,6 +40,7 @@ defmodule GearedWeb.SessionsLive do
       %{key: "person", label: "Person", numeric: false, csv: & &1.person},
       %{key: "team", label: "Team", numeric: false, csv: & &1.team},
       %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
+      %{key: "model", label: "Main model", numeric: false, csv: & &1.model},
       %{key: "mode", label: "Mode", numeric: false, csv: &mode_label(&1.mode)},
       %{key: "duration", label: "Duration (min)", numeric: true, csv: &minutes(&1.duration)},
       %{key: "human", label: "Human time (min)", numeric: true, csv: &minutes(&1.human)},
@@ -143,7 +147,9 @@ defmodule GearedWeb.SessionsLive do
               Map.new(Keyword.take(opts, [:mode, :outcome]), fn {k, v} -> {"#{k}", v || ""} end)
             )
           ),
-        agents: Analytics.agents()
+        agents: Analytics.agents(),
+        session_query:
+          if(Enum.any?(@failure_dims, &blank(params[&1])), do: %{only: "failed"}, else: %{})
       )
     end)
   end
@@ -215,6 +221,7 @@ defmodule GearedWeb.SessionsLive do
           table={@table}
           range={@range}
           teams?={@teams?}
+          session_query={@session_query}
         />
         <Table.pager id="sessions-pager" table={@table} range={@range} />
         <p class="mt-3 text-xs text-muted-foreground">
@@ -255,6 +262,7 @@ defmodule GearedWeb.SessionsLive do
   attr :range, :map, required: true
   attr :table, Table, default: nil
   attr :teams?, :boolean, required: true, doc: "whether the table has a team column"
+  attr :session_query, :map, default: %{}, doc: "more params of the session links"
 
   def sessions_table(assigns) do
     assigns =
@@ -282,7 +290,7 @@ defmodule GearedWeb.SessionsLive do
           >
             <td class="py-2.5 pr-4">
               <.link
-                navigate={~p"/sessions/#{row.session_id}?#{@query}"}
+                navigate={~p"/sessions/#{row.session_id}?#{Map.merge(@query, @session_query)}"}
                 class="font-mono text-xs hover:text-accent-ink"
               >
                 {String.slice(row.session_id, 0, 8)}
@@ -312,6 +320,16 @@ defmodule GearedWeb.SessionsLive do
               <span :if={!row.team} class="text-muted-foreground">–</span>
             </td>
             <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
+            <td class="py-2.5 pr-4">
+              <span class="font-mono">{row.model || "–"}</span>
+              <span
+                :if={row.other_models != []}
+                class="block text-muted-foreground"
+                title={Enum.join(row.other_models, ", ")}
+              >
+                +{length(row.other_models)} more
+              </span>
+            </td>
             <td class="py-2.5 pr-4">{mode_label(row.mode)}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.duration)}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.human)}</td>

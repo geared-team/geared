@@ -22,11 +22,30 @@ defmodule Geared.Analytics.Trim do
   Every link to data opens the period, the team and the person of the
   filters (`view/2`). Only the context page filters by person, so for a
   person the other links open the person page.
+
+  ## Ranking
+
+  Each finding has a `kind`, its rule. The kinds have no shared unit:
+  Geared does not measure how long a permission prompt waits, so an allow
+  rule has no hours or dollars to compare with a saving. So the list ranks
+  in two steps:
+
+  1. Inside a kind, the larger finding first: the most approvals by hand,
+     the most failures.
+  2. The best finding of each kind comes first, in the order of the kinds
+     in `findings/4`: the hook coverage (the data is wrong without it), the
+     prompts and the failures that stop the agent, the context, the long
+     sessions and the spend without a commit, then the savings estimates.
+     The other findings follow in the same order.
+
+  `focus/1` is the top of this list with at most one finding of each kind.
+  The home page, its "Copy as text" and the digest show it.
   """
 
   alias Geared.{Analytics, Rollups}
   alias Geared.Analytics.{Permissions, Savings}
 
+  @focus 3
   @long_session_hours 4
   @person_pages ["/context", "/tool-failures"]
 
@@ -54,19 +73,34 @@ defmodule Geared.Analytics.Trim do
     savings = Map.new(data.savings, &{&1.id, saving(&1, filters)})
 
     [
-      hook_coverage(coverage),
-      data.permissions,
-      tool_failures(data.tool_results, filters),
-      context(data.tokens, savings.long, filters),
-      hooks_ok? && long_sessions(data.long_sessions, filters),
-      hooks_ok? && spend_without_commit(overview.total, filters),
-      model_choice(savings.model),
-      skills(savings.skills),
-      large_outputs(savings.outputs)
+      hook_coverage: hook_coverage(coverage),
+      permission: data.permissions,
+      tool_failure: tool_failures(data.tool_results, filters),
+      context: context(data.tokens, savings.long, filters),
+      long_sessions: hooks_ok? && long_sessions(data.long_sessions, filters),
+      spend_without_commit: hooks_ok? && spend_without_commit(overview.total, filters),
+      model_choice: model_choice(savings.model),
+      skills: skills(savings.skills),
+      large_outputs: large_outputs(savings.outputs)
     ]
-    |> List.flatten()
-    |> Enum.filter(&is_map/1)
+    |> Enum.flat_map(fn {kind, found} ->
+      for f <- List.wrap(found), is_map(f), do: Map.put(f, :kind, kind)
+    end)
+    |> rank()
   end
+
+  # The best finding of each kind first, then the others, each part in
+  # the order of the kinds.
+  defp rank(findings) do
+    best = Enum.uniq_by(findings, & &1.kind)
+    best ++ (findings -- best)
+  end
+
+  @doc """
+  The top #{@focus} of the ranked `findings` of `findings/4`, with at most
+  one finding of each kind. With fewer kinds, it has fewer findings.
+  """
+  def focus(findings), do: findings |> Enum.uniq_by(& &1.kind) |> Enum.take(@focus)
 
   @doc """
   The findings of the delivery page, from the same rules as `findings/4`:

@@ -328,6 +328,30 @@ defmodule Geared.NotifyTest do
     assert text =~ "No agent pull request is linked yet."
   end
 
+  test "when the data stops, the digest and Copy as text start with the day and keep its window",
+       %{conn: conn} do
+    at = DateTime.add(DateTime.utc_now(:second), -3 * 86_400)
+    session("quiet", "platform", 5.0, at)
+    stopped = "No data since #{Calendar.strftime(DateTime.to_date(at), "%b %-d")}."
+
+    digest = Notify.digest("platform")
+    [_title, first, window | _] = digest |> Notify.Digest.text() |> String.split("\n\n")
+    assert first == stopped
+    assert String.starts_with?(window, "The 7 days to ")
+
+    # The window ends at the newest event, so its spend still counts.
+    assert Enum.find(digest.totals, &(&1.name == GearedWeb.Metrics.name(:spend))).value ==
+             "$5.00"
+
+    assert [_header, %{type: "section", text: %{text: ^stopped}} | _] =
+             Notify.Digest.slack(digest).blocks
+
+    {:ok, view, _html} = live(conn, ~p"/?range=7d&team=platform")
+    markdown = view |> element("#home-markdown") |> render() |> LazyHTML.from_fragment()
+    [_title, _window, answer | _] = markdown |> LazyHTML.text() |> String.split("\n\n")
+    assert String.starts_with?(answer, stopped <> " ")
+  end
+
   test "the Slack payload of a real digest stays in the Block Kit limits" do
     team = String.duplicate("platform-", 25)
     now = DateTime.utc_now()
@@ -355,6 +379,7 @@ defmodule Geared.NotifyTest do
     digest = %{
       team: "a&b",
       title: "Geared weekly digest: a&b",
+      no_data_since: nil,
       window: "The last 7 days.",
       totals: [%{name: "Spend", value: "$1.00", change: nil, extra: nil}],
       ratios: [],
