@@ -19,6 +19,7 @@ defmodule Geared.Analytics.ToolFailures do
   """
 
   alias Geared.Activity.SessionFacts
+  alias Geared.Analytics.Query
   alias Geared.{Repo, Rollups}
 
   @none "No error type"
@@ -124,7 +125,7 @@ defmodule Geared.Analytics.ToolFailures do
   # One row for each main session, person and error type.
   defp failures(filters, scope) do
     {tool, server} = {scope[:tool], scope[:mcp_server]}
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
 
     Repo.query!(
       """
@@ -137,7 +138,7 @@ defmodule Geared.Analytics.ToolFailures do
       ), f AS (#{SessionFacts.merged_sql("SELECT DISTINCT session_id FROM e")})
       SELECT coalesce(f.root, e.session_id), coalesce(f.otel_person, f.person), e.error_type, count(*)
       FROM e LEFT JOIN f USING (session_id)
-      WHERE ($5::text[] IS NULL OR coalesce(f.otel_team, f.team) = ANY($5))
+      WHERE ($5::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($5))
         AND ($6::text IS NULL OR coalesce(f.otel_person, f.person) = $6)
         AND ($7::text IS NULL OR f.agent = $7)
       GROUP BY 1, 2, 3

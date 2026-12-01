@@ -63,9 +63,10 @@ defmodule Geared.Analytics.Query do
   def access(query, filters) do
     query
     |> then(fn q ->
-      if filters.teams == :all,
-        do: q,
-        else: where(q, [r], team_sql(r.attributes) in ^filters.teams)
+      case team_keys(filters) do
+        nil -> q
+        keys -> where(q, [r], fragment("lower(?->>'team.name')", r.attributes) in ^keys)
+      end
     end)
     |> then(fn q -> if filters[:agent], do: where(q, [r], r.agent == ^filters.agent), else: q end)
     |> then(fn q ->
@@ -91,9 +92,76 @@ defmodule Geared.Analytics.Query do
     end
   end
 
+  @doc """
+  The team names of the `teams` filter in lower case, or nil for `:all`.
+  Team names that differ only in case are one team, so every query compares
+  `lower(team)` with these keys. The events have an index on the lower team
+  name.
+  """
+  def team_keys(%{teams: :all}), do: nil
+  def team_keys(%{teams: teams}), do: Enum.map(teams, &String.downcase/1)
+
   @doc "Whether the `teams` filter lets in a row of `team` (nil when the row has no team)."
   def team_allowed?(%{teams: :all}, _team), do: true
-  def team_allowed?(%{teams: teams}, team), do: team in teams
+
+  def team_allowed?(filters, team),
+    do: is_binary(team) and String.downcase(team) in team_keys(filters)
+
+  @doc """
+  SQL for the display name of each team, one row for each lower name
+  (`team_key`, `team_name`). The display name is the name of the team that
+  an admin made (`Geared.Accounts.Team`), else the spelling on the most
+  session facts. So the team list and the breakdowns show one name for the
+  team names that differ only in case.
+  """
+  def team_names_sql do
+    """
+    SELECT lower(s.team) AS team_key,
+      coalesce(max(t.name), (array_agg(s.team ORDER BY s.n DESC, s.team))[1]) AS team_name
+    FROM (SELECT team, count(*) AS n FROM session_facts WHERE team IS NOT NULL GROUP BY team) s
+    LEFT JOIN teams t ON lower(t.name) = lower(s.team)
+    GROUP BY lower(s.team)
+    """
+  end
+
+  @doc """
+  The display names of `team_names_sql/0` as a map from the lower name. The
+  query reads all session facts (about 10 ms on 72,000 rows), so a page
+  reads it once: `GearedWeb.Access` puts the map in the filters as
+  `team_names`, and every query of the page takes it from there.
+  """
+  def team_names(filters \\ %{}),
+    do:
+      Map.get_lazy(filters, :team_names, fn ->
+        Map.new(Geared.Repo.query!(team_names_sql()).rows, &List.to_tuple/1)
+      end)
+
+  @doc """
+  SQL that joins `team_names` on the team in `column`. The names come from
+  the parameters `$n` and `$n + 1`, the lists of `team_name_params/1`.
+  """
+  def team_name_join(column, n),
+    do:
+      "LEFT JOIN unnest($#{n}::text[], $#{n + 1}::text[]) team_names(team_key, team_name) ON team_names.team_key = lower(#{column})"
+
+  @doc "The two parameters of `team_name_join/2`: the lower names and the display names."
+  def team_name_params(filters) do
+    names = team_names(filters)
+    [Map.keys(names), Map.values(names)]
+  end
+
+  @doc "The display name of the team in `column`, with `team_name_join/2`."
+  def team_name_sql(column), do: "coalesce(team_names.team_name, #{column})"
+
+  @doc "A function that gives the display name of a team, as `team_name_sql/1` does."
+  def team_namer(filters) do
+    names = team_names(filters)
+
+    fn
+      nil -> nil
+      team -> Map.get(names, String.downcase(team), team)
+    end
+  end
 
   @doc "Postgres returns sums of integers as decimals."
   def to_number(%Decimal{} = d), do: Decimal.to_integer(d)

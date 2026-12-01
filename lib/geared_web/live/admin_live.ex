@@ -368,7 +368,7 @@ defmodule GearedWeb.AdminLive do
                     Geared cannot make a team with this name. The team filter still shows it.
                   </p>
                   <p :if={row.name && length(row.spellings) > 1} id={"data-team-#{i}-spellings"}>
-                    Also sent as {quoted(List.delete(row.spellings, row.name))}. The team filter shows each spelling as a different team.
+                    Also sent as {quoted(List.delete(row.spellings, row.name))}. The team gets the data of every spelling.
                   </p>
                   <p :if={row.shared > 0} id={"data-team-#{i}-shared"}>
                     {if row.shared == 1,

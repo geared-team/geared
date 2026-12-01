@@ -57,6 +57,7 @@ defmodule Geared.Analytics.Health do
 
   alias Geared.Repo
   alias Geared.Activity.SessionFacts
+  alias Geared.Analytics.Query
 
   @signals [
     {:otel, "OpenTelemetry", "claude-settings",
@@ -330,7 +331,7 @@ defmodule Geared.Analytics.Health do
   # One row for each session with a row in the window, in the filters. With
   # `kinds`, only the events of those kinds count.
   defp sessions(filters, kinds) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
     tools = Enum.map_join(@detail_tools, ", ", &"'#{&1}'")
 
     """
@@ -367,16 +368,21 @@ defmodule Geared.Analytics.Health do
       GROUP BY session_id
     ),
     x AS (
-      SELECT e.*, s.skills_at, f.agent, coalesce(f.otel_team, f.team) AS team,
+      SELECT e.*, s.skills_at, f.agent, #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
+        lower(coalesce(f.otel_team, f.team)) AS team_key,
         coalesce(f.otel_person, f.person) AS person, coalesce(f.first_at >= $1, false) AS started
       FROM e LEFT JOIN f ON f.session_id = e.session_id LEFT JOIN s ON s.session_id = e.session_id
+        #{Query.team_name_join("coalesce(f.otel_team, f.team)", 6)}
     )
     SELECT agent, team, person, started, otel_at, hook_at, detail_calls, details_at, prompts,
       features_at, mode_at, config_at, toolset_at, skills_at, version
     FROM x
-    WHERE ($3::text[] IS NULL OR team = ANY($3)) AND ($4::text IS NULL OR person = $4)
+    WHERE ($3::text[] IS NULL OR team_key = ANY($3)) AND ($4::text IS NULL OR person = $4)
     """
-    |> Repo.query!([filters.since, filters.until, teams, filters[:person], filters[:agent]])
+    |> Repo.query!(
+      [filters.since, filters.until, teams, filters[:person], filters[:agent]] ++
+        Query.team_name_params(filters)
+    )
     |> then(fn %{columns: columns, rows: rows} ->
       keys = Enum.map(columns, &String.to_existing_atom/1)
       Enum.map(rows, fn row -> keys |> Enum.zip(Enum.map(row, &utc/1)) |> Map.new() end)
@@ -406,7 +412,7 @@ defmodule Geared.Analytics.Health do
   # The emails on the roster of the teams in the filters, in lower case,
   # and the person of a person filter.
   defp roster(filters) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
     person = filters[:person] && String.downcase(filters.person)
 
     emails =
@@ -414,7 +420,7 @@ defmodule Geared.Analytics.Health do
         """
         SELECT DISTINCT lower(u.email) FROM teams t
         JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
-        WHERE ($1::text[] IS NULL OR t.name = ANY($1)) AND ($2::text IS NULL OR lower(u.email) = $2)
+        WHERE ($1::text[] IS NULL OR lower(t.name) = ANY($1)) AND ($2::text IS NULL OR lower(u.email) = $2)
         """,
         [teams, person]
       ).rows

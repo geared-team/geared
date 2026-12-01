@@ -34,7 +34,7 @@ defmodule Geared.Rollups do
 
   alias Geared.Repo
   alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.{Attention, Savings}
+  alias Geared.Analytics.{Attention, Query, Savings}
 
   @session ~w(session_id root agent team person)
   @measures ~w(commits human_seconds agent_seconds)
@@ -870,24 +870,26 @@ defmodule Geared.Rollups do
   """
   def all(table, filters, sql, params \\ [], opts \\ []) do
     {h1, h2, built, d1, d2} = bounds(filters)
-    teams = if filters.teams == :all, do: nil, else: filters.teams
 
-    {source, days} =
+    {source, cols, days} =
       if table == "session_hours" and not Keyword.get(opts, :hours, false),
-        do: {days_source(length(params) + 9), [d1, d2]},
-        else: {source(table), []}
+        do: {days_source(length(params) + 9), @session ++ hour_values(), [d1, d2]},
+        else: {source(table), columns(table), []}
 
     access =
-      "($5::text[] IS NULL OR team = ANY($5)) AND ($6::text IS NULL OR person = $6) AND ($7::text IS NULL OR agent = $7)"
+      "($5::text[] IS NULL OR lower(a.team) = ANY($5)) AND ($6::text IS NULL OR a.person = $6) AND ($7::text IS NULL OR a.agent = $7)"
+
+    # The parameters of the team names (`Geared.Analytics.Query.team_name_join/2`).
+    n = length(params) + length(days) + 9
 
     also =
       for {name, t} <- Keyword.get(opts, :also, []),
-          do: ", #{name} AS (SELECT * FROM (#{source(t)}) a WHERE #{access})"
+          do: ", #{name} AS (#{named(source(t), columns(t), n)} WHERE #{access})"
 
     query = """
     WITH src AS (#{source}),
     rows AS (
-      SELECT * FROM src
+      #{named("SELECT * FROM src", cols, n)}
       WHERE #{access}
         AND ($1::timestamp, $2::timestamp, $3::timestamp, $4::timestamp, $8::timestamp) IS NOT NULL
     )
@@ -902,13 +904,26 @@ defmodule Geared.Rollups do
         filters.until,
         h1,
         h2,
-        teams,
+        Query.team_keys(filters),
         filters[:person],
         filters[:agent],
-        built | params ++ days
+        built | params ++ days ++ Query.team_name_params(filters)
       ]
     )
     |> then(&if(Keyword.get(opts, :lists, false), do: &1.rows, else: maps(&1)))
+  end
+
+  # The rows of `source` with the columns `cols`, as `a`. The team is its
+  # display name (`Geared.Analytics.Query.team_name_sql/1`), so the team
+  # names that differ only in case group as one team.
+  defp named(source, cols, n) do
+    select =
+      Enum.map_join(cols, ", ", fn
+        "team" -> "#{Query.team_name_sql("a.team")} AS team"
+        col -> "a.#{col}"
+      end)
+
+    "SELECT #{select} FROM (#{source}) a #{Query.team_name_join("a.team", n)}"
   end
 
   # The rows of a window in three parts: the whole UTC days from

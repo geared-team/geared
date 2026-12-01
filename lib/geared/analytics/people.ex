@@ -15,7 +15,7 @@ defmodule Geared.Analytics.People do
   """
 
   alias Geared.{Repo, Rollups}
-  alias Geared.Analytics.{Overview, Practices, Stages, Timing}
+  alias Geared.Analytics.{Overview, Practices, Query, Stages, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
@@ -218,13 +218,13 @@ defmodule Geared.Analytics.People do
   # viewer with a person filter may read only their own data, so their
   # roster has only them.
   defp rosters(filters) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
 
     Repo.query!(
       """
       SELECT t.name, lower(u.email) FROM teams t
       JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
-      WHERE $1::text[] IS NULL OR t.name = ANY($1)
+      WHERE $1::text[] IS NULL OR lower(t.name) = ANY($1)
       """,
       [teams]
     ).rows

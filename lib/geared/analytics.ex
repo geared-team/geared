@@ -363,15 +363,13 @@ defmodule Geared.Analytics do
   defp previous_bounds(filters),
     do: {DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since)), filters.since}
 
-  @doc "Distinct team names of the sessions, from events and metric points."
-  def teams do
-    from(f in SessionFacts,
-      where: not is_nil(f.team),
-      distinct: true,
-      select: f.team,
-      order_by: f.team
-    )
-    |> Repo.all()
+  @doc """
+  The team names of the sessions, from events and metric points. Names that
+  differ only in case are one team, with its display name
+  (`Geared.Analytics.Query.team_names_sql/0`).
+  """
+  def teams(filters \\ %{}) do
+    filters |> team_names() |> Enum.sort() |> Enum.map(&elem(&1, 1))
   end
 
   @doc "Distinct agents of the sessions."

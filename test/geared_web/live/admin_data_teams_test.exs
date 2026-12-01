@@ -82,9 +82,9 @@ defmodule GearedWeb.AdminDataTeamsTest do
     assert Repo.aggregate(Query.access(Event, filters), :count) == 2
   end
 
-  test "names that differ in case or spaces are one row, and an old setup team becomes an admin team",
+  test "names that differ in case or spaces are one row and one team, and an old setup team becomes an admin team",
        %{conn: conn} do
-    Repo.insert!(%Team{name: "card-growth"})
+    Repo.insert!(%Team{name: "Card-Growth"})
     prompt("ana@acme.com", "card-growth", 1)
     prompt("bob@acme.com", "card-growth", 1)
     prompt("cid@acme.com", "Card-Growth ", 1)
@@ -92,15 +92,19 @@ defmodule GearedWeb.AdminDataTeamsTest do
     refute Accounts.teams?()
 
     view = admin_view(conn)
-    assert has_element?(view, "#data-team-0", "card-growth")
+    assert has_element?(view, "#data-team-0", "Card-Growth")
     assert has_element?(view, "#data-team-0 td:nth-child(2)", "3")
-    assert has_element?(view, "#data-team-0-spellings", ~s(Also sent as "Card-Growth ".))
+    assert has_element?(view, "#data-team-0-spellings", ~s(Also sent as "card-growth".))
     assert has_element?(view, "#data-team-1-invalid")
     refute has_element?(view, "#data-team-2")
 
     view |> element("#create-data-teams") |> render_click()
 
-    assert [%Team{name: "card-growth", admin_made: true}] = Accounts.list_teams()
+    assert [%Team{name: "Card-Growth", admin_made: true}] = Accounts.list_teams()
     assert Accounts.teams?()
+
+    # The team gets the events of every spelling.
+    {:ok, filters} = Accounts.analytics_filters(Scope.open(), %{"team" => "card-growth"}, :team)
+    assert Repo.aggregate(Query.access(Event, filters), :count) == 3
   end
 end
