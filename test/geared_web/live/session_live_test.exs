@@ -27,6 +27,31 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#timeline", "hello")
   end
 
+  test "names the hook events in plain words and hides a configuration with no part", %{
+    conn: conn
+  } do
+    hook = fn event, body ->
+      Geared.Ingest.hook(
+        Map.merge(%{"session_id" => "plain", "hook_event_name" => event}, body),
+        %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-time" => "#{System.system_time(:millisecond) - 60_000}"
+        }
+      )
+    end
+
+    hook.("SessionStart", %{"geared_config" => %{"skills" => []}})
+    hook.("UserPromptSubmit", %{"prompt_id" => "p1"})
+    hook.("PostToolUse", %{"tool_name" => "Read", "tool_result_bytes" => 2048})
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/plain")
+
+    assert has_element?(view, "#timeline", "Turn start")
+    assert has_element?(view, "#timeline", "Tool result")
+    refute has_element?(view, "#timeline", "turn_start")
+    refute has_element?(view, "#timeline", "Configuration")
+  end
+
   test "pages through a long session and keeps the running cost" do
     conn = build_conn()
     attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
