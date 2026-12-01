@@ -172,6 +172,27 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert GearedWeb.ToolsetLive.answer(now, []) =~ ~r/failed \(5\.0%\)\.$/
   end
 
+  test "the skills answer names the skill with the most runs and the skills nobody ran" do
+    skill = fn name, installed, used, runs ->
+      %{name: name, installed: installed, used: used, runs: runs}
+    end
+
+    assert GearedWeb.ToolsetLive.skill_answer([
+             skill.("review", 3, 2, 5),
+             skill.("triage", 0, 1, 9),
+             skill.("deploy", 2, 0, 0)
+           ]) == "triage ran the most: 9 runs by 1 person. 1 installed skill did not run."
+
+    assert GearedWeb.ToolsetLive.skill_answer([skill.("deploy", 2, 0, 0)]) ==
+             "No skill ran in this period. 1 installed skill did not run."
+
+    assert GearedWeb.ToolsetLive.mcp_answer([
+             %{server: "github", calls: 10, failures: 1},
+             %{server: "linear", calls: 4, failures: 2}
+           ]) ==
+             "The MCP server linear had the most failures: 2 of 4 calls (50.0%). All MCP servers: 3 of 14 calls failed (21.4%)."
+  end
+
   test "the kind switch changes the charts and the table in place", %{conn: conn} do
     tool_session("k1", "ana@acme.com", [{"Bash", false, nil}])
     skill_session("k2", "wren@acme.com", ["review"], ["review"])
@@ -282,6 +303,20 @@ defmodule GearedWeb.ToolsetLiveTest do
       skill_session("w1", "wren@acme.com", ["review", "deploy"], ["review"])
       skill_session("w2", "walt@acme.com", ["review"], ["triage"])
       :ok
+    end
+
+    test "the answer follows the tab", %{conn: conn} do
+      tool_session("t1", "wren@acme.com", [{"WebFetch", false, nil}, {"Read", true, nil}])
+
+      {:ok, view, _} = live(conn, ~p"/toolset")
+      assert has_element?(view, "#answer-text", "WebFetch had the most failures")
+
+      {:ok, view, _} = live(conn, ~p"/toolset?kind=skill")
+      refute has_element?(view, "#answer-text", "WebFetch")
+      assert has_element?(view, "#answer-text", "1 installed skill did not run.")
+
+      {:ok, view, _} = live(conn, ~p"/toolset?kind=mcp")
+      assert has_element?(view, "#answer-text", "No MCP call with a server name in this period.")
     end
 
     test "show installed and run and cost to a lead, without the comparison" do

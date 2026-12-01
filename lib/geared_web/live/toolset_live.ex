@@ -5,9 +5,12 @@ defmodule GearedWeb.ToolsetLive do
   `docs/vision.md`:
 
   1. The question as the title.
-  2. The answer (`answer/2`): the tool with the most failures and its
-     base, and the failure rate of all tools against the period before,
-     from `Geared.Analytics.tool_results/1`. One freshness line.
+  2. The answer follows the kind. Tools (`answer/2`): the tool with the
+     most failures and its base, and the failure rate of all tools against
+     the period before, from `Geared.Analytics.tool_results/1`. MCP servers
+     (`mcp_answer/1`): the server with the most failures. Skills
+     (`skill_answer/1`): the skill with the most runs and the installed
+     skills that did not run. One freshness line.
   3. A kind switch (`kind`: `tool`, `mcp` or `skill`) and the charts of
      the kind: the most failures and the highest cost, or for skills the
      people who installed and ran each skill and the highest cost. For
@@ -159,6 +162,51 @@ defmodule GearedWeb.ToolsetLive do
     end
   end
 
+  @doc """
+  The answer of the MCP servers tab, from the server rows of
+  `Geared.Analytics.Mcp.page/1`: the server with the most failures with
+  its base, and the failures of all MCP servers.
+  """
+  def mcp_answer(servers) do
+    calls = Enum.sum_by(servers, & &1.calls)
+    failures = Enum.sum_by(servers, & &1.failures)
+    top = Enum.max_by(servers, &{&1.failures, &1.calls}, fn -> nil end)
+
+    cond do
+      calls == 0 ->
+        "No MCP call with a server name in this period."
+
+      failures == 0 ->
+        "No MCP call failed in this period: 0 of #{calls(calls)}."
+
+      true ->
+        "The MCP server #{top.server} had the most failures: #{Table.count(top.failures)} of #{calls(top.calls)} (#{Metrics.format(:tool_failure_rate, rate(top))}). " <>
+          "All MCP servers: #{Table.count(failures)} of #{calls(calls)} failed (#{Metrics.format(:tool_failure_rate, failures / calls)})."
+    end
+  end
+
+  @doc """
+  The answer of the skills tab, from the skill rows of the table: the
+  skill with the most runs and its people, and the installed skills that
+  nobody ran.
+  """
+  def skill_answer(skills) do
+    top = skills |> Enum.filter(&(&1.runs > 0)) |> Enum.max_by(&{&1.runs, &1.used}, fn -> nil end)
+    unused = Enum.count(skills, &(&1.installed > 0 and &1.used == 0))
+
+    ran =
+      if top,
+        do:
+          "#{top.name} ran the most: #{count(top.runs, "run")} by #{count(top.used, "person", "people")}.",
+        else: "No skill ran in this period."
+
+    cond do
+      skills == [] -> "No installed skill and no skill run in this period."
+      unused == 0 -> ran
+      true -> "#{ran} #{count(unused, "installed skill")} did not run."
+    end
+  end
+
   defp before(nil), do: ""
 
   defp before(rows) do
@@ -212,7 +260,7 @@ defmodule GearedWeb.ToolsetLive do
     |> assign(
       kind: kind,
       kinds: @kinds,
-      answer: answer(data.now, data.before),
+      answer: kind_answer(kind, data),
       tool_errors: %{
         calls: Enum.sum_by(data.now, & &1.calls),
         failures: Enum.sum_by(data.now, & &1.failures),
@@ -228,6 +276,11 @@ defmodule GearedWeb.ToolsetLive do
     )
     |> assign_kind(kind, data.kind, filters)
   end
+
+  # The answer follows the tab. It reads all rows of the kind, not the page of the table.
+  defp kind_answer("skill", data), do: skill_answer(data.kind.rows)
+  defp kind_answer("mcp", data), do: mcp_answer(data.kind.rows)
+  defp kind_answer(_kind, data), do: answer(data.now, data.before)
 
   defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, _filters) do
     by_cost = rows |> Enum.filter(&(&1.cost && &1.cost > 0)) |> Enum.sort_by(&(-&1.cost))
@@ -828,6 +881,8 @@ defmodule GearedWeb.ToolsetLive do
     """
   end
 
-  defp count(1, noun), do: "1 #{noun}"
-  defp count(n, noun), do: "#{Table.count(n)} #{noun}s"
+  defp count(n, noun), do: count(n, noun, "#{noun}s")
+
+  defp count(1, noun, _plural), do: "1 #{noun}"
+  defp count(n, _noun, plural), do: "#{Table.count(n)} #{plural}"
 end
