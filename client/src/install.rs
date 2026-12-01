@@ -1,6 +1,8 @@
 //! `geared install`: saves the server and the token in the config of the
 //! client, and adds the Geared hooks to Claude Code, and to Codex when
-//! `~/.codex` exists.
+//! `~/.codex` exists. For Claude Code it also sets the telemetry variables
+//! in the `env` block (`telemetry_env/2`), so cost and tokens reach Geared
+//! with no other step.
 
 use serde_json::{json, Map, Value};
 use std::fs;
@@ -66,16 +68,45 @@ pub fn install(
         &settings,
         &hook_events("claude_code"),
         &hook_command(exe, "claude_code"),
+        &telemetry_env(server, token),
     )?;
     changed.push(settings);
 
     let codex = user_home.join(".codex");
     if codex.is_dir() {
         let hooks = codex.join("hooks.json");
-        merge_hooks(&hooks, &hook_events("codex"), &hook_command(exe, "codex"))?;
+        merge_hooks(
+            &hooks,
+            &hook_events("codex"),
+            &hook_command(exe, "codex"),
+            &[],
+        )?;
         changed.push(hooks);
     }
     Ok(changed)
+}
+
+/// The Claude Code telemetry variables, as on the Setup page of Geared
+/// (`claude_vars` in `GearedWeb.SetupLive`): metrics and logs over OTLP to
+/// `server`, with the token as a bearer header when there is one.
+pub fn telemetry_env(server: &str, token: Option<&str>) -> Vec<(String, String)> {
+    let mut vars = vec![
+        ("CLAUDE_CODE_ENABLE_TELEMETRY", "1".to_string()),
+        ("OTEL_METRICS_EXPORTER", "otlp".to_string()),
+        ("OTEL_LOGS_EXPORTER", "otlp".to_string()),
+        ("OTEL_LOG_TOOL_DETAILS", "1".to_string()),
+        (
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            server.trim_end_matches('/').to_string(),
+        ),
+    ];
+    if let Some(token) = token.filter(|t| !t.is_empty()) {
+        vars.push((
+            "OTEL_EXPORTER_OTLP_HEADERS",
+            format!("Authorization=Bearer {token}"),
+        ));
+    }
+    vars.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
 
 /// The hook command: the absolute path of the binary, quoted for the shell
@@ -115,8 +146,14 @@ pub fn geared_hook(command: &str) -> bool {
 /// Puts one Geared hook on each of `events` in the hooks file at `path`.
 /// It removes the Geared hooks that are in the file, on any event, and
 /// keeps every other hook and key. A group that only had Geared hooks goes
-/// away. The first time, it saves the file as `<name>.before-geared`.
-fn merge_hooks(path: &Path, events: &[&str], command: &str) -> Result<(), String> {
+/// away. Each of `env` is set in the `env` object, and its other keys stay.
+/// The first time, it saves the file as `<name>.before-geared`.
+fn merge_hooks(
+    path: &Path,
+    events: &[&str],
+    command: &str,
+    env: &[(String, String)],
+) -> Result<(), String> {
     let shown = path.display();
     let text = match fs::read_to_string(path) {
         Ok(text) => Some(text),
@@ -133,6 +170,17 @@ fn merge_hooks(path: &Path, events: &[&str], command: &str) -> Result<(), String
             "{shown} is not a JSON object. Geared did not change it."
         ));
     };
+    if !env.is_empty() {
+        let vars = root.entry("env").or_insert_with(|| json!({}));
+        let Some(vars) = vars.as_object_mut() else {
+            return Err(format!(
+                "\"env\" in {shown} is not an object. Geared did not change it."
+            ));
+        };
+        for (key, value) in env {
+            vars.insert(key.clone(), json!(value));
+        }
+    }
     let hooks = root.entry("hooks").or_insert_with(|| json!({}));
     let Some(hooks) = hooks.as_object_mut() else {
         return Err(format!(

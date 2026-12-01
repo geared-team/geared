@@ -128,7 +128,7 @@ defmodule GearedWeb.SetupLive do
 
         <div :if={@client?} id="install-client" class="mt-4">
           <p class="text-sm">
-            Then run this command on each laptop. It installs the Geared client and adds its hooks to Claude Code, and to Codex when Codex is installed.
+            Then run this command on each laptop. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry, so cost and tokens arrive too. Codex telemetry still needs step 2.
           </p>
           <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg)}</code></pre>
           <p class="mt-2 text-sm text-muted-foreground">

@@ -82,7 +82,11 @@ fn install_keeps_other_hooks_and_keys_and_runs_again_without_duplicates() {
     // Other keys stay, in their order.
     let keys: Vec<&String> = after.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["model", "env", "hooks", "permissions"]);
-    assert_eq!(after["env"], json!({ "A": "1" }));
+    assert_eq!(after["env"]["A"], json!("1"));
+    assert_eq!(after["env"]["CLAUDE_CODE_ENABLE_TELEMETRY"], json!("1"));
+    assert_eq!(after["env"]["OTEL_LOGS_EXPORTER"], json!("otlp"));
+    assert_eq!(after["env"]["OTEL_METRICS_EXPORTER"], json!("otlp"));
+    assert_eq!(after["env"]["OTEL_LOG_TOOL_DETAILS"], json!("1"));
     // Other hooks stay. The group that had only the old Geared hook went
     // away, as did the event that only Geared used. The empty group of the
     // person stays.
@@ -154,6 +158,45 @@ fn install_keeps_other_hooks_and_keys_and_runs_again_without_duplicates() {
         fs::read_to_string(user.join(".claude/settings.json.before-geared")).unwrap(),
         original
     );
+}
+
+#[test]
+fn install_points_claude_code_telemetry_at_the_server_and_sends_the_token_only_when_there_is_one() {
+    let dir = temp_dir("telemetry");
+    let (home, user) = (dir.join("geared"), dir.join("user"));
+    fs::create_dir_all(user.join(".codex")).unwrap();
+    let exe = dir.join("geared");
+    let settings = user.join(".claude/settings.json");
+
+    install(
+        &home,
+        &user,
+        &exe,
+        "https://geared.example/",
+        Some("gt_abc"),
+    )
+    .unwrap();
+    let env = read(&settings)["env"].clone();
+    assert_eq!(
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"],
+        json!("https://geared.example")
+    );
+    assert_eq!(
+        env["OTEL_EXPORTER_OTLP_HEADERS"],
+        json!("Authorization=Bearer gt_abc")
+    );
+    // Codex reads its telemetry from config.toml, so its hooks file gets no env.
+    assert!(read(&user.join(".codex/hooks.json")).get("env").is_none());
+
+    let dir = temp_dir("telemetry-open");
+    let (home, user) = (dir.join("geared"), dir.join("user"));
+    install(&home, &user, &exe, "http://localhost:4000", None).unwrap();
+    let env = read(&user.join(".claude/settings.json"))["env"].clone();
+    assert_eq!(
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"],
+        json!("http://localhost:4000")
+    );
+    assert!(env.get("OTEL_EXPORTER_OTLP_HEADERS").is_none());
 }
 
 #[test]

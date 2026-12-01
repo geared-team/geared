@@ -359,7 +359,7 @@ curl -fsSL https://app.geared.team/install.sh | sh -s -- gt_...
 
 `geared install` keeps every other hook and key. It replaces only the hooks that run `geared hook`, so a second run gives the same file. The first run saves the old file as `settings.json.before-geared`. The hook command is the absolute path of the binary and `hook --agent <agent>`. It reads the server and the token from the config. The `--server` and `--token` flags of older installs still work.
 
-The command adds the hooks only. To send cost and tokens, also turn on telemetry (step 2 of the setup page).
+For Claude Code, the command also sets the telemetry variables in the `env` block of `~/.claude/settings.json` (metrics and logs over OTLP to the server, with the token as a bearer header), so cost and tokens arrive with no other step. It keeps the other `env` keys. Codex reads its telemetry from `~/.codex/config.toml`, which the command does not change, so Codex telemetry still needs step 2 of the setup page.
 
 `geared update` reads `<server>/client/latest.json`. When the version differs from its own, it downloads the file for this OS and CPU, checks the SHA-256 and renames the file over the binary. `geared version` prints the Cargo version and the git commit of the build.
 

@@ -23,7 +23,7 @@ geared update
 geared version
 ```
 
-- `geared install` saves the server and the token in `~/.geared/config.json` (mode 0600). It adds the Geared hooks to `~/.claude/settings.json`, and to `~/.codex/hooks.json` when `~/.codex` exists. It keeps every other hook and key. It replaces only the hooks that run `geared hook`, so a second run gives the same file. The first run saves the old file as `settings.json.before-geared` (or `hooks.json.before-geared`).
+- `geared install` saves the server and the token in `~/.geared/config.json` (mode 0600). It adds the Geared hooks to `~/.claude/settings.json`, and to `~/.codex/hooks.json` when `~/.codex` exists. For Claude Code it also sets the telemetry variables in the `env` block, so cost and tokens reach the server. It keeps every other hook and key. It replaces only the hooks that run `geared hook`, so a second run gives the same file. The first run saves the old file as `settings.json.before-geared` (or `hooks.json.before-geared`).
 - `geared hook` reads the server and the token from the config. The `--server` and `--token` flags of older installs still work and win over the config. `--team` sets the team only on a server without tokens.
 - `geared update` reads `<server>/client/latest.json`. When the version differs from its own, it downloads the file for this OS and CPU, checks the SHA-256 and renames the file over the binary. The binary does not change when a step fails.
 - `geared version` prints the Cargo version and the git commit of the build, for example `0.1.0+1a2b3c4d5e6f`.
