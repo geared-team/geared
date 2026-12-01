@@ -532,6 +532,8 @@ defmodule Geared.Ingest.Hook do
   defp person(email) when is_binary(email) and email != "", do: %{"user.email" => email}
   defp person(_email), do: %{}
 
-  defp team(team) when is_binary(team) and team != "", do: %{"team.name" => team}
+  defp team(team) when is_binary(team),
+    do: if(String.trim(team) == "", do: %{}, else: %{"team.name" => team})
+
   defp team(_team), do: %{}
 end
