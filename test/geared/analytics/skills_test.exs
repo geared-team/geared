@@ -171,6 +171,22 @@ defmodule Geared.Analytics.SkillsTest do
     assert skill(page, "review").last_used
   end
 
+  test "the people of a skill are the people that its counts count" do
+    team_data()
+    f = filters()
+    page = Skills.page(f)
+
+    assert Skills.people(f, "review") == %{
+             installed: ["bruno@acme.com"],
+             ran: ["ana@acme.com", "carla@acme.com"]
+           }
+
+    for row <- page.aggregates.skills do
+      people = Skills.people(f, row.name)
+      assert {length(people.installed), length(people.ran)} == {row.installed, row.used}
+    end
+  end
+
   test "an older client with a hash adds no installed skill" do
     session("o1", "platform", "ana@acme.com", ago(5), runs: [{:activated, "review"}])
 

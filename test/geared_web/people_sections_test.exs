@@ -14,7 +14,12 @@ defmodule GearedWeb.PeopleSectionsTest do
       spend_per_delivery: nil,
       escape: nil,
       median_size: nil,
-      sized: 0
+      sized: 0,
+      stage: nil,
+      stage_rank: nil,
+      days: nil,
+      weekly: nil,
+      practices: nil
     }
   end
 
@@ -49,6 +54,7 @@ defmodule GearedWeb.PeopleSectionsTest do
           teams: %{},
           sort: "person",
           dir: "asc",
+          outcomes: true,
           href: fn _, _ -> "/people" end
         )
 

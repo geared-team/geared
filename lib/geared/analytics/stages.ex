@@ -68,6 +68,13 @@ defmodule Geared.Analytics.Stages do
   @doc "All stages in display order: not started, the active stages, lapsed."
   def stages, do: ["not_started" | active_stages()] ++ ["lapsed"]
 
+  @doc """
+  The place of a stage from no use to daily use, for a sort: not started,
+  lapsed, then the active stages from the fewest days.
+  """
+  def rank(stage),
+    do: Enum.find_index(["not_started", "lapsed" | active_stages()], &(&1 == stage))
+
   @doc "The name of a stage for the page."
   def label("not_started"), do: "Not started"
   def label(stage), do: String.capitalize(stage)

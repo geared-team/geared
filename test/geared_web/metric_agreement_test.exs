@@ -305,9 +305,9 @@ defmodule GearedWeb.MetricAgreementTest do
           |> LazyHTML.query("#person-numbers-#{who}\\@acme\\.dev")
           |> Enum.to_list()
 
-        # Person, team and stage come first, then Delivered, Human time and
-        # Spend.
-        [_, _, _, d, h, sp | _] = row |> LazyHTML.query("td") |> Enum.map(&LazyHTML.text/1)
+        # Person, team, stage, active days and practices come first, then
+        # Delivered, Human time and Spend.
+        [_, _, _, _, _, d, h, sp | _] = row |> LazyHTML.query("td") |> Enum.map(&LazyHTML.text/1)
         assert page_totals.deliveries == number(d, ~r/([\d,]+)/)
         assert page_totals.hours == money(h, ~r/([\d.]+) h/)
         assert page_totals.spend == money(sp, ~r/\$([\d,]+\.\d\d)/)

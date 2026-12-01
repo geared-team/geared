@@ -81,6 +81,24 @@ defmodule Geared.Analytics.Skills do
   end
 
   @doc """
+  The people of the window who installed `skill` and who ran it, as
+  `%{installed: names, ran: names}` in name order: the people that the
+  `installed` and `used` counts of its row in `page/1` count.
+  """
+  def people(filters, skill) do
+    %{installed: installed, used: used} = runs(filters)
+
+    names = fn rows ->
+      for(r <- rows, in_window?(r.last, filters), do: r.person) |> people() |> Enum.sort()
+    end
+
+    %{
+      installed: names.(Enum.filter(installed, &(&1.name == skill))),
+      ran: names.(Enum.filter(used, &(&1.skill == skill)))
+    }
+  end
+
+  @doc """
   The skills that each main session (`root`) ran in the window, as a map
   from the root to a set of names, with the runs of `page/1`.
   """

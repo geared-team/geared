@@ -1,57 +1,112 @@
 defmodule GearedWeb.PeopleSections do
   @moduledoc """
   The per-person sections of the adoption page and the person page: the
-  table of the numbers of each person, the points of the person map of the
-  home page, the changes per human hour of one person week by week and
-  their agent profile.
+  table of each person, the points of the person map of the home page,
+  the changes per human hour of one person week by week and their agent
+  profile.
   """
 
   use GearedWeb, :html
 
+  alias Geared.Analytics.{Practices, Stages}
   alias GearedWeb.{Metrics, PeopleViz}
 
+  # The adoption columns of the people table: {sort key, header, row field}.
+  @adoption [
+    {"stage", "Stage", :stage_rank},
+    {"days", "Active days", :days}
+  ]
+
   # {sort key, metric of `GearedWeb.Metrics`, row field}
-  # The totals come first, so their bars show without a scroll.
-  @columns [
+  # The totals show always, after the adoption columns.
+  @totals [
     {"deliveries", :deliveries, :deliveries},
     {"hours", :human_hours, :human_hours},
     {"spend", :spend, :spend},
-    {"sessions", :sessions, :sessions},
+    {"sessions", :sessions, :sessions}
+  ]
+
+  # The outcome ratios show only with the "Show outcomes" switch.
+  @outcomes [
     {"leverage", :leverage, :ratio},
     {"cost", :cost_per_change, :spend_per_delivery},
     {"slip", :escape_rate, :escape},
     {"size", :median_size, :median_size}
   ]
 
+  @doc "The sort keys of the outcome ratios, which show only with the switch."
+  def outcome_keys, do: Enum.map(@outcomes, &elem(&1, 0))
+
   @doc "The first direction of a sort key: names from A to Z, numbers from the largest."
   def default_dir("person"), do: "asc"
   def default_dir(_key), do: "desc"
 
   @doc """
-  The rows of `Geared.Analytics.People.numbers/1` sorted by `key` in `dir`
-  (`"asc"` or `"desc"`). For a ratio column, a row with a low confidence
-  value (`GearedWeb.Metrics.low_confidence/2`) sorts after the other rows,
-  so a ratio from 2 deliveries does not lead the table. A row without a
-  value sorts last in both directions, and the row without a person is
-  always last.
+  The rows of `Geared.Analytics.People.numbers/1` with the adoption of
+  each person: `stage`, `stage_rank` (`Geared.Analytics.Stages.rank/1`),
+  `days` and `weekly` from `persons` (the stages of
+  `Geared.Analytics.People.adoption/2`, by lower case email), and
+  `practices` from `practices` (`Geared.Analytics.Practices.by_person/1`).
+  A row without a stage or practices has nil.
+  """
+  def with_adoption(rows, persons, practices) do
+    for row <- rows do
+      key = row.person && String.downcase(row.person)
+      stage = key && persons[key]
+
+      Map.merge(row, %{
+        stage: stage && stage.stage,
+        stage_rank: stage && Stages.rank(stage.stage),
+        days: stage && stage.days,
+        weekly: stage && stage.weekly,
+        practices: key && practices[key]
+      })
+    end
+  end
+
+  @doc """
+  The rows sorted by `key` in `dir` (`"asc"` or `"desc"`). For a ratio
+  column, a row with a low confidence value
+  (`GearedWeb.Metrics.low_confidence/2`) sorts after the other rows, so a
+  ratio from 2 deliveries does not lead the table. A row without a value
+  sorts last in both directions, and the row without a person is always
+  last.
   """
   def sort(rows, key, dir) do
-    {metric, field} = if key == "person", do: {nil, :person}, else: column(key)
+    {metric, field} = sort_field(key)
     {known, unknown} = Enum.split_with(rows, &(&1.person != nil))
-    {valued, empty} = Enum.split_with(known, &(Map.fetch!(&1, field) != nil))
+    {valued, empty} = Enum.split_with(known, &(Map.get(&1, field) != nil))
 
     {low, stable} =
       Enum.split_with(valued, &(metric != nil and Metrics.low_confidence(metric, &1) != nil))
 
-    order = if dir == "asc", do: :asc, else: :desc
+    # Equal values keep the name order in both directions.
+    before? = fn a, b ->
+      {x, y} = {Map.fetch!(a, field), Map.fetch!(b, field)}
 
-    Enum.sort_by(stable, &Map.fetch!(&1, field), order) ++
-      Enum.sort_by(low, &Map.fetch!(&1, field), order) ++
+      cond do
+        x == y -> a.person <= b.person
+        dir == "asc" -> x < y
+        true -> x > y
+      end
+    end
+
+    Enum.sort(stable, before?) ++
+      Enum.sort(low, before?) ++
       Enum.sort_by(empty, & &1.person) ++ unknown
   end
 
+  defp sort_field("person"), do: {nil, :person}
+
+  defp sort_field(key) do
+    case List.keyfind(@adoption, key, 0) do
+      {_, _, field} -> {nil, field}
+      nil -> column(key)
+    end
+  end
+
   defp column(key) do
-    {_, metric, field} = List.keyfind(@columns, key, 0)
+    {_, metric, field} = List.keyfind(@totals ++ @outcomes, key, 0)
     {metric, field}
   end
 
@@ -61,18 +116,28 @@ defmodule GearedWeb.PeopleSections do
   attr :dir, :string, required: true
   attr :href, :any, required: true, doc: "sort key and direction => the URL of the page"
   attr :range_query, :map, default: %{}, doc: "the window of the page, for the person links"
-
-  attr :stages, :map,
-    default: nil,
-    doc: "lower case person => the stage of `Geared.Analytics.People.adoption/2`, or nil"
+  attr :outcomes, :boolean, default: false, doc: "show the outcome ratios"
 
   attr :max, :map,
     default: nil,
     doc: "sort key => the largest value of the column, for a small bar in its cells, or nil"
 
+  @doc """
+  The table of each person: the adoption columns first (the stage with
+  the active days of each of the last 8 weeks, the active days in the
+  stage window and the practices), then the totals. The outcome ratios
+  show only with `outcomes`. The rows need `with_adoption/3`.
+  """
   def numbers_table(assigns) do
     {deliveries, hours} = Geared.Analytics.People.min_sample()
-    assigns = assign(assigns, columns: @columns, min_deliveries: deliveries, min_hours: hours)
+
+    assigns =
+      assign(assigns,
+        adoption: @adoption,
+        columns: if(assigns.outcomes, do: @totals ++ @outcomes, else: @totals),
+        min_deliveries: deliveries,
+        min_hours: hours
+      )
 
     ~H"""
     <div class="overflow-x-auto">
@@ -83,7 +148,10 @@ defmodule GearedWeb.PeopleSections do
               <.sort_link key="person" label="Person" sort={@sort} dir={@dir} href={@href} />
             </.th>
             <.th :if={@teams}>Team</.th>
-            <.th :if={@stages}>Stage</.th>
+            <.th :for={{key, label, _} <- @adoption}>
+              <.sort_link key={key} label={label} sort={@sort} dir={@dir} href={@href} />
+            </.th>
+            <.th>Practices</.th>
             <.th :for={{key, metric, _} <- @columns} numeric>
               <span title={Metrics.label(metric)}>
                 <.sort_link
@@ -114,15 +182,21 @@ defmodule GearedWeb.PeopleSections do
               <span :if={!row.person} class="text-muted-foreground">No person in the data</span>
             </td>
             <td :if={@teams} class="py-2.5 pr-4">{@teams[row.person] || "–"}</td>
-            <td :if={@stages} class="py-2.5 pr-4 text-xs">
+            <td class="py-2.5 pr-4 text-xs">
               <span
-                :if={stage = row.person && @stages[String.downcase(row.person)]}
+                :if={row.stage}
                 id={"stage-#{row.person}"}
                 class="flex items-center gap-2 whitespace-nowrap"
               >
-                <PeopleViz.sparkline id={"spark-#{row.person}"} weeks={stage.weekly} />
-                {Geared.Analytics.Stages.label(stage.stage)}
+                <PeopleViz.sparkline id={"spark-#{row.person}"} weeks={row.weekly} />
+                {Stages.label(row.stage)}
               </span>
+            </td>
+            <td id={"days-#{row.person || "none"}"} class="py-2.5 pr-4 tabular-nums">
+              {row.days || "–"}
+            </td>
+            <td class="py-2.5 pr-4 text-xs">
+              <.practices id={"practices-#{row.person || "none"}"} practices={row.practices} />
             </td>
             <td
               :for={{key, metric, field} <- @columns}
@@ -136,11 +210,40 @@ defmodule GearedWeb.PeopleSections do
     </div>
     <.how id="person-numbers-how">
       <p>
+        Stage and active days: the active days of the person in the {Stages.window_days()} days to the end of the range. The bars show the active days of each of the last 8 weeks. Practices: the share of the interactive sessions of the person with each practice, of the sessions that send the signal. The table sorts by name until you pick a column.
+      </p>
+      <p :if={@outcomes}>
         {Metrics.label(:leverage)}. {Metrics.label(:cost_per_change)}. {Metrics.label(:escape_rate)}. {Metrics.label(
           :median_size
-        )}. Direct pushes have no line counts, so the median does not include them. The definitions are the same as for the team. A person row adds up to the team for delivered changes, human hours and spend. A ratio of the team is not the mean of the ratios of its people. Low confidence: fewer than {@min_deliveries} delivered changes, or for changes per human hour also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more. For Median size, the label marks a median from fewer than {@min_deliveries} pull requests with line counts. The arrows show the change from the previous period of the same length, and only when the data covers that period. A change is within noise when either period is low confidence.
+        )}. Direct pushes have no line counts, so the median does not include them. The definitions are the same as for the team. A person row adds up to the team for delivered changes, human hours and spend. A ratio of the team is not the mean of the ratios of its people. Low confidence: fewer than {@min_deliveries} delivered changes, or for changes per human hour also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more, and it sorts after the other values. For Median size, the label marks a median from fewer than {@min_deliveries} pull requests with line counts. The arrows show the change from the previous period of the same length, and only when the data covers that period. A change is within noise when either period is low confidence.
       </p>
     </.how>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :practices, :list, required: true, doc: "`{key, share}` of each practice, or nil"
+
+  # The practices that the person used, with their share. A practice
+  # without a share is not collected for the person.
+  defp practices(assigns) do
+    labels = Map.new(Practices.all())
+    used = for {key, share} <- assigns.practices || [], share && share > 0, do: {key, share}
+    collected? = Enum.any?(assigns.practices || [], fn {_, share} -> share != nil end)
+    assigns = assign(assigns, labels: labels, used: used, collected?: collected?)
+
+    ~H"""
+    <span id={@id} class="flex flex-wrap gap-1">
+      <span
+        :for={{key, share} <- @used}
+        class="whitespace-nowrap rounded-full bg-muted px-2 py-0.5"
+        title={"#{@labels[key]}: #{Metrics.percent(share)} of the sessions with the signal"}
+      >
+        {@labels[key]} {Metrics.percent(share)}
+      </span>
+      <span :if={@used == [] and @collected?} class="text-muted-foreground">None</span>
+      <span :if={!@collected?} class="text-muted-foreground">Not collected</span>
+    </span>
     """
   end
 

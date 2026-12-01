@@ -22,15 +22,21 @@ defmodule Geared.Analytics.People do
   @doc """
   The people in the filters, their rows by team, and the count of active
   people in total and for each week.
+
+  A person used the agents when they had an active day (`active_days/2`),
+  the same rule as the adoption stages (`Geared.Analytics.Stages`). So
+  `active` and `weekly` count the people with an active day, and a person
+  with only agent work, for example `claude -p`, does not count. `people`
+  lists every person with a session, with their `active_days`, and
+  `agent_only` counts the people with a session and no active day.
   """
   def people(filters) do
     tz = Geared.Analytics.timezone()
 
-    days =
-      filters
-      |> active_days(tz)
-      |> Enum.uniq_by(fn {_team, person, date} -> {person, date} end)
-      |> Enum.frequencies_by(fn {_team, person, _date} -> person end)
+    active =
+      filters |> active_days(tz) |> Enum.uniq_by(fn {_team, person, date} -> {person, date} end)
+
+    days = Enum.frequencies_by(active, fn {_team, person, _date} -> person end)
 
     rows =
       Rollups.all(
@@ -55,8 +61,9 @@ defmodule Geared.Analytics.People do
 
     %{
       people: rows,
-      active: length(known),
-      weekly: weekly(filters, tz),
+      active: Enum.count(Map.keys(days), &(&1 != nil)),
+      agent_only: Enum.count(known, &(&1.active_days == 0)),
+      weekly: weekly(filters, active, tz),
       teams:
         known
         |> Enum.group_by(& &1.team)
@@ -179,21 +186,19 @@ defmodule Geared.Analytics.People do
     |> Enum.group_by(&hd/1, &List.last/1)
   end
 
-  # Distinct people for each week of the window, in the dashboard time zone.
-  defp weekly(filters, tz) do
+  # The people with an active day in each week of the window, in the
+  # dashboard time zone. A week starts on Monday, as `date_trunc`.
+  defp weekly(filters, active, tz) do
     counts =
-      Rollups.all(
-        "session_hours",
-        filters,
-        """
-        SELECT date_trunc('week', (hour AT TIME ZONE 'UTC') AT TIME ZONE $9) AS week,
-          count(DISTINCT person) AS people
-        FROM rows WHERE events > 0 AND person IS NOT NULL GROUP BY 1
-        """,
-        [tz],
-        hours: true
+      active
+      |> Enum.reject(fn {_team, person, _date} -> is_nil(person) end)
+      |> Enum.group_by(
+        fn {_team, _person, date} ->
+          NaiveDateTime.new!(Date.beginning_of_week(date), ~T[00:00:00])
+        end,
+        fn {_team, person, _date} -> person end
       )
-      |> Map.new(&{NaiveDateTime.truncate(&1.week, :second), &1.people})
+      |> Map.new(fn {week, people} -> {week, people |> Enum.uniq() |> length()} end)
 
     Repo.query!(
       "SELECT generate_series(date_trunc('week', $1::timestamptz AT TIME ZONE $3), date_trunc('week', $2::timestamptz AT TIME ZONE $3), '1 week'::interval)",
@@ -239,6 +244,15 @@ defmodule Geared.Analytics.People do
     for row <- Task.await(current, :infinity) do
       Map.merge(row, %{previous: before[row.person], small: small_sample(row)})
     end
+  end
+
+  @doc """
+  The row of `numbers/2` for a person without a session in the window,
+  for example a person on a roster: no delivery, human time or spend.
+  """
+  def blank_row(person) do
+    row = Map.put(Overview.blank_person(person), :sessions, 0)
+    Map.merge(row, %{previous: nil, small: small_sample(row)})
   end
 
   @doc """
