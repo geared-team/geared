@@ -24,9 +24,14 @@ defmodule GearedWeb.DeliveryLive do
   The agent switch sets the `agent` page filter, so it filters the whole
   page. The repository switch and the dimensions of a drill link narrow
   the pull request table, and only the table: `slip` keeps the pull
-  requests through one step of `Geared.Analytics.SlipFlow`, `escaped=1`
-  the reverted or failed ones, and `repo` one repository. The export reads
-  the same rows (`export/3`).
+  the pull requests through one step of `Geared.Analytics.SlipFlow`, and
+  `repo` one repository. The export reads the same rows (`export/3`).
+
+  `escaped=1` shows the reverted or failed changes of the answer in place
+  of the pull request table: the escaped deliveries of
+  `Geared.Analytics.Overview` (`total.escapes`), merged pull requests and
+  direct pushes, with the reason of each. So the list has as many rows as
+  the count on this page and on the home page.
 
   A member sees the pull requests of the org without the sessions or the
   name of a person. Admins and leads see everything.
@@ -49,8 +54,7 @@ defmodule GearedWeb.DeliveryLive do
     {"first_pass", "Needed no commit after it opened", slip: "first_pass"},
     {"closed", "Closed without a merge", slip: "closed"},
     {"open", "Open, or not synced yet", slip: "open"},
-    {"production", "Reached production", slip: "production"},
-    {"escaped", "Reverted or failed after the merge", escaped: "1"}
+    {"production", "Reached production", slip: "production"}
   ]
 
   @doc "The columns of the pull request table and of its CSV export."
@@ -79,7 +83,25 @@ defmodule GearedWeb.DeliveryLive do
     ]
   end
 
-  @doc "All pull requests of the page for `params`, for the CSV export."
+  @doc "The columns of the reverted or failed changes and of their CSV export."
+  def escape_columns do
+    [
+      %{key: "change", label: "Change", csv: &(&1[:url] || &1.sha)},
+      %{key: "repo", label: "Repository", csv: & &1.repo},
+      %{key: "at", label: "Merged or pushed", csv: & &1.at},
+      %{key: "why", label: "Why", csv: &why/1}
+    ]
+  end
+
+  @doc """
+  All pull requests of the page for `params`, for the CSV export. With
+  `escaped=1`, the reverted or failed changes, as on the page.
+  """
+  def export(range, access, %{"escaped" => "1"} = params) do
+    total = range |> DateRange.filters(access) |> Analytics.overview() |> Map.fetch!(:total)
+    {:ok, "reverted-or-failed", escape_columns(), escapes(total, params)}
+  end
+
   def export(range, access, params) do
     rows = range |> filters(access) |> Analytics.outcomes() |> Map.fetch!(:rows)
     rows = drilled(rows, SlipFlow.flows(rows), params)
@@ -94,9 +116,26 @@ defmodule GearedWeb.DeliveryLive do
 
     for {row, flow} <- Enum.zip(rows, flows),
         is_nil(slip) or slip in flow.keys,
-        params["escaped"] != "1" or flow.escaped,
         is_nil(repo) or row.repo == repo,
         do: row
+  end
+
+  # The escaped deliveries of the answer, in the repository of `params`.
+  defp escapes(total, params) do
+    repo = blank(params["repo"])
+    for e <- total.escapes, is_nil(repo) or e.repo == repo, do: e
+  end
+
+  defp why(%{reason: reason, kind: kind}) do
+    text =
+      case reason do
+        :reverted -> "Reverted"
+        :checks_failed -> "Checks failed"
+        :rolled_back -> "Rolled back"
+        :failed_deployment -> "Failed deployment"
+      end
+
+    if kind == :direct, do: text <> ", direct push", else: text
   end
 
   defp table(params), do: Table.params(params, columns(), {"opened", "desc"})
@@ -165,6 +204,7 @@ defmodule GearedWeb.DeliveryLive do
     data =
       Analytics.concurrently(%{
         period: fn -> Analytics.period(home_filters) end,
+        waste: fn -> Analytics.waste(home_filters) end,
         delivery: fn -> Analytics.delivery(filters) end,
         outcomes: fn -> Analytics.outcomes(filters) end,
         curve: fn -> Analytics.survival_curve(filters) end,
@@ -186,6 +226,8 @@ defmodule GearedWeb.DeliveryLive do
     assign(socket,
       answer: Answers.delivery(total, period.previous, period.context),
       total: total,
+      escapes: escapes(total, socket.assigns.drill),
+      waste: data.waste,
       coverage: period.overview.coverage,
       findings:
         home_filters
@@ -210,14 +252,8 @@ defmodule GearedWeb.DeliveryLive do
 
   # The count of each bar of `@steps`, from the flows of the pull requests.
   defp steps(flows) do
-    for {key, label, dims} <- @steps do
-      count =
-        if key == "escaped",
-          do: Enum.count(flows, & &1.escaped),
-          else: Enum.count(flows, &(key in &1.keys))
-
-      %{key: key, label: label, dims: dims, count: count}
-    end
+    for {key, label, dims} <- @steps,
+        do: %{key: key, label: label, dims: dims, count: Enum.count(flows, &(key in &1.keys))}
   end
 
   @impl true
@@ -326,7 +362,13 @@ defmodule GearedWeb.DeliveryLive do
             </dd>
           </div>
         </dl>
-        <p class="mt-4 text-xs text-muted-foreground">
+        <CostViz.waste
+          id="delivery-waste"
+          waste={@waste}
+          href={Filters.path(@range, @access, "/waste")}
+          class="mt-4"
+        />
+        <p class="mt-2 text-xs text-muted-foreground">
           Sessions with an event in this range, with their token cost at API list price.
         </p>
         <.how id="funnel-how">
@@ -376,7 +418,22 @@ defmodule GearedWeb.DeliveryLive do
                     <span class="text-muted-foreground">no deployments</span>
                   <% end %>
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{r.escaped}</td>
+                <td class="py-2.5 pr-4 text-right tabular-nums">
+                  <.link
+                    :if={r.escaped > 0}
+                    id={"escaped-#{String.replace(r.repo, ~r/[^\w-]/, "-")}"}
+                    patch={
+                      Filters.path(@range, @access, "/delivery#pull-requests",
+                        escaped: "1",
+                        repo: r.repo
+                      )
+                    }
+                    class="font-semibold underline decoration-border underline-offset-2 hover:text-accent-ink"
+                  >
+                    {r.escaped}
+                  </.link>
+                  <span :if={r.escaped == 0}>0</span>
+                </td>
                 <td class="py-2.5 text-xs text-muted-foreground">
                   {if r.deployed,
                     do: "Reverted after production, or a failed or rolled back deployment",
@@ -391,6 +448,14 @@ defmodule GearedWeb.DeliveryLive do
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
           The changes of the answer above, by repository.
+          <.link
+            :if={@total.escaped > 0}
+            id="escaped-link"
+            patch={Filters.path(@range, @access, "/delivery#pull-requests", escaped: "1")}
+            class="font-medium text-accent-ink hover:underline"
+          >
+            See the {@total.escaped} reverted or failed.
+          </.link>
         </p>
         <.how id="production-how">
           <p>
@@ -423,10 +488,7 @@ defmodule GearedWeb.DeliveryLive do
               </div>
               <div class="h-3 overflow-hidden rounded-sm bg-muted">
                 <div
-                  class={[
-                    "h-full rounded-sm",
-                    if(step.key == "escaped", do: "bg-warning", else: "bg-chart-2")
-                  ]}
+                  class="h-full rounded-sm bg-chart-2"
                   style={"width: #{share(step.count, @o.opened)}%"}
                 />
               </div>
@@ -438,7 +500,7 @@ defmodule GearedWeb.DeliveryLive do
           </p>
           <.how id="pull-request-steps-how">
             <p>
-              The bars count the agent pull requests with a link in this range. Reached production: only for repositories with a successful production deployment. Reverted or failed follows the rule of each repository in the table above. Direct pushes are not here.
+              The bars count the agent pull requests with a link in this range. Reached production: only for repositories with a successful production deployment. The reverted or failed changes, with the direct pushes, are in the table above.
             </p>
           </.how>
         </.card>
@@ -521,7 +583,10 @@ defmodule GearedWeb.DeliveryLive do
         </div>
       </div>
 
-      <.card id="pull-requests" title="Pull requests">
+      <.card
+        id="pull-requests"
+        title={if(@drill["escaped"] == "1", do: "Reverted or failed changes", else: "Pull requests")}
+      >
         <div class="mb-3 flex flex-wrap items-center gap-3">
           <.pill_group>
             <.pill
@@ -560,93 +625,144 @@ defmodule GearedWeb.DeliveryLive do
             page_filters={false}
           />
         </div>
-        <p :if={@o.not_synced > 0} class="mb-3 text-sm text-muted-foreground">
-          {@o.not_synced} pull requests have no GitHub data yet. Click "Sync with GitHub".
-        </p>
-        <div class="mb-3">
-          <Table.tools
-            for="pull-request-table"
-            export="pull-requests"
-            range={@range}
-            total={@table.total}
-          />
-        </div>
-        <div class="overflow-x-auto">
-          <table id="pull-request-table" class="w-full text-sm">
-            <thead>
-              <tr>
-                <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                :for={row <- @rows}
-                class="border-t border-border transition-colors hover:bg-muted"
-              >
-                <td class="max-w-md py-2.5 pr-4">
-                  <a href={row.url} target="_blank" rel="noopener" class="hover:text-accent-ink">
-                    <span class="text-xs text-muted-foreground">
-                      {row.repo}#{row.number}
-                    </span>
-                    <span :if={row.pr} class="block truncate">{row.pr.title}</span>
-                  </a>
-                  <span
-                    :if={@access.visible == :all}
-                    class="font-mono text-[11px] text-muted-foreground"
-                  >
-                    <.link
-                      :for={id <- row.sessions}
-                      navigate={~p"/sessions/#{id}"}
-                      class="mr-2 hover:text-accent-ink"
+        <div :if={@drill["escaped"] == "1"} id="escaped-changes">
+          <div class="mb-3">
+            <Table.tools
+              for="escaped-table"
+              export="pull-requests"
+              range={@range}
+              total={length(@escapes)}
+            />
+          </div>
+          <div class="overflow-x-auto">
+            <table id="escaped-table" class="w-full text-sm">
+              <thead>
+                <tr>
+                  <.th :for={c <- escape_columns()}>{c.label}</.th>
+                </tr>
+              </thead>
+              <tbody class="text-xs">
+                <tr :for={e <- @escapes} class="border-t border-border">
+                  <td class="py-2.5 pr-4">
+                    <a
+                      :if={e[:url]}
+                      href={e.url}
+                      target="_blank"
+                      rel="noopener"
+                      class="hover:text-accent-ink"
                     >
-                      {String.slice(id, 0, 8)}
+                      {String.replace_prefix(e.url, "https://github.com/", "")}
+                    </a>
+                    <span :if={!e[:url]} class="font-mono">{String.slice(e.sha, 0, 8)}</span>
+                    <.link
+                      :if={@access.visible == :all and e.session_id}
+                      navigate={~p"/sessions/#{e.session_id}"}
+                      class="ml-2 font-mono text-[11px] text-muted-foreground hover:text-accent-ink"
+                    >
+                      {String.slice(e.session_id, 0, 8)}
                     </.link>
-                  </span>
-                </td>
-                <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
-                <td class="py-2.5 pr-4"><.state pr={row.pr} /></td>
-                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
-                  {ago(row.linked_at)}
-                </td>
-                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
-                  {merge_hours(row) || "–"}
-                </td>
-                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
-                  {(row.pr && row.pr.additions) || "–"}
-                </td>
-                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
-                  {(row.pr && row.pr.deletions) || "–"}
-                </td>
-                <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
-                  {if row.cost, do: usd(row.cost), else: "–"}
-                </td>
-                <td class="py-2.5 text-right text-xs tabular-nums">
-                  {kept(row.pr) || "–"}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@o.rows != [] and @rows == []}>
-            No pull requests match these filters.
-          </.empty>
-          <.empty :if={@o.rows == []}>
-            No agent pull requests in this range. The agent hook on the setup page reports each
-            <code>gh pr create</code>
-            of an agent, and "Sync with GitHub" finds the pull requests of agent commits.
-          </.empty>
-        </div>
-        <Table.pager :if={@rows != []} id="pull-request-pager" table={@table} range={@range} />
-        <p class="mt-3 text-xs text-muted-foreground">
-          The agent pull requests with a link in this range.
-          <span :if={@access.visible != :all}>
-            Admins and leads also see the sessions of each pull request.
-          </span>
-        </p>
-        <.how id="pull-requests-how">
-          <p>
-            Cost: the cost of each session split evenly across its pull requests. Lines kept: the added lines that git blame still gives to the pull request in the main branch.
+                  </td>
+                  <td class="py-2.5 pr-4">{e.repo}</td>
+                  <td class="py-2.5 pr-4 text-muted-foreground">{ago(e.at)}</td>
+                  <td class="py-2.5">{why(e)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <.empty :if={@escapes == []}>No change was reverted or failed in this range.</.empty>
+          </div>
+          <p class="mt-3 text-xs text-muted-foreground">
+            The changes of the answer that were reverted or failed: merged pull requests and direct pushes.
           </p>
-        </.how>
+        </div>
+        <div :if={@drill["escaped"] != "1"}>
+          <p :if={@o.not_synced > 0} class="mb-3 text-sm text-muted-foreground">
+            {@o.not_synced} pull requests have no GitHub data yet. Click "Sync with GitHub".
+          </p>
+          <div class="mb-3">
+            <Table.tools
+              for="pull-request-table"
+              export="pull-requests"
+              range={@range}
+              total={@table.total}
+            />
+          </div>
+          <div class="overflow-x-auto">
+            <table id="pull-request-table" class="w-full text-sm">
+              <thead>
+                <tr>
+                  <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  :for={row <- @rows}
+                  class="border-t border-border transition-colors hover:bg-muted"
+                >
+                  <td class="max-w-md py-2.5 pr-4">
+                    <a href={row.url} target="_blank" rel="noopener" class="hover:text-accent-ink">
+                      <span class="text-xs text-muted-foreground">
+                        {row.repo}#{row.number}
+                      </span>
+                      <span :if={row.pr} class="block truncate">{row.pr.title}</span>
+                    </a>
+                    <span
+                      :if={@access.visible == :all}
+                      class="font-mono text-[11px] text-muted-foreground"
+                    >
+                      <.link
+                        :for={id <- row.sessions}
+                        navigate={~p"/sessions/#{id}"}
+                        class="mr-2 hover:text-accent-ink"
+                      >
+                        {String.slice(id, 0, 8)}
+                      </.link>
+                    </span>
+                  </td>
+                  <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
+                  <td class="py-2.5 pr-4"><.state pr={row.pr} /></td>
+                  <td class="py-2.5 pr-4 text-xs text-muted-foreground">
+                    {ago(row.linked_at)}
+                  </td>
+                  <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                    {merge_hours(row) || "–"}
+                  </td>
+                  <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                    {(row.pr && row.pr.additions) || "–"}
+                  </td>
+                  <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                    {(row.pr && row.pr.deletions) || "–"}
+                  </td>
+                  <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
+                    {if row.cost, do: usd(row.cost), else: "–"}
+                  </td>
+                  <td class="py-2.5 text-right text-xs tabular-nums">
+                    {kept(row.pr) || "–"}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <.empty :if={@o.rows != [] and @rows == []}>
+              No pull requests match these filters.
+            </.empty>
+            <.empty :if={@o.rows == []}>
+              No agent pull requests in this range. The agent hook on the setup page reports each
+              <code>gh pr create</code>
+              of an agent, and "Sync with GitHub" finds the pull requests of agent commits.
+            </.empty>
+          </div>
+          <Table.pager :if={@rows != []} id="pull-request-pager" table={@table} range={@range} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            The agent pull requests with a link in this range.
+            <span :if={@access.visible != :all}>
+              Admins and leads also see the sessions of each pull request.
+            </span>
+          </p>
+          <.how id="pull-requests-how">
+            <p>
+              Cost: the cost of each session split evenly across its pull requests. Lines kept: the added lines that git blame still gives to the pull request in the main branch.
+            </p>
+          </.how>
+        </div>
       </.card>
     </Layouts.app>
     """

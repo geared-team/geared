@@ -36,33 +36,26 @@ defmodule Geared.Annotations.ComparisonTest do
   end
 
   describe "row/4" do
-    @spec_usd %{key: :cost, unit: :usd, better: :down}
+    @spec_usd %{key: :cost, unit: :usd}
 
-    test "a smaller sample one below the minimum is small and still has its change" do
-      assert %{status: :small, before: 2.0, after: 1.0, change: {:percent, -50.0}} =
-               Comparison.row(@spec_usd, {2.0, 1.0}, {9, 40}, 10)
-
-      assert %{status: :small} = Comparison.row(@spec_usd, {2.0, 1.0}, {40, 9}, 10)
-    end
-
-    test "shows the change when both samples reach the minimum" do
-      assert %{status: :ok, change: {:percent, -50.0}} =
-               Comparison.row(@spec_usd, {2.0, 1.0}, {10, 10}, 10)
+    test "a known row has its change for any sample" do
+      assert %{status: :ok, before: 2.0, after: 1.0, change: {:percent, -50.0}} =
+               Comparison.row(@spec_usd, {2.0, 1.0}, {1, 40})
     end
 
     test "a share changes in percentage points" do
-      row = Comparison.row(%{unit: :share}, {0.1, 0.25}, {10, 10}, 5)
+      row = Comparison.row(%{unit: :share}, {0.1, 0.25}, {10, 10})
       assert {:points, points} = row.change
       assert_in_delta points, 15.0, 1.0e-9
     end
 
     test "a missing value is unknown, whatever the sample" do
-      assert %{status: :unknown, change: nil} = Comparison.row(@spec_usd, {nil, 1.0}, {50, 50}, 5)
-      assert %{status: :unknown} = Comparison.row(@spec_usd, {1.0, nil}, {50, 50}, 5)
+      assert %{status: :unknown, change: nil} = Comparison.row(@spec_usd, {nil, 1.0}, {50, 50})
+      assert %{status: :unknown} = Comparison.row(@spec_usd, {1.0, nil}, {50, 50})
     end
 
     test "a zero before value has no percent change" do
-      assert %{status: :ok, change: nil} = Comparison.row(%{unit: :count}, {0, 3}, {10, 10}, 5)
+      assert %{status: :ok, change: nil} = Comparison.row(%{unit: :count}, {0, 3}, {10, 10})
     end
   end
 

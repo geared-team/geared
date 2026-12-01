@@ -52,6 +52,10 @@ defmodule GearedWeb.Layouts do
     default: nil,
     doc: "the path of a page with no range, to mark its group in the navigation"
 
+  attr :ignored_teams, :list,
+    default: nil,
+    doc: "the teams of the URL that a page with no range does not apply (`GearedWeb.Access`)"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -70,7 +74,14 @@ defmodule GearedWeb.Layouts do
       end
 
     assigns =
-      assign(assigns, current: current, leaf: leaf, drill: drill, top: @nav_top, groups: groups)
+      assign(assigns,
+        current: current,
+        leaf: leaf,
+        drill: drill,
+        top: @nav_top,
+        groups: groups,
+        ignored_teams: assigns.ignored_teams || (assigns.range && assigns.range.ignored_teams)
+      )
 
     ~H"""
     <div class="lg:flex">
@@ -327,7 +338,7 @@ defmodule GearedWeb.Layouts do
         <main class="px-4 py-8 sm:px-6 lg:px-8">
           <div class="mx-auto max-w-7xl space-y-6">
             <p
-              :if={@range && @range.ignored_teams}
+              :if={@ignored_teams}
               id="teams-off"
               class="flex items-center gap-1.5 text-sm text-muted-foreground"
             >

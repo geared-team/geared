@@ -17,6 +17,7 @@ defmodule Geared.Analytics do
     Attention,
     Configs,
     Context,
+    CostFlow,
     Delivery,
     Modes,
     Outcomes,
@@ -172,6 +173,14 @@ defmodule Geared.Analytics do
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
   defdelegate total_spend(filters), to: Overview
+
+  @doc """
+  The spend with no lasting code of the window
+  (`Geared.Analytics.CostFlow.summary/1`): `%{waste, total, share}`. The
+  spend, context and delivery pages and the findings read this amount and
+  share here, so they show the same numbers.
+  """
+  def waste(filters), do: filters |> CostFlow.rows() |> CostFlow.summary()
 
   defdelegate findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil),
     to: Trim

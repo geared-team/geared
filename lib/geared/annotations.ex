@@ -39,6 +39,15 @@ defmodule Geared.Annotations do
   defp visible(:all), do: Annotation
   defp visible(teams), do: from(a in Annotation, where: is_nil(a.team) or a.team in ^teams)
 
+  @doc """
+  The annotation as the numbers read it. Without teams
+  (`Geared.Accounts.teams?/0` false), every change is for the whole org,
+  so the team is nil. The stored team does not change, so it comes back
+  when teams come back.
+  """
+  def scoped(annotation, true = _teams?), do: annotation
+  def scoped(annotation, false), do: %{annotation | team: nil}
+
   @doc "Whether the scope may add, change and remove annotations."
   def can_manage?(%Scope{role: role}), do: role in ["admin", "lead"]
 

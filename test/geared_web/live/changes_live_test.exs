@@ -65,12 +65,15 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(view, "#impact-chart-leverage-before")
     assert has_element?(view, "#impact-chart-leverage-after")
 
-    # 1 delivery before and 3 after are below the minimum of 5: the table
-    # shows the values and a gray change.
+    # The table shows the values and a gray change. The verdict is the one
+    # of the weekly effect: $6 every week before and $2 every week after
+    # give a band without 0.
     {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
     assert has_element?(view, "#metric-friction", "$6.00")
     assert has_element?(view, "#metric-friction", "$2.00")
-    assert has_element?(view, "#metric-friction .bg-muted", "↓ 67%, within noise")
+    assert has_element?(view, "#metric-friction .bg-muted", "↓ 67%")
+    assert has_element?(view, "#weekly-friction", "4.00), better")
+    assert has_element?(view, "#status-cost", "better")
 
     # The change names nothing that it rolls out: no reach gate.
     assert has_element?(view, "#metric-reach", "Reach unknown")
@@ -216,6 +219,76 @@ defmodule GearedWeb.ChangesLiveTest do
 
     refute has_element?(view, "#impact-method-own_history")
     refute has_element?(view, "#impact-limit")
+  end
+
+  test "a row has the verdict of its weekly band: within noise when the band crosses 0",
+       %{conn: conn} do
+    week = 7 * 86_400
+    anchor = Geared.Analytics.TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -3 * week - 7200))
+    merged = %{-4 => 9, -3 => 5, -2 => 9, -1 => 5, 0 => 9, 1 => 5, 2 => 9}
+    for {w, n} <- merged, do: week_of_work("platform", w, n, anchor)
+
+    change =
+      Geared.Repo.insert!(%Geared.Annotations.Annotation{at: anchor, title: "New CI runners"})
+
+    # The 7 days before have 5 changes and the 7 days after have 9, but the
+    # weeks go up and down on both sides.
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
+    assert has_element?(view, "#metric-ratio .bg-muted", "↑ 80%")
+    refute has_element?(view, "#metric-ratio", "better")
+    assert has_element?(view, "#weekly-ratio.bg-muted", "within noise")
+    assert has_element?(view, "#status-leverage.bg-muted", "within noise")
+
+    # A row without a weekly band has no verdict.
+    refute has_element?(view, "#metric-cost_per_session", "within noise")
+    refute has_element?(view, "#weekly-cost_per_session")
+  end
+
+  test "without teams, a change for a team compares the whole org and shows no team",
+       %{conn: conn} do
+    week = 7 * 86_400
+    anchor = Geared.Analytics.TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -3 * week - 7200))
+    for team <- ["platform", "web"], w <- -2..0, do: week_of_work(team, w, 1, anchor)
+
+    change =
+      Geared.Repo.insert!(%Geared.Annotations.Annotation{
+        at: anchor,
+        title: "Opus 5.5",
+        team: "platform"
+      })
+
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7&team=growth")
+    assert has_element?(view, "#teams-off")
+    assert has_element?(view, "#change-#{change.id}", "All teams")
+    refute has_element?(view, "#change-#{change.id}", "platform")
+    refute has_element?(view, "#comparison", "platform")
+    assert people_cells(view) == ["2", "2"]
+
+    # An edit without teams keeps the stored team.
+    view |> element("#edit-change") |> render_click()
+
+    view
+    |> form("#annotation-form", annotation: %{title: "Opus 5.5 for platform"})
+    |> render_submit()
+
+    assert %{team: "platform", title: "Opus 5.5 for platform"} =
+             Geared.Repo.get!(Geared.Annotations.Annotation, change.id)
+
+    # With teams, the change is for its team again.
+    Geared.AccountsFixtures.team_fixture("platform")
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
+    refute has_element?(view, "#teams-off")
+    assert has_element?(view, "#change-#{change.id}", "platform")
+    assert people_cells(view) == ["1", "1"]
+  end
+
+  defp people_cells(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#metric-people td")
+    |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    |> Enum.slice(1, 2)
   end
 
   test "shows the errors of a change without a title", %{conn: conn} do

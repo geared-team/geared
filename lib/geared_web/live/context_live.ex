@@ -64,7 +64,8 @@ defmodule GearedWeb.ContextLive do
       priced: Analytics.priced(filters),
       type_total: type_total,
       flow_total: Enum.sum_by(flow, & &1.cost),
-      waste: CostFlow.waste(flow),
+      waste: CostFlow.summary(flow),
+      waste_href: Filters.path(range_query, filters, "/waste"),
       steps: CostFlow.waterfall(flow, &Filters.path(range_query, filters, "/waste", kind: &1)),
       ages: Analytics.cost_by_age(filters),
       tools: Analytics.context_by_tool(filters) |> Enum.take(12)
@@ -151,15 +152,7 @@ defmodule GearedWeb.ContextLive do
         </.card>
 
         <.card id="waterfall" title="Spend by outcome">
-          <p id="cost-waste" class="mb-3 text-sm">
-            <%= if @flow_total > 0 do %>
-              Spend with no lasting code:
-              <span class="font-semibold tabular-nums">{usd(@waste)}</span>
-              of {usd(@flow_total)}, {round(@waste / @flow_total * 100)}% of the spend.
-            <% else %>
-              No spend in this period.
-            <% end %>
-          </p>
+          <GearedWeb.CostViz.waste id="cost-waste" waste={@waste} href={@waste_href} class="mb-3" />
           <table :if={@flow_total > 0} id="spend-steps" class="w-full text-sm">
             <thead>
               <tr>

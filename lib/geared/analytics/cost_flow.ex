@@ -46,13 +46,16 @@ defmodule Geared.Analytics.CostFlow do
   @doc """
   The main sessions with spend on one waste outcome, with
   the cost of that outcome. The costs of all sessions add up to the waste
-  step of `waterfall/2` for the same filters.
+  step of `waterfall/2` for the same filters. With `"all"`, the sessions
+  with spend on any waste outcome, with the cost of all of them: the
+  costs add up to `waste/1`.
 
   `opts`: `sort` (a column, default `cost`) and `dir` (default `desc`),
   `limit` (nil for all rows) and `offset`. The session ID breaks ties.
   Each row has the count of all `sessions` and their `total` cost.
   """
-  def sessions(filters, waste, opts \\ []) when waste in @waste do
+  def sessions(filters, waste, opts \\ []) when waste in ["all" | @waste] do
+    keys = if waste == "all", do: @waste, else: [waste]
     sort = if opts[:sort] in ~w(session_id type team agent cost), do: opts[:sort], else: "cost"
     dir = if opts[:dir] == "asc", do: "ASC", else: "DESC"
 
@@ -65,14 +68,14 @@ defmodule Geared.Analytics.CostFlow do
         SELECT d.root AS session_id, max(s.type) AS type, max(d.team) AS team, max(d.agent) AS agent,
           sum(d.cost * o.share) AS cost
         FROM d JOIN s USING (root) JOIN o USING (root)
-        WHERE o.outcome = $9 OR o.after = $9
+        WHERE o.outcome = ANY($9::text[]) OR o.after = ANY($9::text[])
         GROUP BY d.root
       )
       SELECT *, count(*) OVER () AS sessions, sum(cost) OVER () AS total FROM w
       ORDER BY #{sort} #{dir} NULLS LAST, session_id
       LIMIT $10 OFFSET $11
       """,
-      [waste, opts[:limit], opts[:offset] || 0]
+      [keys, opts[:limit], opts[:offset] || 0]
     )
   end
 
@@ -201,6 +204,16 @@ defmodule Geared.Analytics.CostFlow do
       parts: [],
       href: nil
     }
+
+  @doc """
+  The spend with no lasting code of `rows/1`: `%{waste, total, share}`,
+  in USD. `share` is the waste divided by all spend, nil without spend.
+  """
+  def summary(rows) do
+    total = Enum.sum_by(rows, & &1.cost)
+    waste = waste(rows)
+    %{waste: waste, total: total, share: if(total > 0, do: waste / total)}
+  end
 
   @doc "The waste in `rows/1`, in USD."
   def waste(rows) do

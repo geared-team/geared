@@ -3,8 +3,7 @@ defmodule Geared.Analytics.Overview do
   The three numbers of the home page, for one window, in total and by team.
 
   - Leverage: deliveries per hour of human attention.
-  - Cost: agent spend per delivery, and the share of spend in sessions
-    without a commit.
+  - Cost: agent spend per delivery.
   - Slip: the escape rate of the deliveries, then how much of the delivered
     code survives, how many pull requests needed follow-up commits, and how
     many were closed without a merge.
@@ -27,6 +26,8 @@ defmodule Geared.Analytics.Overview do
     branch, or the checks on the merge commit (or the pushed commit)
     failed. `escaped` is the count of the escaped deliveries, and `escape`
     is that count divided by the deliveries, so the two always agree.
+    `total.escapes` lists the same deliveries with the reason
+    (`Geared.Outcomes.Deployments.escape/2`), for the drill of the count.
   - The size of a delivery is the lines added plus the lines deleted of a
     merged pull request. A direct push has no line counts, so
     `median_size` is the median over the merged pull requests of
@@ -82,14 +83,11 @@ defmodule Geared.Analytics.Overview do
 
     team_rows =
       Enum.map(names, fn team ->
-        cost = Map.get(spend, team, %{spend: 0.0, idle: 0.0})
-
         numbers(
           team,
           Enum.filter(deliveries, &(&1.team == team)),
           Map.get(human.teams, team, 0.0),
-          cost.spend,
-          cost.idle,
+          Map.get(spend, team, 0.0),
           Enum.filter(resolved, &(&1.team == team)),
           deploy_repos
         )
@@ -100,8 +98,7 @@ defmodule Geared.Analytics.Overview do
         :total,
         deliveries,
         human.total,
-        spend |> Map.values() |> Enum.sum_by(& &1.spend),
-        spend |> Map.values() |> Enum.sum_by(& &1.idle),
+        spend |> Map.values() |> Enum.sum(),
         resolved,
         deploy_repos
       )
@@ -109,7 +106,12 @@ defmodule Geared.Analytics.Overview do
     days = human[:days] && days(human.days, deliveries, spend_rows, deploy_repos)
 
     %{
-      total: Map.merge(total, %{days: days, repos: repos(deliveries, deploy_repos)}),
+      total:
+        Map.merge(total, %{
+          days: days,
+          repos: repos(deliveries, deploy_repos),
+          escapes: escapes(deliveries, deploy_repos)
+        }),
       teams: team_rows,
       coverage: Delivery.hook_coverage(filters)
     }
@@ -158,7 +160,16 @@ defmodule Geared.Analytics.Overview do
     |> Enum.sort_by(&{not &1.deployed, -&1.deliveries, &1.repo})
   end
 
-  defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
+  # The escaped deliveries, each with the reason of
+  # `Geared.Outcomes.Deployments.escape/2`, newest first. `escaped` of
+  # `numbers/7` counts the same deliveries with the same rule.
+  defp escapes(deliveries, deploy_repos) do
+    for d <- Enum.sort_by(deliveries, & &1.at, {:desc, DateTime}),
+        reason = Deployments.escape(d, deploy_repos),
+        do: Map.put(d, :reason, reason)
+  end
+
+  defp numbers(team, deliveries, human_seconds, spend, resolved, deploy_repos) do
     count = length(deliveries)
     escaped = Enum.count(deliveries, &Deployments.escaped?(&1, deploy_repos))
     autonomous = Enum.count(deliveries, &(&1.mode == :autonomous))
@@ -191,7 +202,6 @@ defmodule Geared.Analytics.Overview do
       spend: spend,
       ratio: if(count > autonomous and hours > 0, do: (count - autonomous) / hours),
       spend_per_delivery: if(count > 0 and spend > 0, do: spend / count),
-      idle_share: if(spend > 0, do: idle / spend),
       median_size: Stats.quantile(sizes, 0.5),
       sized: length(sizes),
       survival:
@@ -248,6 +258,7 @@ defmodule Geared.Analytics.Overview do
       where: d.committed_at >= ^filters.since and d.committed_at < ^filters.until,
       select: %{
         repo: d.repo,
+        sha: d.sha,
         at: d.committed_at,
         session_id: d.session_id,
         agent: d.agent,
@@ -323,30 +334,25 @@ defmodule Geared.Analytics.Overview do
   end
 
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
-  def total_spend(filters), do: filters |> spend() |> Map.values() |> Enum.sum_by(& &1.spend)
+  def total_spend(filters), do: filters |> spend() |> Map.values() |> Enum.sum()
 
   @doc """
   The spend of each person in the window, as `{person, spend}`, from the
   same rows as `total_spend/1`. The spend of sessions without a person has
   the person nil.
   """
-  def spend_by_person(filters),
-    do: for({person, s} <- spend(filters, "person"), do: {person, s.spend})
+  def spend_by_person(filters), do: Enum.to_list(spend(filters, "person"))
 
   defp spend(filters, group \\ "team"), do: filters |> spend_rows(group) |> sum_spend()
 
-  # The spend of each team and UTC day, and the spend of sessions without a
-  # commit and without a pull request link (`idle`). A research or
-  # operations session is one of them, so idle spend is not waste by
-  # itself. A subagent thread counts with the commits of its main session.
-  # A row covers one hour or one UTC day, so its first event gives its day.
+  # The spend of each team and UTC day. A row covers one hour or one UTC
+  # day, so its first event gives its day.
   defp spend_rows(filters, group \\ "team") do
     Rollups.all(
       "session_hours",
       filters,
       """
-      SELECT #{group} AS key, first::date AS day, coalesce(sum(cost), 0) AS spend,
-        coalesce(sum(cost) FILTER (WHERE NOT delivered), 0) AS idle
+      SELECT #{group} AS key, first::date AS day, coalesce(sum(cost), 0) AS spend
       FROM rows WHERE requests > 0 GROUP BY 1, 2
       """
     )
@@ -355,9 +361,7 @@ defmodule Geared.Analytics.Overview do
   defp sum_spend(rows) do
     rows
     |> Enum.group_by(& &1.key)
-    |> Map.new(fn {key, rs} ->
-      {key, %{spend: Enum.sum_by(rs, & &1.spend), idle: Enum.sum_by(rs, & &1.idle)}}
-    end)
+    |> Map.new(fn {key, rs} -> {key, Enum.sum_by(rs, & &1.spend)} end)
   end
 
   @doc """
@@ -388,14 +392,11 @@ defmodule Geared.Analytics.Overview do
     |> Enum.concat()
     |> Enum.uniq()
     |> Enum.map(fn person ->
-      cost = Map.get(spend, person, %{spend: 0.0, idle: 0.0})
-
       person
       |> numbers(
         Map.get(deliveries, person, []),
         Map.get(human, person, 0.0),
-        cost.spend,
-        cost.idle,
+        Map.get(spend, person, 0.0),
         Map.get(resolved, person, []),
         deploy_repos
       )
@@ -410,7 +411,7 @@ defmodule Geared.Analytics.Overview do
   """
   def blank_person(person) do
     person
-    |> numbers([], 0.0, 0.0, 0.0, [], MapSet.new())
+    |> numbers([], 0.0, 0.0, [], MapSet.new())
     |> Map.delete(:team)
     |> Map.put(:person, person)
   end

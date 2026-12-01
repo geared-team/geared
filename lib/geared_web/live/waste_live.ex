@@ -2,7 +2,9 @@ defmodule GearedWeb.WasteLive do
   @moduledoc """
   The sessions behind one waste node of the cost flow
   (`Geared.Analytics.CostFlow`), for the window and filters of the page
-  that linked here, as a `GearedWeb.Table`.
+  that linked here, as a `GearedWeb.Table`. Without a kind, the sessions
+  of all waste nodes: their total is the spend with no lasting code of
+  the other pages (`Geared.Analytics.waste/1`).
   """
 
   use GearedWeb, :live_view
@@ -13,6 +15,9 @@ defmodule GearedWeb.WasteLive do
   alias GearedWeb.Table
 
   @kinds %{
+    "all" =>
+      {"All parts",
+       "Code sessions with no commit, closed and reverted pull requests, and lines rewritten within 30 days. A session with several of these counts once, with their whole cost."},
     "no_commit_code" =>
       {"Code sessions with no commit",
        "Sessions that edited code and made no commit. Geared counts all the spend of these sessions here."},
@@ -45,7 +50,7 @@ defmodule GearedWeb.WasteLive do
   end
 
   defp kind(params),
-    do: if(Map.has_key?(@kinds, params["kind"]), do: params["kind"], else: "no_commit_code")
+    do: if(Map.has_key?(@kinds, params["kind"]), do: params["kind"], else: "all")
 
   defp table(params), do: Table.params(params, columns(), {"cost", "desc"})
 

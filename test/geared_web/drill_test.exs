@@ -165,14 +165,35 @@ defmodule GearedWeb.DrillTest do
     assert has_element?(kinds, "#tool-failures", "3 failures")
   end
 
-  test "the reverted or failed and the merged pull requests open in the table", %{
-    conn: conn
-  } do
+  test "the reverted or failed count of the home page opens the same changes, direct pushes too",
+       %{conn: conn} do
     now = DateTime.utc_now(:second)
+    before_window = DateTime.add(now, -10 * 86_400)
 
-    for {n, state, reverted} <- [{1, "merged", true}, {2, "merged", false}, {3, "open", false}] do
+    # Pull request 4 has its link before the 7 days, and merged and was
+    # reverted inside them: a delivery of the window, not a row of the
+    # pull request table.
+    for {n, state, reverted, linked} <- [
+          {1, "merged", true, now},
+          {2, "merged", false, now},
+          {3, "open", false, now},
+          {4, "merged", true, before_window}
+        ] do
       url = "https://github.com/acme/web/pull/#{n}"
-      hook("p#{n}", "gh pr create --fill", url)
+
+      Geared.Ingest.hook(
+        %{
+          "session_id" => "p#{n}",
+          "tool_use_id" => "t-p#{n}",
+          "tool_input" => %{"command" => "gh pr create --fill"},
+          "tool_response" => %{"stdout" => url}
+        },
+        %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-repo" => "git@github.com:acme/web.git",
+          "x-geared-time" => "#{DateTime.to_unix(linked, :millisecond)}"
+        }
+      )
 
       Geared.Fixtures.pull_request!(%{
         url: url,
@@ -180,24 +201,63 @@ defmodule GearedWeb.DrillTest do
         number: n,
         state: state,
         additions: 10,
-        opened_at: DateTime.add(now, -7200),
+        opened_at: DateTime.add(linked, -7200),
         merged_at: if(state == "merged", do: DateTime.add(now, -3600)),
         reverted_at: if(reverted, do: DateTime.add(now, -600)),
         synced_at: now
       })
     end
 
-    {:ok, view, _html} = live(conn, ~p"/delivery")
+    # A direct push whose checks failed.
+    hook("d1", "git commit -m x", "[main a07bb86] x")
 
-    for {selector, expected} <- [{"#step-escaped-link", 1}, {"#step-merged-link", 2}] do
-      {count, href} = count_link(view, selector)
-      assert count == expected
-      assert URI.parse(href).fragment == "pull-requests"
+    Geared.Repo.insert!(%Geared.Outcomes.DirectDelivery{
+      repo: "acme/web",
+      sha: "a07bb86e93222e276ea5f7b40607a5ed925b2f96",
+      session_id: "d1",
+      committed_at: DateTime.add(now, -60),
+      checks: "failure",
+      synced_at: now
+    })
 
-      {:ok, table, _html} = live(conn, href)
-      assert pull_request_rows(table) == expected
-      assert has_element?(table, "#pull-request-filters-chips")
-    end
+    {:ok, home, _html} = live(conn, ~p"/?range=7d")
+
+    [home_count] =
+      Regex.run(
+        ~r/\d+/,
+        home |> doc() |> LazyHTML.query("#total-deliveries-escaped dd") |> LazyHTML.text()
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/delivery?range=7d")
+    {count, href} = count_link(view, "#escaped-link")
+    assert count == String.to_integer(home_count)
+    assert count == 3
+    assert URI.parse(href).fragment == "pull-requests"
+
+    {:ok, drill, _html} = live(conn, href)
+    assert drill |> doc() |> LazyHTML.query("#escaped-table tbody tr") |> Enum.count() == count
+    assert has_element?(drill, "#escaped-table", "acme/web/pull/4")
+    assert has_element?(drill, "#escaped-table", "Checks failed, direct push")
+    assert has_element?(drill, "#pull-request-filters-chips")
+
+    # The export of the list has the same rows.
+    [export] =
+      drill |> doc() |> LazyHTML.query("#escaped-table-export") |> LazyHTML.attribute("href")
+
+    csv = conn |> get(export) |> response(200)
+    assert csv |> String.split("\n", trim: true) |> length() == count + 1
+    assert csv =~ "Checks failed, direct push"
+
+    {merged, href} = count_link(view, "#step-merged-link")
+    assert merged == 2
+    {:ok, table, _html} = live(conn, href)
+    assert pull_request_rows(table) == 2
+  end
+
+  test "the waste page without a kind shows all parts of the waste", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/waste?range=7d")
+    assert has_element?(view, "h1", "Spend with no lasting code")
+    assert has_element?(view, "#waste-sessions")
   end
 
   test "the chips show the filters, and each one or all of them go away", %{conn: conn} do
