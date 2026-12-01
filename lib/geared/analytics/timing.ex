@@ -20,6 +20,9 @@ defmodule Geared.Analytics.Timing do
     next prompt when a person started it, or the end of the session,
     whichever comes first. This is human response time. A wait before a
     prompt that an agent started has no answer, so it is not human time.
+    A permission prompt stops the agent inside a turn, so its wait is not
+    one of these waits: it is in the turn, and its measured time is in
+    `Geared.Analytics.Permissions.waits/1`.
   - Human segments (`segments/2`), with a threshold of 15 minutes:
     - Agent running: from the first human action of a turn to its end, but
       only until 15 minutes after the last human action. A person counts as

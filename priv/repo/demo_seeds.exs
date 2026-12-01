@@ -381,6 +381,18 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           }
         end
 
+      # The hook sends the time when each of these prompts opens, 5 to 55 s
+      # before the decision. One prompt in five has no open, as from a
+      # machine without the hook.
+      for %{"timeUnixNano" => t} <- prompts, :erlang.phash2({id, t}, 5) > 0 do
+        opened = div(String.to_integer(t), 1_000_000) - 1000 * (5 + :erlang.phash2({id, t, :wait}, 51))
+
+        Ingest.hook(
+          %{"session_id" => id, "hook_event_name" => "PermissionRequest", "tool_name" => "Bash"},
+          %{"x-geared-agent" => "claude_code", "x-geared-team" => team, "x-geared-time" => "#{opened}"}
+        )
+      end
+
       # People type prompts in interactive sessions. Some are short pushes
       # such as "continue".
       typed =
