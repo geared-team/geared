@@ -263,7 +263,13 @@ defmodule GearedWeb.PersonLive do
       [
         "# #{person}",
         DateRange.label(assigns.range),
-        assigns.answer,
+        Enum.join(
+          Enum.reject(
+            [PageAnswer.no_data_since_text(assigns.range.stopped), assigns.answer],
+            &is_nil/1
+          ),
+          " "
+        ),
         "## Totals",
         Enum.join(totals, "\n"),
         "## Skills",
