@@ -240,6 +240,7 @@ defmodule GearedWeb.PracticesLive do
   defp sessions_of(%{kind: :skill, label: label}), do: "Sessions that ran the skill “#{label}”"
   defp sessions_of(%{key: :plan}), do: "Sessions in plan mode"
   defp sessions_of(%{key: :parallel}), do: "Sessions in parallel with other sessions"
+  defp sessions_of(%{key: :mcp}), do: "Sessions that called an MCP server"
   defp sessions_of(%{label: label}), do: "Sessions with #{String.downcase(label)}"
 
   defp change(row, metric) do

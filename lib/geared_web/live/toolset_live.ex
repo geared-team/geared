@@ -578,7 +578,7 @@ defmodule GearedWeb.ToolsetLive do
               <% s.installed > 0 and s.used == 0 -> %>
                 <span class="rounded bg-warning/15 px-1.5 py-0.5 text-warning">Not used</span>
               <% s.installed == 0 -> %>
-                <span title="A plugin, a bundled skill, or a person without a list from the client">
+                <span title="A skill of Claude Code itself, or a person whose client sends no list">
                   Not in a list
                 </span>
               <% true -> %>
