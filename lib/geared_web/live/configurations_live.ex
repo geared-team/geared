@@ -4,6 +4,11 @@ defmodule GearedWeb.ConfigurationsLive do
   configuration before it (`Geared.Analytics.Configs.configs/1`). The
   practices page links here with one line. Only admins and leads can open
   the page, as for the practices page.
+
+  Admins select configurations here and name them as a group. The
+  practices page then compares the sessions of each group with the other
+  sessions. Only admins name groups: the server checks the role on each
+  save, not only the form.
   """
 
   use GearedWeb, :live_view
@@ -41,12 +46,70 @@ defmodule GearedWeb.ConfigurationsLive do
   def export(_range, _access, _params), do: :error
 
   @impl true
+  def mount(_params, _session, socket) do
+    {:ok, assign(socket, selected: MapSet.new(), form: group_form(), saved: 0)}
+  end
+
+  @impl true
   def handle_params(params, _uri, socket) do
-    authorize(socket, params, :team, fn socket ->
-      configs = Configs.configs(DateRange.filters(socket.assigns.range, socket.assigns.access))
-      assign(socket, configs: configs)
+    authorize(socket, params, :team, &load/1)
+  end
+
+  defp load(socket) do
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
+    configs = Configs.configs(filters)
+
+    socket
+    |> assign(
+      configs: configs,
+      groups: Configs.list_groups(),
+      admin?: admin?(socket.assigns.current_scope)
+    )
+    # The gap line loads after the table, so it does not hold the page.
+    |> assign_async(:config_gap, fn ->
+      {:ok, %{config_gap: if(configs == [], do: Geared.Analytics.Health.gap(filters, :config))}}
     end)
   end
+
+  @impl true
+  def handle_event("toggle", %{"fingerprint" => fp}, socket) do
+    selected = socket.assigns.selected
+
+    selected =
+      if MapSet.member?(selected, fp),
+        do: MapSet.delete(selected, fp),
+        else: MapSet.put(selected, fp)
+
+    {:noreply, assign(socket, selected: selected)}
+  end
+
+  def handle_event("save_group", %{"group" => %{"name" => name}}, socket) do
+    if admin?(socket.assigns.current_scope),
+      do: save_group(name, socket),
+      else: {:noreply, put_flash(socket, :error, "Only an admin can name groups.")}
+  end
+
+  defp save_group(name, socket) do
+    attrs = %{name: name, fingerprints: MapSet.to_list(socket.assigns.selected)}
+
+    case Configs.create_group(attrs) do
+      {:ok, group} ->
+        {:noreply,
+         socket
+         |> assign(selected: MapSet.new(), form: group_form(), saved: socket.assigns.saved + 1)
+         |> put_flash(:info, "Saved the group #{group.name}.")
+         |> load()}
+
+      {:error, changeset} ->
+        {:noreply,
+         assign(socket, form: to_form(Map.put(changeset, :action, :insert), as: :group))}
+    end
+  end
+
+  defp admin?(%{role: "admin"}), do: true
+  defp admin?(_scope), do: false
+
+  defp group_form, do: to_form(Configs.change_group(), as: :group)
 
   defp names(nil), do: nil
   defp names([]), do: "none"
@@ -114,13 +177,51 @@ defmodule GearedWeb.ConfigurationsLive do
       </.how>
 
       <.card id="configurations" title={"#{Table.count(length(@configs))} configurations"}>
-        <div class="mb-3">
+        <p id="groups-rule" class="text-sm text-muted-foreground">
+          {if @admin?,
+            do:
+              "Select configurations and name them as a group. Practices then compares the sessions of the group with the other sessions.",
+            else:
+              "An admin can name a set of configurations as a group. Practices then compares the sessions of the group with the other sessions."}
+        </p>
+        <p :if={@groups != []} id="group-names" class="mt-2 text-sm">
+          Named groups: {Enum.map_join(@groups, ", ", & &1.name)}.
+        </p>
+        <.form
+          :if={@admin? and @configs != []}
+          for={@form}
+          id="group-form"
+          phx-submit="save_group"
+          class="mt-4 flex flex-wrap items-end gap-3"
+        >
+          <div class="w-full max-w-xs">
+            <%!-- A new ID after a save gives an empty field, also when it has the focus. --%>
+            <.input
+              id={"group-name-#{@saved}"}
+              field={@form[:name]}
+              type="text"
+              label="Name the selected configurations"
+              placeholder="With the security MCP"
+            />
+          </div>
+          <.button id="save-group" disabled={MapSet.size(@selected) == 0} class="mb-2">
+            Save group of {MapSet.size(@selected)}
+          </.button>
+          <p
+            :for={msg <- Enum.map(@form[:fingerprints].errors, &translate_error/1)}
+            class="mb-2 text-xs text-destructive"
+          >
+            {String.capitalize(msg)}.
+          </p>
+        </.form>
+        <div class="mb-3 mt-4">
           <Table.tools for="configs-table" export="configs" range={@range} total={length(@configs)} />
         </div>
         <div class="overflow-x-auto">
           <table id="configs-table" class="w-full min-w-[960px] text-sm">
             <thead>
               <tr>
+                <.th :if={@admin?}><span class="sr-only">Select</span></.th>
                 <.th>Configuration</.th>
                 <.th>What it holds</.th>
                 <.th>Change from before</.th>
@@ -132,6 +233,17 @@ defmodule GearedWeb.ConfigurationsLive do
             </thead>
             <tbody class="text-xs">
               <tr :for={c <- @configs} id={"config-#{c.fingerprint}"} class="border-t border-border">
+                <td :if={@admin?} class="py-2.5 pr-3 align-top">
+                  <input
+                    id={"select-#{c.fingerprint}"}
+                    type="checkbox"
+                    phx-click="toggle"
+                    phx-value-fingerprint={c.fingerprint}
+                    checked={MapSet.member?(@selected, c.fingerprint)}
+                    aria-label={"Select #{c.fingerprint}"}
+                    class="size-4 rounded border-input accent-[var(--primary)]"
+                  />
+                </td>
                 <td class="py-2.5 pr-4 align-top font-mono">{c.fingerprint}</td>
                 <td id={"config-#{c.fingerprint}-contents"} class="py-2.5 pr-4 align-top">
                   <p :for={{label, value} <- contents(c)} class="leading-5">
@@ -167,6 +279,7 @@ defmodule GearedWeb.ConfigurationsLive do
           <.empty :if={@configs == []}>
             No configuration yet. The SessionStart hook from the setup page sends it.
           </.empty>
+          <GearedWeb.HealthLive.gap id="configs-gap" signal={:config} gap={@config_gap.result} />
         </div>
       </.card>
     </Layouts.app>

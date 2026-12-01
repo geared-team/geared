@@ -1,8 +1,8 @@
 defmodule Geared.Analytics.Configs.Group do
   @moduledoc """
   A named set of configuration fingerprints, for example "with the
-  security MCP". An admin names the groups on `/practices`, and the page
-  compares each with the other sessions
+  security MCP". An admin names the groups on `/practices/configurations`, and
+  `/practices` compares each with the other sessions
   (`Geared.Analytics.SessionDrivers.config_group/1`).
   """
 

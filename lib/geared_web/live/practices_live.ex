@@ -8,23 +8,19 @@ defmodule GearedWeb.PracticesLive do
      of all comparisons and metrics, "How sure is this?" with its interval
      (`how_sure/1`), and one freshness line.
   3. Breakdown: the difference of each comparison from the sessions
-     without it, sorted, with its 95% interval as a range, and the weeks
-     of each team (of the org when the org does not use teams) with the
-     rank correlation of each practice with each outcome.
+     without it, sorted, with its 95% interval as a range.
   4. Findings: the differences whose interval excludes 0.
-     Then the reverted or failed share of the delivered sessions by
-     their relay share (`Geared.Analytics.AttentionFlow.relay_bands/1`),
-     which moved from the attention page. The bands do not have the
-     with and without shape, so they stay a small table.
   5. Rows: one table of the comparisons with all metrics.
 
   A comparison is a practice, a skill that sessions ran, or a named
   configuration group (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
   (#{30} sessions and #{10} deliveries on each side) and one interval
-  (95%). Below the rows, admins name sets of configurations as groups.
+  (95%). Below the rows, one line links the configurations page
+  (`GearedWeb.ConfigurationsLive`), where admins name sets of
+  configurations as groups.
 
   Only admins and leads can open the page (`GearedWeb.UserAuth`), as for
-  the drivers page before it. Only admins name or delete groups.
+  the drivers page before it. Only admins delete groups.
   """
 
   use GearedWeb, :live_view
@@ -32,18 +28,12 @@ defmodule GearedWeb.PracticesLive do
   on_mount {GearedWeb.DateRange, "90d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{AttentionFlow, Configs, Drivers, SessionDrivers, TurnClasses}
+  alias Geared.Analytics.{Configs, SessionDrivers}
   alias GearedWeb.{Metrics, Table}
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok,
-     assign(socket,
-       metric: hd(SessionDrivers.metrics()),
-       selected: MapSet.new(),
-       form: group_form(),
-       saved: 0
-     )}
+    {:ok, assign(socket, metric: hd(SessionDrivers.metrics()))}
   end
 
   @impl true
@@ -52,43 +42,28 @@ defmodule GearedWeb.PracticesLive do
   end
 
   defp load(socket) do
-    %{range: range, access: access, teams?: teams?} = socket.assigns
-    filters = DateRange.filters(range, access)
-    weeks = max(round(DateRange.days(range) / 7), 1)
+    filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
     groups = Configs.list_groups()
 
     data =
       Analytics.concurrently(%{
         comparison: fn -> SessionDrivers.table(filters, groups) end,
-        weeks: fn ->
-          Drivers.team_weeks(access, weeks, filters.until, if(teams?, do: :team, else: :org))
-        end,
-        configs: fn -> Configs.configs(filters) end,
-        relay: fn -> AttentionFlow.relay_bands(filters) end,
         synced: fn -> GearedWeb.Freshness.pull_requests() end
       })
 
     plan = Enum.find(data.comparison, &(&1.key == :plan))
-    mode_gap? = plan.known == 0 or Enum.all?(data.weeks, &is_nil(&1.plan_share))
-    config_gap? = data.configs == []
+    mode_gap? = plan.known == 0
 
     socket
     |> assign(
       comparison: data.comparison,
-      team_weeks: length(data.weeks),
-      cells: Drivers.matrix(data.weeks),
-      configs: data.configs,
-      relay: data.relay,
       synced: data.synced,
       admin?: admin?(socket.assigns.current_scope)
     )
-    # The gap lines load after the cards, so they do not hold the page.
-    |> assign_async([:mode_gap, :config_gap], fn ->
+    # The gap line loads after the cards, so it does not hold the page.
+    |> assign_async(:mode_gap, fn ->
       {:ok,
-       %{
-         mode_gap: if(mode_gap?, do: Geared.Analytics.Health.gap(filters, :permission_mode)),
-         config_gap: if(config_gap?, do: Geared.Analytics.Health.gap(filters, :config))
-       }}
+       %{mode_gap: if(mode_gap?, do: Geared.Analytics.Health.gap(filters, :permission_mode))}}
     end)
   end
 
@@ -98,49 +73,17 @@ defmodule GearedWeb.PracticesLive do
     {:noreply, assign(socket, metric: metric)}
   end
 
-  def handle_event("toggle", %{"fingerprint" => fp}, socket) do
-    selected = socket.assigns.selected
-
-    selected =
-      if MapSet.member?(selected, fp),
-        do: MapSet.delete(selected, fp),
-        else: MapSet.put(selected, fp)
-
-    {:noreply, assign(socket, selected: selected)}
-  end
-
-  def handle_event(event, params, socket) when event in ["save_group", "delete_group"] do
-    if admin?(socket.assigns.current_scope),
-      do: admin_event(event, params, socket),
-      else: {:noreply, put_flash(socket, :error, "Only an admin can name or delete groups.")}
-  end
-
-  defp admin_event("save_group", %{"group" => %{"name" => name}}, socket) do
-    attrs = %{name: name, fingerprints: MapSet.to_list(socket.assigns.selected)}
-
-    case Configs.create_group(attrs) do
-      {:ok, group} ->
-        {:noreply,
-         socket
-         |> assign(selected: MapSet.new(), form: group_form(), saved: socket.assigns.saved + 1)
-         |> put_flash(:info, "Saved the group #{group.name}.")
-         |> load()}
-
-      {:error, changeset} ->
-        {:noreply,
-         assign(socket, form: to_form(Map.put(changeset, :action, :insert), as: :group))}
+  def handle_event("delete_group", %{"id" => id}, socket) do
+    if admin?(socket.assigns.current_scope) do
+      Configs.delete_group(id)
+      {:noreply, load(socket)}
+    else
+      {:noreply, put_flash(socket, :error, "Only an admin can delete groups.")}
     end
-  end
-
-  defp admin_event("delete_group", %{"id" => id}, socket) do
-    Configs.delete_group(id)
-    {:noreply, load(socket)}
   end
 
   defp admin?(%{role: "admin"}), do: true
   defp admin?(_scope), do: false
-
-  defp group_form, do: to_form(Configs.change_group(), as: :group)
 
   ## The answer and the findings
 
@@ -290,19 +233,6 @@ defmodule GearedWeb.PracticesLive do
   end
 
   @doc """
-  The columns of the configuration list of the card. The configurations
-  page (`GearedWeb.ConfigurationsLive`) shows what each one holds.
-  """
-  def config_columns do
-    [
-      %{key: nil, label: "Configuration", numeric: false, csv: & &1.fingerprint},
-      %{key: nil, label: "Files", numeric: false, csv: &files/1},
-      %{key: nil, label: "First seen", numeric: false, csv: & &1.first_seen},
-      %{key: nil, label: "Sessions", numeric: true, csv: & &1.sessions}
-    ]
-  end
-
-  @doc """
   All rows of the comparison table, for the CSV export. Only admins and
   leads get them. The configuration list exports from
   `GearedWeb.ConfigurationsLive`.
@@ -318,8 +248,6 @@ defmodule GearedWeb.PracticesLive do
   defp kind(%{kind: :skill}), do: "skill"
   defp kind(_row), do: "practice"
 
-  defp files(c), do: Enum.join(c.contents.files, ", ")
-
   ## Render
 
   @impl true
@@ -329,8 +257,7 @@ defmodule GearedWeb.PracticesLive do
     assigns =
       assign(assigns,
         answer: answer(assigns.comparison),
-        findings: findings(assigns.comparison),
-        groups: Enum.filter(assigns.comparison, &(&1.kind == :config_group))
+        findings: findings(assigns.comparison)
       )
 
     ~H"""
@@ -428,91 +355,6 @@ defmodule GearedWeb.PracticesLive do
         </ul>
       </.card>
 
-      <.card
-        id="relay-slip"
-        title={"#{Metrics.name(:escape_rate)} and #{String.downcase(TurnClasses.group_label("relay"))} prompts"}
-      >
-        <.empty :if={@relay == []}>No delivered sessions with turns in this period.</.empty>
-        <table :if={@relay != []} class="w-full text-sm">
-          <thead>
-            <tr>
-              <.th>{TurnClasses.group_label("relay")} prompts in the session</.th>
-              <.th numeric>Delivered changes</.th>
-              <.th numeric>{Metrics.name(:escape_rate)}</.th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={b <- @relay} id={"band-#{b.band}"} class="border-t border-border">
-              <td class="py-2 pr-4">
-                {b.label}
-                <.low_confidence
-                  :if={b.turns < TurnClasses.min_turns()}
-                  id={"band-#{b.band}-low-confidence"}
-                  n={b.turns}
-                  unit="turns"
-                />
-              </td>
-              <td class="py-2 pr-4 text-right tabular-nums">{b.deliveries}</td>
-              <td class="py-2 text-right tabular-nums">{Metrics.format(:escape_rate, b.escape)}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p class="mt-3 text-xs text-muted-foreground">
-          {TurnClasses.group_label("relay")}: a prompt that only says continue, asks for a retry or pastes an error. This is a correlation, not a cause.
-        </p>
-        <.how id="relay-slip-how">
-          <p>
-            The delivered sessions with prompts in this period, by the share of {String.downcase(
-              TurnClasses.group_label("relay")
-            )} prompts among the prompts that give direction or say continue. {Metrics.label(
-              :escape_rate
-            )}. A session with many of these prompts can also be a harder task. A band with fewer than {TurnClasses.min_turns()} turns is low confidence.
-          </p>
-        </.how>
-      </.card>
-
-      <.card
-        id="drivers"
-        title={
-          if(@teams?,
-            do: "Team weeks: practices and outcomes",
-            else: "Weeks: practices and outcomes"
-          )
-        }
-      >
-        <div class="mb-3 flex flex-wrap items-center gap-2">
-          <span
-            id="not-proof"
-            class="rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning"
-          >
-            Correlation, not proof
-          </span>
-          <span id="weeks-count" class="text-xs text-muted-foreground">
-            {count(@team_weeks, if(@teams?, do: "team week", else: "week"))} in this range.
-          </span>
-        </div>
-        <.correlations
-          id="correlations"
-          cells={@cells}
-          unit={if(@teams?, do: "team weeks", else: "weeks")}
-        />
-        <GearedWeb.HealthLive.gap
-          id="drivers-mode-gap"
-          signal={:permission_mode}
-          gap={@mode_gap.result}
-        />
-        <p class="mt-3 text-xs text-muted-foreground">
-          Near +1, the weeks with more of the practice had more of the outcome. Near 0, the two do not move together.
-        </p>
-        <.how id="drivers-how">
-          <p>
-            {if @teams?,
-              do: "The data has one row for each team and week.",
-              else: "The data has one row for each week of the whole org."} The value is a rank correlation from −1 to +1. The range is its 95% interval. Weeks of one team are not independent, so the interval is too narrow.
-          </p>
-        </.how>
-      </.card>
-
       <.card id="practice-rows" title="All comparisons">
         <div class="mb-3">
           <Table.tools
@@ -525,116 +367,15 @@ defmodule GearedWeb.PracticesLive do
         <.comparison rows={@comparison} range={@range} access={@access} admin?={@admin?} />
       </.card>
 
-      <.card id="configurations" title="Configuration groups">
-        <p class="text-sm text-muted-foreground">
-          {if @admin?,
-            do:
-              "Select configurations and name them as a group. The group then shows in the comparisons above.",
-            else:
-              "An admin can name a set of configurations as a group. The group then shows in the comparisons above."}
-        </p>
-        <.how id="configurations-how">
-          <p>
-            The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. Sessions with the same files have the same configuration.
-          </p>
-        </.how>
-        <.link
+      <p id="configurations-line" class="text-sm text-muted-foreground">
+        An admin names configuration groups on <.link
           id="configurations-link"
           navigate={Filters.path(@range, @access, "/practices/configurations")}
-          class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
+          class="font-medium text-accent-ink hover:underline"
         >
-          What each configuration holds and what changed
-        </.link>
-        <p :if={@groups != []} id="group-names" class="mt-2 text-sm">
-          Named groups: {Enum.map_join(@groups, ", ", & &1.label)}.
-        </p>
-        <button
-          :if={@configs != []}
-          id="show-configs"
-          type="button"
-          phx-click={JS.toggle(to: "#configs-body")}
-          class="mt-3 text-sm font-medium text-accent-ink hover:underline"
-        >
-          Show or hide the {count(length(@configs), "configuration")}
-        </button>
-        <div id="configs-body" class="mt-4 hidden">
-          <.form
-            :if={@admin?}
-            for={@form}
-            id="group-form"
-            phx-submit="save_group"
-            class="mb-4 flex flex-wrap items-end gap-3"
-          >
-            <div class="w-full max-w-xs">
-              <%!-- A new ID after a save gives an empty field, also when it has the focus. --%>
-              <.input
-                id={"group-name-#{@saved}"}
-                field={@form[:name]}
-                type="text"
-                label="Name the selected configurations"
-                placeholder="With the security MCP"
-              />
-            </div>
-            <.button id="save-group" disabled={MapSet.size(@selected) == 0} class="mb-2">
-              Save group of {MapSet.size(@selected)}
-            </.button>
-            <p
-              :for={msg <- Enum.map(@form[:fingerprints].errors, &translate_error/1)}
-              class="mb-2 text-xs text-destructive"
-            >
-              {String.capitalize(msg)}.
-            </p>
-          </.form>
-          <div class="mb-3">
-            <Table.tools for="configs-table" export="configs" range={@range} total={length(@configs)} />
-          </div>
-          <div class="relative max-h-[28rem] overflow-auto">
-            <table id="configs-table" class="w-full min-w-[640px] text-sm">
-              <thead>
-                <tr>
-                  <.th :if={@admin?}><span class="sr-only">Select</span></.th>
-                  <.th :for={c <- config_columns()} numeric={c.numeric}>{c.label}</.th>
-                </tr>
-              </thead>
-              <tbody class="text-xs">
-                <tr :for={c <- @configs} id={"config-#{c.fingerprint}"} class="border-t border-border">
-                  <td :if={@admin?} class="py-2.5 pr-3">
-                    <input
-                      id={"select-#{c.fingerprint}"}
-                      type="checkbox"
-                      phx-click="toggle"
-                      phx-value-fingerprint={c.fingerprint}
-                      checked={MapSet.member?(@selected, c.fingerprint)}
-                      aria-label={"Select #{c.fingerprint}"}
-                      class="size-4 rounded border-input accent-[var(--primary)]"
-                    />
-                  </td>
-                  <td class="py-2.5 pr-4 font-mono">{c.fingerprint}</td>
-                  <td class="py-2.5 pr-4 text-muted-foreground">{files(c)}</td>
-                  <td class="py-2.5 pr-4 text-muted-foreground">{ago(c.first_seen)}</td>
-                  <td class="py-2.5 text-right tabular-nums">
-                    <.link
-                      id={"config-#{c.fingerprint}-sessions"}
-                      navigate={Filters.path(@range, @access, "/sessions", config: c.fingerprint)}
-                      class="underline decoration-border underline-offset-2 hover:text-accent-ink"
-                    >
-                      {c.sessions}
-                    </.link>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <.empty :if={@configs == []}>
-          No configuration yet. The SessionStart hook from the setup page sends it.
-        </.empty>
-        <GearedWeb.HealthLive.gap
-          id="configs-gap"
-          signal={:config}
-          gap={@config_gap.result}
-        />
-      </.card>
+          Configurations
+        </.link>, which also shows what each configuration holds and what changed.
+      </p>
     </Layouts.app>
     """
   end
@@ -779,108 +520,6 @@ defmodule GearedWeb.PracticesLive do
   defp dot_class(:better), do: "bg-success"
   defp dot_class(:worse), do: "bg-destructive"
   defp dot_class(_verdict), do: "bg-muted-foreground"
-
-  attr :id, :string, required: true
-  attr :cells, :map, required: true
-  attr :unit, :string, required: true
-
-  # The cells with enough weeks, sorted by the strength of the correlation,
-  # each with its interval as a range on -1 to +1. The cells with too few
-  # weeks are one line.
-  defp correlations(assigns) do
-    min = Drivers.min_team_weeks()
-
-    {small, enough} =
-      assigns.cells
-      |> Enum.map(fn {{practice, outcome}, cell} -> Map.merge(cell, pair(practice, outcome)) end)
-      |> Enum.split_with(&(&1.status == :small))
-
-    enough =
-      Enum.sort_by(enough, fn c -> {c.status != :ok, -abs(c.rho || 0.0), c.practice_label} end)
-
-    assigns = assign(assigns, enough: enough, small: length(small), min: min)
-
-    ~H"""
-    <div id={@id}>
-      <p
-        :if={@enough == []}
-        id="not-enough"
-        class="mb-3 flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground"
-      >
-        <.icon name="hero-information-circle-micro" class="mt-0.5 size-4 shrink-0" />
-        <span>
-          Not enough data: a pair of a practice and an outcome needs {@min} {@unit} with both values. Choose a longer range, or wait for more data.
-        </span>
-      </p>
-      <div :if={@enough != []} class="overflow-x-auto">
-        <table class="w-full min-w-[640px] text-sm">
-          <thead>
-            <tr>
-              <.th>Practice</.th>
-              <.th>Outcome</.th>
-              <.th numeric>{String.capitalize(@unit)}</.th>
-              <.th>−1 to +1</.th>
-              <.th numeric>Value</.th>
-            </tr>
-          </thead>
-          <tbody class="text-xs">
-            <tr
-              :for={c <- @enough}
-              id={"cell-#{c.practice}-#{c.outcome}"}
-              class="border-t border-border"
-            >
-              <td class="py-2 pr-4">{c.practice_label}</td>
-              <td class="py-2 pr-4 text-muted-foreground">{Metrics.name(c.metric)}</td>
-              <td class="py-2 pr-4 text-right tabular-nums">{c.n}</td>
-              <td class="w-1/4 min-w-32 py-2 pr-4">
-                <.range_bar
-                  :if={c.rho}
-                  point={c.rho}
-                  low={c.low}
-                  high={c.high}
-                  reach={1.0}
-                  verdict={correlation_verdict(c)}
-                />
-              </td>
-              <td class="py-2 text-right tabular-nums">
-                <span :if={c.rho}>
-                  {signed(c.rho)}
-                  <span class="block text-[11px] text-muted-foreground">
-                    95%: {signed(c.low)} to {signed(c.high)}
-                  </span>
-                </span>
-                <span :if={!c.rho} class="text-muted-foreground">No variation</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p :if={@small > 0 and @enough != []} class="mt-2 text-xs text-muted-foreground">
-        {@small} more pairs have fewer than {@min} {@unit} with both values.
-      </p>
-    </div>
-    """
-  end
-
-  defp pair(practice, outcome) do
-    %{
-      practice: practice,
-      outcome: outcome,
-      practice_label: Enum.find_value(Drivers.practices(), fn {k, l} -> k == practice && l end),
-      metric: Keyword.fetch!(Drivers.outcomes(), outcome)
-    }
-  end
-
-  # A correlation is better when the outcome moves in its good direction
-  # with the practice, and only when its interval excludes 0.
-  defp correlation_verdict(%{status: :ok, rho: rho, metric: metric}) do
-    if rho > 0 == (Metrics.get(metric).direction == :up), do: :better, else: :worse
-  end
-
-  defp correlation_verdict(_cell), do: :noise
-
-  defp signed(v) when v >= 0, do: "+" <> :erlang.float_to_binary(v * 1.0, decimals: 2)
-  defp signed(v), do: "−" <> :erlang.float_to_binary(abs(v) * 1.0, decimals: 2)
 
   attr :rows, :list, required: true
   attr :range, :map, required: true

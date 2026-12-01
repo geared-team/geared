@@ -3,8 +3,7 @@ defmodule Geared.Analytics.SessionDrivers do
   Which ways of working go with better outcomes, from the sessions: for
   each comparison, the sessions of the window with a practice or a named
   configuration group against the sessions without it. The unit is a
-  session, not a team week (`Geared.Analytics.Drivers`), so one team or a
-  new install gets an answer.
+  session, not a team week, so one team or a new install gets an answer.
 
   A comparison (`practice/1`, `skill/1`, `config_group/1`) is a map with `key`,
   `label`, `kind` and `flag`: a function of a session that returns true
