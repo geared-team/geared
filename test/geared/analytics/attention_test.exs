@@ -1,7 +1,8 @@
 defmodule Geared.Analytics.AttentionTest do
   use Geared.DataCase, async: true
 
-  alias Geared.{Analytics, Ingest}
+  alias Geared.{Analytics, Ingest, Rollups}
+  alias Geared.Analytics.Attention
 
   defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
   defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
@@ -98,9 +99,20 @@ defmodule Geared.Analytics.AttentionTest do
     tool.("ops", "Bash", 1)
     tool.("reading", "Read", 1)
 
-    types = Analytics.work_types(f) |> Map.new(&{&1.type, &1.sessions})
+    types =
+      Rollups.all(
+        "session_hours",
+        f,
+        "SELECT root, #{Attention.work_type_sql()} AS type FROM rows GROUP BY root"
+      )
+      |> Map.new(&{&1.root, &1.type})
 
-    assert types == %{"code" => 1, "research" => 1, "operations" => 1, "reading" => 1}
+    assert types == %{
+             "code" => "code",
+             "research" => "research",
+             "ops" => "operations",
+             "reading" => "reading"
+           }
   end
 
   test "groups sessions by configuration and shows numbers for any count of sessions", %{

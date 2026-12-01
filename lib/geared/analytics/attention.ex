@@ -1,7 +1,8 @@
 defmodule Geared.Analytics.Attention do
   @moduledoc """
-  Where human attention goes, and what kind of work the sessions do. All
-  of it comes from OpenTelemetry, for Claude Code and Codex.
+  Where human attention goes, and the SQL for the kind of work that a
+  session does. All of it comes from OpenTelemetry, for Claude Code and
+  Codex.
 
   - Prompts and short prompts: human prompts (`Geared.Analytics.Timing`),
     and those under 20 characters, such as "continue". They show how often
@@ -52,30 +53,11 @@ defmodule Geared.Analytics.Attention do
   end
 
   @doc """
-  Sessions and spend by work type. A session is "code" when it committed or
-  edited files, "research" when a third of its tool calls read the web,
-  "operations" when it ran shell commands, "reading" when it only read
-  files, and "chat" without tool calls. A subagent thread is part of its
-  main session.
-  """
-  def work_types(filters) do
-    Rollups.all(
-      "session_hours",
-      filters,
-      """
-      SELECT type, count(*) AS sessions, sum(cost) AS spend FROM (
-        SELECT #{work_type_sql()} AS type, sum(cost) AS cost
-        FROM rows GROUP BY root HAVING sum(events) > 0
-      ) s
-      GROUP BY type
-      """
-    )
-    |> Enum.sort_by(&{-&1.sessions, &1.type})
-  end
-
-  @doc """
-  SQL for the work type of a session (`work_types/1`), an aggregate over
-  the `session_hours` rows of one main session.
+  SQL for the work type of a session, an aggregate over the
+  `session_hours` rows of one main session. A session is "code" when it
+  committed or edited files, "research" when a third of its tool calls
+  read the web, "operations" when it ran shell commands, "reading" when it
+  only read files, and "chat" without tool calls.
   """
   def work_type_sql do
     """

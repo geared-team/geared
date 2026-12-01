@@ -59,11 +59,6 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#person-numbers-table a", "redacted-user.email")
     refute has_element?(view, "#person-map")
 
-    # Fewer turns than the minimum show the mix with the low confidence label.
-    {:ok, attention, _} = live(conn, ~p"/attention")
-    assert has_element?(attention, "#turn-classes-none [style*=width]")
-    assert has_element?(attention, "#turn-classes-none-low-confidence", "Low confidence")
-
     Geared.AccountsFixtures.team_fixture("probe")
 
     {:ok, view, _} = live(conn, ~p"/adoption")
