@@ -19,7 +19,6 @@ defmodule Geared.Analytics do
     Context,
     CostFlow,
     Delivery,
-    Modes,
     Outcomes,
     Overview,
     People,
@@ -167,7 +166,6 @@ defmodule Geared.Analytics do
   defdelegate people(filters), to: People
   defdelegate seats(filters, seats, now), to: People
   defdelegate adoption(filters, extra \\ []), to: People
-  defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate total_spend(filters), to: Overview
@@ -184,8 +182,6 @@ defmodule Geared.Analytics do
     to: Trim
 
   defdelegate attention(filters), to: Attention
-  defdelegate work_types(filters), to: Attention
-  defdelegate mode_split(filters, total), to: Modes, as: :split
   defdelegate configs(filters), to: Configs
   defdelegate cost_by_type(filters), to: Context
   defdelegate cost_by_thread(filters), to: Context

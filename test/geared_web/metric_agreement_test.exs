@@ -149,9 +149,7 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, usage, _} = live(conn, ~p"/spend?range=30d")
     {:ok, context, _} = live(conn, ~p"/context?range=30d")
     {:ok, delivery, _} = live(conn, ~p"/delivery?range=30d")
-    # The money cards of /usage and the attention cards of /attention load
-    # after the page.
-    render_async(attention, 5_000)
+    # The money cards of /usage load after the page.
     render_async(usage, 5_000)
 
     approvals = number(text(permissions, "#answer-text"), ~r/People approved ([\d,]+) tool/)
@@ -239,16 +237,11 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert Enum.sum(by_team) == deliveries
 
-    [interactive, autonomous] =
-      Regex.run(~r/Deliveries\s*([\d,]+)\s*·\s*([\d,]+)/, text(attention, "#modes-deliveries"),
-        capture: :all_but_first
-      )
-      |> Enum.map(&String.to_integer/1)
-
+    # The interactive changes of the ratio on home and the autonomous
+    # changes of the attention flow add up to the delivered changes.
+    interactive = number(text(home, "#total-deliveries-leverage"), ~r/([\d,]+) changes? in/)
+    autonomous = number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered/)
     assert interactive + autonomous == deliveries
-
-    assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered changes/) ==
-             autonomous
 
     # The metrics of home show the same numbers, and its Markdown copy too.
     review = home

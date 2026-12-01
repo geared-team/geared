@@ -273,8 +273,6 @@ defmodule Geared.RollupsTest do
       cost_flow: cost_flow,
       findings: Analytics.findings(f, period.overview),
       attention: Analytics.attention(f),
-      work_types: Analytics.work_types(f),
-      modes: Analytics.mode_split(f, period.overview.total),
       supervision: Analytics.supervision(f),
       people: Analytics.people(f),
       seats: Analytics.seats(f, %{"claude_code" => 3, "codex" => 1}, f.until),
@@ -291,7 +289,6 @@ defmodule Geared.RollupsTest do
       costs: Geared.Analytics.Query.session_costs(["c1", "c2", "c3", "x1", "x1-thread"]),
       turns:
         Rollups.all("session_turns", f, "SELECT * FROM rows ORDER BY session_id, started_at"),
-      turn_mix: TurnClasses.mix(f),
       agent_seconds:
         Rollups.all(
           "session_hours",
