@@ -13,6 +13,9 @@ defmodule GearedWeb.AdminDataTeamsTest do
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
+  # The team names start with "card" because no other test uses them: two
+  # async tests that insert the same team name can deadlock.
+
   # One prompt of `email` under the team name `team`, `days` before now.
   defp prompt(email, team, days) do
     at = DateTime.add(DateTime.utc_now(), -days * 86_400)
@@ -48,27 +51,27 @@ defmodule GearedWeb.AdminDataTeamsTest do
 
   test "with teams off, the card lists the names and one click turns the teams on",
        %{conn: conn} do
-    prompt("ana@acme.com", "web", 1)
-    prompt("bob@acme.com", "web", 3)
-    prompt("cid@acme.com", "api", 2)
-    prompt("ana@acme.com", "api", 5)
+    prompt("ana@acme.com", "card-web", 1)
+    prompt("bob@acme.com", "card-web", 3)
+    prompt("cid@acme.com", "card-api", 2)
+    prompt("ana@acme.com", "card-api", 5)
     refute Accounts.teams?()
 
     view = admin_view(conn)
-    assert has_element?(view, "#data-team-0", "api")
+    assert has_element?(view, "#data-team-0", "card-api")
     assert has_element?(view, "#data-team-0 td:nth-child(2)", "2")
     assert has_element?(view, "#data-team-0-shared", "1 person also sends under another name.")
-    assert has_element?(view, "#data-team-1", "web")
+    assert has_element?(view, "#data-team-1", "card-web")
     assert has_element?(view, "#data-team-1 td:nth-child(2)", "2")
 
     view |> element("#create-data-teams") |> render_click()
 
     assert Accounts.teams?()
-    assert Enum.map(Accounts.list_teams(), & &1.name) == ["api", "web"]
+    assert Enum.map(Accounts.list_teams(), & &1.name) == ["card-api", "card-web"]
     refute has_element?(view, "#data-teams")
 
     # The events land in the team of their name without a membership.
-    {:ok, filters} = Accounts.analytics_filters(Scope.open(), %{"team" => "web"}, :team)
+    {:ok, filters} = Accounts.analytics_filters(Scope.open(), %{"team" => "card-web"}, :team)
 
     people =
       from(e in Event, select: fragment("?->>'user.email'", e.attributes), distinct: true)
@@ -81,23 +84,23 @@ defmodule GearedWeb.AdminDataTeamsTest do
 
   test "names that differ in case or spaces are one row, and an old setup team becomes an admin team",
        %{conn: conn} do
-    Repo.insert!(%Team{name: "growth"})
-    prompt("ana@acme.com", "growth", 1)
-    prompt("bob@acme.com", "growth", 1)
-    prompt("cid@acme.com", "Growth ", 1)
+    Repo.insert!(%Team{name: "card-growth"})
+    prompt("ana@acme.com", "card-growth", 1)
+    prompt("bob@acme.com", "card-growth", 1)
+    prompt("cid@acme.com", "Card-Growth ", 1)
     prompt("dan@acme.com", "Team A", 1)
     refute Accounts.teams?()
 
     view = admin_view(conn)
-    assert has_element?(view, "#data-team-0", "growth")
+    assert has_element?(view, "#data-team-0", "card-growth")
     assert has_element?(view, "#data-team-0 td:nth-child(2)", "3")
-    assert has_element?(view, "#data-team-0-spellings", ~s(Also sent as "Growth ".))
+    assert has_element?(view, "#data-team-0-spellings", ~s(Also sent as "Card-Growth ".))
     assert has_element?(view, "#data-team-1-invalid")
     refute has_element?(view, "#data-team-2")
 
     view |> element("#create-data-teams") |> render_click()
 
-    assert [%Team{name: "growth", admin_made: true}] = Accounts.list_teams()
+    assert [%Team{name: "card-growth", admin_made: true}] = Accounts.list_teams()
     assert Accounts.teams?()
   end
 end

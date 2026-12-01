@@ -365,12 +365,10 @@ defmodule GearedWeb.AdminLive do
                 </td>
                 <td class="space-y-1 py-2.5 text-xs text-muted-foreground">
                   <p :if={is_nil(row.name)} id={"data-team-#{i}-invalid"}>
-                    Not a valid team name. Use letters, digits, dots, dashes and underscores.
+                    Geared cannot make a team with this name. The team filter still shows it.
                   </p>
                   <p :if={row.name && length(row.spellings) > 1} id={"data-team-#{i}-spellings"}>
-                    Also sent as {quoted(List.delete(row.spellings, row.name))}. Only the data sent as {quoted(
-                      [row.name]
-                    )} goes into the team.
+                    Also sent as {quoted(List.delete(row.spellings, row.name))}. The team filter shows each spelling as a different team.
                   </p>
                   <p :if={row.shared > 0} id={"data-team-#{i}-shared"}>
                     {if row.shared == 1,
