@@ -288,15 +288,35 @@ defmodule GearedWeb.PracticesLive do
       end)
   end
 
-  @doc "The columns of the configuration list and of its CSV export."
+  @doc """
+  The columns of the CSV export of the configuration list. A list that the
+  client did not send is empty, and a list that it sent empty is "none".
+  """
   def config_columns do
     [
       %{key: nil, label: "Configuration", numeric: false, csv: & &1.fingerprint},
-      %{key: nil, label: "Files", numeric: false, csv: &files/1},
+      %{key: nil, label: "Files", numeric: false, csv: &Enum.join(&1.contents.files, ", ")},
+      %{key: nil, label: "Skills", numeric: false, csv: &names(&1.contents.skills)},
+      %{key: nil, label: "MCP servers", numeric: false, csv: &names(&1.contents.mcp_servers)},
+      %{key: nil, label: "Plugins", numeric: false, csv: &names(&1.contents.plugins)},
+      %{key: nil, label: "Allow rules", numeric: true, csv: & &1.contents.rules["allow"]},
+      %{key: nil, label: "Deny rules", numeric: true, csv: & &1.contents.rules["deny"]},
+      %{key: nil, label: "Change", numeric: false, csv: &change_text/1},
+      %{key: nil, label: "People", numeric: true, csv: & &1.people},
+      %{key: nil, label: "Repositories", numeric: false, csv: &Enum.join(&1.repos, ", ")},
       %{key: nil, label: "First seen", numeric: false, csv: & &1.first_seen},
       %{key: nil, label: "Sessions", numeric: true, csv: & &1.sessions}
     ]
   end
+
+  defp names(nil), do: nil
+  defp names([]), do: "none"
+  defp names(list), do: Enum.join(list, ", ")
+
+  # The change from the previous configuration of the first person.
+  defp change_text(%{change: nil}), do: "No earlier configuration"
+  defp change_text(%{change: %{items: []}}), do: "No list to compare"
+  defp change_text(%{change: %{person: p, items: items}}), do: "#{p}: #{Enum.join(items, ", ")}"
 
   @doc """
   All rows of the comparison table, or of the configuration list with
@@ -320,7 +340,23 @@ defmodule GearedWeb.PracticesLive do
   defp kind(%{kind: :skill}), do: "skill"
   defp kind(_row), do: "practice"
 
-  defp files(c), do: c.parts |> Map.keys() |> Enum.sort() |> Enum.join(", ")
+  # The lines of what a configuration holds. A list that the client did not
+  # send has no line.
+  defp contents(%{contents: c}) do
+    [
+      {"Files", if(c.files == [], do: "none", else: Enum.join(c.files, ", "))},
+      {"Skills", short(c.skills)},
+      {"MCP servers", short(c.mcp_servers)},
+      {"Plugins", short(c.plugins)},
+      {"Rules", c.rules && "#{c.rules["allow"]} allow, #{c.rules["deny"]} deny"}
+    ]
+    |> Enum.reject(&is_nil(elem(&1, 1)))
+  end
+
+  defp short(nil), do: nil
+  defp short([]), do: "none"
+  defp short(list) when length(list) <= 5, do: Enum.join(list, ", ")
+  defp short(list), do: "#{list |> Enum.take(5) |> Enum.join(", ")} and #{length(list) - 5} more"
 
   ## Render
 
@@ -537,7 +573,10 @@ defmodule GearedWeb.PracticesLive do
         </p>
         <.how id="configurations-how">
           <p>
-            The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. Sessions with the same files have the same configuration.
+            The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. From Claude Code, it also sends the names of the MCP servers and plugins and the number of allow and deny rules. It never sends the content of a file. Sessions with the same files, skills, MCP servers and plugins have the same configuration.
+          </p>
+          <p class="mt-2">
+            The rule counts come from the newest session, because people add allow rules often. The change compares a configuration with the configuration that its first person used before it, in the last 13 weeks.
           </p>
         </.how>
         <p :if={@groups != []} id="group-names" class="mt-2 text-sm">
@@ -584,11 +623,17 @@ defmodule GearedWeb.PracticesLive do
             <Table.tools for="configs-table" export="configs" range={@range} total={length(@configs)} />
           </div>
           <div class="relative max-h-[28rem] overflow-auto">
-            <table id="configs-table" class="w-full min-w-[640px] text-sm">
+            <table id="configs-table" class="w-full min-w-[960px] text-sm">
               <thead>
                 <tr>
                   <.th :if={@admin?}><span class="sr-only">Select</span></.th>
-                  <.th :for={c <- config_columns()} numeric={c.numeric}>{c.label}</.th>
+                  <.th>Configuration</.th>
+                  <.th>What it holds</.th>
+                  <.th>Change from before</.th>
+                  <.th numeric>People</.th>
+                  <.th>Repositories</.th>
+                  <.th>First seen</.th>
+                  <.th numeric>Sessions</.th>
                 </tr>
               </thead>
               <tbody class="text-xs">
@@ -604,10 +649,27 @@ defmodule GearedWeb.PracticesLive do
                       class="size-4 rounded border-input accent-[var(--primary)]"
                     />
                   </td>
-                  <td class="py-2.5 pr-4 font-mono">{c.fingerprint}</td>
-                  <td class="py-2.5 pr-4 text-muted-foreground">{files(c)}</td>
-                  <td class="py-2.5 pr-4 text-muted-foreground">{ago(c.first_seen)}</td>
-                  <td class="py-2.5 text-right tabular-nums">
+                  <td class="py-2.5 pr-4 align-top font-mono">{c.fingerprint}</td>
+                  <td id={"config-#{c.fingerprint}-contents"} class="py-2.5 pr-4 align-top">
+                    <p :for={{label, value} <- contents(c)} class="leading-5">
+                      <span class="text-muted-foreground">{label}:</span> {value}
+                    </p>
+                  </td>
+                  <td
+                    id={"config-#{c.fingerprint}-change"}
+                    class={[
+                      "max-w-xs py-2.5 pr-4 align-top",
+                      (c.change == nil or c.change.items == []) && "text-muted-foreground"
+                    ]}
+                  >
+                    {change_text(c)}
+                  </td>
+                  <td class="py-2.5 pr-4 text-right align-top tabular-nums">{c.people}</td>
+                  <td class="py-2.5 pr-4 align-top text-muted-foreground">
+                    {if c.repos == [], do: "none", else: short(c.repos)}
+                  </td>
+                  <td class="py-2.5 pr-4 align-top text-muted-foreground">{ago(c.first_seen)}</td>
+                  <td class="py-2.5 text-right align-top tabular-nums">
                     <.link
                       id={"config-#{c.fingerprint}-sessions"}
                       navigate={Filters.path(@range, @access, "/sessions", config: c.fingerprint)}
