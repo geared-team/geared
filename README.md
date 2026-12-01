@@ -176,7 +176,7 @@ The hooks and the Geared client add these facts:
 - The end of each turn (Stop), so the turns, the waits and the human hours are exact.
 - The features of each prompt for the turn classes, the subagents, the permission prompts, the interrupts, the configuration fingerprints and the names of the installed skills.
 
-The client is a Rust program in the `client` folder. There is no download yet. To get it, build it from the source with `cargo install --path client`, then add the `hooks` block from the setup page (see "The Geared client").
+The client is a Rust program in the `client` folder. Each Geared server serves its own client. The setup page shows one command that installs it and adds the hooks (see "Install and update the client").
 
 ### Ingest tokens
 
@@ -216,7 +216,7 @@ OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>" \
 claude
 ```
 
-To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`. To link pull requests to sessions, install the Geared client and add the `hooks` block from the setup page (see "The Geared client"). For every machine in a company, put both blocks in `managed-settings.json`.
+To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`. To link pull requests to sessions, run the install command from the setup page. It installs the Geared client and adds the hooks (see "Install and update the client"). For every machine in a company, put both blocks in `managed-settings.json`.
 
 Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
 
@@ -342,7 +342,33 @@ The setup page installs these hooks:
 
 Each hook has a timeout of 3 s, the maximum for the Codex `Interrupt` hook.
 
-Build it with `cargo install --path client`. Run `geared status` to see the queued and failed events and the last error.
+Run `geared status` to see the queued and failed events and the last error.
+
+#### Install and update the client
+
+Each Geared server serves its own client, so a private repository needs no GitHub login. The setup page shows the command with the token of the page:
+
+```sh
+curl -fsSL https://app.geared.team/install.sh | sh -s -- gt_...
+```
+
+1. `/install.sh` is a POSIX sh script with the URL of the server in it. It finds the OS (`uname -s`) and the CPU (`uname -m`).
+2. It downloads `/client/geared-<target>` to `~/.local/bin/geared` and checks the SHA-256 from `latest.json`. The server puts the SHA-256 into the script.
+3. It runs `geared install --server <url> --token <token>`. This command saves the server and the token in `~/.geared/config.json` (mode 0600) and adds the hooks above to `~/.claude/settings.json`. When `~/.codex` exists, it also adds the Codex hooks to `~/.codex/hooks.json`.
+4. Restart Claude Code to load the hooks.
+
+`geared install` keeps every other hook and key. It replaces only the hooks that run `geared hook`, so a second run gives the same file. The first run saves the old file as `settings.json.before-geared`. The hook command is the absolute path of the binary and `hook --agent <agent>`. It reads the server and the token from the config. The `--server` and `--token` flags of older installs still work.
+
+The command adds the hooks only. To send cost and tokens, also turn on telemetry (step 2 of the setup page).
+
+`geared update` reads `<server>/client/latest.json`. When the version differs from its own, it downloads the file for this OS and CPU, checks the SHA-256 and renames the file over the binary. `geared version` prints the Cargo version and the git commit of the build.
+
+The server serves `/install.sh`, `/client/latest.json` and `/client/geared-<target>` without a login. The binaries hold no secret, and the token stays with the person. The server serves only the four names below, never a path from the URL:
+
+- `geared-aarch64-apple-darwin` and `geared-x86_64-apple-darwin`, built on a macOS runner.
+- `geared-x86_64-unknown-linux-musl` and `geared-aarch64-unknown-linux-musl`, static Linux binaries built with `cross`.
+
+On a push to main, CI builds the four binaries and `latest.json`, and the deploy job puts them in `priv/client` of the image. An image without them (a local `fly deploy`, the image of `image.yml` or a dev server) answers 404 on these routes, and the setup page shows the manual steps. To build the client from the source, run `cargo install --path client`, then `geared install --server <url> --token <token>`.
 
 To read the pull requests from GitHub:
 
