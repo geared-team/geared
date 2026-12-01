@@ -27,7 +27,7 @@ defmodule Geared.Analytics.SessionList do
 
   alias Geared.Rollups
 
-  @sorts ~w(session_id started person team agent model mode duration human cost commits pull_requests)
+  @sorts ~w(session_id started person team agent model mode outcome duration human cost commits pull_requests)
 
   def modes, do: ~w(interactive autonomous)
   def outcomes, do: ~w(pull_request commit no_commit)
