@@ -326,6 +326,14 @@ defmodule GearedWeb.Layouts do
 
         <main class="px-4 py-8 sm:px-6 lg:px-8">
           <div class="mx-auto max-w-7xl space-y-6">
+            <p
+              :if={@range && @range.ignored_teams}
+              id="teams-off"
+              class="flex items-center gap-1.5 text-sm text-muted-foreground"
+            >
+              <.icon name="hero-information-circle-micro" class="size-4 shrink-0" />
+              Teams are off. This page shows the whole org.
+            </p>
             {render_slot(@inner_block)}
           </div>
         </main>

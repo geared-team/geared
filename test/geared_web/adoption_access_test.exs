@@ -96,6 +96,25 @@ defmodule GearedWeb.AdoptionAccessTest do
     assert has_element?(view, "#habit-names-none-lapsed", "lars@acme.com")
   end
 
+  test "without teams, a page says that it ignores the team of the URL", %{admin: admin} do
+    Geared.Repo.delete_all(Geared.Accounts.Team)
+    refute Accounts.teams?()
+    conn = log_in_user(build_conn(), admin)
+
+    for path <- ["/adoption", "/permissions"] do
+      {:ok, view, _} = live(conn, path <> "?team=growth")
+      assert has_element?(view, "#teams-off", "Teams are off. This page shows the whole org.")
+
+      {:ok, view, _} = live(conn, path)
+      refute has_element?(view, "#teams-off")
+    end
+
+    # With teams, the team filter applies and the page shows no notice.
+    team_fixture("web")
+    {:ok, view, _} = live(conn, "/adoption?team=web")
+    refute has_element?(view, "#teams-off")
+  end
+
   test "the person page opens with the stage and the practices", %{wendy: wendy} do
     {:ok, view, _} = live(log_in_user(build_conn(), wendy), ~p"/people/wendy@acme.com")
     assert has_element?(view, "#stage-label", "Daily")

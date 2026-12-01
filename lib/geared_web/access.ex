@@ -19,7 +19,9 @@ defmodule GearedWeb.Access do
   team filter (`GearedWeb.Filters.teams/1`), and none without teams. A
   team in the URL without data is in `unknown_teams`. The page then loads no data and
   `GearedWeb.Layouts.loading/1` says that the team has no data, because a
-  page of zeros looks like a real result.
+  page of zeros looks like a real result. Without teams, a team in the URL
+  is in `ignored_teams` of the range (`GearedWeb.DateRange`), and the
+  header says that the page shows the whole org.
 
   The first HTML of a page has no data (`loaded` is false), so the page
   loads its data once, when the socket connects, and not also for the HTML.
@@ -36,13 +38,15 @@ defmodule GearedWeb.Access do
         loaded = connected?(socket) and unknown == []
 
         socket =
-          assign(socket,
+          socket
+          |> assign(
             access: access,
             teams?: teams?,
             known_teams: known,
             unknown_teams: unknown,
             loaded: loaded
           )
+          |> ignore_teams(if(!teams?, do: Geared.Accounts.team_names(params["team"])))
 
         {:noreply, if(loaded, do: fun.(socket), else: socket)}
 
@@ -53,4 +57,12 @@ defmodule GearedWeb.Access do
          |> push_navigate(to: "/")}
     end
   end
+
+  # Without teams, `Geared.Accounts.analytics_filters/3` drops the team of
+  # the URL. The range keeps the dropped teams, so the header says that
+  # the page shows the whole org (`GearedWeb.Layouts.app/1`).
+  defp ignore_teams(%{assigns: %{range: %GearedWeb.DateRange{} = range}} = socket, teams),
+    do: assign(socket, range: %{range | ignored_teams: teams})
+
+  defp ignore_teams(socket, _teams), do: socket
 end
