@@ -245,6 +245,38 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert length(rows) == 3
   end
 
+  test "the skill loads show the loads, sessions and tokens per load of the context data",
+       %{conn: conn} do
+    for {id, i} <- [{"l1", 0}, {"l1", 1}, {"l2", 2}] do
+      ingest("design", [
+        %{
+          "timeUnixNano" =>
+            "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3600 + i), :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_result"},
+          "attributes" => [
+            attr("session.id", id),
+            attr("user.email", "ana@acme.com"),
+            attr("tool_use_id", "#{id}-#{i}"),
+            attr("tool_name", "Skill"),
+            attr("success", "true"),
+            attr("tool_parameters", Jason.encode!(%{"skill_name" => "review"})),
+            attr("tool_result_size_bytes", "8000")
+          ]
+        }
+      ])
+    end
+
+    tokens = div(8000, Geared.Analytics.Context.bytes_per_token())
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=skill")
+    assert has_element?(view, "#skill-loads-review td", "3")
+    assert has_element?(view, "#skill-loads-review td", "2")
+    assert has_element?(view, "#skill-loads-review td", GearedWeb.Format.compact(tokens))
+
+    {:ok, context, _html} = live(conn, ~p"/context")
+    refute has_element?(context, "#skills")
+  end
+
   describe "skills" do
     setup do
       skill_session("w1", "wren@acme.com", ["review", "deploy"], ["review"])
@@ -252,7 +284,7 @@ defmodule GearedWeb.ToolsetLiveTest do
       :ok
     end
 
-    test "show installed and run, cost and the comparison to a lead" do
+    test "show installed and run and cost to a lead, without the comparison" do
       lead = user_fixture(role: "lead", teams: ["design"])
       {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/toolset?kind=skill")
 
@@ -261,8 +293,7 @@ defmodule GearedWeb.ToolsetLiveTest do
       assert has_element?(view, "#toolset-table-deploy-unused", "Not used")
       assert has_element?(view, "#toolset-table-review-cost", "Not collected")
       assert has_element?(view, "#toolset-table-review-sessions", "1")
-      assert has_element?(view, "#impact-review-cost", "Too few sessions")
-      assert has_element?(view, "#verdict-review", "Too few sessions")
+      refute has_element?(view, "#skills-impact")
     end
   end
 end

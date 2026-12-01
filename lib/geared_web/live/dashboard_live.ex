@@ -12,7 +12,11 @@ defmodule GearedWeb.DashboardLive do
   5. The budget by month, the spend by person with the Unassigned row (the
      rows of the page, with pages and a CSV export), by team when the org
      uses teams, the models with the unpriced mark, the seats, the costliest
-     sessions and the tool errors.
+     sessions, the cost by repository or by agent (`split`, `repo` by
+     default) with the Unassigned row (`Geared.Analytics.Delivery.cost_split/1`)
+     and the spend by issue key of the agent pull requests. The cost split
+     and the spend by issue read data older than the raw rows, as the
+     delivery page does, so all time starts at 1970.
 
   A member sees the totals, not the spend or the names of other people.
   """
@@ -22,7 +26,7 @@ defmodule GearedWeb.DashboardLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics, Seats}
-  alias Geared.Analytics.{Allocation, Health, Overview}
+  alias Geared.Analytics.{Allocation, Health, Outcomes, Overview}
   alias GearedWeb.{Answers, Charts, CostViz, Leverage, Metrics, PageAnswer, Table}
 
   @impl true
@@ -73,7 +77,11 @@ defmodule GearedWeb.DashboardLive do
       params,
       :team,
       &(&1
-        |> assign(agent: blank(params["agent"]), table: table(params))
+        |> assign(
+          agent: blank(params["agent"]),
+          table: table(params),
+          split: if(params["split"] == "agent", do: "agent", else: "repo")
+        )
         |> load())
     )
   end
@@ -85,6 +93,9 @@ defmodule GearedWeb.DashboardLive do
     %{range: range, access: access} = socket.assigns
     now = DateTime.utc_now()
     filters = DateRange.filters(range, access, now: now)
+    # The cost split and the spend by issue read data older than the raw
+    # rows, as the delivery page does, so all time starts at 1970.
+    pr_filters = DateRange.filters(range, access, now: now, all_since: ~U[1970-01-01 00:00:00Z])
     days = DateRange.days(range, now: now)
     range_query = DateRange.query(range)
 
@@ -128,14 +139,18 @@ defmodule GearedWeb.DashboardLive do
       table: table,
       seats: Analytics.seats(filters, Seats.counts(), filters.until),
       priced: Analytics.priced(filters),
-      tool_calls: Enum.sum_by(s.tool_results, & &1.calls),
-      tool_failures: Enum.sum_by(s.tool_results, & &1.failures),
       unpriced: Enum.any?(s.models, &(is_nil(&1.cost) and &1.tokens > 0)),
       empty?: agents == []
     )
     # These cards load after the others, so the page is not slower.
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
     |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
+    |> assign_async(:cost_split, fn ->
+      {:ok, %{cost_split: Analytics.Delivery.cost_split(pr_filters)}}
+    end)
+    |> assign_async(:issues, fn ->
+      {:ok, %{issues: Outcomes.spend_by_issue(pr_filters)}}
+    end)
     |> assign_async(:findings, fn ->
       {:ok, %{findings: Leverage.area_findings(filters, ["/spend"], range_query)}}
     end)
@@ -294,8 +309,13 @@ defmodule GearedWeb.DashboardLive do
           <Table.pager :if={@table.total > 0} id="cost-by-person-pager" table={@table} range={@range} />
           <CostViz.coverage id="person-coverage" noun="People" coverage={@people.coverage} />
           <p class="mt-3 text-xs text-muted-foreground">
-            The spend of each person at API list price, in name order until you pick a column. A person opens their page. Unassigned is the spend of sessions without a person, such as OpenCode sessions.
+            The spend of each person at API list price. A person opens their page.
           </p>
+          <.how id="cost-by-person-how">
+            <p>
+              The rows are in name order until you pick a column. Unassigned is the spend of sessions without a person, such as OpenCode sessions.
+            </p>
+          </.how>
         <% else %>
           <p id="cost-by-person-hidden" class="text-sm text-muted-foreground">
             Only admins and leads see the spend of each person. Your own spend is on <.link
@@ -380,30 +400,84 @@ defmodule GearedWeb.DashboardLive do
           <.empty :if={@seats == []}>
             No paid seats yet. An admin enters them on the settings page.
           </.empty>
-          <p class="mt-3 text-xs text-muted-foreground">
-            Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
-          </p>
-        </.card>
-
-        <.card id="tool-errors" title="Tool errors">
-          <p class="mb-3 text-sm text-muted-foreground">
-            {int(@tool_failures)} failed of {int(@tool_calls)} tool calls ({share_label(
-              @tool_failures,
-              @tool_calls
-            )}). {int(@s.api_errors)} API errors.
-          </p>
-          <.rows rows={
-            for t <- Enum.take(Enum.filter(@s.tool_results, &(&1.failures > 0)), 8) do
-              {t.tool || "unknown tool", "#{t.failures} / #{t.calls}",
-               share_label(t.failures, t.calls), nil,
-               t.tool && Filters.path(@range, @access, "/tool-failures", tool: t.tool)}
-            end
-          } />
-          <p class="mt-3 text-xs text-muted-foreground">
-            A tool opens its sessions with a failed call. The numbers count calls.
-          </p>
+          <.how id="seats-how">
+            <p>
+              Seats are for the whole organization. Active people follow the team filter. Geared does not know who holds a seat, so the list shows the people who last used an agent 30 to 90 days ago. Only admins and leads see the list. OpenCode sends no person, so it shows no active people.
+            </p>
+          </.how>
         </.card>
       </div>
+
+      <.card
+        id="cost-split"
+        title={"Spend by #{if @split == "agent", do: "agent", else: "repository"}"}
+      >
+        <nav id="split-switch" aria-label="Split" class="mb-3">
+          <.pill_group>
+            <.pill
+              :for={{key, label} <- [{"repo", "Repository"}, {"agent", "Agent"}]}
+              id={"split-#{key}"}
+              active={@split == key}
+              patch={Table.with_query(@range, split: key)}
+            >
+              {label}
+            </.pill>
+          </.pill_group>
+        </nav>
+        <.async_result :let={c} assign={@cost_split}>
+          <:loading><.loading_card /></:loading>
+          <.split_table
+            split={@split}
+            allocation={if @split == "agent", do: c.agents, else: c.repos}
+            total={c.total}
+            range={@range}
+            access={@access}
+          />
+        </.async_result>
+      </.card>
+
+      <.card id="issues" title="Spend by issue">
+        <.async_result :let={issues} assign={@issues}>
+          <:loading><.loading_card /></:loading>
+          <div :if={issues != []} class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr>
+                  <.th>Issue</.th>
+                  <.th numeric>Pull requests</.th>
+                  <.th numeric>Merged</.th>
+                  <.th numeric>Spend, USD</.th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  :for={issue <- Enum.take(issues, 12)}
+                  id={"issue-#{issue.key || "none"}"}
+                  class="border-t border-border transition-colors hover:bg-muted"
+                >
+                  <td class={["py-2 pr-4 text-xs", is_nil(issue.key) && "text-muted-foreground"]}>
+                    {issue.key || "No issue key"}
+                  </td>
+                  <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.prs}</td>
+                  <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.merged}</td>
+                  <td class="py-2 text-right text-xs tabular-nums">
+                    {if issue.cost, do: usd(issue.cost), else: "–"}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <.empty :if={issues == []}>No agent pull requests in this range.</.empty>
+        </.async_result>
+        <p class="mt-3 text-xs text-muted-foreground">
+          The spend of the sessions of the agent pull requests, by the issue key of each pull request.
+        </p>
+        <.how id="issues-how">
+          <p>
+            Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests.
+          </p>
+        </.how>
+      </.card>
 
       <%!-- A member sees the org totals, not the sessions of other people. --%>
       <.card :if={@access.visible == :all} id="top-sessions" title="Sessions with the highest cost">
@@ -454,10 +528,12 @@ defmodule GearedWeb.DashboardLive do
         <span class="font-semibold tabular-nums">{usd(@burn.forecast.end)}</span>
         (80% range {usd(@burn.forecast.low)} to {usd(@burn.forecast.high)}).
       </span>
-      <span :if={!@burn.budget} class="text-muted-foreground">
+    </p>
+    <p :if={!@burn.budget or @agent} id="burn-budget" class="-mt-2 mb-3 text-sm text-muted-foreground">
+      <span :if={!@burn.budget}>
         No budget for this view. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
       </span>
-      <span :if={@agent} class="text-muted-foreground">All agents, because the budget covers all agents.</span>
+      <span :if={@agent}>All agents, because the budget covers all agents.</span>
     </p>
     <CostViz.burnup id="burn" burn={@burn} />
     <p :if={@burn.forecast} id="burn-basis" class="mt-2 text-sm">
@@ -485,15 +561,91 @@ defmodule GearedWeb.DashboardLive do
         </dd>
       </div>
     </dl>
-    <p class="mt-3 text-xs text-muted-foreground">
-      Geared builds the rest of this month 1,000 times from whole weeks of the last {if @burn.forecast,
-        do: @burn.forecast.weeks,
-        else: 8} weeks. The dashed line is the median, and the band holds 80% of the results. Next month and next quarter use a straight line through the last {Analytics.Burn.line_min()} to 12 weekly totals. Their band comes from the spread of the weeks around the line.
-      <span :if={@burn.region}>Public holidays of {@burn.region} count as holidays.</span>
-      <span :if={!@burn.region}>
+    <.how id="burn-how" summary="How is the forecast made?">
+      <p>
+        Geared builds the rest of this month 1,000 times from whole weeks of the last {if @burn.forecast,
+          do: @burn.forecast.weeks,
+          else: 8} weeks. The dashed line is the median, and the band holds 80% of the results. Next month and next quarter use a straight line through the last {Analytics.Burn.line_min()} to 12 weekly totals. Their band comes from the spread of the weeks around the line.
+      </p>
+      <p :if={@burn.region}>Public holidays of {@burn.region} count as holidays.</p>
+      <p :if={!@burn.region}>
         Public holidays count as normal days. <.link navigate={~p"/settings"} class="underline">Set a holiday region</.link>.
-      </span>
+      </p>
+    </.how>
+    """
+  end
+
+  attr :split, :string, required: true
+  attr :allocation, :map, required: true
+  attr :total, :float, required: true
+  attr :range, :map, required: true
+  attr :access, :map, required: true
+
+  # The cost by repository or by agent, with the Unassigned row last.
+  defp split_table(assigns) do
+    ~H"""
+    <div class="overflow-x-auto">
+      <table id="cost-split-table" class="w-full text-sm">
+        <thead>
+          <tr>
+            <.th>{if @split == "agent", do: "Agent", else: "Repository"}</.th>
+            <.th numeric>Sessions</.th>
+            <.th numeric>Cost, USD</.th>
+            <.th numeric>Share</.th>
+          </tr>
+        </thead>
+        <tbody class="text-xs">
+          <tr
+            :for={row <- @allocation.rows}
+            id={"cost-split-#{String.replace(row.name, ~r/[^\w-]/, "-")}"}
+            class="border-t border-border"
+          >
+            <td class="py-2.5 pr-4 text-sm">
+              <.link
+                :if={@split == "repo"}
+                navigate={Filters.path(@range, @access, "/sessions", repo: row.name)}
+                class="hover:text-accent-ink"
+              >
+                {row.name}
+              </.link>
+              <span :if={@split == "agent"}>{agent_label(row.name)}</span>
+            </td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{row.sessions}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(row.cost)}</td>
+            <td class="py-2.5 text-right tabular-nums">
+              {if row.cost, do: share_label(row.cost, @total), else: "–"}
+            </td>
+          </tr>
+          <tr id="cost-split-unassigned" class="border-t border-border text-muted-foreground">
+            <td class="py-2.5 pr-4 text-sm">Unassigned</td>
+            <td class="py-2.5 pr-4 text-right">–</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(@allocation.unassigned)}</td>
+            <td class="py-2.5 text-right tabular-nums">
+              {share_label(@allocation.unassigned, @total)}
+            </td>
+          </tr>
+          <tr id="cost-split-total" class="border-t border-border font-medium">
+            <td class="py-2.5 pr-4 text-sm">All sessions</td>
+            <td class="py-2.5 pr-4 text-right"></td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{usd(@total)}</td>
+            <td class="py-2.5 text-right"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <CostViz.coverage
+      id="split-coverage"
+      noun={if @split == "agent", do: "Agents", else: "Repositories"}
+      coverage={@allocation.coverage}
+    />
+    <p class="mt-3 text-xs text-muted-foreground">
+      The whole cost of each session with an event in this range, so it can differ from the spend above.
     </p>
+    <.how id="cost-split-how">
+      <p>
+        The cost of a session includes its requests before the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the cost of the sessions without a repository or an agent.
+      </p>
+    </.how>
     """
   end
 
@@ -551,9 +703,11 @@ defmodule GearedWeb.DashboardLive do
         </table>
       </div>
     </div>
-    <p :if={@budgets != []} class="mt-3 text-xs text-muted-foreground">
-      Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. The table starts at the first month with data. Geared keeps each budget change from the date under the team name. A month before that date uses the first budget that Geared kept, with a *.
-    </p>
+    <.how :if={@budgets != []} id="budget-months-how">
+      <p>
+        Actual is the spend of all model requests in the calendar month, at API list price, as for the budget alerts. Difference is actual minus budget. The forecast is for the end of the current month. The table starts at the first month with data. Geared keeps each budget change from the date under the team name. A month before that date uses the first budget that Geared kept, with a *.
+      </p>
+    </.how>
     """
   end
 

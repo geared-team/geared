@@ -67,8 +67,7 @@ defmodule GearedWeb.ContextLive do
       waste: CostFlow.waste(flow),
       steps: CostFlow.waterfall(flow, &Filters.path(range_query, filters, "/waste", kind: &1)),
       ages: Analytics.cost_by_age(filters),
-      tools: Analytics.context_by_tool(filters) |> Enum.take(12),
-      skills: Analytics.skills(filters)
+      tools: Analytics.context_by_tool(filters) |> Enum.take(12)
     )
     |> assign_async(:findings, fn ->
       {:ok, %{findings: Leverage.area_findings(filters, ["/context"], range_query)}}
@@ -140,8 +139,13 @@ defmodule GearedWeb.ContextLive do
             </tbody>
           </table>
           <p class="mt-3 text-xs text-muted-foreground">
-            The tokens of all model requests, and the cost that the agents report, split by token type in proportion to list prices. A request without a cost adds nothing to the cost, and the line below counts it. The savings below are an estimate at list prices, so they can show a value for these requests.
+            The tokens of all model requests, and the cost that the agents report, by token type.
           </p>
+          <.how id="by-type-how">
+            <p>
+              The cost splits by token type in proportion to list prices. A request without a cost adds nothing to the cost, and the line below counts it. The savings below are an estimate at list prices, so they can show a value for these requests.
+            </p>
+          </.how>
           <GearedWeb.CostViz.priced id="by-type-priced" priced={@priced} class="mt-1" />
         </.card>
 
@@ -181,8 +185,13 @@ defmodule GearedWeb.ContextLive do
             </tbody>
           </table>
           <p class="mt-3 text-xs text-muted-foreground">
-            All agent spend of the period, followed to the code that is still in the default branch. The cost of a session is split evenly across its pull requests. Spend with no lasting code needs the intent to write code: code sessions with no commit, closed pull requests, reverted pull requests, and the lines that are no longer in the default branch 30 days after the merge. A linked part opens its sessions. These parts are measured spend. The savings below are estimates, and Geared never adds them to these numbers.
+            All agent spend of the period, followed to the code that is still in the default branch. A linked part opens its sessions.
           </p>
+          <.how id="waterfall-how">
+            <p>
+              The cost of a session is split evenly across its pull requests. Spend with no lasting code needs the intent to write code: code sessions with no commit, closed pull requests, reverted pull requests, and the lines that are no longer in the default branch 30 days after the merge. These parts are measured spend. The savings below are estimates, and Geared never adds them to these numbers.
+            </p>
+          </.how>
         </.card>
 
         <.card id="by-age" title="Cost per request by session age">
@@ -258,8 +267,13 @@ defmodule GearedWeb.ContextLive do
 
       <.card id="savings" title="Savings">
         <p class="text-sm">
-          Estimate at list prices: what four changes would have saved in this period. Where an agent reports a cost, Geared scales the list price to that cost. Where it reports no cost, the estimate uses the list price. Each estimate comes from the data that Geared has, so read the assumptions before you change how people work.
+          Estimate at list prices: what four changes would have saved in this period. Read the assumptions before you change how people work.
         </p>
+        <.how id="savings-how">
+          <p>
+            Where an agent reports a cost, Geared scales the list price to that cost. Where it reports no cost, the estimate uses the list price. Each estimate comes from the data that Geared has.
+          </p>
+        </.how>
         <div class="mt-4 grid gap-3 lg:grid-cols-2">
           <div
             :for={rule <- @savings.rules}
@@ -275,7 +289,9 @@ defmodule GearedWeb.ContextLive do
             <p class="mt-1 text-xs text-muted-foreground">
               {sessions_text(rule.sessions)}
             </p>
-            <p class="mt-3 text-sm text-muted-foreground">{assumptions(rule.id, @thresholds)}</p>
+            <.how id={"savings-#{rule.id}-how"} summary="Assumptions">
+              <p>{assumptions(rule.id, @thresholds)}</p>
+            </.how>
             <ul :if={rule.top != []} class="mt-3 divide-y divide-border text-sm">
               <li :for={{session, usd} <- rule.top} class="flex items-center gap-2 py-1.5">
                 <.link
@@ -291,10 +307,13 @@ defmodule GearedWeb.ContextLive do
         </div>
         <p id="savings-combined" class="mt-4 text-sm">
           Together: about <span class="font-medium tabular-nums">{usd(@savings.combined)}</span>.
-          <span class="text-muted-foreground">
-            The rules overlap: the same request can count in two rules, so do not add them. The total counts each request once, at its largest estimate.
-          </span>
+          <span class="text-muted-foreground">The total counts each request once.</span>
         </p>
+        <.how id="savings-combined-how" class="mt-1">
+          <p>
+            The rules overlap: the same request can count in two rules, so do not add them. The total counts each request at its largest estimate.
+          </p>
+        </.how>
         <p id="savings-not-spend" class="mt-2 text-sm text-muted-foreground">
           These are estimates, not measured spend. Geared never adds them to the spend totals or to the spend with no lasting code, which counts spend that already happened.
         </p>
@@ -337,37 +356,6 @@ defmodule GearedWeb.ContextLive do
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
           The output of each tool call enters the context and stays until the agent compacts it. Tokens are estimated as {Context.bytes_per_token()} bytes each.
-        </p>
-      </.card>
-
-      <.card id="skills" title="Skills">
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Skill</.th>
-                <.th numeric>Loads</.th>
-                <.th numeric>Sessions</.th>
-                <.th numeric>Tokens per load</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr :for={s <- @skills} class="border-t border-border">
-                <td class="py-2.5 pr-4 text-sm">
-                  {s.skill || "skill with no name in the data"}
-                </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{s.loads}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{s.sessions}</td>
-                <td class="py-2.5 text-right tabular-nums">{compact(s.tokens_per_load)}</td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@skills == []}>No skill loads in this period.</.empty>
-        </div>
-        <p class="mt-3 text-xs text-muted-foreground">
-          A loaded skill stays in the context, so every later request of the session pays to read it again. Claude Code reports the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1.
-          <.link navigate={~p"/toolset?kind=skill"} class="underline">The toolset page</.link>
-          shows which skills people have installed and run, and what each skill costs.
         </p>
       </.card>
     </Layouts.app>

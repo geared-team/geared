@@ -24,10 +24,10 @@ defmodule GearedWeb.CostVizTest do
       |> LazyHTML.from_fragment()
 
     assert html |> LazyHTML.query("#q-dot-codex title") |> LazyHTML.text() =~
-             "3 deliveries, 1 escaped (33.3%), $2.00 per delivery. Low confidence."
+             "3 delivered changes, 1 reverted or failed (33.3%), $2.00 per change. Low confidence."
 
     table = html |> LazyHTML.query("#q-table") |> LazyHTML.text()
-    assert table =~ "Low confidence: 3 deliveries"
+    assert table =~ "Low confidence: 3 changes"
 
     # One hollow dot gives no median.
     refute table =~ "Median"

@@ -151,10 +151,14 @@ defmodule GearedWeb.DrillTest do
     claude_events("f1", [fail, fail])
     claude_events("f2", [fail, {"claude_code.tool_result", [tool_name: "Bash", success: "true"]}])
 
-    {:ok, view, _html} = live(conn, ~p"/spend")
-    assert has_element?(view, "#tool-errors dd", "3 / 4")
+    {:ok, view, _html} = live(conn, ~p"/toolset")
+    assert has_element?(view, "#tool-errors", "3 failed of 4 calls (75.0%). 0 API errors.")
+    assert has_element?(view, "#failure-bars-Bash", "3 of 4 calls")
+    refute conn |> live(~p"/spend") |> elem(1) |> has_element?("#tool-errors")
 
-    [href] = view |> doc() |> LazyHTML.query("#tool-errors dt a") |> LazyHTML.attribute("href")
+    [href] =
+      view |> doc() |> LazyHTML.query("#failure-bars-Bash a") |> LazyHTML.attribute("href")
+
     assert href =~ "/tool-failures?"
 
     {:ok, kinds, _html} = live(conn, href)

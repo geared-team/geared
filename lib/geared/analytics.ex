@@ -40,8 +40,6 @@ defmodule Geared.Analytics do
       models: models(filters),
       tokens: tokens(filters),
       measures: measures(filters),
-      tool_results: tool_results(filters),
-      api_errors: hours(filters, "coalesce(sum(api_errors), 0)"),
       top_sessions: top_sessions(filters)
     }
   end
@@ -382,9 +380,15 @@ defmodule Geared.Analytics do
 
   def timezone, do: Application.get_env(:geared, :timezone, "Etc/UTC")
 
-  # One sum over the hour rows in the filters.
-  defp hours(filters, sql) do
-    [%{value: value}] = Rollups.all("session_hours", filters, "SELECT #{sql} AS value FROM rows")
+  @doc "The API errors that the agents reported in the filters."
+  def api_errors(filters) do
+    [%{value: value}] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        "SELECT coalesce(sum(api_errors), 0) AS value FROM rows"
+      )
+
     value
   end
 

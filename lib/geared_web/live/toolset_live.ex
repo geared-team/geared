@@ -10,14 +10,18 @@ defmodule GearedWeb.ToolsetLive do
      from `Geared.Analytics.tool_results/1`. One freshness line.
   3. A kind switch (`kind`: `tool`, `mcp` or `skill`) and the charts of
      the kind: the most failures and the highest cost, or for skills the
-     people who installed and ran each skill and the highest cost.
+     people who installed and ran each skill and the highest cost. For
+     tools, the most failures card starts with the tool errors: the failed
+     calls of all tools and the API errors, as the spend page showed them.
+     For skills, a third card has the Skill tool loads and the size of
+     each skill text in the context, as the context page showed them.
   4. The tool failure findings (`Geared.Analytics.Trim.tool_failures/2`).
   5. One `GearedWeb.Table` of the kind, with export and drill links. A
      call count opens its sessions, and a failure count opens
      `/tool-failures` with the same filters.
 
-  The skills also have the comparison of the sessions with and without
-  each skill, in a card of its own, so that it can move to another page.
+  The comparison of the sessions with and without each skill is on the
+  practices page (`GearedWeb.PracticesLive`).
 
   Tools and MCP servers come from `Geared.Analytics.Mcp`, skills from
   `Geared.Analytics.Skills`. `/mcp` and `/skills` redirect here
@@ -99,7 +103,11 @@ defmodule GearedWeb.ToolsetLive do
 
   # The rows of a kind, and the report that they come from.
   defp rows("skill", filters) do
-    page = Skills.page(filters)
+    [page, loads] =
+      [&Skills.page/1, &Analytics.skills/1]
+      |> Task.async_stream(& &1.(filters), timeout: :infinity)
+      |> Enum.map(fn {:ok, result} -> result end)
+
     cost = Map.new(page.aggregates.cost, &{&1.skill, &1})
 
     rows =
@@ -112,12 +120,11 @@ defmodule GearedWeb.ToolsetLive do
           runs: c.loads,
           cost: if(c.spend || c.overhead, do: c.total),
           per_run: c.per_load,
-          last_used: s.last_used,
-          verdict: c.verdict
+          last_used: s.last_used
         }
       end
 
-    %{rows: rows, skills: page}
+    %{rows: rows, skills: page, loads: loads}
   end
 
   defp rows(kind, filters) do
@@ -194,6 +201,7 @@ defmodule GearedWeb.ToolsetLive do
       Analytics.concurrently(%{
         now: fn -> Analytics.tool_results(filters) end,
         before: fn -> previous && Analytics.tool_results(previous) end,
+        api_errors: fn -> kind == "tool" && Analytics.api_errors(filters) end,
         kind: fn -> rows(kind, filters) end
       })
 
@@ -205,6 +213,11 @@ defmodule GearedWeb.ToolsetLive do
       kind: kind,
       kinds: @kinds,
       answer: answer(data.now, data.before),
+      tool_errors: %{
+        calls: Enum.sum_by(data.now, & &1.calls),
+        failures: Enum.sum_by(data.now, & &1.failures),
+        api_errors: data.api_errors
+      },
       findings:
         data.now
         |> Trim.tool_failures(filters)
@@ -216,15 +229,14 @@ defmodule GearedWeb.ToolsetLive do
     |> assign_kind(kind, data.kind, filters)
   end
 
-  defp assign_kind(socket, "skill", %{rows: rows, skills: page}, _filters) do
+  defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, _filters) do
     by_cost = rows |> Enum.filter(&(&1.cost && &1.cost > 0)) |> Enum.sort_by(&(-&1.cost))
     a = page.aggregates
 
     assign(socket,
       a: a,
       installed: Enum.take(a.skills, @chart_rows),
-      impact: Enum.filter(a.impact, &(&1.sessions > 0)),
-      verdicts: Map.new(rows, &{&1.name, &1.verdict}),
+      loads: loads,
       cost_bars:
         for r <- Enum.take(by_cost, @chart_rows) do
           %{
@@ -237,8 +249,7 @@ defmodule GearedWeb.ToolsetLive do
                 skill: r.name
               )
           }
-        end,
-      synced: GearedWeb.Freshness.pull_requests()
+        end
     )
   end
 
@@ -337,6 +348,12 @@ defmodule GearedWeb.ToolsetLive do
           <.installed skills={@installed} link={sessions_link(@range, @access)} />
         </.card>
         <.card :if={@kind != "skill"} id="most-failures" title="Most failures">
+          <p :if={@kind == "tool"} id="tool-errors" class="mb-3 text-sm text-muted-foreground">
+            {Table.count(@tool_errors.failures)} failed of {calls(@tool_errors.calls)} ({Metrics.format(
+              :tool_failure_rate,
+              if(@tool_errors.calls > 0, do: @tool_errors.failures / @tool_errors.calls)
+            )}). {int(@tool_errors.api_errors)} API errors.
+          </p>
           <.bars id="failure-bars" bars={@failure_bars} empty="No failed tool call in this period." />
           <p class="mt-3 text-xs text-muted-foreground">
             The failed calls of each {if @kind == "mcp", do: "MCP server", else: "tool"}, of all its calls. A bar opens the error kinds of the failures.
@@ -352,11 +369,17 @@ defmodule GearedWeb.ToolsetLive do
                 else: "No tool with a known result size in this period."
             }
           />
-          <p class="mt-3 text-xs text-muted-foreground">
-            {if @kind == "skill",
-              do: Metrics.label(:skill_cost),
-              else: Metrics.label(:result_cost)}. A bar opens the sessions.
-          </p>
+          <p class="mt-3 text-xs text-muted-foreground">A bar opens the sessions.</p>
+          <.how id="highest-cost-how">
+            <p>
+              {if @kind == "skill",
+                do: Metrics.label(:skill_cost),
+                else: Metrics.label(:result_cost)}.
+            </p>
+          </.how>
+        </.card>
+        <.card :if={@kind == "skill"} id="skill-loads" title="Skill text in the context">
+          <.loads loads={@loads} />
         </.card>
       </div>
 
@@ -396,15 +419,6 @@ defmodule GearedWeb.ToolsetLive do
           bucket={@bucket}
         />
         <.skill_notes :if={@kind == "skill"} a={@a} />
-      </.card>
-
-      <.card
-        :if={@kind == "skill"}
-        id="skills-impact"
-        title="Sessions with the skill against other sessions"
-        synced={@synced}
-      >
-        <.impact rows={@impact} verdicts={@verdicts} link={sessions_link(@range, @access)} />
       </.card>
     </Layouts.app>
     """
@@ -528,8 +542,50 @@ defmodule GearedWeb.ToolsetLive do
     </ul>
     <.empty :if={@skills == []}>No installed skill and no skill run in this period.</.empty>
     <p class="mt-3 text-xs text-muted-foreground">
-      The people who have the skill installed, and the people who ran it in the period. The link opens the sessions that ran the skill. The table has all skills.
+      The people who have the skill installed, and the people who ran it in the period. The link opens the sessions that ran the skill.
     </p>
+    """
+  end
+
+  attr :loads, :list, required: true
+
+  # The Skill tool loads of each skill and the size of the skill text that
+  # each load adds to the context (`Geared.Analytics.Context.skills/1`).
+  defp loads(assigns) do
+    ~H"""
+    <div class="overflow-x-auto">
+      <table id="skill-loads-table" class="w-full text-sm">
+        <thead>
+          <tr>
+            <.th>Skill</.th>
+            <.th numeric>Loads</.th>
+            <.th numeric>Sessions</.th>
+            <.th numeric>Tokens per load</.th>
+          </tr>
+        </thead>
+        <tbody class="text-xs">
+          <tr
+            :for={s <- @loads}
+            id={"skill-loads-#{dom(s.skill || "unnamed")}"}
+            class="border-t border-border"
+          >
+            <td class="py-2.5 pr-4 text-sm">{s.skill || "skill with no name in the data"}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{s.loads}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{s.sessions}</td>
+            <td class="py-2.5 text-right tabular-nums">{compact(s.tokens_per_load)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <.empty :if={@loads == []}>No skill loads in this period.</.empty>
+    <p class="mt-3 text-xs text-muted-foreground">
+      A loaded skill stays in the context, so every later request of the session reads it again.
+    </p>
+    <.how id="skill-loads-how">
+      <p>
+        A load is a call of the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1. The table above counts runs, which also include slash commands, so its numbers can be higher.
+      </p>
+    </.how>
     """
   end
 
@@ -727,18 +783,20 @@ defmodule GearedWeb.ToolsetLive do
       {count(@unnamed.calls, "MCP call")} in {count(@unnamed.sessions, "session")} {if @unnamed.calls ==
                                                                                          1,
                                                                                        do: "has",
-                                                                                       else: "have"} no server name. Claude Code sends the names only with OTEL_LOG_TOOL_DETAILS=1.
-      <.link id="mcp-health" navigate={~p"/health"} class="underline hover:text-foreground">
-        Health shows who does not send the tool details.
+                                                                                       else: "have"} no server name, because Claude Code sends the names only with OTEL_LOG_TOOL_DETAILS=1.
+      <.link id="mcp-health" navigate={~p"/data-health"} class="underline hover:text-foreground">
+        Data health shows who does not send the tool details.
       </.link>
     </p>
-    <p class="mt-3 text-xs text-muted-foreground">
-      {Metrics.label(:tool_failure_rate)}. A rate from fewer than {Metrics.low_confidence_events()} calls has the low confidence label. {Metrics.label(
-        :result_cost
-      )}. "Not collected": no call sent a result size. The trend shows the calls of each {bucket(
-        @bucket
-      )} of the range, oldest first.
-    </p>
+    <.how id="toolset-how">
+      <p>
+        {Metrics.label(:tool_failure_rate)}. A rate from fewer than {Metrics.low_confidence_events()} calls has the low confidence label. {Metrics.label(
+          :result_cost
+        )}. "Not collected": no call sent a result size. The trend shows the calls of each {bucket(
+          @bucket
+        )} of the range, oldest first.
+      </p>
+    </.how>
     """
   end
 
@@ -747,166 +805,27 @@ defmodule GearedWeb.ToolsetLive do
   defp skill_notes(assigns) do
     ~H"""
     <p id="skills-coverage" class="mt-3 text-xs text-muted-foreground">
-      {@a.reporting} of {@a.active} active people sent a list of installed skills. Only they count as installed.
+      {@a.reporting} of {@a.active} active people sent a list of installed skills, and only they count as installed.
       <.link
         :if={@a.reporting < @a.active}
         id="skills-health"
-        navigate={~p"/health"}
+        navigate={~p"/data-health"}
         class="underline hover:text-foreground"
-      >Health shows who does not send the skill list.</.link>
-      <span :if={@a.unnamed > 0} id="skills-unnamed">
-        {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
-      </span>
+      >Data health shows who does not send the skill list.</.link>
     </p>
-    <p class="mt-2 text-xs text-muted-foreground">
-      A run is a run of the skill, by the Skill tool or by a slash command. {Metrics.label(
-        :skill_cost
-      )}. The size of the skill text comes from the Geared client, with {Analytics.Context.bytes_per_token()} bytes for each token. Cost per run is the skill cost divided by the runs. The last run is from the {Skills.weeks()} weeks before the end of the range.
+    <p :if={@a.unnamed > 0} id="skills-unnamed" class="mt-2 text-xs text-muted-foreground">
+      {@a.unnamed} sessions ran a skill without a name. Set OTEL_LOG_TOOL_DETAILS=1 to get the names.
     </p>
+    <.how id="skills-how">
+      <p>
+        A run is a run of the skill, by the Skill tool or by a slash command. {Metrics.label(
+          :skill_cost
+        )}. The size of the skill text comes from the Geared client, with {Analytics.Context.bytes_per_token()} bytes for each token. Cost per run is the skill cost divided by the runs. The last run is from the {Skills.weeks()} weeks before the end of the range.
+      </p>
+    </.how>
     """
   end
 
   defp count(1, noun), do: "1 #{noun}"
   defp count(n, noun), do: "#{Table.count(n)} #{noun}s"
-
-  ## Impact
-
-  @metrics [
-    {:leverage, :leverage, "Higher is better."},
-    {:cost, :cost_per_change, "Lower is better."},
-    {:slip, :escape_rate, "Lower is better."}
-  ]
-
-  attr :rows, :list, required: true
-  attr :verdicts, :map, required: true
-  attr :link, :any, required: true
-
-  defp impact(assigns) do
-    assigns = assign(assigns, metrics: @metrics)
-
-    ~H"""
-    <div :if={@rows != []} class="overflow-x-auto">
-      <table id="impact" class="w-full min-w-[640px] text-xs">
-        <thead>
-          <tr>
-            <.th>Skill</.th>
-            <.th numeric>Sessions</.th>
-            <.th :for={{_key, metric, hint} <- @metrics}>
-              {Metrics.name(metric)}
-              <span class="block font-normal normal-case tracking-normal">{hint}</span>
-            </.th>
-            <.th>Verdict</.th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr :for={row <- @rows} class="border-t border-border">
-            <td class="py-2 pr-4 font-medium">
-              <.link navigate={@link.(row.skill)} class="hover:text-accent-ink hover:underline">
-                {row.skill}
-              </.link>
-            </td>
-            <td class="py-2 pr-4 text-right tabular-nums">{row.sessions} / {row.comparable}</td>
-            <td :for={{key, _metric, _hint} <- @metrics} class="py-2 pr-4">
-              <.dot id={"impact-#{row.skill}-#{key}"} metric={key} value={Map.get(row, key)} />
-            </td>
-            <td class="py-2">
-              <span
-                id={"verdict-#{row.skill}"}
-                class={[
-                  "whitespace-nowrap rounded px-1.5 py-0.5",
-                  verdict_class(@verdicts[row.skill])
-                ]}
-              >
-                {verdict_label(@verdicts[row.skill])}
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <.empty :if={@rows == []}>No skill runs in this period.</.empty>
-    <p class="mt-3 text-xs text-muted-foreground">
-      Each dot is the difference from the interactive Claude Code sessions without the skill, with the same mix of teams, with a 90% band. The middle line is no difference. {Metrics.name(
-        :leverage
-      )} and {Metrics.name(:cost_per_change)} show the difference in percent, {Metrics.name(
-        :escape_rate
-      )} in percentage points. A difference needs {Skills.min_sessions()} sessions and {Skills.min_deliveries()} deliveries on each side. Sessions with a skill can have other tasks, so a difference is not a cause.
-    </p>
-    <p class="mt-2 text-xs text-muted-foreground">
-      Loss: a band is fully on the bad side. Pays off: the band of {Metrics.name(:leverage)} or {Metrics.name(
-        :cost_per_change
-      )} is fully on the good side. No gain found: there are enough sessions, but no band shows a loss or a gain.
-    </p>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :metric, :atom, required: true
-  attr :value, :map, default: nil
-
-  defp dot(%{value: nil} = assigns) do
-    ~H"""
-    <span id={@id} class="text-muted-foreground">Too few sessions</span>
-    """
-  end
-
-  defp dot(assigns) do
-    {w, h} = {160, 18}
-    v = assigns.value
-    # Percent for the two ratios, percentage points for the escape rate.
-    scale = if assigns.metric == :slip, do: 0.25, else: 1.0
-    clamp = fn x -> x |> max(-scale) |> min(scale) end
-    x = fn d -> w / 2 + clamp.(d) / scale * (w / 2 - 6) end
-    unit = if assigns.metric == :slip, do: " points", else: "%"
-    fmt = fn d -> "#{if d > 0, do: "+"}#{round(d * 100)}#{unit}" end
-
-    assigns =
-      assign(assigns,
-        w: w,
-        h: h,
-        cx: x.(v.difference),
-        x1: x.(v.low),
-        x2: x.(v.high),
-        label: fmt.(v.difference),
-        band: "#{fmt.(v.low)} to #{fmt.(v.high)}"
-      )
-
-    ~H"""
-    <span id={@id} class="inline-flex items-center gap-2">
-      <svg width={@w} height={@h} role="img" aria-label={"#{@label}, band #{@band}"}>
-        <title>{@label}, 90% band {@band}</title>
-        <line x1={@w / 2} x2={@w / 2} y1="1" y2={@h - 1} stroke="var(--border)" stroke-width="1" />
-        <line
-          x1={@x1}
-          x2={@x2}
-          y1={@h / 2}
-          y2={@h / 2}
-          stroke="var(--chart-1)"
-          stroke-opacity="0.3"
-          stroke-width="6"
-          stroke-linecap="round"
-        />
-        <circle
-          cx={@cx}
-          cy={@h / 2}
-          r="4"
-          fill="var(--chart-1)"
-          stroke="var(--card)"
-          stroke-width="2"
-        />
-      </svg>
-      <span class="w-16 tabular-nums">{@label}</span>
-    </span>
-    """
-  end
-
-  defp verdict_label(:not_used), do: "Not used"
-  defp verdict_label(:loss), do: "Loss"
-  defp verdict_label(:pays_off), do: "Pays off"
-  defp verdict_label(:no_gain), do: "No gain found"
-  defp verdict_label(_too_few), do: "Too few sessions"
-
-  defp verdict_class(:pays_off), do: "bg-success/15 text-success"
-  defp verdict_class(v) when v in [:loss, :not_used], do: "bg-warning/15 text-warning"
-  defp verdict_class(_verdict), do: "bg-muted text-muted-foreground"
 end

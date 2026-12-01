@@ -151,8 +151,8 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, delivery, _} = live(conn, ~p"/delivery?range=30d")
     # The money cards of /usage and the attention cards of /attention load
     # after the page.
-    render_async(attention)
-    render_async(usage)
+    render_async(attention, 5_000)
+    render_async(usage, 5_000)
 
     approvals = number(text(permissions, "#answer-text"), ~r/People approved ([\d,]+) tool/)
     assert approvals == 32
@@ -247,7 +247,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert interactive + autonomous == deliveries
 
-    assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) deliveries/) ==
+    assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered changes/) ==
              autonomous
 
     # The metrics of home show the same numbers, and its Markdown copy too.

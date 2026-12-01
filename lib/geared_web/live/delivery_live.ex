@@ -12,8 +12,10 @@ defmodule GearedWeb.DeliveryLive do
   3. Breakdown, three charts: the path from session to production, what
      happened to the agent pull requests, and the code kept by days after
      the merge. Then the deliveries by repository, agent and human pull
-     requests, verification signals, review load, spend by issue and hook
-     coverage.
+     requests, verification signals and review load. The page warns in
+     one line under the answer when the hook coverage is low
+     (`Geared.Analytics.Trim.hooks_ok?/1`). The coverage itself is on the
+     data health page.
   4. What to do: the findings of the delivery rules
      (`Geared.Analytics.Trim.delivery_findings/2`).
   5. Rows: one pull request table with an agent and a repository switch,
@@ -246,8 +248,21 @@ defmodule GearedWeb.DeliveryLive do
           />
           {@answer.rest}
         </p>
-        <p id="answer-base" class="max-w-4xl text-xs text-muted-foreground">
-          {Metrics.label(:deliveries)}. {Metrics.label(:escaped)}. {Metrics.label(:code_kept)}.
+        <.how id="answer-base" class="max-w-4xl">
+          <p>{Metrics.label(:deliveries)}.</p>
+          <p>{Metrics.label(:escaped)}.</p>
+          <p>{Metrics.label(:code_kept)}.</p>
+        </.how>
+        <p
+          :if={!Trim.hooks_ok?(@coverage)}
+          id="coverage-warning"
+          class="flex max-w-4xl gap-2 text-xs text-warning"
+        >
+          <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />
+          <span>
+            Only {@coverage.with_hook} of {@coverage.otel_sessions} Claude Code sessions with a commit sent it through the hook, so these numbers miss commits.
+            <.link navigate={~p"/data-health"} class="underline">See data health</.link>
+          </span>
         </p>
         <div id="freshness" class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
@@ -260,75 +275,67 @@ defmodule GearedWeb.DeliveryLive do
         </p>
       </section>
 
-      <div class="grid gap-3 lg:grid-cols-3">
-        <.card id="funnel" title="From session to production" class="lg:col-span-2">
-          <div class="space-y-3">
-            <div :for={stage <- @d.funnel}>
-              <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
-                <span>{stage.label}</span>
-                <span id={"funnel-#{stage.key}"} class="text-xs tabular-nums">
-                  <.link
-                    :if={stage_dims(stage.key)}
-                    navigate={Filters.path(@range, @access, "/sessions", stage_dims(stage.key))}
-                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
-                  >
-                    {stage.sessions}
-                  </.link>
-                  <span :if={!stage_dims(stage.key)}>{stage.sessions}</span>
-                  <span class="text-muted-foreground">
-                    · {share_label(stage.sessions, @top)} · {usd(stage.cost)}
-                  </span>
+      <.card id="funnel" title="From session to production">
+        <div class="space-y-3">
+          <div :for={stage <- @d.funnel}>
+            <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
+              <span>{stage.label}</span>
+              <span id={"funnel-#{stage.key}"} class="text-xs tabular-nums">
+                <.link
+                  :if={stage_dims(stage.key)}
+                  navigate={Filters.path(@range, @access, "/sessions", stage_dims(stage.key))}
+                  class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+                >
+                  {stage.sessions}
+                </.link>
+                <span :if={!stage_dims(stage.key)}>{stage.sessions}</span>
+                <span class="text-muted-foreground">
+                  · {share_label(stage.sessions, @top)} · {usd(stage.cost)}
                 </span>
-              </div>
-              <div class="h-3 overflow-hidden rounded-sm bg-muted">
-                <div
-                  class="h-full rounded-sm bg-accent-ink"
-                  style={"width: #{share(stage.sessions, @top)}%"}
-                />
-              </div>
+              </span>
+            </div>
+            <div class="h-3 overflow-hidden rounded-sm bg-muted">
+              <div
+                class="h-full rounded-sm bg-accent-ink"
+                style={"width: #{share(stage.sessions, @top)}%"}
+              />
             </div>
           </div>
-          <dl id="lead-times" class="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-4">
-            <div
-              :for={
-                {id, label, value, hint} <- [
-                  {"lead-first-commit", "Session start to first commit",
-                   @d.lead_times.to_first_commit, nil},
-                  {"lead-commit-pr", "First commit to pull request", @d.lead_times.commit_to_pr,
-                   "pull requests with an agent commit"},
-                  {"lead-pr-merge", "Pull request to merge", @d.lead_times.pr_to_merge, nil},
-                  {"lead-production", "First commit to production", @d.lead_times.to_production,
-                   "repositories with production deployments"}
-                ]
-              }
-              id={id}
-            >
-              <dt class="text-xs text-muted-foreground">{label}</dt>
-              <dd class="mt-1 text-xl font-semibold tabular-nums">{hours(value)}</dd>
-              <dd class="text-[11px] text-muted-foreground">
-                median{if hint, do: ", #{hint}"}
-              </dd>
-            </div>
-          </dl>
-          <p class="mt-4 text-xs text-muted-foreground">
-            Sessions with an event in this range. Cost is the token cost of the sessions in each step, at API list price. Codex cost is estimated from tokens and list prices.
-          </p>
-          <CostViz.priced id="funnel-priced" priced={@priced} class="mt-1" />
-        </.card>
-
-        <.card id="coverage" title="Hook coverage">
-          <div class="text-5xl font-bold leading-none tracking-tight">
-            {share_label(@coverage.with_hook, @coverage.otel_sessions)}
+        </div>
+        <dl id="lead-times" class="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-4">
+          <div
+            :for={
+              {id, label, value, hint} <- [
+                {"lead-first-commit", "Session start to first commit", @d.lead_times.to_first_commit,
+                 nil},
+                {"lead-commit-pr", "First commit to pull request", @d.lead_times.commit_to_pr,
+                 "pull requests with an agent commit"},
+                {"lead-pr-merge", "Pull request to merge", @d.lead_times.pr_to_merge, nil},
+                {"lead-production", "First commit to production", @d.lead_times.to_production,
+                 "repositories with production deployments"}
+              ]
+            }
+            id={id}
+          >
+            <dt class="text-xs text-muted-foreground">{label}</dt>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{hours(value)}</dd>
+            <dd class="text-[11px] text-muted-foreground">
+              median{if hint, do: ", #{hint}"}
+            </dd>
           </div>
-          <p class="mt-3 text-sm text-muted-foreground">
-            {@coverage.with_hook} of {@coverage.otel_sessions} Claude Code sessions with a commit in OpenTelemetry also sent the commit through the hook. Codex sends no commit count, so it is not in this number.
-          </p>
-        </.card>
-      </div>
+        </dl>
+        <p class="mt-4 text-xs text-muted-foreground">
+          Sessions with an event in this range, with their token cost at API list price.
+        </p>
+        <.how id="funnel-how">
+          <p>Codex cost is estimated from tokens and list prices.</p>
+        </.how>
+        <CostViz.priced id="funnel-priced" priced={@priced} class="mt-1" />
+      </.card>
 
       <Leverage.trim :if={@findings != []} findings={@findings} title="What to do" />
 
-      <.card id="production" title="Deliveries and production">
+      <.card id="production" title="Delivered changes and production">
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
@@ -381,8 +388,13 @@ defmodule GearedWeb.DeliveryLive do
           </.empty>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          The changes of the answer above, by repository: agent pull requests merged in this range, and agent commits that reached the main branch without a pull request. Production comes from GitHub deployments to the environments in GEARED_PRODUCTION_ENVIRONMENTS (default: production). A repository without them shows no production numbers.
+          The changes of the answer above, by repository.
         </p>
+        <.how id="production-how">
+          <p>
+            The rows have the agent pull requests merged in this range, and the agent commits that reached the main branch without a pull request. Production comes from GitHub deployments to the environments in GEARED_PRODUCTION_ENVIRONMENTS (default: production). A repository without them shows no production numbers.
+          </p>
+        </.how>
       </.card>
 
       <div class="grid gap-3 lg:grid-cols-2">
@@ -420,8 +432,13 @@ defmodule GearedWeb.DeliveryLive do
           </div>
           <.empty :if={@o.opened == 0}>No agent pull requests in this range.</.empty>
           <p class="mt-3 text-xs text-muted-foreground">
-            The agent pull requests with a link in this range. Select a count to see its pull requests in the table below. Reached production: only for repositories with a successful production deployment. Reverted or failed follows the rule of each repository in the table above. Direct pushes are not here.
+            Select a count to see its pull requests in the table below.
           </p>
+          <.how id="pull-request-steps-how">
+            <p>
+              The bars count the agent pull requests with a link in this range. Reached production: only for repositories with a successful production deployment. Reverted or failed follows the rule of each repository in the table above. Direct pushes are not here.
+            </p>
+          </.how>
         </.card>
 
         <.card id="code-kept" title="Code kept, by days after the merge">
@@ -439,10 +456,13 @@ defmodule GearedWeb.DeliveryLive do
             Geared measures the code kept on the merge day and again after 7, 30 and 90 days.
           </.empty>
           <p class="mt-3 text-xs text-muted-foreground">
-            The share of added lines still in the main branch, by days after the merge, for the {length_prs(
-              @curve
-            )} agent pull requests merged in this range. The later days have only the older pull requests of the range, so a short range shows few of them. Moved or reformatted lines count as removed.
+            The share of added lines still in the main branch, for the {length_prs(@curve)} agent pull requests merged in this range.
           </p>
+          <.how id="code-kept-how">
+            <p>
+              The later days have only the older pull requests of the range, so a short range shows few of them. Moved or reformatted lines count as removed.
+            </p>
+          </.how>
         </.card>
       </div>
 
@@ -458,8 +478,13 @@ defmodule GearedWeb.DeliveryLive do
             No human pull requests in the repositories of these agent pull requests and this range. Click "Sync with GitHub" to read them.
           </.empty>
           <p class="mt-3 text-xs text-muted-foreground">
-            Pull requests opened in this range. A human pull request is in the same repositories, and no agent session is linked to it. Pull requests from bots are not here. A pull request from a machine without the agent hook counts as human. Each sync reads human pull requests from the last 30 days, at most 30 for each repository.
+            Pull requests opened in this range, in the same repositories.
           </p>
+          <.how id="baseline-how">
+            <p>
+              A human pull request has no linked agent session. Pull requests from bots are not here. A pull request from a machine without the agent hook counts as human. Each sync reads human pull requests from the last 30 days, at most 30 for each repository.
+            </p>
+          </.how>
         </.card>
         <div class="space-y-3">
           <.card id="verification" title="Verification signals">
@@ -472,9 +497,11 @@ defmodule GearedWeb.DeliveryLive do
                 {"Quick approval", @o.agent.rubber_stamp, @o.human.rubber_stamp, :share}
               ]}
             />
-            <p class="mt-3 text-xs text-muted-foreground">
-              Test files: paths with test/, tests/, spec/, __tests__, _test., .test. or _spec. CI: a failed or timed-out check run on one of the last 5 commits, before the merge, of the pull requests with check runs. Quick approval: of the approved pull requests, an approval with no review comments, or an approval at most 5 minutes after the last commit.
-            </p>
+            <.how id="verification-how">
+              <p>
+                Test files: paths with test/, tests/, spec/, __tests__, _test., .test. or _spec. CI: a failed or timed-out check run on one of the last 5 commits, before the merge, of the pull requests with check runs. Quick approval: of the approved pull requests, an approval with no review comments, or an approval at most 5 minutes after the last commit.
+              </p>
+            </.how>
           </.card>
           <.card id="review-load" title="Review load">
             <.rows rows={[
@@ -491,40 +518,6 @@ defmodule GearedWeb.DeliveryLive do
           </.card>
         </div>
       </div>
-
-      <.card id="issues" title="Spend by issue">
-        <div :if={@o.issues != []} class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Issue</.th>
-                <.th numeric>Pull requests</.th>
-                <.th numeric>Merged</.th>
-                <.th numeric>Spend, USD</.th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                :for={issue <- Enum.take(@o.issues, 12)}
-                class="border-t border-border transition-colors hover:bg-muted"
-              >
-                <td class={["py-2 pr-4 text-xs", is_nil(issue.key) && "text-muted-foreground"]}>
-                  {issue.key || "No issue key"}
-                </td>
-                <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.prs}</td>
-                <td class="py-2 pr-4 text-right text-xs tabular-nums">{issue.merged}</td>
-                <td class="py-2 text-right text-xs tabular-nums">
-                  {if issue.cost, do: usd(issue.cost), else: "–"}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <.empty :if={@o.issues == []}>No agent pull requests in this range.</.empty>
-        <p class="mt-3 text-xs text-muted-foreground">
-          Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests.
-        </p>
-      </.card>
 
       <.card id="pull-requests" title="Pull requests">
         <div class="mb-3 flex flex-wrap items-center gap-3">
@@ -637,17 +630,21 @@ defmodule GearedWeb.DeliveryLive do
           <.empty :if={@o.rows == []}>
             No agent pull requests in this range. The agent hook on the setup page reports each
             <code>gh pr create</code>
-            and <code>git commit</code>
-            of an agent. Click "Sync with GitHub" to find the pull requests of agent commits.
+            of an agent, and "Sync with GitHub" finds the pull requests of agent commits.
           </.empty>
         </div>
         <Table.pager :if={@rows != []} id="pull-request-pager" table={@table} range={@range} />
         <p class="mt-3 text-xs text-muted-foreground">
-          The agent pull requests with a link in this range. Cost: the cost of each session split evenly across its pull requests. Lines kept: the added lines that git blame still gives to the pull request in the main branch.
+          The agent pull requests with a link in this range.
           <span :if={@access.visible != :all}>
             Admins and leads also see the sessions of each pull request.
           </span>
         </p>
+        <.how id="pull-requests-how">
+          <p>
+            Cost: the cost of each session split evenly across its pull requests. Lines kept: the added lines that git blame still gives to the pull request in the main branch.
+          </p>
+        </.how>
       </.card>
     </Layouts.app>
     """

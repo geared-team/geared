@@ -62,7 +62,7 @@ defmodule Geared.AnalyticsTest do
     assert_in_delta estimated, codex_cost, 1.0e-9
     assert_in_delta s.headline.agent_seconds, 9.275, 0.001
 
-    assert [%{tool: "Bash", calls: 1, failures: 1} | rest] = s.tool_results
+    assert [%{tool: "Bash", calls: 1, failures: 1} | rest] = Analytics.tool_results(@all)
     assert Enum.find(rest, &(&1.tool == "exec_command")).failures == 0
   end
 

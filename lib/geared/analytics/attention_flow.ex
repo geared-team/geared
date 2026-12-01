@@ -1,7 +1,8 @@
 defmodule Geared.Analytics.AttentionFlow do
   @moduledoc """
-  Where human hours go, for the attention Sankey, and the Slip of the
-  sessions that delivered, by their relay share. Both use the classes of
+  Where human hours go, for the attention Sankey (`flow/1`), and the
+  escape rate of the sessions that delivered, by their relay share
+  (`relay_bands/1`). Both use the classes of
   `Geared.Analytics.TurnClasses`. Both show their values for any count of
   human turns. Below `TurnClasses.min_turns/0` turns, the page marks a
   value as low confidence.
@@ -56,7 +57,7 @@ defmodule Geared.Analytics.AttentionFlow do
 
   @doc """
   The attention flow of the filters: the classified human `turns`, the
-  `chart` in hours, the agent hours of autonomous sessions, the relay `bands`, the
+  `chart` in hours, the agent hours of autonomous sessions, the
   `uncapped_hours` of Agent running, the human hours of each threshold of
   the `band`, and the counted `waits` of Claude Code sessions with hooks
   with and without an `idle_prompt`.
@@ -87,12 +88,23 @@ defmodule Geared.Analytics.AttentionFlow do
       turns: turns,
       chart: chart,
       autonomous_hours: read.autonomous_seconds / 3600,
-      bands: bands(sessions, deliveries),
       uncapped_hours: (uncapped - waits) / 3600,
       band:
         band |> Map.new(fn {k, v} -> {k, v / 3600} end) |> Map.put(Timing.away(), chart.total),
       waits: read.waits
     }
+  end
+
+  @doc """
+  The escape rate of the sessions of the filters that delivered, by the
+  relay share of their turns in the window: relay turns over steering and
+  relay turns. Each band has its `turns`, its `deliveries` and its
+  `escape` rate. The practices page shows them.
+  """
+  def relay_bands(filters) do
+    %{sessions: sessions} = read(filters)
+    {deliveries, _committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
+    bands(sessions, deliveries)
   end
 
   # One scan of the turns of the filters gives three kinds of rows:
@@ -388,9 +400,6 @@ defmodule Geared.Analytics.AttentionFlow do
     {"none", "No steering or relay turns"}
   ]
 
-  # The Slip of the sessions that delivered, by the relay share of their
-  # turns in the window: relay turns over steering and relay turns. Each
-  # band has its turns, its deliveries and its escape rate.
   defp bands(sessions, deliveries) do
     rows =
       sessions

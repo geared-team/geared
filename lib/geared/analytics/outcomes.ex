@@ -28,21 +28,8 @@ defmodule Geared.Analytics.Outcomes do
   alias Geared.Outcomes.PullRequest
 
   def outcomes(filters) do
-    in_window =
-      from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
-      |> scope(filters)
-      |> Repo.all()
-      |> MapSet.new()
-
-    links = Enum.filter(links(), &MapSet.member?(in_window, &1.url))
-    pairs = Enum.map(links, &{&1.session_id, &1.url})
-    costs = session_costs(Enum.map(links, & &1.session_id))
+    %{links: links, pairs: pairs, costs: costs, prs: prs} = agent_links(filters)
     cost = split_cost(pairs, costs)
-
-    prs =
-      from(p in PullRequest, where: p.url in ^MapSet.to_list(in_window))
-      |> Repo.all()
-      |> Map.new(&{&1.url, &1})
 
     rows =
       links
@@ -68,11 +55,41 @@ defmodule Geared.Analytics.Outcomes do
 
     rows
     |> summary(agent)
-    |> Map.merge(%{
-      agent: agent,
-      human: metrics(humans, survival),
-      issues: issues(pairs, prs, costs)
-    })
+    |> Map.merge(%{agent: agent, human: metrics(humans, survival)})
+  end
+
+  @doc """
+  The spend by issue key (`issues/3`) of the agent pull requests of the
+  window, by the rule of `outcomes/1`. The spend page shows it.
+  """
+  def spend_by_issue(filters) do
+    %{pairs: pairs, costs: costs, prs: prs} = agent_links(filters)
+    issues(pairs, prs, costs)
+  end
+
+  # The agent pull requests with a link in the window: every link of them
+  # (`links`), the `{session, url}` pairs, the cost of each linked session
+  # and the synced pull requests by URL.
+  defp agent_links(filters) do
+    in_window =
+      from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
+      |> scope(filters)
+      |> Repo.all()
+      |> MapSet.new()
+
+    links = Enum.filter(links(), &MapSet.member?(in_window, &1.url))
+
+    prs =
+      from(p in PullRequest, where: p.url in ^MapSet.to_list(in_window))
+      |> Repo.all()
+      |> Map.new(&{&1.url, &1})
+
+    %{
+      links: links,
+      pairs: Enum.map(links, &{&1.session_id, &1.url}),
+      costs: session_costs(Enum.map(links, & &1.session_id)),
+      prs: prs
+    }
   end
 
   @doc """

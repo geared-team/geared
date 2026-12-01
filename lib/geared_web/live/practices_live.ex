@@ -4,18 +4,22 @@ defmodule GearedWeb.PracticesLive do
   `docs/vision.md`:
 
   1. The question, as the title.
-  2. The answer: one sentence (`answer/1`) with the clearest difference
-     of all comparisons and metrics, and one freshness
-     line.
+  2. The answer in plain words (`answer/1`) with the clearest difference
+     of all comparisons and metrics, "How sure is this?" with its interval
+     (`how_sure/1`), and one freshness line.
   3. Breakdown: the difference of each comparison from the sessions
      without it, sorted, with its 95% interval as a range, and the weeks
      of each team (of the org when the org does not use teams) with the
      rank correlation of each practice with each outcome.
   4. What the data shows: the differences whose interval excludes 0.
+     Then the reverted or failed share of the delivered sessions by
+     their relay share (`Geared.Analytics.AttentionFlow.relay_bands/1`),
+     which moved from the attention page. The bands do not have the
+     with and without shape, so they stay a small table.
   5. Rows: one table of the comparisons with all metrics.
 
-  A comparison is a practice or a named configuration group
-  (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
+  A comparison is a practice, a skill that sessions ran, or a named
+  configuration group (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
   (#{30} sessions and #{10} deliveries on each side) and one interval
   (95%). Below the rows, admins name sets of configurations as groups.
 
@@ -28,7 +32,7 @@ defmodule GearedWeb.PracticesLive do
   on_mount {GearedWeb.DateRange, "90d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{Configs, Drivers, SessionDrivers}
+  alias Geared.Analytics.{AttentionFlow, Configs, Drivers, SessionDrivers, TurnClasses}
   alias GearedWeb.{Metrics, Table}
 
   @impl true
@@ -60,6 +64,7 @@ defmodule GearedWeb.PracticesLive do
           Drivers.team_weeks(access, weeks, filters.until, if(teams?, do: :team, else: :org))
         end,
         configs: fn -> Configs.configs(filters) end,
+        relay: fn -> AttentionFlow.relay_bands(filters) end,
         synced: fn -> GearedWeb.Freshness.pull_requests() end
       })
 
@@ -73,6 +78,7 @@ defmodule GearedWeb.PracticesLive do
       team_weeks: length(data.weeks),
       cells: Drivers.matrix(data.weeks),
       configs: data.configs,
+      relay: data.relay,
       synced: data.synced,
       admin?: admin?(socket.assigns.current_scope)
     )
@@ -139,42 +145,70 @@ defmodule GearedWeb.PracticesLive do
   ## The answer and the findings
 
   @doc """
-  The answer sentence of the page, from the comparisons
+  The answer of the page in plain words, from the comparisons
   (`Geared.Analytics.SessionDrivers.table/2`). It names the clearest
-  difference of `findings/1`. Without one, it says how many comparisons
-  passed the gate, or what the gate needs.
+  difference of `findings/1`, with the values of both sides and the
+  sessions behind them. Without one, it says how many comparisons have
+  enough data, or what a comparison needs. The interval is not in the
+  answer: `how_sure/1` gives it.
   """
   def answer(rows) do
     case findings(rows) do
-      [%{row: row, metric: metric, effect: effect} | _] ->
+      [%{row: row, metric: metric} = f | _] ->
         base = Metrics.get(metric).count
 
-        "The clearest difference is for #{subject(row)}: " <>
-          "#{String.downcase(Metrics.name(metric))} " <>
-          "#{Metrics.format(metric, row.with.values[metric])} with it and " <>
-          "#{Metrics.format(metric, row.without.values[metric])} without it " <>
-          "(95% interval #{Metrics.interval_text(metric, {effect.low, effect.high})}), " <>
-          "from #{count(Map.fetch!(row.with, base), unit(base))} with it and " <>
-          "#{Map.fetch!(row.without, base)} without it."
+        "#{f.text} The difference is clear, from " <>
+          "#{count(Map.fetch!(row.with, base), unit(base))} with it and " <>
+          "#{count(Map.fetch!(row.without, base), unit(base))} without it."
 
       [] ->
         case Enum.count(rows, &(&1.gate == :ok)) do
           0 ->
-            "No practice or configuration group has enough data for a verdict yet. " <>
-              "A comparison needs #{SessionDrivers.min_sessions()} sessions and " <>
-              "#{SessionDrivers.min_deliveries()} deliveries on each side."
+            "No practice, skill or configuration group has enough sessions for an answer yet."
 
           n ->
-            "No practice or configuration group shows a clear difference yet: " <>
-              "#{n} of #{length(rows)} have enough data, and each 95% interval includes 0."
+            "No practice, skill or configuration group makes a clear difference yet. " <>
+              "#{n} of #{length(rows)} #{if n == 1, do: "has", else: "have"} enough sessions."
         end
     end
   end
 
   @doc """
+  The words behind "How sure is this?" under the answer: the 95% interval
+  of the clearest difference, and the rule for a clear difference.
+  """
+  def how_sure(rows) do
+    rule =
+      "A comparison needs #{SessionDrivers.min_sessions()} sessions and " <>
+        "#{SessionDrivers.min_deliveries()} delivered changes on each side. " <>
+        "A difference is clear when its 95% interval does not include 0."
+
+    case findings(rows) do
+      [%{metric: metric, effect: effect} | _] ->
+        [
+          "The 95% interval of this difference is " <>
+            "#{Metrics.interval_text(metric, {effect.low, effect.high})}.",
+          rule
+        ]
+
+      [] ->
+        [rule]
+    end
+  end
+
+  # The words of a higher and of a lower value of each metric.
+  @words %{
+    delivery_rate: {"deliver more often", "deliver less often"},
+    cost_per_change: {"cost more per change", "cost less per change"},
+    escape_rate: {"are reverted or failed more often", "are reverted or failed less often"},
+    human_time_per_delivery:
+      {"take more human time per change", "take less human time per change"}
+  }
+
+  @doc """
   The differences of the comparisons in each metric whose 95% interval
   excludes 0, the clearest first: the largest distance of the interval
-  from 0 for its width.
+  from 0 for its width. The text says the difference in plain words.
   """
   def findings(rows) do
     for metric <- SessionDrivers.metrics(),
@@ -182,6 +216,8 @@ defmodule GearedWeb.PracticesLive do
         effect = row.effects[metric],
         effect != nil and effect.high > effect.low,
         effect.low > 0 or effect.high < 0 do
+      {more, less} = @words[metric]
+
       %{
         id: "finding-#{row.key}-#{metric}",
         row: row,
@@ -190,20 +226,21 @@ defmodule GearedWeb.PracticesLive do
         score: abs(effect.low + effect.high) / (effect.high - effect.low),
         change: change(row, metric),
         text:
-          "#{name(row)}: " <>
-            "#{String.downcase(Metrics.name(metric))} " <>
-            "#{Metrics.format(metric, row.with.values[metric])} with it, " <>
-            "#{Metrics.format(metric, row.without.values[metric])} without it."
+          "#{sessions_of(row)} #{if effect.low > 0, do: more, else: less}: " <>
+            "#{Metrics.format(metric, row.with.values[metric])} against " <>
+            "#{Metrics.format(metric, row.without.values[metric])}."
       }
     end
     |> Enum.sort_by(&(-&1.score))
   end
 
-  defp subject(%{kind: :config_group, label: label}), do: "the configuration group “#{label}”"
-  defp subject(%{label: label}), do: String.downcase(label)
+  defp sessions_of(%{kind: :config_group, label: label}),
+    do: "Sessions with the configuration group “#{label}”"
 
-  defp name(%{kind: :config_group, label: label}), do: "Configuration group “#{label}”"
-  defp name(%{label: label}), do: label
+  defp sessions_of(%{kind: :skill, label: label}), do: "Sessions that ran the skill “#{label}”"
+  defp sessions_of(%{key: :plan}), do: "Sessions in plan mode"
+  defp sessions_of(%{key: :parallel}), do: "Sessions in parallel with other sessions"
+  defp sessions_of(%{label: label}), do: "Sessions with #{String.downcase(label)}"
 
   defp change(row, metric) do
     effect = row.effects[metric]
@@ -215,10 +252,9 @@ defmodule GearedWeb.PracticesLive do
   end
 
   defp unit(:sessions), do: "session"
-  defp unit(:deliveries), do: "delivery"
+  defp unit(:deliveries), do: "change"
 
   defp count(1, unit), do: "1 #{unit}"
-  defp count(n, "delivery"), do: "#{n} deliveries"
   defp count(n, unit), do: "#{n} #{unit}s"
 
   ## Export
@@ -281,6 +317,7 @@ defmodule GearedWeb.PracticesLive do
   def export(_range, _access, _params), do: :error
 
   defp kind(%{kind: :config_group}), do: "configuration group"
+  defp kind(%{kind: :skill}), do: "skill"
   defp kind(_row), do: "practice"
 
   defp files(c), do: c.parts |> Map.keys() |> Enum.sort() |> Enum.join(", ")
@@ -313,6 +350,9 @@ defmodule GearedWeb.PracticesLive do
         >
           {@answer}
         </p>
+        <.how id="how-sure" summary="How sure is this?" class="">
+          <p :for={line <- how_sure(@comparison)}>{line}</p>
+        </.how>
         <div
           id="freshness"
           class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
@@ -362,9 +402,14 @@ defmodule GearedWeb.PracticesLive do
           signal={:permission_mode}
           gap={@mode_gap.result}
         />
-        <p id="work-type-rule" class="mt-3 text-xs text-muted-foreground">
-          Each row compares the interactive sessions with a practice or a configuration group against the sessions without it, inside the filters. The sessions without it count with the work type mix of the sessions with it, so the task mix does not decide the answer. A difference needs {SessionDrivers.min_sessions()} sessions and {SessionDrivers.min_deliveries()} deliveries on each side, and it has a color only when its 95% interval excludes 0. People choose a practice for some tasks and not for others, so a difference is a correlation, not a cause.
+        <p class="mt-3 text-xs text-muted-foreground">
+          Each row compares the sessions with a practice, a skill or a configuration group against the other sessions.
         </p>
+        <.how id="work-type-rule">
+          <p>
+            The rows use the interactive sessions inside the filters. The sessions without it count with the work type mix of the sessions with it, so the task mix does not decide the answer. A difference needs {SessionDrivers.min_sessions()} sessions and {SessionDrivers.min_deliveries()} delivered changes on each side, and it has a color only when its 95% interval excludes 0. People choose a practice for some tasks and not for others, so a difference is a correlation, not a cause.
+          </p>
+        </.how>
       </.card>
 
       <.card :if={@findings != []} id="findings" title="What the data shows">
@@ -373,14 +418,52 @@ defmodule GearedWeb.PracticesLive do
             <span class="min-w-0 flex-1">{f.text}</span>
             <.change change={f.change} title="Difference from the sessions without it" />
             <.link
-              :if={f.row.kind == :config_group}
-              navigate={Filters.path(@range, @access, "/sessions", config_group: f.row.label)}
+              :if={sessions_dims(f.row)}
+              navigate={Filters.path(@range, @access, "/sessions", sessions_dims(f.row))}
               class="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
             >
               See sessions
             </.link>
           </li>
         </ul>
+      </.card>
+
+      <.card id="relay-slip" title={"#{Metrics.name(:escape_rate)} by relay share"}>
+        <.empty :if={@relay == []}>No delivered sessions with turns in this period.</.empty>
+        <table :if={@relay != []} class="w-full text-sm">
+          <thead>
+            <tr>
+              <.th>Relay share of the session</.th>
+              <.th numeric>Delivered changes</.th>
+              <.th numeric>{Metrics.name(:escape_rate)}</.th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={b <- @relay} id={"band-#{b.band}"} class="border-t border-border">
+              <td class="py-2 pr-4">
+                {b.label}
+                <.low_confidence
+                  :if={b.turns < TurnClasses.min_turns()}
+                  id={"band-#{b.band}-low-confidence"}
+                  n={b.turns}
+                  unit="turns"
+                />
+              </td>
+              <td class="py-2 pr-4 text-right tabular-nums">{b.deliveries}</td>
+              <td class="py-2 text-right tabular-nums">{Metrics.format(:escape_rate, b.escape)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="mt-3 text-xs text-muted-foreground">
+          A relay turn is a continue, a retry or a pasted error. This is a correlation, not a cause.
+        </p>
+        <.how id="relay-slip-how">
+          <p>
+            The delivered sessions with turns in this period, by the share of relay turns in their steering and relay turns. {Metrics.label(
+              :escape_rate
+            )}. A session with many relay turns can also be a harder task. A band with fewer than {TurnClasses.min_turns()} turns is low confidence.
+          </p>
+        </.how>
       </.card>
 
       <.card
@@ -414,10 +497,15 @@ defmodule GearedWeb.PracticesLive do
           gap={@mode_gap.result}
         />
         <p class="mt-3 text-xs text-muted-foreground">
-          {if @teams?,
-            do: "The data has one row for each team and week.",
-            else: "The data has one row for each week of the whole org."} The value goes from −1 to +1: near +1, the weeks with more of the practice had more of the outcome. Near 0, the two do not move together. The range is the 95% interval of this rank correlation. Weeks of one team are not independent, so the interval is too narrow.
+          Near +1, the weeks with more of the practice had more of the outcome. Near 0, the two do not move together.
         </p>
+        <.how id="drivers-how">
+          <p>
+            {if @teams?,
+              do: "The data has one row for each team and week.",
+              else: "The data has one row for each week of the whole org."} The value is a rank correlation from −1 to +1. The range is its 95% interval. Weeks of one team are not independent, so the interval is too narrow.
+          </p>
+        </.how>
       </.card>
 
       <.card id="practice-rows" title="All comparisons">
@@ -434,12 +522,17 @@ defmodule GearedWeb.PracticesLive do
 
       <.card id="configurations" title="Configuration groups">
         <p class="text-sm text-muted-foreground">
-          The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. Sessions with the same files have the same configuration. {if @admin?,
+          {if @admin?,
             do:
               "Select configurations and name them as a group. The group then shows in the comparisons above.",
             else:
               "An admin can name a set of configurations as a group. The group then shows in the comparisons above."}
         </p>
+        <.how id="configurations-how">
+          <p>
+            The hook sends hashes of CLAUDE.md and AGENTS.md and the names of the installed skills when a session starts. Sessions with the same files have the same configuration.
+          </p>
+        </.how>
         <p :if={@groups != []} id="group-names" class="mt-2 text-sm">
           Named groups: {Enum.map_join(@groups, ", ", & &1.label)}.
         </p>
@@ -545,6 +638,7 @@ defmodule GearedWeb.PracticesLive do
     %{rows: rows, metric: metric} = assigns
     sign = if Metrics.get(metric).direction == :down, do: -1, else: 1
     {shown, waiting} = Enum.split_with(rows, &(&1.effects[metric] != nil))
+    {waiting_skills, waiting} = Enum.split_with(waiting, &(&1.kind == :skill))
     shown = Enum.sort_by(shown, &(-sign * &1.effects[metric].difference))
 
     reach =
@@ -557,6 +651,7 @@ defmodule GearedWeb.PracticesLive do
       assign(assigns,
         shown: shown,
         waiting: waiting,
+        waiting_skills: waiting_skills,
         reach: reach,
         rate: Metrics.get(metric).rate
       )
@@ -607,6 +702,16 @@ defmodule GearedWeb.PracticesLive do
       >
         <span class="truncate text-muted-foreground" title={row.label}>{row.label}</span>
         <span class="text-xs text-muted-foreground">{waiting_text(row)}</span>
+      </div>
+      <div :if={@waiting_skills != []} id="waiting-skills" class="border-t border-border py-2">
+        <.how
+          summary={"#{count(length(@waiting_skills), "skill")} without enough data"}
+          class=""
+        >
+          <p :for={row <- @waiting_skills} id={"difference-#{row.key}"}>
+            {row.label}: {waiting_text(row)}
+          </p>
+        </.how>
       </div>
     </div>
     """
@@ -806,6 +911,14 @@ defmodule GearedWeb.PracticesLive do
                 </button>
               </div>
               <div class="text-muted-foreground">{detail(row)}</div>
+              <.link
+                :if={row.kind == :skill}
+                id={"sessions-#{row.key}"}
+                navigate={Filters.path(@range, @access, "/sessions", sessions_dims(row))}
+                class="text-accent-ink hover:underline"
+              >
+                See sessions
+              </.link>
               <div :if={row.known > 0} class="mt-1 space-y-0.5 text-muted-foreground tabular-nums">
                 <div>
                   With:
@@ -818,13 +931,13 @@ defmodule GearedWeb.PracticesLive do
                   </.link>
                   <span :if={row.kind != :config_group}>{count(row.with.sessions, "session")}</span>, {count(
                     row.with.deliveries,
-                    "delivery"
+                    "change"
                   )}
                 </div>
                 <div>
                   Without: {count(row.without.sessions, "session")}, {count(
                     row.without.deliveries,
-                    "delivery"
+                    "change"
                   )}
                 </div>
                 <div :if={row.dropped > 0} id={"dropped-#{row.key}"}>
@@ -880,7 +993,7 @@ defmodule GearedWeb.PracticesLive do
         value: value,
         low: value != nil and Metrics.low_confidence?(n),
         n: n,
-        unit: Atom.to_string(base)
+        unit: if(base == :deliveries, do: "changes", else: Atom.to_string(base))
       )
 
     ~H"""
@@ -891,6 +1004,13 @@ defmodule GearedWeb.PracticesLive do
     </div>
     """
   end
+
+  # The sessions list of a comparison: a configuration group or a skill.
+  defp sessions_dims(%{kind: :config_group, label: label}), do: [config_group: label]
+  defp sessions_dims(%{kind: :skill, label: label}), do: [skill: label]
+  defp sessions_dims(_row), do: nil
+
+  defp detail(%{kind: :skill}), do: "Sessions that ran this skill"
 
   defp detail(%{kind: :config_group, group: g}),
     do: "Configuration group of #{count(length(g.fingerprints), "configuration")}"
@@ -905,8 +1025,8 @@ defmodule GearedWeb.PracticesLive do
       case {kind, n} do
         {:sessions, 1} -> "session"
         {:sessions, _} -> "sessions"
-        {:deliveries, 1} -> "delivery"
-        {:deliveries, _} -> "deliveries"
+        {:deliveries, 1} -> "delivered change"
+        {:deliveries, _} -> "delivered changes"
       end
 
     "Needs #{n} more #{unit} #{side} it"

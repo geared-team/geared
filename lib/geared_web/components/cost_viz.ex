@@ -267,7 +267,7 @@ defmodule GearedWeb.CostViz do
                 {Metrics.format(:cost_per_change, d.cost_per_delivery)}
               </td>
               <td class="py-1">
-                <.low_confidence :if={d.low_confidence} n={d.deliveries} unit="deliveries" />
+                <.low_confidence :if={d.low_confidence} n={d.deliveries} unit="changes" />
                 <span :if={!d.low_confidence}>{CostQuality.quadrant_label(d.quadrant)}</span>
               </td>
             </tr>
@@ -293,7 +293,7 @@ defmodule GearedWeb.CostViz do
         true -> ""
       end
 
-    "#{name(d.name, nil)}: #{d.deliveries} deliveries, #{d.escaped} escaped (#{pct(d.escape)}), #{Metrics.format(:cost_per_change, d.cost_per_delivery)} per delivery.#{quadrant}"
+    "#{name(d.name, nil)}: #{d.deliveries} delivered changes, #{d.escaped} reverted or failed (#{pct(d.escape)}), #{Metrics.format(:cost_per_change, d.cost_per_delivery)} per change.#{quadrant}"
   end
 
   # Each dot gets its name on its right, else on its left. A label that

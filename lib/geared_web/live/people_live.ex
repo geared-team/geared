@@ -262,9 +262,20 @@ defmodule GearedWeb.PeopleLive do
               </.link>
             </p>
           </div>
-          <p class="mt-3 text-xs text-muted-foreground">
-            An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_days()} days to the end of the range: {Stages.cuts_text()}. Lapsed: active before, but not in these {Stages.window_days()} days. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_days()} days. Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. Only admins and leads see the names. Stage rules version {Stages.version()}.
+          <p id="habit-line" class="mt-3 text-xs text-muted-foreground">
+            A stage counts the days on which each person worked with an agent.
           </p>
+          <.how id="habit-how" summary="How are stages counted?">
+            <p>
+              An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_days()} days to the end of the range: {Stages.cuts_text()}.
+            </p>
+            <p>
+              Lapsed: active before, but not in these {Stages.window_days()} days. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_days()} days.
+            </p>
+            <p>
+              Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. Only admins and leads see the names. Stage rules version {Stages.version()}.
+            </p>
+          </.how>
         </.card>
       </div>
 
@@ -325,7 +336,7 @@ defmodule GearedWeb.PeopleLive do
           range={@range}
         />
         <p class="mt-2 text-xs text-muted-foreground">
-          The stage uses the {Stages.window_days()} days to the end of the range, and its bars show the active days of each of the last 8 weeks. The small bars under Delivered and Human time compare each person with the largest value in the table.
+          The stage uses the {Stages.window_days()} days to the end of the range, and its bars show the active days of each of the last 8 weeks. The small bars compare each person with the largest value in the table.
         </p>
       </.card>
 

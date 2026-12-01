@@ -58,7 +58,7 @@ defmodule GearedWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
     # The two cards load after the page.
-    render_async(view)
+    render_async(view, 5_000)
     assert has_element?(view, "#burn-summary", "$10.00 budget")
     assert has_element?(view, "#burn svg")
     # The fixture spend is on one day: too little history for a forecast.
@@ -172,5 +172,40 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#spend-priced-codex", "Codex: 1 session without a cost")
     assert has_element?(view, "#spend-priced-cursor", "Cursor: 1 session without a cost")
     refute has_element?(view, "#spend-priced-claude_code")
+  end
+
+  test "the cost split by repository and by agent ends with Unassigned", %{conn: conn} do
+    claude_request("c1", "platform", 3.0)
+    claude_request("c2", nil, 1.0)
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "c1",
+        "tool_use_id" => "toolu_c1",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[main a07bb86] x"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "git@github.com:acme/api.git",
+        "x-geared-head" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96"
+      }
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d")
+    render_async(view, 5_000)
+
+    # c2 has no repository: its $1.00 is Unassigned.
+    assert has_element?(view, "#cost-split-acme-api", "$3.00")
+    assert has_element?(view, "#cost-split-acme-api", "75.0%")
+    assert has_element?(view, "#cost-split-unassigned", "$1.00")
+    assert has_element?(view, "#cost-split-total", "$4.00")
+    assert has_element?(view, "#split-coverage", "75%")
+
+    view |> element("#split-agent") |> render_click()
+    assert_patch(view, "/spend?range=7d&split=agent")
+    render_async(view, 5_000)
+    assert has_element?(view, "#cost-split-claude_code", "$4.00")
+    assert has_element?(view, "#cost-split-unassigned", "$0.00")
   end
 end
