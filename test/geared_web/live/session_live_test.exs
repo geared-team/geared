@@ -50,6 +50,9 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#timeline", "Tool result")
     refute has_element?(view, "#timeline", "turn_start")
     refute has_element?(view, "#timeline", "Configuration")
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/plain?only=failed")
+    assert has_element?(view, "#only-count", "0 of 2 events")
   end
 
   test "pages through a long session and keeps the running cost" do

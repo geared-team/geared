@@ -216,7 +216,6 @@ defmodule GearedWeb.SessionLive do
             <tbody>
               <tr
                 :for={row <- @rows}
-                :if={not empty_config?(row)}
                 class={[
                   "border-t border-border transition-colors hover:bg-muted",
                   failed?(row) && "text-destructive"
@@ -269,8 +268,6 @@ defmodule GearedWeb.SessionLive do
   defp failed?(_), do: false
 
   # A configuration row without a part tells nothing.
-  defp empty_config?(%{kind: "session_config"} = row), do: details(row) == ""
-  defp empty_config?(_row), do: false
 
   defp label(%{kind: "request"}), do: "Model request"
   defp label(%{kind: "tool_result"}), do: "Tool call"

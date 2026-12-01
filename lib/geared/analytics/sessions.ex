@@ -74,7 +74,15 @@ defmodule Geared.Analytics.Sessions do
 
   defp timeline(session_id, limit, offset, only) do
     tz = Analytics.timezone()
-    base = from(e in Event, where: e.session_id == ^session_id and not is_nil(e.kind))
+    # A configuration event with no parts says nothing, so the page, its
+    # counts and its pages leave it out.
+    base =
+      from(e in Event,
+        where:
+          e.session_id == ^session_id and not is_nil(e.kind) and
+            not (e.kind == "session_config" and
+                   fragment("coalesce(?->'parts', '{}'::jsonb) = '{}'::jsonb", e.data))
+      )
 
     summary =
       from(e in base,
