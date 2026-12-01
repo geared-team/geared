@@ -105,7 +105,7 @@ defmodule GearedWeb.Leverage do
     </.card>
 
     <div class="grid gap-3 lg:grid-cols-2">
-      <.card id="attention" title="Human attention">
+      <.card id="attention" title="Prompts and waits">
         <.rows rows={[
           {"Prompts", "#{@attention.prompts}", nil, nil},
           {"Short prompts (under #{Geared.Analytics.Timing.short_threshold()} characters)",

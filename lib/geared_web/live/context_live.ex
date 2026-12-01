@@ -81,7 +81,7 @@ defmodule GearedWeb.ContextLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow={if @person, do: "Context · #{@person}", else: "Context"}>
-        What does the money pay for?
+        What fills the context, and what does it cost?
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
@@ -89,7 +89,7 @@ defmodule GearedWeb.ContextLive do
       <PageAnswer.answer range={@range} compared={@compared}>{@answer}</PageAnswer.answer>
 
       <div class="grid gap-3 lg:grid-cols-2">
-        <.card id="by-type" title="What the money pays for">
+        <.card id="by-type" title="Spend by token type">
           <div class="mb-4 flex h-4 gap-0.5 overflow-hidden rounded-sm">
             <div
               :for={{key, _, _, color} <- @types}
@@ -149,7 +149,7 @@ defmodule GearedWeb.ContextLive do
           <GearedWeb.CostViz.priced id="by-type-priced" priced={@priced} class="mt-1" />
         </.card>
 
-        <.card id="waterfall" title="From spend to lasting code">
+        <.card id="waterfall" title="Spend by outcome">
           <p id="cost-waste" class="mb-3 text-sm">
             <%= if @flow_total > 0 do %>
               Spend with no lasting code:

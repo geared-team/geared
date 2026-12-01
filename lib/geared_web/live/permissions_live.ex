@@ -1,6 +1,6 @@
 defmodule GearedWeb.PermissionsLive do
   @moduledoc """
-  Where do agents wait for a person? The page follows the page anatomy of
+  Which tool calls wait for an approval by hand? The page follows the page anatomy of
   `docs/vision.md`: the approvals by hand with their change, the decisions
   by hand and by rule, the edit decisions, the findings of the area (allow
   rules for frequent prompts), and the decisions by command with a
@@ -100,7 +100,7 @@ defmodule GearedWeb.PermissionsLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Permissions">
-        Where do agents wait for a person?
+        Which tool calls wait for an approval by hand?
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />

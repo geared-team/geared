@@ -34,7 +34,7 @@ defmodule GearedWeb.AnswersTest do
     a = Answers.answers(now, before, Map.put(context(), :intervals, intervals))
 
     assert a.ratio.value == "2.00 / h"
-    assert a.ratio.sentence =~ "20 changes delivered for 10.0 h of human attention"
+    assert a.ratio.sentence =~ "20 changes delivered for 10.0 h of human time"
     assert a.ratio.change == %{text: "↑ 100%", verdict: :better}
     assert a.ratio.low_confidence == nil
     assert a.friction.value == "$50.00"

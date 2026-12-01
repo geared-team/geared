@@ -1,6 +1,6 @@
 defmodule GearedWeb.PracticesLive do
   @moduledoc """
-  Which ways of working pay off? The page follows the page anatomy of
+  Which ways of working go with more delivered changes or a lower cost? The page follows the page anatomy of
   `docs/vision.md`:
 
   1. The question, as the title.
@@ -11,7 +11,7 @@ defmodule GearedWeb.PracticesLive do
      without it, sorted, with its 95% interval as a range, and the weeks
      of each team (of the org when the org does not use teams) with the
      rank correlation of each practice with each outcome.
-  4. What the data shows: the differences whose interval excludes 0.
+  4. Findings: the differences whose interval excludes 0.
      Then the reverted or failed share of the delivered sessions by
      their relay share (`Geared.Analytics.AttentionFlow.relay_bands/1`),
      which moved from the attention page. The bands do not have the
@@ -338,7 +338,7 @@ defmodule GearedWeb.PracticesLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Practices">
-        Which ways of working pay off?
+        Which ways of working go with more delivered changes or a lower cost?
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
@@ -412,7 +412,7 @@ defmodule GearedWeb.PracticesLive do
         </.how>
       </.card>
 
-      <.card :if={@findings != []} id="findings" title="What the data shows">
+      <.card :if={@findings != []} id="findings" title="Findings">
         <ul class="divide-y divide-border">
           <li :for={f <- @findings} id={f.id} class="flex flex-wrap items-center gap-2 py-2.5 text-sm">
             <span class="min-w-0 flex-1">{f.text}</span>

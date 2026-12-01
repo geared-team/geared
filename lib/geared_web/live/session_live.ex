@@ -152,7 +152,7 @@ defmodule GearedWeb.SessionLive do
         />
       </section>
 
-      <.card :if={@anatomy} id="anatomy" title="Anatomy" synced={@synced}>
+      <.card :if={@anatomy} id="anatomy" title="Timeline" synced={@synced}>
         <GearedWeb.Anatomy.anatomy id="anatomy-chart" anatomy={@anatomy} />
       </.card>
 

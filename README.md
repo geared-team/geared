@@ -996,25 +996,25 @@ The long tables (sessions, waste, pull requests, people, spend, toolset and perm
 
 The navigation has Home and Delivery at the top, then four groups.
 
-- **Home (`/`):** are the agents paying off? One answer sentence and the three totals: Delivered (with the count of reverted or failed changes), Spend and Human time, each with its change. Under the totals: changes per human hour, cost per change and the reverted or failed share, each with its base. Then the signals, the top 3 findings, the totals week by week, the numbers by team when teams exist, and the metrics table with "Copy as text".
-- **Delivery (`/delivery`):** does agent work ship and last? The delivered changes, the reverted or failed count and the code kept. The path from session to production, what happened to the agent pull requests, code survival, agent and human pull requests, verification signals and review load. One pull request table with an agent and a repository switch.
+- **Home (`/`):** what did the agents deliver, at what cost and human time? One answer sentence and the three totals: Delivered (with the count of reverted or failed changes), Spend and Human time, each with its change. Under the totals: changes per human hour, cost per change and the reverted or failed share, each with its base. Then the signals, the top 3 findings, the totals week by week, the numbers by team when teams exist, and the metrics table with "Copy as text".
+- **Delivery (`/delivery`):** which agent changes merged, and which were reverted or failed? The delivered changes, the reverted or failed count and the code kept. The path from session to production, what happened to the agent pull requests, code survival, agent and human pull requests, verification signals and review load. One pull request table with an agent and a repository switch.
 
 People:
 
 - **Adoption (`/adoption`):** who uses the agents, and how? The active people per week, the adoption stages and one row for each person, with the stage and small bars for human time and delivered changes. Only a lead or an admin opens the page. A member goes to their own person page.
-- **Attention (`/attention`):** where does human attention go? The flow of the human hours (see "Attention flow"), the time of day, interactive and autonomous sessions, human attention, work types, turn classes and the supervision load of each person.
+- **Attention (`/attention`):** where do people spend their time with the agents? The flow of the human hours (see "Attention flow"), the time of day, interactive and autonomous sessions, human attention, work types, turn classes and the supervision load of each person.
 - **Sessions (`/sessions`):** which sessions ran, and what did they cost? All sessions of the range, with filters for team, person, agent, mode and outcome. Each row links to the session, the person and the team. A member sees only their own sessions. Every drill link of the other pages opens this list with the same filters.
 
 Cost:
 
 - **Spend (`/spend`):** what do we spend, and do we stay in budget? The spend with its change and the forecast of the month. The spend by day or week, the budget of this month, the findings, and one table with a switch: by person (with the Unassigned row), by model (a model without a list price shows "not priced"), by repository, by agent, by issue key, and by team when teams exist. The CSV export follows the switch. A link opens the sessions sorted by cost. Two small cards show the budget by month and the paid seats.
-- **Context (`/context`):** what does the money pay for? Context read again, context written, new input and output, split from the reported cost by list prices. The spend waterfall (see "Cost charts"), the cost per request by session age, what fills the context, and the savings estimates (see "Savings estimates").
+- **Context (`/context`):** what fills the context, and what does it cost? Context read again, context written, new input and output, split from the reported cost by list prices. The spend waterfall (see "Cost charts"), the cost per request by session age, what fills the context, and the savings estimates (see "Savings estimates").
 
 Improve:
 
-- **Practices (`/practices`):** which ways of working pay off? Sessions with and without a practice, a skill or a named configuration group, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
+- **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice, a skill or a named configuration group, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
 - **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers and skills, each with the most failures or the most use, the highest cost and one table (see "Skills").
-- **Permissions (`/permissions`):** where do agents wait for a person? The tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
+- **Permissions (`/permissions`):** which tool calls wait for an approval by hand? The tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Changes (`/changes`):** did our change help? The changes that people marked, the numbers before and after the selected change, and its impact by week (see "Changes: before and after").
 
 Workspace:

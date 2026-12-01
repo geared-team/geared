@@ -1,6 +1,6 @@
 defmodule GearedWeb.AttentionLive do
   @moduledoc """
-  Where does human attention go? The page follows the page anatomy of
+  Where do people spend their time with the agents? The page follows the page anatomy of
   `docs/vision.md`: the human time with its change, then the flow of the
   human hours (`Geared.Analytics.AttentionFlow`), the time of day of agents
   and people, the session modes, human attention and the work types
@@ -113,7 +113,7 @@ defmodule GearedWeb.AttentionLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Attention">
-        Where does human attention go?
+        Where do people spend their time with the agents?
         <:actions>
           <.button id="labels-link" navigate={~p"/labels?#{DateRange.query(@range)}"} variant="ghost">
             <.icon name="hero-tag-micro" class="size-4" /> Label your turns
@@ -130,7 +130,7 @@ defmodule GearedWeb.AttentionLive do
       <.card id="attention-flow" title="Human hours">
         <p id="attention-total" class="text-sm">
           <span class="font-semibold tabular-nums">{hours(@flow.chart.total)}</span>
-          of human attention in the flow.
+          of human time in the flow.
           <.low_confidence
             :if={@flow.turns < TurnClasses.min_turns()}
             id="attention-low-confidence"
@@ -290,7 +290,7 @@ defmodule GearedWeb.AttentionLive do
         </.card>
       </div>
 
-      <.card :if={@access.visible == :all} id="supervision" title="Supervision load">
+      <.card :if={@access.visible == :all} id="supervision" title="Agent work of each person">
         <div :if={@load_rows != []} class="mb-3">
           <Table.tools
             for="supervision-table"

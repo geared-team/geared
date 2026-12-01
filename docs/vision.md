@@ -95,16 +95,16 @@ The navigation follows the loop. Today it has 20 pages and about 120 cards. The 
 
 | Group | Page | Question | Made from |
 |---|---|---|---|
-| | **Home** | Are the agents paying off? | Overview and Review |
-| | **Delivery** | Does agent work ship and last? | Delivery and Outcomes |
+| | **Home** | What did the agents deliver, at what cost and human time? | Overview and Review |
+| | **Delivery** | Which agent changes merged, and which were reverted or failed? | Delivery and Outcomes |
 | **People** | Adoption | Who uses the agents, and how? | People |
-| | Attention | Where does human attention go? | Attention, cards from Overview, Usage and People |
+| | Attention | Where do people spend their time with the agents? | Attention, cards from Overview, Usage and People |
 | | Sessions | Which sessions ran, and what did they cost? | Sessions (the list behind every drill) |
 | **Cost** | Spend | What do we spend, and do we stay in budget? | Usage (spend part), money cards from Overview |
-| | Context | What does the money pay for? | Context |
-| **Improve** | Practices | Which ways of working pay off? | Drivers, configuration groups, skill impact |
+| | Context | What fills the context, and what does it cost? | Context |
+| **Improve** | Practices | Which ways of working go with more delivered changes or a lower cost? | Drivers, configuration groups, skill impact |
 | | Toolset | Which skills, MCP servers and tools help, fail or cost too much? | MCP, Skills (use and cost), tool failures |
-| | Permissions | Where do agents wait for a person? | Permissions, edit decisions from Usage |
+| | Permissions | Which tool calls wait for an approval by hand? | Permissions, edit decisions from Usage |
 | | Changes | Did our change help? | Changes |
 | **Workspace** | Setup, Data health, Settings, Admin | | Setup, Health, Settings, Admin |
 
@@ -145,7 +145,7 @@ Every page has the same order, so a reader learns one layout.
 
 ## How we know it works
 
-- A manager answers "are the agents paying off, and what do we change?" from Home in under one minute, without a scroll past the findings.
+- A manager answers "what did the agents deliver, at what cost and human time, and what do we change?" from Home in under one minute, without a scroll past the findings.
 - Each page passes the anatomy above. Done (Nov 30, 2026): `test/geared_web/page_anatomy_test.exs` reads the pages from `GearedWeb.Layouts.answer_paths/1`, which is every page in the navigation without the Workspace forms Setup, Settings and Admin. It checks `#answer-text`, `#freshness` and the old names Leverage, Slip and Escape rate.
 - The navigation has 12 pages or fewer. The cards drop from about 120 to about 60.
 - The metric agreement test covers Home, Adoption, Spend, Delivery and Permissions.

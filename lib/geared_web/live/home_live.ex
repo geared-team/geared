@@ -1,6 +1,6 @@
 defmodule GearedWeb.HomeLive do
   @moduledoc """
-  The home page answers one question: are the agents paying off? It
+  The home page answers one question: what did the agents deliver, at what cost and human time? It
   follows the page anatomy of `docs/vision.md`:
 
   1. The question, as the title.
@@ -38,7 +38,7 @@ defmodule GearedWeb.HomeLive do
   @totals [
     {:deliveries, [:leverage, :escaped], :ratio, "Open the merged pull requests"},
     {:spend, [:cost_per_change], nil, "Open the sessions"},
-    {:human_hours, [], nil, "Open human attention"}
+    {:human_hours, [], nil, "Open where the time went"}
   ]
 
   @impl true
@@ -204,7 +204,7 @@ defmodule GearedWeb.HomeLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Home">
-        Are the agents paying off?
+        What did the agents deliver, at what cost and human time?
         <:actions>
           <Table.copy id="home-copy" text="home-markdown" />
         </:actions>

@@ -471,7 +471,7 @@ defmodule GearedWeb.PersonLive do
         </.button>
       </p>
 
-      <.card id="supervision" title="Supervision load">
+      <.card id="supervision" title="Agent work by week">
         <Supervision.table id="supervision-table" first="Period" rows={@load_rows} />
         <Supervision.note />
       </.card>

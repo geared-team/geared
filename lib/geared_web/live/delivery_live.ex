@@ -1,6 +1,6 @@
 defmodule GearedWeb.DeliveryLive do
   @moduledoc """
-  The delivery page answers one question: does agent work ship and last?
+  The delivery page answers one question: which agent changes merged, and which were reverted or failed?
   It follows the page anatomy of `docs/vision.md`:
 
   1. The question, as the title.
@@ -227,7 +227,7 @@ defmodule GearedWeb.DeliveryLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header eyebrow="Delivery">
-        Does agent work ship and last?
+        Which agent changes merged, and which were reverted or failed?
         <:actions>
           <.button id="sync-button" phx-click="sync" disabled={@sync != nil} variant="primary">
             {if @sync, do: "Reading GitHub…", else: "Sync with GitHub"}
@@ -487,7 +487,7 @@ defmodule GearedWeb.DeliveryLive do
           </.how>
         </.card>
         <div class="space-y-3">
-          <.card id="verification" title="Verification signals">
+          <.card id="verification" title="Tests, CI and reviews">
             <.compare
               agent={@o.agent}
               human={@o.human}
