@@ -51,6 +51,8 @@ fn install_keeps_other_hooks_and_keys_and_runs_again_without_duplicates() {
         "model": "opus",
         "env": { "A": "1" },
         "hooks": {
+            "Stop": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/geared hook --agent claude_code --server http://old" }] }],
+            "Elicitation": [{ "hooks": [{ "type": "command", "command": "geared hook --agent claude_code" }] }],
             "PostToolUse": [
                 { "matcher": "Bash", "hooks": [
                     { "type": "command", "command": "lint.sh" },
@@ -58,9 +60,8 @@ fn install_keeps_other_hooks_and_keys_and_runs_again_without_duplicates() {
                 ] },
                 { "hooks": [] }
             ],
-            "Stop": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/geared hook --agent claude_code --server http://old" }] }],
-            "Elicitation": [{ "hooks": [{ "type": "command", "command": "geared hook --agent claude_code" }] }],
-            "PreToolUse": [{ "hooks": [{ "type": "command", "command": "guard.sh" }] }]
+            "PreToolUse": [{ "hooks": [{ "type": "command", "command": "guard.sh" }] }],
+            "SessionEnd": []
         },
         "permissions": { "allow": [] }
     });
@@ -92,7 +93,24 @@ fn install_keeps_other_hooks_and_keys_and_runs_again_without_duplicates() {
     );
     assert_eq!(after["hooks"]["PostToolUse"][1], json!({ "hooks": [] }));
     assert_eq!(after["hooks"]["Stop"].as_array().unwrap().len(), 1);
-    assert!(after["hooks"].get("Elicitation").is_none());
+    // The events keep their order, and the new ones come after them.
+    let events: Vec<&String> = after["hooks"].as_object().unwrap().keys().collect();
+    assert_eq!(
+        events,
+        [
+            "Stop",
+            "PostToolUse",
+            "PreToolUse",
+            "SessionEnd",
+            "UserPromptSubmit",
+            "SessionStart",
+            "SubagentStart",
+            "SubagentStop",
+            "PermissionRequest",
+            "Notification",
+            "PostToolUseFailure"
+        ]
+    );
 
     let command = format!("'{}' hook --agent claude_code", exe.display());
     let commands = geared_commands(&after);

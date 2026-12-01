@@ -140,7 +140,7 @@ fn merge_hooks(path: &Path, events: &[&str], command: &str) -> Result<(), String
         ));
     };
 
-    remove_geared_hooks(hooks);
+    let emptied = remove_geared_hooks(hooks);
     for event in events {
         let groups = hooks.entry(*event).or_insert_with(|| json!([]));
         if !groups.is_array() {
@@ -152,6 +152,13 @@ fn merge_hooks(path: &Path, events: &[&str], command: &str) -> Result<(), String
             groups.push(
                 json!({ "hooks": [{ "type": "command", "command": command, "timeout": 3 }] }),
             );
+        }
+    }
+    // An event that only Geared used, and that is not in `events`, goes
+    // away. `shift_remove` keeps the order of the other events.
+    for event in emptied {
+        if hooks[&event].as_array().is_some_and(Vec::is_empty) {
+            hooks.shift_remove(&event);
         }
     }
 
@@ -169,9 +176,10 @@ fn merge_hooks(path: &Path, events: &[&str], command: &str) -> Result<(), String
     write_atomic(path, pretty.as_bytes(), None).map_err(|e| format!("cannot write {shown}: {e}"))
 }
 
-/// Removes every handler that runs `geared hook`. A group or an event that
-/// becomes empty this way goes away. Other groups stay as they are.
-fn remove_geared_hooks(hooks: &mut Map<String, Value>) {
+/// Removes every handler that runs `geared hook`. A group that becomes
+/// empty this way goes away. Other groups stay as they are. Returns the
+/// events whose list became empty.
+fn remove_geared_hooks(hooks: &mut Map<String, Value>) -> Vec<String> {
     let mut emptied = vec![];
     for (event, groups) in hooks.iter_mut() {
         let Some(list) = groups.as_array_mut() else {
@@ -190,9 +198,7 @@ fn remove_geared_hooks(hooks: &mut Map<String, Value>) {
             emptied.push(event.clone());
         }
     }
-    for event in emptied {
-        hooks.remove(&event);
-    }
+    emptied
 }
 
 /// Writes the config with mode 0600, because it holds the token.
