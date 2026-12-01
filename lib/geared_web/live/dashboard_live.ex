@@ -13,13 +13,13 @@ defmodule GearedWeb.DashboardLive do
      Unassigned row (the default), by model with the unpriced mark, by
      repository, by agent, by issue key, and by team when the org uses
      teams (`breakdown/4`). It has pages, and its CSV export follows the
-     switch. A link opens the sessions with the highest cost. "Export
-     cost lines" downloads the long file of one row for each day, person,
-     team, agent, model, repository and token type
+     switch. A second switch (`view=months`) shows the same dimension by
+     month instead: the last 12 months as columns, with a total row
+     (`months/4`). A link opens the sessions with the highest cost.
+     "Export cost lines" downloads the long file of one row for each day,
+     person, team, agent, model, repository and token type
      (`Geared.Analytics.CostLines`), for a spreadsheet pivot.
-  6. The spend by month of the same switch, for the last 12 months
-     (`months/4`), with a total row.
-  7. Two small cards: the budget by month and the seats.
+  6. Two small cards: the budget by month and the seats.
 
   A member sees the totals, not the spend or the names of other people.
   """
@@ -319,6 +319,7 @@ defmodule GearedWeb.DashboardLive do
         |> assign(
           agent: blank(params["agent"]),
           split: split,
+          months?: params["view"] == "months",
           table: table(split, params)
         )
         |> load()
@@ -330,7 +331,7 @@ defmodule GearedWeb.DashboardLive do
   def handle_info({:ingested, _signal}, socket), do: {:noreply, load(socket)}
 
   defp load(socket) do
-    %{range: range, access: access, split: split, table: table} = socket.assigns
+    %{range: range, access: access, split: split, table: table, months?: months?} = socket.assigns
     now = DateTime.utc_now()
     filters = DateRange.filters(range, access, now: now)
     days = DateRange.days(range, now: now)
@@ -364,10 +365,14 @@ defmodule GearedWeb.DashboardLive do
     )
     # These cards load after the others, so the page is not slower.
     |> assign_async(:breakdown, fn ->
-      {:ok, %{breakdown: if(visible?(split, access), do: page(split, range, access, now, table))}}
-    end)
-    |> assign_async(:months, fn ->
-      {:ok, %{months: if(visible?(split, access), do: months(split, range, filters, now))}}
+      breakdown =
+        cond do
+          not visible?(split, access) -> nil
+          months? -> months(split, range, filters, now)
+          true -> page(split, range, access, now, table)
+        end
+
+      {:ok, %{breakdown: breakdown}}
     end)
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
     |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
@@ -432,7 +437,7 @@ defmodule GearedWeb.DashboardLive do
           }
         ]
 
-    %{split: split, months: m.months, rows: rows ++ others, footer: footer}
+    %{view: "months", split: split, months: m.months, rows: rows ++ others, footer: footer}
   end
 
   defp name("agent", agent), do: agent_label(agent)
@@ -534,26 +539,43 @@ defmodule GearedWeb.DashboardLive do
         <Leverage.trim findings={findings} title="What to change" />
       </.async_result>
 
-      <.card id="spend-breakdown" title={"Spend by #{String.downcase(label(@split))}"}>
-        <nav id="split-switch" aria-label="Breakdown" class="mb-3">
-          <.pill_group>
-            <.pill
-              :for={{key, label} <- @splits}
-              id={"split-#{key}"}
-              active={@split == key}
-              patch={
-                Table.with_query(@range,
-                  split: if(key != "person", do: key),
-                  sort: nil,
-                  dir: nil,
-                  page: nil
-                )
-              }
-            >
-              By {String.downcase(label)}
-            </.pill>
-          </.pill_group>
-        </nav>
+      <.card
+        id="spend-breakdown"
+        title={"Spend by #{String.downcase(label(@split))}#{if @months?, do: " and month"}"}
+      >
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <nav id="split-switch" aria-label="Breakdown">
+            <.pill_group>
+              <.pill
+                :for={{key, label} <- @splits}
+                id={"split-#{key}"}
+                active={@split == key}
+                patch={
+                  Table.with_query(@range,
+                    split: if(key != "person", do: key),
+                    sort: nil,
+                    dir: nil,
+                    page: nil
+                  )
+                }
+              >
+                By {String.downcase(label)}
+              </.pill>
+            </.pill_group>
+          </nav>
+          <nav id="view-switch" aria-label="View">
+            <.pill_group>
+              <.pill
+                :for={{key, label} <- [{nil, "Total"}, {"months", "By month"}]}
+                id={"view-#{key || "total"}"}
+                active={@months? == (key == "months")}
+                patch={Table.with_query(@range, view: key, sort: nil, dir: nil, page: nil)}
+              >
+                {label}
+              </.pill>
+            </.pill_group>
+          </nav>
+        </div>
         <.async_result :let={b} assign={@breakdown}>
           <:loading><.loading_card /></:loading>
           <p :if={is_nil(b)} id="spend-hidden" class="text-sm text-muted-foreground">
@@ -564,7 +586,8 @@ defmodule GearedWeb.DashboardLive do
               your page
             </.link>.
           </p>
-          <.breakdown_table :if={b} breakdown={b} range={@range} />
+          <.breakdown_table :if={b && b[:view] != "months"} breakdown={b} range={@range} />
+          <.month_table :if={b && b[:view] == "months"} months={b} />
         </.async_result>
         <div :if={@access.visible == :all} class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <.link
@@ -576,7 +599,7 @@ defmodule GearedWeb.DashboardLive do
           </.link>
           <.button
             id="cost-lines-export"
-            href={"/export/cost-lines?" <> URI.encode_query(Map.drop(@range.query, ~w(page split sort dir)))}
+            href={"/export/cost-lines?" <> URI.encode_query(Map.drop(@range.query, ~w(page split sort dir view)))}
           >
             <.icon name="hero-arrow-down-tray-micro" class="size-4" /> Export cost lines as CSV
           </.button>
@@ -588,16 +611,6 @@ defmodule GearedWeb.DashboardLive do
         >
           Cost lines have one row for each day, person, team, agent, model, repository and token type, for a pivot table.
         </p>
-      </.card>
-
-      <.card id="spend-months" title={"Spend by #{String.downcase(label(@split))} and month"}>
-        <.async_result :let={m} assign={@months}>
-          <:loading><.loading_card /></:loading>
-          <p :if={is_nil(m)} id="spend-months-hidden" class="text-sm text-muted-foreground">
-            Only admins and leads see the spend of each person.
-          </p>
-          <.month_table :if={m} months={m} />
-        </.async_result>
       </.card>
 
       <div class="grid gap-3 md:grid-cols-2">
@@ -671,7 +684,7 @@ defmodule GearedWeb.DashboardLive do
     </div>
     <.how id="spend-months-how">
       <p>
-        The table shows the last 12 months to the newest data, whatever the range above. The filters apply. Each month counts the cost of the model requests in the month, at API list price, so the total row is the spend of each month. A session with two repositories or issue keys splits its cost evenly across them. Unassigned is the cost of the requests without a value, such as a session without a repository.
+        By month shows the last 12 months to the newest data, whatever the range above. The filters apply. Each month counts the cost of the model requests in the month, at API list price, so the total row is the spend of each month. A session with two repositories or issue keys splits its cost evenly across them. Unassigned is the cost of the requests without a value, such as a session without a repository.
       </p>
     </.how>
     """

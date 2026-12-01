@@ -238,6 +238,12 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#spend-unassigned", "$1.00")
     assert has_element?(view, "#spend-coverage", "75%")
     assert has_element?(view, "#seats-claude_code", "3")
+
+    # By month is a view of the same table, with the total of each month.
+    view |> element("#view-months") |> render_click()
+    assert_patch(view, "/spend?range=7d&view=months")
+    render_async(view, 5_000)
+    refute has_element?(view, "#spend-table")
     assert has_element?(view, "#spend-months-total", "$4.00")
     assert has_element?(view, "#spend-months-unassigned", "$1.00")
 
@@ -256,7 +262,10 @@ defmodule GearedWeb.DashboardLiveTest do
     assert member_conn |> get("/export/spend?range=7d") |> response(403)
     assert member_conn |> get("/export/cost-lines?range=7d") |> response(403)
     refute has_element?(view, "#cost-lines-export")
-    assert has_element?(view, "#spend-months-hidden")
+    {:ok, view, _html} = live(member_conn, ~p"/spend?range=7d&view=months")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-hidden")
+    refute has_element?(view, "#spend-months-table")
     # The other breakdowns have no person, so a member sees them.
     assert member_conn |> get("/export/spend?range=7d&split=model") |> response(200)
   end
