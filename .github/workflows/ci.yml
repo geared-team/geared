@@ -55,8 +55,84 @@ jobs:
           workspaces: client
       - run: cargo test
 
+  # Builds the client for each laptop target, only on main: macOS minutes
+  # cost 10 times more. The macOS runner builds both Mac targets. `cross`
+  # builds the static Linux targets in containers that have the C
+  # toolchain that `ring` needs.
+  client-build:
+    needs: client
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # The version of the client is the Cargo version and this commit.
+      - run: echo "GEARED_COMMIT=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+      - if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+      - if: runner.os == 'Linux'
+        run: cross build --release --locked --target ${{ matrix.target }}
+      - if: runner.os == 'macOS'
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cp target/${{ matrix.target }}/release/geared "$GITHUB_WORKSPACE/geared-${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geared-${{ matrix.target }}
+          path: geared-${{ matrix.target }}
+          if-no-files-found: error
+
+  # Puts the four binaries and latest.json (the version, and the file name
+  # and SHA-256 of each target) into one artifact for the deploy job.
+  client-release:
+    needs: client-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: geared-*-*
+          path: client-release
+          merge-multiple: true
+      - name: Write latest.json
+        working-directory: client-release
+        run: |
+          chmod +x geared-x86_64-unknown-linux-musl
+          version="$(./geared-x86_64-unknown-linux-musl version)"
+          jq -n --arg v "$version" '{version: $v, targets: {}}' > latest.json
+          for file in geared-*; do
+            target="${file#geared-}"
+            sum="$(sha256sum "$file" | cut -d ' ' -f 1)"
+            jq --arg t "$target" --arg f "$file" --arg s "$sum" \
+              '.targets[$t] = {file: $f, sha256: $s}' latest.json > latest.tmp
+            mv latest.tmp latest.json
+          done
+          [ "$(jq '.targets | length' latest.json)" = 4 ]
+          cat latest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geared-client
+          path: client-release
+          if-no-files-found: error
+
   deploy:
-    needs: [test, client]
+    needs: [test, client, client-release]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
@@ -64,6 +140,12 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+      # The Dockerfile copies priv/ into the image, so the server serves
+      # the client at /install.sh and /client/.
+      - uses: actions/download-artifact@v4
+        with:
+          name: geared-client
+          path: priv/client
       - uses: superfly/flyctl-actions/setup-flyctl@master
       - run: flyctl deploy --remote-only
         env:
