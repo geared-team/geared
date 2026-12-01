@@ -337,14 +337,33 @@ defmodule Geared.Analytics do
   The filters of the window of the same length before the window of
   `filters`, or nil when the data does not cover the whole previous window.
   A change from the previous period compares only whole windows.
+
+  With a `step` of a month preset (`GearedWeb.DateRange.filters/3`), the
+  previous window is the same window one calendar month earlier, in the
+  dashboard time zone: the whole month before for `:month`, the same days
+  of the month before for `:month_to_date`. A day that the month before
+  does not have, such as Mar 31, becomes its last day.
   """
   def previous_window(filters) do
     first = first_time()
-    since = DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since))
+    {since, until} = previous_bounds(filters)
 
     if first && DateTime.compare(first, since) != :gt,
-      do: %{filters | since: since, until: filters.since}
+      do: %{filters | since: since, until: until}
   end
+
+  defp previous_bounds(%{step: step} = filters) when step in [:month, :month_to_date] do
+    %{rows: [[since, until]]} =
+      Repo.query!(
+        "SELECT (($1::timestamptz AT TIME ZONE $3) - interval '1 month') AT TIME ZONE $3, (($2::timestamptz AT TIME ZONE $3) - interval '1 month') AT TIME ZONE $3",
+        [filters.since, filters.until, timezone()]
+      )
+
+    {since, until}
+  end
+
+  defp previous_bounds(filters),
+    do: {DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since)), filters.since}
 
   @doc "Distinct team names of the sessions, from events and metric points."
   def teams do

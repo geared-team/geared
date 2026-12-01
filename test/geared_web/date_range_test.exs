@@ -77,6 +77,112 @@ defmodule GearedWeb.DateRangeTest do
     assert DateRange.preset_path(range, "7d") == "/usage?range=7d&team=web"
   end
 
+  describe "the month presets" do
+    @access %{teams: :all, chosen_teams: nil, person: nil, agent: nil, visible: :all}
+
+    defp event(at) do
+      Geared.Activity.insert(Geared.Activity.Event, [
+        %{
+          source: "import",
+          source_key: "e-#{DateTime.to_unix(at)}",
+          agent: "claude_code",
+          name: "test",
+          kind: "request",
+          session_id: "s1",
+          time: DateTime.add(at, 0, :microsecond),
+          data: %{},
+          attributes: %{}
+        }
+      ])
+    end
+
+    defp month_window(key) do
+      range = parse(%{"range" => key})
+      filters = DateRange.filters(range, @access, now: @now)
+      previous = Geared.Analytics.previous_window(filters)
+
+      {range, Map.take(filters, [:since, :until]),
+       previous && Map.take(previous, [:since, :until])}
+    end
+
+    test "This month runs from the first local day to now, and compares with the same days of the month before" do
+      event(~U[2026-09-20 12:00:00Z])
+      event(DateTime.add(@now, -60))
+
+      {range, window, previous} = month_window("this-month")
+      assert {range.from, range.to} == {~D[2026-11-01], ~D[2026-11-27]}
+      assert window == %{since: ~U[2026-11-01 03:00:00.000000Z], until: DateTime.add(@now, -59)}
+
+      assert previous == %{
+               since: ~U[2026-10-01 03:00:00.000000Z],
+               until: ~U[2026-10-27 16:59:01.000000Z]
+             }
+
+      assert DateRange.live?(range)
+      assert GearedWeb.PageAnswer.window_words(range) == "this month"
+
+      assert GearedWeb.PageAnswer.previous_words(DateRange.filters(range, @access, now: @now)) ==
+               "the same days of the month before"
+    end
+
+    test "Last month is the whole month before, and compares with the whole month before it" do
+      event(~U[2026-09-20 12:00:00Z])
+      event(DateTime.add(@now, -60))
+
+      {range, window, previous} = month_window("last-month")
+      assert {range.from, range.to} == {~D[2026-10-01], ~D[2026-10-31]}
+
+      assert window == %{
+               since: ~U[2026-10-01 03:00:00.000000Z],
+               until: ~U[2026-11-01 03:00:00.000000Z]
+             }
+
+      # The data does not cover all of September.
+      assert previous == nil
+      refute DateRange.live?(range)
+      assert range.stopped == nil
+      assert DateRange.query(range) == %{range: "last-month"}
+      assert GearedWeb.PageAnswer.window_words(range) == "in October"
+
+      event(~U[2026-08-31 12:00:00Z])
+      {_range, _window, previous} = month_window("last-month")
+
+      assert previous == %{
+               since: ~U[2026-09-01 03:00:00.000000Z],
+               until: ~U[2026-10-01 03:00:00.000000Z]
+             }
+    end
+
+    test "the months follow the newest event when the data stops" do
+      event(~U[2026-07-01 12:00:00Z])
+      # The newest event is on Oct 26, a month before now (Nov 27).
+      event(~U[2026-10-26 10:00:00Z])
+
+      {range, window, previous} = month_window("this-month")
+      assert {range.from, range.to} == {~D[2026-10-01], ~D[2026-10-26]}
+      assert window == %{since: ~U[2026-10-01 03:00:00.000000Z], until: ~U[2026-10-26 10:00:01Z]}
+
+      assert previous == %{
+               since: ~U[2026-09-01 03:00:00.000000Z],
+               until: ~U[2026-09-26 10:00:01.000000Z]
+             }
+
+      assert range.stopped == ~D[2026-10-26]
+      assert GearedWeb.PageAnswer.window_words(range) == "from Oct 1 to Oct 26"
+
+      {range, window, _previous} = month_window("last-month")
+      assert {range.from, range.to} == {~D[2026-09-01], ~D[2026-09-30]}
+
+      assert window == %{
+               since: ~U[2026-09-01 03:00:00.000000Z],
+               until: ~U[2026-10-01 03:00:00.000000Z]
+             }
+
+      # September has data to its end, so it does not say that the data stops.
+      assert range.stopped == nil
+    end
+  end
+
   describe "when the data stops 4 days before now" do
     @access %{teams: :all, chosen_teams: nil, person: nil, agent: nil, visible: :all}
 

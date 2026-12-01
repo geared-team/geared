@@ -310,6 +310,30 @@ defmodule Geared.Analytics.Outcomes do
     |> Enum.sort_by(&{&1.key == nil, -(&1.cost || 0), &1.key})
   end
 
+  @doc """
+  The issue keys of the agent pull requests of the sessions `ids`, as
+  `{session_id, key}` pairs. A session without a pull request with an
+  issue key has no pair. The cost lines read them
+  (`Geared.Analytics.CostLines`).
+  """
+  def session_issue_pairs(ids) do
+    links =
+      from(e in Event,
+        where: e.kind == "pull_request",
+        distinct: true,
+        select: {e.session_id, fragment("?->>'url'", e.data)}
+      )
+      |> of_sessions(ids)
+      |> Repo.all()
+
+    prs =
+      from(p in PullRequest, where: p.url in ^Enum.map(links, &elem(&1, 1)))
+      |> Repo.all()
+      |> Map.new(&{&1.url, &1})
+
+    for {session, url} <- links, key <- keys(prs[url]), key, uniq: true, do: {session, key}
+  end
+
   defp keys(%PullRequest{issue_keys: [_ | _] = keys}), do: keys
   defp keys(_pr), do: [nil]
 

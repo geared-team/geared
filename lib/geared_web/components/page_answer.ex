@@ -19,10 +19,20 @@ defmodule GearedWeb.PageAnswer do
   @doc """
   The window of `range` in words, for an answer sentence: "in the last 30
   days" (or "in the 30 days to Nov 26" when the data stops,
-  `GearedWeb.DateRange.trailing/2`), "in all the data" or "from Nov 1 to
-  Nov 7".
+  `GearedWeb.DateRange.trailing/2`), "in all the data", "from Nov 1 to
+  Nov 7", "this month" or "in October".
   """
   def window_words(%{key: "all"}), do: "in all the data"
+
+  def window_words(%{key: "this-month"} = range) do
+    if DateRange.live?(range),
+      do: "this month",
+      else: window_words(%{range | key: "custom"})
+  end
+
+  def window_words(%{key: "last-month", from: from, today: today}),
+    do: "in " <> Calendar.strftime(from, if(from.year == today.year, do: "%B", else: "%B %Y"))
+
   def window_words(%{key: "custom", from: d, to: d}), do: "on #{day(d)}"
   def window_words(%{key: "custom", from: from, to: to}), do: "from #{day(from)} to #{day(to)}"
   def window_words(%{key: "24h"} = range), do: "in the " <> DateRange.trailing(range, "24 hours")
@@ -32,7 +42,14 @@ defmodule GearedWeb.PageAnswer do
 
   defp day(date), do: Calendar.strftime(date, "%b %-d")
 
-  @doc "The previous window of the filters in words: \"the 30 days before\"."
+  @doc """
+  The previous window of the filters in words: "the 30 days before", or
+  for a month preset "the month before" and "the same days of the month
+  before" (`Geared.Analytics.previous_window/1`).
+  """
+  def previous_words(%{step: :month}), do: "the month before"
+  def previous_words(%{step: :month_to_date}), do: "the same days of the month before"
+
   def previous_words(%{since: since, until: until}) do
     case round(DateTime.diff(until, since) / 86_400) do
       days when days <= 1 -> "the day before"

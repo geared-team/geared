@@ -190,11 +190,11 @@ defmodule GearedWeb.DashboardLiveTest do
 
     # The export follows the switch and keeps the footer rows last.
     csv = conn |> get("/export/spend?range=7d&split=issue") |> response(200)
-    assert csv =~ "Issue,Pull requests,Merged,Spend (USD)\r\nENG-7,1,1,1.5\r\nENG-8,1,1,1.5\r\n"
+    assert csv =~ "Issue,Pull requests,Merged,Spend (USD)\r\nENG-7,1,1,1.50\r\nENG-8,1,1,1.50\r\n"
 
     csv = conn |> get("/export/spend?range=7d&split=repo&sort=spend&dir=asc") |> response(200)
-    assert csv =~ "acme/api,1,3.0,66.6"
-    assert csv =~ ~r/Unassigned,,1.5,33.3\d*\r\nAll sessions,,4.5,\r\n$/
+    assert csv =~ "acme/api,1,3.00,66.6667"
+    assert csv =~ ~r/Unassigned,,1.50,33.3333\r\nAll sessions,,4.50,\r\n$/
   end
 
   test "the switch keeps the drill links and resets the sort", %{conn: conn} do
@@ -239,9 +239,17 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#spend-coverage", "75%")
     assert has_element?(view, "#seats-claude_code", "3")
 
+    # By month is a view of the same table, with the total of each month.
+    view |> element("#view-months") |> render_click()
+    assert_patch(view, "/spend?range=7d&view=months")
+    render_async(view, 5_000)
+    refute has_element?(view, "#spend-table")
+    assert has_element?(view, "#spend-months-total", "$4.00")
+    assert has_element?(view, "#spend-months-unassigned", "$1.00")
+
     csv = conn |> get("/export/spend?range=7d") |> response(200)
-    assert csv =~ "ana@acme.dev,3.0,75.0"
-    assert csv =~ "Unassigned,1.0,25.0"
+    assert csv =~ "ana@acme.dev,3.00,75.0"
+    assert csv =~ "Unassigned,1.00,25.0"
 
     member = Geared.AccountsFixtures.user_fixture(email: "bo@acme.dev", role: "member")
     member_conn = log_in_user(build_conn(), member)
@@ -252,6 +260,12 @@ defmodule GearedWeb.DashboardLiveTest do
     refute has_element?(view, "#costliest-sessions")
     refute render(view) =~ "ana@acme.dev"
     assert member_conn |> get("/export/spend?range=7d") |> response(403)
+    assert member_conn |> get("/export/cost-lines?range=7d") |> response(403)
+    refute has_element?(view, "#cost-lines-export")
+    {:ok, view, _html} = live(member_conn, ~p"/spend?range=7d&view=months")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-hidden")
+    refute has_element?(view, "#spend-months-table")
     # The other breakdowns have no person, so a member sees them.
     assert member_conn |> get("/export/spend?range=7d&split=model") |> response(200)
   end
@@ -300,6 +314,28 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#spend-priced-codex", "Codex: 1 session without a cost")
     assert has_element?(view, "#spend-priced-cursor", "Cursor: 1 session without a cost")
     refute has_element?(view, "#spend-priced-claude_code")
+
+    # By month shows no cost for a month with requests but no priced one.
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d&agent=codex&view=months&split=model")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-months-gpt-unlisted td:last-child", "–")
+    assert has_element?(view, "#spend-months-total td:last-child", "–")
+  end
+
+  test "by month keeps the 15 people with the highest spend and adds up the others", %{
+    conn: conn
+  } do
+    for i <- 1..17, do: claude_request("m#{i}", nil, i * 1.0, "p#{i}@acme.dev")
+
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d&view=months")
+    render_async(view, 5_000)
+
+    assert has_element?(view, "#spend-months-p17-acme-dev")
+    refute has_element?(view, "#spend-months-p2-acme-dev")
+    # People 1 and 2 spent $1.00 and $2.00, and all 17 spent $153.00.
+    assert has_element?(view, "#spend-months-others", "2 others")
+    assert has_element?(view, "#spend-months-others td:last-child", "$3.00")
+    assert has_element?(view, "#spend-months-total td:last-child", "$153.00")
   end
 
   test "the cost split by repository and by agent ends with Unassigned", %{conn: conn} do
