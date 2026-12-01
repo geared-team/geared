@@ -184,6 +184,19 @@ defmodule Geared.Analytics.SkillsTest do
     end
   end
 
+  test "a plugin skill in the list counts as installed, so an unused one shows" do
+    plugin = &%{"name" => &1, "scope" => "plugin"}
+
+    session("k1", "platform", "ana@acme.com", ago(5),
+      installed: [plugin.("kit:review"), plugin.("kit:lint")],
+      runs: [{:tool, "kit:review"}]
+    )
+
+    page = Skills.page(filters())
+    assert %{installed: 1, used: 1, scopes: ["plugin"]} = skill(page, "kit:review")
+    assert %{installed: 1, used: 0} = skill(page, "kit:lint")
+  end
+
   test "an older client with a hash adds no installed skill" do
     session("o1", "platform", "ana@acme.com", ago(5), runs: [{:activated, "review"}])
 

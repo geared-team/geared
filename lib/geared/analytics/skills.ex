@@ -4,7 +4,9 @@ defmodule Geared.Analytics.Skills do
   skills they use and what each skill costs.
 
   - Installed: the Geared client sends the names and scopes of the skills
-    in `.claude/skills` and `~/.claude/skills` at each session start
+    in `.claude/skills` and `~/.claude/skills`, and of the skills of the
+    enabled plugins (scope `plugin`, named `plugin:skill` as Claude Code
+    reports their runs), at each session start
     (`Geared.Ingest.Hook.installed_skills/1`). A person has a skill
     installed in a window when a session start of the window lists it.
     Only people with a list-form session start count, so an older client

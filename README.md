@@ -296,6 +296,8 @@ The `client` folder has the Geared client, a small Rust program. It works like t
    - For any other event, it sends only the fields in the table below. The last assistant message, the notification text, the tool input of a permission request, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
    - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders. Only the hashes leave the machine. Geared groups sessions by these hashes on the practices page.
    - At `SessionStart`, it also adds the names of the installed skills (see "Skills").
+   - At `SessionStart` in Claude Code, it also adds the toolset: the names of the MCP servers (`.mcp.json` in the project, and `mcpServers` of `~/.claude.json` for the person and for the project), the plugins that `enabledPlugins` turns on in the settings files, and the number of allow and deny rules in these settings files. It sends only names and counts. The commands, the arguments, the environment values and the rules never leave the machine. Each list has at most 100 names. Other agents keep their MCP servers and rules in other files, so they send no toolset.
+   - On every event, it sends the repository of the folder as `host/owner/name` in the `x-geared-repo` header, for example `github.com/acme/api`. A user name, a password or a token in the remote URL never leaves the machine, and a remote that is a folder on the machine sends nothing. Geared uses the GitHub repository where a session starts for the cost split by repository when the session has no commit or pull request.
 2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
 3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
 4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
@@ -432,10 +434,11 @@ The toolset page (`/toolset?kind=skill`) shows which Claude Code skills people h
 
 ### Installed skills
 
-At each `SessionStart`, the Geared client sends the names of the installed skills to your Geared server. It reads two places, as Claude Code does:
+At each `SessionStart`, the Geared client sends the names of the installed skills to your Geared server. It reads three places, as Claude Code does:
 
 - **project:** each folder with a `SKILL.md` in `.claude/skills` of the session folder and of each parent folder up to the root of the git repository.
 - **personal:** each folder with a `SKILL.md` in `~/.claude/skills`.
+- **plugin:** the skills in the `skills` folder of each enabled Claude Code plugin, from the install folder in `~/.claude/plugins/installed_plugins.json`. Their name is `plugin:skill`, the name that Claude Code reports when the skill runs. A plugin skill has no folder name.
 
 The name of a skill is the `name` in the front matter of its `SKILL.md`, else the folder name. This is the rule of the Claude Code skills documentation. Claude Code reports a slash command with the folder name and a Skill tool call with the front matter name. So the client also sends the folder name when it is different, and Geared counts both names as one skill.
 
@@ -444,10 +447,10 @@ The rules:
 - The client sends the name, the scope and the folder name. It never sends the content of a skill or the path of its folder.
 - The client also sends `description_bytes`: the length in bytes of the `description` in the front matter, at most 100,000. It does not send the description text. When the front matter has no description, the client does not send the field.
 - The client also sends `body_bytes`: the length in bytes of the text of `SKILL.md` after the front matter, at most 1,000,000. When the file has no front matter, the client counts the full file. The client does not send the text. When the text is empty, the client does not send the field.
-- The client and the server keep at most 100 skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
+- The client and the server keep at most 100 project and personal skills and 100 plugin skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
 - The client always sends the list, also when it is empty. So Geared can tell a person without skills from an older client.
 - Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the practices page, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
-- Plugin skills and the skills of Claude Code itself are not in the list. The page shows them as "Not in a list" when people run them.
+- The skills of Claude Code itself are not in the list. The page shows them as "Not in a list" when people run them.
 
 ### Skill runs
 

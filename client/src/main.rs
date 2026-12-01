@@ -27,6 +27,7 @@ fn main() {
                 server: arg(&args, "--server").unwrap_or_default(),
                 team: arg(&args, "--team").filter(|t| !t.is_empty()),
                 token: arg(&args, "--token").filter(|t| !t.is_empty()),
+                user_home: geared::user_home(),
             };
             let mut input = String::new();
             let _ = std::io::stdin()
