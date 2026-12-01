@@ -182,9 +182,10 @@ defmodule Geared.Analytics.OverviewTest do
     assert Analytics.overview(filters).total.escape == 1.0
   end
 
-  test "review load counts reviews, the wait for the first one and the busiest reviewer", %{
-    filters: filters
-  } do
+  test "the agent pull requests count reviews, changes requested and the wait for the first review",
+       %{
+         filters: filters
+       } do
     opened = DateTime.add(DateTime.utc_now(:second), -86_400)
 
     Repo.update_all(from(p in PullRequest, where: p.number == 1),
@@ -207,13 +208,12 @@ defmodule Geared.Analytics.OverviewTest do
       ]
     )
 
-    r = Analytics.outcomes(filters).reviews
+    r = Analytics.outcomes(filters).agent
 
-    assert r.prs == 3
-    assert_in_delta r.per_pr, 4 / 3, 0.001
-    assert {r.top_reviewer, r.top_share} == {"jo", 1.0}
+    assert r.reviewed == 3
+    assert_in_delta r.reviews_per_pr, 4 / 3, 0.001
     assert_in_delta r.changes_requested, 1 / 3, 0.001
-    assert r.median_hours_to_first == 2.0
+    assert r.median_hours_to_first_review == 2.0
   end
 
   test "people lists each person with sessions, in name order", %{filters: filters} do

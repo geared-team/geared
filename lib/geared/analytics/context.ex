@@ -6,8 +6,6 @@ defmodule Geared.Analytics.Context do
     estimate (Codex), split across input, cache read, cache write and
     output in proportion to the list prices. The totals stay the reported
     cost. A model without a price is "unpriced".
-  - Cost by session age: requests later in a session read more context, so
-    they cost more. Ages are hours since the first event of the session.
   - Context by tool: the bytes that each tool added to the context. The
     hook measures every agent. Claude Code also reports sizes in
     OpenTelemetry, which Geared uses for a session without hook sizes.
@@ -51,62 +49,6 @@ defmodule Geared.Analytics.Context do
       )
 
     Map.new(row, fn {k, v} -> {Atom.to_string(k), v && v * 1.0} end)
-  end
-
-  @doc """
-  Cost and requests of the main threads, of each subagent type and of the
-  overhead requests (`Geared.Ingest.Normalize.thread/1`), as
-  `%{thread, type, requests, cost}`: main first, then subagents by cost,
-  then overhead. A request of a subagent thread with its own session ID
-  (`Geared.Activity.SessionFacts`) is a subagent request, with the type of the thread.
-  The cost of a thread without a request with a cost is nil, not 0.
-  """
-  def cost_by_thread(filters) do
-    Rollups.all(
-      "session_hour_models",
-      filters,
-      """
-      SELECT thread, agent_type AS type, sum(requests) AS requests, sum(cost) AS cost
-      FROM rows GROUP BY thread, agent_type
-      """
-    )
-    |> Enum.sort_by(
-      &{Map.fetch!(%{"main" => 0, "subagent" => 1, "overhead" => 2}, &1.thread), -(&1.cost || 0)}
-    )
-  end
-
-  @ages [
-    {"under 1 h", 0, 1},
-    {"1 to 2 h", 1, 2},
-    {"2 to 4 h", 2, 4},
-    {"4 to 8 h", 4, 8},
-    {"over 8 h", 8, nil}
-  ]
-
-  def cost_by_age(filters) do
-    rows =
-      Rollups.all(
-        "session_hour_models",
-        filters,
-        """
-        SELECT age, sum(requests) AS requests, sum(priced) AS priced, sum(cost) AS cost,
-          sum(cache_read_tokens) AS read
-        FROM rows GROUP BY age
-        """
-      )
-      |> Map.new(&{&1.age, &1})
-
-    for {{label, _from, _to}, i} <- Enum.with_index(@ages, 1) do
-      b = rows[i] || %{requests: 0, priced: 0, cost: nil, read: 0}
-
-      %{
-        label: label,
-        requests: b.requests,
-        cost: b.cost || 0,
-        cost_per_request: if(b.priced > 0, do: b.cost / b.priced),
-        context_per_request: if(b.requests > 0, do: b.read / b.requests)
-      }
-    end
   end
 
   @doc """

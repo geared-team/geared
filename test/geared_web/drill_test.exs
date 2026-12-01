@@ -248,8 +248,11 @@ defmodule GearedWeb.DrillTest do
     assert csv |> String.split("\n", trim: true) |> length() == count + 1
     assert csv =~ "Checks failed, direct push"
 
-    {merged, href} = count_link(view, "#step-merged-link")
-    assert merged == 2
+    # The link of Delivered on home opens the merged agent pull requests.
+    [href] =
+      home |> doc() |> LazyHTML.query("#total-deliveries-link") |> LazyHTML.attribute("href")
+
+    assert href =~ "slip=merged"
     {:ok, table, _html} = live(conn, href)
     assert pull_request_rows(table) == 2
   end

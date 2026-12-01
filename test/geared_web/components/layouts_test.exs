@@ -103,7 +103,7 @@ defmodule GearedWeb.LayoutsTest do
           {~p"/people/#{"ana@acme.dev"}", "people", "adoption", "ana"},
           {~p"/sessions/00000000-0000-4000-8000-000000000001", "people", "sessions", "00000000"},
           {~p"/tool-failures", "improve", "toolset", "Tool failures"},
-          {~p"/waste", "cost", "context", "Waste"},
+          {~p"/waste", "cost", "spend", "Waste"},
           {~p"/labels", "people", "attention", "Labels"}
         ] do
       {:ok, view, _} = live(conn, path)

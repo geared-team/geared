@@ -51,11 +51,13 @@ defmodule Geared.Analytics.Outcomes do
     agent_prs = for r <- rows, r.pr, do: r.pr
     humans = human_prs(filters, rows |> Enum.map(& &1.repo) |> Enum.uniq())
     survival = survival_by_pr(Enum.map(agent_prs ++ humans, & &1.id))
-    agent = metrics(agent_prs, survival)
 
-    rows
-    |> summary(agent)
-    |> Map.merge(%{agent: agent, human: metrics(humans, survival)})
+    %{
+      rows: rows,
+      not_synced: length(rows) - length(agent_prs),
+      agent: metrics(agent_prs, survival),
+      human: metrics(humans, survival)
+    }
   end
 
   @doc """
@@ -148,53 +150,6 @@ defmodule Geared.Analytics.Outcomes do
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
-  defp summary(rows, agent) do
-    synced = for r <- rows, r.pr, do: r.pr
-    checked = Enum.filter(synced, &checked?/1)
-
-    %{
-      rows: rows,
-      opened: length(rows),
-      not_synced: length(rows) - length(synced),
-      merged: agent.merged,
-      closed: Enum.count(synced, &(&1.state == "closed")),
-      open: Enum.count(synced, &(&1.state == "open")),
-      merge_rate: agent.merge_rate,
-      median_hours_to_merge: agent.median_hours_to_merge,
-      survival: agent.survival,
-      survival_checked: length(checked),
-      reviews: synced |> busiest_reviewer() |> Map.merge(review_numbers(agent)),
-      survival_median_age_days:
-        for(
-          pr <- checked,
-          pr.survival_checked_at,
-          do: DateTime.diff(pr.survival_checked_at, pr.merged_at) / 86_400
-        )
-        |> median()
-    }
-  end
-
-  defp review_numbers(m) do
-    %{
-      prs: m.reviewed,
-      per_pr: m.reviews_per_pr,
-      median_hours_to_first: m.median_hours_to_first_review,
-      changes_requested: m.changes_requested
-    }
-  end
-
-  # How much of the review load falls on one reviewer.
-  defp busiest_reviewer(prs) do
-    reviewed = Enum.filter(prs, &(&1.reviews != nil))
-    counts = reviewed |> Enum.flat_map(& &1.reviewers) |> Enum.frequencies()
-    {top, top_count} = Enum.max_by(counts, &elem(&1, 1), fn -> {nil, 0} end)
-
-    %{
-      top_reviewer: top,
-      top_share: if(reviewed != [], do: top_count / length(reviewed))
-    }
-  end
-
   @doc """
   The outcome numbers of a list of pull requests. Agent and human pull
   requests get the same rules. `survival` maps a pull request ID to its
@@ -204,10 +159,6 @@ defmodule Geared.Analytics.Outcomes do
   - Reverts and merge check failures are shares of merged pull requests.
     The merge check share counts only merged pull requests with a check
     result.
-  - Test files, CI failures and rubber stamps are shares of the pull
-    requests where Geared knows the fact. A rubber stamp is a share of
-    approved pull requests, and a CI failure a share of pull requests with
-    check runs.
   """
   def metrics(prs, survival \\ %{}) do
     merged = Enum.filter(prs, &(&1.state == "merged"))
@@ -237,10 +188,7 @@ defmodule Geared.Analytics.Outcomes do
         if(checked != [],
           do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
         ),
-      survival_by_age: survival_by_age(merged, survival),
-      test_files: known_share(prs, & &1.test_files),
-      ci_failed: known_share(prs, & &1.ci_failed),
-      rubber_stamp: known_share(prs, & &1.rubber_stamp)
+      survival_by_age: survival_by_age(merged, survival)
     }
   end
 
@@ -255,10 +203,6 @@ defmodule Geared.Analytics.Outcomes do
     |> Map.new(fn {age, measures} ->
       {age, Enum.sum_by(measures, &elem(&1, 1)) / Enum.sum_by(measures, &elem(&1, 2))}
     end)
-  end
-
-  defp known_share(prs, fact) do
-    prs |> Enum.reject(&is_nil(fact.(&1))) |> share(fact)
   end
 
   defp share([], _pred), do: nil
@@ -357,28 +301,5 @@ defmodule Geared.Analytics.Outcomes do
       }
     )
     |> Repo.all()
-  end
-
-  @doc """
-  Code survival by age after the merge: for each age that the sync
-  measured, the share of added lines still in the default branch, for
-  the pull requests merged in the window.
-  """
-  def survival_curve(filters) do
-    urls =
-      from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
-      |> access(filters)
-
-    from(s in "pull_request_survival",
-      join: p in PullRequest,
-      on: p.id == s.pull_request_id,
-      where: p.additions > 0 and p.url in subquery(urls),
-      where: p.merged_at >= ^filters.since and p.merged_at < ^filters.until,
-      group_by: s.age_days,
-      order_by: s.age_days,
-      select: {s.age_days, sum(s.surviving_lines), sum(p.additions), count(p.id)}
-    )
-    |> Repo.all()
-    |> Enum.map(fn {age, lines, added, prs} -> %{age: age, survival: lines / added, prs: prs} end)
   end
 end

@@ -58,7 +58,7 @@ defmodule GearedWeb.DeliveryLiveTest do
     assert rows(view) == 3
   end
 
-  test "a member sees the pull requests without sessions or reviewer names", %{conn: conn} do
+  test "a member sees the pull requests without sessions", %{conn: conn} do
     pull_request("c1", "claude_code", "acme/api", 1)
 
     Geared.Fixtures.pull_request!(%{
@@ -67,8 +67,6 @@ defmodule GearedWeb.DeliveryLiveTest do
       number: 1,
       state: "open",
       opened_at: DateTime.add(DateTime.utc_now(:second), -3600),
-      reviews: 1,
-      reviewers: ["ana"],
       synced_at: DateTime.utc_now(:second)
     })
 
@@ -77,12 +75,10 @@ defmodule GearedWeb.DeliveryLiveTest do
 
     {:ok, view, _html} = conn |> log_in_user(lead) |> live(~p"/delivery")
     assert has_element?(view, ~s(#pull-request-table a[href="/sessions/c1"]))
-    assert has_element?(view, "#review-load", "ana")
 
     {:ok, view, _html} = build_conn() |> log_in_user(member) |> live(~p"/delivery")
     assert has_element?(view, "#pull-request-table", "acme/api#1")
     refute has_element?(view, ~s(#pull-request-table a[href="/sessions/c1"]))
-    refute has_element?(view, "#review-load", "ana")
   end
 
   test "shows the time of the last GitHub sync under the answer", %{conn: conn} do
@@ -133,14 +129,20 @@ defmodule GearedWeb.DeliveryLiveTest do
     assert has_element?(view, "#pull-requests", "acme/api#3")
     assert has_element?(view, "#pull-requests", "not synced")
     assert has_element?(view, "#baseline", "No human pull requests")
-    assert has_element?(view, "#step-open-link", "1")
-    assert has_element?(view, "#step-merged-link", "0")
     # No change reached the main branch, so the answer says why, not "0 changes".
     refute has_element?(view, "#answer-text", "delivered")
     refute has_element?(view, "#answer-change")
+
+    # A pull request without GitHub data is in the open step, not in the
+    # merged step.
+    {:ok, open, _html} = live(conn, ~p"/delivery?slip=open")
+    assert rows(open) == 1
+    assert has_element?(open, "#pull-request-filters-chips", "Open or not synced")
+    {:ok, merged, _html} = live(conn, ~p"/delivery?slip=merged")
+    assert rows(merged) == 0
   end
 
-  test "shows agent next to human pull requests, the signals and the spend by issue", %{
+  test "shows agent next to human pull requests, and the spend by issue on the spend page", %{
     conn: conn
   } do
     fixtures = "test/support/fixtures/github"
@@ -183,7 +185,6 @@ defmodule GearedWeb.DeliveryLiveTest do
     {:ok, view, _html} = live(conn, ~p"/delivery?range=all")
 
     assert has_element?(view, "#baseline", "Human, 2")
-    assert has_element?(view, "#verification", "CI failed before the merge")
     refute has_element?(view, "#issues")
 
     # The spend by issue moved to the spend page, with the same rows.

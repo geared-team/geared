@@ -132,6 +132,16 @@ defmodule GearedWeb.MetricAgreementTest do
     n |> String.replace(",", "") |> String.to_integer()
   end
 
+  # The cell of `metric` in the metrics table of the Copy as text of home.
+  defp copied(view, metric) do
+    markdown =
+      view |> element("#home-markdown") |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+
+    label = metric |> GearedWeb.Metrics.label() |> String.replace("|", "\\|") |> Regex.escape()
+    [cell] = Regex.run(~r/^\| #{label} \| (.*) \|$/m, markdown, capture: :all_but_first)
+    cell
+  end
+
   defp money(text, regex) do
     [n] = Regex.run(regex, text, capture: :all_but_first)
     n |> String.replace(",", "") |> String.to_float()
@@ -162,13 +172,13 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert number(text(attention, "#attention-approvals"), ~r/([\d,]+)/) == approvals
 
-    pull_requests = number(text(delivery, "#stat-opened"), ~r/Agent pull requests\D*([\d,]+)/)
+    pull_requests = number(text(delivery, "#pull-request-table-export"), ~r/Export ([\d,]+) row/)
     assert pull_requests > 0
 
     spend = money(text(usage, "#answer-text"), ~r/Spend was \$([\d,]+\.\d\d)/)
     assert spend > 0
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
-    assert money(text(context, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+    assert money(text(delivery, "#delivery-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
 
     # The spend of each person and the Unassigned row add up to the spend.
     person_spend =
@@ -192,7 +202,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
     # The answer sentence says the totals of the cards.
     hours = String.trim(text(home, "#total-human_hours-value"))
-    assert text(home, "#review-period-human_hours") =~ hours
+    assert copied(home, :human_hours) =~ hours
     assert text(attention, "#answer-text") =~ "People spent #{hours} with agents"
     assert text(attention, "#attention-total") =~ hours
 
@@ -204,7 +214,7 @@ defmodule GearedWeb.MetricAgreementTest do
     escaped = text(home, "#total-deliveries-escaped")
     assert number(escaped, ~r/(\d+)\s*of/) == 1
     assert escaped =~ "of #{deliveries} changes"
-    assert number(text(home, "#review-period-escaped"), ~r/^ ?(\d+)/) == 1
+    assert number(copied(home, :escaped), ~r/^(\d+)/) == 1
 
     # The answer of /delivery says the same delivered and reverted or
     # failed counts, and its table by repository adds up to them.
@@ -223,8 +233,8 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert Enum.sum(production) == deliveries
     assert has_element?(delivery, "#answer-base", GearedWeb.Metrics.label(:deliveries))
-    assert text(home, "#review-period-escape_rate") =~ "1 of #{deliveries} changes"
-    assert text(home, "#review-period-escape_rate") =~ "#{round(100 / deliveries)}%"
+    assert copied(home, :escape_rate) =~ "1 of #{deliveries} changes"
+    assert copied(home, :escape_rate) =~ "#{round(100 / deliveries)}%"
 
     by_team =
       for row <-
@@ -243,29 +253,20 @@ defmodule GearedWeb.MetricAgreementTest do
     autonomous = number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered/)
     assert interactive + autonomous == deliveries
 
-    # The metrics of home show the same numbers, and its Markdown copy too.
-    review = home
-    assert number(text(review, "#review-period-approvals_by_hand"), ~r/^ ?([\d,]+)/) == approvals
-    assert number(text(review, "#review-period-deliveries"), ~r/^ ?([\d,]+)/) == deliveries
-
-    assert number(text(review, "#review-period-interactive_deliveries"), ~r/^ ?([\d,]+)/) ==
-             interactive
-
-    assert number(text(review, "#review-period-pull_requests"), ~r/^ ?([\d,]+)/) == pull_requests
-    assert money(text(review, "#review-period-spend"), ~r/\$([\d,]+\.\d\d)/) == spend
+    # The metrics of the Copy as text of home show the same numbers.
+    assert number(copied(home, :approvals_by_hand), ~r/^([\d,]+)/) == approvals
+    assert number(copied(home, :deliveries), ~r/^([\d,]+)/) == deliveries
+    assert number(copied(home, :interactive_deliveries), ~r/^([\d,]+)/) == interactive
+    assert number(copied(home, :pull_requests), ~r/^([\d,]+)/) == pull_requests
+    assert money(copied(home, :spend), ~r/^\$([\d,]+\.\d\d)/) == spend
 
     # The ratios under the totals show the values and base counts of the
     # metrics.
     leverage = text(home, "#total-deliveries-leverage")
     assert leverage =~ "#{interactive} changes"
     [value] = Regex.run(~r/[\d.]+ \/ h/, leverage)
-    assert text(review, "#review-period-leverage") =~ value
+    assert copied(home, :leverage) =~ value
     assert text(home, "#total-spend-cost_per_change") =~ "for #{deliveries} changes"
-
-    markdown = text(review, "#home-markdown")
-
-    assert markdown =~
-             "| #{GearedWeb.Metrics.label(:spend)} | $#{:erlang.float_to_binary(spend, decimals: 2)}"
 
     # The labels of home and the person page come from the registry.
     {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d&outcomes=1")

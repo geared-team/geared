@@ -1,9 +1,8 @@
 defmodule GearedWeb.ReviewController do
   @moduledoc """
   The review page merged into the home page. Old links to `/review` go to
-  `/` with the same query, so the team, the range and the 3 months view
-  (`view=month`) stay. A review was weekly, so a link without a range
-  opens the last 7 days.
+  `/` with the same query, so the team and the range stay. A review was
+  weekly, so a link without a range opens the last 7 days.
   """
 
   use GearedWeb, :controller

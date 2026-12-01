@@ -148,7 +148,7 @@ defmodule GearedWeb.PeopleFirstTest do
           do: assert(has_element?(people, "#person-numbers", person))
 
       {:ok, page, _} = live(conn, ~p"/people/arno@acme.com")
-      assert has_element?(page, "#recent", "asess")
+      assert has_element?(page, ~s(#recent a[href^="/sessions/asess"]))
       assert has_element?(page, "#who-can-see", "Admins and leads can see this page.")
       assert {:ok, _, _} = live(conn, ~p"/sessions/asess")
     end

@@ -4,8 +4,6 @@ defmodule GearedWeb.Viz do
 
   - `sankey/1`: flows in columns of nodes (`Geared.Analytics.Sankey`),
     with waste nodes in orange and a table view.
-  - `rays/4` and `ticks/1`: the ratio rays and the axis ticks of the person
-    map (`GearedWeb.PeopleViz.person_map/1`).
   """
 
   use Phoenix.Component
@@ -260,43 +258,4 @@ defmodule GearedWeb.Viz do
 
     labels
   end
-
-  @doc """
-  The ratio rays of a plot of human hours (x, up to `xmax`) against
-  deliveries (y, up to `ymax`): 0.25, 0.5, 1, 2 and 4 changes per hour, from
-  the origin to the edge of the plot. `sx` and `sy` map a value to its
-  position. Each ray has `label`, `x2`, `y2` and `show`.
-  """
-  def rays(xmax, ymax, sx, sy) do
-    for ratio <- [0.25, 0.5, 1, 2, 4] do
-      {x, y} = if ratio * xmax <= ymax, do: {xmax, ratio * xmax}, else: {ymax / ratio, ymax}
-      %{label: "#{ratio} / h", x2: sx.(x), y2: sy.(y)}
-    end
-    |> spread_ray_labels()
-  end
-
-  # A ray label closer than 36 px to a shown one is hidden.
-  defp spread_ray_labels(rays) do
-    {rays, _} =
-      Enum.map_reduce(rays, [], fn ray, shown ->
-        free? = Enum.all?(shown, fn {x, y} -> abs(x - ray.x2) + abs(y - ray.y2) >= 36 end)
-
-        if free?,
-          do: {Map.put(ray, :show, true), [{ray.x2, ray.y2} | shown]},
-          else: {Map.put(ray, :show, false), shown}
-      end)
-
-    rays
-  end
-
-  @doc "Axis ticks from 0 to `max`, at most 5, on round steps."
-  def ticks(max) do
-    raw = max / 4
-    magnitude = :math.pow(10, :math.floor(:math.log10(raw)))
-    step = Enum.find([1, 2, 5, 10], &(&1 * magnitude >= raw)) * magnitude
-    for i <- 0..4, i * step <= max, do: trunc_if_whole(i * step)
-  end
-
-  defp trunc_if_whole(v) when v == trunc(v), do: trunc(v)
-  defp trunc_if_whole(v), do: Float.round(v, 1)
 end
