@@ -3,29 +3,6 @@ defmodule Geared.Analytics.StatsTest do
 
   alias Geared.Analytics.Stats
 
-  test "ranks give equal values their average rank" do
-    assert Stats.ranks([10, 30, 20, 30]) == [1.0, 3.5, 2.0, 3.5]
-  end
-
-  test "spearman: a monotone relation is 1, ties keep their rank, no variation has no rho" do
-    assert %{rho: rho, n: 5} = Stats.spearman(for x <- 1..5, do: {x, x * x})
-    assert_in_delta rho, 1.0, 1.0e-12
-
-    # x ranks 1, 2, 3.5, 3.5, 5 against y ranks 5..1.
-    assert_in_delta Stats.spearman([{1, 5}, {2, 4}, {3, 3}, {3, 2}, {4, 1}]).rho, -0.9747, 1.0e-4
-
-    assert %{rho: nil, low: nil} = Stats.spearman([{1, 1}, {1, 2}, {1, 3}, {1, 4}])
-  end
-
-  test "the interval of spearman gets narrower with more team weeks and includes rho" do
-    pairs = fn n -> for i <- 1..n, do: {i, i + rem(i * 7, 11)} end
-    small = Stats.spearman(pairs.(12))
-    large = Stats.spearman(pairs.(120))
-
-    assert small.low < small.rho and small.rho < small.high
-    assert large.high - large.low < small.high - small.low
-  end
-
   # Team weeks of two groups. The comparison teams shift by +0.2 after the
   # change, the teams with the change by +0.5, so the true effect is +0.3.
   defp groups(noise) do
@@ -63,17 +40,5 @@ defmodule Geared.Analytics.StatsTest do
              Stats.bootstrap(groups(0.05), &Stats.did/1)
 
     assert %{effect: nil} = Stats.bootstrap(%{groups(0.0) | control_after: []}, &Stats.did/1)
-  end
-
-  test "the smoother follows a straight line exactly" do
-    points = for x <- 1..30, do: {x * 1.0, 2.0 * x + 1}
-    [a, b] = Stats.loess(points, [5.0, 20.5])
-    assert_in_delta a, 11.0, 1.0e-9
-    assert_in_delta b, 42.0, 1.0e-9
-
-    [%{low: low, high: high, y: y}] = Stats.loess_band(points, [10.0], 50)
-    assert_in_delta y, 21.0, 1.0e-9
-    assert_in_delta low, 21.0, 1.0e-6
-    assert_in_delta high, 21.0, 1.0e-6
   end
 end

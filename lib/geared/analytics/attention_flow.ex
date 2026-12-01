@@ -1,11 +1,9 @@
 defmodule Geared.Analytics.AttentionFlow do
   @moduledoc """
-  Where human hours go, for the attention Sankey (`flow/1`), and the
-  escape rate of the sessions that delivered, by their relay share
-  (`relay_bands/1`). Both use the classes of
-  `Geared.Analytics.TurnClasses`. Both show their values for any count of
-  human turns. Below `TurnClasses.min_turns/0` turns, the page marks a
-  value as low confidence.
+  Where human hours go, for the attention Sankey (`flow/1`). It uses the
+  classes of `Geared.Analytics.TurnClasses` and shows its values for any
+  count of human turns. Below `TurnClasses.min_turns/0` turns, the page
+  marks a value as low confidence.
 
   The unit is the human hour of `Geared.Analytics.Timing`, at every stage:
 
@@ -93,18 +91,6 @@ defmodule Geared.Analytics.AttentionFlow do
         band |> Map.new(fn {k, v} -> {k, v / 3600} end) |> Map.put(Timing.away(), chart.total),
       waits: read.waits
     }
-  end
-
-  @doc """
-  The escape rate of the sessions of the filters that delivered, by the
-  relay share of their turns in the window: relay turns over steering and
-  relay turns. Each band has its `turns`, its `deliveries` and its
-  `escape` rate. The practices page shows them.
-  """
-  def relay_bands(filters) do
-    %{sessions: sessions} = read(filters)
-    {deliveries, _committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
-    bands(sessions, deliveries)
   end
 
   # One scan of the turns of the filters gives three kinds of rows:
@@ -395,55 +381,4 @@ defmodule Geared.Analytics.AttentionFlow do
   end
 
   defp index(key), do: Enum.find_index(@order, &(&1 == key))
-
-  @bands [
-    {"low", "Under 10%"},
-    {"mid", "10% to 30%"},
-    {"high", "30% or more"},
-    {"none", "No prompt that gives direction or says continue"}
-  ]
-
-  defp bands(sessions, deliveries) do
-    rows =
-      sessions
-      |> Enum.flat_map(fn s ->
-        groups = for t <- s.turns, t.grp, do: t.grp
-
-        case deliveries[s.sid] do
-          {n, k} when groups != [] -> [{band(groups), n, k, length(groups)}]
-          _ -> []
-        end
-      end)
-      |> Enum.group_by(&elem(&1, 0))
-      |> Map.new(fn {band, ss} ->
-        {band,
-         %{
-           deliveries: Enum.sum_by(ss, &elem(&1, 1)),
-           escaped: Enum.sum_by(ss, &elem(&1, 2)),
-           turns: Enum.sum_by(ss, &elem(&1, 3))
-         }}
-      end)
-
-    for {key, label} <- @bands, row = rows[key] do
-      %{
-        band: key,
-        label: label,
-        turns: row.turns,
-        deliveries: row.deliveries,
-        escape: row.escaped / row.deliveries
-      }
-    end
-  end
-
-  defp band(groups) do
-    relay = Enum.count(groups, &(&1 == "relay"))
-    classified = Enum.count(groups, &(&1 in ["steering", "relay"]))
-
-    cond do
-      classified == 0 -> "none"
-      relay / classified < 0.1 -> "low"
-      relay / classified < 0.3 -> "mid"
-      true -> "high"
-    end
-  end
 end
