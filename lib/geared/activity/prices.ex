@@ -112,11 +112,12 @@ defmodule Geared.Activity.Prices do
 
   @doc """
   The join of the events `e` with the price CTE `p` (`sql/0`): the price of
-  the model of each request at its time.
+  the model of each request at its time. Only a request reads its model,
+  so the join does not read the data of the other events.
   """
   def join_sql(e, p),
     do:
-      "LEFT JOIN #{p} ON #{p}.model = #{e}.data->>'model' AND #{e}.time >= #{p}.valid_from AND #{e}.time < #{p}.valid_until"
+      "LEFT JOIN #{p} ON #{p}.model = CASE WHEN #{e}.kind = 'request' THEN #{e}.data->>'model' END AND #{e}.time >= #{p}.valid_from AND #{e}.time < #{p}.valid_until"
 
   @doc "Whether the agent reported the cost of the request in the event `e`."
   def reported_sql(e),
