@@ -98,4 +98,18 @@ defmodule GearedWeb.ToolFailuresLiveTest do
     {:ok, sessions, _html} = live(conn, ~p"/sessions?error_kind=Shell")
     assert session_ids(sessions) == ["session-s1", "session-s2"]
   end
+
+  test "the answer names the most common error kind with a name, not a missing type" do
+    range = GearedWeb.DateRange.parse(%{"range" => "30d"}, "30d")
+    rows = [%{kind: "No error type", failures: 8}, %{kind: "Shell", failures: 2}]
+    top = GearedWeb.ToolFailuresLive.top_kind(rows)
+
+    assert GearedWeb.ToolFailuresLive.answer([], 10, top, range) =~
+             "The most common error kind is Shell, with 2 (20%)."
+
+    none = GearedWeb.ToolFailuresLive.top_kind([%{kind: "No error type", failures: 10}])
+
+    assert GearedWeb.ToolFailuresLive.answer([], 10, none, range) =~
+             "None of them has an error type."
+  end
 end

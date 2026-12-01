@@ -56,7 +56,10 @@ defmodule GearedWeb.ToolFailuresLive do
         scope: scope(params),
         rows: page,
         failures: total,
-        top: Enum.max_by(rows, & &1.failures, fn -> nil end),
+        top:
+          rows
+          |> Enum.filter(&ToolFailures.named?(&1.kind))
+          |> Enum.max_by(& &1.failures, fn -> nil end),
         table: t,
         columns: columns()
       )
@@ -158,16 +161,29 @@ defmodule GearedWeb.ToolFailuresLive do
     """
   end
 
-  @doc "The answer line: the failures in the scope and their most common kind."
+  @doc "The error kind with a name that has the most failures, or nil."
+  def top_kind(rows),
+    do:
+      rows
+      |> Enum.filter(&ToolFailures.named?(&1.kind))
+      |> Enum.max_by(& &1.failures, fn -> nil end)
+
+  @doc """
+  The answer line: the failures in the scope and their most common kind
+  with a name (`top`), or that none of them has an error type.
+  """
   def answer(scope, total, top, range) do
     lead = "#{title(scope)}: #{Table.count(total)} #{PageAnswer.window_words(range)}."
 
-    case top do
-      %{kind: kind, failures: n} when total > 0 ->
-        "#{lead} The most common kind is #{kind}, with #{Table.count(n)} (#{round(n * 100 / total)}%)."
-
-      _ ->
+    cond do
+      total == 0 ->
         lead
+
+      top == nil ->
+        "#{lead} None of them has an error type."
+
+      true ->
+        "#{lead} The most common error kind is #{top.kind}, with #{Table.count(top.failures)} (#{round(top.failures * 100 / total)}%)."
     end
   end
 

@@ -27,6 +27,9 @@ defmodule Geared.Analytics.ToolFailures do
 
   def not_recorded, do: @not_recorded
 
+  @doc "False for the kinds that only say that the type is unknown."
+  def named?(kind), do: kind not in [@none, @not_recorded]
+
   @doc """
   The kind of an `error_type`. The same category in other spellings has
   one kind:
