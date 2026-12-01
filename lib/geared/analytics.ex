@@ -5,6 +5,9 @@ defmodule Geared.Analytics do
   `Geared.Analytics.Permissions` has the permission report and
   `Geared.Analytics.Outcomes` has the pull request outcomes.
   `Geared.Analytics.Query` has the shared SQL and the rules for summing.
+
+  Filters: `since` and `until` (DateTime), `teams` (`:all` or a list) and
+  `agent` and `person` (nil for all). See `Geared.Analytics.Query.scope/2`.
   """
 
   import Ecto.Query
@@ -28,24 +31,6 @@ defmodule Geared.Analytics do
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, MetricPoint, SessionFacts}
   alias Geared.Outcomes.PullRequest
-
-  @doc """
-  Filters: `since` and `until` (DateTime), `teams` (`:all` or a list) and
-  `agent` and `person` (nil for all). See `Geared.Analytics.Query.scope/2`.
-  """
-  def summary(filters) do
-    %{
-      headline: headline(filters),
-      cost_by_team: cost_by_team(filters),
-      models: models(filters),
-      tokens: tokens(filters),
-      measures: measures(filters),
-      tool_results: tool_results(filters),
-      api_errors: hours(filters, "coalesce(sum(api_errors), 0)"),
-      top_sessions: top_sessions(filters),
-      recent_sessions: recent_sessions(filters)
-    }
-  end
 
   @doc """
   The priced coverage of the spend of the filters: the `tokens` of all
@@ -121,7 +106,7 @@ defmodule Geared.Analytics do
     })
   end
 
-  # The agent pull requests of the window, by the rule of the outcomes page
+  # The agent pull requests of the window, by the rule of the delivery page
   # (`Geared.Analytics.Outcomes`): a link in the window. The lines are the
   # additions and deletions that the GitHub sync read, nil before a sync.
   # The commits come from the commit events, as on the delivery page.
@@ -180,7 +165,6 @@ defmodule Geared.Analytics do
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters, human \\ nil), to: Overview
   defdelegate people(filters), to: People
-  defdelegate loom(filters), to: People
   defdelegate seats(filters, seats, now), to: People
   defdelegate adoption(filters, extra \\ []), to: People
   defdelegate turn_mix(filters), to: Geared.Analytics.TurnClasses, as: :mix
@@ -188,8 +172,6 @@ defmodule Geared.Analytics do
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate supervision_trend(filters), to: Supervision, as: :trend
   defdelegate person_pull_requests(filters), to: People, as: :pull_requests
-  defdelegate person_numbers(filters), to: People, as: :numbers
-  defdelegate leverage_trail(filters, human \\ %{}), to: Overview
   defdelegate total_spend(filters), to: Overview
 
   defdelegate findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil),
@@ -211,8 +193,8 @@ defmodule Geared.Analytics do
   The previous total is nil when the data does not cover the whole previous
   window, so a change is never computed from part of a window.
 
-  `human` has the human seconds of the window, of the previous window and
-  of the weeks of the leverage map, from one query
+  `human` has the human seconds of the window and of the previous window,
+  from one query
   (`Geared.Analytics.Timing.human_seconds_windows/2`), so the cards of the
   home page do not read the spans again. The same query reads the human
   seconds of each UTC day of both windows, for the interval of a change
@@ -229,7 +211,7 @@ defmodule Geared.Analytics do
           Geared.Analytics.Timing.human_seconds_windows(
             filters,
             Enum.map(windows, &{&1.since, &1.until}) ++
-              Overview.trail_windows(filters) ++ Enum.flat_map(Map.values(days), &Map.values/1)
+              Enum.flat_map(Map.values(days), &Map.values/1)
           )
         end,
         baseline: fn -> baseline(filters) end
@@ -268,8 +250,8 @@ defmodule Geared.Analytics do
   @doc """
   Runs the functions of the map `funs` at the same time and returns a map
   from each key to the result of its function. Each function runs in a
-  task, so it keeps the store and the organization of the caller
-  (`Geared.ClickHouse`) and the Ecto sandbox of a test.
+  task, which keeps the callers chain of the caller, so the task uses the
+  Ecto sandbox of a test.
   """
   def concurrently(funs) when is_map(funs) do
     funs
@@ -344,34 +326,10 @@ defmodule Geared.Analytics do
       do: %{filters | since: since, until: filters.since}
   end
 
-  @doc """
-  The team names that a scope may choose from: all names in the data for
-  `:all`, else the given names.
-  """
-  def teams(:all), do: teams()
-  def teams(names) when is_list(names), do: Enum.sort(names)
-
   @doc "Distinct team names of the sessions, from events and metric points."
   def teams do
     from(f in SessionFacts,
       where: not is_nil(f.team),
-      distinct: true,
-      select: f.team,
-      order_by: f.team
-    )
-    |> Repo.all()
-  end
-
-  @doc """
-  The teams of the sessions of `person`, at any time and for any viewer.
-  A lead sees the rows of their own teams (`Geared.Analytics.Query`), so
-  these teams decide which leads see the person.
-  """
-  def person_teams(person) do
-    sessions = from(f in SessionFacts, where: f.person == ^person, select: f.session_id)
-
-    from(f in SessionFacts,
-      where: f.session_id in subquery(sessions) and not is_nil(f.team),
       distinct: true,
       select: f.team,
       order_by: f.team
@@ -409,9 +367,15 @@ defmodule Geared.Analytics do
 
   def timezone, do: Application.get_env(:geared, :timezone, "Etc/UTC")
 
-  # One sum over the hour rows in the filters.
-  defp hours(filters, sql) do
-    [%{value: value}] = Rollups.all("session_hours", filters, "SELECT #{sql} AS value FROM rows")
+  @doc "The API errors that the agents reported in the filters."
+  def api_errors(filters) do
+    [%{value: value}] =
+      Rollups.all(
+        "session_hours",
+        filters,
+        "SELECT coalesce(sum(api_errors), 0) AS value FROM rows"
+      )
+
     value
   end
 
@@ -432,7 +396,11 @@ defmodule Geared.Analytics do
     Map.new(t, fn {k, v} -> {Atom.to_string(k), v} end)
   end
 
-  defp models(filters) do
+  @doc """
+  The tokens and the cost of each model and agent in the filters, the
+  highest cost first. A model without a list price has the cost nil.
+  """
+  def models(filters) do
     Rollups.all(
       "session_hour_models",
       filters,
@@ -446,7 +414,7 @@ defmodule Geared.Analytics do
     )
   end
 
-  @doc "The main sessions with requests of `model`, as in the model rows of `summary/1`."
+  @doc "The main sessions with requests of `model`, as in the rows of `models/1`."
   def model_sessions(filters, model) do
     Rollups.all(
       "session_hour_models",
@@ -479,7 +447,8 @@ defmodule Geared.Analytics do
     |> Enum.map(& &1.id)
   end
 
-  defp cost_by_team(filters) do
+  @doc "The spend of each team in the filters as `{team, cost}`, the highest first."
+  def cost_by_team(filters) do
     Rollups.all(
       "session_hours",
       filters,
@@ -488,9 +457,12 @@ defmodule Geared.Analytics do
     |> Enum.map(&{&1.team, &1.cost})
   end
 
-  # Metric points are few, and some have no session (Codex), so the
-  # measures come from the raw points.
-  defp measures(filters) do
+  @doc """
+  The sums of the measures of the metric points in the filters, by name,
+  such as `edits_accepted` and `human_seconds`. Metric points are few, and
+  some have no session (Codex), so the measures come from the raw points.
+  """
+  def measures(filters) do
     from(p in MetricPoint,
       where: not is_nil(p.measure) and p.temporality == delta(),
       group_by: p.measure,
@@ -519,53 +491,6 @@ defmodule Geared.Analytics do
       """
     )
   end
-
-  defp top_sessions(filters) do
-    Rollups.all(
-      "session_hours",
-      filters,
-      """
-      SELECT session_id, max(agent) AS agent, max(project) AS project, sum(cost) AS cost,
-        sum(requests) AS requests
-      FROM rows WHERE requests > 0 GROUP BY session_id
-      ORDER BY sum(cost) DESC NULLS LAST LIMIT 10
-      """
-    )
-  end
-
-  defp recent_sessions(filters) do
-    sessions =
-      Rollups.all(
-        "session_hours",
-        filters,
-        """
-        SELECT session_id, max(agent) AS agent, max(team) AS team, min(first) AS started,
-          max(last) AS last_seen, sum(cost) AS cost,
-          coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
-          coalesce(sum(commits), 0) AS commits
-        FROM rows WHERE events > 0 GROUP BY session_id
-        ORDER BY max(last) DESC LIMIT 20
-        """
-      )
-      |> Enum.map(&%{&1 | started: utc(&1.started), last_seen: utc(&1.last_seen)})
-
-    ids = Enum.map(sessions, & &1.session_id)
-
-    measures =
-      from(p in MetricPoint,
-        where: p.session_id in ^ids and not is_nil(p.measure) and p.temporality == delta(),
-        group_by: [p.session_id, p.measure],
-        select: {p.session_id, p.measure, sum(p.value)}
-      )
-      |> Repo.all()
-      |> Enum.group_by(&elem(&1, 0), fn {_, m, v} -> {m, v} end)
-      |> Map.new(fn {id, pairs} -> {id, Map.new(pairs)} end)
-
-    Enum.map(sessions, &Map.put(&1, :measures, Map.get(measures, &1.session_id, %{})))
-  end
-
-  defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
-  defp utc(t), do: t
 
   # Postgres makes the bucket list in the configured time zone, so Geared
   # needs no time zone database.

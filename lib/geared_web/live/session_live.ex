@@ -86,8 +86,9 @@ defmodule GearedWeb.SessionLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/sessions/#{@id}"}>
-      <.page_header eyebrow={"Session · #{agent_label(@session.agent)}"}>
+      <.page_header>
         {@session.project || String.slice(@id, 0, 8)}
+        <:line>A {agent_label(@session.agent)} session</:line>
         <:subtitle>
           <.link
             :if={@session.person}
@@ -97,7 +98,7 @@ defmodule GearedWeb.SessionLive do
           >
             {@session.person}
           </.link>
-          <span :if={@session.team} id="session-team">
+          <span :if={@teams? and @session.team} id="session-team">
             <span :if={@session.person}>·</span> {@session.team}
           </span>
           <span class="block font-mono text-xs">{@id}</span>
@@ -152,7 +153,7 @@ defmodule GearedWeb.SessionLive do
         />
       </section>
 
-      <.card :if={@anatomy} id="anatomy" title="Anatomy" synced={@synced}>
+      <.card :if={@anatomy} id="anatomy" title="Timeline" synced={@synced}>
         <GearedWeb.Anatomy.anatomy id="anatomy-chart" anatomy={@anatomy} />
       </.card>
 
@@ -229,7 +230,7 @@ defmodule GearedWeb.SessionLive do
   defp fact(assigns) do
     ~H"""
     <div class="min-w-0 rounded-2xl border border-border bg-card p-4">
-      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+      <div class="text-sm font-medium text-muted-foreground">
         {@label}
       </div>
       <div class="mt-1.5 truncate text-xl font-bold">{@value}</div>

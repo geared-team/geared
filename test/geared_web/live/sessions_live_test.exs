@@ -79,6 +79,7 @@ defmodule GearedWeb.SessionsLiveTest do
     sessions("web", [{"w1", "ana@acme.com", 1.0}, {"w2", "bo@acme.com", 2.0}])
     sessions("api", [{"a1", "cy@acme.com", 4.0}])
     commit("w1")
+    Geared.AccountsFixtures.team_fixture("web")
 
     {:ok, view, _html} = live(conn, ~p"/sessions?range=7d")
     assert Enum.sort(row_ids(view)) == ["session-a1", "session-w1", "session-w2"]

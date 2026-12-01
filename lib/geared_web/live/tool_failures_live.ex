@@ -68,8 +68,9 @@ defmodule GearedWeb.ToolFailuresLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Tool failures">
-        {title(@scope)}
+      <.page_header>
+        Tool failures
+        <:line>{title(@scope)}</:line>
         <:subtitle>
           {DateRange.label(@range)}. The agent sends an error type with a failed tool call, such as ShellError. Geared groups the spellings of one type into one kind, and never stores the error message.
         </:subtitle>

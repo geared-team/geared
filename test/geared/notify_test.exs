@@ -140,7 +140,7 @@ defmodule Geared.NotifyTest do
 
       alerts = alerts(Notify.due(~U[2026-11-20 12:00:00Z]))
 
-      assert Enum.count(texts(alerts), &(&1 =~ "All teams spent $60.00")) == 2
+      assert Enum.count(texts(alerts), &(&1 =~ "The org spent $60.00")) == 2
       assert Enum.count(texts(alerts), &(&1 =~ "Team data spent $30.00")) == 2
       assert length(alerts) == 4
       assert Enum.all?(alerts, &(&1.webhook == @webhook and &1.setting.id == global.id))
@@ -268,9 +268,10 @@ defmodule Geared.NotifyTest do
     assert Slack.classify(%Req.TransportError{reason: :timeout}) == {:retry, ":timeout", nil}
   end
 
-  test "the digest says what the home page says for the same data", %{conn: conn} do
-    now = DateTime.utc_now()
-    # The data covers the previous 7 days, so the answers have a change.
+  test "the digest leads with the totals of the home page, then the ratios, in plain words",
+       %{conn: conn} do
+    now = DateTime.utc_now(:second)
+    # The data covers the previous 7 days, so the totals have a change.
     # The turns are shorter than the cap of 15 minutes, so all their time
     # is human time.
     session("old", "platform", 1.0, DateTime.add(now, -20 * 86_400))
@@ -279,64 +280,52 @@ defmodule Geared.NotifyTest do
     session("now", "platform", 30.0, DateTime.add(now, -2 * 3600), 600.0)
     merged_pr("now", 2, DateTime.add(now, -3600))
 
-    digest = Notify.digest("platform")
-    [ratio, friction, slip] = digest.answers
+    text = "platform" |> Notify.digest() |> Notify.Digest.text()
+    [head, findings] = String.split(text, "\n\nWhat to change:\n")
+
     # One delivery in each period is a low confidence base, so the fall of
-    # Leverage is within noise.
-    assert ratio.change == %{text: "↓ 50%", verdict: :noise}
+    # the changes per human hour is within noise.
+    assert head == """
+           Geared weekly digest: platform
 
+           The last 7 days, compared with the 7 days before. Spend is at API list price.
+
+           Delivered: 1 (↑ 0%, within noise), 0 of 1 change reverted or failed.
+           Spend: $30.00 (↑ 50%).
+           Human time: 0.2 h (↑ 100%).
+
+           Changes per human hour: 6.00 / h (1 change in 0.2 h, ↓ 50%, within noise, Low confidence: 1 change). Cost per change: $30.00 ($30.00 for 1 change, ↑ 50%, within noise, Low confidence: 1 change).\
+           """
+
+    assert findings =~ "Open the home page: #{GearedWeb.Endpoint.url()}/?range=7d&team=platform"
+    refute text =~ ~r/leverage|slip|escape/i
+
+    # Home shows the same values and changes on its cards.
     {:ok, view, _html} = live(conn, ~p"/?range=7d&team=platform")
+    assert has_element?(view, "#total-deliveries-value", "1")
+    assert has_element?(view, "#total-spend-value", "$30.00")
+    assert has_element?(view, "#total-human_hours-value", "0.2 h")
+    assert has_element?(view, "#total-spend-change", "↑ 50%")
+    assert has_element?(view, "#total-deliveries-leverage", "6.00 / h")
+    assert has_element?(view, "#total-deliveries-leverage-change", "↓ 50%, within noise")
+    assert has_element?(view, "#total-spend-cost_per_change", "$30.00")
 
-    for {id, answer} <- [ratio: ratio, friction: friction, slip: slip] do
-      assert has_element?(view, "##{id}", answer.sentence)
-      assert has_element?(view, "##{id}", answer.value)
-    end
-
-    assert has_element?(view, "#ratio-change", "↓ 50%, within noise")
-    assert has_element?(view, "#ratio-low-confidence", "Low confidence: 1 delivery")
-
-    text = Notify.Digest.text(digest)
-    assert text =~ ratio.sentence
-    assert text =~ "(Low confidence: 1 delivery) (↓ 50%, within noise, from the previous 7 days)"
-    assert text =~ "Leverage (deliveries of interactive sessions per human hour): "
-    assert text =~ GearedWeb.Endpoint.url() <> "/?range=7d&team=platform"
+    assert has_element?(
+             view,
+             "#total-deliveries-leverage-low-confidence",
+             "Low confidence: 1 change"
+           )
   end
 
-  test "the digest text shows the warning when the deliveries became smaller" do
-    numbers = fn ratio, median ->
-      %{
-        deliveries: 12,
-        autonomous_deliveries: 0,
-        human_hours: 4.0,
-        ratio: ratio,
-        median_size: median,
-        sized: 12,
-        spend: 120.0,
-        spend_per_delivery: 10.0,
-        idle_share: nil,
-        survival: nil,
-        rework: nil,
-        rejected: nil
-      }
-    end
+  test "without a delivery, the digest says why and has no ratio line" do
+    session("now", "platform", 30.0, DateTime.add(DateTime.utc_now(), -2 * 3600), 600.0)
 
-    answers =
-      GearedWeb.Answers.answers(
-        numbers.(3.0, 40),
-        numbers.(2.0, 100),
-        %{github: :ok, coverage: %{otel_sessions: 0, with_hook: 0}}
-      )
+    text = "platform" |> Notify.digest() |> Notify.Digest.text()
 
-    text =
-      Notify.Digest.text(%{
-        title: "Geared weekly digest: all teams",
-        answers: [Map.put(answers.ratio, :label, "Leverage")],
-        findings: [],
-        url: "http://localhost"
-      })
-
-    assert text =~ "Leverage: 3.00 / h"
-    assert text =~ "\nThe median size fell by 60%, so part of the rise in Leverage"
+    assert text =~ "Delivered: 0"
+    refute text =~ "reverted or failed"
+    refute text =~ GearedWeb.Metrics.name(:leverage)
+    assert text =~ "No agent pull request is linked yet."
   end
 
   test "the Slack payload of a real digest stays in the Block Kit limits" do
@@ -366,15 +355,20 @@ defmodule Geared.NotifyTest do
     digest = %{
       team: "a&b",
       title: "Geared weekly digest: a&b",
-      answers: [%{label: "Leverage", value: "–", sentence: "x < y", change: nil, caveat: nil}],
+      window: "The last 7 days.",
+      totals: [%{name: "Spend", value: "$1.00", change: nil, extra: nil}],
+      ratios: [],
+      notes: ["x < y"],
       findings: [%{title: "Allow <tool>", detail: "d", url: "http://localhost:4002/permissions"}],
       url: "http://localhost:4002/?range=7d"
     }
 
     payload = Notify.Digest.slack(digest)
     texts = for %{text: %{text: t}} <- payload.blocks, do: t
+    notes = for %{type: "context", elements: [%{text: t}]} <- payload.blocks, do: t
 
-    assert "*Leverage*: –\nx &lt; y" in texts
+    assert "*Spend*: $1.00." in texts
+    assert "x &lt; y" in notes
     assert "*<http://localhost:4002/permissions|Allow &lt;tool&gt;>*\nd" in texts
     assert payload.text =~ "x < y"
   end
@@ -479,6 +473,8 @@ defmodule Geared.NotifyTest do
   end
 
   test "the tool failure alert gates on calls, failures and the rise, once a day for each team" do
+    # The org uses teams, so each team gets its own alert.
+    {:ok, _} = Geared.Accounts.create_team(%{name: "platform"})
     setting(%{"team" => "platform", "slack_webhook" => @webhook})
     setting(%{"slack_webhook" => @webhook <> "all"})
     now = ~U[2026-11-20 12:00:00Z]
@@ -530,6 +526,7 @@ defmodule Geared.NotifyTest do
   end
 
   test "the silence alert fires once for each silence of each source" do
+    {:ok, _} = Geared.Accounts.create_team(%{name: "platform"})
     setting(%{"team" => "platform", "slack_webhook" => @webhook})
     now = ~U[2026-11-20 12:00:00Z]
     old = ~U[2026-11-15 18:00:00Z]
@@ -564,6 +561,54 @@ defmodule Geared.NotifyTest do
 
     assert [%{period: "claude_code otel 2026-11-21T13:01:00Z"}] =
              kind(Notify.due(~U[2026-11-25 14:00:00Z]), "silence")
+  end
+
+  test "without teams, the alerts are for the org, and old team names do not split them" do
+    setting(%{"slack_webhook" => @webhook})
+    now = ~U[2026-11-20 12:00:00Z]
+    before = ~U[2026-11-16 10:00:00Z]
+    today = ~U[2026-11-20 09:00:00Z]
+
+    # Each old token sends 12 Bash calls today, under the 20 calls of the
+    # gate. Together they pass it: 12 of 24 failed, up from 0 of 100.
+    for team <- ~w(platform data) do
+      tool_calls(team, "claude_code", "#{team}-1", "Bash", before, 50, 0)
+      tool_calls(team, "claude_code", "#{team}-2", "Bash", today, 12, 6)
+    end
+
+    # The two old tokens send 30 OpenTelemetry events each until 15
+    # November, under the 50 events of the gate. Together they pass it.
+    for team <- ~w(platform data) do
+      tool_calls(team, "codex", "#{team}-x", "Read", ~U[2026-11-15 18:00:00Z], 30, 0)
+    end
+
+    refute Geared.Accounts.teams?()
+    due = Notify.due(now)
+
+    assert [tool] = kind(due, "tool_failures")
+    assert %{team: nil, webhook: @webhook} = tool
+
+    assert tool.payload.text =~
+             "Tool failure alert: The org: Bash failed 50% of 24 calls in the last 24 hours, up from 0% of 100 calls in the 7 days before."
+
+    assert [silence] = kind(due, "silence")
+    assert %{team: nil, period: "codex otel 2026-11-15T18:00:30Z"} = silence
+    assert silence.payload.text =~ "Silence alert: The org: Codex sent no OpenTelemetry events"
+
+    # The signals of the home page follow the same rule.
+    filters = %{
+      teams: :all,
+      chosen_teams: nil,
+      visible: :all,
+      person: nil,
+      agent: nil,
+      since: DateTime.add(now, -7 * 86_400),
+      until: now
+    }
+
+    assert [%{id: "tool-none-Bash"}, %{id: "silent-none-codex-otel"}] =
+             GearedWeb.Review.alert_signals(filters, %{}, false, now)
+             |> Enum.filter(&(&1.id =~ ~r/^(tool|silent)-/))
   end
 
   test "each past month keeps the budget that it had" do

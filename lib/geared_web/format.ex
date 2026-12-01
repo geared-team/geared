@@ -32,7 +32,24 @@ defmodule GearedWeb.Format do
   """
   def usd(nil), do: "not priced"
   def usd(n) when n > 0 and n < 0.01, do: "<$0.01"
-  def usd(n), do: "$" <> :erlang.float_to_binary(n * 1.0, decimals: 2)
+  def usd(n) when n < 0, do: "-" <> usd(-n)
+
+  def usd(n) do
+    [whole, cents] = String.split(:erlang.float_to_binary(n * 1.0, decimals: 2), ".")
+    "$" <> group(whole) <> "." <> cents
+  end
+
+  @doc "Whole dollars with grouped thousands: \"$8,784\"."
+  def usd_whole(n), do: "$" <> group(Integer.to_string(round(n)))
+
+  defp group(digits) do
+    digits
+    |> String.reverse()
+    |> String.graphemes()
+    |> Enum.chunk_every(3)
+    |> Enum.map_join(",", &Enum.join/1)
+    |> String.reverse()
+  end
 
   @doc "Axis labels: whole dollars above $100, three decimals below $0.10."
   def usd_short(n) when n >= 100, do: "$#{round(n)}"

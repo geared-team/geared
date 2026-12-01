@@ -1,9 +1,9 @@
 defmodule Geared.Analytics.Practices do
   @moduledoc """
-  The practices of a person next to the median of their team, for the
-  coaching summary of the person page. No rank: the result has the share
-  of the person, the team median and the count of people, never the shares
-  of other people.
+  The practices of a person next to the median of their team, or of
+  everyone when the org does not use teams, for the coaching summary of
+  the person page. No rank: the result has the share of the person, the
+  median and the count of people, never the shares of other people.
 
   The base is the interactive main sessions of the window
   (`session_hours`, a subagent thread is part of its main session). A
@@ -43,27 +43,21 @@ defmodule Geared.Analytics.Practices do
   def all, do: Enum.map(@practices, fn {key, label} -> {Atom.to_string(key), label} end)
 
   @doc """
-  The practices of `person` in `team`, next to the team median. `filters`
-  are the access filters of the page: the person filter goes away and the
-  teams stay, so a member reads only the teams that they may see.
+  The practices of `person` in `team`, next to the median of the team.
+  With a nil team, the median is over everyone in the teams of `filters`:
+  the whole org without a team filter. `filters` are the access filters of
+  the page, and the person filter goes away.
 
   Returns `%{sessions, people, rows}`: the base sessions of the person,
-  the people of the team with a base session, and one row for each
+  the people of the group with a base session, and one row for each
   practice with `key`, `label`, `share` (nil when not collected), `known`
   (the base sessions of the person with the signal), `median` (nil
   without a share in the team) and `people` (the people with a share).
   """
   def compare(filters, person, team) do
     filters = %{filters | person: nil, teams: if(team, do: [team], else: filters.teams)}
-    key = {String.downcase(person), team}
-
-    people =
-      filters
-      |> sessions()
-      |> Enum.filter(fn {{_person, t}, _} -> t == team end)
-      |> Map.new()
-
-    own = Map.get(people, key, %{base: MapSet.new()})
+    people = sessions(filters)
+    own = Map.get(people, String.downcase(person), %{base: MapSet.new()})
 
     %{
       sessions: MapSet.size(own.base),
@@ -108,7 +102,7 @@ defmodule Geared.Analytics.Practices do
       else: (Enum.at(sorted, mid - 1) + Enum.at(sorted, mid)) / 2
   end
 
-  # For each `{person, team}`: `base`, the set of base sessions, and for
+  # For each person: `base`, the set of base sessions, and for
   # each practice `{known, flagged}`, the sets of sessions with the signal
   # and with the practice.
   defp sessions(filters) do
@@ -117,7 +111,7 @@ defmodule Geared.Analytics.Practices do
         "session_hours",
         filters,
         """
-        SELECT DISTINCT lower(person) AS person, team, root FROM rows
+        SELECT DISTINCT lower(person) AS person, root FROM rows
         WHERE events > 0 AND interactive AND person IS NOT NULL
         """
       )
@@ -125,7 +119,7 @@ defmodule Geared.Analytics.Practices do
     signals = signals(filters)
 
     base
-    |> Enum.group_by(&{&1.person, &1.team}, & &1.root)
+    |> Enum.group_by(& &1.person, & &1.root)
     |> Map.new(fn {key, roots} ->
       practices =
         Map.new(@practices, fn {name, _} ->

@@ -112,13 +112,14 @@ defmodule Geared.Analytics.People do
     counts for each team of their stage (`teams` of the stages).
   - `people`: the people of the team in an active stage (tried to daily).
   - `names`: the people in the `lapsed` and `not_started` stages, by
-    stage, in name order. Only a lead or an admin opens the people page,
-    and the filters hold only their teams, so the names go only to the
-    leads of the team and to the admins.
+    stage, in name order. Only a lead or an admin opens the people page.
   - `coverage`: the people of the team roster (`team_members`) in the
     `regular` or `daily` stage, divided by the roster. `:no_roster` when
     the team has no roster.
-  - `persons`: the stage of each person, by lower case email.
+
+  `everyone` is one row of the same shape for all people, each person
+  once, for an org without teams. `persons` is the stage of each person,
+  by lower case email.
   """
   def adoption(filters, extra \\ []) do
     rosters = rosters(filters)
@@ -133,24 +134,24 @@ defmodule Geared.Analytics.People do
       (Map.keys(teams) ++ Map.keys(rosters))
       |> Enum.uniq()
       |> Enum.sort_by(&{is_nil(&1), &1})
-      |> Enum.map(fn team ->
-        ps = Map.get(teams, team, [])
-        counts = Enum.frequencies_by(ps, & &1.stage)
+      |> Enum.map(&row(&1, Map.get(teams, &1, []), coverage(Map.get(rosters, &1), persons)))
 
-        %{
-          team: team,
-          people: Enum.count(ps, &(&1.stage in Stages.active_stages())),
-          stages: Map.new(Stages.stages(), &{&1, Map.get(counts, &1, 0)}),
-          names:
-            Map.new(~w(lapsed not_started), fn stage ->
-              {stage,
-               ps |> Enum.filter(&(&1.stage == stage)) |> Enum.map(& &1.person) |> Enum.sort()}
-            end),
-          coverage: coverage(Map.get(rosters, team), persons)
-        }
-      end)
+    %{teams: rows, everyone: row(nil, Map.values(persons), :no_roster), persons: persons}
+  end
 
-    %{teams: rows, persons: persons}
+  defp row(team, ps, coverage) do
+    counts = Enum.frequencies_by(ps, & &1.stage)
+
+    %{
+      team: team,
+      people: Enum.count(ps, &(&1.stage in Stages.active_stages())),
+      stages: Map.new(Stages.stages(), &{&1, Map.get(counts, &1, 0)}),
+      names:
+        Map.new(~w(lapsed not_started), fn stage ->
+          {stage, ps |> Enum.filter(&(&1.stage == stage)) |> Enum.map(& &1.person) |> Enum.sort()}
+        end),
+      coverage: coverage
+    }
   end
 
   defp coverage(nil, _persons), do: :no_roster
@@ -204,42 +205,6 @@ defmodule Geared.Analytics.People do
     end)
   end
 
-  @doc """
-  The sessions of each person in the window, with start, end and agent, and
-  the times of their commits and of the links to pull requests that merged.
-  For the session loom. A subagent thread is part of its main session.
-  """
-  def loom(filters) do
-    sessions =
-      Rollups.all(
-        "session_hours",
-        filters,
-        """
-        SELECT root AS id, person, max(agent) AS agent, min(first) AS start, max(last) AS finish
-        FROM rows WHERE events > 0 GROUP BY root, person
-        """
-      )
-      |> Enum.map(&%{&1 | start: utc(&1.start), finish: utc(&1.finish)})
-
-    ids = Enum.map(sessions, & &1.id)
-
-    marks =
-      from(e in Event,
-        left_join: p in Geared.Outcomes.PullRequest,
-        on: e.kind == "pull_request" and p.url == fragment("?->>'url'", e.data),
-        where:
-          e.session_id in ^ids and
-            (e.kind == "commit" or (e.kind == "pull_request" and p.state == "merged")),
-        select: {e.session_id, e.kind, e.time}
-      )
-      |> Repo.all()
-      |> Enum.group_by(&elem(&1, 0), fn {_, kind, time} -> {kind, time} end)
-
-    sessions
-    |> Enum.map(&Map.put(&1, :marks, Map.get(marks, &1.id, [])))
-    |> Enum.group_by(& &1.person)
-  end
-
   # The versioned threshold of the low confidence label (`config.exs`).
   @low_confidence Application.compile_env!(:geared, :low_confidence)
   @min_deliveries @low_confidence[:events]
@@ -248,7 +213,9 @@ defmodule Geared.Analytics.People do
   @doc """
   Leverage, Cost and Slip of each person in the filters, from
   `Geared.Analytics.Overview.by_person/1`, so a person has the same
-  numbers as on the person page. Each row also has:
+  numbers as on the person page. Every person with a session in the
+  window has a row (`Geared.Analytics.Overview.blank_person/1` without a
+  delivery, human time or spend). Each row also has:
 
   - `sessions`: the sessions of the person in the window.
   - `previous`: the row of the person in the previous window of the same
@@ -297,8 +264,18 @@ defmodule Geared.Analytics.People do
       )
       |> Map.new(&{&1.person, &1.sessions})
 
-    for row <- Overview.by_person(filters, human[{filters.since, filters.until}]),
-        do: Map.put(row, :sessions, Map.get(sessions, row.person, 0))
+    rows = Overview.by_person(filters, human[{filters.since, filters.until}])
+    known = MapSet.new(rows, & &1.person)
+
+    # Every person with a session has a row, also without a delivery,
+    # human time or spend.
+    blank =
+      for {person, _} <- sessions,
+          person != nil,
+          not MapSet.member?(known, person),
+          do: Overview.blank_person(person)
+
+    for row <- rows ++ blank, do: Map.put(row, :sessions, Map.get(sessions, row.person, 0))
   end
 
   @doc """
@@ -360,21 +337,24 @@ defmodule Geared.Analytics.People do
   end
 
   @doc """
-  The median cost per delivered change of the people of `team` in the
-  filters, over the people with a delivery, and the count of those people:
-  `%{median, people}`. The person filter goes away. A person without a
-  team has no team median.
+  The medians of the ratios of the people of `team` in the filters, for
+  the coaching summary of the person page: `%{leverage: %{median, people},
+  cost_per_change: %{median, people}}`. Each median is over the people with
+  a value, and `people` is their count. The person filter goes away, and
+  the sessions without a person do not count. A nil team gives the medians
+  over everyone in the teams of the filters. No rank: the result has no
+  value of another person.
   """
-  def team_cost(_filters, nil), do: %{median: nil, people: 0}
-
-  def team_cost(filters, team) do
-    costs =
-      %{filters | person: nil, teams: [team]}
+  def medians(filters, team) do
+    rows =
+      %{filters | person: nil, teams: if(team, do: [team], else: filters.teams)}
       |> Overview.by_person()
-      |> Enum.map(& &1.spend_per_delivery)
-      |> Enum.reject(&is_nil/1)
+      |> Enum.filter(& &1.person)
 
-    %{median: Practices.median(costs), people: length(costs)}
+    Map.new([leverage: :ratio, cost_per_change: :spend_per_delivery], fn {metric, field} ->
+      values = for r <- rows, v = Map.fetch!(r, field), v != nil, do: v
+      {metric, %{median: Practices.median(values), people: length(values)}}
+    end)
   end
 
   @doc "The agent pull requests from the sessions of one person, newest first."

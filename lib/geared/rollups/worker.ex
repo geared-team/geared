@@ -7,6 +7,11 @@ defmodule Geared.Rollups.Worker do
   `config :geared, Geared.Rollups.Worker, enabled: false` turns it off. The
   test configuration does that: pages give the same result without the
   job, and tests call `Geared.Rollups.run/0` themselves.
+
+  The worker sends its queries through its own small pool of `Geared.Repo`
+  with no query timeout. One day of history on a large install can take
+  longer than the default timeout of 15 s, and a timeout would make the
+  worker build the same day again on every tick.
   """
 
   use GenServer
@@ -24,6 +29,8 @@ defmodule Geared.Rollups.Worker do
 
   @impl true
   def init(opts) do
+    {:ok, _} = Geared.Repo.start_link(name: __MODULE__.Repo, pool_size: 2, timeout: :infinity)
+    Geared.Repo.put_dynamic_repo(__MODULE__.Repo)
     interval = Keyword.get(opts, :interval, 2_000)
     Process.send_after(self(), :tick, interval)
     {:ok, interval}

@@ -2,6 +2,20 @@
 
 This document describes how Geared keeps the pages fast with the data of a real company. The targets are 500 ms at 30 days and 1.5 s at 90 days. Step 0 (section 3) and the rollup tables (sections 4 to 9) exist. Section 11 has the timings with the rollups. Section 12 adds the day rows and the first links of pull requests. Section 14 has the timings of the flow charts, the attention page and the labels page. Section 16 has the human segments, the old and the new human hours, and their timings. Section 17 has the skills page. Section 18 has the cost charts, and section 19 the per-person numbers. Section 20 has the timings of the team weeks: the change impact, the parallel sessions and the drivers page.
 
+The sections are a log. Each timing names the route of the page at the time of the measure, and later work moved these pages (Nov 29 and 30, 2026). The old routes redirect to the new pages:
+
+| Route in the log | Page today |
+|---|---|
+| `/usage` | Spend, `/spend` |
+| `/people` | Adoption, `/adoption`. The person pages keep `/people/:person` |
+| `/outcomes` | Delivery, `/delivery` |
+| `/configs`, `/drivers` | Practices, `/practices` |
+| `/skills`, `/mcp` | Toolset, `/toolset` (`?kind=skill`, `?kind=mcp`) |
+| `/health` | Data health, `/data-health` |
+| `/review` | Home, `/` |
+
+The cost and quality quadrant of `/outcomes` (section 18), the cost flow and slip flow Sankeys (section 14) and the agent fleet of `/people?view=team` (section 19) are no longer in the product. Their timings stay as a record.
+
 ## 1. Measured timings
 
 The data comes from `priv/repo/scale_seeds.exs`: 200 people in 15 teams, 180 days, 119,793 sessions, 13.3 M events, 320,000 metric points, 440,000 payloads, 42,200 pull requests. The database is 8.8 GB. The laptop has 10 cores and 16 GB of memory. PostgreSQL 17 runs with its default server settings (`shared_buffers` 128 MB). The seed puts the tables in time order at the end, as real ingest does.

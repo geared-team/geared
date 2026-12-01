@@ -10,7 +10,7 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
 
   # One interactive Claude Code session of `email`: a prompt `hours_ago`
   # hours before now, a model request `seconds` later and one call of each
-  # tool in `tools`.
+  # tool in `tools`. A tool "Skill:name" is a Skill tool call of the skill.
   defp session(id, email, hours_ago, tools, seconds \\ 600) do
     at = DateTime.add(DateTime.utc_now(), -hours_ago * 3600)
 
@@ -28,11 +28,24 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
         record.("api_request", seconds, [attr("request_id", "r-#{id}"), attr("cost_usd", "2.0")])
       ] ++
         for {tool, i} <- Enum.with_index(tools) do
-          record.("tool_result", 30 + i, [
-            attr("tool_name", tool),
-            attr("success", "true"),
-            attr("tool_use_id", "#{id}-#{i}")
-          ])
+          skill =
+            case tool do
+              "Skill:" <> name ->
+                [attr("tool_parameters", Jason.encode!(%{"skill_name" => name}))]
+
+              _ ->
+                []
+            end
+
+          record.(
+            "tool_result",
+            30 + i,
+            [
+              attr("tool_name", hd(String.split(tool, ":"))),
+              attr("success", "true"),
+              attr("tool_use_id", "#{id}-#{i}")
+            ] ++ skill
+          )
         end
 
     Ingest.ingest("logs", %{
@@ -86,6 +99,31 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     })
   end
 
+  defp filters do
+    now = DateTime.utc_now()
+    %{since: DateTime.add(now, -7 * 86_400), until: now, teams: :all, person: nil, agent: nil}
+  end
+
+  test "table/2: each skill that a session ran is a comparison of the sessions that ran it" do
+    session("k1", "ana@acme.dev", 3, ["Skill:review", "Edit"])
+    session("k2", "bo@acme.dev", 4, ["Skill:review", "Skill:deploy", "Edit"])
+    session("k3", "cy@acme.dev", 5, ["Edit"])
+    # k4 has no tool call, so it has no signal of a skill.
+    session("k4", "di@acme.dev", 6, [])
+    merged("k1", 1)
+
+    rows = SessionDrivers.table(filters())
+    review = Enum.find(rows, &(&1.key == "skill-review"))
+    deploy = Enum.find(rows, &(&1.key == "skill-deploy"))
+
+    # review has the most sessions, so it comes first of the skills.
+    assert Enum.find_index(rows, &(&1 == review)) < Enum.find_index(rows, &(&1 == deploy))
+    assert %{kind: :skill, label: "review", known: 3} = review
+    assert %{with: %{sessions: 2, deliveries: 1}, without: %{sessions: 1}} = review
+    assert %{known: 3, with: %{sessions: 1}, without: %{sessions: 2}} = deploy
+    assert {:sessions, _, _} = review.gate
+  end
+
   test "sessions/1: the work type, the signals, the deliveries and the human time of each session" do
     # a1 and a2 of ana run at the same time. a1 edits a file and merges a
     # pull request. a3 only reads, alone, a day later.
@@ -95,6 +133,19 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     merged("a1", 1)
     hook_prompt("a1", 3, "plan", "100-499")
     hook_prompt("a3", 27, "default", "20-99")
+
+    # The SessionStart hook of a1 sends its configuration.
+    Ingest.hook(
+      %{
+        "session_id" => "a1",
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{"CLAUDE.md" => "0123456789abcdef"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3 * 3600))}"
+      }
+    )
 
     now = DateTime.utc_now()
 
@@ -119,6 +170,9 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     assert %{plan: true, prompt_length: 3} = rows["a1"].signals
     assert %{plan: false, prompt_length: 2} = rows["a3"].signals
     refute Map.has_key?(rows["a2"].signals, :plan)
+    # The fingerprint joins the session, so a configuration group sees it.
+    assert [_fingerprint] = rows["a1"].configs
+    assert rows["a2"].configs == []
 
     # While a1 and a2 run, each one gets half of the time. So the sessions
     # add up to the human time of ana.

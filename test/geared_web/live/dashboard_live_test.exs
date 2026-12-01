@@ -5,7 +5,7 @@ defmodule GearedWeb.DashboardLiveTest do
   import Geared.Fixtures
 
   test "shows new telemetry without a reload", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=all&split=model")
     assert has_element?(view, "#empty")
 
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
@@ -13,15 +13,22 @@ defmodule GearedWeb.DashboardLiveTest do
     Phoenix.PubSub.broadcast(Geared.PubSub, Geared.Activity.topic(), {:ingested, "logs"})
 
     refute has_element?(view, "#empty")
-    assert has_element?(view, "#models", "claude-haiku-5-5")
-    assert has_element?(view, "#stat-cost", "$0.01")
-    assert has_element?(view, "#chart-tokens svg")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-table", "claude-haiku-5-5")
+
+    assert has_element?(
+             view,
+             "#answer-text",
+             "Spend was <$0.01 at API list price in all the data."
+           )
+
+    assert has_element?(view, "#chart-cost svg")
   end
 
-  test "the usage page and the person page open on the last 30 days", %{conn: conn} do
+  test "the spend page and the person page open on the last 30 days", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
-    for path <- [~p"/usage", ~p"/people/ana@acme.dev"] do
+    for path <- [~p"/spend", ~p"/people/ana@acme.dev"] do
       {:ok, view, _html} = live(conn, path)
       assert has_element?(view, "#range-30d[aria-current]")
     end
@@ -30,76 +37,46 @@ defmodule GearedWeb.DashboardLiveTest do
   test "shows a change only when data covers the previous period", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=30d")
-    refute has_element?(view, "#stat-cost", "new")
-  end
-
-  test "counts the pull requests of the hook links and their lines from GitHub", %{conn: conn} do
-    url = "https://github.com/acme/api/pull/4242"
-
-    Geared.Ingest.hook(
-      %{
-        "session_id" => "s-output",
-        "tool_use_id" => "t-output",
-        "tool_input" => %{"command" => "gh pr create --fill"},
-        "tool_response" => %{"stdout" => url}
-      },
-      %{"x-geared-agent" => "claude_code"}
-    )
-
-    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
-    assert has_element?(view, "#stat-output", "0 / 1")
-    refute has_element?(view, "#stat-output", "lines")
-
-    pull_request!(%{
-      url: url,
-      repo: "acme/api",
-      number: 4242,
-      state: "open",
-      additions: 10,
-      deletions: 2,
-      opened_at: DateTime.utc_now(:second),
-      synced_at: DateTime.utc_now(:second)
-    })
-
-    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
-    assert has_element?(view, "#stat-output", "+10 / -2 lines")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
+    refute has_element?(view, "#answer-text", "than the 30 days before")
+    assert has_element?(view, "#freshness", "The data does not cover the period before")
   end
 
   test "filters by agent", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
     Geared.Ingest.ingest("logs", otlp("codex_logs"))
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=all")
-    assert has_element?(view, "#models", "Codex")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=all&split=model")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-table", "Codex")
 
     view |> element("#agent-claude_code") |> render_click()
-    refute has_element?(view, "#models", "Codex")
+    render_async(view, 5_000)
+    refute has_element?(view, "#spend-table", "Codex")
   end
 
-  test "shows the month against the budget and the activity calendar", %{conn: conn} do
+  test "shows the month against the budget", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
     {:ok, _} = Geared.Notify.save_setting(%{"budget_usd" => "10"})
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=30d")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
     # The two cards load after the page.
-    render_async(view)
+    render_async(view, 5_000)
     assert has_element?(view, "#burn-summary", "$10.00 budget")
     assert has_element?(view, "#burn svg")
     # The fixture spend is on one day: too little history for a forecast.
     assert has_element?(view, "#burn-thin", "Forecast needs 2 weeks of data. It has")
     assert has_element?(view, "#outlook-month", "needs 8 more weeks of data")
-    assert has_element?(view, "#calendar-agent svg")
-    assert has_element?(view, "#calendar-human svg")
-    assert has_element?(view, "#calendar-off-hours", "Overnight and weekend agent time")
+    assert has_element?(view, "#answer-forecast", "of the $10.00 budget is spent in")
     assert has_element?(view, "#budget-months-all tbody tr", "$10.00")
   end
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
   # A priced Claude Code request with 1,000 tokens.
-  defp claude_request(session, team, cost) do
+  defp claude_request(session, team, cost, email \\ nil) do
     resource = if team, do: %{"attributes" => [attr("team.name", team)]}, else: %{}
+    person = if email, do: [attr("user.email", email)], else: []
 
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
@@ -117,6 +94,7 @@ defmodule GearedWeb.DashboardLiveTest do
                     attr("model", "claude-sonnet-5-5"),
                     attr("cost_usd", "#{cost}"),
                     attr("input_tokens", "1000")
+                    | person
                   ]
                 }
               ]
@@ -127,9 +105,161 @@ defmodule GearedWeb.DashboardLiveTest do
     })
   end
 
+  # The text of each cell of the main table, row by row.
+  defp rows(conn, split) do
+    {:ok, view, _html} = live(conn, "/spend?range=7d" <> split)
+    render_async(view, 5_000)
+
+    for tr <- view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("#spend-table tr") do
+      for cell <- LazyHTML.query(tr, "th, td"), do: cell |> LazyHTML.text() |> String.trim()
+    end
+  end
+
+  # The rows of the cards that the table replaced, read from the page
+  # before the change (commit cfcc999), with the same fixture.
+  test "each breakdown keeps the numbers of the card that it replaced", %{conn: conn} do
+    claude_request("c1", "platform", 3.0, "ana@acme.dev")
+    claude_request("c2", nil, 1.0)
+    claude_request("c3", nil, 0.5, "bo@acme.dev")
+    Geared.AccountsFixtures.team_fixture("platform")
+    url = "https://github.com/acme/api/pull/7"
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "c1",
+        "tool_use_id" => "c1-pr",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url}
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-repo" => "git@github.com:acme/api.git"}
+    )
+
+    now = DateTime.utc_now(:second)
+
+    pull_request!(%{
+      url: url,
+      repo: "acme/api",
+      number: 7,
+      state: "merged",
+      title: "Fix the cache",
+      issue_keys: ["ENG-7", "ENG-8"],
+      opened_at: DateTime.add(now, -1800),
+      merged_at: DateTime.add(now, -600),
+      closed_at: DateTime.add(now, -600),
+      synced_at: now
+    })
+
+    assert rows(conn, "") == [
+             ["Person", "Spend (USD)", "Share of spend (%)"],
+             ["ana@acme.dev", "$3.00", "66.7%"],
+             ["bo@acme.dev", "$0.50", "11.1%"],
+             ["Unassigned", "$1.00", "22.2%"]
+           ]
+
+    assert rows(conn, "&split=model") == [
+             ["Model", "Agent", "Tokens", "Spend (USD)"],
+             ["claude-sonnet-5-5", "Claude Code", "3.0k", "$4.50"],
+             ["Unassigned", "–", "–", "$0.00"]
+           ]
+
+    assert rows(conn, "&split=repo") == [
+             ["Repository", "Sessions", "Spend (USD)", "Share of spend (%)"],
+             ["acme/api", "1", "$3.00", "66.7%"],
+             ["Unassigned", "–", "$1.50", "33.3%"],
+             ["All sessions", "", "$4.50", ""]
+           ]
+
+    assert rows(conn, "&split=agent") == [
+             ["Agent", "Sessions", "Spend (USD)", "Share of spend (%)"],
+             ["Claude Code", "3", "$4.50", "100.0%"],
+             ["Unassigned", "–", "$0.00", "0.0%"],
+             ["All sessions", "", "$4.50", ""]
+           ]
+
+    assert rows(conn, "&split=issue") == [
+             ["Issue", "Pull requests", "Merged", "Spend (USD)"],
+             ["ENG-7", "1", "1", "$1.50"],
+             ["ENG-8", "1", "1", "$1.50"]
+           ]
+
+    assert rows(conn, "&split=team") == [
+             ["Team", "Spend (USD)", "Share of spend (%)"],
+             ["platform", "$3.00", "66.7%"],
+             ["Unassigned", "$1.50", "33.3%"]
+           ]
+
+    # The export follows the switch and keeps the footer rows last.
+    csv = conn |> get("/export/spend?range=7d&split=issue") |> response(200)
+    assert csv =~ "Issue,Pull requests,Merged,Spend (USD)\r\nENG-7,1,1,1.5\r\nENG-8,1,1,1.5\r\n"
+
+    csv = conn |> get("/export/spend?range=7d&split=repo&sort=spend&dir=asc") |> response(200)
+    assert csv =~ "acme/api,1,3.0,66.6"
+    assert csv =~ ~r/Unassigned,,1.5,33.3\d*\r\nAll sessions,,4.5,\r\n$/
+  end
+
+  test "the switch keeps the drill links and resets the sort", %{conn: conn} do
+    claude_request("p1", nil, 3.0, "ana@acme.dev")
+
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d&sort=spend&dir=asc")
+    render_async(view, 5_000)
+    assert has_element?(view, ~s(#spend-ana-acme-dev a[href="/people/ana%40acme.dev?range=7d"]))
+    assert has_element?(view, ~s(#costliest-sessions[href*="sort=cost"]))
+
+    view |> element("#split-model") |> render_click()
+    assert_patch(view, "/spend?range=7d&split=model")
+    render_async(view, 5_000)
+
+    assert has_element?(
+             view,
+             ~s(#spend-claude-sonnet-5-5-claude_code a[href*="/sessions?"][href*="model=claude-sonnet-5-5"])
+           )
+
+    assert has_element?(view, "#spend-table-export[href*=\"split=model\"]")
+
+    # The rows of the old breakdown never render with the columns of the
+    # new one, also before the new rows load.
+    for split <- ~w(issue person repo agent model) do
+      view |> element("#split-#{split}") |> render_click()
+      render_async(view, 5_000)
+      assert has_element?(view, "#split-#{split}[aria-current]")
+    end
+  end
+
+  test "the spend by person ends with Unassigned and exports, and a member sees no other person",
+       %{conn: conn} do
+    claude_request("p1", nil, 3.0, "ana@acme.dev")
+    claude_request("p2", nil, 1.0)
+    {:ok, _} = Geared.Seats.save(%{"claude_code" => "3"})
+
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-table tbody tr:first-child", "ana@acme.dev")
+    assert has_element?(view, "#spend-table tbody tr:first-child", "$3.00")
+    assert has_element?(view, "#spend-unassigned", "$1.00")
+    assert has_element?(view, "#spend-coverage", "75%")
+    assert has_element?(view, "#seats-claude_code", "3")
+
+    csv = conn |> get("/export/spend?range=7d") |> response(200)
+    assert csv =~ "ana@acme.dev,3.0,75.0"
+    assert csv =~ "Unassigned,1.0,25.0"
+
+    member = Geared.AccountsFixtures.user_fixture(email: "bo@acme.dev", role: "member")
+    member_conn = log_in_user(build_conn(), member)
+    {:ok, view, _html} = live(member_conn, ~p"/spend?range=7d")
+    render_async(view, 5_000)
+    assert has_element?(view, "#answer-text", "$4.00")
+    assert has_element?(view, "#spend-hidden")
+    refute has_element?(view, "#costliest-sessions")
+    refute render(view) =~ "ana@acme.dev"
+    assert member_conn |> get("/export/spend?range=7d") |> response(403)
+    # The other breakdowns have no person, so a member sees them.
+    assert member_conn |> get("/export/spend?range=7d&split=model") |> response(200)
+  end
+
   test "the cost tables end with Unassigned, and unpriced usage is never $0", %{conn: conn} do
     claude_request("c1", "platform", 3.0)
     claude_request("c2", nil, 1.0)
+    Geared.AccountsFixtures.team_fixture("platform")
 
     # A Codex request of a model without a list price has no cost.
     Geared.Activity.insert(Geared.Activity.Event, [
@@ -151,24 +281,59 @@ defmodule GearedWeb.DashboardLiveTest do
       "x-geared-agent" => "cursor"
     })
 
-    {:ok, view, _html} = live(conn, ~p"/usage?range=7d")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d&split=team")
+    render_async(view, 5_000)
 
     # $3.00 for platform and $1.00 Unassigned add up to the spend of $4.00.
-    assert has_element?(view, "#stat-cost", "$4.00")
-    assert has_element?(view, "#cost-by-team", "platform")
-    assert has_element?(view, "#cost-by-team", "$3.00")
-    assert has_element?(view, "#cost-by-team", "Unassigned")
-    assert has_element?(view, "#cost-by-team", "$1.00")
-    assert has_element?(view, "#team-coverage", "75%")
+    assert has_element?(view, "#answer-text", "$4.00")
+    assert has_element?(view, "#spend-platform", "$3.00")
+    assert has_element?(view, "#spend-unassigned", "$1.00")
+    assert has_element?(view, "#spend-coverage", "75%")
 
-    assert has_element?(view, "#models", "gpt-unlisted")
-    assert has_element?(view, "#models", "not priced")
-    assert has_element?(view, "#model-coverage", "100%")
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d&split=model")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-gpt-unlisted-codex", "not priced")
+    assert has_element?(view, "#spend-coverage", "100%")
 
     # 2,000 of the 4,000 tokens have a cost.
     assert has_element?(view, "#spend-priced-share", "50% of the tokens")
     assert has_element?(view, "#spend-priced-codex", "Codex: 1 session without a cost")
     assert has_element?(view, "#spend-priced-cursor", "Cursor: 1 session without a cost")
     refute has_element?(view, "#spend-priced-claude_code")
+  end
+
+  test "the cost split by repository and by agent ends with Unassigned", %{conn: conn} do
+    claude_request("c1", "platform", 3.0)
+    claude_request("c2", nil, 1.0)
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "c1",
+        "tool_use_id" => "toolu_c1",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[main a07bb86] x"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "git@github.com:acme/api.git",
+        "x-geared-head" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96"
+      }
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/spend?range=7d&split=repo")
+    render_async(view, 5_000)
+
+    # c2 has no repository: its $1.00 is Unassigned.
+    assert has_element?(view, "#spend-acme-api", "$3.00")
+    assert has_element?(view, "#spend-acme-api", "75.0%")
+    assert has_element?(view, "#spend-unassigned", "$1.00")
+    assert has_element?(view, "#spend-total", "$4.00")
+    assert has_element?(view, "#spend-coverage", "75%")
+
+    view |> element("#split-agent") |> render_click()
+    assert_patch(view, "/spend?range=7d&split=agent")
+    render_async(view, 5_000)
+    assert has_element?(view, "#spend-claude_code", "$4.00")
+    assert has_element?(view, "#spend-unassigned", "$0.00")
   end
 end

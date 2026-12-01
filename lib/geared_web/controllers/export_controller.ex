@@ -14,13 +14,15 @@ defmodule GearedWeb.ExportController do
   @tables %{
     "sessions" => {GearedWeb.SessionsLive, :person, "30d"},
     "waste" => {GearedWeb.WasteLive, :person, "30d"},
-    "pull-requests" => {GearedWeb.OutcomesLive, :team, "30d"},
+    "pull-requests" => {GearedWeb.DeliveryLive, :team, "30d"},
     "people" => {GearedWeb.PeopleLive, :person, "30d"},
-    "mcp-servers" => {GearedWeb.McpLive, :team, "30d"},
-    "mcp-tools" => {GearedWeb.McpLive, :team, "30d"},
+    "toolset" => {GearedWeb.ToolsetLive, :team, "30d"},
+    "permissions" => {GearedWeb.PermissionsLive, :team, "30d"},
+    "spend" => {GearedWeb.DashboardLive, :team, "30d"},
+    "supervision" => {GearedWeb.AttentionLive, :team, "30d"},
     "tool-failures" => {GearedWeb.ToolFailuresLive, :person, "30d"},
-    "configs" => {GearedWeb.ConfigsLive, :team, "30d"},
-    "config-groups" => {GearedWeb.ConfigsLive, :team, "30d"}
+    "configs" => {GearedWeb.PracticesLive, :team, "90d"},
+    "practices" => {GearedWeb.PracticesLive, :team, "90d"}
   }
 
   def show(conn, %{"table" => name} = params) do

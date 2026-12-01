@@ -118,7 +118,7 @@ defmodule Geared.Analytics.AttentionTest do
 
     groups = Analytics.configs(f) |> Enum.sort_by(& &1.sessions)
 
-    # One session is below the minimum and still shows its spend.
+    # A configuration with one session still shows its spend.
     assert [%{sessions: 1, spend_per_session: 2.0}, %{sessions: 5}] = groups
   end
 end

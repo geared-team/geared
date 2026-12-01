@@ -41,9 +41,11 @@ defmodule Geared.Analytics.Health do
   A viewer with a person filter gets their own row.
 
   One grouped query reads the events and metric points of the window
-  once (`sessions/1`). The window is at most the last 30 days of the
+  once (`sessions/2`). The window is at most the last 30 days of the
   filters (`window/1`): setup is a state of now, and a longer window
-  reads too many rows. The page shows only states, versions and times,
+  reads too many rows. The gap of one signal (`gap/2`) reads only the
+  event kinds that carry the signal and its chance, where a session
+  without them is unknown. The page shows only states, versions and times,
   never counts of use.
   """
 
@@ -122,9 +124,11 @@ defmodule Geared.Analytics.Health do
   `%{state: :present | :missing | :unknown, at: time or nil, missing:
   agents}`, where `missing` lists the agents that miss the signal.
   """
-  def rows(filters) do
+  def rows(filters), do: rows(filters, nil)
+
+  defp rows(filters, kinds) do
     filters = window(filters)
-    sessions = sessions(filters)
+    sessions = sessions(filters, kinds)
 
     people =
       sessions
@@ -244,13 +248,23 @@ defmodule Geared.Analytics.Health do
     end)
   end
 
+  # The event kinds that carry a signal and its chance. A session without a
+  # row of these kinds is unknown for the signal, so the gap of the signal
+  # reads only these rows. The other signals need every row of a session:
+  # their chance is any row or a session start.
+  @kinds %{
+    tool_details: ~w(tool_result),
+    prompt_features: ~w(prompt turn_start),
+    permission_mode: ~w(prompt turn_start)
+  }
+
   @doc """
   The people who miss `signal` in the filters and the people for whom it
   applies, as `{missing, applicable}`, for the cards that are empty
   without it.
   """
   def gap(filters, signal) do
-    {present, applicable} = filters |> rows() |> summary() |> Map.fetch!(signal)
+    {present, applicable} = filters |> rows(@kinds[signal]) |> summary() |> Map.fetch!(signal)
     {applicable - present, applicable}
   end
 
@@ -260,8 +274,9 @@ defmodule Geared.Analytics.Health do
 
   @detail_tools elem(Geared.Analytics.Attention.categories(), 1)
 
-  # One row for each session with a row in the window, in the filters.
-  defp sessions(filters) do
+  # One row for each session with a row in the window, in the filters. With
+  # `kinds`, only the events of those kinds count.
+  defp sessions(filters, kinds) do
     teams = if filters.teams == :all, do: nil, else: filters.teams
     tools = Enum.map_join(@detail_tools, ", ", &"'#{&1}'")
 
@@ -278,12 +293,8 @@ defmodule Geared.Analytics.Health do
         CASE WHEN kind = 'request' AND source = 'otel' THEN attributes->>'service.version' END AS version
       FROM events
       WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND ($5::text IS NULL OR agent = $5)
-      UNION ALL
-      SELECT session_id, time, true, false, false, false, false, false, false, false,
-        attributes->>'service.version'
-      FROM metric_points
-      WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND source = 'otel'
-        AND ($5::text IS NULL OR agent = $5)
+        #{kinds_sql(kinds)}
+      #{metric_points_sql(kinds)}
     ),
     e AS (
       SELECT session_id,
@@ -316,6 +327,23 @@ defmodule Geared.Analytics.Health do
       Enum.map(rows, fn row -> keys |> Enum.zip(Enum.map(row, &utc/1)) |> Map.new() end)
     end)
   end
+
+  # The metric points carry only OpenTelemetry and the version.
+  defp metric_points_sql(nil) do
+    """
+    UNION ALL
+    SELECT session_id, time, true, false, false, false, false, false, false, false,
+      attributes->>'service.version'
+    FROM metric_points
+    WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND source = 'otel'
+      AND ($5::text IS NULL OR agent = $5)
+    """
+  end
+
+  defp metric_points_sql(_kinds), do: ""
+
+  defp kinds_sql(nil), do: ""
+  defp kinds_sql(kinds), do: "AND kind IN (#{Enum.map_join(kinds, ", ", &"'#{&1}'")})"
 
   defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
   defp utc(value), do: value

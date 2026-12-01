@@ -13,15 +13,14 @@ defmodule GearedWeb.Layouts do
 
   # The pages without a group, above the groups, each with its icon for the
   # collapsed sidebar.
-  @nav_top [{"Home", "/", "hero-home"}]
+  @nav_top [{"Home", "/", "hero-home"}, {"Delivery", "/delivery", "hero-rocket-launch"}]
 
   # The icon of each group in the collapsed sidebar. A group without an
   # entry gets the last icon.
   @group_icons %{
-    "outcomes" => "hero-chart-bar-square",
     "people" => "hero-user-group",
     "cost" => "hero-banknotes",
-    "tooling" => "hero-wrench-screwdriver",
+    "improve" => "hero-wrench-screwdriver",
     "workspace" => "hero-cog-6-tooth"
   }
 
@@ -57,12 +56,8 @@ defmodule GearedWeb.Layouts do
 
   def app(assigns) do
     current = assigns.current_path || (assigns.range && assigns.range.path)
-    scope = assigns.current_scope
-    workspace = %{id: "workspace", label: "Workspace", pages: nav_tail(scope)}
-    groups = nav_groups(scope) ++ [workspace]
-
-    leaves =
-      for({_, path, _} <- @nav_top, do: path) ++ for(g <- groups, {_, path} <- g.pages, do: path)
+    groups = nav_groups(assigns.current_scope)
+    leaves = nav_paths(assigns.current_scope)
 
     {leaf, drill} = nav_place(current, leaves)
 
@@ -734,44 +729,47 @@ defmodule GearedWeb.Layouts do
     """
   end
 
-  # The pages, grouped by the question that they answer. Each group is a
-  # branch of the tree and each page is a leaf. The home page is above the
-  # groups (`@nav_top`). The drivers page is for admins and leads
-  # (`GearedWeb.UserAuth`).
+  # The pages, grouped by the step of the loop in `docs/vision.md`. Each
+  # group is a branch of the tree and each page is a leaf. Home and
+  # Delivery are above the groups (`@nav_top`). The practices page is for
+  # admins and leads (`GearedWeb.UserAuth`).
+  # The Workspace group is last.
   defp nav_groups(scope) do
-    drivers = if lead?(scope), do: [{"Drivers", "/drivers"}], else: []
+    practices = if lead?(scope), do: [{"Practices", "/practices"}], else: []
 
     [
-      {"outcomes", "Outcomes",
-       [
-         {"Delivery", "/delivery"},
-         {"Outcomes", "/outcomes"},
-         {"Changes", "/changes"}
-       ]},
       {"people", "People",
-       [
-         {"People", "/people"},
-         {"Sessions", "/sessions"},
-         {"Attention", "/attention"},
-         {"Skills", "/skills"}
-       ]},
-      {"cost", "Cost", [{"Usage", "/usage"}, {"Context", "/context"}]},
-      {"tooling", "Tooling",
-       [
-         {"Permissions", "/permissions"},
-         {"Configs", "/configs"},
-         {"MCP", "/mcp"},
-         {"Health", "/health"}
-       ] ++
-         drivers}
+       [{"Adoption", "/adoption"}, {"Attention", "/attention"}, {"Sessions", "/sessions"}]},
+      {"cost", "Cost", [{"Spend", "/spend"}, {"Context", "/context"}]},
+      {"improve", "Improve",
+       practices ++
+         [{"Toolset", "/toolset"}, {"Permissions", "/permissions"}, {"Changes", "/changes"}]},
+      {"workspace", "Workspace", nav_tail(scope)}
     ]
     |> Enum.map(fn {id, label, pages} -> %{id: id, label: label, pages: pages} end)
   end
 
+  @doc "The paths of every page in the navigation of `scope`, in the order of the tree."
+  def nav_paths(scope) do
+    for({_, path, _} <- @nav_top, do: path) ++
+      for(g <- nav_groups(scope), {_, path} <- g.pages, do: path)
+  end
+
+  # The Workspace pages that are forms, not answers to a question. They do
+  # not follow the page anatomy of `docs/vision.md`.
+  @forms ~w(/setup /settings /admin)
+
+  @doc """
+  The paths of the navigation of `scope` that follow the page anatomy:
+  every page except the forms of Workspace. A test checks that each one
+  has an answer line and a freshness line.
+  """
+  def answer_paths(scope), do: nav_paths(scope) -- @forms
+
   # The settings and admin pages are for admins (`GearedWeb.UserAuth`).
   defp nav_tail(scope) do
     admin = if admin?(scope), do: [{"Settings", "/settings"}, {"Admin", "/admin"}], else: []
-    [{"Setup", "/setup"} | admin]
+    [{"Setup", "/setup"}, {"Data health", "/data-health"} | admin]
   end
 
   # Drill pages have no entry of their own. The tree shows a drill page as
@@ -780,20 +778,31 @@ defmodule GearedWeb.Layouts do
   # is the name before the @ or the first 8 characters of the id. These
   # pages have their own path, so they name the page above them.
   @drill_parents %{
-    "/tool-failures" => {"/mcp", "Tool failures"},
-    "/waste" => {"/usage", "Waste"},
+    "/tool-failures" => {"/toolset", "Tool failures"},
+    "/waste" => {"/context", "Waste"},
     "/labels" => {"/attention", "Labels"}
   }
+
+  # A path below a page whose leaf has another path: a person page is
+  # under Adoption.
+  @prefix_parents %{"/people" => "/adoption"}
 
   # The leaf of the current page and the label of its drill child, or nil.
   defp nav_place(nil, _leaves), do: {nil, nil}
 
   defp nav_place(path, leaves) do
     case {path in leaves, Map.fetch(@drill_parents, path), String.split(path, "/", trim: true)} do
-      {true, _, _} -> {path, nil}
-      {_, {:ok, {parent, label}}, _} -> {parent, label}
-      {_, _, [first, id]} -> {"/" <> first, short_label(id)}
-      _ -> {nil, nil}
+      {true, _, _} ->
+        {path, nil}
+
+      {_, {:ok, {parent, label}}, _} ->
+        {parent, label}
+
+      {_, _, [first, id]} ->
+        {Map.get(@prefix_parents, "/" <> first, "/" <> first), short_label(id)}
+
+      _ ->
+        {nil, nil}
     end
   end
 
@@ -807,14 +816,16 @@ defmodule GearedWeb.Layouts do
   # One rule for each branch that the viewer can close: the head script of
   # root.html.heex and the .Sidebar hook keep the closed branches in the
   # `data-nav-closed` attribute of the root. The branch of the current page
-  # has no rule, so it is always open.
+  # has no rule, so it is always open. A saved id of a group that does not
+  # exist now, such as "outcomes" or "tooling", matches no rule, so an old
+  # saved state does not close or hide a group.
   defp closed_rules(groups) do
     for %{current?: false, id: id} <- groups, into: "" do
       ~s(:root[data-nav-closed~="#{id}"] [id="nav-#{id}"] { --nav-pages: none; --nav-chevron: -90deg }\n)
     end
   end
 
-  defp slug(label), do: String.downcase(label)
+  defp slug(label), do: label |> String.downcase() |> String.replace(" ", "-")
 
   # The drawer of the sidebar below the lg breakpoint. While it is open,
   # the page is inert, so the focus stays in the drawer. The focus goes

@@ -27,19 +27,18 @@ defmodule GearedWeb.AnswersTest do
 
   defp context(github \\ :ok, coverage \\ @full), do: %{github: github, coverage: coverage}
 
-  test "a full period gives a ratio, a cost per change and a survival, with changes" do
+  test "a full period gives a ratio and a cost per change, with changes" do
     now = numbers(deliveries: 20, human_hours: 10.0)
     before = %{now | ratio: 1.0, spend_per_delivery: 100.0}
     intervals = %{leverage: {0.5, 1.5}, cost_per_change: {-70.0, -30.0}}
     a = Answers.answers(now, before, Map.put(context(), :intervals, intervals))
 
     assert a.ratio.value == "2.00 / h"
-    assert a.ratio.sentence =~ "20 changes delivered for 10.0 h of human attention"
+    assert a.ratio.sentence =~ "20 changes delivered for 10.0 h of human time"
     assert a.ratio.change == %{text: "↑ 100%", verdict: :better}
     assert a.ratio.low_confidence == nil
     assert a.friction.value == "$50.00"
     assert a.friction.change == %{text: "↓ 50%", verdict: :better}
-    assert a.slip.sentence =~ "80% of the merged agent code is still in the default branch"
   end
 
   test "a change is within noise when its interval includes 0 or a period has few events" do
@@ -55,8 +54,8 @@ defmodule GearedWeb.AnswersTest do
     assert change.(now, %{before | deliveries: 9}, %{leverage: {0.5, 1.5}}).verdict == :noise
 
     few = Answers.answers(numbers([]), nil, context())
-    assert few.ratio.low_confidence == {8, "deliveries"}
-    assert few.friction.low_confidence == {8, "deliveries"}
+    assert few.ratio.low_confidence == {8, "changes"}
+    assert few.friction.low_confidence == {8, "changes"}
 
     short = Answers.answers(numbers(deliveries: 20, human_hours: 9.5), nil, context())
     assert short.ratio.low_confidence == {9, "human hours"}
@@ -106,7 +105,6 @@ defmodule GearedWeb.AnswersTest do
 
     assert no_merge.ratio.value == "–"
     assert no_merge.friction.value == "–"
-    assert no_merge.friction.sentence =~ "Agents spent $400.00 and delivered no agent change"
 
     no_human = Answers.answers(numbers(human_hours: 0.0, ratio: nil), nil, context())
     assert no_human.ratio.value == "8 delivered"
@@ -115,11 +113,11 @@ defmodule GearedWeb.AnswersTest do
     no_cost = Answers.answers(numbers(spend: 0.0, spend_per_delivery: nil), nil, context())
     assert no_cost.friction.value == "–"
 
-    nothing = Answers.answers(numbers(survival: nil, rework: nil, rejected: nil), nil, context())
+    nothing = Answers.answers(numbers([]), nil, context())
     assert nothing.slip.value == "–"
   end
 
-  test "the answers name the repositories with deployment data and the escape rule" do
+  test "the answer of the changes per human hour names the repositories with deployment data" do
     deployed =
       numbers(
         direct: 3,
@@ -132,52 +130,29 @@ defmodule GearedWeb.AnswersTest do
     assert a.ratio.sentence =~ "3 deliveries reached the default branch without a pull request"
     assert a.ratio.sentence =~ "4 of 5 changes in acme/web reached production"
     assert a.ratio.sentence =~ "1 other repository has no deployment data"
-    assert a.friction.sentence =~ "4 of 5 changes in acme/web reached production"
-    assert a.slip.sentence =~ "25% of the deliveries escaped: for the 5 in repositories"
 
     none =
       numbers(production: %{deliveries: 0, reached: 0, repos: [], repos_without: ["acme/api"]})
 
     assert Answers.answers(none, nil, context()).ratio.sentence =~ "cannot see which changes"
-
-    merge_only = numbers(escape: 0.5, escape_rules: %{production: 0, merge: 2})
-
-    assert Answers.answers(merge_only, nil, context()).slip.sentence =~
-             "escaped: reverted, or failed the checks on the merge commit"
   end
 
-  test "Slip compares the revert shares of agent and human changes only when both are known" do
-    baseline = %{agent: %{reverted: 0.04}, human: %{reverted: 0.02}}
-    a = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, baseline))
-
-    assert a.slip.sentence =~
-             "Agent changes were reverted 4% of the time, human changes 2%."
-
-    no_humans = %{agent: %{reverted: 0.04}, human: %{reverted: nil}}
-    b = Answers.answers(numbers([]), nil, Map.put(context(), :baseline, no_humans))
-    refute b.slip.sentence =~ "human"
-  end
-
-  test "Slip shows the escape rate, and a dash with a caveat when no change was delivered" do
-    rules = %{production: 0, merge: 8}
-    now = numbers(escape: 0.05, escape_rules: rules)
-    a = Answers.answers(now, numbers(escape: 0.1, escape_rules: rules), context())
+  test "the reverted or failed share has a value and a change, and a dash without a delivery" do
+    now = numbers(escape: 0.05)
+    a = Answers.answers(now, numbers(escape: 0.1), context())
 
     assert a.slip.value == "5%"
-    assert a.slip.sentence =~ "5% of the deliveries escaped"
     assert a.slip.change == %{text: "↓ 5.0 pts", verdict: :noise}
 
-    b = Answers.answers(numbers(deliveries: 0), nil, context())
+    b = Answers.answers(numbers(deliveries: 0, escape: nil), nil, context())
     assert b.slip.value == "–"
-    assert b.slip.caveat =~ "no escape rate"
-    assert b.slip.sentence =~ "80% of the merged agent code"
+    assert b.slip.change == nil
   end
 
   test "a hook missing on some machines adds a caveat, and no previous period gives no change" do
     a = Answers.answers(numbers([]), nil, context(:ok, %{otel_sessions: 4, with_hook: 3}))
 
     assert a.ratio.caveat =~ "Only 3 of 4"
-    assert a.friction.caveat =~ "undercounted"
     assert a.ratio.change == nil
   end
 
@@ -187,29 +162,22 @@ defmodule GearedWeb.AnswersTest do
       now = numbers(deliveries: 20, human_hours: 10.0, escape: 0.05)
       before = Map.merge(%{now | escape: 0.1}, before)
 
-      now
-      |> Answers.answers(before, Map.put(context(), :intervals, intervals))
-      |> Answers.overall("the 30 days before")
+      answers = Answers.answers(now, before, Map.put(context(), :intervals, intervals))
+      Answers.overall(now, answers)
     end
 
-    test "says yes when a number got better and none got worse" do
+    test "leads with the three totals and the cost of each change, then the ratios that moved" do
       o = overall(%{ratio: 1.0}, %{leverage: {0.5, 1.5}})
 
       assert o.tone == :better
 
       assert o.text ==
-               "Yes, more than in the 30 days before: Leverage is better at 2.00 / h, Cost is within noise at $50.00 and Slip is within noise at 5%."
+               "Agents delivered 20 changes for $400.00 and 10.0 h of your people. That is $50.00 for each change. Compared with the period before: more changes per human hour. The cost per change and the reverted or failed share moved too little to be sure."
+
+      assert overall(%{spend_per_delivery: 25.0}, %{cost_per_change: {0.5, 1.5}}).tone == :worse
     end
 
-    test "says less when a number got worse and none got better" do
-      o = overall(%{spend_per_delivery: 25.0}, %{cost_per_change: {0.5, 1.5}})
-
-      assert o.tone == :worse
-      assert o.text =~ "Less than in the 30 days before: "
-      assert o.text =~ "Cost is worse at $50.00"
-    end
-
-    test "says mixed when one number got better and a guardrail got worse" do
+    test "says mixed when one ratio got better and another got worse, and names only the ratios with a change in noise" do
       o =
         overall(%{ratio: 1.0, spend_per_delivery: 25.0}, %{
           leverage: {0.5, 1.5},
@@ -217,23 +185,38 @@ defmodule GearedWeb.AnswersTest do
         })
 
       assert o.tone == :mixed
-      assert o.text =~ "Mixed against the 30 days before: Leverage is better"
+
+      assert o.text =~
+               "Compared with the period before: more changes per human hour and a higher cost per change. The reverted or failed share moved too little to be sure."
+
+      noise = overall(%{ratio: 1.0}, %{})
+      assert noise.tone == :noise
+
+      assert noise.text =~
+               "Compared with the period before, the changes per human hour, the cost per change and the reverted or failed share moved too little to be sure."
+
+      # A ratio without a value in the period before has no change, so the
+      # sentence does not name it.
+      no_before = overall(%{ratio: nil}, %{})
+
+      assert no_before.text =~
+               "Compared with the period before, the cost per change and the reverted or failed share moved too little to be sure."
     end
 
-    test "says about as much when every change is within noise" do
-      o = overall(%{ratio: 1.0}, %{})
+    test "without a delivery, says what Spend and Human time were and names the next step" do
+      none = numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil)
+      overall = &Answers.overall(none, Answers.answers(none, nil, context(&1)))
 
-      assert o.tone == :noise
-      assert o.text =~ "About as much as in the 30 days before: Leverage is within noise"
-    end
+      no_token = overall.(:no_token)
+      assert no_token.tone == :none
 
-    test "says there is nothing to compare without a previous period, and names a number without a value" do
-      o = numbers(deliveries: 0) |> Answers.answers(nil, context()) |> Answers.overall(nil)
+      assert no_token.text ==
+               "Agents used $400.00 and 4.0 h of your people. Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged."
 
-      assert o.tone == :none
+      assert overall.(:no_links).text =~
+               "of your people. No agent pull request is linked yet. Install the hook"
 
-      assert o.text ==
-               "No change to compare yet: Leverage has no value, Cost has no value and Slip has no value."
+      refute overall.(:ok).text =~ "–"
     end
   end
 end

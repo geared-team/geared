@@ -5,8 +5,8 @@ defmodule Geared.Accounts.User do
   Roles:
 
   - `admin`: sees everything and manages people, teams and ingest tokens.
-  - `lead`: sees the data of their teams, people included.
-  - `member`: sees the aggregate pages of their teams and their own person page.
+  - `lead`: sees all data, every person included.
+  - `member`: sees the org totals on the aggregate pages and their own person page.
   """
 
   use Ecto.Schema

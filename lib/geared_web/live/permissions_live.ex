@@ -1,7 +1,10 @@
 defmodule GearedWeb.PermissionsLive do
   @moduledoc """
-  Shows which tools people approve by hand, and suggests allow rules that
-  would remove those prompts.
+  Which tool calls wait for an approval by hand? The page follows the page anatomy of
+  `docs/vision.md`: the approvals by hand with their change, the decisions
+  by hand and by rule, the edit decisions, the findings of the area (allow
+  rules for frequent prompts), and the decisions by command with a
+  suggested allow rule for each.
   """
 
   use GearedWeb, :live_view
@@ -9,32 +12,80 @@ defmodule GearedWeb.PermissionsLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
+  alias Geared.Analytics.Permissions
+  alias GearedWeb.{Answers, Leverage, Metrics, PageAnswer, Table}
 
   @impl true
   def mount(_params, _session, socket), do: {:ok, socket}
 
-  @impl true
-  def handle_params(params, _uri, socket) do
-    authorize(socket, params, :team, &load/1)
+  @doc "The columns of the decisions table and of its CSV export."
+  def columns do
+    [
+      %{key: nil, label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
+      %{key: nil, label: "Tool", numeric: false, csv: & &1.tool},
+      %{key: nil, label: "Command", numeric: false, csv: & &1.command},
+      %{key: nil, label: "Approved by hand", numeric: true, csv: & &1.by_user},
+      %{key: nil, label: "Sessions with these approvals", numeric: true, csv: & &1.sessions},
+      %{key: nil, label: "Rejected by hand", numeric: true, csv: & &1.rejected_by_user},
+      %{key: nil, label: "Rejected by a rule", numeric: true, csv: & &1.rejected_by_rule},
+      %{key: nil, label: "Allowed by a rule", numeric: true, csv: & &1.automatic},
+      %{key: nil, label: "Suggested allow rule", numeric: false, csv: & &1.suggestion}
+    ]
   end
 
-  defp load(socket) do
-    filters =
-      DateRange.filters(socket.assigns.range, socket.assigns.access,
-        all_since: ~U[1970-01-01 00:00:00Z]
-      )
+  @doc "All rows of the decisions table for the CSV export."
+  def export(range, access, _params),
+    do: {:ok, "permissions", columns(), decision_rows(filters(range, access))}
 
-    rows = Analytics.permissions(filters)
+  # All time also reads the decisions older than the raw rows.
+  defp filters(range, access),
+    do: DateRange.filters(range, access, all_since: ~U[1970-01-01 00:00:00Z])
 
-    assign(socket,
-      rows: Enum.map(rows, &Map.put(&1, :suggestion, Analytics.Permissions.suggestion(&1))),
+  defp decision_rows(filters) do
+    for row <- Analytics.permissions(filters),
+        do: Map.put(row, :suggestion, Permissions.suggestion(row))
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    authorize(socket, params, :team, &load(&1, params))
+  end
+
+  defp load(socket, params) do
+    %{range: range, access: access} = socket.assigns
+    filters = filters(range, access)
+    rows = decision_rows(filters)
+    approvals = Permissions.approvals_by_hand(filters)
+    previous = PageAnswer.previous(filters, &Permissions.approvals_by_hand/1)
+    measures = Analytics.measures(filters)
+    {page, table} = Table.slice(rows, Table.params(params, columns(), {nil, "desc"}))
+
+    socket
+    |> assign(
+      rows: page,
+      table: table,
       totals: totals(rows),
+      compared: previous != nil,
+      answer:
+        Answers.permissions(
+          approvals,
+          previous,
+          rows |> Enum.filter(& &1.suggestion) |> Enum.sum_by(& &1.by_user),
+          range,
+          filters
+        ),
+      accepted: measures["edits_accepted"] || 0,
+      rejected: measures["edits_rejected"] || 0,
       claude_without_command?:
         Enum.any?(
           rows,
           &(&1.agent == "claude_code" and &1.tool == "Bash" and is_nil(&1.command))
         )
     )
+    |> assign_async(:findings, fn ->
+      {:ok,
+       %{findings: Leverage.area_findings(filters, ["/permissions"], DateRange.query(range))}}
+    end)
   end
 
   defp totals(rows) do
@@ -48,37 +99,60 @@ defmodule GearedWeb.PermissionsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Report">
-        Permission prompts
-        <:subtitle>
-          Each prompt that a person approves by hand stops the agent until someone answers it.
-        </:subtitle>
+      <.page_header>
+        Permissions
+        <:line>Which tool calls wait for an approval by hand?</:line>
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
-      <section id="permission-totals" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <.stat
-          id="total-by-hand"
-          label={GearedWeb.Metrics.name(:approvals_by_hand)}
-          value={"#{@totals.by_user}"}
-        />
-        <.stat
-          id="total-rejected-by-hand"
-          label="Rejected by hand"
-          value={"#{@totals.rejected_by_user}"}
-        />
-        <.stat
-          id="total-rejected-by-rule"
-          label="Rejected by a rule"
-          value={"#{@totals.rejected_by_rule}"}
-        />
-        <.stat id="total-automatic" label="Allowed by a rule" value={"#{@totals.automatic}"} />
-      </section>
+      <PageAnswer.answer range={@range} compared={@compared}>{@answer}</PageAnswer.answer>
+
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="permission-totals" title="Tool permission decisions">
+          <.rows rows={[
+            {Metrics.name(:approvals_by_hand), "#{@totals.by_user}", nil, nil},
+            {"Rejected by hand", "#{@totals.rejected_by_user}", nil, nil},
+            {"Rejected by a rule", "#{@totals.rejected_by_rule}", nil, nil},
+            {"Allowed by a rule", "#{@totals.automatic}", nil, nil}
+          ]} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            By hand: a person answered the prompt, also when they stopped the tool call. By a rule: the configuration or a hook decided without a person.
+          </p>
+        </.card>
+
+        <.card id="decisions" title="Edit decisions">
+          <.rows rows={[
+            {"Accepted", int(@accepted), nil, nil},
+            {"Rejected", int(@rejected), nil, nil},
+            {"Accept rate", share_label(@accepted, @accepted + @rejected), nil, nil}
+          ]} />
+          <p class="mt-3 text-xs text-muted-foreground">
+            The edits that a person accepted or rejected in Claude Code. A signal of tool quality, not of productivity. Claude Code telemetry only, not imported transcripts.
+          </p>
+        </.card>
+      </div>
+
+      <.async_result :let={findings} assign={@findings}>
+        <:loading>
+          <.card id="trim" title="What to change">
+            <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
+          </.card>
+        </:loading>
+        <Leverage.trim findings={findings} title="What to change" />
+      </.async_result>
 
       <.card id="permission-table" title="Decisions by command">
+        <div :if={@table.total > 0} class="mb-3">
+          <Table.tools
+            for="permission-rows"
+            export="permissions"
+            range={@range}
+            total={@table.total}
+          />
+        </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table id="permission-rows" class="w-full text-sm">
             <thead>
               <tr>
                 <.th>Agent</.th>
@@ -130,29 +204,26 @@ defmodule GearedWeb.PermissionsLive do
           </table>
           <.empty :if={@rows == []}>No permission decisions in this range.</.empty>
         </div>
+        <Table.pager :if={@table.total > 0} id="permission-pager" table={@table} range={@range} />
+        <div id="permission-notes" class="mt-3 space-y-2 text-xs text-muted-foreground">
+          <p>
+            Under each count of approvals by hand, the number of sessions with these approvals opens the list of those sessions.
+          </p>
+          <p>
+            Add a suggested rule to <code>permissions.allow</code>
+            in <code>.claude/settings.json</code>
+            only when the command is safe to run without a question. Geared never suggests a rule for all Bash commands.
+          </p>
+          <p :if={@claude_without_command?}>
+            Claude Code sends the command only when <code>OTEL_LOG_TOOL_DETAILS=1</code>
+            is set. Without it, Geared cannot suggest a rule for Bash.
+          </p>
+          <p>
+            For Codex, Geared shows the command prefix. Use the Codex approval settings to allow it.
+            Imported transcripts do not record permission decisions, so this report uses OpenTelemetry data only.
+          </p>
+        </div>
       </.card>
-
-      <section id="permission-notes" class="max-w-3xl space-y-2 text-sm text-muted-foreground">
-        <p>
-          Under each count of approvals by hand, the number of sessions with these approvals opens the list of those sessions.
-        </p>
-        <p>
-          By hand: a person answered the prompt, also when they stopped the tool call. By a rule: the configuration or a hook decided without a person.
-        </p>
-        <p>
-          Add a suggested rule to <code>permissions.allow</code>
-          in <code>.claude/settings.json</code>
-          only when the command is safe to run without a question. Geared never suggests a rule for all Bash commands.
-        </p>
-        <p :if={@claude_without_command?}>
-          Claude Code sends the command only when <code>OTEL_LOG_TOOL_DETAILS=1</code>
-          is set. Without it, Geared cannot suggest a rule for Bash.
-        </p>
-        <p>
-          For Codex, Geared shows the command prefix. Use the Codex approval settings to allow it.
-          Imported transcripts do not record permission decisions, so this report uses OpenTelemetry data only.
-        </p>
-      </section>
     </Layouts.app>
     """
   end

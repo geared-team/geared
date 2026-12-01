@@ -9,7 +9,7 @@ defmodule GearedWeb.SettingsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/settings")
 
     view
-    |> form("#setting-form", setting: %{team: "", budget_usd: "200", slack_webhook: @webhook})
+    |> form("#setting-form", setting: %{budget_usd: "200", slack_webhook: @webhook})
     |> render_submit()
 
     row = "#setting-#{Geared.Notify.get_setting(nil).id}"
@@ -24,11 +24,23 @@ defmodule GearedWeb.SettingsLiveTest do
 
     # A failed save builds the form from the stored row, so check that path too.
     view
-    |> form("#setting-form", setting: %{team: "", budget_usd: "-5", slack_webhook: ""})
+    |> form("#setting-form", setting: %{budget_usd: "-5", slack_webhook: ""})
     |> render_submit()
 
     assert has_element?(view, "#setting-form", "must be greater than 0")
     refute render(view) =~ "B000/secret"
+  end
+
+  test "without teams, a setting of a team stays editable and saves to its own row", %{conn: conn} do
+    {:ok, pilot} = Geared.Notify.save_setting(%{"team" => "pilot", "budget_usd" => "10"})
+    refute Geared.Accounts.teams?()
+    {:ok, view, _html} = live(conn, ~p"/settings")
+
+    view |> element("#setting-#{pilot.id} button", "Edit") |> render_click()
+    view |> form("#setting-form", setting: %{budget_usd: "20"}) |> render_submit()
+
+    assert Geared.Notify.get_setting("pilot").budget_usd == 20.0
+    assert Geared.Notify.get_setting(nil) == nil
   end
 
   # The send itself is in Geared.NotifyExternalTest, against a real webhook.
@@ -38,7 +50,7 @@ defmodule GearedWeb.SettingsLiveTest do
 
     view |> element("#test-digest") |> render_click()
 
-    assert has_element?(view, "#digest-preview", "Geared weekly digest: all teams")
+    assert has_element?(view, "#digest-preview", "Geared weekly digest")
     assert render(view) =~ "No webhook is set"
     assert Geared.Repo.aggregate("notify_sent", :count) == 0
   end

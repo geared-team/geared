@@ -1,0 +1,76 @@
+defmodule GearedWeb.PageAnatomyTest do
+  @moduledoc """
+  "How we know it works" in `docs/vision.md`: every page in the navigation
+  has an answer line and a freshness line (the page anatomy), and no page
+  uses the old names of the ratios (rule 10). The pages come from the
+  navigation itself (`GearedWeb.Layouts.answer_paths/1`), so a new page is
+  in the test without a change here.
+  """
+
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
+
+  import Phoenix.LiveViewTest
+  import Ecto.Query
+  import Geared.Fixtures
+
+  alias Geared.AccountsFixtures
+
+  @old_names ~r/\b(Leverage|Slip|Escape rate)\b/i
+
+  # Five weeks of work for two teams with merged agent pull requests, one
+  # reverted pull request, the Claude Code and Codex payloads with tool
+  # calls and approvals, and a marked change, so every card has rows.
+  setup do
+    anchor = Geared.Analytics.TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -5 * 7 * 86_400))
+    for team <- ~w(platform mobile), week <- 0..4, do: week_of_work(team, week, 2, anchor)
+    for name <- ~w(claude_logs codex_logs), do: Geared.Ingest.ingest("logs", otlp(name))
+    for name <- ~w(claude_metrics codex_metrics), do: Geared.Ingest.ingest("metrics", otlp(name))
+    AccountsFixtures.team_fixture("platform")
+
+    Geared.Repo.update_all(
+      from(p in Geared.Outcomes.PullRequest, where: p.number == 1401),
+      set: [reverted_at: DateTime.utc_now(:second)]
+    )
+
+    Geared.Repo.insert!(%Geared.Annotations.Annotation{
+      at: DateTime.add(anchor, 2 * 7 * 86_400),
+      title: "New CI runners"
+    })
+
+    admin = AccountsFixtures.user_fixture(role: "admin")
+    %{admin: admin, conn: log_in_user(build_conn(), admin)}
+  end
+
+  test "every page in the navigation has an answer, a freshness line and no old names",
+       %{conn: conn, admin: admin} do
+    paths = GearedWeb.Layouts.answer_paths(Geared.Accounts.scope_for(admin))
+    # The tree has pages in every group, so the list is not empty by mistake.
+    assert "/" in paths and "/spend" in paths and "/data-health" in paths
+    refute "/setup" in paths
+
+    # All problems of all pages, so one run shows every page to fix.
+    problems =
+      for path <- paths,
+          problem <- problems(conn, path),
+          do: "#{path}: #{problem}"
+
+    assert problems == []
+  end
+
+  defp problems(conn, path) do
+    {:ok, view, _html} = live(conn, path)
+    render_async(view, 10_000)
+    doc = view |> render() |> LazyHTML.from_fragment()
+    old_names = Regex.scan(@old_names, LazyHTML.text(doc)) |> Enum.map(&hd/1) |> Enum.uniq()
+
+    [
+      text(doc, "#answer-text") == "" && "no answer line",
+      text(doc, "#freshness") == "" && "no freshness line",
+      old_names != [] && "says #{Enum.join(old_names, ", ")}"
+    ]
+    |> Enum.filter(& &1)
+  end
+
+  defp text(doc, selector),
+    do: doc |> LazyHTML.query(selector) |> LazyHTML.text() |> String.trim()
+end

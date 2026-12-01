@@ -49,6 +49,7 @@ defmodule GearedWeb.ExportControllerTest do
   } do
     sessions("web", for(i <- 1..55, do: {"w#{i}", "ana@acme.com", i * 0.5}))
     sessions("api", [{"a1", "cy@acme.com", 100.0}])
+    team_fixture("web")
 
     {:ok, view, _html} = live(conn, ~p"/sessions?team=web")
     assert has_element?(view, "#sessions", "55 sessions, $770.00")
@@ -100,7 +101,7 @@ defmodule GearedWeb.ExportControllerTest do
       end
     )
 
-    {:ok, view, _html} = live(conn, ~p"/outcomes?sort=pull_request&dir=asc")
+    {:ok, view, _html} = live(conn, ~p"/delivery?sort=pull_request&dir=asc")
     assert has_element?(view, "#pull-request-pager", "Showing 1 to 50 of 52")
     assert has_element?(view, "#pull-request-table-export", "Export 52 rows as CSV")
 
@@ -125,14 +126,15 @@ defmodule GearedWeb.ExportControllerTest do
     assert member_conn |> get(~p"/export/sessions?person=eli@export.test") |> response(403)
     assert member_conn |> get(~p"/export/people") |> response(403)
 
-    # A lead gets only their own teams.
+    # A lead gets every team and every person.
     lead_conn = log_in_user(build_conn(), lead)
-    assert lead_conn |> get(~p"/export/waste?team=export-api") |> response(403)
     {_header, rows} = csv(lead_conn, ~p"/export/sessions")
-    assert rows |> Enum.map(&hd/1) |> Enum.sort() == ["w1", "w2"]
+    assert rows |> Enum.map(&hd/1) |> Enum.sort() == ["a1", "w1", "w2"]
 
     {header, rows} = csv(lead_conn, ~p"/export/people")
-    assert column(header, rows, "Person") |> Enum.sort() == ["eli@export.test", "eve@export.test"]
+
+    assert column(header, rows, "Person") |> Enum.sort() ==
+             ["eda@export.test", "eli@export.test", "eve@export.test"]
 
     assert build_conn() |> get(~p"/export/sessions") |> redirected_to() == ~p"/users/log-in"
     assert lead_conn |> get(~p"/export/nothing") |> response(404)

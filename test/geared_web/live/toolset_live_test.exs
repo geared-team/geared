@@ -1,0 +1,299 @@
+defmodule GearedWeb.ToolsetLiveTest do
+  use GearedWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+  import Geared.AccountsFixtures
+
+  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => to_string(v)}}
+
+  defp ingest(team, records) do
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [%{"logRecords" => records}]
+        }
+      ]
+    })
+  end
+
+  # Tool results of one session: `{tool, success, error_type}` for each
+  # call. An MCP tool comes as Claude Code sends it with
+  # OTEL_LOG_TOOL_DETAILS=1.
+  defp tool_session(id, email, calls) do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+
+    records =
+      for {{tool, success, error_type}, i} <- Enum.with_index(calls) do
+        name =
+          case Geared.Analytics.Mcp.parse(tool) do
+            {server, name} ->
+              [
+                attr("tool_name", "mcp_tool"),
+                attr(
+                  "tool_parameters",
+                  Jason.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => name})
+                )
+              ]
+
+            _ ->
+              [attr("tool_name", tool)]
+          end
+
+        error = if error_type, do: [attr("error_type", error_type)], else: []
+
+        %{
+          "timeUnixNano" => "#{DateTime.to_unix(DateTime.add(at, i), :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_result"},
+          "attributes" =>
+            [
+              attr("session.id", id),
+              attr("user.email", email),
+              attr("tool_use_id", "#{id}-#{i}"),
+              attr("success", success)
+            ] ++ name ++ error
+        }
+      end
+
+    ingest("web", records)
+  end
+
+  # A Claude Code session of `email` in team design that lists `installed`
+  # and runs `ran`.
+  defp skill_session(id, email, installed, ran) do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+    common = [attr("session.id", id), attr("user.email", email)]
+
+    ingest(
+      "design",
+      [
+        %{
+          "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.api_request"},
+          "attributes" => common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", "1")]
+        }
+      ] ++
+        for name <- ran do
+          %{
+            "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+            "body" => %{"stringValue" => "claude_code.skill_activated"},
+            "attributes" => common ++ [attr("skill.name", name)]
+          }
+        end
+    )
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => id,
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{
+          "skills" => Enum.map(installed, &%{"name" => &1, "scope" => "project"})
+        }
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-team" => "design",
+        "x-geared-time" => "#{DateTime.to_unix(at)}"
+      }
+    )
+  end
+
+  defp session_ids(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#sessions-table tbody tr")
+    |> LazyHTML.attribute("id")
+    |> Enum.sort()
+  end
+
+  test "/mcp and /skills keep their query and select their kind", %{conn: conn} do
+    assert redirected_to(get(conn, "/mcp?range=7d&team=web&kind=skill")) ==
+             "/toolset?kind=mcp&range=7d&team=web"
+
+    assert redirected_to(get(conn, "/skills?from=2026-11-01&to=2026-11-07")) ==
+             "/toolset?kind=skill&from=2026-11-01&to=2026-11-07"
+
+    assert redirected_to(get(conn, "/skills")) == "/toolset?kind=skill"
+
+    {:ok, view, _html} = live(conn, "/toolset?kind=mcp&range=7d")
+    assert has_element?(view, "#kind-mcp[aria-current=page]")
+    assert has_element?(view, "#toolset", "MCP servers")
+  end
+
+  test "the answer names the tool with the most failures, and its count opens the same failures",
+       %{conn: conn} do
+    tool_session("b1", "ana@acme.com", [
+      {"Bash", false, "ShellError"},
+      {"Bash", false, nil},
+      {"Bash", true, nil},
+      {"Read", false, "FileError"}
+    ])
+
+    tool_session("b2", "bo@acme.com", [{"Bash", false, "ShellError"}, {"Read", true, nil}])
+
+    {:ok, view, _html} = live(conn, ~p"/toolset")
+
+    assert has_element?(
+             view,
+             "#answer-text",
+             "Bash had the most failures: 3 of 4 calls (75.0%). All tools: 4 of 6 calls failed"
+           )
+
+    assert has_element?(view, "#toolset-table-Bash-failures", "3")
+
+    {:ok, failures, _html} =
+      view
+      |> element("#toolset-table-Bash-failures")
+      |> render_click()
+      |> follow_redirect(conn)
+
+    assert has_element?(failures, "#chip-tool-Bash")
+    assert has_element?(failures, "#tool-failures", "3 failures")
+
+    {:ok, view, _html} = live(conn, ~p"/toolset")
+
+    {:ok, failures, _html} =
+      view
+      |> element("#failure-bars-Bash a")
+      |> render_click()
+      |> follow_redirect(conn)
+
+    assert has_element?(failures, "#tool-failures", "3 failures")
+  end
+
+  test "the answer compares the failures of all tools with the period before" do
+    now = [%{tool: "Bash", calls: 40, failures: 4}, %{tool: "Read", calls: 60, failures: 1}]
+
+    assert GearedWeb.ToolsetLive.answer(now, [%{tool: "Bash", calls: 50, failures: 1}]) ==
+             "Bash had the most failures: 4 of 40 calls (10.0%). All tools: 5 of 100 calls failed (5.0%), against 2.0% in the period before."
+
+    assert GearedWeb.ToolsetLive.answer(now, nil) =~ ~r/failed \(5\.0%\)\.$/
+    assert GearedWeb.ToolsetLive.answer(now, []) =~ ~r/failed \(5\.0%\)\.$/
+  end
+
+  test "the kind switch changes the charts and the table in place", %{conn: conn} do
+    tool_session("k1", "ana@acme.com", [{"Bash", false, nil}])
+    skill_session("k2", "wren@acme.com", ["review"], ["review"])
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?sort=failures")
+    assert has_element?(view, "#failure-bars-Bash")
+
+    view |> element("#kind-skill") |> render_click()
+    assert_patch(view, "/toolset?kind=skill")
+    assert has_element?(view, "#kind-skill[aria-current=page]")
+    assert has_element?(view, "#installed-review")
+    assert has_element?(view, "#toolset-table-review")
+    refute has_element?(view, "#failure-bars")
+
+    view |> element("#kind-tool") |> render_click()
+    assert_patch(view, "/toolset?kind=tool")
+    assert has_element?(view, "#toolset-table-Bash")
+    refute has_element?(view, "#skills-impact")
+  end
+
+  test "the MCP servers without MCP calls name the missing tool details", %{conn: conn} do
+    tool_session("e1", "ana@acme.com", [{"Bash", true, nil}])
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=mcp&range=all")
+    assert has_element?(view, "#toolset", "No MCP call with a server name")
+    assert has_element?(view, "#mcp-gap")
+  end
+
+  test "the MCP servers and tools link each count to its rows", %{conn: conn} do
+    tool_session("m1", "ana@acme.com", [
+      {"mcp__github__get_issue", true, nil},
+      {"mcp__github__get_issue", false, "McpError"},
+      {"mcp__github__create_pr", true, nil},
+      {"mcp_tool", true, nil}
+    ])
+
+    tool_session("m2", "bo@acme.com", [{"mcp__grafana__query", true, nil}])
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=mcp")
+
+    assert has_element?(view, "#mcp-unnamed", "1 MCP call in 1 session has no server name")
+
+    assert has_element?(
+             view,
+             "#toolset-table-github-low-confidence",
+             "Low confidence: 3 calls"
+           )
+
+    {:ok, failures, _html} =
+      view
+      |> element("#toolset-table-github-failures")
+      |> render_click()
+      |> follow_redirect(conn)
+
+    assert has_element?(failures, "#chip-mcp_server-github")
+    assert has_element?(failures, "#kind-Mcp", "Mcp")
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=tool")
+
+    {:ok, sessions, _html} =
+      view
+      |> element("#toolset-table-mcp__grafana__query-calls")
+      |> render_click()
+      |> follow_redirect(conn)
+
+    assert session_ids(sessions) == ["session-m2"]
+
+    conn = get(conn, ~p"/export/toolset?kind=tool")
+    [header | rows] = conn |> response(200) |> String.split("\r\n", trim: true)
+    assert header =~ "Tool,MCP server,Tool calls,Failures"
+    assert length(rows) == 3
+  end
+
+  test "the skill loads show the loads, sessions and tokens per load of the context data",
+       %{conn: conn} do
+    for {id, i} <- [{"l1", 0}, {"l1", 1}, {"l2", 2}] do
+      ingest("design", [
+        %{
+          "timeUnixNano" =>
+            "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3600 + i), :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_result"},
+          "attributes" => [
+            attr("session.id", id),
+            attr("user.email", "ana@acme.com"),
+            attr("tool_use_id", "#{id}-#{i}"),
+            attr("tool_name", "Skill"),
+            attr("success", "true"),
+            attr("tool_parameters", Jason.encode!(%{"skill_name" => "review"})),
+            attr("tool_result_size_bytes", "8000")
+          ]
+        }
+      ])
+    end
+
+    tokens = div(8000, Geared.Analytics.Context.bytes_per_token())
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=skill")
+    assert has_element?(view, "#skill-loads-review td", "3")
+    assert has_element?(view, "#skill-loads-review td", "2")
+    assert has_element?(view, "#skill-loads-review td", GearedWeb.Format.compact(tokens))
+
+    {:ok, context, _html} = live(conn, ~p"/context")
+    refute has_element?(context, "#skills")
+  end
+
+  describe "skills" do
+    setup do
+      skill_session("w1", "wren@acme.com", ["review", "deploy"], ["review"])
+      skill_session("w2", "walt@acme.com", ["review"], ["triage"])
+      :ok
+    end
+
+    test "show installed and run and cost to a lead, without the comparison" do
+      lead = user_fixture(role: "lead", teams: ["design"])
+      {:ok, view, _} = live(log_in_user(build_conn(), lead), ~p"/toolset?kind=skill")
+
+      assert has_element?(view, "#installed-deploy", "Not used")
+      assert has_element?(view, "#installed-triage", "Not in a list")
+      assert has_element?(view, "#toolset-table-deploy-unused", "Not used")
+      assert has_element?(view, "#toolset-table-review-cost", "Not collected")
+      assert has_element?(view, "#toolset-table-review-sessions", "1")
+      refute has_element?(view, "#skills-impact")
+    end
+  end
+end

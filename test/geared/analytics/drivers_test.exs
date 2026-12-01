@@ -36,7 +36,6 @@ defmodule Geared.Analytics.DriversTest do
     assert %{status: :small, n: 0} = cells[{:parallel, :slip}]
     # Only every second week has an MCP value: 20 team weeks are too few.
     assert %{status: :small, n: 20} = cells[{:mcp_servers, :leverage}]
-    assert %{status: :not_collected, points: []} = cells[{:claude_md, :cost}]
   end
 
   test "29 team weeks are too few, 30 are enough" do

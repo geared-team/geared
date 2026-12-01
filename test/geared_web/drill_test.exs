@@ -76,9 +76,14 @@ defmodule GearedWeb.DrillTest do
     })
   end
 
-  defp sessions_stat(view) do
-    {count, _href} = count_link(view, "#stat-sessions a")
-    count
+  # Each session of `sessions/2` costs $1, so the spend counts them.
+  defp spend(view) do
+    [usd] =
+      Regex.run(~r/Spend was \$([\d.]+)/, view |> element("#answer-text") |> render(),
+        capture: :all_but_first
+      )
+
+    String.to_float(usd)
   end
 
   defp session_rows(view),
@@ -103,10 +108,10 @@ defmodule GearedWeb.DrillTest do
     start.("c2", "0123456789abcdef")
     start.("c3", "fedcba9876543210")
 
-    {:ok, view, _html} = live(conn, ~p"/configs?range=7d")
+    {:ok, view, _html} = live(conn, ~p"/practices?range=7d")
 
     links =
-      for row <- view |> doc() |> LazyHTML.query("#configs tbody tr") do
+      for row <- view |> doc() |> LazyHTML.query("#configs-table tbody tr") do
         [id] = LazyHTML.attribute(row, "id")
         count_link(view, "##{id}-sessions")
       end
@@ -146,31 +151,21 @@ defmodule GearedWeb.DrillTest do
     claude_events("f1", [fail, fail])
     claude_events("f2", [fail, {"claude_code.tool_result", [tool_name: "Bash", success: "true"]}])
 
-    {:ok, view, _html} = live(conn, ~p"/usage")
-    assert has_element?(view, "#tool-errors dd", "3 / 4")
+    {:ok, view, _html} = live(conn, ~p"/toolset")
+    assert has_element?(view, "#tool-errors", "3 failed of 4 calls (75.0%). 0 API errors.")
+    assert has_element?(view, "#failure-bars-Bash", "3 of 4 calls")
+    refute conn |> live(~p"/spend") |> elem(1) |> has_element?("#tool-errors")
 
-    [href] = view |> doc() |> LazyHTML.query("#tool-errors dt a") |> LazyHTML.attribute("href")
+    [href] =
+      view |> doc() |> LazyHTML.query("#failure-bars-Bash a") |> LazyHTML.attribute("href")
+
     assert href =~ "/tool-failures?"
 
     {:ok, kinds, _html} = live(conn, href)
     assert has_element?(kinds, "#tool-failures", "3 failures")
   end
 
-  test "the sessions of a repository open as a list with the same sessions", %{conn: conn} do
-    hook("r1", "git commit -m a", "[main a1b2c3d] a")
-    hook("r2", "git commit -m b", "[main b2c3d4e] b")
-    hook("r3", "git commit -m c", "[main c3d4e5f] c", "git@github.com:acme/api.git")
-
-    {:ok, view, _html} = live(conn, ~p"/delivery")
-    {count, href} = count_link(view, "#repo-acme-web a")
-    assert count == 2
-
-    {:ok, list, _html} = live(conn, href)
-    assert session_rows(list) == 2
-    refute has_element?(list, "#session-r3")
-  end
-
-  test "the escaped and the merged pull requests of the Slip flow open in the table", %{
+  test "the reverted or failed and the merged pull requests open in the table", %{
     conn: conn
   } do
     now = DateTime.utc_now(:second)
@@ -192,9 +187,9 @@ defmodule GearedWeb.DrillTest do
       })
     end
 
-    {:ok, view, _html} = live(conn, ~p"/outcomes")
+    {:ok, view, _html} = live(conn, ~p"/delivery")
 
-    for {selector, expected} <- [{"#slip-escaped-link", 1}, {"#slip-merged-link", 2}] do
+    for {selector, expected} <- [{"#step-escaped-link", 1}, {"#step-merged-link", 2}] do
       {count, href} = count_link(view, selector)
       assert count == expected
       assert URI.parse(href).fragment == "pull-requests"
@@ -203,13 +198,11 @@ defmodule GearedWeb.DrillTest do
       assert pull_request_rows(table) == expected
       assert has_element?(table, "#pull-request-filters-chips")
     end
-
-    # A node of the Sankey has the same link rule.
-    assert has_element?(view, ~s(#slip-sankey-count a[href*="slip=reverted"]))
   end
 
   test "the chips show the filters, and each one or all of them go away", %{conn: conn} do
     sessions("web", [{"w1", "ana@acme.com"}])
+    team_fixture("web")
 
     {:ok, view, _html} =
       live(conn, ~p"/sessions?range=7d&team=web&person=ana@acme.com&repo=acme/web")
@@ -230,6 +223,7 @@ defmodule GearedWeb.DrillTest do
     setup do
       sessions("web", [{"w1", "ana@acme.com"}, {"w2", "bo@acme.com"}])
       sessions("api", [{"a1", "cy@acme.com"}])
+      team_fixture("web")
       :ok
     end
 
@@ -237,37 +231,38 @@ defmodule GearedWeb.DrillTest do
       {:ok, view, _html} = live(conn, ~p"/sessions?team=web,api")
       assert session_rows(view) == 3
 
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web")
-      assert sessions_stat(view) == 2
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web")
+      assert spend(view) == 2.0
       # A team pill adds its team to the filter.
       assert has_element?(view, ~s(#team-api[href*="team=web%2Capi"]))
 
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web,api")
-      assert sessions_stat(view) == 3
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web,api")
+      assert spend(view) == 3.0
       assert has_element?(view, "#chip-team-web")
       assert has_element?(view, "#chip-team-api")
     end
 
     test "a team without data shows a message, not zeros", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/usage?team=web,nope")
+      {:ok, view, _html} = live(conn, ~p"/spend?team=web,nope")
       assert has_element?(view, "#unknown-team", ~s("nope"))
-      refute has_element?(view, "#stat-sessions")
-      assert has_element?(view, ~s(#unknown-team a[href="/usage"]), "Show all teams")
+      refute has_element?(view, "#answer")
+      assert has_element?(view, ~s(#unknown-team a[href="/spend"]), "Show all teams")
 
       # New data does not load the page of a team without data.
-      {:ok, view, _html} = live(conn, ~p"/outcomes?team=nope")
+      {:ok, view, _html} = live(conn, ~p"/delivery?team=nope")
       send(view.pid, {:ingested, %{}})
       assert has_element?(view, "#unknown-team")
     end
 
-    test "a lead cannot add a team that they do not lead", %{conn: conn} do
+    test "a lead in one team picks any team", %{conn: conn} do
       conn = log_in_user(conn, user_fixture(role: "lead", teams: ["web"]))
 
-      {:ok, view, _html} = live(conn, ~p"/usage")
-      assert sessions_stat(view) == 2
-      refute has_element?(view, "#team-api")
+      {:ok, view, _html} = live(conn, ~p"/spend")
+      assert spend(view) == 3.0
+      assert has_element?(view, "#team-api")
 
-      assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/usage?team=web,api")
+      {:ok, view, _html} = live(conn, ~p"/spend?team=api")
+      assert spend(view) == 1.0
     end
   end
 end

@@ -26,7 +26,6 @@ defmodule GearedWeb.ChangesLiveTest do
       annotation: %{
         local_at: "2026-11-25T14:05",
         title: "Default model is Opus 5.5",
-        team: "",
         rollout_kind: "model",
         rollout_name: "claude-haiku-5-5"
       }
@@ -39,7 +38,7 @@ defmodule GearedWeb.ChangesLiveTest do
     view |> element("#days-7") |> render_click()
     assert has_element?(view, "#days-7[aria-current]")
 
-    {:ok, usage, _} = live(conn, ~p"/usage?range=all")
+    {:ok, usage, _} = live(conn, ~p"/spend?range=all")
     assert has_element?(usage, "#chart-cost .marker")
 
     assert has_element?(
@@ -79,7 +78,7 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(view, "#status-leverage")
 
     # The dollar rows read the registry: $6 of one person in each week.
-    assert has_element?(view, "#metric-spend", "Spend: cost of all model requests")
+    assert has_element?(view, "#metric-spend", "Spend: what all model requests cost")
     assert has_element?(view, "#metric-spend", "$6.00")
     assert has_element?(view, "#metric-spend_per_person", "Spend per active person")
     assert has_element?(view, "#metric-spend_per_person", "$6.00")

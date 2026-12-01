@@ -1,6 +1,7 @@
 defmodule GearedWeb.SettingsLive do
   @moduledoc """
-  Monthly budgets and Slack webhooks for each team and for all teams, a
+  Monthly budgets and Slack webhooks for all spend and, when the org uses
+  teams, for each team, a
   button that builds and sends a test digest, and the paid seats of each
   agent, and how long Geared keeps raw rows. The page never shows a stored
   webhook URL, only its end.
@@ -8,7 +9,7 @@ defmodule GearedWeb.SettingsLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Analytics, Holidays, Notify, Retention, Seats}
+  alias Geared.{Accounts, Analytics, Holidays, Notify, Retention, Seats}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -168,7 +169,11 @@ defmodule GearedWeb.SettingsLive do
         }
       end
 
-    teams = Enum.uniq(Analytics.teams() ++ Enum.reject(Enum.map(settings, & &1.team), &is_nil/1))
+    # The teams that have a setting, so each row stays editable, and the
+    # teams of the data when the org uses teams.
+    data_teams = if Accounts.teams?(), do: Analytics.teams(), else: []
+    teams = Enum.uniq(data_teams ++ Enum.reject(Enum.map(settings, & &1.team), &is_nil/1))
+
     assign(socket, rows: rows, teams: Enum.sort(teams))
   end
 
@@ -198,23 +203,9 @@ defmodule GearedWeb.SettingsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/settings"}>
-      <.page_header eyebrow="Settings">
-        Digest and budgets
-        <:subtitle>
-          Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. It also sends one alert a month when the forecast for the month passes the budget, and at most one alert a day when the spend of the day is far above normal and at least {usd(
-            Application.get_env(:geared, :spike_alert)[:min_usd]
-          )}. A team gets at most one alert in {tool_alert()[:window_hours]} hours when a tool fails {tool_alert()[
-            :min_points
-          ]} or more percentage points more often in the last {tool_alert()[
-            :window_hours
-          ]} hours than in the {tool_alert()[:baseline_days]} days before, with at least {tool_alert()[
-            :min_calls
-          ]} calls in both and {tool_alert()[:min_failures]} failures. A team also gets one alert when an agent stops sending OpenTelemetry or hook events for {silence_alert()[
-            :silent_hours
-          ]} hours, after at least {silence_alert()[:min_events]} events in the {silence_alert()[
-            :baseline_days
-          ]} days before. Times are in the {Analytics.timezone()} time zone.
-        </:subtitle>
+      <.page_header>
+        Settings
+        <:line>Digest and budgets</:line>
         <:actions>
           <.button
             id="test-digest"
@@ -226,6 +217,37 @@ defmodule GearedWeb.SettingsLive do
           </.button>
         </:actions>
       </.page_header>
+
+      <details id="settings-rules" class="max-w-2xl text-sm text-muted-foreground">
+        <summary class="cursor-pointer hover:text-foreground">
+          When does Geared send a message?
+        </summary>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+          <li>A weekly digest to Slack each Monday at 09:00.</li>
+          <li>An alert when a team passes 80% and 100% of its monthly budget.</li>
+          <li>One alert a month when the forecast for the month passes the budget.</li>
+          <li>
+            At most one alert a day when the spend of the day is far above normal and at least {usd(
+              Application.get_env(:geared, :spike_alert)[:min_usd]
+            )}.
+          </li>
+          <li>
+            At most one alert in {tool_alert()[:window_hours]} hours when a tool fails {tool_alert()[
+              :min_points
+            ]} or more percentage points more often than in the {tool_alert()[:baseline_days]} days before. Both periods need at least {tool_alert()[
+              :min_calls
+            ]} calls and {tool_alert()[:min_failures]} failures.
+          </li>
+          <li>
+            One alert when an agent sends no OpenTelemetry or hook events for {silence_alert()[
+              :silent_hours
+            ]} hours, after at least {silence_alert()[:min_events]} events in the {silence_alert()[
+              :baseline_days
+            ]} days before.
+          </li>
+        </ul>
+        <p class="mt-2">Times are in the {Analytics.timezone()} time zone.</p>
+      </details>
 
       <.card id="settings" title="Budgets and Slack webhooks">
         <div class="overflow-x-auto">
@@ -311,7 +333,7 @@ defmodule GearedWeb.SettingsLive do
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="setting-form-card" title="Add or change a setting">
           <.form for={@form} id="setting-form" phx-change="validate" phx-submit="save">
-            <div class="mb-2">
+            <div :if={@teams != []} class="mb-2">
               <label for="setting-team" class="block">
                 <span class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                   Team
@@ -351,23 +373,11 @@ defmodule GearedWeb.SettingsLive do
         </.card>
 
         <.card id="digest-preview" title="Test digest">
-          <div :if={@digest} class="space-y-4">
-            <p class="font-medium">{@digest.title}</p>
-            <div :for={a <- @digest.answers} class="text-sm">
-              <p class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">
-                {a.label} · {a.value}
-                <.change :if={a.change} change={a.change} />
-              </p>
-              <p class="mt-1">{a.sentence}</p>
-            </div>
-            <ul class="divide-y divide-border text-sm">
-              <li :for={f <- @digest.findings} class="py-2">
-                <p class="font-medium">{f.title}</p>
-                <p class="text-muted-foreground">{f.detail}</p>
-              </li>
-            </ul>
-            <.empty :if={@digest.findings == []}>Nothing to trim this week.</.empty>
-          </div>
+          <pre
+            :if={@digest}
+            id="digest-text"
+            class="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed"
+          >{Geared.Notify.Digest.text(@digest)}</pre>
           <.empty :if={!@digest}>
             Press "Send a test digest" to see the digest that Geared sends on Monday.
           </.empty>
@@ -403,7 +413,7 @@ defmodule GearedWeb.SettingsLive do
         </.form>
         <p id="region-state" class="mt-3 text-xs text-muted-foreground">
           {if @region,
-            do: "The forecast on the usage page uses the public holidays of #{@region}.",
+            do: "The forecast on the spend page uses the public holidays of #{@region}.",
             else: "No holiday region. The forecast counts public holidays as normal days."} With a region, a past holiday counts as a normal day of the same weekday. A holiday in the rest of the month costs as much as a past holiday. This setting is for the whole install.
         </p>
       </.card>
@@ -466,7 +476,7 @@ defmodule GearedWeb.SettingsLive do
           </.button>
         </.form>
         <p class="mt-3 text-xs text-muted-foreground">
-          The number of paid seats of each agent, for the whole organization. The people page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
+          The number of paid seats of each agent, for the whole organization. The spend page compares them with the people who used each agent in the last 30 days. Leave a field blank for an agent without seats.
         </p>
       </.card>
     </Layouts.app>

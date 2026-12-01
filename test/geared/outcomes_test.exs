@@ -413,7 +413,6 @@ defmodule Geared.OutcomesTest do
       assert o.opened == 3
       assert_in_delta o.merge_rate, 2 / 3, 0.001
       assert cost == %{1904 => 1.5, 1906 => 2.0, 1902 => 0.5}
-      assert o.cost_per_merged == 1.75
     end
 
     test "agent and human pull requests get the same numbers" do
@@ -435,7 +434,7 @@ defmodule Geared.OutcomesTest do
     end
 
     test "spend by issue splits each session across the keys of its pull requests" do
-      issues = Analytics.outcomes(@all).issues
+      issues = Geared.Analytics.Outcomes.spend_by_issue(@all)
       by_key = Map.new(issues, &{&1.key, &1})
 
       # Session a: nx#1904 (no key) and nx#1906 (two keys), so $1 for each

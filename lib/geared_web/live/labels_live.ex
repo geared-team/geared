@@ -2,7 +2,9 @@ defmodule GearedWeb.LabelsLive do
   @moduledoc """
   Opt-in labels of the turn classes (`Geared.Analytics.TurnLabels`): a
   person labels their own recent turns, and the page compares the labels
-  with the rules for the teams, in aggregate only.
+  with the rules, in aggregate only. It is a drill page of Attention: it
+  has no entry in the navigation, and the tree shows it under Attention
+  (`GearedWeb.Layouts`).
   """
 
   use GearedWeb, :live_view
@@ -62,12 +64,25 @@ defmodule GearedWeb.LabelsLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Labels">
-        Label your turns
+      <.page_header>
+        Labels
+        <:line>Label your turns</:line>
         <:subtitle>
-          Fixed rules (version {@version}) give each human turn one class. No study checks these rules yet. You can tell Geared which class you meant for some of your own turns of the last {TurnLabels.days()} days. This is optional. Nobody else sees your labels, and the teams see only the agreement of all labels in each class.
+          Tell Geared which class you meant for some of your own turns of the last {TurnLabels.days()} days. Nobody else sees your labels.
         </:subtitle>
       </.page_header>
+
+      <details id="labels-how" class="group text-sm text-muted-foreground">
+        <summary class="cursor-pointer select-none list-none hover:text-foreground">
+          <.icon
+            name="hero-chevron-right-micro"
+            class="size-4 transition-transform group-open:rotate-90"
+          /> Why label your turns?
+        </summary>
+        <p class="mt-2 max-w-4xl">
+          Fixed rules (version {@version}) give each human turn one class, and the Attention page uses these classes. No study checks these rules yet. Your labels show how often the rules are correct. Labels are optional. Other people see only the agreement of all labels in each class.
+        </p>
+      </details>
 
       <.card id="own-turns" title="Your recent turns">
         <.empty :if={@turns == []}>
@@ -153,7 +168,7 @@ defmodule GearedWeb.LabelsLive do
         </div>
       </.card>
 
-      <.card id="agreement" title={"Rules and labels: version #{@version}"}>
+      <.card id="agreement" title="How often the rules agree with the labels">
         <%= cond do %>
           <% @agreement == [] -> %>
             <.empty>No labels in this range yet.</.empty>
@@ -181,8 +196,19 @@ defmodule GearedWeb.LabelsLive do
             </table>
         <% end %>
         <p class="mt-3 text-xs text-muted-foreground">
-          For each class of the rules: the labels of the turns in the range, and the share where the person gave the same class. Only labels of version {@version} count. A class needs {TurnClasses.min_turns()} labels. The page shows no total and no person.
+          For each class of the rules: the labels in the range, and the share where the person gave the same class.
         </p>
+        <details id="agreement-how" class="group mt-2 text-xs text-muted-foreground">
+          <summary class="cursor-pointer select-none list-none hover:text-foreground">
+            <.icon
+              name="hero-chevron-right-micro"
+              class="size-3.5 transition-transform group-open:rotate-90"
+            /> Which labels count?
+          </summary>
+          <p class="mt-1.5">
+            Only labels of version {@version} of the rules count. A class needs {TurnClasses.min_turns()} labels. The page shows no total and no person.
+          </p>
+        </details>
       </.card>
     </Layouts.app>
     """

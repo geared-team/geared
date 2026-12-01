@@ -49,15 +49,23 @@ defmodule GearedWeb.MetricsTest do
     assert GearedWeb.Format.usd(nil) == "not priced"
   end
 
+  test "a big number on a card has whole dollars from $1,000, and cents below" do
+    assert Metrics.big(:spend, 8784.4) == "$8,784"
+    assert Metrics.big(:spend, 1000.0) == "$1,000"
+    assert Metrics.big(:spend, 999.5) == "$999.50"
+    assert Metrics.big(:human_hours, 1200.0) == "1200.0 h"
+    assert Metrics.big(:spend, nil) == "–"
+  end
+
   test "the low confidence label counts the base of each metric" do
     row = %{deliveries: 12, autonomous_deliveries: 4, human_hours: 30.0, sized: 3}
 
-    assert Metrics.low_confidence(:leverage, row) == {8, "deliveries"}
+    assert Metrics.low_confidence(:leverage, row) == {8, "changes"}
     assert Metrics.low_confidence(:cost_per_change, row) == nil
     assert Metrics.low_confidence(:median_size, row) == {3, "pull requests"}
 
     hours = %{row | autonomous_deliveries: 0, human_hours: 9.7}
     assert Metrics.low_confidence(:leverage, hours) == {9, "human hours"}
-    assert Metrics.low_confidence_text(1, "deliveries") == "Low confidence: 1 delivery"
+    assert Metrics.low_confidence_text(1, "changes") == "Low confidence: 1 change"
   end
 end

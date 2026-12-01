@@ -8,9 +8,8 @@ defmodule Geared.Annotations do
 
   - A person sees an annotation for all teams (team nil) and the
     annotations of the teams in their filters (`teams: :all | [names]`).
-  - An admin adds and removes annotations for all teams or any team. A lead
-    adds and removes annotations only for one of their own teams. A member
-    only reads them.
+  - Admins and leads add, change and remove annotations, for all teams or
+    for any team. A member only reads them.
   - The person enters the time in the dashboard time zone. Postgres
     converts it, so Geared needs no time zone database.
   """
@@ -40,20 +39,15 @@ defmodule Geared.Annotations do
   defp visible(:all), do: Annotation
   defp visible(teams), do: from(a in Annotation, where: is_nil(a.team) or a.team in ^teams)
 
-  @doc "Whether the scope may add or remove an annotation for `team` (nil is all teams)."
-  def can_manage?(%Scope{role: "admin"}, _team), do: true
-  def can_manage?(%Scope{role: "lead", teams: teams}, team), do: team in teams
-  def can_manage?(%Scope{}, _team), do: false
-
-  @doc "Whether the scope may add annotations at all."
-  def can_add?(%Scope{role: role}), do: role in ["admin", "lead"]
+  @doc "Whether the scope may add, change and remove annotations."
+  def can_manage?(%Scope{role: role}), do: role in ["admin", "lead"]
 
   def change(annotation \\ %Annotation{}, attrs \\ %{}),
     do: Annotation.changeset(annotation, attrs)
 
   @doc """
   Adds an annotation. `local_at` in `attrs` is the time in the dashboard
-  time zone. A team that the scope may not manage gives an error on `team`.
+  time zone. A member gets an error on `title`.
   """
   def create(%Scope{} = scope, attrs) do
     changeset =
@@ -61,22 +55,18 @@ defmodule Geared.Annotations do
       |> Annotation.changeset(attrs)
       |> put_utc()
 
-    if can_manage?(scope, get_field(changeset, :team)),
+    if can_manage?(scope),
       do: Repo.insert(changeset),
-      else: {:error, add_error(changeset, :team, "you can add changes only for your own teams")}
+      else: {:error, add_error(changeset, :title, "only admins and leads can add changes")}
   end
 
-  @doc """
-  Changes an annotation. The scope must manage the team of the annotation
-  before and after the change.
-  """
+  @doc "Changes an annotation. A member gets an error on `title`."
   def update(%Scope{} = scope, %Annotation{} = annotation, attrs) do
     changeset = annotation |> Annotation.changeset(attrs) |> put_utc()
 
-    if can_manage?(scope, annotation.team) and can_manage?(scope, get_field(changeset, :team)),
+    if can_manage?(scope),
       do: Repo.update(changeset),
-      else:
-        {:error, add_error(changeset, :team, "you can change only the changes of your own teams")}
+      else: {:error, add_error(changeset, :title, "only admins and leads can edit changes")}
   end
 
   defp put_utc(changeset) do
@@ -126,9 +116,9 @@ defmodule Geared.Annotations do
     end
   end
 
-  @doc "Removes an annotation when the scope may manage its team."
+  @doc "Removes an annotation when the scope may manage annotations."
   def delete(%Scope{} = scope, %Annotation{} = annotation) do
-    if can_manage?(scope, annotation.team),
+    if can_manage?(scope),
       do: Repo.delete(annotation),
       else: {:error, :forbidden}
   end

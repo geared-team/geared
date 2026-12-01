@@ -4,7 +4,9 @@ The coordinator fills the {placeholders}, saves this file as `{OUT}/BRIEF.md`, a
 
 ---
 
-Geared is a self-hosted analytics app for coding agents (Claude Code, Codex, Gemini CLI, Cursor, OpenCode). It collects OpenTelemetry and hook data (no prompt text) and answers three questions: Leverage (deliveries of interactive sessions per human hour), Cost (agent spend per delivered change, token spend at API prices), and Slip (the share of merged changes that escaped: reverts, rollbacks, failed checks or deploys). A delivery is a merged pull request or a direct push to the default branch. Human hours: the time inside a turn until 15 minutes after the last human action, plus the wait after a turn of up to 15 minutes.
+Geared is a self-hosted analytics app for coding agents (Claude Code, Codex, Gemini CLI, Cursor, OpenCode). It collects OpenTelemetry and hook data (no prompt text). Home leads with three totals: Delivered (merged pull requests and direct pushes to the default branch, with "N of M reverted or failed"), Spend (token spend at API list price) and Human time (the hours people spent with the agents). A second line gives the ratios: delivered changes per human hour, cost per delivered change and the share that escaped. Human time: the time inside a turn until 15 minutes after the last human action, plus the wait after a turn of up to 15 minutes.
+
+The product rules: plain words, no invented metric names, simple charts. Each page opens with a question, a one-sentence answer and a freshness line, then at most 3 charts, findings and one table. Teams are optional: without teams the pages report for the org and by person.
 
 You play ONE persona (given in your task). Use the product for real: read the pages, ask the questions your persona asks in their job, and try to answer them with the product. Write down what works and what does not.
 

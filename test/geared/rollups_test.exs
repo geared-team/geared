@@ -264,10 +264,12 @@ defmodule Geared.RollupsTest do
     assert_in_delta Enum.sum_by(cost_flow, & &1.cost), Analytics.total_spend(f), 1.0e-6
 
     %{
-      summary: Analytics.summary(f),
+      headline: Analytics.headline(f),
+      models: Analytics.models(f),
+      cost_by_team: Analytics.cost_by_team(f),
+      tokens: Analytics.tokens(f),
       series: {Analytics.series(f, "hour"), Analytics.series(f, "day")},
       overview: period,
-      trail: Analytics.leverage_trail(f),
       cost_flow: cost_flow,
       findings: Analytics.findings(f, period.overview),
       attention: Analytics.attention(f),
@@ -276,7 +278,6 @@ defmodule Geared.RollupsTest do
       supervision: Analytics.supervision(f),
       trend: Analytics.supervision_trend(f),
       people: Analytics.people(f),
-      loom: Analytics.loom(f),
       seats: Analytics.seats(f, %{"claude_code" => 3, "codex" => 1}, f.until),
       by_type: Analytics.cost_by_type(f),
       by_thread: Analytics.cost_by_thread(f),
@@ -398,7 +399,7 @@ defmodule Geared.RollupsTest do
 
     # The numbers are not empty, so the comparison can fail.
     [first | _] = raw
-    assert first.summary.headline.cost > 1
+    assert first.headline.cost > 1
     assert first.overview.overview.total.human_hours > 0
     assert first.savings.combined > 0
     assert [_ | _] = first.permissions
@@ -506,7 +507,7 @@ defmodule Geared.RollupsTest do
 
     [first | _] = raw
     assert first.overview.overview.total.deliveries == 1
-    assert first.summary.headline.sessions == 5
+    assert first.headline.sessions == 5
 
     # A late row of c2 puts it in the queue. Its day rows stay, so a page
     # must read c2 from raw rows only.

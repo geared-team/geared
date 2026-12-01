@@ -47,6 +47,8 @@ defmodule GearedWeb.MetricAgreementTest do
   end
 
   # The session links an agent pull request that merges 2 hours later.
+  # Pull request 1 is reverted an hour after its merge, so it is an escaped
+  # delivery by the merge rule.
   defp merged_pr(session, team, number, at) do
     url = "https://github.com/acme/#{team}/pull/#{number}"
 
@@ -73,6 +75,7 @@ defmodule GearedWeb.MetricAgreementTest do
       opened_at: DateTime.add(at, 900),
       merged_at: DateTime.add(at, 7200),
       closed_at: DateTime.add(at, 7200),
+      reverted_at: if(number == 1, do: DateTime.truncate(DateTime.add(at, 10_800), :second)),
       synced_at: DateTime.utc_now(:second)
     })
   end
@@ -143,14 +146,15 @@ defmodule GearedWeb.MetricAgreementTest do
     {:ok, home, _} = live(conn, ~p"/?range=30d")
     {:ok, attention, _} = live(conn, ~p"/attention?range=30d")
     {:ok, permissions, _} = live(conn, ~p"/permissions?range=30d")
-    {:ok, usage, _} = live(conn, ~p"/usage?range=30d")
-    {:ok, outcomes, _} = live(conn, ~p"/outcomes?range=30d")
+    {:ok, usage, _} = live(conn, ~p"/spend?range=30d")
+    {:ok, context, _} = live(conn, ~p"/context?range=30d")
+    {:ok, delivery, _} = live(conn, ~p"/delivery?range=30d")
     # The money cards of /usage and the attention cards of /attention load
     # after the page.
-    render_async(attention)
-    render_async(usage)
+    render_async(attention, 5_000)
+    render_async(usage, 5_000)
 
-    approvals = number(text(permissions, "#total-by-hand"), ~r/([\d,]+)/)
+    approvals = number(text(permissions, "#answer-text"), ~r/People approved ([\d,]+) tool/)
     assert approvals == 32
 
     assert number(
@@ -160,17 +164,69 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert number(text(attention, "#attention-approvals"), ~r/([\d,]+)/) == approvals
 
-    pull_requests = number(text(outcomes, "#stat-opened"), ~r/Agent pull requests\D*([\d,]+)/)
+    pull_requests = number(text(delivery, "#stat-opened"), ~r/Agent pull requests\D*([\d,]+)/)
     assert pull_requests > 0
-    assert number(text(usage, "#stat-output"), ~r/[\d,]+ \/ ([\d,]+)/) == pull_requests
 
-    spend = money(text(usage, "#stat-cost"), ~r/\$([\d,]+\.\d\d)/)
+    spend = money(text(usage, "#answer-text"), ~r/Spend was \$([\d,]+\.\d\d)/)
     assert spend > 0
-    assert money(text(home, "#friction"), ~r/spent \$([\d,]+\.\d\d)/) == spend
-    assert money(text(usage, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+    assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
+    assert money(text(context, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
 
-    deliveries = number(text(home, "#friction"), ~r/for ([\d,]+) changes/)
+    # The spend of each person and the Unassigned row add up to the spend.
+    person_spend =
+      for td <-
+            usage
+            |> render()
+            |> LazyHTML.from_fragment()
+            |> LazyHTML.query("#spend-table tbody td:nth-child(2)") do
+        money(LazyHTML.text(td), ~r/\$([\d,]+\.\d\d)/)
+      end
+
+    assert length(person_spend) == 3
+    assert_in_delta Enum.sum(person_spend), spend, 0.01 * length(person_spend)
+
+    {:ok, adoption, _} = live(conn, ~p"/adoption?range=30d")
+    assert text(adoption, "#answer-text") =~ "2 people used the agents in the last 30 days"
+    assert text(context, "#answer-text") =~ "Context read again cost $"
+
+    deliveries = number(text(home, "#total-deliveries-value"), ~r/([\d,]+)/)
     assert deliveries > 0
+
+    # The answer sentence says the totals of the cards.
+    hours = String.trim(text(home, "#total-human_hours-value"))
+    assert text(home, "#review-period-human_hours") =~ hours
+    assert text(attention, "#answer-text") =~ "People spent #{hours} with agents"
+    assert text(attention, "#attention-total") =~ hours
+
+    assert text(home, "#answer-text") =~
+             "Agents delivered #{deliveries} changes for $#{:erlang.float_to_binary(spend, decimals: 2)} and #{hours} of your people."
+
+    # The escaped count of Delivered and the escape rate count the same
+    # escaped delivery.
+    escaped = text(home, "#total-deliveries-escaped")
+    assert number(escaped, ~r/(\d+)\s*of/) == 1
+    assert escaped =~ "of #{deliveries} changes"
+    assert number(text(home, "#review-period-escaped"), ~r/^ ?(\d+)/) == 1
+
+    # The answer of /delivery says the same delivered and reverted or
+    # failed counts, and its table by repository adds up to them.
+    answer = text(delivery, "#answer-text")
+    assert number(answer, ~r/delivered ([\d,]+) changes/) == deliveries
+    assert answer =~ "1 of #{deliveries} (#{round(100 / deliveries)}%) were reverted or failed"
+
+    production =
+      for td <-
+            delivery
+            |> render()
+            |> LazyHTML.from_fragment()
+            |> LazyHTML.query("[id^=production-] td:nth-child(2)") do
+        td |> LazyHTML.text() |> String.trim() |> String.to_integer()
+      end
+
+    assert Enum.sum(production) == deliveries
+    assert has_element?(delivery, "#answer-base", GearedWeb.Metrics.label(:deliveries))
+    assert text(home, "#review-period-escape_rate") =~ "1 of #{deliveries} changes"
+    assert text(home, "#review-period-escape_rate") =~ "#{round(100 / deliveries)}%"
 
     by_team =
       for row <-
@@ -191,7 +247,7 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert interactive + autonomous == deliveries
 
-    assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) deliveries/) ==
+    assert number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered changes/) ==
              autonomous
 
     # The metrics of home show the same numbers, and its Markdown copy too.
@@ -205,12 +261,13 @@ defmodule GearedWeb.MetricAgreementTest do
     assert number(text(review, "#review-period-pull_requests"), ~r/^ ?([\d,]+)/) == pull_requests
     assert money(text(review, "#review-period-spend"), ~r/\$([\d,]+\.\d\d)/) == spend
 
-    assert text(review, "#review-period-leverage") =~
-             String.trim(text(home, "#ratio .text-4xl"))
-
-    # The base counts of the three numbers are those of the metrics.
-    assert text(home, "#ratio-base") =~ "#{interactive} deliveries"
-    assert text(home, "#friction-base") =~ "for #{deliveries} deliveries"
+    # The ratios under the totals show the values and base counts of the
+    # metrics.
+    leverage = text(home, "#total-deliveries-leverage")
+    assert leverage =~ "#{interactive} changes"
+    [value] = Regex.run(~r/[\d.]+ \/ h/, leverage)
+    assert text(review, "#review-period-leverage") =~ value
+    assert text(home, "#total-spend-cost_per_change") =~ "for #{deliveries} changes"
 
     markdown = text(review, "#home-markdown")
 
@@ -220,10 +277,53 @@ defmodule GearedWeb.MetricAgreementTest do
     # The labels of home and the person page come from the registry.
     {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d")
 
-    for view <- [home, person],
-        {id, metric} <- [ratio: :leverage, friction: :cost_per_change, slip: :escape_rate] do
-      assert has_element?(view, "##{id}-metric", GearedWeb.Metrics.label(metric))
+    for metric <- ~w(deliveries spend human_hours)a do
+      assert has_element?(home, "#total-#{metric}-metric", GearedWeb.Metrics.label(metric))
+      assert has_element?(person, "#total-#{metric}-metric", GearedWeb.Metrics.label(metric))
     end
+
+    for metric <- ~w(leverage cost_per_change)a do
+      assert has_element?(person, "#ratio-#{metric}-metric", GearedWeb.Metrics.name(metric))
+    end
+
+    # The totals of a person page are the row of the person on /adoption,
+    # and the people add up to the totals of home.
+    totals =
+      for who <- ~w(ana bo) do
+        {:ok, page, _} = live(conn, ~p"/people/#{who <> "@acme.dev"}?range=30d")
+
+        page_totals = %{
+          deliveries: number(text(page, "#total-deliveries-value"), ~r/([\d,]+)/),
+          spend: money(text(page, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/),
+          hours: money(text(page, "#total-human_hours-value"), ~r/([\d.]+) h/)
+        }
+
+        [row] =
+          adoption
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("#person-numbers-#{who}\\@acme\\.dev")
+          |> Enum.to_list()
+
+        # Person, team and stage come first, then Delivered, Human time and
+        # Spend.
+        [_, _, _, d, h, sp | _] = row |> LazyHTML.query("td") |> Enum.map(&LazyHTML.text/1)
+        assert page_totals.deliveries == number(d, ~r/([\d,]+)/)
+        assert page_totals.hours == money(h, ~r/([\d.]+) h/)
+        assert page_totals.spend == money(sp, ~r/\$([\d,]+\.\d\d)/)
+
+        assert text(page, "#total-deliveries-extra") =~
+                 ~r/^ ?\d+ of #{page_totals.deliveries} changes reverted or failed/
+
+        page_totals
+      end
+
+    assert Enum.sum_by(totals, & &1.deliveries) == deliveries
+    assert_in_delta Enum.sum_by(totals, & &1.spend), spend, 0.01 * length(totals)
+
+    assert_in_delta Enum.sum_by(totals, & &1.hours),
+                    money(hours, ~r/([\d.]+) h/),
+                    0.1 * length(totals)
 
     assert has_element?(
              home,
@@ -234,7 +334,7 @@ defmodule GearedWeb.MetricAgreementTest do
     assert has_element?(
              home,
              "#by-team-head-leverage",
-             "interactive deliveries per human hour"
+             "changes per hour of human time"
            )
 
     # The days of a period add up to its total, so the bootstrap resamples

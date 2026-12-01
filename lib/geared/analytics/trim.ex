@@ -15,6 +15,10 @@ defmodule Geared.Analytics.Trim do
   `link`) when an estimate applies to it, else nil. The link opens the
   rule on the context page for the same period, team and person.
 
+  The `detail` of a finding has at most two sentences. A longer note is in
+  `more`, else nil, and the pages show it behind a detail (rule 10 of
+  `docs/vision.md`).
+
   Every link to data opens the period, the team and the person of the
   filters (`view/2`). Only the context page filters by person, so for a
   person the other links open the person page.
@@ -46,7 +50,7 @@ defmodule Geared.Analytics.Trim do
 
     overview = data.overview
     coverage = overview.coverage
-    hooks_ok? = coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
+    hooks_ok? = hooks_ok?(coverage)
     savings = Map.new(data.savings, &{&1.id, saving(&1, filters)})
 
     [
@@ -64,13 +68,35 @@ defmodule Geared.Analytics.Trim do
     |> Enum.filter(&is_map/1)
   end
 
+  @doc """
+  The findings of the delivery page, from the same rules as `findings/4`:
+  hook coverage and long sessions. `overview` is `Geared.Analytics.overview/1`
+  for the same filters.
+  """
+  def delivery_findings(filters, overview) do
+    [
+      hook_coverage(overview.coverage),
+      hooks_ok?(overview.coverage) && long_sessions(long_session_numbers(filters), filters)
+    ]
+    |> Enum.filter(&is_map/1)
+  end
+
+  @doc """
+  Whether the hook coverage (`Geared.Analytics.Delivery.hook_coverage/1`)
+  is high enough for the rules that need hook data: at least 80% of the
+  Claude Code sessions with a commit sent it through the hook, or no such
+  session. The delivery page warns below it.
+  """
+  def hooks_ok?(coverage),
+    do: coverage.otel_sessions == 0 or coverage.with_hook / coverage.otel_sessions >= 0.8
+
   defp upcase_first(text) do
     {first, rest} = String.split_at(text, 1)
     String.upcase(first) <> rest
   end
 
-  defp finding(id, title, detail, link, savings \\ nil),
-    do: %{id: id, title: title, detail: detail, link: link, savings: savings}
+  defp finding(id, title, detail, link, savings \\ nil, more \\ nil),
+    do: %{id: id, title: title, detail: detail, link: link, savings: savings, more: more}
 
   # The link to a page of data for the period, team and person of the
   # filters. A page that does not filter by person becomes the person page.
@@ -112,9 +138,10 @@ defmodule Geared.Analytics.Trim do
       finding(
         "savings-model",
         "Small work on expensive models",
-        "#{rule.sessions} small sessions ran on a model with a cheaper alternative. Most of the saving is from #{top_label(rule)}. The cheaper model can need more turns, so the saving is an upper bound.",
+        "#{rule.sessions} small sessions ran on a model with a cheaper alternative. Most of the saving is from #{top_label(rule)}.",
         rule.link,
-        rule
+        rule,
+        "The cheaper model can need more turns, so the saving is an upper bound."
       )
     end
   end
@@ -173,8 +200,12 @@ defmodule Geared.Analytics.Trim do
     end)
   end
 
-  # Tools with at least 20 calls that fail 10% of the time or more.
-  defp tool_failures(tool_results, filters) do
+  @doc """
+  The findings of the tools with at least 20 calls that fail 10% of the
+  time or more, from `Geared.Analytics.tool_results/1`. The toolset page
+  shows them too.
+  """
+  def tool_failures(tool_results, filters) do
     tool_results
     |> Enum.filter(&(&1.calls >= 20 and &1.failures / &1.calls >= 0.1))
     |> Enum.take(3)
@@ -198,7 +229,7 @@ defmodule Geared.Analytics.Trim do
         "context",
         "Most tokens are context read again",
         "#{round(read / total * 100)}% of the tokens were cache reads: context that long sessions read again on each turn. Shorter sessions and handoffs keep it small.",
-        view("/usage", filters),
+        view("/context", filters),
         savings
       )
     end
@@ -215,8 +246,10 @@ defmodule Geared.Analytics.Trim do
         finding(
           "long-sessions",
           "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
-          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests. Long sessions read more context again on each turn. Compare their tasks before you change how people work.",
-          view("/delivery", filters)
+          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests.",
+          view("/sessions", filters, sort: "duration"),
+          nil,
+          "Long sessions read more context again on each turn. Compare their tasks before you change how people work."
         )
       end
     end
@@ -261,7 +294,7 @@ defmodule Geared.Analytics.Trim do
         "spend-without-commit",
         "#{round(total.idle_share * 100)}% of the spend made no commit",
         "Sessions without a commit or a pull request took #{round(total.idle_share * 100)}% of the spend. Research, reviews and operations count here, so check what those sessions did.",
-        view("/usage", filters)
+        view("/spend", filters)
       )
     end
   end

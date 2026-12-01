@@ -3,9 +3,10 @@ defmodule GearedWeb.Metrics do
   The registry of the metrics: each metric has one definition, and every
   label, table header, change and digest line reads it. A metric has:
 
-  - `name` and `base`: the label says both, for example "Leverage:
-    deliveries of interactive sessions per human hour". `short` is the
-    base for a table header.
+  - `name` and `base`: the label says both, for example "Human time: time
+    people spent with agents, counted once when two sessions run at the
+    same time". The name and the base use plain words, not jargon (rule 10
+    of `docs/vision.md`). `short` is the base for a table header.
   - `format`: the one formatter of the value. A value that Geared cannot
     know, such as a ratio with a base of 0, is nil and shows "–".
   - `direction`: `:up` when a rise is better, `:down` when a fall is
@@ -36,9 +37,8 @@ defmodule GearedWeb.Metrics do
     },
     deliveries: %{
       name: "Delivered",
-      base:
-        "agent pull requests merged and agent commits pushed to the default branch, from all sessions",
-      short: "all sessions",
+      base: "pull requests and commits of the agents that reached the main branch",
+      short: "agent changes on the main branch",
       unit: "deliveries",
       format: &Format.int/1,
       direction: :up,
@@ -47,7 +47,7 @@ defmodule GearedWeb.Metrics do
     },
     interactive_deliveries: %{
       name: "Interactive deliveries",
-      base: "deliveries of interactive sessions, the deliveries of Leverage",
+      base: "deliveries of interactive sessions, the base of the changes per human hour",
       short: "interactive sessions",
       unit: "deliveries",
       format: &Format.int/1,
@@ -56,9 +56,9 @@ defmodule GearedWeb.Metrics do
       count: :interactive
     },
     leverage: %{
-      name: "Leverage",
-      base: "deliveries of interactive sessions per human hour",
-      short: "interactive deliveries per human hour",
+      name: "Changes per human hour",
+      base: "changes from sessions with a person, for each hour of human time",
+      short: "changes per hour of human time",
       unit: "deliveries per hour",
       format: &__MODULE__.per_hour/1,
       direction: :up,
@@ -66,46 +66,78 @@ defmodule GearedWeb.Metrics do
       count: :interactive
     },
     cost_per_change: %{
-      name: "Token cost per delivered change (API list price)",
-      base:
-        "all agent token spend at API list prices per delivered change, also the work that did not ship",
-      short: "all token spend per delivery",
+      name: "Cost per change",
+      base: "all spend divided by the delivered changes, so work that did not ship counts too",
+      short: "all spend per change",
       unit: "USD",
       format: &Format.usd/1,
       direction: :down,
       rate: false,
       count: :deliveries
     },
-    cost_per_merged_pr: %{
-      name: "Token cost per merged pull request (variant)",
-      base:
-        "the token spend of each session split evenly across its pull requests, as a mean over the merged pull requests. A variant of the token cost per delivered change: it leaves out direct pushes and the spend of sessions without a merged pull request",
-      short: "variant: session spend per merged pull request",
-      unit: "USD",
-      format: &Format.usd/1,
-      direction: :down,
-      rate: false,
-      count: :merged
-    },
     escape_rate: %{
-      name: "Escape rate",
-      base: "share of the delivered changes that escaped",
-      short: "share of deliveries",
+      name: "Reverted or failed share",
+      base:
+        "share of the delivered changes that were reverted, failed their checks, or failed or rolled back in production",
+      short: "share of the changes",
       unit: "percent",
       format: &__MODULE__.percent/1,
       direction: :down,
       rate: true,
       count: :deliveries
     },
+    escaped: %{
+      name: "Reverted or failed",
+      base:
+        "delivered changes that were reverted, failed their checks, or failed or rolled back in production",
+      short: "delivered changes",
+      unit: "deliveries",
+      format: &Format.int/1,
+      direction: :down,
+      rate: false,
+      count: :deliveries
+    },
+    code_kept: %{
+      name: "Code kept",
+      base:
+        "share of the lines that the merged agent pull requests added that are still in the main branch",
+      short: "added lines still in the main branch",
+      unit: "percent",
+      format: &__MODULE__.percent/1,
+      direction: :up,
+      rate: true,
+      count: :survival_checked
+    },
     spend: %{
       name: "Spend",
-      base: "cost of all model requests",
-      short: "all model requests",
+      base: "what all model requests cost at API list price",
+      short: "at API list price",
       unit: "USD",
       format: &Format.usd/1,
       direction: :neutral,
       rate: false,
       count: :requests
+    },
+    context_cost: %{
+      name: "Context read again",
+      base:
+        "cost of the cache read tokens: the context that the model reads again on each request, at API list price",
+      short: "cache read tokens",
+      unit: "USD",
+      format: &Format.usd/1,
+      direction: :neutral,
+      rate: false,
+      count: :requests
+    },
+    active_people: %{
+      name: "Active people",
+      base: "people with at least one session in the period",
+      short: "with a session",
+      unit: "people",
+      format: &Format.int/1,
+      direction: :up,
+      rate: false,
+      count: :active
     },
     spend_per_person: %{
       name: "Spend per active person",
@@ -158,9 +190,9 @@ defmodule GearedWeb.Metrics do
       count: :commits
     },
     human_hours: %{
-      name: "Human hours",
-      base: "human attention in interactive sessions, merged over parallel sessions",
-      short: "interactive sessions",
+      name: "Human time",
+      base: "time people spent with agents, counted once when two sessions run at the same time",
+      short: "time people spent with agents",
       unit: "hours",
       format: &__MODULE__.hours/1,
       direction: :neutral,
@@ -197,6 +229,17 @@ defmodule GearedWeb.Metrics do
       direction: :neutral,
       rate: false,
       count: :sized
+    },
+    skill_cost: %{
+      name: "Skill cost (estimate, API list price)",
+      base:
+        "the skill text when the skill runs and in each later request of the session, plus the skill description in every request. The agent can shorten the context before, so it is an upper bound",
+      short: "skill text and description, upper bound",
+      unit: "USD",
+      format: &Format.usd/1,
+      direction: :neutral,
+      rate: false,
+      count: :runs
     },
     delivery_rate: %{
       name: "Delivery rate",
@@ -237,16 +280,27 @@ defmodule GearedWeb.Metrics do
   def name(metric), do: get(metric).name
   def short(metric), do: get(metric).short
 
-  @doc "The label with the base, for example \"Leverage: deliveries of interactive sessions per human hour\"."
+  @doc "The label with the base, for example \"Spend: what all model requests cost at API list price\"."
   def label(metric), do: "#{name(metric)}: #{get(metric).base}"
 
   @doc "The value in the unit of `metric`. Nil, a value that Geared cannot know, is \"–\"."
   def format(_metric, nil), do: "–"
   def format(metric, value), do: get(metric).format.(value)
 
+  @doc """
+  The value of `metric` as a big number on a card. Money of $1,000 or more
+  has whole dollars ("$8,784"), so the number stays short. Other values
+  are the same as `format/2`.
+  """
+  def big(metric, value) when is_number(value) and value >= 1000,
+    do: if(get(metric).unit == "USD", do: Format.usd_whole(value), else: format(metric, value))
+
+  def big(metric, value), do: format(metric, value)
+
   def per_hour(v), do: "#{Format.deliveries_per_hour(v)} / h"
   def percent(share), do: "#{round(share * 100)}%"
   def percent_tenths(share), do: "#{:erlang.float_to_binary(share * 100.0, decimals: 1)}%"
+  def hours(h) when h > 0 and h < 0.05, do: "<0.1 h"
   def hours(h), do: "#{:erlang.float_to_binary(h * 1.0, decimals: 1)} h"
   def lines(n) when round(n) == 1, do: "1 line"
   def lines(n), do: "#{round(n)} lines"
@@ -257,7 +311,7 @@ defmodule GearedWeb.Metrics do
   The low confidence label of `metric` in `row`, a row of
   `Geared.Analytics.Overview`, as `{count, unit}`, or nil when the base is
   large enough (`Geared.Analytics.People.small_sample/1`). Leverage names
-  its deliveries, or its human hours when the deliveries are enough.
+  its changes, or its human hours when the changes are enough.
   """
   def low_confidence(metric, row) do
     key = @small[metric]
@@ -268,12 +322,12 @@ defmodule GearedWeb.Metrics do
     interactive = row.deliveries - row.autonomous_deliveries
 
     if interactive < @low_confidence[:events],
-      do: {interactive, "deliveries"},
+      do: {interactive, "changes"},
       else: {floor(row.human_hours), "human hours"}
   end
 
   defp low_count(:median_size, row), do: {row.sized, "pull requests"}
-  defp low_count(_metric, row), do: {row.deliveries, "deliveries"}
+  defp low_count(_metric, row), do: {row.deliveries, "changes"}
 
   @doc """
   Whether the change of `metric` has too few base events in `row`: the
@@ -297,6 +351,7 @@ defmodule GearedWeb.Metrics do
 
   defp singular("turns"), do: "turn"
   defp singular("deliveries"), do: "delivery"
+  defp singular("changes"), do: "change"
   defp singular("sessions"), do: "session"
   defp singular("human hours"), do: "human hour"
   defp singular("pull requests"), do: "pull request"
@@ -386,6 +441,30 @@ defmodule GearedWeb.Metrics do
   def verdict_word(:worse), do: "worse"
   def verdict_word(:noise), do: "within noise"
   def verdict_word(:neutral), do: nil
+
+  @doc """
+  The change of `metric` from `before` to `now` in words, for the answer
+  sentence of a page: "12% more than the 30 days before". `previous`
+  names the previous window, for example "the 30 days before". Nil
+  without both values, or when `before` is 0 and the change has no
+  percent (`change/4`). A count says "fewer", an amount says "less".
+  """
+  def change_words(metric, now, before, previous) do
+    case change(metric, now, before) do
+      nil ->
+        nil
+
+      %{text: text} ->
+        [_arrow, amount] = String.split(text, " ", parts: 2)
+
+        cond do
+          now == before or amount in ["0%", "0.0 pts"] -> "the same as #{previous}"
+          now > before -> "#{amount} more than #{previous}"
+          get(metric).unit in ~w(USD hours duration percent) -> "#{amount} less than #{previous}"
+          true -> "#{amount} fewer than #{previous}"
+        end
+    end
+  end
 
   @doc "The change as one line of text, for example \"↑ 12%, better\"."
   def change_text(%{text: text, verdict: verdict}),

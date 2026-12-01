@@ -78,7 +78,7 @@ defmodule GearedWeb.WasteLive do
         rows: page.rows,
         cost: page.cost,
         table: table,
-        columns: columns(),
+        columns: Enum.filter(columns(), &(&1.key != "team" or socket.assigns.teams?)),
         # Only the code sessions with no commit come without pull request data.
         synced: if(kind != "no_commit_code", do: GearedWeb.Freshness.pull_requests())
       )
@@ -91,8 +91,9 @@ defmodule GearedWeb.WasteLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Spend with no lasting code">
-        {@title}
+      <.page_header>
+        Spend with no lasting code
+        <:line>{@title}</:line>
         <:subtitle>
           {DateRange.label(@range)}. {@detail}
         </:subtitle>
@@ -104,8 +105,8 @@ defmodule GearedWeb.WasteLive do
           >
             All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
           </.button>
-          <.button navigate={Filters.path(@range, @access, "/usage")} variant="ghost">
-            <.icon name="hero-arrow-left-micro" class="size-4" /> Usage
+          <.button navigate={Filters.path(@range, @access, "/context")} variant="ghost">
+            <.icon name="hero-arrow-left-micro" class="size-4" /> Context
           </.button>
         </:actions>
       </.page_header>
@@ -143,7 +144,7 @@ defmodule GearedWeb.WasteLive do
                 </td>
                 <td class="py-2.5 pr-4 text-sm">{String.capitalize(row.type || "–")}</td>
                 <td class="py-2.5 pr-4 text-sm">{agent_label(row.agent)}</td>
-                <td class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
+                <td :if={@teams?} class="py-2.5 pr-4 text-sm">{row.team || "–"}</td>
                 <td class="py-2.5 text-right tabular-nums">{usd(row.cost)}</td>
               </tr>
             </tbody>

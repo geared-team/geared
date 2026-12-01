@@ -9,8 +9,6 @@ defmodule GearedWeb.StatViz do
     of the comparison line.
   - `scatter/1`: team weeks as dots, with an optional smoothed trend and
     its band.
-  - `matrix/1`: correlations of practices and outcomes on a diverging
-    scale, with a neutral midpoint.
 
   Each chart has a table view.
   """
@@ -396,117 +394,6 @@ defmodule GearedWeb.StatViz do
     </figure>
     """
   end
-
-  attr :id, :string, required: true
-  attr :rows, :list, required: true, doc: "{key, label} of the practices"
-  attr :columns, :list, required: true, doc: "{key, label} of the outcomes"
-  attr :cells, :map, required: true, doc: "{row, column} => cell of `Geared.Analytics.Drivers`"
-  attr :selected, :any, default: nil
-  attr :min, :integer, required: true
-
-  def matrix(assigns) do
-    ~H"""
-    <div class="space-y-3">
-      <div class="overflow-x-auto">
-        <table id={@id} class="w-full border-separate border-spacing-0.5 text-sm">
-          <thead>
-            <tr>
-              <th class="py-1 pr-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                Practice
-              </th>
-              <th
-                :for={{_, label} <- @columns}
-                class="w-1/5 py-1 text-center text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
-              >
-                {label}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={{row, label} <- @rows}>
-              <th scope="row" class="py-1 pr-3 text-left font-normal">{label}</th>
-              <td :for={{col, _} <- @columns} class="p-0">
-                <button
-                  type="button"
-                  id={"cell-#{row}-#{col}"}
-                  phx-click="cell"
-                  phx-value-practice={row}
-                  phx-value-outcome={col}
-                  disabled={@cells[{row, col}].points == []}
-                  title={cell_title(@cells[{row, col}], @min)}
-                  class={[
-                    "flex h-12 w-full flex-col items-center justify-center rounded-md transition enabled:hover:ring-2 enabled:hover:ring-ring disabled:cursor-default",
-                    @selected == {row, col} && "ring-2 ring-foreground"
-                  ]}
-                  style={cell_style(@cells[{row, col}])}
-                >
-                  <span class="text-sm font-semibold tabular-nums">{cell_value(@cells[{row, col}])}</span>
-                  <span class="text-[10px] tabular-nums opacity-80">{cell_note(@cells[{row, col}])}</span>
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-        <span>Negative</span>
-        <span class="flex overflow-hidden rounded-sm">
-          <span
-            :for={v <- ["neg-3", "neg-2", "neg-1", "mid", "pos-1", "pos-2", "pos-3"]}
-            class="h-3 w-6"
-            style={"background: var(--div-#{v})"}
-          />
-        </span>
-        <span>Positive</span>
-        <span class="ml-2">Blank: fewer than {@min} team weeks, no variation, or the 95% interval includes 0.</span>
-      </div>
-    </div>
-    """
-  end
-
-  defp step(rho) do
-    a = abs(rho)
-
-    cond do
-      a < 0.3 -> 1
-      a < 0.5 -> 2
-      true -> 3
-    end
-  end
-
-  defp cell_style(%{status: :ok, rho: rho}) do
-    side = if rho > 0, do: "pos", else: "neg"
-    n = step(rho)
-    "background: var(--div-#{side}-#{n}); color: var(--div-ink-#{n})"
-  end
-
-  defp cell_style(_cell), do: "background: var(--muted); color: var(--muted-foreground)"
-
-  defp cell_value(%{status: :ok, rho: rho}), do: signed(rho)
-  defp cell_value(%{status: :not_collected}), do: "Not collected"
-  defp cell_value(_cell), do: "–"
-
-  defp cell_note(%{status: :not_collected}), do: ""
-  defp cell_note(%{status: :small, n: n}), do: "n = #{n}, too few"
-  defp cell_note(%{status: :flat, n: n}), do: "n = #{n}, no variation"
-  defp cell_note(%{status: :crosses_zero, n: n}), do: "n = #{n}, includes 0"
-  defp cell_note(%{n: n}), do: "n = #{n}"
-
-  defp cell_title(%{status: :not_collected}, _min),
-    do: "Geared does not collect this value. The client sends only a hash of CLAUDE.md."
-
-  defp cell_title(%{status: :small, n: n}, min), do: "#{n} team weeks. A cell needs #{min}."
-  defp cell_title(%{status: :flat, n: n}, _min), do: "#{n} team weeks without variation."
-
-  defp cell_title(%{status: :crosses_zero} = c, _min),
-    do: "rho #{signed(c.rho)}, 95% interval #{signed(c.low)} to #{signed(c.high)}: includes 0."
-
-  defp cell_title(%{status: :ok} = c, _min),
-    do:
-      "rho #{signed(c.rho)}, 95% interval #{signed(c.low)} to #{signed(c.high)}, #{c.n} team weeks."
-
-  def signed(v) when v >= 0, do: "+" <> :erlang.float_to_binary(v * 1.0, decimals: 2)
-  def signed(v), do: "−" <> :erlang.float_to_binary(abs(v) * 1.0, decimals: 2)
 
   # A domain with 8% padding. One value gets a domain around it.
   defp domain([]), do: {0.0, 1.0}

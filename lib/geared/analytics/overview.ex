@@ -25,7 +25,8 @@ defmodule Geared.Analytics.Overview do
     after it reached production, or in a failed or rolled back deployment.
     The other repositories use the merge rule: reverted on the default
     branch, or the checks on the merge commit (or the pushed commit)
-    failed.
+    failed. `escaped` is the count of the escaped deliveries, and `escape`
+    is that count divided by the deliveries, so the two always agree.
   - The size of a delivery is the lines added plus the lines deleted of a
     merged pull request. A direct push has no line counts, so
     `median_size` is the median over the merged pull requests of
@@ -108,7 +109,7 @@ defmodule Geared.Analytics.Overview do
     days = human[:days] && days(human.days, deliveries, spend_rows, deploy_repos)
 
     %{
-      total: Map.put(total, :days, days),
+      total: Map.merge(total, %{days: days, repos: repos(deliveries, deploy_repos)}),
       teams: team_rows,
       coverage: Delivery.hook_coverage(filters)
     }
@@ -136,8 +137,30 @@ defmodule Geared.Analytics.Overview do
     end
   end
 
+  # The deliveries of each repository, with the rule that decides there
+  # whether a delivery was reverted or failed: the production rule for a
+  # repository with production deployments, else the merge rule.
+  defp repos(deliveries, deploy_repos) do
+    deliveries
+    |> Enum.group_by(& &1.repo)
+    |> Enum.map(fn {repo, list} ->
+      deployed = MapSet.member?(deploy_repos, repo)
+
+      %{
+        repo: repo,
+        deliveries: length(list),
+        direct: Enum.count(list, &(&1.kind == :direct)),
+        deployed: deployed,
+        reached: if(deployed, do: Enum.count(list, & &1.reached_at)),
+        escaped: Enum.count(list, &Deployments.escaped?(&1, deploy_repos))
+      }
+    end)
+    |> Enum.sort_by(&{not &1.deployed, -&1.deliveries, &1.repo})
+  end
+
   defp numbers(team, deliveries, human_seconds, spend, idle, resolved, deploy_repos) do
     count = length(deliveries)
+    escaped = Enum.count(deliveries, &Deployments.escaped?(&1, deploy_repos))
     autonomous = Enum.count(deliveries, &(&1.mode == :autonomous))
     deployed = Enum.filter(deliveries, &MapSet.member?(deploy_repos, &1.repo))
 
@@ -175,13 +198,14 @@ defmodule Geared.Analytics.Overview do
         if(checked != [],
           do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
         ),
+      survival_checked: length(checked),
       rework:
         if(rework_known != [],
           do: Enum.count(rework_known, &(&1.commits_after_open > 0)) / length(rework_known)
         ),
       rejected: if(resolved != [], do: (length(resolved) - length(merged)) / length(resolved)),
-      escape:
-        if(count > 0, do: Enum.count(deliveries, &Deployments.escaped?(&1, deploy_repos)) / count),
+      escaped: escaped,
+      escape: if(count > 0, do: escaped / count),
       escape_rules: %{production: length(deployed), merge: count - length(deployed)},
       production: %{
         deliveries: length(deployed),
@@ -301,6 +325,14 @@ defmodule Geared.Analytics.Overview do
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
   def total_spend(filters), do: filters |> spend() |> Map.values() |> Enum.sum_by(& &1.spend)
 
+  @doc """
+  The spend of each person in the window, as `{person, spend}`, from the
+  same rows as `total_spend/1`. The spend of sessions without a person has
+  the person nil.
+  """
+  def spend_by_person(filters),
+    do: for({person, s} <- spend(filters, "person"), do: {person, s.spend})
+
   defp spend(filters, group \\ "team"), do: filters |> spend_rows(group) |> sum_spend()
 
   # The spend of each team and UTC day, and the spend of sessions without a
@@ -372,46 +404,14 @@ defmodule Geared.Analytics.Overview do
     end)
   end
 
-  @doc "The windows `{since, until}` of the leverage map: the last `weeks` weeks, oldest first."
-  def trail_windows(filters, weeks \\ 4) do
-    for k <- (weeks - 1)..0//-1 do
-      until = DateTime.add(filters.until, -k * 7 * 86_400)
-      {DateTime.add(until, -7 * 86_400), until}
-    end
-  end
-
   @doc """
-  Human hours and deliveries of each team for each of the last 4 weeks,
-  oldest first, for the leverage map. `human` maps a window of
-  `trail_windows/1` to its human seconds, when the caller has them already
-  (`Geared.Analytics.Timing.human_seconds_windows/2`).
+  The row of `by_person/2` for a person with no delivery, human time or
+  spend in the window, for example a person who only sent prompts.
   """
-  def leverage_trail(filters, human \\ %{}) do
-    for {since, until} = key <- trail_windows(filters) do
-      window = %{filters | since: since, until: until}
-      {until, trail_teams(window, human[key])}
-    end
-    |> Enum.flat_map(fn {until, teams} ->
-      for {team, hours, deliveries} <- teams,
-          do: %{team: team, until: until, hours: hours, deliveries: deliveries}
-    end)
-    |> Enum.group_by(& &1.team)
-  end
-
-  # The teams of `overview/1` for one window, with only the human hours and
-  # the deliveries of interactive sessions.
-  defp trail_teams(filters, human) do
-    delivered = merged_prs(filters) ++ direct_deliveries(filters)
-    owners = session_teams(Enum.map(delivered, & &1.session_id))
-    deliveries = deliveries(delivered, filters, owners)
-    human = human || Timing.human_seconds(filters)
-
-    [Map.keys(human.teams), Map.keys(spend(filters)), Enum.map(deliveries, & &1.team)]
-    |> Enum.concat()
-    |> Enum.uniq()
-    |> Enum.map(fn team ->
-      {team, Map.get(human.teams, team, 0.0) / 3600,
-       Enum.count(deliveries, &(&1.team == team and &1.mode != :autonomous))}
-    end)
+  def blank_person(person) do
+    person
+    |> numbers([], 0.0, 0.0, 0.0, [], MapSet.new())
+    |> Map.delete(:team)
+    |> Map.put(:person, person)
   end
 end

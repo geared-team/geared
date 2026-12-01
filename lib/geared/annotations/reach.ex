@@ -114,7 +114,7 @@ defmodule Geared.Annotations.Reach do
   The values that the data has for each kind in `filters`, for the form:
   skill names, model names, rules as `{tool, command}` and configurations
   as `{fingerprint, parts}`, the most used first. Pass the filters of the
-  viewer, so a lead sees only the values of their teams.
+  viewer.
   """
   def known(filters) do
     skills =

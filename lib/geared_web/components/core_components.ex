@@ -10,7 +10,7 @@ defmodule GearedWeb.CoreComponents do
   Type roles:
 
   - `font-display` (Familjen Grotesk 600): page titles and large
-    section headings, uppercase and heavy.
+    section headings.
   - `font-sans` (Golos Text, the default): all other text, labels, tables
     and numbers. The body sets tabular figures.
   - `font-mono` (Azeret Mono): code, commands and identifiers only.
@@ -174,8 +174,8 @@ defmodule GearedWeb.CoreComponents do
   end
 
   @doc "Renders the title block of a page."
-  attr :eyebrow, :string, default: nil
-  slot :inner_block, required: true
+  slot :inner_block, required: true, doc: "the page name or title"
+  slot :line, doc: "one short line under the title, such as the question the page answers"
   slot :subtitle
   slot :actions
 
@@ -183,15 +183,12 @@ defmodule GearedWeb.CoreComponents do
     ~H"""
     <header class="flex flex-wrap items-end justify-between gap-4">
       <div class="min-w-0">
-        <p
-          :if={@eyebrow}
-          class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink"
-        >
-          {@eyebrow}
-        </p>
         <h1 class="text-balance font-display text-3xl font-semibold leading-[1.1] tracking-[-0.03em] sm:text-4xl">
           {render_slot(@inner_block)}
         </h1>
+        <p :if={@line != []} class="mt-1.5 max-w-2xl text-pretty text-base text-muted-foreground">
+          {render_slot(@line)}
+        </p>
         <p :if={@subtitle != []} class="mt-2 max-w-2xl text-sm text-muted-foreground">
           {render_slot(@subtitle)}
         </p>
@@ -215,7 +212,7 @@ defmodule GearedWeb.CoreComponents do
   def card(assigns) do
     ~H"""
     <section id={@id} class={["min-w-0 rounded-2xl border border-border bg-card p-5", @class]}>
-      <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+      <h2 class="mb-4 text-base font-semibold">
         {@title}
       </h2>
       {render_slot(@inner_block)}
@@ -244,7 +241,7 @@ defmodule GearedWeb.CoreComponents do
   def stat(assigns) do
     ~H"""
     <div id={@id} class="min-w-0 rounded-2xl border border-border bg-card p-5">
-      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+      <div class="text-sm font-medium text-muted-foreground">
         {@label}
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -318,13 +315,44 @@ defmodule GearedWeb.CoreComponents do
     """
   end
 
+  @doc """
+  Renders the long explanation of a card behind a native `<details>`, so
+  the card shows only its short lines (rule 10 of `docs/vision.md`).
+  """
+  attr :id, :string, default: nil
+  attr :summary, :string, default: "How is this counted?"
+  attr :class, :any, default: "mt-3"
+  slot :inner_block, required: true
+
+  def how(assigns) do
+    ~H"""
+    <details id={@id} class={["group text-xs text-muted-foreground", @class]}>
+      <summary class="cursor-pointer select-none list-none hover:text-foreground">
+        <.icon
+          name="hero-chevron-right-micro"
+          class="size-3.5 transition-transform group-open:rotate-90"
+        /> {@summary}
+      </summary>
+      <div class="mt-1.5 space-y-1.5">{render_slot(@inner_block)}</div>
+    </details>
+    """
+  end
+
   @doc "Renders the low confidence label of a value with `n` events of its base."
   attr :id, :string, default: nil
   attr :n, :integer, required: true
 
   attr :unit, :string,
     required: true,
-    values: ["turns", "deliveries", "sessions", "human hours", "pull requests", "calls"]
+    values: [
+      "turns",
+      "changes",
+      "deliveries",
+      "sessions",
+      "human hours",
+      "pull requests",
+      "calls"
+    ]
 
   attr :class, :string, default: nil
 

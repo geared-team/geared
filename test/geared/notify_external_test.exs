@@ -26,7 +26,7 @@ defmodule Geared.NotifyExternalTest do
     {:ok, _} = Notify.save_setting(%{"team" => "", "slack_webhook" => @webhook})
     now = DateTime.utc_now()
 
-    assert {%{title: "Geared weekly digest: all teams"}, :sent} = Notify.send_test_digest(nil)
+    assert {%{title: "Geared weekly digest"}, :sent} = Notify.send_test_digest(nil)
 
     assert %{sent: 1, failed: 0} = Notify.run(now)
     assert Notify.due(now) == []

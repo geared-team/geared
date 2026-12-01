@@ -34,11 +34,25 @@ defmodule GearedWeb.ContextLiveTest do
 
     link = "/context?range=30d&person=ana%40acme.dev#savings-model"
     assert has_element?(person, ~s(#finding-savings-model-savings[href="#{link}"]), "$1.25")
+    # The third sentence of the finding is behind a detail.
+    assert has_element?(person, "#finding-savings-model-how", "the saving is an upper bound")
+    refute has_element?(person, "#finding-savings-model > div > p", "upper bound")
 
     {:ok, context, _html} = live(conn, link)
     assert has_element?(context, "#savings-model", "$1.25")
     assert has_element?(context, ~s(#savings-model a[href="/sessions/m1"]))
     assert has_element?(context, "#savings-combined", "$1.25")
+  end
+
+  test "the answer and the token tiles show the context read again", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/context?range=7d")
+
+    # 5 requests read 1,000,000 tokens of context each.
+    assert has_element?(view, "#tokens-cache_read", "5.0M")
+    assert has_element?(view, "#tokens-output", "75.0k")
+    # The requests have no cost, so the answer says so, never $0.
+    assert has_element?(view, "#answer-text", "No model request had a cost in the last 7 days.")
+    assert has_element?(view, "#cost-waste", "No spend in this period.")
   end
 
   test "a request without a stored cost is unpriced in the split too", %{conn: conn} do

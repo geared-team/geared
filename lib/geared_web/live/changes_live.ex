@@ -55,7 +55,7 @@ defmodule GearedWeb.ChangesLive do
       if selected,
         do: selected |> Impact.estimate(socket.assigns.access, annotations) |> gate_impact(gate)
 
-    team_options = team_options(scope)
+    manage? = Annotations.can_manage?(scope)
 
     assign(socket,
       days: days,
@@ -65,16 +65,43 @@ defmodule GearedWeb.ChangesLive do
       impact: impact,
       gate: gate,
       status: comparison && Annotations.status(comparison, overlaps, impact, gate),
-      team_options: team_options,
-      known: known(socket, team_options),
-      synced: GearedWeb.Freshness.pull_requests()
+      manage?: manage?,
+      team_options: team_options(socket.assigns.teams?),
+      known: known(socket, manage?),
+      synced: GearedWeb.Freshness.pull_requests(),
+      events: GearedWeb.Freshness.events()
     )
   end
+
+  # The answer: the selected change and the state of its comparison, or
+  # how to start without a change.
+  defp answer(nil, _count, _days, _status),
+    do:
+      "No change is marked yet. Mark a change, such as a new default model or a new CLAUDE.md, and Geared compares the same length of time before and after it."
+
+  defp answer(selected, count, days, status) do
+    "\"#{selected.title}\" (#{Calendar.strftime(selected.local_at, "%b %-d, %Y")}) is #{if count == 1, do: "the only marked change", else: "one of #{count} marked changes"}. " <>
+      "Geared compares the #{days} days before and after it" <> status_words(status)
+  end
+
+  defp status_words(nil), do: "."
+  defp status_words(:not_started), do: ", but the change has not started yet."
+  defp status_words(:no_before), do: ", but it has no data for the whole time before the change."
+
+  defp status_words({:reach_below, reach}),
+    do: ". The effect waits: #{reach.users} of #{reach.active} people use the change."
+
+  defp status_words(:few_weeks), do: ". The effect needs more complete weeks."
+
+  defp status_words({:overlaps, _}),
+    do: ". Other changes overlap, so the numbers show all of them."
+
+  defp status_words({:verdict, _metrics, _gate}), do: ". The result by week is below."
 
   # The values of the data for the form, read once, in the access of the
   # viewer.
   defp known(%{assigns: %{known: %{} = known}}, _options), do: known
-  defp known(_socket, []), do: nil
+  defp known(_socket, false), do: nil
 
   defp known(socket, _options) do
     now = DateTime.utc_now()
@@ -107,11 +134,9 @@ defmodule GearedWeb.ChangesLive do
     end
   end
 
-  defp team_options(%{role: "admin"} = scope),
-    do: [{"All teams", ""} | Analytics.teams(scope.teams)]
-
-  defp team_options(%{role: "lead"} = scope), do: Analytics.teams(scope.teams)
-  defp team_options(_scope), do: []
+  # Without teams, every change is for the whole org.
+  defp team_options(true), do: [{"All teams", ""} | Analytics.teams()]
+  defp team_options(false), do: []
 
   @impl true
   def handle_event("validate", %{"annotation" => params}, socket) do
@@ -147,7 +172,7 @@ defmodule GearedWeb.ChangesLive do
   def handle_event("edit", _params, socket) do
     selected = socket.assigns.selected
 
-    if selected && Annotations.can_manage?(socket.assigns.current_scope, selected.team),
+    if selected && socket.assigns.manage?,
       do:
         {:noreply, assign(socket, editing: selected, form: to_form(Annotations.change(selected)))},
       else: {:noreply, put_flash(socket, :error, "You cannot change this change.")}
@@ -173,17 +198,19 @@ defmodule GearedWeb.ChangesLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/changes"}>
-      <.page_header eyebrow="Changes">
-        Before and after
-        <:subtitle>
-          Mark a change, such as a new default model or a new CLAUDE.md. Geared compares the same length of time before and after it.
-        </:subtitle>
+      <.page_header>
+        Changes
+        <:line>Did our change help?</:line>
       </.page_header>
+
+      <GearedWeb.PageAnswer.answer events={@events} synced={@synced}>
+        {answer(@selected, length(@annotations), @days, @status)}
+      </GearedWeb.PageAnswer.answer>
 
       <div class="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
         <div class="space-y-3">
           <.card
-            :if={@team_options != []}
+            :if={@manage?}
             id="add-change"
             title={if(@editing, do: "Edit the change", else: "Add a change")}
           >
@@ -202,7 +229,13 @@ defmodule GearedWeb.ChangesLive do
                 required
               />
               <.input field={@form[:note]} label="Note (optional)" maxlength="2000" />
-              <.input field={@form[:team]} type="select" label="Team" options={@team_options} />
+              <.input
+                :if={@team_options != []}
+                field={@form[:team]}
+                type="select"
+                label="Team"
+                options={@team_options}
+              />
               <.input field={@form[:repo]} label="Repository (optional)" placeholder="acme/api" />
               <.input
                 field={@form[:rollout_kind]}
@@ -291,7 +324,7 @@ defmodule GearedWeb.ChangesLive do
                   </.pill>
                 </.pill_group>
                 <.button
-                  :if={Annotations.can_manage?(@current_scope, @selected.team)}
+                  :if={@manage?}
                   id="edit-change"
                   variant="ghost"
                   phx-click="edit"
@@ -299,7 +332,7 @@ defmodule GearedWeb.ChangesLive do
                   <.icon name="hero-pencil-square-micro" class="size-4" /> Edit
                 </.button>
                 <.button
-                  :if={Annotations.can_manage?(@current_scope, @selected.team)}
+                  :if={@manage?}
                   id="delete-change"
                   variant="ghost"
                   phx-click="delete"
@@ -387,7 +420,7 @@ defmodule GearedWeb.ChangesLive do
               >
                 <summary class="cursor-pointer font-medium">How Geared compares</summary>
                 <p class="mt-2">
-                  These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says within noise. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), no change has color. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the escape rate of the after window can be low at first.
+                  These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. A change has color only when both windows reach the minimum sample: {min_text()}. Below the minimum, the change is gray and says within noise. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), no change has color. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the reverted or failed share of the after window can be low at first.
                   <span :if={@selected.repo}>
                     The repository is a label. The numbers cover the whole team.
                   </span>
@@ -671,7 +704,7 @@ defmodule GearedWeb.ChangesLive do
     """
   end
 
-  # The metrics with a method, by method, as "Leverage, Cost and Slip".
+  # The metrics with a method, by method, as "Changes per human hour and Cost per change".
   defp methods(metrics) do
     for method <- [:comparison, :own_history],
         labels = for(m <- metrics, m.method == method, do: m.label),
@@ -772,7 +805,7 @@ defmodule GearedWeb.ChangesLive do
   defp min_text do
     m = Comparison.minimums()
 
-    "#{m.sessions} sessions for the session numbers, #{m.deliveries} deliveries for Leverage, Cost and Slip, and #{m.prs} pull requests for the other numbers"
+    "#{m.sessions} sessions for the session numbers, #{m.deliveries} changes for the changes per human hour, the cost per change and the reverted or failed share, and #{m.prs} pull requests for the other numbers"
   end
 
   defp row_id({side, key}), do: "#{side}-#{key}"

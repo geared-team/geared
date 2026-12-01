@@ -17,7 +17,7 @@ defmodule GearedWeb.SetupLiveTest do
              "OTEL_EXPORTER_OTLP_ENDPOINT=http://www.example.com"
            )
 
-    lv |> form("#team-form", %{"team" => "", "token" => "gt_abc"}) |> render_change()
+    lv |> form("#token-paste-form", %{"token" => "gt_abc"}) |> render_change()
 
     assert has_element?(
              lv,
@@ -67,31 +67,25 @@ defmodule GearedWeb.SetupLiveTest do
     {:ok, lv, _html} = live(conn, ~p"/setup")
     assert has_element?(lv, "#waiting")
 
-    lv |> form("#token-form", %{"new_token" => %{"team" => "platform"}}) |> render_submit()
+    lv |> element("#make-token") |> render_click()
     [_, token] = Regex.run(~r/Bearer (gt_[A-Za-z0-9_-]+)/, render(element(lv, "#claude-session")))
 
     assert post_logs(nil).status == 401
     assert post_logs(token).status == 200
-    assert [%{attributes: %{"team.name" => "platform"}}] = Repo.all(Event)
+    assert [%Event{}] = Repo.all(Event)
+    assert Geared.Accounts.list_teams() == []
+    refute has_element?(lv, "#claude-session", "team.name")
 
     send(lv.pid, {:ingested, "otel"})
     assert has_element?(lv, "#received")
   end
 
-  test "a team name that is not valid shows why and makes no token", %{conn: conn} do
-    {:ok, lv, _html} = live(conn, ~p"/setup")
-    lv |> form("#token-form", %{"new_token" => %{"team" => "Platform Team"}}) |> render_submit()
-
-    assert has_element?(lv, "#token-form", "use letters, digits")
-    refute Geared.Accounts.ingest_tokens?()
-  end
-
   test "only an admin can make a token", %{conn: conn} do
-    conn = log_in_user(conn, user_fixture(%{role: "member", teams: ["platform"]}))
+    conn = log_in_user(conn, user_fixture(%{role: "member"}))
     {:ok, lv, _html} = live(conn, ~p"/setup")
-    refute has_element?(lv, "#token-form")
+    refute has_element?(lv, "#make-token")
 
-    render_submit(lv, "make_token", %{"new_token" => %{"team" => "platform"}})
+    render_click(lv, "make_token", %{})
     refute Geared.Accounts.ingest_tokens?()
   end
 

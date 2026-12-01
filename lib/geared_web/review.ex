@@ -3,8 +3,9 @@ defmodule GearedWeb.Review do
   The review of the teams of the filters, for the home page
   (`GearedWeb.HomeLive`):
 
-  - Signals: the verdicts that passed their gates: a change of Leverage,
-    the cost per change or the escape rate that is better or worse
+  - Signals: the verdicts that passed their gates: a change of the
+    changes per human hour, the cost per change or the reverted or failed
+    share that is better or worse
     (`period/5`), and a tool failure jump, a silent source, a spike day and
     a forecast over the budget (`alert_signals/3`). The alert signals use
     the rules of the alerts (`Geared.Notify`, `Geared.Analytics.Alerts`),
@@ -30,7 +31,9 @@ defmodule GearedWeb.Review do
   alias Geared.Analytics.{Alerts, Burn, Permissions}
   alias GearedWeb.{Answers, Filters, Format, Metrics}
 
-  @metrics ~w(leverage interactive_deliveries deliveries human_hours cost_per_change spend escape_rate pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
+  # The three totals of the home page and the escaped count lead, then the
+  # ratios under them.
+  @metrics ~w(deliveries escaped spend human_hours leverage cost_per_change escape_rate interactive_deliveries pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
 
   # The metrics that add up over a window. A part of a month has no change
   # of these.
@@ -39,19 +42,26 @@ defmodule GearedWeb.Review do
   # The metrics of the three answers of the home page.
   @answers %{leverage: :ratio, cost_per_change: :friction, escape_rate: :slip}
 
+  # The escaped count is the escape rate as a count, so its change and low
+  # confidence label are those of the escape rate. A count of escapes rises
+  # with the deliveries, so its own change would read worse when only the
+  # deliveries grew.
+  @judged_by %{escaped: :escape_rate}
+
   # The list behind each metric: the page and the clicked dimension.
   @targets %{
-    leverage: {"/outcomes#pull-requests", slip: "merged"},
-    interactive_deliveries: {"/outcomes#pull-requests", slip: "merged"},
-    deliveries: {"/outcomes#pull-requests", slip: "merged"},
+    leverage: {"/delivery#pull-requests", slip: "merged"},
+    interactive_deliveries: {"/delivery#pull-requests", slip: "merged"},
+    deliveries: {"/delivery#pull-requests", slip: "merged"},
     human_hours: {"/attention", []},
     cost_per_change: {"/sessions", []},
     spend: {"/sessions", []},
-    escape_rate: {"/outcomes#pull-requests", escaped: "1"},
-    pull_requests: {"/outcomes#pull-requests", []},
+    escape_rate: {"/delivery#pull-requests", escaped: "1"},
+    escaped: {"/delivery#pull-requests", escaped: "1"},
+    pull_requests: {"/delivery#pull-requests", []},
     sessions: {"/sessions", []},
     approvals_by_hand: {"/permissions", []},
-    tool_failure_rate: {"/usage", []},
+    tool_failure_rate: {"/spend", []},
     agent_time: {"/sessions", []}
   }
 
@@ -76,8 +86,7 @@ defmodule GearedWeb.Review do
   length before it, from `period` (`Geared.Analytics.period/1`) and
   `extras` (`extras/1`). `range_query` is the window in the URL of the
   links (`GearedWeb.DateRange.query/1`), and `label` names the window.
-  `compared` names the window before, or is nil when the data does not
-  cover it. It has no signals of the alert rules (`alert_signals/3`).
+  It has no signals of the alert rules (`alert_signals/3`).
   """
   def period(filters, range_query, label, period, extras) do
     total = period.overview.total
@@ -100,19 +109,17 @@ defmodule GearedWeb.Review do
           end)
 
         a = @answers[m] && answers[@answers[m]]
-        {m, if(a && a.value == "–", do: %{cell | value: "–"}, else: cell)}
+        {m, if(a && a.value == "–", do: %{cell | raw: nil, value: "–"}, else: cell)}
       end)
 
     days = round(DateTime.diff(filters.until, filters.since) / 86_400)
-    compared = if before, do: "the #{days(days)} before"
 
     %{
       view: :period,
       answers: answers,
-      compared: compared,
       window:
         if(before,
-          do: "#{label}, compared with #{compared}.",
+          do: "#{label}, compared with the #{days(days)} before.",
           else: "#{label}. The data does not cover the #{days(days)} before, so no change shows."
         ),
       columns: [%{id: "period", label: label, partial: false, cells: cells}],
@@ -158,7 +165,8 @@ defmodule GearedWeb.Review do
                 {change, Metrics.low_confidence(metric, row)}
               end)
 
-            {metric, if(metric == :leverage and no_token?, do: %{cell | value: "–"}, else: cell)}
+            {metric,
+             if(metric == :leverage and no_token?, do: %{cell | raw: nil, value: "–"}, else: cell)}
           end)
 
         %{
@@ -240,6 +248,8 @@ defmodule GearedWeb.Review do
   def value(:cost_per_change, r), do: r.spend_per_delivery
   def value(:spend, r), do: r.spend
   def value(:escape_rate, r), do: r[:escape]
+  def value(:escaped, %{deliveries: 0}), do: nil
+  def value(:escaped, r), do: r.escaped
   def value(:pull_requests, r), do: r.pull_requests
   def value(:sessions, r), do: r.sessions
   def value(:approvals_by_hand, r), do: r.approvals
@@ -247,18 +257,28 @@ defmodule GearedWeb.Review do
   def value(:tool_failure_rate, r), do: r.tool_failures / r.tool_calls
   def value(:agent_time, r), do: r.agent_seconds
 
+  @doc """
+  The escaped cell of `period/5` as a line under Delivered: "2 of 40
+  changes reverted or failed". Nil without a delivered change.
+  """
+  def escaped_line(%{raw: nil}), do: nil
+  def escaped_line(cell), do: "#{cell.value} #{cell.detail} reverted or failed"
+
   # The base counts next to a value: the data always shows.
   defp detail(:leverage, r),
     do:
-      "#{count(r.deliveries - r.autonomous_deliveries, "delivery", "deliveries")} in #{Metrics.hours(r.human_hours)}"
+      "#{count(r.deliveries - r.autonomous_deliveries, "change", "changes")} in #{Metrics.hours(r.human_hours)}"
 
   defp detail(:cost_per_change, r),
-    do: "#{Format.usd(r.spend)} for #{count(r.deliveries, "delivery", "deliveries")}"
+    do: "#{Format.usd(r.spend)} for #{count(r.deliveries, "change", "changes")}"
 
-  defp detail(:escape_rate, %{deliveries: 0}), do: "no delivery"
+  defp detail(metric, %{deliveries: 0}) when metric in [:escape_rate, :escaped],
+    do: "no change"
 
   defp detail(:escape_rate, r),
-    do: "#{round(r.escape * r.deliveries)} of #{count(r.deliveries, "delivery", "deliveries")}"
+    do: "#{r.escaped} of #{count(r.deliveries, "change", "changes")}"
+
+  defp detail(:escaped, r), do: "of #{count(r.deliveries, "change", "changes")}"
 
   defp detail(:tool_failure_rate, r),
     do: "#{GearedWeb.Table.count(r.tool_failures)} of #{count(r.tool_calls, "call", "calls")}"
@@ -280,11 +300,14 @@ defmodule GearedWeb.Review do
   end
 
   defp cell(metric, row, range_query, filters, judge) do
-    {change, low} = judge.(metric)
+    {change, low} = judge.(Map.get(@judged_by, metric, metric))
     {target, dims} = @targets[metric]
 
+    raw = value(metric, row)
+
     %{
-      value: Metrics.format(metric, value(metric, row)),
+      raw: raw,
+      value: Metrics.format(metric, raw),
       detail: detail(metric, row),
       change: change,
       low_confidence: low,
@@ -297,21 +320,26 @@ defmodule GearedWeb.Review do
   tool failure jump, a silent source, a spike day and a forecast over the
   budget. The rules look back from the end of the window. The silent
   source rule reads the raw events, so a page loads these signals once and
-  not again after each ingest.
+  not again after each ingest. With `teams?`, the rules check each team and
+  a signal of a team names the team. Without it, the rules check the whole
+  org, as the alerts do.
   """
-  def alert_signals(filters, range_query, now \\ DateTime.utc_now()) do
+  def alert_signals(filters, range_query, teams?, now \\ DateTime.utc_now()) do
     live? = abs(DateTime.diff(now, filters.until)) < 60
+    by = if teams?, do: :team, else: :org
 
     found =
       Analytics.concurrently(%{
-        tools: fn -> Alerts.tool_failures(filters, filters.until) end,
-        sources: fn -> Alerts.sources(filters, filters.until) end,
+        tools: fn -> Alerts.tool_failures(filters, filters.until, by) end,
+        sources: fn -> Alerts.sources(filters, filters.until, by) end,
         spikes: fn -> Burn.spike_days(filters) end,
         burn: fn -> if live?, do: Burn.burn(filters, now) end
       })
 
-    tool_signals(found.tools, range_query, filters) ++
-      source_signals(found.sources, range_query, filters) ++
+    who = if teams?, do: &who/1, else: fn _team -> "" end
+
+    tool_signals(found.tools, range_query, filters, who) ++
+      source_signals(found.sources, range_query, filters, who) ++
       spike_signals(found.spikes, filters) ++
       budget_signals(found.burn, range_query, filters)
   end
@@ -328,21 +356,23 @@ defmodule GearedWeb.Review do
       %{
         id: "metric-#{m}",
         tone: cell.change.verdict,
-        text: "#{Metrics.name(m)}: #{cell.value}, #{Metrics.change_text(cell.change)}.",
+        text: "#{Metrics.name(m)} got #{Metrics.verdict_word(cell.change.verdict)}.",
+        numbers: "#{cell.value}, #{cell.change.text}",
         href: cell.href
       }
     end
   end
 
-  defp tool_signals(rows, range_query, filters) do
+  defp tool_signals(rows, range_query, filters, who) do
     c = Alerts.tool_config()
 
     for r <- rows, r.jump do
       %{
         id: "tool-#{r.team || "none"}-#{r.tool}",
         tone: :worse,
-        text:
-          "#{who(r.team)}#{r.tool} failed #{pct(r.rate)} of #{r.calls} calls in the #{c[:window_hours]} hours to the end of the window, up from #{pct(r.before_rate)} of #{r.before_calls} calls in the #{c[:baseline_days]} days before.",
+        text: "#{who.(r.team)}#{r.tool} fails more often.",
+        numbers:
+          "#{pct(r.rate)} of #{r.calls} calls in the last #{c[:window_hours]} h, #{pct(r.before_rate)} of #{r.before_calls} in the #{c[:baseline_days]} days before",
         href:
           Filters.path(range_query, filters, "/sessions",
             tool_error: r.tool,
@@ -352,7 +382,7 @@ defmodule GearedWeb.Review do
     end
   end
 
-  defp source_signals(rows, range_query, filters) do
+  defp source_signals(rows, range_query, filters, who) do
     c = Alerts.silence_config()
 
     for r <- rows, r.silent do
@@ -361,9 +391,10 @@ defmodule GearedWeb.Review do
       %{
         id: "silent-#{r.team || "none"}-#{r.agent}-#{r.source}",
         tone: :worse,
-        text:
-          "#{who(r.team)}#{Format.agent_label(r.agent)} sent no #{source} events since #{Calendar.strftime(r.last, "%Y-%m-%d %H:%M")} UTC, after #{r.events} events in the #{c[:baseline_days]} days before. The gate is #{c[:silent_hours]} hours without an event.",
-        href: Filters.path(range_query, filters, "/health", team: r.team || team(filters))
+        text: "#{who.(r.team)}#{Format.agent_label(r.agent)} stopped sending #{source} events.",
+        numbers:
+          "last event #{Calendar.strftime(r.last, "%Y-%m-%d %H:%M")} UTC, #{r.events} events in the #{c[:baseline_days]} days before, gate #{c[:silent_hours]} h",
+        href: Filters.path(range_query, filters, "/data-health", team: r.team || team(filters))
       }
     end
   end
@@ -377,15 +408,16 @@ defmodule GearedWeb.Review do
       %{
         id: "spike-#{day}",
         tone: :worse,
-        text:
-          "The spend of #{day} was #{Format.usd(s.cost)}, #{Float.round(s.cost / s.median, 1)} times the median day of the 14 days before (#{Format.usd(s.median)}).",
+        text: "Spend on #{day} was far above a normal day.",
+        numbers:
+          "#{Format.usd(s.cost)}, #{Float.round(s.cost / s.median, 1)} times the median day of #{Format.usd(s.median)}",
         href: Filters.path(%{from: day, to: day}, filters, "/sessions")
       }
     end
   end
 
   defp budget_signals(%{budget: budget} = burn, range_query, filters) when is_number(budget) do
-    href = Filters.path(range_query, filters, "/usage")
+    href = Filters.path(range_query, filters, "/spend")
 
     cond do
       burn.spent >= budget ->
@@ -393,8 +425,8 @@ defmodule GearedWeb.Review do
           %{
             id: "budget",
             tone: :worse,
-            text:
-              "The spend of this month is #{Format.usd(burn.spent)}, over the budget of #{Format.usd(budget)}.",
+            text: "Spend this month is over the budget.",
+            numbers: "#{Format.usd(burn.spent)} of #{Format.usd(budget)}",
             href: href
           }
         ]
@@ -404,8 +436,9 @@ defmodule GearedWeb.Review do
           %{
             id: "forecast",
             tone: :worse,
-            text:
-              "The forecast for this month is about #{Format.usd(burn.forecast.end)} (80% range #{Format.usd(burn.forecast.low)} to #{Format.usd(burn.forecast.high)}), over the budget of #{Format.usd(budget)}.",
+            text: "The forecast for this month is over the budget.",
+            numbers:
+              "about #{Format.usd(burn.forecast.end)}, 80% range #{Format.usd(burn.forecast.low)} to #{Format.usd(burn.forecast.high)}, budget #{Format.usd(budget)}",
             href: href
           }
         ]
@@ -440,7 +473,7 @@ defmodule GearedWeb.Review do
     signals =
       case review.signals do
         [] -> "No signal passed its gate."
-        list -> Enum.map_join(list, "\n", &"- #{&1.text} #{link.(&1.href)}")
+        list -> Enum.map_join(list, "\n", &"- #{&1.text} #{&1.numbers}. #{link.(&1.href)}")
       end
 
     focus =

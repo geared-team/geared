@@ -164,12 +164,14 @@ defmodule GearedWeb.SessionsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
-      <.page_header eyebrow="Sessions">
-        All sessions
-        <:subtitle>
-          {DateRange.label(@range)}. The start, the duration, the human time and the cost count only the part of each session in this range.
-        </:subtitle>
+      <.page_header>
+        Sessions
+        <:line>Which sessions ran, and what did they cost?</:line>
       </.page_header>
+
+      <GearedWeb.PageAnswer.answer range={@range}>
+        {answer(@table.total, @cost, @range)}
+      </GearedWeb.PageAnswer.answer>
 
       <.form
         for={@form}
@@ -207,12 +209,31 @@ defmodule GearedWeb.SessionsLive do
         <div class="mb-3">
           <Table.tools for="sessions-table" export="sessions" range={@range} total={@table.total} />
         </div>
-        <.sessions_table id="sessions-table" rows={@rows} table={@table} range={@range} />
+        <.sessions_table
+          id="sessions-table"
+          rows={@rows}
+          table={@table}
+          range={@range}
+          teams?={@teams?}
+        />
         <Table.pager id="sessions-pager" table={@table} range={@range} />
+        <p class="mt-3 text-xs text-muted-foreground">
+          The start, the duration, the human time and the cost count only the part of each session in this range.
+        </p>
       </.card>
     </Layouts.app>
     """
   end
+
+  # The answer: the count and the cost of the sessions of the filters.
+  defp answer(total, nil, range),
+    do: "#{count(total)} ran #{GearedWeb.PageAnswer.window_words(range)}, with no known cost."
+
+  defp answer(total, cost, range),
+    do: "#{count(total)} cost #{usd(cost)} #{GearedWeb.PageAnswer.window_words(range)}."
+
+  defp count(1), do: "1 session"
+  defp count(n), do: "#{Table.count(n)} sessions"
 
   defp modes, do: @modes
   defp outcomes, do: @outcomes
@@ -233,9 +254,14 @@ defmodule GearedWeb.SessionsLive do
   attr :rows, :list, required: true
   attr :range, :map, required: true
   attr :table, Table, default: nil
+  attr :teams?, :boolean, required: true, doc: "whether the table has a team column"
 
   def sessions_table(assigns) do
-    assigns = assign(assigns, columns: columns(), query: DateRange.query(assigns.range))
+    assigns =
+      assign(assigns,
+        columns: Enum.filter(columns(), &(&1.key != "team" or assigns.teams?)),
+        query: DateRange.query(assigns.range)
+      )
 
     ~H"""
     <div class="overflow-x-auto">
@@ -275,7 +301,7 @@ defmodule GearedWeb.SessionsLive do
               </.link>
               <span :if={!row.person} class="text-muted-foreground">–</span>
             </td>
-            <td class="py-2.5 pr-4">
+            <td :if={@teams?} class="py-2.5 pr-4">
               <.link
                 :if={row.team}
                 navigate={~p"/?#{Map.put(@query, :team, row.team)}"}

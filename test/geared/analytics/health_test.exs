@@ -144,6 +144,43 @@ defmodule Geared.Analytics.HealthTest do
     assert Health.gap(today(), :otel) == {2, 2}
   end
 
+  test "the gap of each signal reads only its rows and agrees with the summary" do
+    user_fixture(email: "rita@example.com", teams: ["platform"])
+    # Tool results and OpenTelemetry prompts of real captures, in their own window.
+    Ingest.ingest("logs", otlp("claude_logs"))
+    Ingest.ingest("logs", otlp("claude_skill_logs"))
+    Ingest.ingest("logs", otlp("codex_logs"))
+    captures = window(~U[2026-11-25 00:00:00Z], ~U[2026-11-28 00:00:00Z])
+
+    olga = %{"user_email" => "olga@example.com", "permission_mode" => "default"}
+    hook("o1", "SessionStart", Map.put(olga, "geared_config", %{"skills" => []}))
+    hook("o1", "UserPromptSubmit", Map.put(olga, "prompt_id", "p1"))
+    # A Codex session of Olga without a prompt: unknown for the prompt signals.
+    hook("o2", "SessionStart", olga, "codex")
+    # Cara sends the permission mode in Codex, but not in Claude Code.
+    cara = %{"user_email" => "cara@example.com"}
+    hook("c1", "UserPromptSubmit", Map.put(cara, "prompt_id", "p1"))
+
+    hook(
+      "c2",
+      "UserPromptSubmit",
+      Map.merge(cara, %{"prompt_id" => "p2", "permission_mode" => "default"}),
+      "codex"
+    )
+
+    assert Health.gap(today(), :permission_mode) == {1, 2}
+    assert Health.gap(captures, :tool_details) == {1, 2}
+
+    for filters <- [today(), Map.put(today(), :person, "cara@example.com"), captures] do
+      summary = filters |> Health.rows() |> Health.summary()
+
+      for {signal, _, _, _} <- Health.signals() do
+        {present, applicable} = summary[signal]
+        assert Health.gap(filters, signal) == {applicable - present, applicable}
+      end
+    end
+  end
+
   test "the team and person filters keep only the rows of the viewer" do
     user_fixture(email: "rita@example.com", teams: ["platform"])
     user_fixture(email: "max@example.com", teams: ["billing"])

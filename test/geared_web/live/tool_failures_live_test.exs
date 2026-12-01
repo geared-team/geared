@@ -72,11 +72,11 @@ defmodule GearedWeb.ToolFailuresLiveTest do
     session("s2", "web", "bo@acme.com", [{"Bash", false, nil}, {"Read", false, "ShellError"}])
     session("s3", "web", "cy@acme.com", [{"Bash", true, nil}])
 
-    {:ok, view, _html} = live(conn, ~p"/usage")
+    {:ok, view, _html} = live(conn, ~p"/toolset")
 
     {:ok, view, _html} =
       view
-      |> element(~s(#tool-errors a[href^="/tool-failures"]), "Bash")
+      |> element(~s(#failure-bars-Bash a[href^="/tool-failures"]))
       |> render_click()
       |> follow_redirect(conn)
 
@@ -97,58 +97,5 @@ defmodule GearedWeb.ToolFailuresLiveTest do
 
     {:ok, sessions, _html} = live(conn, ~p"/sessions?error_kind=Shell")
     assert session_ids(sessions) == ["session-s1", "session-s2"]
-  end
-
-  test "the MCP report without MCP calls names the missing tool details", %{conn: conn} do
-    session("e1", "web", "ana@acme.com", [{"Bash", true, nil}])
-
-    {:ok, view, _html} = live(conn, ~p"/mcp?range=all")
-    assert has_element?(view, "#mcp-servers", "No MCP call with a server name")
-    assert has_element?(view, "#mcp-gap")
-  end
-
-  test "the MCP report links each count to its rows", %{conn: conn} do
-    session("m1", "web", "ana@acme.com", [
-      {"mcp__github__get_issue", true, nil},
-      {"mcp__github__get_issue", false, "McpError"},
-      {"mcp__github__create_pr", true, nil},
-      {"mcp_tool", true, nil}
-    ])
-
-    session("m2", "web", "bo@acme.com", [{"mcp__grafana__query", true, nil}])
-
-    {:ok, view, _html} = live(conn, ~p"/mcp")
-
-    assert has_element?(view, "#mcp-unnamed", "1 MCP call in 1 session has no server name")
-
-    assert has_element?(
-             view,
-             "#mcp-servers-table-github-low-confidence",
-             "Low confidence: 3 calls"
-           )
-
-    {:ok, failures, _html} =
-      view
-      |> element("#mcp-servers-table-github-failures")
-      |> render_click()
-      |> follow_redirect(conn)
-
-    assert has_element?(failures, "#chip-mcp_server-github")
-    assert has_element?(failures, "#kind-Mcp", "Mcp")
-
-    {:ok, view, _html} = live(conn, ~p"/mcp")
-
-    {:ok, sessions, _html} =
-      view
-      |> element("#mcp-tools-table-mcp__grafana__query-calls")
-      |> render_click()
-      |> follow_redirect(conn)
-
-    assert session_ids(sessions) == ["session-m2"]
-
-    conn = get(conn, ~p"/export/mcp-tools")
-    [header | rows] = conn |> response(200) |> String.split("\r\n", trim: true)
-    assert header =~ "Tool,Server,Tool calls,Failures"
-    assert length(rows) == 3
   end
 end

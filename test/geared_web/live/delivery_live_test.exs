@@ -1,7 +1,196 @@
 defmodule GearedWeb.DeliveryLiveTest do
-  use GearedWeb.ConnCase, async: true
+  use GearedWeb.ConnCase, async: true, group: :pull_requests
 
   import Phoenix.LiveViewTest
+  alias Geared.Activity
+  alias Geared.Activity.Event
+
+  defp rows(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#pull-request-table tbody tr")
+    |> Enum.count()
+  end
+
+  defp pull_request(session, agent, repo, number) do
+    Geared.Ingest.hook(
+      %{
+        "session_id" => session,
+        "tool_use_id" => "#{session}-pr",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => "https://github.com/#{repo}/pull/#{number}"}
+      },
+      %{"x-geared-agent" => agent, "x-geared-repo" => "git@github.com:#{repo}.git"}
+    )
+  end
+
+  test "an old link to /outcomes opens /delivery with the same query", %{conn: conn} do
+    conn = get(conn, "/outcomes?range=7d&slip=merged&repo=acme%2Fapi")
+    assert redirected_to(conn) == "/delivery?range=7d&slip=merged&repo=acme%2Fapi"
+
+    assert build_conn() |> get("/outcomes") |> redirected_to() == "/delivery"
+  end
+
+  test "the agent and the repository switch filter the table and its export", %{conn: conn} do
+    pull_request("c1", "claude_code", "acme/api", 1)
+    pull_request("c2", "claude_code", "acme/web", 2)
+    pull_request("x1", "codex", "acme/api", 3)
+
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+    assert rows(view) == 3
+
+    view |> element("#agent-codex") |> render_click()
+    assert_patch(view, "/delivery?agent=codex")
+    assert rows(view) == 1
+
+    view |> element("#agent-all") |> render_click()
+    view |> element("#repo-switch") |> render_change(%{"repo" => "acme/api"})
+    assert_patch(view, "/delivery?repo=acme%2Fapi")
+    assert rows(view) == 2
+    assert has_element?(view, "#pull-request-table-export", "Export 2 rows as CSV")
+
+    csv = conn |> get(~p"/export/pull-requests?repo=acme/api") |> response(200)
+    assert csv |> String.split("\n", trim: true) |> length() == 3
+
+    view |> element("#repo-switch") |> render_change(%{"repo" => ""})
+    assert_patch(view, "/delivery")
+    assert rows(view) == 3
+  end
+
+  test "a member sees the pull requests without sessions or reviewer names", %{conn: conn} do
+    pull_request("c1", "claude_code", "acme/api", 1)
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/1",
+      repo: "acme/api",
+      number: 1,
+      state: "open",
+      opened_at: DateTime.add(DateTime.utc_now(:second), -3600),
+      reviews: 1,
+      reviewers: ["ana"],
+      synced_at: DateTime.utc_now(:second)
+    })
+
+    lead = Geared.AccountsFixtures.user_fixture(role: "lead")
+    member = Geared.AccountsFixtures.user_fixture(role: "member")
+
+    {:ok, view, _html} = conn |> log_in_user(lead) |> live(~p"/delivery")
+    assert has_element?(view, ~s(#pull-request-table a[href="/sessions/c1"]))
+    assert has_element?(view, "#review-load", "ana")
+
+    {:ok, view, _html} = build_conn() |> log_in_user(member) |> live(~p"/delivery")
+    assert has_element?(view, "#pull-request-table", "acme/api#1")
+    refute has_element?(view, ~s(#pull-request-table a[href="/sessions/c1"]))
+    refute has_element?(view, "#review-load", "ana")
+  end
+
+  test "shows the time of the last GitHub sync under the answer", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+    refute has_element?(view, "#pull-requests-synced")
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/77",
+      repo: "acme/api",
+      number: 77,
+      state: "open",
+      opened_at: DateTime.add(DateTime.utc_now(:second), -86_400),
+      synced_at: DateTime.add(DateTime.utc_now(:second), -12 * 60)
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+
+    assert has_element?(
+             view,
+             "#freshness #pull-requests-synced",
+             "Pull requests synced 12 min ago"
+           )
+
+    refute has_element?(view, "#pull-requests-synced", "late")
+  end
+
+  test "shows a linked pull request that has no GitHub data yet", %{conn: conn} do
+    Activity.insert(Event, [
+      %{
+        source: "import",
+        source_key: "pr:test",
+        agent: "codex",
+        name: "test",
+        kind: "pull_request",
+        session_id: "s1",
+        time: DateTime.utc_now(),
+        data: %{
+          "url" => "https://github.com/acme/api/pull/3",
+          "repo" => "acme/api",
+          "number" => 3
+        },
+        attributes: %{}
+      }
+    ])
+
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+
+    assert has_element?(view, "#pull-requests", "acme/api#3")
+    assert has_element?(view, "#pull-requests", "not synced")
+    assert has_element?(view, "#baseline", "No human pull requests")
+    assert has_element?(view, "#step-open-link", "1")
+    assert has_element?(view, "#step-merged-link", "0")
+    # No change reached the main branch, so the answer says why, not "0 changes".
+    refute has_element?(view, "#answer-text", "delivered")
+    refute has_element?(view, "#answer-change")
+  end
+
+  test "shows agent next to human pull requests, the signals and the spend by issue", %{
+    conn: conn
+  } do
+    fixtures = "test/support/fixtures/github"
+    read = &(Path.join(fixtures, &1) |> File.read!() |> Jason.decode!())
+    pulls = read.("nx_pulls.json")
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "s1",
+        "tool_use_id" => "t1",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => "https://github.com/elixir-nx/nx/pull/1904"}
+      },
+      %{"x-geared-agent" => "claude_code"}
+    )
+
+    agent =
+      Geared.Outcomes.pull_request_attrs(
+        "https://github.com/elixir-nx/nx/pull/1904",
+        "elixir-nx/nx",
+        "agent",
+        %{
+          pr: read.("nx_pr_1904.json"),
+          commits: read.("nx_pr_1904_commits.json"),
+          reviews: read.("nx_pr_1904_reviews.json"),
+          files: read.("nx_pr_1904_files.json"),
+          check_runs: read.("nx_head_check_runs.json")["check_runs"]
+        }
+      )
+
+    human =
+      for n <- [1905, 1906] do
+        pr = Enum.find(pulls, &(&1["number"] == n))
+        empty = %{pr: pr, commits: [], reviews: [], files: [], check_runs: []}
+        Geared.Outcomes.pull_request_attrs(pr["html_url"], "elixir-nx/nx", "human", empty)
+      end
+
+    Geared.Outcomes.upsert([agent | human])
+
+    {:ok, view, _html} = live(conn, ~p"/delivery?range=all")
+
+    assert has_element?(view, "#baseline", "Human, 2")
+    assert has_element?(view, "#verification", "CI failed before the merge")
+    refute has_element?(view, "#issues")
+
+    # The spend by issue moved to the spend page, with the same rows.
+    {:ok, spend, _html} = live(conn, ~p"/spend?range=all&split=issue")
+    render_async(spend, 5_000)
+    assert has_element?(spend, "#spend-none", "No issue key")
+  end
 
   test "warns when a session reports a commit but sent no hook call", %{conn: conn} do
     Geared.Ingest.ingest("metrics", %{
@@ -34,8 +223,28 @@ defmodule GearedWeb.DeliveryLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/delivery")
 
-    assert has_element?(view, "#coverage-warning", "1 of 1")
-    assert has_element?(view, "#coverage", "0.0%")
+    assert has_element?(view, "#finding-hook-coverage", "1 of 1")
+    assert has_element?(view, "#coverage-warning", "Only 0 of 1 Claude Code sessions")
+    refute has_element?(view, "#coverage")
+
+    # With the hook commit, the coverage is full, and the line goes.
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "s1",
+        "tool_use_id" => "toolu_s1",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[main a07bb86] x"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "git@github.com:acme/api.git",
+        "x-geared-head" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96"
+      }
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+    refute has_element?(view, "#coverage-warning")
+    refute has_element?(view, "#finding-hook-coverage")
   end
 
   test "a direct push in a repository without deployments shows the merge rule", %{conn: conn} do
@@ -53,7 +262,7 @@ defmodule GearedWeb.DeliveryLiveTest do
       repo: "acme/api",
       sha: "a07bb86e93222e276ea5f7b40607a5ed925b2f96",
       session_id: "s1",
-      committed_at: DateTime.utc_now(:second),
+      committed_at: DateTime.add(DateTime.utc_now(:second), -60),
       synced_at: DateTime.utc_now(:second)
     })
 
@@ -61,5 +270,6 @@ defmodule GearedWeb.DeliveryLiveTest do
 
     assert has_element?(view, "#production-acme-api", "no deployments")
     assert has_element?(view, "#production-acme-api", "failed checks")
+    assert has_element?(view, "#answer-text", "Agents delivered 1 change to the main branch.")
   end
 end

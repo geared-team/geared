@@ -1,21 +1,17 @@
 defmodule Geared.Analytics.CostFlow do
   @moduledoc """
-  Where the spend of a window went, in dollars, for the Cost Sankey.
+  Where the spend of a window went, in dollars, for the waterfall of the
+  context page and its waste drill. Each row of `rows/1` has:
 
-  Columns:
-
-  1. All spend: the cost of all model requests in the window.
-  2. A breakdown of the spend: work type (`Geared.Analytics.Attention.work_types/1`),
-     team or agent. A breakdown by thread (main, subagent, overhead) needs
-     `session_hour_models`, which has no day rows: it made this query about
-     twice as slow on the scale data, so it is not here.
-  3. The outcome of the main session: a pull request (merged, open or not
-     synced, closed), a commit without a pull request, or no commit. The
-     cost of a session is split evenly across its pull requests. A session
-     with no commit is "code" when its work type is code, else "other work".
-  4. After the merge: reverted, rewritten within 30 days, still in the
-     default branch, or not measured yet. Spend that did not merge goes on
-     as "Not merged".
+  - The work type (`Geared.Analytics.Attention.work_types/1`), the team
+    and the agent of the spend.
+  - The outcome of the main session: a pull request (merged, open or not
+    synced, closed), a commit without a pull request, or no commit. The
+    cost of a session is split evenly across its pull requests. A session
+    with no commit is "code" when its work type is code, else "other work".
+  - After the merge: reverted, rewritten within 30 days, still in the
+    default branch, or not measured yet. Spend that did not merge is
+    "not_merged".
 
   Waste needs the intent to write code: a code session with no commit, a
   closed pull request, a reverted pull request, and the share of the added
@@ -26,21 +22,13 @@ defmodule Geared.Analytics.CostFlow do
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.Sankey
 
-  @dims ~w(type team agent)a
+  # The outcome and after-merge keys that are waste.
   @waste ~w(no_commit_code closed rewritten reverted)
-
-  @doc "The breakdowns of the second column."
-  def dims, do: @dims
-
-  @doc "The outcome and after-merge keys that are waste."
-  def waste_keys, do: @waste
 
   @doc """
   The spend of the window at its finest grain: one row for each work type,
   team, agent, outcome and after-merge state, with its cost.
-  `chart/2` builds the Sankey of one breakdown from these rows.
   """
   def rows(filters) do
     Rollups.all(
@@ -56,9 +44,9 @@ defmodule Geared.Analytics.CostFlow do
   end
 
   @doc """
-  The main sessions with spend on one waste outcome (`waste_keys/0`), with
+  The main sessions with spend on one waste outcome, with
   the cost of that outcome. The costs of all sessions add up to the waste
-  node of `chart/2` for the same filters.
+  step of `waterfall/2` for the same filters.
 
   `opts`: `sort` (a column, default `cost`) and `dir` (default `desc`),
   `limit` (nil for all rows) and `offset`. The session ID breaks ties.
@@ -146,38 +134,12 @@ defmodule Geared.Analytics.CostFlow do
     """
   end
 
-  @outcomes [
-    {"merged", "Merged", :neutral},
-    {"open", "Pull request open or not synced", :neutral},
-    {"commit_only", "Commit, no pull request", :neutral},
-    {"closed", "Closed pull requests", :waste},
-    {"no_commit_code", "Code sessions with no commit", :waste},
-    {"no_commit_other", "Other work, no commit", :neutral}
-  ]
-
-  @afters [
-    {"kept", "Still in the default branch", :neutral},
-    {"unmeasured", "Not measured yet", :neutral},
-    {"rewritten", "Rewritten within 30 days", :waste},
-    {"reverted", "Reverted", :waste},
-    {"not_merged", "Not merged", :carry}
-  ]
-
-  @doc """
-  The Sankey of `rows/1` with `dim` in the second column. `href` makes the
-  link of a waste node from its key, or is nil.
-  """
-  def chart(rows, dim, href \\ nil) when dim in @dims do
-    paths = for r <- rows, do: {[:total, Map.get(r, dim), r.outcome, r.after], r.cost}
-    names = ["Spend", dim_name(dim), "Outcome", "After the merge"]
-
-    Sankey.build(paths, names, fn
-      0, _ -> %{label: "All spend"}
-      1, key -> %{label: dim_label(dim, key)}
-      2, key -> fixed(@outcomes, key, href)
-      3, key -> fixed(@afters, key, href)
-    end)
-  end
+  # The parts of the step of the spend whose outcome is not known yet.
+  @parts %{
+    "open" => "Pull request open or not synced",
+    "commit_only" => "Commit, no pull request",
+    "unmeasured" => "Not measured yet"
+  }
 
   @steps [
     {"no_commit_code", "Code sessions with no commit", :waste, ~w(no_commit_code)},
@@ -194,7 +156,7 @@ defmodule Geared.Analytics.CostFlow do
   whose outcome is not known yet (a pull request that is open or not
   synced, a commit without a pull request, a merge that is not measured
   yet). The end is the spend still in the default branch. Each step is the
-  sum of the Sankey nodes of its `keys` (`chart/3`), so the end is the
+  sum of the rows with one of its `keys`, so the end is the
   total minus the steps. `href` makes the link of a waste step from its
   key, or is nil.
   """
@@ -210,7 +172,7 @@ defmodule Geared.Analytics.CostFlow do
     {steps, kept} =
       Enum.map_reduce(@steps, total, fn {key, label, tone, keys}, level ->
         v = value.(keys)
-        parts = for k <- keys, length(keys) > 1, do: {node_label(k), value.([k])}
+        parts = for k <- keys, length(keys) > 1, do: {Map.fetch!(@parts, k), value.([k])}
 
         {%{
            key: key,
@@ -240,32 +202,10 @@ defmodule Geared.Analytics.CostFlow do
       href: nil
     }
 
-  defp node_label(key) do
-    Enum.find_value(@outcomes ++ @afters, fn {k, label, _} -> k == key && label end)
-  end
-
   @doc "The waste in `rows/1`, in USD."
   def waste(rows) do
     rows
     |> Enum.filter(&(&1.outcome in @waste or &1.after in @waste))
     |> Enum.sum_by(& &1.cost)
   end
-
-  defp fixed(list, key, href) do
-    {i, {_, label, tone}} =
-      list
-      |> Enum.with_index()
-      |> Enum.find_value(fn {{k, _, _} = n, i} -> k == key && {i, n} end)
-
-    %{label: label, tone: tone, rank: i, href: if(tone == :waste and href, do: href.(key))}
-  end
-
-  defp dim_name(:type), do: "Work type"
-  defp dim_name(:team), do: "Team"
-  defp dim_name(:agent), do: "Agent"
-
-  defp dim_label(:type, key), do: String.capitalize(key)
-  defp dim_label(:team, nil), do: "No team"
-  defp dim_label(:team, key), do: key
-  defp dim_label(:agent, key), do: GearedWeb.Format.agent_label(key)
 end
