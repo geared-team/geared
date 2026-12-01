@@ -46,8 +46,8 @@ defmodule GearedWeb.PageAnatomyTest do
 
   test "every page in the navigation has an answer, a freshness line and no old names",
        %{conn: conn, admin: admin} do
-    # The data stops 2 days ago, as when an exporter stops.
-    Geared.Repo.query!("UPDATE events SET time = time - interval '2 days'")
+    # The data stops 3 days ago, as when an exporter stops.
+    Geared.Repo.query!("UPDATE events SET time = time - interval '3 days'")
     assert GearedWeb.Freshness.stopped(GearedWeb.Freshness.events(), DateTime.utc_now())
 
     assert all_problems(conn, admin, true) == []

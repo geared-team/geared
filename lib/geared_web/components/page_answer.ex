@@ -6,7 +6,7 @@ defmodule GearedWeb.PageAnswer do
   change come from here and from `GearedWeb.Metrics.change_words/4`, so
   every page says them the same way.
 
-  When the data stops more than one day before the end of the window
+  When the data stops more than two days before the end of the window
   (`stopped` of `GearedWeb.DateRange`), the answer starts with "No data
   since Nov 26." (`no_data_since/1`). A page with its own answer line
   puts `no_data_since/1` at its start.
@@ -65,7 +65,7 @@ defmodule GearedWeb.PageAnswer do
 
   @doc """
   "No data since Nov 26." at the start of an answer, when the data stops
-  more than one day before the end of the window. `range` gives the day
+  more than two days before the end of the window. `range` gives the day
   (`stopped` of `GearedWeb.DateRange`). A page without a range gives
   `events` (`GearedWeb.Freshness.events/1`), and the end is now.
   """

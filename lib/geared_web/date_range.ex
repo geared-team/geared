@@ -25,7 +25,7 @@ defmodule GearedWeb.DateRange do
   - The previous window of a change has the same length as the window and
     ends where the window starts (`Geared.Analytics.previous_window/1`).
     So the two windows never compare missing days with real days.
-  - When the newest event is more than one day older than the end that
+  - When the newest event is more than two days older than the end that
     the reader asked for (now, or the end of the custom days), `stopped`
     holds its local day (`GearedWeb.Freshness.stopped/2`). Every answer
     then starts with "No data since Nov 26." and the words of the window
