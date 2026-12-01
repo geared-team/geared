@@ -84,6 +84,15 @@ defmodule Geared.Annotations.ComparisonTest do
       assert Comparison.overlaps(selected, [other_team, other_repo], w) == [other_repo]
     end
 
+    test "changes for two people do not meet, a change for everyone meets both", %{w: w} do
+      ana = Map.put(a(1, nil, @at), :person, "ana@acme.com")
+      bo = Map.put(a(2, nil, DateTime.add(@at, @day)), :person, "bo@acme.com")
+      ana_again = Map.put(a(3, "web", DateTime.add(@at, @day)), :person, "Ana@acme.com")
+      everyone = a(4, "web", DateTime.add(@at, @day))
+
+      assert Comparison.overlaps(ana, [bo, ana_again, everyone], w) == [ana_again, everyone]
+    end
+
     test "the start of the before window is inside, the end of the after window is not", %{w: w} do
       {since, _} = w.before
       {_, until} = w.after

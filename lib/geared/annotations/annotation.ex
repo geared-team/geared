@@ -1,8 +1,10 @@
 defmodule Geared.Annotations.Annotation do
   @moduledoc """
   A change that a person marks on the timeline, for example a new default
-  model. `team` is nil for all teams. `repo` is a label: the numbers of a
-  comparison cover the whole team. `at` is in UTC. `local_at` is the same
+  model. `team` is nil for all teams. `person` is nil for all people, else
+  the person as the data names them (`user.email`, else the account ID),
+  so the comparison reads only the data of that person. `repo` is a label:
+  the numbers of a comparison cover the whole team. `at` is in UTC. `local_at` is the same
   time in the dashboard time zone, for the form and the list.
 
   A change can name what it rolls out (`Geared.Annotations.Reach`):
@@ -27,6 +29,7 @@ defmodule Geared.Annotations.Annotation do
     field :title, :string
     field :note, :string
     field :team, :string
+    field :person, :string
     field :repo, :string
     field :rollout_kind, :string
     field :rollout_name, :string
@@ -40,16 +43,28 @@ defmodule Geared.Annotations.Annotation do
     annotation
     |> cast(
       attrs,
-      [:local_at, :title, :note, :team, :repo, :rollout_kind, :rollout_name, :rollout_command],
+      [
+        :local_at,
+        :title,
+        :note,
+        :team,
+        :person,
+        :repo,
+        :rollout_kind,
+        :rollout_name,
+        :rollout_command
+      ],
       empty_values: [""]
     )
     |> update_change(:title, &String.trim/1)
+    |> update_change(:person, &String.trim/1)
     |> update_change(:repo, &String.trim/1)
     |> update_change(:rollout_name, &String.trim/1)
     |> update_change(:rollout_command, &String.trim/1)
     |> validate_required([:local_at, :title])
     |> validate_length(:title, max: 80)
     |> validate_length(:note, max: 2000)
+    |> validate_length(:person, max: 200)
     |> validate_format(:repo, ~r"^[\w.-]+/[\w.-]+$", message: "use owner/name")
     |> validate_inclusion(:rollout_kind, @kinds)
     |> validate_length(:rollout_name, max: 200)

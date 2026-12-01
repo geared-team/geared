@@ -113,8 +113,9 @@ defmodule Geared.Annotations.Reach do
   @doc """
   The values that the data has for each kind in `filters`, for the form:
   skill names, model names, rules as `{tool, command}` and configurations
-  as `{fingerprint, parts}`, the most used first. Pass the filters of the
-  viewer.
+  as `{fingerprint, parts}`, the most used first, and the people with a
+  session (`person`), the most sessions first, for the person of a change.
+  Pass the filters of the viewer.
   """
   def known(filters) do
     skills =
@@ -158,7 +159,16 @@ defmodule Geared.Annotations.Reach do
       |> Map.new(&{{&1.fingerprint, Map.keys(&1.parts || %{}) |> Enum.sort()}, &1.n})
       |> by_count()
 
-    %{skill: skills, model: models, rule: rules, config: configs}
+    people =
+      Rollups.all(
+        "session_hours",
+        filters,
+        "SELECT person AS value, count(DISTINCT root) AS n FROM rows WHERE person IS NOT NULL GROUP BY 1"
+      )
+      |> Map.new(&{&1.value, &1.n})
+      |> by_count()
+
+    %{skill: skills, model: models, rule: rules, config: configs, person: people}
   end
 
   defp by_count(counts),

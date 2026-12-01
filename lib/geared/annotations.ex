@@ -8,6 +8,10 @@ defmodule Geared.Annotations do
 
   - A person sees an annotation for all teams (team nil) and the
     annotations of the teams in their filters (`teams: :all | [names]`).
+  - A change for one person is visible to the people who may open the
+    page of that person: admins, leads and the person
+    (`visible: :all | [email]` of `Geared.Accounts.analytics_filters/3`).
+    A time chart marks it only when the chart is for that person.
   - Admins and leads add, change and remove annotations, for all teams or
     for any team. A member only reads them.
   - The person enters the time in the dashboard time zone. Postgres
@@ -17,27 +21,80 @@ defmodule Geared.Annotations do
   import Ecto.Query
   import Ecto.Changeset, only: [get_field: 2, put_change: 3, add_error: 3]
 
+  alias Geared.Accounts
   alias Geared.Accounts.Scope
   alias Geared.Analytics
   alias Geared.Annotations.Annotation
   alias Geared.Repo
 
   @doc """
-  The annotations that the `teams` filter lets in, newest first, with
-  `local_at`, the time in the dashboard time zone.
+  The annotations that the access filters let in (`teams`, and `visible`
+  for the changes for one person), newest first, with `local_at`, the
+  time in the dashboard time zone.
   """
-  def list(teams) do
-    from(a in visible(teams),
+  def list(access) do
+    access.teams
+    |> visible()
+    |> people(Map.get(access, :visible, :all))
+    |> local()
+    |> Repo.all()
+  end
+
+  @doc """
+  The changes for `person` (without case) that the access filters let in,
+  newest first.
+  """
+  def for_person(access, person) do
+    access.teams
+    |> visible()
+    |> people(Map.get(access, :visible, :all))
+    |> where([a], fragment("lower(?)", a.person) == ^String.downcase(person))
+    |> local()
+    |> Repo.all()
+  end
+
+  defp local(query) do
+    from(a in query,
       order_by: [desc: a.at, desc: a.id],
       select_merge: %{
         local_at: fragment("(? AT TIME ZONE 'UTC') AT TIME ZONE ?", a.at, ^Analytics.timezone())
       }
     )
-    |> Repo.all()
   end
 
   defp visible(:all), do: Annotation
   defp visible(teams), do: from(a in Annotation, where: is_nil(a.team) or a.team in ^teams)
+
+  defp people(query, :all), do: query
+
+  defp people(query, emails) do
+    emails = Enum.map(emails, &String.downcase/1)
+    where(query, [a], is_nil(a.person) or fragment("lower(?)", a.person) in ^emails)
+  end
+
+  @doc """
+  The analytics filters of the comparison of `annotation`: the scope of
+  the viewer with the team and the person of the annotation, by the rule
+  of every page (`Geared.Accounts.analytics_filters/3`). `:error` when the
+  viewer may not see the data of that person.
+  """
+  def filters(%Scope{} = scope, annotation) do
+    params = %{"team" => annotation.team, "person" => annotation.person}
+    Accounts.analytics_filters(scope, params, if(annotation.person, do: :person, else: :team))
+  end
+
+  @doc """
+  The comparison of `annotation` for the viewer (`Comparison.compare/4`
+  with `filters/2`), or nil when the viewer may not see its data. `now` is
+  the data end (`GearedWeb.DateRange.data_end/2`), so the days after the
+  newest event do not count as zero.
+  """
+  def compare(%Scope{} = scope, annotation, days, now) do
+    case filters(scope, annotation) do
+      {:ok, filters} -> Geared.Annotations.Comparison.compare(annotation, filters, days, now)
+      :error -> nil
+    end
+  end
 
   @doc """
   The annotation as the numbers read it. Without teams
@@ -101,11 +158,15 @@ defmodule Geared.Annotations do
      or a week before the change.
   3. `{:reach_below, %{users, active}}`: reach in the after window is below
      the gate (`Geared.Annotations.Reach.gate/1`).
-  4. `:few_weeks`: no complete week after the change, or no metric of the
+  4. `{:overlaps, annotations}` for a change for one person, when other
+     changes for the same scope fall inside the windows of the table.
+  5. `:one_person`: a change for one person has no weekly impact
+     (`Geared.Annotations.Impact`), so no row has a verdict.
+  6. `:few_weeks`: no complete week after the change, or no metric of the
      weekly impact has enough team weeks.
-  5. `{:overlaps, annotations}`: other changes for the same teams fall
+  7. `{:overlaps, annotations}`: other changes for the same teams fall
      inside the windows of the table or the weeks of the impact.
-  6. `{:verdict, metrics, gate}`: the metrics of the weekly impact, and
+  8. `{:verdict, metrics, gate}`: the metrics of the weekly impact, and
      the gate, `:open` or `:unknown` for a change without a reach.
 
   `comparison` comes from `Geared.Annotations.Comparison.compare/4`,
@@ -119,6 +180,8 @@ defmodule Geared.Annotations do
       comparison.status == :not_started -> :not_started
       :no_before in [comparison.status, impact.status] -> :no_before
       gate == :waits -> {:reach_below, comparison.reach.after}
+      impact.status == :one_person and overlaps != [] -> {:overlaps, overlaps}
+      impact.status == :one_person -> :one_person
       impact.status != :ok or Enum.all?(impact.metrics, &(&1.status == :small)) -> :few_weeks
       overlaps != [] -> {:overlaps, overlaps}
       true -> {:verdict, impact.metrics, gate}
@@ -135,11 +198,15 @@ defmodule Geared.Annotations do
   @doc """
   The annotations in the window of `filters`, as `{bucket, title}` for the
   time charts. The title of a change that rolls out a skill or a model
-  names it, for example "Review for all teams (skill: review)". The bucket is the same `date_trunc` in the dashboard time
-  zone as `Geared.Analytics.series/2`, so it matches the chart buckets.
+  names it, for example "Review for all teams (skill: review)". A change
+  for one person shows only when `filters` are for that person. The
+  bucket is the same `date_trunc` in the dashboard time zone as
+  `Geared.Analytics.series/2`, so it matches the chart buckets.
   """
   def markers(filters, bucket) when bucket in ["hour", "day", "week"] do
-    from(a in visible(filters.teams),
+    query = filters.teams |> visible() |> charted(filters[:person])
+
+    from(a in query,
       where: a.at >= ^filters.since and a.at < ^filters.until,
       order_by: a.at,
       select:
@@ -156,6 +223,17 @@ defmodule Geared.Annotations do
     |> Repo.all()
     |> Enum.map(fn {bucket, title, kind, name} -> {bucket, marker_title(title, kind, name)} end)
   end
+
+  # A change for one person marks only the charts of that person.
+  defp charted(query, nil), do: where(query, [a], is_nil(a.person))
+
+  defp charted(query, person),
+    do:
+      where(
+        query,
+        [a],
+        is_nil(a.person) or fragment("lower(?)", a.person) == ^String.downcase(person)
+      )
 
   defp marker_title(title, kind, name) when kind in ["skill", "model"],
     do: "#{title} (#{kind}: #{name})"

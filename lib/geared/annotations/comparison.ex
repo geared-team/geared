@@ -25,26 +25,48 @@ defmodule Geared.Annotations.Comparison do
     rate has the same bias (later merges had less time for a revert), and
     the page says so.
   - Two annotations overlap when one of them falls inside the windows of
-    the other and their scopes meet: one of them is for all teams, or both
-    are for the same team. The repository is a label, so it does not
-    narrow the overlap.
+    the other and their scopes meet: the teams meet (one of them is for all
+    teams, or both are for the same team) and the people meet (one of them
+    is for all people, or both are for the same person, without case). A
+    change for one person and no team meets every change for all people.
+    The repository is a label, so it does not narrow the overlap.
+  - A change for one person compares only the data of that person. The
+    "Active people" row is then 1 or 0, and the spend per active person is
+    the spend of the person.
+  - Tooling rows, from the functions of the other pages:
+    - Approvals by hand per session: `Geared.Analytics.Permissions.approvals_by_hand/1`
+      divided by the main sessions of `Geared.Analytics.headline/1`.
+    - Tool failure rate: the failures of all tools divided by their calls
+      (`Geared.Analytics.tool_results/1`).
+    - Skill runs per session: each main session counts once for each named
+      skill that it ran (`Geared.Analytics.Skills.by_root/1`, the rule of
+      the skills page), divided by the main sessions. A run without a skill
+      name does not count.
+    - Repeated context share: the cost of the cache read tokens divided by
+      the cost of all token types (`Geared.Analytics.cost_by_type/1`), the
+      share of the context page.
+    - Model mix: the share of the spend of each of the #{3} models with the
+      most spend in both windows together (`Geared.Analytics.models/1`), so
+      both windows show the same models. A model without spend in a window
+      with spend has 0%.
 
   The comparison says what changed in the same period. It cannot say
   that the annotation caused the change.
   """
 
   import Ecto.Query, except: [windows: 2, windows: 3]
-  import Geared.Analytics.Query, only: [access: 2]
+  import Geared.Analytics.Query, only: [access: 2, person_sessions: 2]
 
   alias Geared.Activity.Event
   alias Geared.Analytics
-  alias Geared.Analytics.Outcomes
+  alias Geared.Analytics.{Outcomes, Permissions, Skills}
   alias Geared.Annotations.Reach
   alias Geared.Outcomes.PullRequest
   alias Geared.Repo
 
   @days [7, 14, 28]
   @min_prs 5
+  @mix_models 3
 
   def days, do: @days
 
@@ -65,7 +87,14 @@ defmodule Geared.Annotations.Comparison do
   end
 
   @doc "Whether the scopes of two annotations meet. Team nil is all teams."
-  def same_scope?(a, b), do: is_nil(a.team) or is_nil(b.team) or a.team == b.team
+  def same_scope?(a, b), do: meet?(a.team, b.team) and meet?(person(a), person(b))
+
+  defp meet?(nil, _), do: true
+  defp meet?(_, nil), do: true
+  defp meet?(a, b), do: a == b
+
+  defp person(%{person: p}) when is_binary(p), do: String.downcase(p)
+  defp person(_annotation), do: nil
 
   @doc """
   The `others` that fall inside the windows of `annotation` and share its
@@ -133,15 +162,32 @@ defmodule Geared.Annotations.Comparison do
           Map.put(result, :status, :no_before)
 
         true ->
-          active_before = active(before_f)
+          # The period has the people and the baseline of the after
+          # window already.
+          known = %{active: active_after, baseline: period.context.baseline}
 
-          sides = %{
-            total: {period.previous, period.overview.total},
-            headline: {Analytics.headline(before_f), Analytics.headline(after_f)},
-            people: {length(active_before), length(active_after)},
-            baseline: {Analytics.baseline(before_f), period.context.baseline},
-            survival: {survival(before_f), survival(after_f)}
-          }
+          got =
+            for {side, f} <- [before: before_f, after: after_f],
+                {key, fun} <- side_funs(f),
+                not (side == :after and Map.has_key?(known, key)),
+                into: %{},
+                do: {{side, key}, fun}
+
+          got =
+            got
+            |> Analytics.concurrently()
+            |> Map.merge(Map.new(known, fn {key, v} -> {{:after, key}, v} end))
+
+          sides =
+            for(
+              key <- Map.keys(side_funs(before_f)),
+              into: %{},
+              do: {key, {got[{:before, key}], got[{:after, key}]}}
+            )
+            |> Map.merge(%{total: {period.previous, period.overview.total}})
+
+          {active_before, _} = sides.active
+          sides = Map.put(sides, :people, pair(sides.active, &length/1))
 
           {before_survival, after_survival} = sides.survival
           age = survival_age(counts(before_survival), counts(after_survival))
@@ -162,6 +208,30 @@ defmodule Geared.Annotations.Comparison do
 
   # The people with an active day in a window, the same rule as Adoption.
   defp active(filters), do: Geared.Analytics.People.active_people(filters)
+
+  # The numbers of one window that the period does not have.
+  defp side_funs(f) do
+    %{
+      active: fn -> active(f) end,
+      headline: fn -> Analytics.headline(f) end,
+      baseline: fn -> Analytics.baseline(f) end,
+      survival: fn -> survival(f) end,
+      approvals: fn -> Permissions.approvals_by_hand(f) end,
+      tools: fn -> Analytics.tool_results(f) end,
+      skills: fn -> f |> Skills.by_root() |> Enum.sum_by(fn {_, s} -> MapSet.size(s) end) end,
+      types: fn -> Analytics.cost_by_type(f) end,
+      models: fn -> model_spend(f) end
+    }
+  end
+
+  # The spend of each model, over all agents. A model without a price
+  # counts as 0.
+  defp model_spend(f) do
+    f
+    |> Analytics.models()
+    |> Enum.group_by(& &1.model, &(&1.cost || 0))
+    |> Map.new(fn {model, costs} -> {model, Enum.sum(costs)} end)
+  end
 
   defp rows(sides, age) do
     deliveries = pair(sides.total, & &1.deliveries)
@@ -250,7 +320,80 @@ defmodule Geared.Annotations.Comparison do
           pair(sides.baseline, &Map.fetch!(&1[side], key)),
           pair(sides.baseline, & &1[side].merged)
         )
-      end
+      end ++ tooling_rows(sides, sessions)
+  end
+
+  defp tooling_rows(sides, sessions) do
+    calls = pair(sides.tools, fn tools -> Enum.sum_by(tools, & &1.calls) end)
+    failures = pair(sides.tools, fn tools -> Enum.sum_by(tools, & &1.failures) end)
+    per_session = &divide(&1, sessions)
+
+    [
+      row(
+        %{
+          key: :approvals_per_session,
+          per: "sessions",
+          label: "#{GearedWeb.Metrics.name(:approvals_by_hand)} per session",
+          unit: :decimal
+        },
+        per_session.(sides.approvals),
+        sessions
+      ),
+      row(
+        %{
+          key: :tool_failures,
+          per: "tool calls",
+          label: "#{GearedWeb.Metrics.name(:tool_failure_rate)}: share of the calls",
+          unit: :share
+        },
+        divide(failures, calls),
+        calls
+      ),
+      row(
+        %{key: :skill_runs, per: "sessions", label: "Skill runs per session", unit: :decimal},
+        per_session.(sides.skills),
+        sessions
+      ),
+      row(
+        %{
+          key: :context_share,
+          per: "sessions",
+          label: "#{GearedWeb.Metrics.name(:context_cost)}: share of the token cost",
+          unit: :share
+        },
+        pair(sides.types, &context_share/1),
+        sessions
+      )
+    ] ++ model_rows(sides.models, sessions)
+  end
+
+  # Each side divided by the same side of `by`, nil when that side is 0.
+  defp divide({a, b}, {by_a, by_b}), do: {ratio(a, by_a), ratio(b, by_b)}
+
+  defp ratio(_n, by) when by == 0, do: nil
+  defp ratio(n, by), do: n / by
+
+  defp context_share(types) do
+    total = types |> Map.values() |> Enum.sum_by(&(&1 || 0))
+    ratio(types["cache_read"] || 0, total)
+  end
+
+  # One row for each of the models with the most spend in both windows.
+  defp model_rows({before, later}, sessions) do
+    totals = {before |> Map.values() |> Enum.sum(), later |> Map.values() |> Enum.sum()}
+
+    Map.merge(before, later, fn _model, a, b -> a + b end)
+    |> Enum.filter(fn {_model, cost} -> cost > 0 end)
+    |> Enum.sort_by(fn {model, cost} -> {-cost, model} end)
+    |> Enum.take(@mix_models)
+    |> Enum.with_index()
+    |> Enum.map(fn {{model, _cost}, i} ->
+      row(
+        %{key: {:model, i}, per: "sessions", label: "Model mix: #{model}", unit: :share},
+        divide({Map.get(before, model, 0), Map.get(later, model, 0)}, totals),
+        sessions
+      )
+    end)
   end
 
   defp pair({before, later}, fun), do: {fun.(before), fun.(later)}
@@ -290,13 +433,16 @@ defmodule Geared.Annotations.Comparison do
   # in the window. The pull requests are the agent side of
   # `Geared.Analytics.baseline/1`.
   defp survival(filters) do
-    # The links of each pull request, through the index on their URL.
+    # The links of each pull request, through the index on their URL. A
+    # link is a hook row without a person, so the person filter reads the
+    # sessions of the person.
     links =
       from(e in Event,
         where: e.kind == "pull_request" and fragment("?->>'url'", e.data) == parent_as(:pr).url,
         select: 1
       )
-      |> access(filters)
+      |> access(Map.delete(filters, :person))
+      |> person_sessions(filters)
 
     prs =
       from(p in PullRequest,

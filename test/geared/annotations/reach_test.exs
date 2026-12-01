@@ -149,7 +149,10 @@ defmodule Geared.Annotations.ReachTest do
     assert known.model == ["claude-opus-5-5", "claude-sonnet-5-5"]
     assert {"Bash", "mix test"} in known.rule
 
-    assert Reach.known(filters(["api"])) == %{skill: [], model: [], rule: [], config: []}
+    assert known.person == ["ana@acme.com", "bo@acme.com", "cy@acme.com"]
+
+    assert Reach.known(filters(["api"])) ==
+             %{skill: [], model: [], rule: [], config: [], person: []}
   end
 
   describe "gate/1" do

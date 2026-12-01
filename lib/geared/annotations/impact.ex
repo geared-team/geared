@@ -41,6 +41,9 @@ defmodule Geared.Annotations.Impact do
   The comparison assumes that both groups would have moved in parallel
   without the change. Neither method proves that the change caused the
   difference.
+
+  A change for one person has no weekly impact: the team weeks hold whole
+  teams, not one person, so the estimate has the status `:one_person`.
   """
 
   alias Geared.Analytics
@@ -111,11 +114,16 @@ defmodule Geared.Annotations.Impact do
   @doc """
   The estimate of a change. `filters` are the analytics filters of the
   viewer (`teams`). Returns a map with `status`:
-  `:not_started`, `:no_before` or `:ok`. With `:ok`, it has the team of
+  `:one_person`, `:not_started`, `:no_before` or `:ok`. With `:ok`, it has the team of
   the change (nil for all teams), the comparison teams, the weeks and one
   entry for each metric (see `metric/4`).
   """
-  def estimate(annotation, filters, annotations, now \\ DateTime.utc_now()) do
+  def estimate(annotation, filters, annotations, now \\ DateTime.utc_now())
+
+  def estimate(%{person: person}, _filters, _annotations, _now) when is_binary(person),
+    do: %{status: :one_person}
+
+  def estimate(annotation, filters, annotations, now) do
     anchor = TeamWeeks.anchor(annotation.at)
 
     case weeks(anchor, Analytics.first_time(), now) do
