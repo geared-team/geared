@@ -129,7 +129,7 @@ defmodule Geared.Notify do
     settings =
       for %Setting{budget_usd: budget} = s <- list_settings(),
           budget,
-          if(teams == :all, do: true, else: s.team in teams),
+          Analytics.Query.team_allowed?(%{teams: teams}, s.team),
           do: s
 
     if settings == [], do: [], else: budget_months(settings, teams, now)
@@ -180,7 +180,10 @@ defmodule Geared.Notify do
 
           actual =
             spend
-            |> Enum.filter(&(&1.month == month and (is_nil(s.team) or &1.team == s.team)))
+            |> Enum.filter(
+              &(&1.month == month and
+                  (is_nil(s.team) or Analytics.Query.team_allowed?(%{teams: [s.team]}, &1.team)))
+            )
             |> Enum.reduce(0.0, &(&1.cost + &2))
 
           %{

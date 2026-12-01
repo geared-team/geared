@@ -60,13 +60,17 @@ defmodule Geared.Analytics.Sessions do
 
   defp foreign(rows, filters) do
     team =
-      if filters.teams == :all,
-        do: dynamic(false),
-        else:
+      case team_keys(filters) do
+        nil ->
+          dynamic(false)
+
+        keys ->
           dynamic(
             [e],
-            not is_nil(team_sql(e.attributes)) and team_sql(e.attributes) not in ^filters.teams
+            not is_nil(team_sql(e.attributes)) and
+              fragment("lower(?)", team_sql(e.attributes)) not in ^keys
           )
+      end
 
     person =
       if filters[:person],

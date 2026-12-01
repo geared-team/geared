@@ -63,9 +63,10 @@ defmodule Geared.Analytics.Query do
   def access(query, filters) do
     query
     |> then(fn q ->
-      if filters.teams == :all,
-        do: q,
-        else: where(q, [r], team_sql(r.attributes) in ^filters.teams)
+      case team_keys(filters) do
+        nil -> q
+        keys -> where(q, [r], fragment("lower(?->>'team.name')", r.attributes) in ^keys)
+      end
     end)
     |> then(fn q -> if filters[:agent], do: where(q, [r], r.agent == ^filters.agent), else: q end)
     |> then(fn q ->
@@ -91,9 +92,46 @@ defmodule Geared.Analytics.Query do
     end
   end
 
+  @doc """
+  The team names of the `teams` filter in lower case, or nil for `:all`.
+  Team names that differ only in case are one team, so every query compares
+  `lower(team)` with these keys. The events have an index on the lower team
+  name.
+  """
+  def team_keys(%{teams: :all}), do: nil
+  def team_keys(%{teams: teams}), do: Enum.map(teams, &String.downcase/1)
+
   @doc "Whether the `teams` filter lets in a row of `team` (nil when the row has no team)."
   def team_allowed?(%{teams: :all}, _team), do: true
-  def team_allowed?(%{teams: teams}, team), do: team in teams
+
+  def team_allowed?(filters, team),
+    do: is_binary(team) and String.downcase(team) in team_keys(filters)
+
+  @doc """
+  SQL that joins the display name of the team in `column` as `team_name`:
+  the name of the team with the same lower name (`Geared.Accounts.Team`),
+  else the value as it is. So the breakdowns show one row for the team
+  names that differ only in case, once an admin made the team.
+  """
+  def team_name_join(column),
+    do:
+      "LEFT JOIN (SELECT lower(name) AS team_key, name AS team_name FROM teams) team_names ON team_names.team_key = lower(#{column})"
+
+  @doc "The display name of the team in `column`, with `team_name_join/1`."
+  def team_name_sql(column), do: "coalesce(team_names.team_name, #{column})"
+
+  @doc "A function that gives the display name of a team, as `team_name_sql/1` does."
+  def team_namer do
+    names =
+      from(t in Geared.Accounts.Team, select: {fragment("lower(?)", t.name), t.name})
+      |> Geared.Repo.all()
+      |> Map.new()
+
+    fn
+      nil -> nil
+      team -> Map.get(names, String.downcase(team), team)
+    end
+  end
 
   @doc "Postgres returns sums of integers as decimals."
   def to_number(%Decimal{} = d), do: Decimal.to_integer(d)

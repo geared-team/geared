@@ -1,7 +1,8 @@
 defmodule Geared.Accounts.Team do
   @moduledoc """
   A team. Its name is the `team.name` value on the stored rows, so a team
-  named `platform` owns the rows with `team.name=platform`. Teams are
+  named `platform` owns the rows with `team.name=platform`, in any case
+  (`Platform` too). Two teams cannot have names that differ only in case. Teams are
   optional. `admin_made` is true for a team that an admin made on the
   admin page (`Geared.Accounts.teams?/0`).
   """
@@ -25,6 +26,6 @@ defmodule Geared.Accounts.Team do
     |> validate_format(:name, ~r/^[A-Za-z0-9_.-]{1,80}$/,
       message: "use letters, digits, dots, dashes and underscores"
     )
-    |> unique_constraint(:name)
+    |> unique_constraint(:name, name: :teams_lower_name_index)
   end
 end

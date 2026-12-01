@@ -346,15 +346,20 @@ defmodule Geared.Analytics do
       do: %{filters | since: since, until: filters.since}
   end
 
-  @doc "Distinct team names of the sessions, from events and metric points."
+  @doc """
+  The team names of the sessions, from events and metric points. Names that
+  differ only in case are one team: the name of the team that an admin made
+  (`Geared.Accounts.Team`), else the most used spelling.
+  """
   def teams do
-    from(f in SessionFacts,
-      where: not is_nil(f.team),
-      distinct: true,
-      select: f.team,
-      order_by: f.team
-    )
-    |> Repo.all()
+    Repo.query!("""
+    SELECT coalesce(max(t.name), (array_agg(s.team ORDER BY s.n DESC, s.team))[1])
+    FROM (SELECT team, count(*) AS n FROM session_facts WHERE team IS NOT NULL GROUP BY team) s
+    LEFT JOIN teams t ON lower(t.name) = lower(s.team)
+    GROUP BY lower(s.team)
+    """).rows
+    |> Enum.map(&hd/1)
+    |> Enum.sort_by(&{String.downcase(&1), &1})
   end
 
   @doc "Distinct agents of the sessions."

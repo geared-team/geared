@@ -231,6 +231,8 @@ defmodule Geared.Analytics.Overview do
   # the person of the rollups (`Geared.Rollups`): the OpenTelemetry person,
   # else the person of the hook rows (Cursor).
   defp session_teams(ids) do
+    name = team_namer()
+
     from(f in SessionFacts,
       where: f.session_id in ^Enum.uniq(ids),
       group_by: f.session_id,
@@ -239,7 +241,7 @@ defmodule Geared.Analytics.Overview do
          %{team: max(f.otel_team), person: coalesce(max(f.otel_person), max(f.person))}}
     )
     |> Repo.all()
-    |> Map.new()
+    |> Map.new(fn {id, owner} -> {id, %{owner | team: name.(owner.team)}} end)
   end
 
   # Merged pull requests with `merged_at` in the window and direct pushes

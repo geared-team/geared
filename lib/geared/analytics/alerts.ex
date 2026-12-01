@@ -29,6 +29,7 @@ defmodule Geared.Analytics.Alerts do
 
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
+  alias Geared.Analytics.Query
 
   @tool Application.compile_env!(:geared, :tool_failure_alert)
   @silence Application.compile_env!(:geared, :silence_alert)
@@ -118,7 +119,7 @@ defmodule Geared.Analytics.Alerts do
   def sources(filters, now, by \\ :team) do
     quiet = DateTime.add(now, -@silence[:silent_hours] * 3600)
     since = DateTime.add(quiet, -@silence[:baseline_days] * 86_400)
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
 
     %{rows: rows} =
       Repo.query!(
@@ -130,11 +131,12 @@ defmodule Geared.Analytics.Alerts do
         ),
         f AS (#{SessionFacts.merged_sql("SELECT session_id FROM e")}),
         s AS (
-          SELECT coalesce(f.otel_team, f.team) AS team, e.agent, e.source, e.n, e.last
-          FROM e LEFT JOIN f USING (session_id)
+          SELECT #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
+            e.agent, e.source, e.n, e.last
+          FROM e LEFT JOIN f USING (session_id) #{Query.team_name_join("coalesce(f.otel_team, f.team)")}
         )
         SELECT CASE WHEN $5 THEN team END, agent, source, sum(n)::bigint, max(last) FROM s
-        WHERE $4::text[] IS NULL OR team = ANY($4)
+        WHERE $4::text[] IS NULL OR lower(team) = ANY($4)
         GROUP BY 1, 2, 3
         """,
         [since, quiet, now, teams, by == :team]

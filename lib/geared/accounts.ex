@@ -169,13 +169,14 @@ defmodule Geared.Accounts do
   (`Geared.Rollups`): the OpenTelemetry values when the session has them.
   So a team made from a name gets the same sessions on every page.
 
-  Names that differ only in case or in spaces at the ends are one row. Each
-  row has:
+  Names that differ only in case or in spaces at the ends are one row, and
+  one team gets the data of all of them (`Geared.Analytics.Query.team_keys/1`).
+  Each row has:
 
   - `spellings`: the names of the row as the data sends them, the most
     used first.
-  - `name`: the first spelling that is a valid team name as it is, or nil.
-    Only data with exactly this name goes into the team.
+  - `name`: the name of a team with the same lower name that the old setup
+    page made, else the first spelling that is a valid team name, or nil.
   - `people`: the number of people whose sessions carry the row.
   - `shared`: how many of those people also send under another row.
   - `last_seen`: the date of the newest event or session with the row.
@@ -199,9 +200,10 @@ defmodule Geared.Accounts do
 
     groups_per_person = Enum.frequencies_by(rows_of_person, &elem(&1, 0))
     last_events = last_event_dates(Enum.map(rows, &hd/1))
+    teams = Map.new(list_teams(), &{String.downcase(&1.name), &1.name})
 
     groups
-    |> Enum.map(fn {_key, rows} ->
+    |> Enum.map(fn {key, rows} ->
       spellings =
         rows
         |> Enum.frequencies_by(&hd/1)
@@ -212,7 +214,8 @@ defmodule Geared.Accounts do
 
       %{
         spellings: spellings,
-        name: Enum.find(spellings, &valid_team_name?/1),
+        name:
+          teams[key] || spellings |> Enum.map(&String.trim/1) |> Enum.find(&valid_team_name?/1),
         people: length(people),
         shared: Enum.count(people, &(groups_per_person[&1] > 1)),
         last_seen:
@@ -226,12 +229,13 @@ defmodule Geared.Accounts do
     |> Enum.sort_by(&String.downcase(String.trim(hd(&1.spellings))))
   end
 
-  # The time of the newest event of each team name, through the team index.
+  # The time of the newest event of each team name, through the index on
+  # the lower team name.
   defp last_event_dates(names) do
     %{rows: rows} =
       Repo.query!(
         """
-        SELECT t, (SELECT max(time) FROM events WHERE attributes->>'team.name' = t)
+        SELECT t, (SELECT max(time) FROM events WHERE lower(attributes->>'team.name') = lower(t))
         FROM unnest($1::text[]) t
         """,
         [Enum.uniq(names)]
@@ -240,13 +244,13 @@ defmodule Geared.Accounts do
     Map.new(rows, &List.to_tuple/1)
   end
 
-  defp valid_team_name?(name),
-    do: String.trim(name) == name and Team.changeset(%Team{}, %{name: name}).valid?
+  defp valid_team_name?(name), do: Team.changeset(%Team{}, %{name: name}).valid?
 
   @doc """
   Creates one team for each row of `data_teams/0` that has a valid name.
-  A team that the old setup page made with the same name becomes an admin
-  team. So `teams?/0` becomes true. Returns the number of teams.
+  A team that the old setup page made with the same lower name becomes an
+  admin team and keeps its name. So `teams?/0` becomes true. Returns the
+  number of teams.
   """
   def create_data_teams do
     now = DateTime.utc_now(:second)
@@ -259,7 +263,7 @@ defmodule Geared.Accounts do
     {count, _} =
       Repo.insert_all(Team, teams,
         on_conflict: {:replace, [:admin_made, :updated_at]},
-        conflict_target: :name
+        conflict_target: {:unsafe_fragment, "(lower(name))"}
       )
 
     count

@@ -17,7 +17,7 @@ defmodule Geared.Analytics.People do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.{Event, SessionFacts}
-  alias Geared.Analytics.{Overview, Practices, Stages, Timing}
+  alias Geared.Analytics.{Overview, Practices, Query, Stages, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
@@ -220,13 +220,13 @@ defmodule Geared.Analytics.People do
   # viewer with a person filter may read only their own data, so their
   # roster has only them.
   defp rosters(filters) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
 
     Repo.query!(
       """
       SELECT t.name, lower(u.email) FROM teams t
       JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
-      WHERE $1::text[] IS NULL OR t.name = ANY($1)
+      WHERE $1::text[] IS NULL OR lower(t.name) = ANY($1)
       """,
       [teams]
     ).rows
@@ -423,14 +423,14 @@ defmodule Geared.Analytics.People do
 
   @doc "The agent pull requests from the sessions of one person, newest first."
   def pull_requests(%{person: person} = filters) when is_binary(person) do
-    teams = if filters.teams == :all, do: nil, else: filters.teams
+    teams = Query.team_keys(filters)
 
     %{rows: rows} =
       Repo.query!(
         """
         SELECT session_id FROM (#{SessionFacts.merged_sql("SELECT session_id FROM session_facts WHERE otel_person = $1 OR person = $1")}) f
         WHERE coalesce(otel_person, person) = $1
-          AND ($2::text[] IS NULL OR coalesce(otel_team, team) = ANY($2))
+          AND ($2::text[] IS NULL OR lower(coalesce(otel_team, team)) = ANY($2))
           AND ($3::text IS NULL OR agent = $3)
         """,
         [person, teams, filters[:agent]]
