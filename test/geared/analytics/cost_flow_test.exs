@@ -1,12 +1,11 @@
 defmodule Geared.Analytics.CostFlowTest do
   use Geared.DataCase, async: true, group: :pull_requests
 
-  import Geared.SankeyAssertions
-
   alias Geared.{Ingest, Repo}
   alias Geared.Analytics.CostFlow
 
   @sha "b07bb86e0c7a1d2e3f4a5b6c7d8e9f0a1b2c3d4e"
+  @waste ~w(no_commit_code closed rewritten reverted)
 
   defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
 
@@ -130,15 +129,26 @@ defmodule Geared.Analytics.CostFlowTest do
     }
   end
 
+  # The cost of the rows for each value of `field`.
+  defp sums(rows, field) do
+    rows
+    |> Enum.group_by(&Map.fetch!(&1, field), & &1.cost)
+    |> Map.new(fn {key, costs} -> {key, Enum.sum(costs)} end)
+  end
+
+  # The cost of each outcome and each state after the merge. The keys of
+  # the two never meet.
+  defp nodes(rows), do: Map.merge(sums(rows, :outcome), sums(rows, :after))
+
   test "waste needs the intent to write code", %{filters: f} do
     rows = CostFlow.rows(f)
-    chart = CostFlow.chart(rows, :type)
 
-    assert_in_delta chart.total, 28.0, 1.0e-9
-    assert_in_delta chart.total, Geared.Analytics.total_spend(f), 1.0e-9
-    assert column(chart, 1) == %{"code" => 26.0, "research" => 2.0}
+    assert_in_delta Enum.sum_by(rows, & &1.cost), 28.0, 1.0e-9
+    assert_in_delta Enum.sum_by(rows, & &1.cost), Geared.Analytics.total_spend(f), 1.0e-9
+    assert sums(rows, :type) == %{"code" => 26.0, "research" => 2.0}
+    assert sums(rows, :team) == %{"platform" => 28.0}
 
-    outcomes = column(chart, 2)
+    outcomes = sums(rows, :outcome)
     assert outcomes["no_commit_code"] == 3.0
     assert outcomes["no_commit_other"] == 2.0
     assert outcomes["closed"] == 3.0
@@ -146,60 +156,38 @@ defmodule Geared.Analytics.CostFlowTest do
     assert outcomes["commit_only"] == 1.0
     assert_in_delta outcomes["merged"], 16.0, 1.0e-9
 
-    after_merge = column(chart, 3)
+    after_merge = sums(rows, :after)
     assert_in_delta after_merge["kept"], 8.0, 1.0e-9
     assert_in_delta after_merge["rewritten"], 2.0, 1.0e-9
     assert after_merge["reverted"] == 4.0
     assert after_merge["unmeasured"] == 2.0
 
-    tones =
-      for c <- chart.columns, n <- c.nodes, n.tone == :waste, into: MapSet.new(), do: n.key
-
-    assert tones == MapSet.new(~w(no_commit_code closed rewritten reverted))
-
     # Code with no commit $3, closed $3, rewritten $2, reverted $4.
     assert_in_delta CostFlow.waste(rows), 12.0, 1.0e-9
   end
 
-  test "every breakdown keeps all spend in every column", %{filters: f} do
-    rows = CostFlow.rows(f)
+  test "the sessions of a waste outcome add up to its cost", %{filters: f} do
+    nodes = f |> CostFlow.rows() |> nodes()
 
-    for dim <- CostFlow.dims() do
-      chart = CostFlow.chart(rows, dim)
-      assert_conserved(chart)
-      assert_in_delta chart.total, 28.0, 1.0e-9
-    end
-
-    assert column(CostFlow.chart(rows, :team), 1) == %{"platform" => 28.0}
-  end
-
-  test "the sessions of a waste node add up to the node", %{filters: f} do
-    rows = CostFlow.rows(f)
-    chart = CostFlow.chart(rows, :type, &"/waste?kind=#{&1}")
-    nodes = for c <- chart.columns, n <- c.nodes, into: %{}, do: {n.key, n}
-
-    for kind <- CostFlow.waste_keys() do
+    for kind <- @waste do
       sessions = CostFlow.sessions(f, kind)
-      assert_in_delta Enum.sum_by(sessions, & &1.cost), nodes[kind].value, 1.0e-9
-      assert nodes[kind].href == "/waste?kind=#{kind}"
+      assert_in_delta Enum.sum_by(sessions, & &1.cost), nodes[kind], 1.0e-9
     end
 
     assert [%{session_id: "c3", type: "code", cost: 3.0}] = CostFlow.sessions(f, "no_commit_code")
     assert [%{session_id: "c4", cost: 3.0}] = CostFlow.sessions(f, "closed")
-    assert nodes["kept"].href == nil
   end
 
-  test "the waterfall steps are the Sankey nodes and add up to the total", %{filters: f} do
+  test "the waterfall steps are the outcomes and add up to the total", %{filters: f} do
     rows = CostFlow.rows(f)
-    chart = CostFlow.chart(rows, :type)
-    nodes = for c <- chart.columns, n <- c.nodes, into: %{}, do: {n.key, n.value}
+    nodes = nodes(rows)
     steps = CostFlow.waterfall(rows, &"/waste?kind=#{&1}")
     by_key = Map.new(steps, &{&1.key, &1})
 
     assert Enum.map(steps, & &1.key) ==
              ~w(total no_commit_code closed reverted rewritten no_commit_other unknown kept)
 
-    assert_in_delta by_key["total"].value, chart.total, 1.0e-9
+    assert_in_delta by_key["total"].value, Enum.sum_by(rows, & &1.cost), 1.0e-9
 
     for key <- ~w(no_commit_code closed reverted rewritten no_commit_other) do
       assert_in_delta by_key[key].value, nodes[key], 1.0e-9
@@ -213,8 +201,9 @@ defmodule Geared.Analytics.CostFlowTest do
 
     waste = for s <- steps, s.tone == :waste, do: s
     assert_in_delta Enum.sum_by(waste, & &1.value), CostFlow.waste(rows), 1.0e-9
-    assert MapSet.new(waste, & &1.key) == MapSet.new(CostFlow.waste_keys())
+    assert MapSet.new(waste, & &1.key) == MapSet.new(@waste)
     assert Enum.all?(waste, &(&1.href == "/waste?kind=#{&1.key}"))
+    assert by_key["kept"].href == nil
 
     # Each step starts where the step before it ended.
     for {a, b} <- Enum.zip(Enum.slice(steps, 0..-3//1), Enum.slice(steps, 1..-2//1)),

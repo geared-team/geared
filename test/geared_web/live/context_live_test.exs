@@ -34,6 +34,9 @@ defmodule GearedWeb.ContextLiveTest do
 
     link = "/context?range=30d&person=ana%40acme.dev#savings-model"
     assert has_element?(person, ~s(#finding-savings-model-savings[href="#{link}"]), "$1.25")
+    # The third sentence of the finding is behind a detail.
+    assert has_element?(person, "#finding-savings-model-how", "the saving is an upper bound")
+    refute has_element?(person, "#finding-savings-model > div > p", "upper bound")
 
     {:ok, context, _html} = live(conn, link)
     assert has_element?(context, "#savings-model", "$1.25")

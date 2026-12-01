@@ -42,8 +42,12 @@ defmodule Geared.AnalyticsTest do
     :ok
   end
 
-  test "shows Claude Code and Codex in one summary" do
-    s = Analytics.summary(@all)
+  test "shows Claude Code and Codex in one headline" do
+    s = %{
+      headline: Analytics.headline(@all),
+      tokens: Analytics.tokens(@all),
+      models: Analytics.models(@all)
+    }
 
     assert s.headline.sessions == 2
     # Codex cost is estimated from list prices: gpt-5.6-terra at $2, $0.20
@@ -69,16 +73,16 @@ defmodule Geared.AnalyticsTest do
   test "sums only delta points" do
     Ingest.ingest("metrics", cumulative_lines(100))
 
-    assert Analytics.summary(@all).measures["lines_added"] == 2.0
+    assert Analytics.measures(@all)["lines_added"] == 2.0
   end
 
   test "filters by team and by agent" do
     assert Analytics.teams() == ["probe"]
     assert Analytics.agents() == ["claude_code", "codex"]
-    assert Analytics.summary(%{@all | teams: ["probe"]}).headline.cost > 0
-    assert Analytics.summary(%{@all | teams: ["other"]}).headline.sessions == 0
+    assert Analytics.headline(%{@all | teams: ["probe"]}).cost > 0
+    assert Analytics.headline(%{@all | teams: ["other"]}).sessions == 0
 
-    codex = Analytics.summary(%{@all | agent: "codex"})
+    codex = %{headline: Analytics.headline(%{@all | agent: "codex"})}
     assert codex.headline.sessions == 1
     assert_in_delta codex.headline.cost, 0.0500868, 1.0e-7
   end

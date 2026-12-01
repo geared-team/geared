@@ -47,7 +47,7 @@ defmodule GearedWeb.DateRangeTest do
     assert DateRange.days(range, now: @now) == 7.0
     assert DateRange.query(range) == %{from: "2026-11-02", to: "2026-11-08"}
     assert DateRange.label(range) == "Nov 2 – Nov 8"
-    assert DateRange.trailing_title(range, "7 days") == "7 days to Nov 8"
+    assert DateRange.trailing(range, "7 days") == "7 days to Nov 8"
   end
 
   test "a custom range up to today ends now, and a future day becomes today" do

@@ -149,7 +149,6 @@ defmodule Geared.Analytics.Outcomes do
 
   defp summary(rows, agent) do
     synced = for r <- rows, r.pr, do: r.pr
-    merged_cost = for r <- rows, r.pr && r.pr.state == "merged", r.cost, do: r.cost
     checked = Enum.filter(synced, &checked?/1)
 
     %{
@@ -161,7 +160,6 @@ defmodule Geared.Analytics.Outcomes do
       open: Enum.count(synced, &(&1.state == "open")),
       merge_rate: agent.merge_rate,
       median_hours_to_merge: agent.median_hours_to_merge,
-      cost_per_merged: if(merged_cost != [], do: Enum.sum(merged_cost) / length(merged_cost)),
       survival: agent.survival,
       survival_checked: length(checked),
       reviews: synced |> busiest_reviewer() |> Map.merge(review_numbers(agent)),

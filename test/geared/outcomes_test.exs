@@ -413,7 +413,6 @@ defmodule Geared.OutcomesTest do
       assert o.opened == 3
       assert_in_delta o.merge_rate, 2 / 3, 0.001
       assert cost == %{1904 => 1.5, 1906 => 2.0, 1902 => 0.5}
-      assert o.cost_per_merged == 1.75
     end
 
     test "agent and human pull requests get the same numbers" do

@@ -192,10 +192,4 @@ defmodule GearedWeb.DateRange do
       do: "last #{length}",
       else: "#{length} to #{Calendar.strftime(range.to, "%b %-d")}"
   end
-
-  @doc "`trailing/2` at the start of a title: \"Last 8 weeks\"."
-  def trailing_title(range, length) do
-    {first, rest} = range |> trailing(length) |> String.split_at(1)
-    String.upcase(first) <> rest
-  end
 end
