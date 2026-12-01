@@ -221,12 +221,13 @@ defmodule GearedWeb.DateRange do
   def asked_until(_range, now), do: now
 
   @doc """
-  The data end at `now`: just after the newest event of `events`
-  (`GearedWeb.Freshness.events/1`), so that the window counts it, or now
-  when there is no event or the newest event is not older.
+  The data end at `now`: the whole second after the newest event of
+  `events` (`GearedWeb.Freshness.events/1`), so that the window counts it
+  and the window lengths stay whole seconds, or now when there is no
+  event or the newest event is not older.
   """
   def data_end(%{at: %DateTime{} = at}, now),
-    do: Enum.min([DateTime.add(at, 1, :microsecond), now], DateTime)
+    do: Enum.min([at |> DateTime.truncate(:second) |> DateTime.add(1), now], DateTime)
 
   def data_end(_events, now), do: now
 

@@ -79,6 +79,15 @@ defmodule GearedWeb.HomeLiveTest do
     refute has_element?(view, "#review-table th", month)
   end
 
+  test "in the 3 months view, the month of the newest event is not complete", %{conn: conn} do
+    # The data stops 40 days ago, inside an earlier month.
+    Geared.Repo.query!("UPDATE events SET time = time - interval '40 days'")
+    {:ok, view, _html} = live(conn, ~p"/?view=month")
+
+    month = Calendar.strftime(Date.add(Date.utc_today(), -40), "%B %Y")
+    assert has_element?(view, "#review-table th", "#{month} (to date)")
+  end
+
   test "the weeks add the edge day of both periods and show only whole weeks" do
     day = fn d, deliveries, escaped ->
       %{

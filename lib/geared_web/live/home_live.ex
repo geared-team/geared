@@ -66,17 +66,22 @@ defmodule GearedWeb.HomeLive do
   # follows a full load.
   defp load(socket, full?) do
     %{range: range, access: access, view: view} = socket.assigns
-    filters = DateRange.filters(range, access)
+    now = DateTime.utc_now()
+    filters = DateRange.filters(range, access, now: now)
     range_query = DateRange.query(range)
 
     once =
       if full?,
         do: %{
           alerts: fn ->
-            asked = DateRange.asked_until(range, DateTime.utc_now())
+            asked = DateRange.asked_until(range, now)
             Review.alert_signals(filters, range_query, socket.assigns.teams?, asked)
           end,
-          months: fn -> if view == :month, do: Review.months(filters, range.to) end
+          # A month after the newest event is not complete.
+          months: fn ->
+            if view == :month,
+              do: Review.months(filters, range.to, DateRange.data_end(range.data_until, now))
+          end
         },
         else: %{}
 

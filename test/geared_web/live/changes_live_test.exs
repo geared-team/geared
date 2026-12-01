@@ -158,6 +158,39 @@ defmodule GearedWeb.ChangesLiveTest do
     })
   end
 
+  test "the windows end at the newest event, so steady spend does not fall when the data stops",
+       %{conn: conn} do
+    # $1 every 6 hours for 30 days, up to 4 days ago.
+    newest = DateTime.add(DateTime.utc_now(:second), -4 * 86_400)
+
+    for k <- 0..119 do
+      at = DateTime.add(newest, -k * 6 * 3600)
+
+      log("s-#{div(k, 4)}", "web", at, "api_request", [
+        {"request_id", "r-#{k}"},
+        {"cost_usd", "1"}
+      ])
+    end
+
+    # The change is between two requests, so each 6-day window has 24.
+    change =
+      Geared.Repo.insert!(%Geared.Annotations.Annotation{
+        at: DateTime.add(newest, -6 * 86_400 + 3 * 3600),
+        title: "New CI runners"
+      })
+
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
+
+    cells =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#metric-spend td")
+      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+
+    assert [_label, "$24.00", "$24.00" | _] = cells
+  end
+
   test "a team without comparison teams and with too few weeks shows not enough data",
        %{conn: conn} do
     # The change was 2 weeks and 2 hours ago: 3 weeks before, 2 after.

@@ -124,7 +124,7 @@ defmodule GearedWeb.DateRangeTest do
       filters = DateRange.filters(range, @access, now: now)
 
       # The window counts the newest event.
-      assert filters.until == DateTime.add(newest, 1, :microsecond)
+      assert filters.until == DateTime.add(newest, 1)
       assert filters.since == DateTime.add(filters.until, -30 * 86_400)
       assert Geared.Analytics.previous_window(filters).until == filters.since
 
