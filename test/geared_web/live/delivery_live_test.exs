@@ -136,7 +136,7 @@ defmodule GearedWeb.DeliveryLiveTest do
     assert has_element?(view, "#step-open-link", "1")
     assert has_element?(view, "#step-merged-link", "0")
     # No change reached the main branch, so the answer says why, not "0 changes".
-    refute has_element?(view, "#overall", "delivered")
+    refute has_element?(view, "#answer-text", "delivered")
     refute has_element?(view, "#answer-change")
   end
 
@@ -270,6 +270,6 @@ defmodule GearedWeb.DeliveryLiveTest do
 
     assert has_element?(view, "#production-acme-api", "no deployments")
     assert has_element?(view, "#production-acme-api", "failed checks")
-    assert has_element?(view, "#overall", "Agents delivered 1 change to the main branch.")
+    assert has_element?(view, "#answer-text", "Agents delivered 1 change to the main branch.")
   end
 end

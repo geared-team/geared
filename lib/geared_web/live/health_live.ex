@@ -84,7 +84,7 @@ defmodule GearedWeb.HealthLive do
         </:subtitle>
       </.page_header>
 
-      <PageAnswer.answer range={@range} compared={true}>
+      <PageAnswer.answer range={@range}>
         {@answer}
       </PageAnswer.answer>
 

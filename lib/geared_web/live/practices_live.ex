@@ -345,7 +345,7 @@ defmodule GearedWeb.PracticesLive do
 
       <section id="answers" class="space-y-3">
         <p
-          id="overall"
+          id="answer-text"
           class="flex max-w-4xl gap-3 text-lg font-medium leading-snug text-balance"
         >
           {@answer}

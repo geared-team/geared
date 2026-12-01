@@ -223,7 +223,7 @@ defmodule GearedWeb.HomeLive do
 
       <section id="answers" class="space-y-3">
         <p
-          id="overall"
+          id="answer-text"
           data-tone={@overall.tone}
           class="flex max-w-4xl gap-3 text-lg font-medium leading-snug text-balance"
         >

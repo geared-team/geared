@@ -38,8 +38,8 @@ defmodule GearedWeb.HomeLiveTest do
 
     # Only OpenTelemetry and no linked pull request: Spend and Human time still
     # answer, and Delivered names the next step.
-    assert has_element?(view, "#overall", "Agents used $2.50 and 0.0 h of your people.")
-    assert has_element?(view, "#overall", "Install the hook")
+    assert has_element?(view, "#answer-text", "Agents used $2.50 and 0.0 h of your people.")
+    assert has_element?(view, "#answer-text", "Install the hook")
     assert has_element?(view, "#total-spend-value", "$2.50")
     assert has_element?(view, "#total-spend-how summary", "How is this counted?")
     assert has_element?(view, "#total-spend-how #total-spend-metric", "at API list price")

@@ -56,12 +56,8 @@ defmodule GearedWeb.Layouts do
 
   def app(assigns) do
     current = assigns.current_path || (assigns.range && assigns.range.path)
-    scope = assigns.current_scope
-    workspace = %{id: "workspace", label: "Workspace", pages: nav_tail(scope)}
-    groups = nav_groups(scope) ++ [workspace]
-
-    leaves =
-      for({_, path, _} <- @nav_top, do: path) ++ for(g <- groups, {_, path} <- g.pages, do: path)
+    groups = nav_groups(assigns.current_scope)
+    leaves = nav_paths(assigns.current_scope)
 
     {leaf, drill} = nav_place(current, leaves)
 
@@ -737,6 +733,7 @@ defmodule GearedWeb.Layouts do
   # group is a branch of the tree and each page is a leaf. Home and
   # Delivery are above the groups (`@nav_top`). The practices page is for
   # admins and leads (`GearedWeb.UserAuth`).
+  # The Workspace group is last.
   defp nav_groups(scope) do
     practices = if lead?(scope), do: [{"Practices", "/practices"}], else: []
 
@@ -746,10 +743,28 @@ defmodule GearedWeb.Layouts do
       {"cost", "Cost", [{"Spend", "/spend"}, {"Context", "/context"}]},
       {"improve", "Improve",
        practices ++
-         [{"Toolset", "/toolset"}, {"Permissions", "/permissions"}, {"Changes", "/changes"}]}
+         [{"Toolset", "/toolset"}, {"Permissions", "/permissions"}, {"Changes", "/changes"}]},
+      {"workspace", "Workspace", nav_tail(scope)}
     ]
     |> Enum.map(fn {id, label, pages} -> %{id: id, label: label, pages: pages} end)
   end
+
+  @doc "The paths of every page in the navigation of `scope`, in the order of the tree."
+  def nav_paths(scope) do
+    for({_, path, _} <- @nav_top, do: path) ++
+      for(g <- nav_groups(scope), {_, path} <- g.pages, do: path)
+  end
+
+  # The Workspace pages that are forms, not answers to a question. They do
+  # not follow the page anatomy of `docs/vision.md`.
+  @forms ~w(/setup /settings /admin)
+
+  @doc """
+  The paths of the navigation of `scope` that follow the page anatomy:
+  every page except the forms of Workspace. A test checks that each one
+  has an answer line and a freshness line.
+  """
+  def answer_paths(scope), do: nav_paths(scope) -- @forms
 
   # The settings and admin pages are for admins (`GearedWeb.UserAuth`).
   defp nav_tail(scope) do
