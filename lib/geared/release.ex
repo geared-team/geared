@@ -9,8 +9,20 @@ defmodule Geared.Release do
     load_app()
 
     for repo <- repos() do
+      patient(repo)
       {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
     end
+  end
+
+  # The first query of the migrations waits in the pool queue while the
+  # first connection opens, which can take 40 s or more on a small managed
+  # database. The default queue limits drop it after a few seconds, so the
+  # release fails. Only the migrations get the longer wait: the app keeps
+  # the default limits, so a page fails fast when the database is down.
+  defp patient(repo) do
+    config = Application.get_env(@app, repo, [])
+    patient = Keyword.merge(config, queue_target: 60_000, queue_interval: 120_000)
+    Application.put_env(@app, repo, patient)
   end
 
   def rollback(repo, version) do
