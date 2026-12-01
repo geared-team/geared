@@ -37,6 +37,7 @@ defmodule GearedWeb.SessionsLive do
       %{key: "person", label: "Person", numeric: false, csv: & &1.person},
       %{key: "team", label: "Team", numeric: false, csv: & &1.team},
       %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
+      %{key: "model", label: "Main model", numeric: false, csv: & &1.model},
       %{key: "mode", label: "Mode", numeric: false, csv: &mode_label(&1.mode)},
       %{key: "duration", label: "Duration (min)", numeric: true, csv: &minutes(&1.duration)},
       %{key: "human", label: "Human time (min)", numeric: true, csv: &minutes(&1.human)},
@@ -312,6 +313,16 @@ defmodule GearedWeb.SessionsLive do
               <span :if={!row.team} class="text-muted-foreground">–</span>
             </td>
             <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
+            <td class="py-2.5 pr-4">
+              <span class="font-mono">{row.model || "–"}</span>
+              <span
+                :if={row.other_models != []}
+                class="block text-muted-foreground"
+                title={Enum.join(row.other_models, ", ")}
+              >
+                +{length(row.other_models)} more
+              </span>
+            </td>
             <td class="py-2.5 pr-4">{mode_label(row.mode)}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.duration)}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{minutes(row.human)}</td>

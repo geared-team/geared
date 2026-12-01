@@ -11,6 +11,11 @@ defmodule Geared.Analytics.SessionList do
     window: the engaged spans of the session (`session_spans`).
   - Pull requests: the distinct pull requests that the session linked, at
     any time.
+  - Model: the main model, the model of the session with the most cost in
+    the window, or with the most requests when no request has a price.
+    `other_models` are the other models of the session in the same order.
+    The sessions of a model filter (`Geared.Analytics.model_sessions/2`)
+    have a request on that model, so it can be one of the other models.
   - Mode: `interactive` or `autonomous` (`Geared.Analytics.Modes`).
   - Outcome: `pull_request` with a linked pull request, else `commit` with
     a commit, else `no_commit`.
@@ -22,7 +27,7 @@ defmodule Geared.Analytics.SessionList do
 
   alias Geared.Rollups
 
-  @sorts ~w(session_id started person team agent mode duration human cost commits pull_requests)
+  @sorts ~w(session_id started person team agent model mode duration human cost commits pull_requests)
 
   def modes, do: ~w(interactive autonomous)
   def outcomes, do: ~w(pull_request commit no_commit)
@@ -60,6 +65,13 @@ defmodule Geared.Analytics.SessionList do
             sum(extract(epoch FROM least(ended_at, $2::timestamp) - greatest(started_at, $1::timestamp))) AS human
           FROM spans WHERE ended_at > $1::timestamp AND started_at < $2::timestamp
           GROUP BY root
+        ), m AS MATERIALIZED (
+          SELECT session_id, array_agg(model ORDER BY cost DESC NULLS LAST, requests DESC, model) AS models
+          FROM (
+            SELECT root AS session_id, model, sum(cost) AS cost, sum(requests) AS requests
+            FROM models WHERE model IS NOT NULL AND root IN (SELECT session_id FROM g)
+            GROUP BY root, model
+          ) t GROUP BY session_id
         ), l AS MATERIALIZED (
           SELECT session_id, count(DISTINCT data->>'url') AS prs FROM events
           WHERE kind = 'pull_request' GROUP BY session_id
@@ -67,6 +79,7 @@ defmodule Geared.Analytics.SessionList do
           SELECT g.session_id, g.started,
             (g.started AT TIME ZONE 'UTC') AT TIME ZONE $13 AS started_local,
             g.person, g.team, g.agent,
+            m.models[1] AS model, coalesce(m.models[2:], '{}') AS other_models,
             CASE WHEN g.interactive THEN 'interactive' ELSE 'autonomous' END AS mode,
             extract(epoch FROM g.ended - g.started) AS duration,
             coalesce(h.human, 0) AS human, g.cost, g.commits,
@@ -74,6 +87,7 @@ defmodule Geared.Analytics.SessionList do
             CASE WHEN l.prs > 0 THEN 'pull_request' WHEN g.commits > 0 THEN 'commit'
               ELSE 'no_commit' END AS outcome
           FROM g LEFT JOIN h USING (session_id) LEFT JOIN l USING (session_id)
+            LEFT JOIN m USING (session_id)
         )
         SELECT *, count(*) OVER () AS total, sum(cost) OVER () AS total_cost FROM x
         WHERE ($9::text IS NULL OR mode = $9) AND ($10::text IS NULL OR outcome = $10)
@@ -88,7 +102,7 @@ defmodule Geared.Analytics.SessionList do
           Geared.Analytics.timezone(),
           opts[:sessions]
         ],
-        also: [spans: "session_spans"]
+        also: [spans: "session_spans", models: "session_hour_models"]
       )
 
     first = List.first(rows, %{total: 0, total_cost: nil})
