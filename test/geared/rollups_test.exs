@@ -280,8 +280,6 @@ defmodule Geared.RollupsTest do
       people: Analytics.people(f),
       seats: Analytics.seats(f, %{"claude_code" => 3, "codex" => 1}, f.until),
       by_type: Analytics.cost_by_type(f),
-      by_thread: Analytics.cost_by_thread(f),
-      by_age: Analytics.cost_by_age(f),
       tools: Analytics.context_by_tool(f),
       skills: Analytics.skills(f),
       savings: Savings.estimates(f),

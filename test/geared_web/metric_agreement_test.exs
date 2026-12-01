@@ -180,7 +180,7 @@ defmodule GearedWeb.MetricAgreementTest do
     spend = money(text(usage, "#answer-text"), ~r/Spend was \$([\d,]+\.\d\d)/)
     assert spend > 0
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
-    assert money(text(context, "#cost-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
+    assert money(text(delivery, "#delivery-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
 
     # The spend of each person and the Unassigned row add up to the spend.
     person_spend =

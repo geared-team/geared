@@ -1,12 +1,17 @@
 defmodule GearedWeb.ContextLive do
-  @moduledoc "Where the money of coding sessions goes, and what fills the context."
+  @moduledoc """
+  Where the money of coding sessions goes, and what fills the context: the
+  spend by token type, what to change (the findings of the area with the
+  savings estimates of `Geared.Analytics.Savings`), and the tools whose
+  output fills the context.
+  """
 
   use GearedWeb, :live_view
 
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Context, CostFlow, Savings}
+  alias Geared.Analytics.{Context, Savings}
   alias GearedWeb.{Answers, Leverage, PageAnswer}
 
   # The cost key of each token type, its token key, its label and color.
@@ -45,29 +50,20 @@ defmodule GearedWeb.ContextLive do
     range_query = DateRange.query(range)
 
     by_type = Analytics.cost_by_type(filters)
-    threads = Analytics.cost_by_thread(filters)
     type_total = by_type |> Map.values() |> Enum.sum_by(&(&1 || 0))
     read = by_type["cache_read"] || 0
     previous = PageAnswer.previous(filters, &(Analytics.cost_by_type(&1)["cache_read"] || 0))
-    flow = CostFlow.rows(filters)
 
     socket
     |> assign(
       answer: Answers.context(read, previous, type_total, range, filters),
       compared: previous != nil,
-      threads: threads,
-      thread_total: Enum.sum_by(threads, &(&1.cost || 0)),
       savings: Savings.estimates(filters),
       thresholds: Savings.thresholds(),
       by_type: by_type,
       tokens: Analytics.tokens(filters),
       priced: Analytics.priced(filters),
       type_total: type_total,
-      flow_total: Enum.sum_by(flow, & &1.cost),
-      waste: CostFlow.summary(flow),
-      waste_href: Filters.path(range_query, filters, "/waste"),
-      steps: CostFlow.waterfall(flow, &Filters.path(range_query, filters, "/waste", kind: &1)),
-      ages: Analytics.cost_by_age(filters),
       tools: Analytics.context_by_tool(filters) |> Enum.take(12)
     )
     |> assign_async(:findings, fn ->
@@ -90,228 +86,77 @@ defmodule GearedWeb.ContextLive do
 
       <PageAnswer.answer range={@range} compared={@compared}>{@answer}</PageAnswer.answer>
 
-      <div class="grid gap-3 lg:grid-cols-2">
-        <.card id="by-type" title="Spend by token type">
-          <div class="mb-4 flex h-4 gap-0.5 overflow-hidden rounded-sm">
-            <div
-              :for={{key, _, _, color} <- @types}
-              title={key}
-              style={"width: #{share(@by_type[key], @type_total)}%; background: #{color}"}
-            />
-          </div>
-          <table id="tokens" class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Token type</.th>
-                <.th numeric>Tokens</.th>
-                <.th numeric>Cost</.th>
-                <.th numeric>Share of cost</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr
-                :for={{key, tokens, label, color} <- @types}
-                id={"tokens-#{key}"}
-                class="border-t border-border"
-              >
-                <td class="py-2 pr-4 text-sm">
-                  <span
-                    class="mr-1.5 inline-block size-2.5 rounded-sm align-middle"
-                    style={"background: #{color}"}
-                  />{label}
-                </td>
-                <td class="py-2 pr-4 text-right tabular-nums">{compact(@tokens[tokens])}</td>
-                <td class="py-2 pr-4 text-right tabular-nums">{usd(@by_type[key])}</td>
-                <td class="py-2 text-right tabular-nums">
-                  {share_label(@by_type[key], @type_total)}
-                </td>
-              </tr>
-              <tr
-                :if={(@by_type["unpriced"] || 0) > 0}
-                id="tokens-unpriced"
-                class="border-t border-border"
-              >
-                <td class="py-2 pr-4 text-sm">Models without a list price</td>
-                <td class="py-2 pr-4 text-right tabular-nums">–</td>
-                <td class="py-2 pr-4 text-right tabular-nums">{usd(@by_type["unpriced"])}</td>
-                <td class="py-2 text-right tabular-nums">
-                  {share_label(@by_type["unpriced"], @type_total)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="mt-3 text-xs text-muted-foreground">
-            The tokens of all model requests, and the cost that the agents report, by token type.
+      <.card id="by-type" title="Spend by token type">
+        <div class="mb-4 flex h-4 gap-0.5 overflow-hidden rounded-sm">
+          <div
+            :for={{key, _, _, color} <- @types}
+            title={key}
+            style={"width: #{share(@by_type[key], @type_total)}%; background: #{color}"}
+          />
+        </div>
+        <table id="tokens" class="w-full text-sm">
+          <thead>
+            <tr>
+              <.th>Token type</.th>
+              <.th numeric>Tokens</.th>
+              <.th numeric>Cost</.th>
+              <.th numeric>Share of cost</.th>
+            </tr>
+          </thead>
+          <tbody class="text-xs">
+            <tr
+              :for={{key, tokens, label, color} <- @types}
+              id={"tokens-#{key}"}
+              class="border-t border-border"
+            >
+              <td class="py-2 pr-4 text-sm">
+                <span
+                  class="mr-1.5 inline-block size-2.5 rounded-sm align-middle"
+                  style={"background: #{color}"}
+                />{label}
+              </td>
+              <td class="py-2 pr-4 text-right tabular-nums">{compact(@tokens[tokens])}</td>
+              <td class="py-2 pr-4 text-right tabular-nums">{usd(@by_type[key])}</td>
+              <td class="py-2 text-right tabular-nums">
+                {share_label(@by_type[key], @type_total)}
+              </td>
+            </tr>
+            <tr
+              :if={(@by_type["unpriced"] || 0) > 0}
+              id="tokens-unpriced"
+              class="border-t border-border"
+            >
+              <td class="py-2 pr-4 text-sm">Models without a list price</td>
+              <td class="py-2 pr-4 text-right tabular-nums">–</td>
+              <td class="py-2 pr-4 text-right tabular-nums">{usd(@by_type["unpriced"])}</td>
+              <td class="py-2 text-right tabular-nums">
+                {share_label(@by_type["unpriced"], @type_total)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="mt-3 text-xs text-muted-foreground">
+          The tokens of all model requests, and the cost that the agents report, by token type.
+        </p>
+        <.how id="by-type-how">
+          <p>
+            The cost splits by token type in proportion to list prices. A request without a cost adds nothing to the cost, and the line below counts it. The savings below are an estimate at list prices, so they can show a value for these requests.
           </p>
-          <.how id="by-type-how">
-            <p>
-              The cost splits by token type in proportion to list prices. A request without a cost adds nothing to the cost, and the line below counts it. The savings below are an estimate at list prices, so they can show a value for these requests.
-            </p>
-          </.how>
-          <GearedWeb.CostViz.priced id="by-type-priced" priced={@priced} class="mt-1" />
-        </.card>
-
-        <.card id="waterfall" title="Spend by outcome">
-          <GearedWeb.CostViz.waste id="cost-waste" waste={@waste} href={@waste_href} class="mb-3" />
-          <table :if={@flow_total > 0} id="spend-steps" class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Part of the spend</.th>
-                <.th numeric>Cost</.th>
-                <.th numeric>Share</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr :for={s <- @steps} id={"step-#{s.key}"} class="border-t border-border">
-                <td class={["py-2 pr-4 text-sm", s.tone == :total && "font-medium"]}>
-                  <.link
-                    :if={s.href}
-                    navigate={s.href}
-                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
-                  >
-                    {s.label}
-                  </.link>
-                  <span :if={!s.href}>{s.label}</span>
-                </td>
-                <td class="py-2 pr-4 text-right tabular-nums">{usd(s.value)}</td>
-                <td class="py-2 text-right tabular-nums">{share_label(s.value, @flow_total)}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="mt-3 text-xs text-muted-foreground">
-            All agent spend of the period, followed to the code that is still in the default branch. A linked part opens its sessions.
-          </p>
-          <.how id="waterfall-how">
-            <p>
-              The cost of a session is split evenly across its pull requests. Spend with no lasting code needs the intent to write code: code sessions with no commit, closed pull requests, reverted pull requests, and the lines that are no longer in the default branch 30 days after the merge. These parts are measured spend. The savings below are estimates, and Geared never adds them to these numbers.
-            </p>
-          </.how>
-        </.card>
-
-        <.card id="by-age" title="Cost per request by session age">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Session age</.th>
-                <.th numeric>Requests</.th>
-                <.th numeric>Cost per request</.th>
-                <.th numeric>Context per request</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr :for={a <- @ages} class="border-t border-border">
-                <td class="py-2.5 pr-4 text-sm">{a.label}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{a.requests}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {if a.cost_per_request,
-                    do: "$" <> :erlang.float_to_binary(a.cost_per_request, decimals: 3),
-                    else: "–"}
-                </td>
-                <td class="py-2.5 text-right tabular-nums">
-                  {if a.context_per_request, do: "#{compact(a.context_per_request)} tokens", else: "–"}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="mt-3 text-xs text-muted-foreground">
-            Requests later in a session read more context, so they cost more. Context is the cache read tokens of each request.
-          </p>
-        </.card>
-
-        <.card id="by-thread" title="Main thread, subagents and overhead">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Thread</.th>
-                <.th numeric>Requests</.th>
-                <.th numeric>Cost</.th>
-                <.th numeric>Share</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr
-                :for={t <- @threads}
-                id={"thread-#{t.thread}-#{t.type}"}
-                class="border-t border-border"
-              >
-                <td class="py-2.5 pr-4 text-sm">{thread_label(t)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{t.requests}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{usd(t.cost)}</td>
-                <td class="py-2.5 text-right tabular-nums">
-                  {share_label(t.cost, @thread_total)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@threads == []} />
-          <p class="mt-3 text-xs text-muted-foreground">
-            A subagent is an agent that the main agent starts for a part of the work. Overhead requests are the requests that Claude Code makes for itself, such as the session title and prompt suggestions.
-          </p>
-        </.card>
-      </div>
+        </.how>
+        <GearedWeb.CostViz.priced id="by-type-priced" priced={@priced} class="mt-1" />
+      </.card>
 
       <.async_result :let={findings} assign={@findings}>
         <:loading>
           <.card id="trim" title="What to change">
             <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
+            <.savings savings={@savings} thresholds={@thresholds} />
           </.card>
         </:loading>
-        <Leverage.trim findings={findings} title="What to change" />
+        <Leverage.trim findings={findings} title="What to change">
+          <.savings savings={@savings} thresholds={@thresholds} />
+        </Leverage.trim>
       </.async_result>
-
-      <.card id="savings" title="Savings">
-        <p class="text-sm">
-          Estimate at list prices: what four changes would have saved in this period. Read the assumptions before you change how people work.
-        </p>
-        <.how id="savings-how">
-          <p>
-            Where an agent reports a cost, Geared scales the list price to that cost. Where it reports no cost, the estimate uses the list price. Each estimate comes from the data that Geared has.
-          </p>
-        </.how>
-        <div class="mt-4 grid gap-3 lg:grid-cols-2">
-          <div
-            :for={rule <- @savings.rules}
-            id={"savings-#{rule.id}"}
-            class="flex min-w-0 scroll-mt-24 flex-col rounded-xl border border-border p-4 target:border-accent-ink"
-          >
-            <div class="flex items-baseline justify-between gap-3">
-              <h3 class="font-medium">{rule_title(rule.id)}</h3>
-              <span class="text-2xl font-bold">
-                {usd(rule.usd)}
-              </span>
-            </div>
-            <p class="mt-1 text-xs text-muted-foreground">
-              {sessions_text(rule.sessions)}
-            </p>
-            <.how id={"savings-#{rule.id}-how"} summary="Assumptions">
-              <p>{assumptions(rule.id, @thresholds)}</p>
-            </.how>
-            <ul :if={rule.top != []} class="mt-3 divide-y divide-border text-sm">
-              <li :for={{session, usd} <- rule.top} class="flex items-center gap-2 py-1.5">
-                <.link
-                  navigate={~p"/sessions/#{session}"}
-                  class="min-w-0 flex-1 truncate font-mono text-xs hover:text-accent-ink"
-                >
-                  {session}
-                </.link>
-                <span class="text-xs tabular-nums">{usd(usd)}</span>
-              </li>
-            </ul>
-          </div>
-        </div>
-        <p id="savings-combined" class="mt-4 text-sm">
-          Together: about <span class="font-medium tabular-nums">{usd(@savings.combined)}</span>.
-          <span class="text-muted-foreground">The total counts each request once.</span>
-        </p>
-        <.how id="savings-combined-how" class="mt-1">
-          <p>
-            The rules overlap: the same request can count in two rules, so do not add them. The total counts each request at its largest estimate.
-          </p>
-        </.how>
-        <p id="savings-not-spend" class="mt-2 text-sm text-muted-foreground">
-          These are estimates, not measured spend. Geared never adds them to the spend totals or to the spend with no lasting code, which counts spend that already happened.
-        </p>
-      </.card>
 
       <.card id="by-tool" title="What fills the context">
         <div class="overflow-x-auto">
@@ -356,13 +201,59 @@ defmodule GearedWeb.ContextLive do
     """
   end
 
+  attr :savings, :map, required: true, doc: "`Geared.Analytics.Savings.estimates/1`"
+  attr :thresholds, :map, required: true, doc: "`Geared.Analytics.Savings.thresholds/0`"
+
+  # The savings estimates, one row for each rule. A savings finding links
+  # to the row of its rule (`#savings-<rule>`).
+  defp savings(assigns) do
+    ~H"""
+    <div id="savings" class="mt-4 border-t border-border pt-4">
+      <h3 class="text-sm font-medium">Savings: an estimate at list prices</h3>
+      <p class="text-xs text-muted-foreground">
+        What four changes would have saved in this period. Read the assumptions before you change how people work.
+      </p>
+      <ul class="mt-2 divide-y divide-border">
+        <li
+          :for={rule <- @savings.rules}
+          id={"savings-#{rule.id}"}
+          class="scroll-mt-24 py-2.5 target:bg-muted"
+        >
+          <div class="flex items-baseline justify-between gap-3">
+            <span class="text-sm">{rule_title(rule.id)}</span>
+            <span class="font-semibold tabular-nums">{usd(rule.usd)}</span>
+          </div>
+          <p class="text-xs text-muted-foreground">{sessions_text(rule.sessions)}</p>
+          <.how id={"savings-#{rule.id}-how"} summary="Assumptions and sessions">
+            <p>{assumptions(rule.id, @thresholds)}</p>
+            <ul :if={rule.top != []} class="mt-2 space-y-1">
+              <li :for={{session, usd} <- rule.top} class="flex items-center gap-2">
+                <.link
+                  navigate={~p"/sessions/#{session}"}
+                  class="min-w-0 flex-1 truncate font-mono hover:text-accent-ink"
+                >
+                  {session}
+                </.link>
+                <span class="tabular-nums">{usd(usd)}</span>
+              </li>
+            </ul>
+          </.how>
+        </li>
+      </ul>
+      <p id="savings-combined" class="mt-2 text-sm">
+        Together: about <span class="font-medium tabular-nums">{usd(@savings.combined)}</span>.
+      </p>
+      <.how id="savings-combined-how" class="mt-1">
+        <p>
+          The rules overlap, so the total counts each request once, at its largest estimate. Where an agent reports a cost, Geared scales the list price to that cost. These are estimates, not measured spend, and Geared never adds them to the spend totals.
+        </p>
+      </.how>
+    </div>
+    """
+  end
+
   # A whole number with thousands separators: 200000 is "200,000".
   defp n(int), do: int |> Integer.to_string() |> String.replace(~r/\B(?=(\d{3})+$)/, ",")
-
-  defp thread_label(%{thread: "main"}), do: "Main thread"
-  defp thread_label(%{thread: "overhead"}), do: "Overhead"
-  defp thread_label(%{thread: "subagent", type: nil}), do: "Subagent, type unknown"
-  defp thread_label(%{thread: "subagent", type: type}), do: "Subagent: #{type}"
 
   defp rule_title(:model), do: "Small work on expensive models"
   defp rule_title(:long), do: "A new session after a long context"

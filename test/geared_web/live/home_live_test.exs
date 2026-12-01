@@ -125,8 +125,8 @@ defmodule GearedWeb.HomeLiveTest do
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#total-spend-value", "$2.51")
 
-    {:ok, context, _html} = live(conn, ~p"/context")
-    assert has_element?(context, "#cost-waste", "of $2.51")
+    {:ok, delivery, _html} = live(conn, ~p"/delivery")
+    assert has_element?(delivery, "#delivery-waste", "of $2.51")
   end
 
   # A session with a human prompt, a turn of `human_seconds` and one merged
@@ -286,7 +286,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#total-spend-value", "$2.50")
   end
 
-  test "a waste step on the context page links to its sessions", %{conn: conn} do
+  test "the waste on the delivery page links to its sessions", %{conn: conn} do
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
@@ -311,12 +311,12 @@ defmodule GearedWeb.HomeLiveTest do
       ]
     })
 
-    {:ok, view, _html} = live(conn, ~p"/context")
-    assert has_element?(view, "#cost-waste", "$2.50")
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+    assert has_element?(view, "#delivery-waste", "$2.50")
 
     href =
       view
-      |> element(~s(#step-no_commit_code a[href^="/waste?"]))
+      |> element(~s(#delivery-waste-link[href^="/waste?"]))
       |> render()
       |> then(&Regex.run(~r/href="([^"]+)"/, &1))
       |> List.last()

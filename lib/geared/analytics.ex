@@ -189,8 +189,6 @@ defmodule Geared.Analytics do
   defdelegate mode_split(filters, total), to: Modes, as: :split
   defdelegate configs(filters), to: Configs
   defdelegate cost_by_type(filters), to: Context
-  defdelegate cost_by_thread(filters), to: Context
-  defdelegate cost_by_age(filters), to: Context
   defdelegate context_by_tool(filters), to: Context
   defdelegate skills(filters), to: Context
 

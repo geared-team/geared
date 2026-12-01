@@ -192,38 +192,4 @@ defmodule Geared.Analytics.CostFlowTest do
     assert finding.detail =~ GearedWeb.Format.usd(total)
     assert URI.parse(finding.link).path == "/waste"
   end
-
-  test "the waterfall steps are the outcomes and add up to the total", %{filters: f} do
-    rows = CostFlow.rows(f)
-    nodes = nodes(rows)
-    steps = CostFlow.waterfall(rows, &"/waste?kind=#{&1}")
-    by_key = Map.new(steps, &{&1.key, &1})
-
-    assert Enum.map(steps, & &1.key) ==
-             ~w(total no_commit_code closed reverted rewritten no_commit_other unknown kept)
-
-    assert_in_delta by_key["total"].value, Enum.sum_by(rows, & &1.cost), 1.0e-9
-
-    for key <- ~w(no_commit_code closed reverted rewritten no_commit_other) do
-      assert_in_delta by_key[key].value, nodes[key], 1.0e-9
-    end
-
-    assert_in_delta by_key["unknown"].value,
-                    nodes["open"] + nodes["commit_only"] + nodes["unmeasured"],
-                    1.0e-9
-
-    assert_in_delta by_key["kept"].value, nodes["kept"], 1.0e-9
-
-    waste = for s <- steps, s.tone == :waste, do: s
-    assert_in_delta Enum.sum_by(waste, & &1.value), CostFlow.waste(rows), 1.0e-9
-    assert MapSet.new(waste, & &1.key) == MapSet.new(@waste)
-    assert Enum.all?(waste, &(&1.href == "/waste?kind=#{&1.key}"))
-    assert by_key["kept"].href == nil
-
-    # Each step starts where the step before it ended.
-    for {a, b} <- Enum.zip(Enum.slice(steps, 0..-3//1), Enum.slice(steps, 1..-2//1)),
-        do: assert_in_delta(b.from, a.to, 1.0e-9)
-
-    assert_in_delta Enum.at(steps, -2).to, by_key["kept"].value, 1.0e-9
-  end
 end
