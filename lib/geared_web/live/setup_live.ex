@@ -240,7 +240,13 @@ defmodule GearedWeb.SetupLive do
         </:help>
       </.snippet>
 
-      <details id="manual-client" open={!@client?} class="space-y-4">
+      <%!-- The page updates on each new event. ignore_attributes keeps the toggle as the person left it. --%>
+      <details
+        id="manual-client"
+        open={!@client?}
+        phx-mounted={JS.ignore_attributes(["open"])}
+        class="space-y-4"
+      >
         <summary class="mt-4 cursor-pointer text-base font-semibold">
           Install the client and the hooks by hand
         </summary>
