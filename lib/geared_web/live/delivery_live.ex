@@ -204,6 +204,7 @@ defmodule GearedWeb.DeliveryLive do
     data =
       Analytics.concurrently(%{
         period: fn -> Analytics.period(home_filters) end,
+        waste: fn -> Analytics.waste(home_filters) end,
         delivery: fn -> Analytics.delivery(filters) end,
         outcomes: fn -> Analytics.outcomes(filters) end,
         curve: fn -> Analytics.survival_curve(filters) end,
@@ -226,6 +227,7 @@ defmodule GearedWeb.DeliveryLive do
       answer: Answers.delivery(total, period.previous, period.context),
       total: total,
       escapes: escapes(total, socket.assigns.drill),
+      waste: data.waste,
       coverage: period.overview.coverage,
       findings:
         home_filters
@@ -360,7 +362,13 @@ defmodule GearedWeb.DeliveryLive do
             </dd>
           </div>
         </dl>
-        <p class="mt-4 text-xs text-muted-foreground">
+        <CostViz.waste
+          id="delivery-waste"
+          waste={@waste}
+          href={Filters.path(@range, @access, "/waste")}
+          class="mt-4"
+        />
+        <p class="mt-2 text-xs text-muted-foreground">
           Sessions with an event in this range, with their token cost at API list price.
         </p>
         <.how id="funnel-how">

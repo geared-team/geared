@@ -30,6 +30,37 @@ defmodule GearedWeb.CostViz do
   end
 
   attr :id, :string, required: true
+  attr :waste, :map, required: true, doc: "`Geared.Analytics.waste/1`"
+  attr :href, :string, default: nil, doc: "the sessions of the waste"
+  attr :class, :string, default: nil
+
+  @doc """
+  The spend with no lasting code in one line, with the same words and
+  numbers on each page that shows it.
+  """
+  def waste(assigns) do
+    ~H"""
+    <p id={@id} class={["text-sm", @class]}>
+      <%= if @waste.share do %>
+        Spend with no lasting code:
+        <span class="font-semibold tabular-nums">{usd(@waste.waste)}</span>
+        of {usd(@waste.total)}, {round(@waste.share * 100)}% of the spend.
+        <.link
+          :if={@href}
+          id={"#{@id}-link"}
+          navigate={@href}
+          class="font-medium text-accent-ink hover:underline"
+        >
+          See the sessions
+        </.link>
+      <% else %>
+        No spend in this period.
+      <% end %>
+    </p>
+    """
+  end
+
+  attr :id, :string, required: true
   attr :priced, :map, required: true, doc: "`Geared.Analytics.priced/1`"
   attr :class, :string, default: nil
 

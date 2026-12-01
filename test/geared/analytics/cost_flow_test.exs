@@ -178,6 +178,21 @@ defmodule Geared.Analytics.CostFlowTest do
     assert [%{session_id: "c4", cost: 3.0}] = CostFlow.sessions(f, "closed")
   end
 
+  test "the waste finding opens the sessions of all the waste, with the same amount and share",
+       %{filters: f} do
+    filters = Map.merge(f, %{chosen_teams: nil, person: nil})
+    %{waste: waste, total: total, share: share} = Geared.Analytics.waste(filters)
+    assert_in_delta waste, 12.0, 1.0e-9
+    assert_in_delta waste, Enum.sum_by(CostFlow.sessions(filters, "all"), & &1.cost), 1.0e-9
+
+    finding =
+      filters |> Geared.Analytics.findings() |> Enum.find(&(&1.id == "spend-no-lasting-code"))
+
+    assert finding.title == "#{round(share * 100)}% of the spend left no lasting code"
+    assert finding.detail =~ GearedWeb.Format.usd(total)
+    assert URI.parse(finding.link).path == "/waste"
+  end
+
   test "the waterfall steps are the outcomes and add up to the total", %{filters: f} do
     rows = CostFlow.rows(f)
     nodes = nodes(rows)

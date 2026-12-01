@@ -203,10 +203,20 @@ defmodule GearedWeb.DashboardLive do
         }
       end
 
+    # A session takes its repository from its commits, its pull requests or
+    # where it started, so Unassigned is not the spend with no lasting
+    # code (`Geared.Analytics.waste/1`), and the row says so.
     unassigned =
       allocation.unassigned
       |> unassigned()
-      |> Map.put(:share, fraction(allocation.unassigned, c.total))
+      |> Map.merge(%{
+        share: fraction(allocation.unassigned, c.total),
+        note:
+          if(split == "repo",
+            do:
+              "the sessions with no commit, pull request or start repository. It is not the spend with no lasting code."
+          )
+      })
 
     total = %{name: "All sessions", id: "total", href: nil, spend: c.total, total: true}
 
@@ -328,7 +338,7 @@ defmodule GearedWeb.DashboardLive do
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
     |> assign_async(:budgets, fn -> {:ok, %{budgets: budgets(filters, now)}} end)
     |> assign_async(:findings, fn ->
-      {:ok, %{findings: Leverage.area_findings(filters, ["/spend"], range_query)}}
+      {:ok, %{findings: Leverage.area_findings(filters, ["/spend", "/waste"], range_query)}}
     end)
     # Cursor sends cost only through OpenTelemetry, on the Enterprise plan.
     |> assign_async(:cursor_gap, fn ->
@@ -552,6 +562,14 @@ defmodule GearedWeb.DashboardLive do
       </table>
     </div>
     <Table.pager :if={@table.total > 0} id="spend-pager" table={@table} range={@range} />
+    <p
+      :for={row <- @breakdown.footer}
+      :if={row[:note]}
+      id={"spend-#{row.id}-note"}
+      class="mt-3 text-xs text-muted-foreground"
+    >
+      {row.name}: {row.note}
+    </p>
     <CostViz.coverage
       :if={@breakdown.coverage}
       id="spend-coverage"

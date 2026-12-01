@@ -28,7 +28,7 @@ defmodule Geared.Analytics.Trim do
   alias Geared.Analytics.{Permissions, Savings}
 
   @long_session_hours 4
-  @person_pages ["/context", "/tool-failures"]
+  @person_pages ["/context", "/tool-failures", "/waste"]
 
   @doc """
   The findings for the filters. `overview` is `Geared.Analytics.overview/1`
@@ -45,7 +45,8 @@ defmodule Geared.Analytics.Trim do
         permissions: fn -> permission_prompts(filters, who) end,
         tool_results: fn -> tool_results || Analytics.tool_results(filters) end,
         tokens: fn -> Analytics.tokens(filters) end,
-        long_sessions: fn -> long_session_numbers(filters) end
+        long_sessions: fn -> long_session_numbers(filters) end,
+        waste: fn -> Analytics.waste(filters) end
       })
 
     overview = data.overview
@@ -59,7 +60,7 @@ defmodule Geared.Analytics.Trim do
       tool_failures(data.tool_results, filters),
       context(data.tokens, savings.long, filters),
       hooks_ok? && long_sessions(data.long_sessions, filters),
-      hooks_ok? && spend_without_commit(overview.total, filters),
+      hooks_ok? && waste(data.waste, filters),
       model_choice(savings.model),
       skills(savings.skills),
       large_outputs(savings.outputs)
@@ -287,14 +288,15 @@ defmodule Geared.Analytics.Trim do
     s
   end
 
-  # At least 40% of the spend in sessions without a commit or a pull request.
-  defp spend_without_commit(total, filters) do
-    if total.idle_share != nil and total.idle_share >= 0.4 and total.spend >= 10 do
+  # At least 40% of the spend left no lasting code (`Analytics.waste/1`).
+  # The link opens the sessions of all of it.
+  defp waste(%{share: share} = w, filters) do
+    if share != nil and share >= 0.4 and w.total >= 10 do
       finding(
-        "spend-without-commit",
-        "#{round(total.idle_share * 100)}% of the spend made no commit",
-        "Sessions without a commit or a pull request took #{round(total.idle_share * 100)}% of the spend. Research, reviews and operations count here, so check what those sessions did.",
-        view("/spend", filters)
+        "spend-no-lasting-code",
+        "#{round(share * 100)}% of the spend left no lasting code",
+        "Code sessions with no commit, closed and reverted pull requests, and lines rewritten within 30 days took #{GearedWeb.Format.usd(w.waste)} of #{GearedWeb.Format.usd(w.total)}.",
+        view("/waste", filters)
       )
     end
   end
