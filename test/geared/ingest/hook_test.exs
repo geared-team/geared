@@ -255,7 +255,7 @@ defmodule Geared.Ingest.HookTest do
       %{"name" => "review", "scope" => "project"},
       %{"name" => "hello", "scope" => "project", "folder" => "hello-dir"},
       %{"name" => "deploy", "scope" => "personal", "folder" => "deploy"},
-      %{"name" => "bad", "scope" => "plugin"},
+      %{"name" => "bad", "scope" => "other"},
       %{"name" => "", "scope" => "project"},
       %{"name" => "x\u0007" <> String.duplicate("y", 100), "scope" => "personal"},
       "not a map"
@@ -291,6 +291,89 @@ defmodule Geared.Ingest.HookTest do
     [%{data: empty_data}] = Hook.rows(empty, @headers)
     assert empty_data["skills"] == []
     refute Map.has_key?(empty_data["parts"], "skills")
+  end
+
+  test "SessionStart keeps the MCP servers, plugins and rule counts, and plugins and MCP servers change the fingerprint" do
+    config = %{
+      "CLAUDE.md" => "0123456789abcdef",
+      "skills" => [
+        %{"name" => "review", "scope" => "project"},
+        %{"name" => "kit:pr", "scope" => "plugin"}
+      ],
+      "mcp_servers" => [
+        %{"name" => "github", "scope" => "project"},
+        %{"name" => "github", "scope" => "project"},
+        %{"name" => "linear", "scope" => "user"},
+        %{"name" => "x", "scope" => "elsewhere"},
+        %{"name" => "", "scope" => "local"},
+        "not a map"
+      ],
+      "plugins" => ["kit@tools", 7, ""],
+      "rules" => %{"allow" => 12, "deny" => 1}
+    }
+
+    start = fn config ->
+      body = %{
+        "session_id" => "s1",
+        "hook_event_name" => "SessionStart",
+        "geared_config" => config
+      }
+
+      [%{data: data}] = Hook.rows(body, @headers)
+      data
+    end
+
+    data = start.(config)
+
+    assert data["mcp_servers"] == [
+             %{"name" => "github", "scope" => "project"},
+             %{"name" => "linear", "scope" => "user"}
+           ]
+
+    assert data["plugins"] == ["kit@tools"]
+    assert data["rules"] == %{"allow" => 12, "deny" => 1}
+    # A plugin skill keeps its scope.
+    assert %{"name" => "kit:pr", "scope" => "plugin"} in data["skills"]
+    assert Map.keys(data["parts"]) |> Enum.sort() == ~w(CLAUDE.md mcp plugins skills)
+
+    # The skills part leaves out plugin skills, and empty lists add no part,
+    # so an update of the client without MCP servers or plugins keeps the
+    # fingerprint of an older client.
+    older = start.(%{"CLAUDE.md" => "0123456789abcdef", "skills" => [hd(config["skills"])]})
+    plain = start.(%{config | "mcp_servers" => [], "plugins" => []})
+    assert plain["fingerprint"] == older["fingerprint"]
+    refute Map.has_key?(older, "mcp_servers")
+
+    # More allow rules do not change the fingerprint, a new MCP server does.
+    assert start.(put_in(config, ["rules", "allow"], 13))["fingerprint"] == data["fingerprint"]
+
+    more = Map.update!(config, "mcp_servers", &[%{"name" => "sentry", "scope" => "local"} | &1])
+    refute start.(more)["fingerprint"] == data["fingerprint"]
+
+    assert start.(Map.put(config, "rules", %{"allow" => -1, "deny" => 0}))["rules"] == nil
+  end
+
+  test "SessionStart keeps 100 project and personal skills next to the plugin skills" do
+    own = for i <- 1..120, do: %{"name" => "own-#{i}", "scope" => "personal"}
+    plugin = for i <- 1..120, do: %{"name" => "a:#{i}", "scope" => "plugin"}
+
+    body = %{
+      "session_id" => "s1",
+      "hook_event_name" => "SessionStart",
+      "geared_config" => %{"skills" => plugin ++ own}
+    }
+
+    [%{data: data}] = Hook.rows(body, @headers)
+
+    assert Enum.frequencies_by(data["skills"], & &1["scope"]) == %{
+             "personal" => 100,
+             "plugin" => 100
+           }
+  end
+
+  test "the repository of a newer client has no URL, and reads as the remote of an older one" do
+    assert Hook.github_repo("github.com/acme/api") == "acme/api"
+    assert Hook.github_repo("gitlab.com/acme/api") == nil
   end
 
   test "SessionStart keeps the lengths of a skill, capped, and only when valid" do
