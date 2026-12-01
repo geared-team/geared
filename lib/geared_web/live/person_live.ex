@@ -505,7 +505,7 @@ defmodule GearedWeb.PersonLive do
   defp total(assigns) do
     ~H"""
     <div id={@id} class="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5">
-      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-accent-ink">
+      <div class="text-sm font-semibold text-accent-ink">
         {Metrics.name(@metric)}
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">

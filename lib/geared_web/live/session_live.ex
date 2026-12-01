@@ -230,7 +230,7 @@ defmodule GearedWeb.SessionLive do
   defp fact(assigns) do
     ~H"""
     <div class="min-w-0 rounded-2xl border border-border bg-card p-4">
-      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+      <div class="text-sm font-medium text-muted-foreground">
         {@label}
       </div>
       <div class="mt-1.5 truncate text-xl font-bold">{@value}</div>

@@ -10,7 +10,7 @@ defmodule GearedWeb.CoreComponents do
   Type roles:
 
   - `font-display` (Familjen Grotesk 600): page titles and large
-    section headings, uppercase and heavy.
+    section headings.
   - `font-sans` (Golos Text, the default): all other text, labels, tables
     and numbers. The body sets tabular figures.
   - `font-mono` (Azeret Mono): code, commands and identifiers only.
@@ -212,7 +212,7 @@ defmodule GearedWeb.CoreComponents do
   def card(assigns) do
     ~H"""
     <section id={@id} class={["min-w-0 rounded-2xl border border-border bg-card p-5", @class]}>
-      <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+      <h2 class="mb-4 text-base font-semibold">
         {@title}
       </h2>
       {render_slot(@inner_block)}
@@ -241,7 +241,7 @@ defmodule GearedWeb.CoreComponents do
   def stat(assigns) do
     ~H"""
     <div id={@id} class="min-w-0 rounded-2xl border border-border bg-card p-5">
-      <div class="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+      <div class="text-sm font-medium text-muted-foreground">
         {@label}
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">

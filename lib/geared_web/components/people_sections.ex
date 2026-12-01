@@ -440,7 +440,7 @@ defmodule GearedWeb.PeopleSections do
 
   defp subhead(assigns) do
     ~H"""
-    <p class="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+    <p class="mb-2 text-sm font-semibold">
       {render_slot(@inner_block)}
     </p>
     """

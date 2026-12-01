@@ -180,7 +180,7 @@ defmodule GearedWeb.SetupLive do
         </table>
       </.card>
 
-      <h2 class="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+      <h2 class="mt-4 text-base font-semibold">
         Keep telemetry on
       </h2>
 
@@ -220,7 +220,7 @@ defmodule GearedWeb.SetupLive do
         <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
       </.snippet>
 
-      <h2 class="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+      <h2 class="mt-4 text-base font-semibold">
         Link pull requests
       </h2>
 
@@ -272,7 +272,7 @@ defmodule GearedWeb.SetupLive do
         </:help>
       </.snippet>
 
-      <h2 class="mt-4 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+      <h2 class="mt-4 text-base font-semibold">
         Other agents
       </h2>
 

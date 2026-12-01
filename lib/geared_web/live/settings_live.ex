@@ -206,21 +206,6 @@ defmodule GearedWeb.SettingsLive do
       <.page_header>
         Settings
         <:line>Digest and budgets</:line>
-        <:subtitle>
-          Geared sends a weekly digest to Slack each Monday at 09:00, and an alert when a team passes 80% and 100% of its monthly budget. It also sends one alert a month when the forecast for the month passes the budget, and at most one alert a day when the spend of the day is far above normal and at least {usd(
-            Application.get_env(:geared, :spike_alert)[:min_usd]
-          )}. A team gets at most one alert in {tool_alert()[:window_hours]} hours when a tool fails {tool_alert()[
-            :min_points
-          ]} or more percentage points more often in the last {tool_alert()[
-            :window_hours
-          ]} hours than in the {tool_alert()[:baseline_days]} days before, with at least {tool_alert()[
-            :min_calls
-          ]} calls in both and {tool_alert()[:min_failures]} failures. A team also gets one alert when an agent stops sending OpenTelemetry or hook events for {silence_alert()[
-            :silent_hours
-          ]} hours, after at least {silence_alert()[:min_events]} events in the {silence_alert()[
-            :baseline_days
-          ]} days before. Times are in the {Analytics.timezone()} time zone.
-        </:subtitle>
         <:actions>
           <.button
             id="test-digest"
@@ -232,6 +217,37 @@ defmodule GearedWeb.SettingsLive do
           </.button>
         </:actions>
       </.page_header>
+
+      <details id="settings-rules" class="max-w-2xl text-sm text-muted-foreground">
+        <summary class="cursor-pointer hover:text-foreground">
+          When does Geared send a message?
+        </summary>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+          <li>A weekly digest to Slack each Monday at 09:00.</li>
+          <li>An alert when a team passes 80% and 100% of its monthly budget.</li>
+          <li>One alert a month when the forecast for the month passes the budget.</li>
+          <li>
+            At most one alert a day when the spend of the day is far above normal and at least {usd(
+              Application.get_env(:geared, :spike_alert)[:min_usd]
+            )}.
+          </li>
+          <li>
+            At most one alert in {tool_alert()[:window_hours]} hours when a tool fails {tool_alert()[
+              :min_points
+            ]} or more percentage points more often than in the {tool_alert()[:baseline_days]} days before. Both periods need at least {tool_alert()[
+              :min_calls
+            ]} calls and {tool_alert()[:min_failures]} failures.
+          </li>
+          <li>
+            One alert when an agent sends no OpenTelemetry or hook events for {silence_alert()[
+              :silent_hours
+            ]} hours, after at least {silence_alert()[:min_events]} events in the {silence_alert()[
+              :baseline_days
+            ]} days before.
+          </li>
+        </ul>
+        <p class="mt-2">Times are in the {Analytics.timezone()} time zone.</p>
+      </details>
 
       <.card id="settings" title="Budgets and Slack webhooks">
         <div class="overflow-x-auto">
