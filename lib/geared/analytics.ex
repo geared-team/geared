@@ -15,7 +15,6 @@ defmodule Geared.Analytics do
 
   alias Geared.Analytics.{
     Attention,
-    Configs,
     Context,
     CostFlow,
     Delivery,
@@ -191,7 +190,6 @@ defmodule Geared.Analytics do
     to: Trim
 
   defdelegate attention(filters), to: Attention
-  defdelegate configs(filters), to: Configs
   defdelegate cost_by_type(filters), to: Context
   defdelegate context_by_tool(filters), to: Context
   defdelegate skills(filters), to: Context

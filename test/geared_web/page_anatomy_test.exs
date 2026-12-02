@@ -20,20 +20,15 @@ defmodule GearedWeb.PageAnatomyTest do
 
   @old_names ~r/\b(Leverage|Slip|Escape rate|Steering|Relaying|Relay share|Keyboard|Agents waiting|Supervision load|Turn classes|Housekeeping|Fingerprint|Context read again|Parallel median|Parallel peak)\b/i
 
-  # Five weeks of work for two teams with merged agent pull requests, one
-  # reverted pull request, the Claude Code and Codex payloads with tool
-  # calls and approvals, and a marked change, so every card has rows.
+  # Five weeks of work for two teams with merged agent pull requests, the
+  # Claude Code and Codex payloads with tool calls and approvals, and a
+  # marked change, so every card has rows.
   setup do
     anchor = Geared.Analytics.TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -5 * 7 * 86_400))
     for team <- ~w(platform mobile), week <- 0..4, do: week_of_work(team, week, 2, anchor)
     for name <- ~w(claude_logs codex_logs), do: Geared.Ingest.ingest("logs", otlp(name))
     for name <- ~w(claude_metrics codex_metrics), do: Geared.Ingest.ingest("metrics", otlp(name))
     AccountsFixtures.team_fixture("platform")
-
-    Geared.Repo.update_all(
-      from(p in Geared.Outcomes.PullRequest, where: p.number == 1401),
-      set: [reverted_at: DateTime.utc_now(:second)]
-    )
 
     Geared.Repo.insert!(%Geared.Annotations.Annotation{
       at: DateTime.add(anchor, 2 * 7 * 86_400),
@@ -92,7 +87,6 @@ defmodule GearedWeb.PageAnatomyTest do
     [
       "/waste",
       "/tool-failures",
-      "/practices/configurations",
       "/sessions/#{session}",
       "/people/#{URI.encode(person)}"
     ]

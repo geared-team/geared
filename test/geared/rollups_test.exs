@@ -282,7 +282,6 @@ defmodule Geared.RollupsTest do
       permissions: Analytics.permissions(f),
       delivery: Analytics.delivery(f),
       outcomes: Analytics.outcomes(f),
-      configs: Analytics.configs(f),
       costs: Geared.Analytics.Query.session_costs(["c1", "c2", "c3", "x1", "x1-thread"]),
       turns:
         Rollups.all("session_turns", f, "SELECT * FROM rows ORDER BY session_id, started_at"),
@@ -369,7 +368,6 @@ defmodule Geared.RollupsTest do
       number: 7,
       state: "merged",
       additions: 10,
-      surviving_lines: 8,
       opened_at: DateTime.truncate(at.(1, 30), :second),
       merged_at: DateTime.truncate(at.(3, 0), :second),
       commit_shas: [@sha],
@@ -473,7 +471,6 @@ defmodule Geared.RollupsTest do
       number: 7,
       state: "merged",
       additions: 10,
-      surviving_lines: 8,
       opened_at: DateTime.truncate(at.(0, 23, 40), :second),
       merged_at: DateTime.truncate(at.(1, 9, 0), :second),
       commit_shas: [@sha],

@@ -39,7 +39,6 @@ defmodule GearedWeb.Router do
 
     live_session :leads, on_mount: [{GearedWeb.UserAuth, :require_lead}] do
       live "/practices", PracticesLive
-      live "/practices/configurations", ConfigurationsLive
     end
 
     live_session :admin, on_mount: [{GearedWeb.UserAuth, :require_admin}] do
@@ -53,6 +52,7 @@ defmodule GearedWeb.Router do
     get "/outcomes", OutcomesController, :show
     get "/drivers", PracticesController, :show
     get "/configs", PracticesController, :show
+    get "/practices/configurations", PracticesController, :show
     get "/usage", RedirectController, :show, assigns: %{to: "/spend"}
     get "/people", RedirectController, :show, assigns: %{to: "/adoption"}
     get "/health", RedirectController, :show, assigns: %{to: "/data-health"}

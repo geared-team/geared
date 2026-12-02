@@ -1,8 +1,9 @@
 defmodule GearedWeb.PracticesController do
   @moduledoc """
-  The drivers and configurations pages merged into the practices page.
-  Old links to `/drivers` and `/configs` go to `/practices` with the same
-  query, so the range and the filters stay.
+  The drivers and configurations pages merged into the practices page,
+  and the shared configurations page is gone. Old links to `/drivers`,
+  `/configs` and `/practices/configurations` go to `/practices` with the
+  same query, so the range and the filters stay.
   """
 
   use GearedWeb, :controller
