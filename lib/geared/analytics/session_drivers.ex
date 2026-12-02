@@ -1,11 +1,11 @@
 defmodule Geared.Analytics.SessionDrivers do
   @moduledoc """
   Which ways of working go with better outcomes, from the sessions: for
-  each comparison, the sessions of the window with a practice or a named
-  configuration group against the sessions without it. The unit is a
+  each comparison, the sessions of the window with a practice or a skill
+  against the sessions without it. The unit is a
   session, not a team week, so one team or a new install gets an answer.
 
-  A comparison (`practice/1`, `skill/1`, `config_group/1`) is a map with `key`,
+  A comparison (`practice/1`, `skill/1`) is a map with `key`,
   `label`, `kind` and `flag`: a function of a session that returns true
   (with), false (without) or nil (no signal). Every comparison gets the
   same gate, the same interval and the same metrics, so a new kind, for
@@ -20,10 +20,6 @@ defmodule Geared.Analytics.SessionDrivers do
     ran (`Geared.Analytics.Skills.by_root/1`): the sessions that ran the
     skill against the other sessions. The signal is the same as for the
     practice "A skill": a tool call in the session.
-  - Configuration groups: the sessions with a fingerprint
-    (`Geared.Analytics.Configs`) of the group against the sessions with
-    other fingerprints only. A session without a fingerprint in the window
-    has no signal.
   - Practices: plan mode, subagents, a skill, an MCP server (a call of a
     tool named `mcp__<server>__<tool>`) and parallel sessions, and
     three bands of the median prompt length of the session: short (under
@@ -54,7 +50,7 @@ defmodule Geared.Analytics.SessionDrivers do
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.{Attention, Configs, Practices, Skills, Stats}
+  alias Geared.Analytics.{Attention, Practices, Skills, Stats}
 
   @min_sessions 30
   @min_deliveries 10
@@ -82,11 +78,10 @@ defmodule Geared.Analytics.SessionDrivers do
   def min_deliveries, do: @min_deliveries
 
   @doc """
-  The comparisons (`compare/2`) of each practice, of each skill that a
-  session ran (the most sessions first) and of each named configuration
-  group of `groups`, over the sessions of the filters.
+  The comparisons (`compare/2`) of each practice and of each skill that a
+  session ran (the most sessions first), over the sessions of the filters.
   """
-  def table(filters, groups \\ []) do
+  def table(filters) do
     sessions = sessions(filters)
 
     skills =
@@ -96,8 +91,7 @@ defmodule Geared.Analytics.SessionDrivers do
       |> Enum.sort_by(fn {name, n} -> {-n, name} end)
       |> Enum.map(&skill(elem(&1, 0)))
 
-    rows =
-      Enum.map(@practices, &practice(elem(&1, 0))) ++ skills ++ Enum.map(groups, &config_group/1)
+    rows = Enum.map(@practices, &practice(elem(&1, 0))) ++ skills
 
     for row <- rows, do: compare(sessions, row)
   end
@@ -121,35 +115,15 @@ defmodule Geared.Analytics.SessionDrivers do
     }
   end
 
-  @doc "The comparison of a named configuration group (`Geared.Analytics.Configs.Group`)."
-  def config_group(group) do
-    fingerprints = MapSet.new(group.fingerprints)
-
-    %{
-      key: "group-#{group.id}",
-      label: group.name,
-      kind: :config_group,
-      group: group,
-      flag: fn s -> if s.configs != [], do: Enum.any?(s.configs, &(&1 in fingerprints)) end
-    }
-  end
-
   @doc """
   The sessions of the module doc, each with `root`, `type` (the work type),
   `cost`, `hours` (human hours), `deliveries`, `delivered` (1 with a
-  delivery, else 0), `signals` (`Practices.signals/1`),
-  `configs` (the fingerprints of the session in the window) and `skills`
+  delivery, else 0), `signals` (`Practices.signals/1`) and `skills`
   (the names of the skills that the session ran, `Skills.by_root/1`).
   """
   def sessions(filters) do
-    [base, signals, deliveries, configs, skills] =
-      [
-        &base/1,
-        &Practices.signals/1,
-        &Skills.deliveries/1,
-        &Configs.fingerprints/1,
-        &Skills.by_root/1
-      ]
+    [base, signals, deliveries, skills] =
+      [&base/1, &Practices.signals/1, &Skills.deliveries/1, &Skills.by_root/1]
       |> Task.async_stream(& &1.(filters), timeout: :infinity)
       |> Enum.map(fn {:ok, result} -> result end)
 
@@ -167,7 +141,6 @@ defmodule Geared.Analytics.SessionDrivers do
         deliveries: length(ds),
         delivered: if(ds == [], do: 0, else: 1),
         signals: signals,
-        configs: Map.get(configs, r.root, []),
         skills: Map.get(skills, r.root, MapSet.new())
       }
     end
@@ -185,8 +158,8 @@ defmodule Geared.Analytics.SessionDrivers do
   end
 
   @doc """
-  The sessions with the practice or group of `row` (`practice/1`,
-  `config_group/1`) against the sessions without it, with the work types
+  The sessions with the practice or skill of `row` (`practice/1`,
+  `skill/1`) against the sessions without it, with the work types
   of the module doc. Returns the fields of `row` but `flag`, `known` (the
   sessions with the signal), `dropped` (the sessions of work types with
   one side only), `with` and `without` (each with `sessions`, `deliveries`

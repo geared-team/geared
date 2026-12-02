@@ -66,7 +66,7 @@ defmodule GearedWeb.PracticesLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "No practice, skill or configuration group has enough"
+             "No practice or skill has enough"
            )
 
     assert has_element?(view, "#how-sure", "30 sessions and 10 delivered changes on each side")
@@ -183,7 +183,7 @@ defmodule GearedWeb.PracticesLiveTest do
     noise = %{row | effects: %{cost_per_change: %{difference: 0.1, low: -0.2, high: 0.4}}}
 
     assert GearedWeb.PracticesLive.answer([noise]) ==
-             "No practice, skill or configuration group makes a clear difference yet. 1 of 1 has enough sessions."
+             "No practice or skill makes a clear difference yet. 1 of 1 has enough sessions."
   end
 
   test "a member cannot open the page or export its rows, and has no link to it", %{conn: conn} do
@@ -194,13 +194,13 @@ defmodule GearedWeb.PracticesLiveTest do
 
     assert error =~ "admin or a lead"
     assert get(conn, ~p"/export/practices").status == 403
-    assert get(conn, ~p"/export/configs").status == 403
+    assert get(conn, ~p"/export/configs").status == 404
 
     {:ok, view, _} = live(conn, ~p"/changes")
     refute has_element?(view, "#sidebar a[href='/practices']")
   end
 
-  test "a lead exports the comparisons and the configurations", %{conn: conn} do
+  test "a lead exports the comparisons", %{conn: conn} do
     sessions([{"web", "ana@acme.com"}])
     start("s1", "0123456789abcdef", 10)
     conn = log_in_user(conn, user_fixture(role: "lead"))
@@ -210,10 +210,6 @@ defmodule GearedWeb.PracticesLiveTest do
     assert [header, plan | _] = String.split(practices.resp_body, "\r\n")
     assert header =~ "Comparison,Kind,Sessions with"
     assert plan =~ "Plan mode,practice,0,0,0,0,false"
-
-    configs = get(conn, ~p"/export/configs")
-    assert configs.status == 200
-    assert configs.resp_body =~ "CLAUDE.md,"
   end
 
   test "the drivers and configurations pages redirect to the practices page with their query",
@@ -227,5 +223,8 @@ defmodule GearedWeb.PracticesLiveTest do
              "/practices?from=2026-11-01&to=2026-11-20"
 
     assert redirected_to(get(conn, "/configs")) == "/practices"
+
+    assert redirected_to(get(conn, "/practices/configurations?range=7d")) ==
+             "/practices?range=7d"
   end
 end

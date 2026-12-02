@@ -12,15 +12,13 @@ defmodule GearedWeb.PracticesLive do
   4. Findings: the differences whose interval excludes 0.
   5. Rows: one table of the comparisons with all metrics.
 
-  A comparison is a practice, a skill that sessions ran, or a named
-  configuration group (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
+  A comparison is a practice or a skill that sessions ran
+  (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
   (#{30} sessions and #{10} deliveries on each side) and one interval
-  (95%). Below the rows, one line links the configurations page
-  (`GearedWeb.ConfigurationsLive`), where admins name sets of
-  configurations as groups.
+  (95%).
 
   Only admins and leads can open the page (`GearedWeb.UserAuth`), as for
-  the drivers page before it. Only admins delete groups.
+  the drivers page before it.
   """
 
   use GearedWeb, :live_view
@@ -28,7 +26,7 @@ defmodule GearedWeb.PracticesLive do
   on_mount {GearedWeb.DateRange, "90d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{Configs, SessionDrivers}
+  alias Geared.Analytics.SessionDrivers
   alias GearedWeb.{Metrics, Table}
 
   @impl true
@@ -43,11 +41,10 @@ defmodule GearedWeb.PracticesLive do
 
   defp load(socket) do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
-    groups = Configs.list_groups()
 
     data =
       Analytics.concurrently(%{
-        comparison: fn -> SessionDrivers.table(filters, groups) end,
+        comparison: fn -> SessionDrivers.table(filters) end,
         synced: fn -> GearedWeb.Freshness.pull_requests() end
       })
 
@@ -55,11 +52,7 @@ defmodule GearedWeb.PracticesLive do
     mode_gap? = plan.known == 0
 
     socket
-    |> assign(
-      comparison: data.comparison,
-      synced: data.synced,
-      admin?: admin?(socket.assigns.current_scope)
-    )
+    |> assign(comparison: data.comparison, synced: data.synced)
     # The gap line loads after the cards, so it does not hold the page.
     |> assign_async(:mode_gap, fn ->
       {:ok,
@@ -72,18 +65,6 @@ defmodule GearedWeb.PracticesLive do
     metric = Enum.find(SessionDrivers.metrics(), socket.assigns.metric, &(to_string(&1) == name))
     {:noreply, assign(socket, metric: metric)}
   end
-
-  def handle_event("delete_group", %{"id" => id}, socket) do
-    if admin?(socket.assigns.current_scope) do
-      Configs.delete_group(id)
-      {:noreply, load(socket)}
-    else
-      {:noreply, put_flash(socket, :error, "Only an admin can delete groups.")}
-    end
-  end
-
-  defp admin?(%{role: "admin"}), do: true
-  defp admin?(_scope), do: false
 
   ## The answer and the findings
 
@@ -107,10 +88,10 @@ defmodule GearedWeb.PracticesLive do
       [] ->
         case Enum.count(rows, &(&1.gate == :ok)) do
           0 ->
-            "No practice, skill or configuration group has enough sessions for an answer yet."
+            "No practice or skill has enough sessions for an answer yet."
 
           n ->
-            "No practice, skill or configuration group makes a clear difference yet. " <>
+            "No practice or skill makes a clear difference yet. " <>
               "#{n} of #{length(rows)} #{if n == 1, do: "has", else: "have"} enough sessions."
         end
     end
@@ -176,9 +157,6 @@ defmodule GearedWeb.PracticesLive do
     |> Enum.sort_by(&(-&1.score))
   end
 
-  defp sessions_of(%{kind: :config_group, label: label}),
-    do: "Sessions with the configuration group “#{label}”"
-
   defp sessions_of(%{kind: :skill, label: label}), do: "Sessions that ran the skill “#{label}”"
   defp sessions_of(%{key: :plan}), do: "Sessions in plan mode"
   defp sessions_of(%{key: :parallel}), do: "Sessions in parallel with other sessions"
@@ -233,17 +211,15 @@ defmodule GearedWeb.PracticesLive do
 
   @doc """
   All rows of the comparison table, for the CSV export. Only admins and
-  leads get them. The configuration list exports from
-  `GearedWeb.ConfigurationsLive`.
+  leads get them.
   """
   def export(range, %{visible: :all} = access, _params) do
     filters = DateRange.filters(range, access)
-    {:ok, "practices", columns(), SessionDrivers.table(filters, Configs.list_groups())}
+    {:ok, "practices", columns(), SessionDrivers.table(filters)}
   end
 
   def export(_range, _access, _params), do: :error
 
-  defp kind(%{kind: :config_group}), do: "configuration group"
   defp kind(%{kind: :skill}), do: "skill"
   defp kind(_row), do: "practice"
 
@@ -329,7 +305,7 @@ defmodule GearedWeb.PracticesLive do
           gap={@mode_gap.result}
         />
         <p class="mt-3 text-xs text-muted-foreground">
-          Each row compares the sessions with a practice, a skill or a configuration group against the other sessions.
+          Each row compares the sessions with a practice or a skill against the other sessions.
         </p>
         <.how id="work-type-rule">
           <p>
@@ -363,18 +339,8 @@ defmodule GearedWeb.PracticesLive do
             total={length(@comparison)}
           />
         </div>
-        <.comparison rows={@comparison} range={@range} access={@access} admin?={@admin?} />
+        <.comparison rows={@comparison} range={@range} access={@access} />
       </.card>
-
-      <p id="configurations-line" class="text-sm text-muted-foreground">
-        An admin names configuration groups on <.link
-          id="configurations-link"
-          navigate={Filters.path(@range, @access, "/practices/configurations")}
-          class="font-medium text-accent-ink hover:underline"
-        >
-          Configurations
-        </.link>, which also shows what each configuration holds and what changed.
-      </p>
     </Layouts.app>
     """
   end
@@ -523,7 +489,6 @@ defmodule GearedWeb.PracticesLive do
   attr :rows, :list, required: true
   attr :range, :map, required: true
   attr :access, :map, required: true
-  attr :admin?, :boolean, required: true
 
   defp comparison(assigns) do
     assigns = assign(assigns, metrics: SessionDrivers.metrics())
@@ -533,7 +498,7 @@ defmodule GearedWeb.PracticesLive do
       <table id="session-comparison" class="w-full min-w-[880px] text-xs">
         <thead>
           <tr>
-            <.th>Practice or group</.th>
+            <.th>Practice or skill</.th>
             <.th :for={metric <- @metrics}>
               {Metrics.name(metric)}
               <span class="block font-normal normal-case tracking-normal">
@@ -545,21 +510,7 @@ defmodule GearedWeb.PracticesLive do
         <tbody>
           <tr :for={row <- @rows} id={"practice-#{row.key}"} class="border-t border-border align-top">
             <td class="w-56 py-3 pr-4">
-              <div class="flex items-start justify-between gap-2">
-                <div class="font-medium">{row.label}</div>
-                <button
-                  :if={@admin? and row.kind == :config_group}
-                  id={"delete-group-#{row.group.id}"}
-                  type="button"
-                  phx-click="delete_group"
-                  phx-value-id={row.group.id}
-                  data-confirm={"Delete the group #{row.label}? The configurations stay."}
-                  class="rounded p-0.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                  aria-label={"Delete the group #{row.label}"}
-                >
-                  <.icon name="hero-trash-micro" class="size-4" />
-                </button>
-              </div>
+              <div class="font-medium">{row.label}</div>
               <div class="text-muted-foreground">{detail(row)}</div>
               <.link
                 :if={row.kind == :skill}
@@ -571,15 +522,7 @@ defmodule GearedWeb.PracticesLive do
               </.link>
               <div :if={row.known > 0} class="mt-1 space-y-0.5 text-muted-foreground tabular-nums">
                 <div>
-                  With:
-                  <.link
-                    :if={row.kind == :config_group}
-                    navigate={Filters.path(@range, @access, "/sessions", config_group: row.label)}
-                    class="underline decoration-border underline-offset-2 hover:text-accent-ink"
-                  >
-                    {count(row.with.sessions, "session")}
-                  </.link>
-                  <span :if={row.kind != :config_group}>{count(row.with.sessions, "session")}</span>, {count(
+                  With: {count(row.with.sessions, "session")}, {count(
                     row.with.deliveries,
                     "change"
                   )}
@@ -655,15 +598,11 @@ defmodule GearedWeb.PracticesLive do
     """
   end
 
-  # The sessions list of a comparison: a configuration group or a skill.
-  defp sessions_dims(%{kind: :config_group, label: label}), do: [config_group: label]
+  # The sessions list of a skill comparison.
   defp sessions_dims(%{kind: :skill, label: label}), do: [skill: label]
   defp sessions_dims(_row), do: nil
 
   defp detail(%{kind: :skill}), do: "Sessions that ran this skill"
-
-  defp detail(%{kind: :config_group, group: g}),
-    do: "Configuration group of #{count(length(g.fingerprints), "configuration")}"
 
   defp detail(%{key: :short_prompts}), do: "Median prompt under 100 characters"
   defp detail(%{key: :medium_prompts}), do: "Median prompt of 100 to 499 characters"
