@@ -18,16 +18,11 @@ defmodule Geared.Outcomes.PullRequest do
     field :merge_commit_sha, :string
     field :commit_shas, {:array, :string}, default: []
     field :commits_after_open, :integer
-    field :surviving_lines, :integer
-    field :survival_checked_at, :utc_datetime
     field :synced_at, :utc_datetime
     field :reviews, :integer
     field :reviewers, {:array, :string}, default: []
     field :first_review_at, :utc_datetime
     field :changes_requested, :integer
-    field :merge_checks, :string
-    field :reverted_at, :utc_datetime
-    field :revert_sha, :string
     field :author_kind, :string, default: "agent"
     field :test_files, :boolean
     field :ci_failed, :boolean

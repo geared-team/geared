@@ -135,31 +135,6 @@ defmodule Geared.OutcomesTest do
 
       assert %{rubber_stamp: nil, ci_failed: nil, test_files: false, reviews: 0} = attrs
     end
-
-    test "a revert on the default branch names the merge commit of a pull request" do
-      pr = %PullRequest{
-        merge_commit_sha: "eaaff4cd30a839e7445bd8d4b9b913d31e2533af",
-        commit_shas: []
-      }
-
-      other = %PullRequest{merge_commit_sha: "0000", commit_shas: ["1111"]}
-
-      assert [{^pr, %{revert_sha: "6e5f11198f" <> _, reverted_at: %DateTime{}}}] =
-               Outcomes.reverts([fixture("lv_revert_commit.json")], [pr, other])
-    end
-
-    test "merge checks: failure wins over pending, and no runs is none" do
-      runs = fixture("nx_merge_check_runs.json")["check_runs"]
-      head = fixture("nx_head_check_runs.json")["check_runs"]
-
-      assert Outcomes.checks(runs) == "success"
-      assert Outcomes.checks(head) == "failure"
-
-      assert Outcomes.checks([%{"status" => "in_progress", "conclusion" => nil} | runs]) ==
-               "pending"
-
-      assert Outcomes.checks([]) == "none"
-    end
   end
 
   describe "signals" do
@@ -341,6 +316,55 @@ defmodule Geared.OutcomesTest do
     assert Outcomes.pending_commits(since) == []
   end
 
+  # An agent commit in elixir-nx/nx that the hook reports at `time`.
+  defp commit(session, sha, time) do
+    Ingest.hook(
+      %{
+        "session_id" => session,
+        "tool_use_id" => "t-#{sha}",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[main #{String.slice(sha, 0, 7)}] x\n"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(time)}",
+        "x-geared-repo" => "git@github.com:elixir-nx/nx.git",
+        "x-geared-head" => sha
+      }
+    )
+  end
+
+  describe "direct pushes" do
+    test "an old commit without a pull request is marked, and a young one is asked again" do
+      now = DateTime.utc_now(:second)
+      old = String.duplicate("a", 40)
+      young = String.duplicate("b", 40)
+      linked = String.duplicate("c", 40)
+      commit("s1", old, DateTime.add(now, -8 * 86_400))
+      commit("s2", young, DateTime.add(now, -6 * 86_400))
+      commit("s3", linked, DateTime.add(now, -8 * 86_400))
+
+      since = DateTime.add(now, -30 * 86_400)
+      pending = Map.new(Outcomes.pending_commits(since), &{&1.sha, &1})
+
+      # GitHub answers [] for a commit that no pull request contains.
+      answers = [
+        {pending[old], []},
+        {pending[young], []},
+        {pending[linked], fixture("nx_commit_pulls.json")}
+      ]
+
+      assert Outcomes.add_direct(answers, now) == 1
+      assert [%{sha: ^old, session_id: "s1"}] = Repo.all(Geared.Outcomes.DirectDelivery)
+
+      assert since |> Outcomes.pending_commits() |> Enum.map(& &1.sha) |> Enum.sort() ==
+               [young, linked]
+
+      # The next sync gives the same answers: nothing new is stored.
+      assert Outcomes.add_direct(answers, now) == 0
+    end
+  end
+
   test "a pull request keeps its earliest link, in whatever order the link and the sync arrive" do
     first = fn number ->
       pr = Repo.get_by!(PullRequest, url: "#{@nx}/#{number}")
@@ -424,13 +448,12 @@ defmodule Geared.OutcomesTest do
     end
 
     test "the Wear baseline counts pull requests merged in the window, as Wear does" do
-      assert %{agent: %{merged: 2}, human: %{merged: 2, reverted: +0.0}} =
-               Analytics.baseline(@all)
+      assert %{agent: %{merged: 2}, human: %{merged: 2}} = Analytics.baseline(@all)
 
       # nx#1906 merged on November 22. nx#1904, nx#1903 and nx#1905 merged
       # on November 20.
       late = %{@all | since: ~U[2026-11-21 00:00:00Z]}
-      assert %{agent: %{merged: 1}, human: %{merged: 0, reverted: nil}} = Analytics.baseline(late)
+      assert %{agent: %{merged: 1}, human: %{merged: 0}} = Analytics.baseline(late)
     end
 
     test "spend by issue splits each session across the keys of its pull requests" do

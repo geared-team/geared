@@ -8,7 +8,10 @@ defmodule Geared.Outcomes do
 
   - The output of `gh pr create` that an agent hook sends (`Geared.Ingest.Hook`).
   - A commit that an agent hook reports. The sync asks GitHub which pull
-    requests contain the commit.
+    requests contain the commit. When no pull request contains a commit
+    that is older than #{7} days, the sync stores it in `direct_deliveries`
+    and does not ask about it again. A younger commit can still get a pull
+    request, so the next sync asks again.
 
   `sync/1` reads the linked pull requests, and the human pull requests in
   the same repositories for a baseline. A human pull request is one that no
@@ -20,11 +23,12 @@ defmodule Geared.Outcomes do
   import Ecto.Query
   alias Geared.{Activity, Repo}
   alias Geared.Activity.Event
-  alias Geared.Outcomes.{GitHub, PullRequest, Signals}
+  alias Geared.Outcomes.{DirectDelivery, GitHub, PullRequest, Signals}
 
   @list_max 300
   @human_cap 30
   @ci_commits 5
+  @direct_days 7
 
   @doc """
   Finds the pull requests of agent commits, then reads the linked pull
@@ -53,9 +57,10 @@ defmodule Geared.Outcomes do
 
   defp read(opts) do
     started = System.monotonic_time(:millisecond)
-    since = DateTime.add(DateTime.utc_now(), -Keyword.get(opts, :days, 30) * 86_400)
+    now = DateTime.utc_now(:second)
+    since = DateTime.add(now, -Keyword.get(opts, :days, 30) * 86_400)
 
-    {commit_links, commit_errors} = commit_links(since)
+    {commit_links, commit_errors} = commit_links(since, now)
     links_inserted = Activity.insert(Event, commit_links)
 
     linked = linked()
@@ -84,7 +89,6 @@ defmodule Geared.Outcomes do
     fetched = for {:ok, attrs} <- results, do: attrs
     upsert(fetched)
     mark_authors()
-    survival_errors = measure_survival() ++ follow_up()
     Activity.broadcast("github")
 
     %{
@@ -96,7 +100,7 @@ defmodule Geared.Outcomes do
       errors:
         commit_errors ++
           list_errors ++
-          for({:error, url, reason} <- results, do: {url, reason}) ++ survival_errors,
+          for({:error, url, reason} <- results, do: {url, reason}),
       milliseconds: System.monotonic_time(:millisecond) - started
     }
   end
@@ -183,200 +187,6 @@ defmodule Geared.Outcomes do
       from(p in PullRequest, where: p.url not in subquery(linked) and p.author_kind != "human"),
       set: [author_kind: "human"]
     )
-  end
-
-  @survival_ages [0, 7, 30, 90]
-  @survival_files 100
-
-  @doc """
-  Counts the added lines of each merged pull request that are still in the
-  default branch, at fixed ages after the merge: #{inspect(@survival_ages)}
-  days. Each age is measured once and kept in `pull_request_survival`, so
-  the survival curve shows how code decays.
-
-  Git blame gives each line of a file to the commit that last changed it. A
-  line survives when that commit is a commit of the pull request or its
-  merge commit, which is the squash commit for a squash merge. A moved or
-  reformatted line counts as removed. A pull request that changes more than
-  #{@survival_files} files is not measured, because each file costs one blame
-  request. Returns the errors.
-  """
-  def measure_survival do
-    now = DateTime.utc_now(:second)
-
-    done =
-      from(s in "pull_request_survival", select: {s.pull_request_id, s.age_days})
-      |> Repo.all()
-      |> MapSet.new()
-
-    from(p in PullRequest,
-      where: p.state == "merged" and p.additions > 0 and not is_nil(p.merged_at),
-      where: p.changed_files <= @survival_files,
-      where: p.merged_at > ^DateTime.add(now, -120 * 86_400)
-    )
-    |> Repo.all()
-    |> Enum.flat_map(fn pr ->
-      age = div(DateTime.diff(now, pr.merged_at), 86_400)
-      due = @survival_ages |> Enum.filter(&(&1 <= age)) |> List.last()
-      if due && not MapSet.member?(done, {pr.id, due}), do: [{pr, due}], else: []
-    end)
-    |> Task.async_stream(fn {pr, age} -> {age, survival(pr)} end,
-      max_concurrency: 4,
-      timeout: 300_000,
-      on_timeout: :kill_task,
-      zip_input_on_exit: true,
-      ordered: false
-    )
-    |> Enum.flat_map(fn
-      {:exit, {{pr, _age}, reason}} ->
-        [{pr.url, {:exit, reason}}]
-
-      {:ok, {age, {:ok, pr, lines}}} ->
-        lines = min(lines, pr.additions)
-
-        Repo.insert_all(
-          "pull_request_survival",
-          [%{pull_request_id: pr.id, age_days: age, surviving_lines: lines, checked_at: now}],
-          on_conflict: :nothing
-        )
-
-        pr
-        |> Ecto.Changeset.change(surviving_lines: lines, survival_checked_at: now)
-        |> Repo.update!()
-
-        []
-
-      {:ok, {_age, {:error, pr, reason}}} ->
-        [{pr.url, reason}]
-    end)
-  end
-
-  @doc """
-  Checks what happened after the merge, for pull requests merged in the last
-  90 days: the result of the checks on the merge commit, and a revert on the
-  default branch. A revert commit says "This reverts commit <sha>", and in a
-  squash merge that SHA is the merge commit. Returns the errors.
-  """
-  def follow_up do
-    since = DateTime.add(DateTime.utc_now(), -90 * 86_400)
-
-    merged =
-      from(p in PullRequest, where: p.state == "merged" and p.merged_at > ^since)
-      |> Repo.all()
-
-    check_errors =
-      merged
-      |> Enum.filter(&(&1.merge_commit_sha && &1.merge_checks in [nil, "pending"]))
-      |> Enum.flat_map(fn pr ->
-        case GitHub.get("/repos/#{pr.repo}/commits/#{pr.merge_commit_sha}/check-runs",
-               per_page: 100
-             ) do
-          {:ok, %{"check_runs" => runs}} ->
-            pr |> Ecto.Changeset.change(merge_checks: checks(runs)) |> Repo.update!()
-            []
-
-          {:error, reason} ->
-            [{pr.url, reason}]
-        end
-      end)
-
-    revert_errors =
-      merged
-      |> Enum.reject(& &1.reverted_at)
-      |> Enum.group_by(& &1.repo)
-      |> Enum.flat_map(fn {repo, prs} -> find_reverts(repo, prs) end)
-
-    check_errors ++ revert_errors
-  end
-
-  @doc false
-  def checks([]), do: "none"
-
-  def checks(runs) do
-    conclusions = Enum.map(runs, &{&1["status"], &1["conclusion"]})
-
-    cond do
-      Enum.any?(conclusions, fn {_, c} -> c in ["failure", "timed_out", "cancelled"] end) ->
-        "failure"
-
-      Enum.any?(conclusions, fn {s, _} -> s != "completed" end) ->
-        "pending"
-
-      true ->
-        "success"
-    end
-  end
-
-  @revert ~r/This reverts commit ([0-9a-f]{40})/
-
-  defp find_reverts(repo, prs) do
-    since = prs |> Enum.map(& &1.merged_at) |> Enum.min(DateTime) |> DateTime.to_iso8601()
-
-    case GitHub.get_all("/repos/#{repo}/commits", [since: since], 1000) do
-      {:ok, commits} ->
-        for {pr, changes} <- reverts(commits, prs) do
-          pr |> Ecto.Changeset.change(changes) |> Repo.update!()
-        end
-
-        []
-
-      {:error, reason} ->
-        [{repo, reason}]
-    end
-  end
-
-  @doc """
-  The pull requests that a commit on the default branch reverts, as
-  `{pull_request, %{reverted_at, revert_sha}}`. A revert names the merge
-  commit or a commit of the pull request.
-  """
-  def reverts(commits, prs) do
-    by_sha =
-      for pr <- prs, sha <- [pr.merge_commit_sha | pr.commit_shas], sha, into: %{}, do: {sha, pr}
-
-    for c <- commits,
-        [_, sha] <- Regex.scan(@revert, get_in(c, ["commit", "message"]) || ""),
-        pr = by_sha[sha] do
-      {pr, %{reverted_at: time(get_in(c, ["commit", "committer", "date"])), revert_sha: c["sha"]}}
-    end
-  end
-
-  @blame """
-  query($owner: String!, $name: String!, $path: String!) {
-    repository(owner: $owner, name: $name) {
-      object(expression: "HEAD") {
-        ... on Commit {
-          blame(path: $path) { ranges { startingLine endingLine commit { oid } } }
-        }
-      }
-    }
-  }
-  """
-
-  defp survival(pr) do
-    [owner, name] = String.split(pr.repo, "/", parts: 2)
-    shas = MapSet.new([pr.merge_commit_sha | pr.commit_shas])
-
-    with {:ok, files} <- GitHub.get_all("/repos/#{pr.repo}/pulls/#{pr.number}/files", [], 3000) do
-      files
-      |> Enum.filter(&(&1["additions"] > 0 and &1["status"] != "removed"))
-      |> Enum.reduce_while({:ok, pr, 0}, fn file, {:ok, pr, total} ->
-        case GitHub.graphql(@blame, %{owner: owner, name: name, path: file["filename"]}) do
-          # A file that is no longer in the default branch has no ranges.
-          {:ok, data} -> {:cont, {:ok, pr, total + blamed_lines(data, shas)}}
-          {:error, reason} -> {:halt, {:error, pr, reason}}
-        end
-      end)
-    else
-      {:error, reason} -> {:error, pr, reason}
-    end
-  end
-
-  @doc false
-  def blamed_lines(data, shas) do
-    (get_in(data, ["repository", "object", "blame", "ranges"]) || [])
-    |> Enum.filter(&MapSet.member?(shas, get_in(&1, ["commit", "oid"])))
-    |> Enum.sum_by(&(&1["endingLine"] - &1["startingLine"] + 1))
   end
 
   @doc "The time of the last pull request that a GitHub sync stored, or nil."
@@ -576,22 +386,29 @@ defmodule Geared.Outcomes do
   end
 
   # Agent commits without a pull request yet, and the pull requests that
-  # GitHub knows for each one. Returns `{links, errors}`.
-  defp commit_links(since) do
-    since
-    |> pending_commits()
-    |> Task.async_stream(&commit_prs/1, max_concurrency: 4, timeout: 60_000, ordered: false)
-    |> Enum.map(fn {:ok, result} -> result end)
-    |> then(fn results ->
-      {for({:ok, links} <- results, link <- links, do: link),
-       for({:error, sha, reason} <- results, do: {sha, reason})}
-    end)
+  # GitHub knows for each one. Stores the direct pushes of `add_direct/2`.
+  # Returns `{links, errors}`.
+  defp commit_links(since, now) do
+    results =
+      since
+      |> pending_commits()
+      |> Task.async_stream(&{&1, commit_prs(&1)},
+        max_concurrency: 4,
+        timeout: 60_000,
+        ordered: false
+      )
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    add_direct(for({c, {:ok, prs}} <- results, do: {c, prs}), now)
+
+    {for({c, {:ok, prs}} <- results, pr <- prs, do: commit_link(c, pr)),
+     for({c, {:error, reason}} <- results, do: {c.sha, reason})}
   end
 
   @doc """
   Agent commits since `since` that no pull request link has yet and that
-  are not a direct push (`Geared.Outcomes.DirectDelivery`). A direct push
-  stores the full SHA, and a hook row can have a short one.
+  are not a direct push (`Geared.Outcomes.DirectDelivery`). A stored
+  direct push matches a hook row with the same SHA or a shorter one.
   """
   def pending_commits(since) do
     linked =
@@ -602,7 +419,7 @@ defmodule Geared.Outcomes do
       |> Repo.all()
       |> MapSet.new()
 
-    direct = Repo.all(from d in Geared.Outcomes.DirectDelivery, select: d.sha)
+    direct = Repo.all(from d in DirectDelivery, select: d.sha)
 
     from(e in Event,
       where: e.kind == "commit" and e.time >= ^since,
@@ -620,13 +437,41 @@ defmodule Geared.Outcomes do
     |> Enum.reject(fn c -> Enum.any?(direct, &String.starts_with?(&1, c.sha)) end)
   end
 
-  # GitHub answers 404 or 422 for a commit that is not pushed yet.
+  # GitHub answers 404 or 422 for a commit that is not pushed yet. That is
+  # not an empty answer, so it never makes a direct push.
   defp commit_prs(commit) do
     case GitHub.get("/repos/#{commit.repo}/commits/#{commit.sha}/pulls") do
-      {:ok, prs} -> {:ok, Enum.map(prs, &commit_link(commit, &1))}
-      {:error, {:http, status}} when status in [404, 422] -> {:ok, []}
-      {:error, reason} -> {:error, commit.sha, reason}
+      {:ok, prs} -> {:ok, prs}
+      {:error, {:http, status}} when status in [404, 422] -> :not_pushed
+      {:error, reason} -> {:error, reason}
     end
+  end
+
+  @doc """
+  Stores the direct pushes of `answers`, a list of `{commit, pulls}` with
+  a commit of `pending_commits/1` and the answer of GitHub for it. A
+  commit is a direct push when no pull request contains it (`pulls` is
+  `[]`) and it is older than #{@direct_days} days at `now`. A direct push
+  is not a delivery: Geared stores it only so that it does not ask GitHub
+  about the commit again. Returns the number of new rows.
+  """
+  def add_direct(answers, now) do
+    rows =
+      for {c, []} <- answers, DateTime.diff(now, c.time) > @direct_days * 86_400 do
+        %{
+          repo: c.repo,
+          sha: c.sha,
+          session_id: c.session_id,
+          agent: c.agent,
+          committed_at: DateTime.truncate(c.time, :second),
+          synced_at: now
+        }
+      end
+
+    {count, _} =
+      Repo.insert_all(DirectDelivery, rows, on_conflict: :nothing, conflict_target: [:repo, :sha])
+
+    count
   end
 
   @doc "The link of an agent commit to a pull request that contains it."

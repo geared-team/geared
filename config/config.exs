@@ -9,9 +9,6 @@ import Config
 
 config :geared,
   ecto_repos: [Geared.Repo],
-  # GitHub deployment environments that count as production. Names match
-  # without regard to letter case.
-  production_environments: ["production"],
   generators: [timestamp_type: :utc_datetime],
   # A share of interaction classes needs at least this many human turns.
   min_turns: 50

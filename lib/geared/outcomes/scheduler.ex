@@ -1,9 +1,8 @@
 defmodule Geared.Outcomes.Scheduler do
   @moduledoc """
-  Reads GitHub every hour, as the "Sync with GitHub" button of the outcomes
-  page does: `Geared.Outcomes.sync/1`, then
-  `Geared.Outcomes.Deployments.sync/1`. It runs only with a GitHub token
-  (`GEARED_GITHUB_TOKEN`).
+  Reads GitHub every hour, as the "Sync with GitHub" button of the
+  delivery page does: `Geared.Outcomes.sync/1`. It runs only with a GitHub
+  token (`GEARED_GITHUB_TOKEN`).
 
   `config :geared, Geared.Outcomes.Scheduler, enabled: false` turns it off.
   `GEARED_GITHUB_SYNC=off` sets that, and the test configuration does it.
@@ -36,7 +35,6 @@ defmodule Geared.Outcomes.Scheduler do
   def handle_info(:tick, interval) do
     try do
       Outcomes.sync()
-      Outcomes.Deployments.sync()
     rescue
       e -> Logger.error("Geared.Outcomes.Scheduler failed: #{Exception.message(e)}")
     end

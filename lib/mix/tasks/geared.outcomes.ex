@@ -3,13 +3,12 @@ defmodule Mix.Tasks.Geared.Outcomes do
 
   @moduledoc """
   Finds the pull requests of agent commits, then reads the linked pull
-  requests from GitHub. Then marks the agent commits without a pull
-  request, and reads production deployments.
+  requests from GitHub.
 
       mix geared.outcomes [--days 30]
 
-  In a release, run `bin/geared rpc "Geared.Outcomes.sync(); Geared.Outcomes.Deployments.sync()"`
-  while the server runs.
+  In a release, run `bin/geared rpc "Geared.Outcomes.sync()"` while the
+  server runs.
   """
 
   use Mix.Task
@@ -25,15 +24,13 @@ defmodule Mix.Tasks.Geared.Outcomes do
     Logger.configure(level: :info)
 
     result = Geared.Outcomes.sync(opts)
-    deliveries = Geared.Outcomes.Deployments.sync()
 
     Mix.shell().info("""
     #{result.linked} linked pull requests, #{result.commit_links} new links from agent commits.
-    Read #{result.fetched} pull requests from GitHub in #{result.milliseconds} ms.
-    #{deliveries.deployments} production deployments in #{deliveries.repos} repositories, read in #{deliveries.milliseconds} ms.\
+    Read #{result.fetched} pull requests from GitHub in #{result.milliseconds} ms.\
     """)
 
-    for {url, reason} <- result.errors ++ deliveries.errors,
+    for {url, reason} <- result.errors,
         do: Mix.shell().error("#{url}: #{inspect(reason)}")
   end
 end

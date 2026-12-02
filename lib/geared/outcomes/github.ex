@@ -1,6 +1,6 @@
 defmodule Geared.Outcomes.GitHub do
   @moduledoc """
-  A read-only client for the GitHub REST and GraphQL APIs.
+  A read-only client for the GitHub REST API.
 
   The token comes from `GEARED_GITHUB_TOKEN`. Geared never stores or logs
   the token.
@@ -16,18 +16,6 @@ defmodule Geared.Outcomes.GitHub do
   @doc "Gets every page of a list resource, at most `max` items."
   def get_all(path, params \\ [], max \\ 1000) do
     page(client(), path, Keyword.merge([per_page: 100, page: 1], params), max, [])
-  end
-
-  @doc "Runs a GraphQL query. A response with errors is an error, also when it has data."
-  def graphql(query, variables) do
-    case client()
-         |> Req.post(url: "/graphql", json: %{query: query, variables: variables})
-         |> result() do
-      {:ok, %{"errors" => errors}} -> {:error, {:graphql, errors}}
-      {:ok, %{"data" => data}} -> {:ok, data}
-      {:ok, _other} -> {:error, :no_data}
-      error -> error
-    end
   end
 
   defp page(req, path, params, max, acc) do
