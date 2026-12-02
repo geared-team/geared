@@ -336,8 +336,9 @@ defmodule Geared.Rollups do
   # - `idle_prompt`: a Claude Code `idle_prompt` notification came after the
   #   turn end, so the person did not type for about 60 s. NULL for a
   #   session that is not Claude Code with hooks.
-  # - `human_end`: the last time that the turn can give human time at the
-  #   largest threshold of `Timing.band/0`. Pages select the turns of a
+  # - `human_end`: the answer, or the turn end without one, or the last
+  #   human action when it is later (the lead-in ends at the first one).
+  #   The turn gives no human time after it. Pages select the turns of a
   #   window with it.
   #
   # A turn also has the features that `Geared.Analytics.TurnClasses` reads.
@@ -370,8 +371,6 @@ defmodule Geared.Rollups do
 
     interrupt =
       "(kind = 'interrupt' OR (kind = 'turn_end' AND data->>'status' = 'aborted') OR (kind = 'tool_failure' AND data->>'is_interrupt' = 'true'))"
-
-    reach = "interval '#{Enum.max(Geared.Analytics.Timing.band())} seconds'"
 
     """
     WITH #{events(filter, :all)},
@@ -471,7 +470,7 @@ defmodule Geared.Rollups do
     )
     SELECT #{session_select("u")}, coalesce(f.acted, false) OR NOT coalesce(f.headless, false),
       u.prompt, u.finish, u.next,
-      CASE WHEN u.answer - u.finish <= #{reach} THEN u.answer ELSE u.finish END,
+      greatest(coalesce(u.answer, u.finish), u.last_action),
       coalesce(u.short, false),
       u.p->>'prompt_origin', u.d->>'permission_mode',
       coalesce(u.p->>'command_name', k.command_name), coalesce(u.p->>'command_source', k.command_source),
@@ -649,12 +648,31 @@ defmodule Geared.Rollups do
 
         insert("session_turns", filter, [ids, limit])
 
+        # The limit cuts the spans: the stored part before it stays, and
+        # the part from it comes again. A lead-in can start before the
+        # first raw row, so the new spans are cut at the limit too.
+        Repo.query!(
+          "UPDATE session_spans SET ended_at = $2 WHERE session_id = ANY($1) AND started_at < $2 AND ended_at > $2",
+          [ids, limit]
+        )
+
         Repo.query!("DELETE FROM session_spans WHERE session_id = ANY($1) AND started_at >= $2", [
           ids,
           limit
         ])
 
-        insert("session_spans", filter, [ids, limit])
+        cols = columns("session_spans")
+
+        Repo.query!(
+          """
+          INSERT INTO session_spans (#{Enum.join(cols, ", ")})
+          SELECT #{Enum.join(@session, ", ")}, greatest(started_at, $2), ended_at
+          FROM (#{build("session_spans", filter)}) b(#{Enum.join(cols, ", ")})
+          WHERE ended_at > $2
+          """,
+          [ids, limit],
+          timeout: :infinity
+        )
 
         Repo.query!("DELETE FROM session_savings WHERE session_id = ANY($1) AND hour >= $2", [
           ids,
@@ -893,7 +911,7 @@ defmodule Geared.Rollups do
     {source, cols, days} =
       if table == "session_hours" and not Keyword.get(opts, :hours, false),
         do: {days_source(length(params) + 9), @session ++ hour_values(), [d1, d2]},
-        else: {source(table), columns(table), []}
+        else: {source(table, opts), columns(table), []}
 
     access =
       "($5::text[] IS NULL OR lower(a.team) = ANY($5)) AND ($6::text IS NULL OR a.person = $6) AND ($7::text IS NULL OR a.agent = $7)"
@@ -970,6 +988,30 @@ defmodule Geared.Rollups do
     """
   end
 
+  # Turns of the sessions that the job did not build come from their raw
+  # rows: the queued sessions, and during the backfill, the sessions with
+  # a row before `backfill_before` in the window.
+  #
+  # With `lead_ins: true`, also the turns that start up to `lead_reach/0`
+  # after the end of the window, because their lead-in can reach into it.
+  defp source("session_turns", opts) do
+    cols = Enum.join(columns("session_turns"), ", ")
+
+    until =
+      if Keyword.get(opts, :lead_ins, false), do: "$2::timestamp + #{lead_reach()}", else: "$2"
+
+    """
+    SELECT #{cols} FROM session_turns s
+    WHERE s.human_end >= $1 AND s.started_at < #{until}
+      AND NOT EXISTS (SELECT 1 FROM (#{unbuilt()}) u WHERE u.session_id = s.session_id)
+    UNION ALL
+    SELECT #{cols} FROM (#{build("session_turns", "session_id IN (#{unbuilt()})")}) b(#{cols})
+    WHERE b.human_end >= $1 AND b.started_at < #{until}
+    """
+  end
+
+  defp source(table, _opts), do: source(table)
+
   # The stored rows of the whole hours, and the rows that the builder makes
   # from the raw rows of the edges and of the queued sessions.
   defp source(table) when table in @hour_tables do
@@ -983,22 +1025,6 @@ defmodule Geared.Rollups do
     SELECT #{cols} FROM (#{build(table, "(time >= $1 AND time < $3) OR (time >= $4 AND time < $2)")}) b(#{cols})
     UNION ALL
     SELECT #{cols} FROM (#{build(table, "session_id IN (#{queued()}) AND time >= $3 AND time < $4")}) q(#{cols})
-    """
-  end
-
-  # Turns of the sessions that the job did not build come from their raw
-  # rows: the queued sessions, and during the backfill, the sessions with
-  # a row before `backfill_before` in the window.
-  defp source("session_turns") do
-    cols = Enum.join(columns("session_turns"), ", ")
-
-    """
-    SELECT #{cols} FROM session_turns s
-    WHERE s.human_end >= $1 AND s.started_at < $2
-      AND NOT EXISTS (SELECT 1 FROM (#{unbuilt()}) u WHERE u.session_id = s.session_id)
-    UNION ALL
-    SELECT #{cols} FROM (#{build("session_turns", "session_id IN (#{unbuilt()})")}) b(#{cols})
-    WHERE b.human_end >= $1 AND b.started_at < $2
     """
   end
 
@@ -1059,6 +1085,10 @@ defmodule Geared.Rollups do
     ).rows
     |> Map.new(fn [id, cost] -> {id, cost} end)
   end
+
+  # A turn that starts after the end of a window can give a lead-in inside
+  # it (`Geared.Analytics.Timing`).
+  defp lead_reach, do: "interval '#{Enum.max(Geared.Analytics.Timing.band())} seconds'"
 
   @doc """
   SQL for the sessions whose rows the job did not build: the queued

@@ -28,8 +28,10 @@ defmodule GearedWeb.Anatomy do
   # because its classes are neutral. Markers use the text ink, and their
   # lane label gives their identity.
   # Agent running and its upper bound share a hue: the upper bound is a
-  # wash of it, a little stronger on the dark surface.
+  # wash of it, a little stronger on the dark surface. Human time is the
+  # union of the lanes below it, so it takes the text ink, not a hue.
   @colors %{
+    "human" => {"var(--foreground)", 0.8},
     "steering" => {"var(--chart-1)", 1},
     "relaying" => {"var(--chart-2)", 1},
     "other" => {"var(--muted-foreground)", 1},
@@ -41,7 +43,7 @@ defmodule GearedWeb.Anatomy do
     "pull_requests" => {"var(--foreground)", 1}
   }
 
-  @human ~w(steering relaying other running uncapped)
+  @human ~w(human steering relaying other running uncapped)
 
   attr :id, :string, required: true
   attr :anatomy, :map, required: true, doc: "the result of `SessionAnatomy.build/1`"
@@ -173,7 +175,7 @@ defmodule GearedWeb.Anatomy do
       <p class="text-xs text-muted-foreground">
         {Geared.Analytics.AttentionFlow.activity_label("steering")}, {Geared.Analytics.AttentionFlow.activity_label(
           "relaying"
-        )} and Other are the waits before the next human action, by the type of the next prompt. Agent running counts until 15 minutes after the last human action in a turn. The faint bar after it is the upper bound: the agent still ran, but nobody acted. Approvals are markers at the decision. Their tooltip has the wait for the decision when Geared has it.
+        )} and Other are the 15 minutes before each prompt or decision by hand, by the type of the prompt, and before the session end. Agent running counts until 15 minutes after the last human action in a turn. The faint bar after it is the upper bound: the agent still ran, but nobody acted. Human time is the union of these bars: where two bars overlap, the time counts once. Approvals are markers at the decision. Their tooltip has the wait for the decision when Geared has it.
       </p>
       <ul :if={@anatomy.later != []} id={"#{@id}-later"} class="text-xs text-muted-foreground">
         <li :for={l <- @anatomy.later}>

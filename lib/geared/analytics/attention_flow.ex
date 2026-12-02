@@ -12,13 +12,13 @@ defmodule Geared.Analytics.AttentionFlow do
      `Timing.human_seconds/1`.
   2. Activity. The Agent running segment of a turn is Agent running: the
      time inside the turn, until 15 minutes after the last human action.
-     The wait after a turn, when it is 15 minutes or less, belongs to the
-     human action that ends it: Steering or Relaying by the group of the
-     class of the next prompt, Other for the neutral classes and for a
-     wait that the end of the session closes. A wait before a prompt that
-     an agent started is not human time. A wait whose next prompt is
-     after the end of the window keeps the class of that prompt. The wait
-     includes the time that the person reads and checks the agent output.
+     The lead-in of a turn, the 15 minutes before its first human action,
+     belongs to that action: Steering or Relaying by the group of the
+     class of the turn, Other for the neutral classes. The close before a
+     session end is Other. A prompt that an agent started has no lead-in.
+     A lead-in whose prompt is after the end of the window keeps the class
+     of that prompt. The lead-in includes the time that the person reads
+     and checks the agent output.
      Relaying comes from the shape of the prompt, so it is a heuristic.
      Approving is not a column: the wait for a permission decision is
      inside a turn, so its time stays inside Agent running. The page shows
@@ -77,16 +77,16 @@ defmodule Geared.Analytics.AttentionFlow do
     {uncapped, band} =
       band |> Task.await_many(:infinity) |> Enum.reduce(&Map.merge/2) |> Map.pop(:uncapped)
 
-    # The waits take every instant that they cover, so the upper bound
-    # of Agent running is the union of the whole turns and the waits,
-    # without the time of the waits.
-    waits = for {{rank, _}, v} <- seconds, rank > 1, reduce: 0, do: (acc -> acc + v)
+    # The lead-ins and the closes take every instant that they cover, so
+    # the upper bound of Agent running is the union of the whole turns, the
+    # lead-ins and the closes, without the time of the lead-ins and closes.
+    leads = for {{rank, _}, v} <- seconds, rank > 1, reduce: 0, do: (acc -> acc + v)
 
     %{
       turns: turns,
       chart: chart,
       autonomous_hours: read.autonomous_seconds / 3600,
-      uncapped_hours: (uncapped - waits) / 3600,
+      uncapped_hours: (uncapped - leads) / 3600,
       band:
         band |> Map.new(fn {k, v} -> {k, v / 3600} end) |> Map.put(Timing.away(), chart.total),
       waits: read.waits
@@ -102,25 +102,24 @@ defmodule Geared.Analytics.AttentionFlow do
   #   waits in the window of Claude Code sessions with hooks, with and
   #   without an `idle_prompt`.
   # - `session`: each interactive session with the arrays of its turns in
-  #   time order, cut at the window, in seconds since the Unix epoch: `rs`
-  #   to `rf` is the Agent running segment (`Timing.running_end/1`, `rs`
-  #   is NULL without a human action) and `e` to `h` the wait segment after
-  #   the turn (`Timing.wait_end/1`). `k` is the key of the turn when its
-  #   prompt is in the window, and `nk` the key of the next prompt when
-  #   that prompt ends the wait.
+  #   time order, cut at the window, in seconds since the Unix epoch, as in
+  #   `Timing.segments/2`: `ls` to `le` is the lead-in, `rs` to `rf` the
+  #   Agent running segment and `cs` to `ce` the close. A segment that the
+  #   turn does not have is NULL. `k` is the key of the turn when its
+  #   prompt is in the window, and `own` its key.
   #
-  # The query reads the turns until 15 minutes after the end of the window
-  # (`$9` is the real end), so a wait at the end of the window has its next
-  # prompt. The segments are cut at the real end, and the later turns are
-  # not in the window.
+  # The turns of the window include the turns that start up to 30 minutes
+  # after its end (`$9` is the end), so a lead-in at the end of the window
+  # has its prompt. The segments are cut at the end, and the later turns
+  # are not in the window.
   #
   # Each turn gets the group of its class (`grp`, only when the prompt is
-  # in the window) and the group of the next prompt (`next`).
+  # in the window) and the group of its class for the lead-in (`own`).
   defp read(filters) do
     features = Enum.join(TurnClasses.features(), ", ")
     json = Enum.map_join(TurnClasses.features(), ", ", &"'#{&1}', #{&1}")
     epoch = &"extract(epoch FROM #{&1})::float8"
-    later = %{filters | until: DateTime.add(filters.until, Timing.away() + 1)}
+    away = "interval '#{Timing.away()} seconds'"
 
     counted =
       "interactive AND answer_at >= $1 AND answer_at < $9 AND #{Timing.wait_end()} IS NOT NULL"
@@ -128,31 +127,33 @@ defmodule Geared.Analytics.AttentionFlow do
     rows =
       Rollups.all(
         "session_turns",
-        later,
+        filters,
         """
         , x AS MATERIALIZED (
           SELECT session_id, person, interactive, started_at, ended_at, idle_prompt,
-            first_action, last_action, answer_at, #{features},
+            first_action, last_action, next_at, answer_at, #{features},
             hashtextextended(row(#{features})::text, 0) AS key
           FROM rows
         ), t AS (
           SELECT session_id, person, started_at,
-            #{epoch.("greatest(least(ended_at, $9), $1)")} AS e,
+            CASE WHEN first_action IS NOT NULL THEN #{epoch.("greatest(first_action - #{away}, $1)")} END AS ls,
+            CASE WHEN first_action IS NOT NULL THEN #{epoch.("least(first_action, $9)")} END AS le,
             CASE WHEN first_action IS NOT NULL THEN #{epoch.("greatest(first_action, $1)")} END AS rs,
             #{epoch.("greatest(least(#{Timing.running_end()}, $9), $1)")} AS rf,
-            #{epoch.("least(coalesce(#{Timing.wait_end()}, ended_at), $9)")} AS h,
+            CASE WHEN #{Timing.close_at()} IS NOT NULL THEN #{epoch.("greatest(#{Timing.close_at()} - #{away}, $1)")} END AS cs,
+            CASE WHEN #{Timing.close_at()} IS NOT NULL THEN #{epoch.("least(#{Timing.close_at()}, $9)")} END AS ce,
             CASE WHEN started_at >= $1 AND started_at < $9 THEN key END AS k,
-            CASE WHEN lead(started_at) OVER w = answer_at THEN lead(key) OVER w END AS nk
+            key AS own
           FROM x WHERE interactive
-          WINDOW w AS (PARTITION BY session_id ORDER BY started_at)
         )
         SELECT 'tuple' AS kind, key, jsonb_build_object(#{json}) AS features, NULL AS sid,
-          NULL AS person, NULL::float8[] AS e, NULL::float8[] AS rs, NULL::float8[] AS rf,
-          NULL::float8[] AS h, NULL::bigint[] AS k, NULL::bigint[] AS nk,
+          NULL AS person, NULL::float8[] AS ls, NULL::float8[] AS le, NULL::float8[] AS rs,
+          NULL::float8[] AS rf, NULL::float8[] AS cs, NULL::float8[] AS ce,
+          NULL::bigint[] AS k, NULL::bigint[] AS own,
           NULL::float8 AS seconds, NULL::bigint AS waits, NULL::bigint AS idle
         FROM (SELECT DISTINCT ON (key) * FROM x) d
         UNION ALL
-        SELECT 'auto', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+        SELECT 'auto', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
           coalesce(sum(greatest(#{epoch.("least(ended_at, $9) - greatest(started_at, $1)")}, 0))
             FILTER (WHERE NOT interactive), 0),
           count(*) FILTER (WHERE #{counted} AND idle_prompt IS NOT NULL),
@@ -160,14 +161,16 @@ defmodule Geared.Analytics.AttentionFlow do
         FROM x
         UNION ALL
         SELECT 'session', NULL, NULL, session_id, max(person),
-          array_agg(e ORDER BY started_at), array_agg(rs ORDER BY started_at),
-          array_agg(rf ORDER BY started_at), array_agg(h ORDER BY started_at),
-          array_agg(k ORDER BY started_at), array_agg(nk ORDER BY started_at),
+          array_agg(ls ORDER BY started_at), array_agg(le ORDER BY started_at),
+          array_agg(rs ORDER BY started_at), array_agg(rf ORDER BY started_at),
+          array_agg(cs ORDER BY started_at), array_agg(ce ORDER BY started_at),
+          array_agg(k ORDER BY started_at), array_agg(own ORDER BY started_at),
           NULL, NULL, NULL
         FROM t GROUP BY session_id
         """,
         [filters.until],
-        lists: true
+        lists: true,
+        lead_ins: true
       )
 
     groups =
@@ -180,11 +183,20 @@ defmodule Geared.Analytics.AttentionFlow do
       for ["auto" | rest] <- rows, do: rest |> Enum.take(-3) |> List.to_tuple()
 
     sessions =
-      for ["session", _, _, sid, person, e, rs, rf, h, k, nk | _] <- rows do
+      for ["session", _, _, sid, person, ls, le, rs, rf, cs, ce, k, own | _] <- rows do
         turns =
-          [e, rs, rf, h, k, nk]
-          |> Enum.zip_with(fn [e, rs, rf, h, k, nk] ->
-            %{e: e, rs: rs, rf: rf, h: h, grp: k && groups[k], next: nk && groups[nk]}
+          [ls, le, rs, rf, cs, ce, k, own]
+          |> Enum.zip_with(fn [ls, le, rs, rf, cs, ce, k, own] ->
+            %{
+              ls: ls,
+              le: le,
+              rs: rs,
+              rf: rf,
+              cs: cs,
+              ce: ce,
+              grp: k && groups[k],
+              own: groups[own]
+            }
           end)
 
         %{
@@ -261,15 +273,17 @@ defmodule Geared.Analytics.AttentionFlow do
   @doc """
   The priority sweep over sessions with turns: the seconds of each
   activity rank and session, as a map `{rank, sid} => seconds`. A session
-  is `%{sid: sid, who: person, turns: turns}`, and a turn is `%{e: e, rs:
-  rs, rf: rf, h: h, next: group}`, in seconds.
+  is `%{sid: sid, who: person, turns: turns}`, and a turn is `%{ls: ls,
+  le: le, rs: rs, rf: rf, cs: cs, ce: ce, own: group}`, in seconds. A
+  segment that the turn does not have has a nil start.
 
-  Each turn gives two segments of its person: Agent running `rs` to `rf`
-  (rank 1, none when `rs` is nil) and the wait `e` to `h` (rank 4 to 2 by
-  the group of the next prompt). At each instant, the time goes to the
-  highest rank, split evenly across the sessions with a segment of that
-  rank. The segments of one session never overlap. The people are
-  independent, so they run in parallel.
+  Each turn gives up to three segments of its person: the lead-in `ls` to
+  `le` (rank 4 to 2 by the group of the class of the turn), Agent running
+  `rs` to `rf` (rank 1) and the close `cs` to `ce` (rank 2). At each
+  instant, the time goes to the highest rank, split evenly across the
+  sessions with a segment of that rank. The segments of one session can
+  overlap, for example a lead-in and the turn before, and the session
+  then counts once. The people are independent, so they run in parallel.
   """
   def sweep(sessions) do
     sessions
@@ -288,7 +302,7 @@ defmodule Geared.Analytics.AttentionFlow do
   end
 
   defp segments(t, sid) do
-    for {a, b, rank} <- [{t.rs, t.rf, 1}, {t.e, t.h, rank(t.next)}],
+    for {a, b, rank} <- [{t.ls, t.le, rank(t.own)}, {t.rs, t.rf, 1}, {t.cs, t.ce, 2}],
         a != nil and b > a,
         event <- [{a, :start, rank, sid}, {b, :stop, rank, sid}],
         do: event
@@ -323,7 +337,7 @@ defmodule Geared.Analytics.AttentionFlow do
         acc
 
       top ->
-        sids = active[top]
+        sids = Enum.uniq(active[top])
         share = len / length(sids)
         Enum.reduce(sids, acc, &Map.update(&2, {top, &1}, share, fn v -> v + share end))
     end

@@ -93,8 +93,10 @@ defmodule Geared.Analytics.TimingTest do
 
     %{
       at: fn s -> at.(trunc(s * 1000)) end,
+      # The window starts an hour before the first prompt, so the 15
+      # minutes before it count whole.
       filters: %{
-        since: DateTime.add(t0, -60),
+        since: DateTime.add(t0, -3600),
         until: DateTime.utc_now(),
         teams: :all,
         agent: nil,
@@ -117,23 +119,25 @@ defmodule Geared.Analytics.TimingTest do
     request("p2", at.(900), "r2", "user.email": "ana@acme.dev")
     keyboard("p1", "ana@acme.dev", at.(600), 5.0)
 
-    # bo works at the same time, so the team adds his time.
+    # bo works at the same time, so the team adds their time.
     prompt("b1", at.(0), "user.email": "bo@acme.dev")
     request("b1", at.(100), "r3", "user.email": "bo@acme.dev")
 
-    assert_in_delta human_seconds(f), 900 + 100, 0.01
-    assert_in_delta human_seconds(%{f | person: "ana@acme.dev"}), 900, 0.01
+    # ana: the 15 minutes before her first prompt, then 0 to 900 s. The
+    # lead-in of p2 and the overlap count once. bo: 900 before, 0 to 100.
+    assert_in_delta human_seconds(f), 1800 + 1000, 0.01
+    assert_in_delta human_seconds(%{f | person: "ana@acme.dev"}), 1800, 0.01
 
     [team] = Analytics.overview(f).teams
-    assert_in_delta team.human_hours * 3600, 1000, 0.01
+    assert_in_delta team.human_hours * 3600, 2800, 0.01
 
     ana = f |> Analytics.supervision() |> Enum.find(&(&1.person == "ana@acme.dev"))
-    assert_in_delta ana.human_hours * 3600, 900, 0.01
+    assert_in_delta ana.human_hours * 3600, 1800, 0.01
     assert_in_delta ana.keyboard_hours * 3600, 5, 0.01
     assert ana.max_peak == 2
   end
 
-  test "a wait of more than 15 minutes is time away: it adds nothing and splits the span", %{
+  test "a wait of more than 15 minutes counts only its last 15 minutes", %{
     at: at,
     filters: f
   } do
@@ -145,10 +149,43 @@ defmodule Geared.Analytics.TimingTest do
     # 180 s to answer.
     prompt("s1", at.(1300))
 
-    assert_in_delta human_seconds(f), 60 + 240, 0.01
+    # 900 before the first prompt, the turn of 60, the last 900 of the
+    # 1,000 s away, the turn of 60, then the wait of 180.
+    assert_in_delta human_seconds(f), 900 + 60 + 900 + 60 + 180, 0.01
 
     a = Analytics.attention(f)
     assert {a.prompts, a.waits, a.median_wait_seconds} == {3, 1, 180.0}
+  end
+
+  test "a wait of 14 minutes counts whole, and a wait of 16 minutes counts 15", %{
+    at: at,
+    filters: f
+  } do
+    prompt("s1", at.(0))
+    request("s1", at.(60), "r1")
+    prompt("s1", at.(60 + 840))
+    request("s1", at.(960), "r2")
+    prompt("s1", at.(960 + 960))
+    request("s1", at.(1980), "r3")
+
+    assert_in_delta human_seconds(f), 900 + 60 + 840 + 60 + 900 + 60, 0.01
+  end
+
+  test "a prompt 5 minutes after the end of the window gives 10 minutes inside it", %{
+    at: at,
+    filters: f
+  } do
+    prompt("s1", at.(0))
+    request("s1", at.(60), "r1")
+    prompt("s1", at.(1260))
+    request("s1", at.(1320), "r2")
+
+    # The lead-in of the prompt at 1,260 s starts at 360 s. The spans and
+    # the band from the turn rows agree.
+    cut = %{f | until: at.(960)}
+    assert_in_delta human_seconds(cut), 900 + 60 + 600, 0.01
+    assert_in_delta Timing.band(cut)[900], 900 + 60 + 600, 0.01
+    assert_in_delta human_seconds(f), 900 + 60 + 900 + 60, 0.01
   end
 
   test "the prompts of a client that sends origins: only human ones start a turn", %{
@@ -174,7 +211,8 @@ defmodule Geared.Analytics.TimingTest do
     assert {a.prompts, a.waits} == {2, 1}
     # The turn ends at the first Stop without background tasks.
     assert a.median_wait_seconds == 278.0
-    assert_in_delta human_seconds(f), 300, 0.01
+    # 900 before p1, then 0 to 300: the lead-in of p7 covers its wait.
+    assert_in_delta human_seconds(f), 900 + 300, 0.01
   end
 
   test "a Stop while background tasks run starts no wait", %{at: at, filters: f} do
@@ -197,7 +235,9 @@ defmodule Geared.Analytics.TimingTest do
     hook("s1", "Stop", at.(1010))
     both("s1", at.(1100), "p3", "human")
 
-    assert_in_delta human_seconds(f), 10, 0.01
+    # The turn of 10 s with its lead-in, and the last 15 minutes before p3.
+    # The agent prompt does not make the wait of 1,090 s count whole.
+    assert_in_delta human_seconds(f), 900 + 10 + 900, 0.01
     assert Analytics.attention(f).waits == 0
   end
 
@@ -211,7 +251,7 @@ defmodule Geared.Analytics.TimingTest do
 
     a = Analytics.attention(f)
     assert {a.prompts, a.short_prompts, a.median_wait_seconds} == {2, 1, 60.0}
-    assert_in_delta human_seconds(f), 120, 0.01
+    assert_in_delta human_seconds(f), 900 + 120, 0.01
   end
 
   test "an old client sends each prompt twice, without an ID: it counts once", %{
@@ -260,7 +300,8 @@ defmodule Geared.Analytics.TimingTest do
              )
 
     assert NaiveDateTime.compare(last, DateTime.to_naive(at.(60))) == :eq
-    assert_in_delta human_seconds(f), 60, 0.01
+    # The turn with its lead-in, and the 15 minutes before the session end.
+    assert_in_delta human_seconds(f), 900 + 60 + 900, 0.01
   end
 
   test "the human seconds of several windows from one query equal one query each", %{
@@ -311,18 +352,19 @@ defmodule Geared.Analytics.TimingTest do
       hook(session, "Stop", at.(s + 300), %{"user_email" => who})
     end
 
-    # A session without a person counts on its own: 500 to 560.
+    # A session without a person counts on its own: -400 to 560.
     prompt("t4", at.(500))
     hook("t4", "Stop", at.(560))
 
-    # ana: 0 to 400 over two sessions, bo: 30 to 330.
+    # Each session starts 900 s before its prompt. ana: -900 to 400 over
+    # two sessions, 1,200 s in each team. bo: -870 to 330.
     assert %{total: total, teams: teams, people: people} = Timing.human_seconds(f)
-    assert_in_delta total, 400 + 300 + 60, 1.0e-6
-    assert_in_delta teams["platform"], 300 + 300 + 60, 1.0e-6
-    assert_in_delta teams["data"], 300, 1.0e-6
+    assert_in_delta total, 1300 + 1200 + 960, 1.0e-6
+    assert_in_delta teams["platform"], 1200 + 1200 + 960, 1.0e-6
+    assert_in_delta teams["data"], 1200, 1.0e-6
     assert Map.keys(people) |> Enum.sort() == [nil, "ana@acme.com", "bo@acme.com"]
-    assert_in_delta people["ana@acme.com"], 400, 1.0e-6
-    assert_in_delta people[nil], 60, 1.0e-6
+    assert_in_delta people["ana@acme.com"], 1300, 1.0e-6
+    assert_in_delta people[nil], 960, 1.0e-6
     assert_in_delta Enum.sum(Map.values(people)), total, 1.0e-6
   end
 
@@ -346,7 +388,7 @@ defmodule Geared.Analytics.TimingTest do
     opencode.("session.idle", 50.5, %{})
 
     assert %{prompts: 2, waits: 1, wait_seconds: 9.75} = Timing.prompts(f)
-    assert_in_delta human_seconds(f), 50.25, 0.001
+    assert_in_delta human_seconds(f), 900 + 50.25, 0.001
   end
 
   test "a Cursor background agent is autonomous", %{at: at, filters: f} do

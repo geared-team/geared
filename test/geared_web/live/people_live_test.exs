@@ -86,12 +86,27 @@ defmodule GearedWeb.PeopleLiveTest do
     end
 
     {:ok, view, _} = live(conn, ~p"/adoption")
-    # Bo has the most human time, so the bar is full. The other person has none.
+    # Bo has the most human time, so the bar is full. The bar of the other
+    # person is their share of it.
     assert has_element?(view, ~s(tr[id="person-numbers-bo@acme.dev"] [style="width: 100.0%"]))
+
+    now = DateTime.utc_now()
+
+    %{people: people} =
+      Geared.Analytics.Timing.human_seconds(%{
+        since: DateTime.add(now, -30 * 86_400),
+        until: now,
+        teams: :all,
+        person: nil,
+        agent: nil
+      })
+
+    share = people["redacted-user.email"] / people["bo@acme.dev"] * 100
+    assert share > 0 and share < 100
 
     assert has_element?(
              view,
-             ~s(tr[id="person-numbers-redacted-user.email"] [style="width: 0.0%"])
+             ~s(tr[id="person-numbers-redacted-user.email"] [style="width: #{Float.round(share, 1)}%"])
            )
   end
 

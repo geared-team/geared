@@ -273,7 +273,7 @@ defmodule Geared.NotifyTest do
     now = DateTime.utc_now(:second)
     # The data covers the previous 7 days, so the totals have a change.
     # The turns are shorter than the cap of 15 minutes, so all their time
-    # is human time.
+    # is human time, with the 15 minutes before each prompt.
     session("old", "platform", 1.0, DateTime.add(now, -20 * 86_400))
     session("before", "platform", 20.0, DateTime.add(now, -10 * 86_400), 300.0)
     merged_pr("before", 1, DateTime.add(now, -10 * 86_400 + 3600))
@@ -292,9 +292,9 @@ defmodule Geared.NotifyTest do
 
            Delivered: 1 (↑ 0%, within noise), 0 of 1 change reverted or failed.
            Spend: $30.00 (↑ 50%).
-           Human time: 0.2 h (↑ 100%).
+           Human time: 0.4 h (↑ 25%).
 
-           Changes per human hour: 6.00 / h (1 change in 0.2 h, ↓ 50%, within noise, Low confidence: 1 change). Cost per change: $30.00 ($30.00 for 1 change, ↑ 50%, within noise, Low confidence: 1 change).\
+           Changes per human hour: 2.40 / h (1 change in 0.4 h, ↓ 20%, within noise, Low confidence: 1 change). Cost per change: $30.00 ($30.00 for 1 change, ↑ 50%, within noise, Low confidence: 1 change).\
            """
 
     assert findings =~ "Open the home page: #{GearedWeb.Endpoint.url()}/?range=7d&team=platform"
@@ -304,10 +304,10 @@ defmodule Geared.NotifyTest do
     {:ok, view, _html} = live(conn, ~p"/?range=7d&team=platform")
     assert has_element?(view, "#total-deliveries-value", "1")
     assert has_element?(view, "#total-spend-value", "$30.00")
-    assert has_element?(view, "#total-human_hours-value", "0.2 h")
+    assert has_element?(view, "#total-human_hours-value", "0.4 h")
     assert has_element?(view, "#total-spend-change", "↑ 50%")
-    assert has_element?(view, "#total-deliveries-leverage", "6.00 / h")
-    assert has_element?(view, "#total-deliveries-leverage-change", "↓ 50%, within noise")
+    assert has_element?(view, "#total-deliveries-leverage", "2.40 / h")
+    assert has_element?(view, "#total-deliveries-leverage-change", "↓ 20%, within noise")
     assert has_element?(view, "#total-spend-cost_per_change", "$30.00")
 
     assert has_element?(

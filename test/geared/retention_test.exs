@@ -74,6 +74,45 @@ defmodule Geared.RetentionTest do
     from(r in table, select: r.time, order_by: r.time) |> Repo.all()
   end
 
+  test "a refresh at the retention limit cuts the spans there, so they do not repeat" do
+    {:ok, _} = Retention.save_setting(%{"raw_days" => "40"})
+    limit = Geared.Rollups.retention_limit()
+    prompt = DateTime.add(limit, 300)
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(prompt),
+                  "body" => %{"stringValue" => "claude_code.user_prompt"},
+                  "attributes" => [attr("session.id", @session), attr("prompt_length", 40)]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    request(DateTime.add(limit, 900))
+
+    # The lead-in of the prompt starts 10 minutes before the limit.
+    for _ <- 1..2, do: Geared.Rollups.refresh([@session])
+
+    spans =
+      Repo.query!("SELECT started_at, ended_at FROM session_spans WHERE session_id = $1", [
+        @session
+      ]).rows
+
+    assert [[s, f]] = spans
+
+    assert {DateTime.compare(DateTime.from_naive!(s, "Etc/UTC"), limit),
+            DateTime.diff(DateTime.from_naive!(f, "Etc/UTC"), limit)} == {:eq, 900}
+  end
+
   test "keeps every row without a setting" do
     request(DateTime.add(DateTime.utc_now(), -400 * 86_400))
 

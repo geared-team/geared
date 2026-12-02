@@ -201,8 +201,15 @@ defmodule GearedWeb.HomeLiveTest do
     # The warning needs 10 pull requests with line counts in each window.
     deliveries("old", 1, [100], DateTime.add(now, -20 * 86_400), 600)
     deliveries("before", 10, List.duplicate(120, 10), DateTime.add(now, -10 * 86_400), 600)
-    deliveries("now-a", 20, List.duplicate(40, 5), DateTime.add(now, -2 * 86_400), 150)
-    deliveries("now-b", 30, List.duplicate(50, 5), DateTime.add(now, -86_400), 150)
+    # One session in the last 7 days, so Leverage rises: 10 changes in
+    # 1,050 s against 10 in 1,500 s before.
+    deliveries(
+      "now",
+      20,
+      List.duplicate(40, 5) ++ List.duplicate(50, 5),
+      DateTime.add(now, -2 * 86_400),
+      150
+    )
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d")
 
@@ -217,14 +224,15 @@ defmodule GearedWeb.HomeLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d")
 
-    assert has_element?(view, "#total-deliveries-leverage", "4.00 / h")
-    assert has_element?(view, "#by-team-platform", "4.00")
+    # 1 change in 900 s before the prompt and 900 s of the turn.
+    assert has_element?(view, "#total-deliveries-leverage", "2.00 / h")
+    assert has_element?(view, "#by-team-platform", "2.00")
 
     {:ok, people, _html} = live(conn, ~p"/adoption?range=7d&outcomes=1")
-    assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "4.00 / h")
+    assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "2.00 / h")
 
     {:ok, person, _html} = live(conn, ~p"/people/lev@acme.dev?range=7d&outcomes=1")
-    assert has_element?(person, "#ratio-leverage-value", "4.00 / h")
+    assert has_element?(person, "#ratio-leverage-value", "2.00 / h")
   end
 
   test "a trim link keeps the range, the team and the person of the page", %{conn: conn} do

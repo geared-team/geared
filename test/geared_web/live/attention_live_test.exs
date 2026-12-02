@@ -42,7 +42,8 @@ defmodule GearedWeb.AttentionLiveTest do
     conn: conn
   } do
     {:ok, view, _html} = live(conn, ~p"/attention")
-    assert has_element?(view, "#attention-total", "0.2 h")
+    # The turn of 600 s and the 900 s before its prompt.
+    assert has_element?(view, "#attention-total", "0.4 h")
     assert has_element?(view, "#attention-low-confidence", "Low confidence: 1 turn")
     assert has_element?(view, "#attention-sankey-table", "Agent running")
     assert has_element?(view, "#attention-band")
@@ -60,7 +61,7 @@ defmodule GearedWeb.AttentionLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "People spent 0.2 h with agents in the last 30 days."
+             "People spent 0.4 h with agents in the last 30 days."
            )
 
     assert has_element?(view, "#supervision-table a", "ana@acme.com")
@@ -68,7 +69,7 @@ defmodule GearedWeb.AttentionLiveTest do
 
     member = Geared.AccountsFixtures.user_fixture(email: "bo@acme.com", role: "member")
     {:ok, view, _html} = live(log_in_user(build_conn(), member), ~p"/attention")
-    assert has_element?(view, "#answer-text", "0.2 h")
+    assert has_element?(view, "#answer-text", "0.4 h")
     refute has_element?(view, "#supervision")
     refute render(view) =~ "ana@acme.com"
     assert log_in_user(build_conn(), member) |> get("/export/supervision") |> response(403)

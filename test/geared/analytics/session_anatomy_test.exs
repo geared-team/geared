@@ -91,9 +91,12 @@ defmodule Geared.Analytics.SessionAnatomyTest do
   defp lane(anatomy, key), do: Enum.find(anatomy.lanes, &(&1.key == key))
   defp seconds(items), do: Enum.sum_by(items, &DateTime.diff(&1.f, &1.s, :millisecond)) / 1000
 
-  test "the lanes cover the session, and the human lanes add up to its human seconds", %{at: at} do
-    # Turn 1 (0 to 10) with a tool call and a decision by hand, then a
-    # continue after 3 minutes of review (relaying).
+  test "the lanes cover the session, and the Human time lane is the union of the human lanes", %{
+    at: at
+  } do
+    # Turn 1 (0 to 10) with a tool call and a decision by hand, and its
+    # lead-in from -15 (steering). Then a continue after 3 minutes of
+    # review, with its lead-in from -2 (relaying).
     prompt(at.(0), 1)
     # A call that ends 30 s after the first row and ran for 60 s starts before it.
     log(at.(0.5), "claude_code.tool_result",
@@ -127,8 +130,9 @@ defmodule Geared.Analytics.SessionAnatomyTest do
 
     stop(at.(50))
 
-    # A typed instruction after 5 minutes (steering), a short turn, the pull
-    # request, and the session end 4 minutes later (other).
+    # A typed instruction after 5 minutes, with its lead-in from 40
+    # (steering), a short turn, the pull request, and the session end 4
+    # minutes later, with its close from 47 (other).
     prompt(at.(55), 3)
 
     hook(at.(57), "PostToolUse", %{
@@ -161,15 +165,15 @@ defmodule Geared.Analytics.SessionAnatomyTest do
       synced_at: DateTime.utc_now(:second)
     })
 
-    filters = %{since: at.(-1), until: DateTime.utc_now(), teams: :all, person: nil, agent: nil}
+    filters = %{since: at.(-30), until: DateTime.utc_now(), teams: :all, person: nil, agent: nil}
 
     for run <- [:raw, :stored] do
       if run == :stored, do: Rollups.run()
       a = SessionAnatomy.build("s1")
 
-      # The span runs from the first row to the end of the last segment, and
-      # every mark is inside it.
-      assert DateTime.compare(a.start, DateTime.add(at.(0), -30)) == :eq
+      # The span runs from the first lead-in to the end of the last segment,
+      # and every mark is inside it.
+      assert DateTime.compare(a.start, at.(-15)) == :eq
       assert DateTime.compare(a.finish, at.(64)) == :eq
 
       for l <- a.lanes, i <- l.items do
@@ -177,12 +181,16 @@ defmodule Geared.Analytics.SessionAnatomyTest do
                "#{l.key}: #{inspect(i)}"
       end
 
-      human = Enum.flat_map(~w(steering relaying other running), &lane(a, &1).items)
+      # The human lanes overlap. Their union, -15 to 28 and 40 to 62, is
+      # the human time of the session.
+      human = lane(a, "human").items
+      assert length(human) == 2
+      assert seconds(human) == (43 + 22) * 60
       assert_in_delta seconds(human), Timing.human_seconds(filters).total, 1.0e-6
 
-      assert seconds(lane(a, "relaying").items) == 180
-      assert seconds(lane(a, "steering").items) == 300
-      assert seconds(lane(a, "other").items) == 240
+      assert seconds(lane(a, "relaying").items) == 900
+      assert seconds(lane(a, "steering").items) == 900 + 900
+      assert seconds(lane(a, "other").items) == 900
       assert seconds(lane(a, "running").items) == (10 + 15 + 3) * 60
       assert seconds(lane(a, "uncapped").items) == 22 * 60
 
