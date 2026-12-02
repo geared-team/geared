@@ -18,9 +18,59 @@ defmodule Geared.Repo.Migrations.CreateRollups do
     create index(:session_facts, [:root], where: "root IS NOT NULL")
 
     # The new facts of the existing rows. Rows are only added, and readers
-    # merge the rows of a session, so the old rows can stay.
+    # merge the rows of a session, so the old rows can stay. A frozen copy of
+    # Geared.Activity.SessionFacts.rebuild/0 at the time of this migration,
+    # so a later fact of that module does not break this migration.
     flush()
-    Geared.Activity.SessionFacts.rebuild()
+
+    execute("""
+    WITH n AS (
+      SELECT session_id, max(agent) AS agent, max(team) AS team, max(otel_team) AS otel_team, max(otel_person) AS otel_person, min(first_at) AS first_at, bool_or(headless) AS headless, max(person) AS person, max(root) AS root, max(thread_type) AS thread_type, bool_or(acted) AS acted, bool_or(hooked) AS hooked, bool_or(committed) AS committed, bool_or(delivered) AS delivered
+      FROM (
+        SELECT session_id, agent, attributes->>'team.name' AS team,
+          CASE WHEN source = 'otel' THEN attributes->>'team.name' END AS otel_team,
+          CASE WHEN source = 'otel' THEN coalesce(attributes->>'user.email', attributes->>'user.account_id', attributes->>'user.id') END AS otel_person,
+          CASE WHEN kind NOT IN ('permission_mode', 'notification', 'permission_request', 'tool_failure', 'session_end', 'interrupt', 'agent_response') THEN time END AS first_at,
+          CASE WHEN source = 'otel' THEN (attributes->>'query_source' = 'sdk' OR attributes->>'originator' = 'codex_exec' OR attributes->>'service.name' = 'codex_exec') ELSE (data->>'is_background_agent')::boolean END AS headless,
+          coalesce(attributes->>'user.email', attributes->>'user.account_id', attributes->>'user.id') AS person, NULL AS root, NULL AS thread_type,
+          source = 'otel' AND kind = 'tool_decision' AND data->>'decided_by' = 'user' AS acted,
+          kind = 'tool_size' AS hooked, kind = 'commit' AS committed,
+          kind IN ('commit', 'pull_request') AS delivered
+        FROM events WHERE session_id IS NOT NULL AND true
+        UNION ALL
+        SELECT data->>'agent_id', NULL, NULL, NULL, NULL, NULL, NULL, NULL, session_id,
+          data->>'agent_type', NULL, NULL, NULL, NULL
+        FROM events
+        WHERE kind IN ('subagent_start', 'subagent_stop') AND data->>'own_session' IS NOT NULL
+          AND data->>'agent_id' IS NOT NULL AND session_id IS NOT NULL AND true
+        UNION ALL
+        SELECT session_id, agent, attributes->>'team.name', NULL, NULL, NULL, NULL, NULL, NULL,
+          NULL, measure = 'human_seconds' AND value > 0, NULL, NULL, NULL
+        FROM metric_points WHERE session_id IS NOT NULL AND true
+      ) raw
+      GROUP BY session_id
+    ), o AS (SELECT session_id, max(agent) AS agent, max(team) AS team, max(otel_team) AS otel_team, max(otel_person) AS otel_person, min(first_at) AS first_at, bool_or(headless) AS headless, max(person) AS person, max(root) AS root, max(thread_type) AS thread_type, bool_or(acted) AS acted, bool_or(hooked) AS hooked, bool_or(committed) AS committed, bool_or(delivered) AS delivered
+    FROM session_facts WHERE session_id IN (SELECT session_id FROM n)
+    GROUP BY session_id
+    )
+    INSERT INTO session_facts (session_id, agent, team, otel_team, otel_person, first_at, headless, person, root, thread_type, acted, hooked, committed, delivered)
+    SELECT n.session_id, greatest(n.agent, o.agent), greatest(n.team, o.team), greatest(n.otel_team, o.otel_team), greatest(n.otel_person, o.otel_person), least(n.first_at, o.first_at), greatest(n.headless, o.headless), greatest(n.person, o.person), greatest(n.root, o.root), greatest(n.thread_type, o.thread_type), greatest(n.acted, o.acted), greatest(n.hooked, o.hooked), greatest(n.committed, o.committed), greatest(n.delivered, o.delivered)
+    FROM n LEFT JOIN o ON o.session_id = n.session_id
+    WHERE o.session_id IS NULL
+      OR greatest(n.agent, o.agent) IS DISTINCT FROM o.agent
+      OR greatest(n.team, o.team) IS DISTINCT FROM o.team
+      OR greatest(n.otel_team, o.otel_team) IS DISTINCT FROM o.otel_team
+      OR greatest(n.otel_person, o.otel_person) IS DISTINCT FROM o.otel_person
+      OR least(n.first_at, o.first_at) IS DISTINCT FROM o.first_at
+      OR greatest(n.headless, o.headless) IS DISTINCT FROM o.headless
+      OR greatest(n.person, o.person) IS DISTINCT FROM o.person
+      OR greatest(n.root, o.root) IS DISTINCT FROM o.root
+      OR greatest(n.thread_type, o.thread_type) IS DISTINCT FROM o.thread_type
+      OR greatest(n.acted, o.acted) IS DISTINCT FROM o.acted
+      OR greatest(n.hooked, o.hooked) IS DISTINCT FROM o.hooked
+      OR greatest(n.committed, o.committed) IS DISTINCT FROM o.committed
+      OR greatest(n.delivered, o.delivered) IS DISTINCT FROM o.delivered
+    """)
 
     create table(:rollup_queue) do
       add :session_id, :text, null: false
