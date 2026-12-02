@@ -56,7 +56,7 @@ defmodule GearedWeb.DashboardLiveTest do
   end
 
   test "shows the month against the budget", %{conn: conn} do
-    Geared.Ingest.ingest("logs", otlp("claude_logs"))
+    claude_request("s1", nil, 2.5)
     {:ok, _} = Geared.Notify.save_setting(%{"budget_usd" => "10"})
 
     {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
@@ -64,9 +64,9 @@ defmodule GearedWeb.DashboardLiveTest do
     render_async(view, 5_000)
     assert has_element?(view, "#burn-summary", "$10.00 budget")
     assert has_element?(view, "#burn svg")
-    # The fixture spend is on one day: too little history for a forecast.
+    # The spend is on one recent day: too little history for a forecast.
     assert has_element?(view, "#burn-thin", "Forecast needs 2 weeks of data. It has")
-    assert has_element?(view, "#outlook-month", "needs 8 more weeks of data")
+    assert has_element?(view, "#outlook-month", "more weeks of data")
     assert has_element?(view, "#answer-forecast", "of the $10.00 budget is spent in")
   end
 

@@ -301,13 +301,13 @@ defmodule GearedWeb.SetupLive do
 
       <.snippet id="gemini" title="Gemini CLI" code={gemini_settings(@cfg)}>
         <:help>
-          Add these blocks to <code>~/.gemini/settings.json</code>. Gemini CLI sends OpenTelemetry over HTTP as JSON, and the hooks send commits, pull requests, turns, permission notifications, session ends and the configuration. Gemini CLI sends no cost, and Geared has no Gemini prices yet.
+          Add these blocks to <code>~/.gemini/settings.json</code>. Gemini CLI sends OpenTelemetry over HTTP as JSON, and the hooks send commits, pull requests, turns, permission notifications, session ends and the configuration. Gemini CLI sends no cost, so Geared estimates it from the Google list prices.
         </:help>
       </.snippet>
 
       <.snippet id="cursor" title="Cursor" code={cursor_hooks(@cfg)}>
         <:help>
-          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, so Geared shows Cursor sessions without tokens or cost.
+          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. On the Enterprise plan, a Cursor admin can also turn on the OpenTelemetry export in the Cursor team settings: point it at this Geared address with an ingest token as the bearer header. Then Geared reads the tokens of each request and estimates the cost from the list prices. Without the export, Geared shows Cursor sessions without tokens or cost.
         </:help>
       </.snippet>
 
