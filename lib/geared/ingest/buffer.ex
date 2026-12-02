@@ -1,8 +1,9 @@
 defmodule Geared.Ingest.Buffer do
   @moduledoc """
-  Holds the prepared OTLP bodies (`Geared.Ingest.prepare/3`) of the
-  endpoints in memory and stores them in batches (`Geared.Ingest.store/1`),
-  so a request does not wait for the database.
+  Holds the prepared OTLP bodies and hook calls of the endpoints
+  (`Geared.Ingest.prepare/3` and `Geared.Ingest.prepare_hook/3`) in memory
+  and stores them in batches (`Geared.Ingest.store/1`), so a request does
+  not wait for the database.
 
   - A flush runs every second, or as soon as the buffer holds 1,000 rows.
     It runs in a task, so the buffer takes new bodies while it stores.
@@ -18,8 +19,8 @@ defmodule Geared.Ingest.Buffer do
   answered 200 for them, so the agents do not send them again.
 
   `config :geared, Geared.Ingest.Buffer, enabled: false` turns it off. The
-  test configuration does that, and `Geared.Ingest.accept/3` then stores
-  each body in the request.
+  test configuration does that, and the endpoints then store each body in
+  the request.
   """
 
   use GenServer

@@ -8,7 +8,17 @@ defmodule GearedWeb.HookController do
   use GearedWeb, :controller
 
   def create(conn, _params) do
-    Geared.Ingest.hook(conn.body_params, Map.new(conn.req_headers), conn.assigns.ingest_team)
-    json(conn, %{})
+    case Geared.Ingest.accept_hook(
+           conn.body_params,
+           Map.new(conn.req_headers),
+           conn.assigns.ingest_team
+         ) do
+      :ok ->
+        json(conn, %{})
+
+      # The buffer is full (`Geared.Ingest.Buffer`).
+      {:error, :full} ->
+        conn |> put_resp_header("retry-after", "2") |> send_resp(503, "")
+    end
   end
 end

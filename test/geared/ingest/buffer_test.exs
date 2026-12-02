@@ -2,6 +2,8 @@ defmodule Geared.Ingest.BufferTest do
   use Geared.DataCase, async: true
   @moduletag :capture_log
 
+  import Ecto.Query
+
   import Geared.Fixtures
   alias Ecto.Adapters.SQL.Sandbox
   alias Geared.Activity.Event
@@ -85,5 +87,29 @@ defmodule Geared.Ingest.BufferTest do
 
     assert Repo.aggregate(Payload, :count) == 1
     assert Repo.aggregate(Event, :count) == length(good.rows)
+  end
+
+  test "a hook in the same batch as the OpenTelemetry rows of its session takes their team" do
+    otlp = item()
+    session = hd(otlp.rows).session_id
+
+    hook =
+      Ingest.prepare_hook(
+        %{"session_id" => session, "hook_event_name" => "Stop"},
+        %{"x-geared-agent" => "claude_code"},
+        nil
+      )
+
+    # The hook comes first in the batch. The OpenTelemetry rows still store first.
+    assert [] = Ingest.store([hook, otlp])
+
+    assert [team] =
+             Repo.all(
+               from e in Event,
+                 where: e.source == "hook" and e.session_id == ^session,
+                 select: e.attributes["team.name"]
+             )
+
+    assert team == hd(otlp.rows).attributes["team.name"]
   end
 end

@@ -53,8 +53,10 @@ defmodule Geared.Ingest do
   the body is stored in the request.
   """
   def accept(signal, body, team \\ nil) when signal in ["metrics", "logs"] do
-    item = prepare(signal, body, team)
+    signal |> prepare(body, team) |> enqueue()
+  end
 
+  defp enqueue(item) do
     cond do
       Process.whereis(Buffer) -> Buffer.push(item)
       store([item]) == [] -> :ok
@@ -80,9 +82,11 @@ defmodule Geared.Ingest do
   end
 
   @doc """
-  Stores prepared items (`prepare/3`) in one transaction: the payloads,
-  then the rows of each schema. Returns the items that wait for the
-  database, so the caller can try them again: `[]` when all are stored.
+  Stores prepared items (`prepare/3` and `prepare_hook/3`) in one
+  transaction: the OTLP payloads and their rows first, then the hook rows,
+  which can take their team from those rows. Returns the items that wait
+  for the database, so the caller can try them again: `[]` when all are
+  stored.
 
   When the batch fails for another reason than the connection, each item
   is stored on its own (`store_item/1`), so one bad item does not lose or
@@ -92,21 +96,11 @@ defmodule Geared.Ingest do
   def store([]), do: []
 
   def store(items) do
+    {hooks, otlp} = Enum.split_with(items, &(&1.signal == "hook"))
+
     Repo.transaction(fn ->
-      now = DateTime.utc_now()
-
-      payloads =
-        Enum.map(items, &%{signal: &1.signal, body: &1.body, team: &1.team, inserted_at: now})
-
-      {_, ids} = Repo.insert_all(Payload, payloads, returning: [:id])
-
-      items
-      |> Enum.zip(ids)
-      |> Enum.flat_map(fn {item, %{id: id}} ->
-        Enum.map(item.rows, &{item.schema, Map.put(&1, :payload_id, id)})
-      end)
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-      |> Enum.each(fn {schema, rows} -> Activity.insert(schema, rows) end)
+      insert_otlp(otlp)
+      insert_hooks(hooks)
     end)
 
     broadcast(items)
@@ -140,6 +134,40 @@ defmodule Geared.Ingest do
     waiting
   end
 
+  defp insert_otlp([]), do: :ok
+
+  defp insert_otlp(items) do
+    now = DateTime.utc_now()
+
+    payloads =
+      Enum.map(items, &%{signal: &1.signal, body: &1.body, team: &1.team, inserted_at: now})
+
+    {_, ids} = Repo.insert_all(Payload, payloads, returning: [:id])
+
+    items
+    |> Enum.zip(ids)
+    |> Enum.flat_map(fn {item, %{id: id}} ->
+      Enum.map(item.rows, &{item.schema, Map.put(&1, :payload_id, id)})
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.each(fn {schema, rows} -> Activity.insert(schema, rows) end)
+  end
+
+  # Returns the number of inserted rows.
+  defp insert_hooks([]), do: 0
+
+  defp insert_hooks(items) do
+    rows = items |> Enum.flat_map(& &1.rows) |> put_session_teams()
+    count = Activity.insert(Event, rows)
+
+    Repo.insert_all("session_skills", Enum.flat_map(items, & &1.skills),
+      on_conflict: :nothing,
+      conflict_target: [:session_id, :list]
+    )
+
+    count
+  end
+
   defp broadcast(items) do
     items |> Enum.map(& &1.signal) |> Enum.uniq() |> Enum.each(&Activity.broadcast/1)
   end
@@ -149,6 +177,17 @@ defmodule Geared.Ingest do
   # string that Postgres refuses) is dropped, so it cannot block the buffer.
   # Returns `{:ok, payload}`, `:dropped`, or `:retry` when the database does
   # not answer.
+  defp store_item(%{signal: "hook"} = item) do
+    case attempt(fn -> Repo.transaction(fn -> insert_hooks([item]) end) end) do
+      {:error, e} ->
+        Logger.error("Dropped hook rows that do not store: #{Exception.message(e)}")
+        :dropped
+
+      stored_or_retry ->
+        stored_or_retry
+    end
+  end
+
   defp store_item(item) do
     with {:error, e} <- attempt(fn -> insert_item(item, item.rows) end) do
       case attempt(fn -> insert_item(item, []) end) do
@@ -192,22 +231,32 @@ defmodule Geared.Ingest do
   stored, because it has the command output. Returns the number of rows.
   """
   def hook(body, headers, team \\ nil) do
-    {rows, lists} =
+    item = prepare_hook(body, headers, team)
+    {:ok, count} = Repo.transaction(fn -> insert_hooks([item]) end)
+    if count > 0, do: Activity.broadcast("hook")
+    count
+  end
+
+  @doc """
+  Takes a hook call from the endpoint, through the buffer as `accept/3`.
+  Returns `:ok`, or `{:error, :full}` when the buffer is full.
+  """
+  def accept_hook(body, headers, team \\ nil),
+    do: body |> prepare_hook(headers, team) |> enqueue()
+
+  @doc """
+  The rows and the skill lists of a hook call, without the database. The
+  team of a row without one comes from its session when the rows are stored
+  (`store/1`).
+  """
+  def prepare_hook(body, headers, team) do
+    {rows, skills} =
       body
       |> Hook.rows(headers)
       |> Enum.map(&put_team(&1, team))
-      |> Enum.map(&put_session_team/1)
       |> Enum.map_reduce([], &take_skills/2)
 
-    count = Activity.insert(Event, rows)
-
-    Repo.insert_all("session_skills", lists,
-      on_conflict: :nothing,
-      conflict_target: [:session_id, :list]
-    )
-
-    if count > 0, do: Activity.broadcast("hook")
-    count
+    %{signal: "hook", body: nil, team: team, schema: Event, rows: rows, skills: skills}
   end
 
   # The installed skills of a session start go to `session_skills`, one row
@@ -229,14 +278,22 @@ defmodule Geared.Ingest do
   defp take_skills(row, lists), do: {row, lists}
 
   # Hook processes do not always get OTEL_RESOURCE_ATTRIBUTES. The team then
-  # comes from the OpenTelemetry rows of the same session.
-  defp put_session_team(%{attributes: %{"team.name" => _}} = row), do: row
+  # comes from the OpenTelemetry rows of the same session, one lookup for
+  # each session.
+  defp put_session_teams(rows) do
+    teams =
+      rows
+      |> Enum.reject(&Map.has_key?(&1.attributes, "team.name"))
+      |> Enum.map(& &1.session_id)
+      |> Enum.uniq()
+      |> Map.new(&{&1, Activity.session_team(&1)})
 
-  defp put_session_team(row) do
-    case Activity.session_team(row.session_id) do
-      nil -> row
-      team -> put_in(row.attributes["team.name"], team)
-    end
+    Enum.map(rows, fn row ->
+      case teams[row.session_id] do
+        nil -> row
+        team -> put_in(row.attributes["team.name"], team)
+      end
+    end)
   end
 
   def derive(%Payload{} = payload) do
