@@ -1,5 +1,5 @@
 defmodule Geared.Analytics.PermissionsTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :rollup_lock
 
   alias Geared.{Analytics, Ingest, Rollups}
   alias Geared.Analytics.{Permissions, Trim}

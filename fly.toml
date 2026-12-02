@@ -6,9 +6,10 @@ app = "geared"
 primary_region = "iad"
 # SIGTERM stops the release cleanly, so the ingest buffer stores what it
 # holds before the machine stops (Geared.Ingest.Buffer). SIGINT would halt
-# the VM at once.
+# the VM at once. The timeout covers the drain of open requests (up to
+# 15 s) and then the buffer flush (up to 25 s).
 kill_signal = "SIGTERM"
-kill_timeout = 30
+kill_timeout = 60
 
 [build]
 

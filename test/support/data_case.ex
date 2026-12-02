@@ -20,6 +20,10 @@ defmodule Geared.DataCase do
   tests that insert two URLs in opposite order end in a deadlock. ExUnit
   runs the modules of one group one at a time, and next to the other
   async modules, so no test waits on another.
+
+  An async module that calls `Geared.Rollups.run/0`, `reprice/0` or
+  `backfill/0` sets `group: :rollup_lock`. They take one advisory lock for
+  the whole database, and a test that does not get it sees 0 sessions.
   """
 
   use ExUnit.CaseTemplate
