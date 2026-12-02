@@ -156,7 +156,7 @@ defmodule GearedWeb.Anatomy do
               cx={m.x}
               cy={lane.y + @lane_h / 2}
               r="4"
-              style={"fill: #{if m.warn, do: "var(--warning)", else: lane.color}; stroke: var(--card); stroke-width: 2"}
+              style={"fill: #{lane.color}; stroke: var(--card); stroke-width: 2"}
             />
           </g>
         </g>
@@ -167,9 +167,6 @@ defmodule GearedWeb.Anatomy do
         </span>
         <span>
           <span class="mr-1 inline-block h-2.5 w-4 rounded-sm align-middle bg-chart-4/30 dark:bg-chart-4/60" />Upper bound, not counted
-        </span>
-        <span>
-          <span class="mr-1 inline-block size-2.5 rounded-full align-middle bg-warning" />Revert
         </span>
       </div>
       <p class="text-xs text-muted-foreground">
@@ -239,7 +236,6 @@ defmodule GearedWeb.Anatomy do
       %{
         x: m.x,
         w: m.e - m.x,
-        warn: Enum.any?(items, &String.contains?(&1.title, "reverted")),
         title: title(lane, items)
       }
     end)

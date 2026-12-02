@@ -26,10 +26,6 @@ defmodule Geared.Analytics.AttentionFlow do
      (`Geared.Analytics.Permissions.waits/1`).
   3. Session: delivered (a merged agent pull request at any time, also
      through a Codex thread of the session), committed only, or no commit.
-  4. Outcome: the hours of a delivered session split evenly across its
-     deliveries, clean or escaped by the escape rule of their repository
-     (`Geared.Outcomes.Deployments.escaped?/2`). Other hours go on as
-     "No delivery".
 
   Parallel sessions: at each instant of a person's human time, the
   activity is the highest of Steering, Relaying, Other and Agent running,
@@ -48,7 +44,6 @@ defmodule Geared.Analytics.AttentionFlow do
 
   alias Geared.Rollups
   alias Geared.Analytics.{Sankey, Timing, TurnClasses}
-  alias Geared.Outcomes.Deployments
 
   @ranks %{4 => "steering", 3 => "relaying", 2 => "other", 1 => "running"}
 
@@ -69,9 +64,9 @@ defmodule Geared.Analytics.AttentionFlow do
 
     %{sessions: sessions} = read = read(filters)
     turns = Enum.sum_by(sessions, fn s -> Enum.count(s.turns, & &1.grp) end)
-    {deliveries, committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
+    {delivered, committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
     seconds = sweep(sessions)
-    chart = chart(seconds, deliveries, committed)
+    chart = chart(seconds, delivered, committed)
 
     {uncapped, band} =
       band |> Task.await_many(:infinity) |> Enum.reduce(&Map.merge/2) |> Map.pop(:uncapped)
@@ -201,15 +196,12 @@ defmodule Geared.Analytics.AttentionFlow do
     }
   end
 
-  # The sessions in `ids`. Their deliveries at any time: merged agent pull
-  # requests through any link of the session or of its Codex threads, as a
-  # map from the session to `{deliveries, escaped}`.
-  # And the set of the sessions with a commit. No row of a session is older
+  # The sessions in `ids` with a delivery at any time: a merged agent pull
+  # request through any link of the session or of its Codex threads. And
+  # the sessions with a commit. No row of a session is older
   # than its first time, so the links come from that time on (as in
   # `Geared.Analytics.Query.of_sessions/2`).
   defp outcomes(ids) do
-    deploy_repos = Deployments.deploy_repos()
-
     %{rows: [[first]]} =
       Geared.Repo.query!(
         "SELECT min(first_at) FROM session_facts WHERE session_id = ANY($1)",
@@ -224,33 +216,22 @@ defmodule Geared.Analytics.AttentionFlow do
           UNION
           SELECT session_id, root FROM session_facts WHERE root = ANY($1)
         )
-        SELECT DISTINCT session_id, NULL, NULL::timestamp, NULL, NULL, false
+        SELECT DISTINCT session_id, false
         FROM session_facts WHERE session_id = ANY($1) AND committed
-        UNION ALL
-        SELECT l.root, p.repo, p.reverted_at, p.merge_checks, dp.escape, true
+        UNION
+        SELECT l.root, true
         FROM (
           SELECT DISTINCT ids.root, e.data->>'url' AS url
           FROM events e JOIN ids ON ids.sid = e.session_id
           WHERE e.kind = 'pull_request' AND e.time >= $2
         ) l
         JOIN pull_requests p ON p.url = l.url AND p.state = 'merged'
-        LEFT JOIN delivery_production dp ON dp.repo = p.repo AND dp.sha = p.merge_commit_sha
         """,
         [ids, first]
       )
 
     {delivered, committed} = Enum.split_with(rows, &List.last/1)
-
-    deliveries =
-      delivered
-      |> Enum.group_by(&hd/1, fn [_, repo, reverted_at, checks, escape, _] ->
-        %{repo: repo, reverted_at: reverted_at, checks: checks, escape: escape}
-      end)
-      |> Map.new(fn {id, ds} ->
-        {id, {length(ds), Enum.count(ds, &Deployments.escaped?(&1, deploy_repos))}}
-      end)
-
-    {deliveries, MapSet.new(committed, &hd/1)}
+    {MapSet.new(delivered, &hd/1), MapSet.new(committed, &hd/1)}
   end
 
   @doc """
@@ -337,38 +318,29 @@ defmodule Geared.Analytics.AttentionFlow do
   @nodes %{
     "delivered" => {"Delivered sessions", :neutral},
     "committed" => {"Committed only", :neutral},
-    "none" => {"No commit", :neutral},
-    "clean" => {"Clean delivery", :neutral},
-    "escaped" => {"Reverted or failed delivery", :waste},
-    "no_delivery" => {"No delivery", :carry}
+    "none" => {"No commit", :neutral}
   }
 
-  @order ~w(steering relaying other running delivered committed none clean escaped no_delivery)
+  @order ~w(steering relaying other running delivered committed none)
 
   # The Sankey in hours from the seconds of `sweep/1`.
-  defp chart(seconds, deliveries, committed) do
+  defp chart(seconds, delivered, committed) do
     paths =
       seconds
-      |> Enum.flat_map(fn {{rank, sid}, secs} ->
-        activity = @ranks[rank]
-        hours = secs / 3600
+      |> Enum.map(fn {{rank, sid}, secs} ->
+        session =
+          cond do
+            MapSet.member?(delivered, sid) -> "delivered"
+            MapSet.member?(committed, sid) -> "committed"
+            true -> "none"
+          end
 
-        case deliveries[sid] do
-          {n, k} ->
-            [
-              {["human", activity, "delivered", "clean"], hours * (n - k) / n},
-              {["human", activity, "delivered", "escaped"], hours * k / n}
-            ]
-
-          nil ->
-            cat = if MapSet.member?(committed, sid), do: "committed", else: "none"
-            [{["human", activity, cat, "no_delivery"], hours}]
-        end
+        {["human", @ranks[rank], session], secs / 3600}
       end)
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
       |> Enum.map(fn {keys, hours} -> {keys, Enum.sum(hours)} end)
 
-    Sankey.build(paths, ["Human hours", "Activity", "Session", "Outcome"], fn
+    Sankey.build(paths, ["Human hours", "Activity", "Session"], fn
       0, _ -> %{label: "Human hours"}
       1, key -> %{label: @activities[key], rank: index(key)}
       _, key -> %{label: elem(@nodes[key], 0), tone: elem(@nodes[key], 1), rank: index(key)}

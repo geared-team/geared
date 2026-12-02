@@ -143,7 +143,6 @@ defmodule GearedWeb.PracticesLive do
   @words %{
     delivery_rate: {"deliver more often", "deliver less often"},
     cost_per_change: {"cost more per change", "cost less per change"},
-    escape_rate: {"are reverted or failed more often", "are reverted or failed less often"},
     human_time_per_delivery:
       {"take more human time per change", "take less human time per change"}
   }

@@ -264,7 +264,7 @@ defmodule Geared.Analytics.People do
   @min_hours @low_confidence[:human_hours]
 
   @doc """
-  Leverage, Cost and Slip of each person in the filters, from
+  Leverage and Cost of each person in the filters, from
   `Geared.Analytics.Overview.by_person/1`, so a person has the same
   numbers as on the person page. Every person with a session in the
   window has a row (`Geared.Analytics.Overview.blank_person/1` without a
@@ -274,7 +274,7 @@ defmodule Geared.Analytics.People do
   - `previous`: the row of the person in the previous window of the same
     length (`Geared.Analytics.previous_window/1`). Nil when the data does
     not cover that window, or when the person had no row in it.
-  - `small`: for each of `:leverage`, `:cost`, `:slip` and `:size`,
+  - `small`: for each of `:leverage`, `:cost` and `:size`,
     whether the number comes from a small sample (`small_sample/1`).
 
   `human` is the result of `human_seconds/1`, when the caller has it.
@@ -348,19 +348,16 @@ defmodule Geared.Analytics.People do
 
   - `leverage`: fewer than #{@min_deliveries} deliveries of interactive
     sessions, or fewer than #{@min_hours} human hours.
-  - `cost` and `slip`: fewer than #{@min_deliveries} deliveries.
+  - `cost`: fewer than #{@min_deliveries} deliveries.
   - `size`: fewer than #{@min_deliveries} pull requests in the median
     size (`sized`).
   """
   def small_sample(row) do
-    few = row.deliveries < @min_deliveries
-
     %{
       leverage:
         row.deliveries - row.autonomous_deliveries < @min_deliveries or
           row.human_hours < @min_hours,
-      cost: few,
-      slip: few,
+      cost: row.deliveries < @min_deliveries,
       size: row.sized < @min_deliveries
     }
   end

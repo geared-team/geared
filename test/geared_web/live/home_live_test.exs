@@ -48,7 +48,6 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#total-human_hours")
     # A ratio with a base of 0 does not show, and no headline is a dash.
     refute has_element?(view, "#total-deliveries-leverage")
-    refute has_element?(view, "#total-deliveries-escaped")
     refute has_element?(view, "#total-spend-cost_per_change")
 
     for m <- ~w(deliveries spend human_hours),
@@ -64,20 +63,19 @@ defmodule GearedWeb.HomeLiveTest do
   end
 
   test "the weeks add the edge day of both periods and show only whole weeks" do
-    day = fn d, deliveries, escaped ->
+    day = fn d, deliveries ->
       %{
         day: Date.add(~D[2026-11-01], d),
         deliveries: deliveries,
         interactive: deliveries,
-        escaped: escaped,
         spend: 10.0 * deliveries,
         hours: 1.0
       }
     end
 
     # 15 days: the period has days 7 to 14, the period before days 0 to 7.
-    now = for d <- 7..14, do: day.(d, 2, 0)
-    before = for d <- 0..7, do: day.(d, 1, if(d == 7, do: 1, else: 0))
+    now = for d <- 7..14, do: day.(d, 2)
+    before = for d <- 0..7, do: day.(d, 1)
 
     # Day 0 is not in a whole week. Day 7 is in both periods: 2 + 1
     # deliveries in 2 hours.

@@ -61,12 +61,6 @@ defmodule GearedWeb.PeopleLive do
         numeric: true,
         csv: & &1.spend_per_delivery
       },
-      %{
-        key: "slip",
-        label: "Reverted or failed share (%)",
-        numeric: true,
-        csv: &(&1.escape && &1.escape * 100)
-      },
       %{key: "size", label: "Median size (lines)", numeric: true, csv: & &1.median_size},
       %{key: "deliveries", label: "Deliveries", numeric: true, csv: & &1.deliveries},
       %{key: "hours", label: "Human hours", numeric: true, csv: & &1.human_hours},
@@ -439,7 +433,7 @@ defmodule GearedWeb.PeopleLive do
           range={@range}
         />
         <p class="mt-2 text-xs text-muted-foreground">
-          "Show outcomes" adds the changes per human hour, the cost per change, the reverted or failed share and the median size. The small bars compare each person with the largest value in the table.
+          "Show outcomes" adds the changes per human hour, the cost per change and the median size. The small bars compare each person with the largest value in the table.
         </p>
       </.card>
 

@@ -8,7 +8,7 @@ defmodule GearedWeb.HomeLive do
      three totals, Delivered, Spend and Human time, with their change. The
      ratios that give the verdict are a second line under the totals, with
      their base counts and low confidence label: the changes per human
-     hour and the reverted or failed count under Delivered, the cost per change under Spend. One freshness
+     hour under Delivered, the cost per change under Spend. One freshness
      line for the page.
   3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
   4. Focus: the top trim findings, at most one of each kind
@@ -34,7 +34,7 @@ defmodule GearedWeb.HomeLive do
   # The three totals: the metric, the ratios of its second line, the answer
   # of `GearedWeb.Answers.answers/3` with its caveats, and the link.
   @totals [
-    {:deliveries, [:leverage, :escaped], :ratio, "Open the merged pull requests"},
+    {:deliveries, [:leverage], :ratio, "Open the merged pull requests"},
     {:spend, [:cost_per_change], nil, "Open the sessions"},
     {:human_hours, [], nil, "Open where the time went"}
   ]
@@ -341,7 +341,6 @@ defmodule GearedWeb.HomeLive do
                   }
                   metric={metric}
                 />
-                <.th numeric>Survival</.th>
                 <.th numeric>Follow-up commits</.th>
               </tr>
             </thead>
@@ -378,9 +377,6 @@ defmodule GearedWeb.HomeLive do
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {Metrics.format(:cost_per_change, t.spend_per_delivery)}
-                </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
-                  {pct(t.survival)}
                 </td>
                 <td class="py-2.5 text-right tabular-nums">{pct(t.rework)}</td>
               </tr>
@@ -538,7 +534,6 @@ defmodule GearedWeb.HomeLive do
       ratio: nil,
       spend: teams.unassigned,
       spend_per_delivery: nil,
-      survival: nil,
       rework: nil
     }
   end

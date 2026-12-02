@@ -116,7 +116,7 @@ defmodule Geared.Analytics.TeamWeeksTest do
     })
   end
 
-  defp merged(session, number, merged_at, attrs \\ %{}) do
+  defp merged(session, number, merged_at) do
     Ingest.hook(
       %{
         "session_id" => session,
@@ -127,21 +127,16 @@ defmodule Geared.Analytics.TeamWeeksTest do
       %{"x-geared-agent" => "claude_code"}
     )
 
-    Geared.Fixtures.pull_request!(
-      Map.merge(
-        %{
-          url: "https://github.com/acme/api/pull/#{number}",
-          repo: "acme/api",
-          number: number,
-          state: "merged",
-          opened_at: DateTime.add(merged_at, -3600),
-          merged_at: merged_at,
-          closed_at: merged_at,
-          synced_at: DateTime.utc_now(:second)
-        },
-        attrs
-      )
-    )
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/#{number}",
+      repo: "acme/api",
+      number: number,
+      state: "merged",
+      opened_at: DateTime.add(merged_at, -3600),
+      merged_at: merged_at,
+      closed_at: merged_at,
+      synced_at: DateTime.utc_now(:second)
+    })
   end
 
   setup do
@@ -228,8 +223,8 @@ defmodule Geared.Analytics.TeamWeeksTest do
     session("p2", "platform", "cy@acme.com", 12.0, 1800, DateTime.add(at, 600))
     session("d1", "data", "bo@acme.com", 10.0, 3600, at)
     merged("p1", 1, DateTime.add(at, 9000))
-    merged("p1", 2, DateTime.add(at, 9000), %{reverted_at: DateTime.add(at, 20_000)})
-    merged("d1", 3, DateTime.add(at, 9000), %{merge_checks: "failure"})
+    merged("p1", 2, DateTime.add(at, 9000))
+    merged("d1", 3, DateTime.add(at, 9000))
     # A merge in the week before must stay out of week 1.
     session("p0", "platform", "ana@acme.com", 5.0, 600, DateTime.add(anchor, 3600))
     merged("p0", 4, DateTime.add(anchor, 7200))
@@ -247,11 +242,10 @@ defmodule Geared.Analytics.TeamWeeksTest do
       assert_in_delta row.spend, team.spend, 1.0e-9
       assert row.leverage == team.ratio
       assert row.cost == team.spend_per_delivery
-      assert row.slip == team.escape
     end
 
-    assert %{slip: 0.5, deliveries: 2} = Enum.find(rows, &(&1.team == "platform"))
-    assert %{slip: 1.0, deliveries: 1} = Enum.find(rows, &(&1.team == "data"))
+    assert %{deliveries: 2} = Enum.find(rows, &(&1.team == "platform"))
+    assert %{deliveries: 1} = Enum.find(rows, &(&1.team == "data"))
   end
 
   test "a team week of one person has its numbers", %{anchor: anchor, filters: filters} do

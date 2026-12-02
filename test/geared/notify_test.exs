@@ -88,7 +88,6 @@ defmodule Geared.NotifyTest do
       closed_at: DateTime.truncate(merged_at, :second),
       synced_at: DateTime.utc_now(:second),
       additions: 10,
-      surviving_lines: 8,
       commits_after_open: 0
     })
   end
@@ -290,7 +289,7 @@ defmodule Geared.NotifyTest do
 
            The last 7 days, compared with the 7 days before. Spend is at API list price.
 
-           Delivered: 1 (↑ 0%, within noise), 0 of 1 change reverted or failed.
+           Delivered: 1 (↑ 0%, within noise).
            Spend: $30.00 (↑ 50%).
            Human time: 0.2 h (↑ 100%).
 
@@ -298,7 +297,7 @@ defmodule Geared.NotifyTest do
            """
 
     assert findings =~ "Open the home page: #{GearedWeb.Endpoint.url()}/?range=7d&team=platform"
-    refute text =~ ~r/leverage|slip|escape/i
+    refute text =~ ~r/leverage|slip|escape|reverted/i
 
     # Home shows the same values and changes on its cards.
     {:ok, view, _html} = live(conn, ~p"/?range=7d&team=platform")
@@ -323,7 +322,6 @@ defmodule Geared.NotifyTest do
     text = "platform" |> Notify.digest() |> Notify.Digest.text()
 
     assert text =~ "Delivered: 0"
-    refute text =~ "reverted or failed"
     refute text =~ GearedWeb.Metrics.name(:leverage)
     assert text =~ "No agent pull request is linked yet."
   end

@@ -107,20 +107,4 @@ defmodule Geared.Annotations.ComparisonTest do
       assert Comparison.overlaps(a(1, "web", @at), [first, last, just_before], w) == [first]
     end
   end
-
-  describe "survival_age/2" do
-    test "takes the oldest age where both windows reach 5 pull requests" do
-      assert Comparison.survival_age(%{0 => 9, 7 => 9}, %{0 => 9, 7 => 5}) == 7
-      assert Comparison.survival_age(%{0 => 9, 7 => 9}, %{0 => 9, 7 => 4}) == 0
-    end
-
-    test "takes the age with the most pull requests when no age reaches the minimum" do
-      assert Comparison.survival_age(%{0 => 4, 7 => 3}, %{0 => 3, 7 => 2}) == 0
-    end
-
-    test "is nil when the windows share no age" do
-      assert Comparison.survival_age(%{7 => 9}, %{0 => 9}) == nil
-      assert Comparison.survival_age(%{}, %{}) == nil
-    end
-  end
 end

@@ -17,8 +17,6 @@ defmodule Geared.Analytics.Outcomes do
     merged or closed. Open pull requests are not in the rate.
   - The cost of a session is split evenly across the pull requests, or the
     issue keys, that it is linked to (`Geared.Analytics.Query.split_cost/2`).
-  - Code survival is the share of added lines that are still in the
-    default branch, for merged pull requests that Geared checked.
   """
 
   import Ecto.Query
@@ -50,13 +48,12 @@ defmodule Geared.Analytics.Outcomes do
 
     agent_prs = for r <- rows, r.pr, do: r.pr
     humans = human_prs(filters, rows |> Enum.map(& &1.repo) |> Enum.uniq())
-    survival = survival_by_pr(Enum.map(agent_prs ++ humans, & &1.id))
 
     %{
       rows: rows,
       not_synced: length(rows) - length(agent_prs),
-      agent: metrics(agent_prs, survival),
-      human: metrics(humans, survival)
+      agent: metrics(agent_prs),
+      human: metrics(humans)
     }
   end
 
@@ -96,9 +93,9 @@ defmodule Geared.Analytics.Outcomes do
   end
 
   @doc """
-  The agent and human numbers for the Slip answer. Slip counts pull
-  requests merged in the window, so both sides here count pull requests
-  by `merged_at`, not by the time they opened. The human side has the
+  The agent and human numbers of the pull requests merged in the window,
+  for the change comparison. Both sides count pull requests by
+  `merged_at`, not by the time they opened. The human side has the
   repositories of the agent side. The person of a link comes from its
   session, as in the overview.
   """
@@ -141,29 +138,14 @@ defmodule Geared.Analytics.Outcomes do
     |> Repo.all()
   end
 
-  defp survival_by_pr(ids) do
-    from(s in "pull_request_survival",
-      where: s.pull_request_id in ^ids,
-      select: {s.pull_request_id, {s.age_days, s.surviving_lines}}
-    )
-    |> Repo.all()
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-  end
-
   @doc """
   The outcome numbers of a list of pull requests. Agent and human pull
-  requests get the same rules. `survival` maps a pull request ID to its
-  `{age_days, surviving_lines}` measures.
-
-  - Review rounds are commits after the pull request opened.
-  - Reverts and merge check failures are shares of merged pull requests.
-    The merge check share counts only merged pull requests with a check
-    result.
+  requests get the same rules. Review rounds are commits after the pull
+  request opened.
   """
-  def metrics(prs, survival \\ %{}) do
+  def metrics(prs) do
     merged = Enum.filter(prs, &(&1.state == "merged"))
     reviewed = Enum.filter(prs, &(&1.reviews != nil))
-    checked = Enum.filter(merged, &checked?/1)
 
     %{
       prs: length(prs),
@@ -178,31 +160,8 @@ defmodule Geared.Analytics.Outcomes do
       median_hours_to_first_review:
         for(pr <- reviewed, pr.first_review_at, do: hours(pr.opened_at, pr.first_review_at))
         |> median(),
-      changes_requested: share(reviewed, &((&1.changes_requested || 0) > 0)),
-      reverted: share(merged, &(&1.reverted_at != nil)),
-      merge_checks_failed:
-        merged
-        |> Enum.filter(&(&1.merge_checks in ["success", "failure"]))
-        |> share(&(&1.merge_checks == "failure")),
-      survival:
-        if(checked != [],
-          do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
-        ),
-      survival_by_age: survival_by_age(merged, survival)
+      changes_requested: share(reviewed, &((&1.changes_requested || 0) > 0))
     }
-  end
-
-  defp checked?(pr),
-    do: pr.state == "merged" and pr.surviving_lines != nil and (pr.additions || 0) > 0
-
-  defp survival_by_age(merged, survival) do
-    for pr <- merged, (pr.additions || 0) > 0, {age, lines} <- Map.get(survival, pr.id, []) do
-      {age, lines, pr.additions}
-    end
-    |> Enum.group_by(&elem(&1, 0))
-    |> Map.new(fn {age, measures} ->
-      {age, Enum.sum_by(measures, &elem(&1, 1)) / Enum.sum_by(measures, &elem(&1, 2))}
-    end)
   end
 
   defp share([], _pred), do: nil

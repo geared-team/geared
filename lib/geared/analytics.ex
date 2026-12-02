@@ -301,7 +301,7 @@ defmodule Geared.Analytics do
 
   @doc """
   The 95% bootstrap interval of the change from the previous period of
-  Leverage, Cost per change and Escape rate (`GearedWeb.Metrics`), as a
+  Leverage and Cost per change (`GearedWeb.Metrics`), as a
   map from the metric to `{low, high}`, or nil without a previous period.
   Each sample draws the days of each period again with replacement, and a
   day keeps its deliveries, hours and spend together.
@@ -311,8 +311,7 @@ defmodule Geared.Analytics do
   def intervals(now, previous) do
     stats = [
       leverage: fn days -> ratio(days, :interactive, :hours) end,
-      cost_per_change: fn days -> ratio(days, :spend, :deliveries) end,
-      escape_rate: fn days -> ratio(days, :escaped, :deliveries) end
+      cost_per_change: fn days -> ratio(days, :spend, :deliveries) end
     ]
 
     groups = %{now: now.days, before: previous.days}

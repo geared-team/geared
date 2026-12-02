@@ -1,6 +1,6 @@
 defmodule Geared.Analytics.TeamWeeks do
   @moduledoc """
-  One row for each team and week: the three outcomes of the home page and
+  One row for each team and week: the outcome ratios of the home page and
   the parallel sessions of the people of the team. The change impact reads
   these rows.
 
@@ -14,8 +14,6 @@ defmodule Geared.Analytics.TeamWeeks do
   - Leverage: deliveries of interactive sessions per human hour. Nil when
     the week has no such delivery or no human time.
   - Cost: spend per delivery. Nil without a delivery or without spend.
-  - Slip: the share of the deliveries that escaped
-    (`Geared.Outcomes.Deployments.escaped?/2`). Nil without a delivery.
 
   A test compares these numbers with `Geared.Analytics.overview/1` for one
   week, so the two cannot drift apart.
@@ -38,7 +36,7 @@ defmodule Geared.Analytics.TeamWeeks do
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
   alias Geared.Analytics.{Modes, Query, Timing}
-  alias Geared.Outcomes.{Deployments, PullRequest}
+  alias Geared.Outcomes.PullRequest
 
   @week 7 * 86_400
   @buckets ~w(0 1-19 20-99 100-499 500-1999 2000+)
@@ -95,8 +93,7 @@ defmodule Geared.Analytics.TeamWeeks do
       spend: spend,
       parallel: if(human && human.active > 0, do: human.running / human.active),
       leverage: if(interactive > 0 and hours > 0, do: interactive / hours),
-      cost: if(count > 0 and spend > 0, do: spend / count),
-      slip: if(count > 0, do: Enum.count(ds, & &1.escaped) / count)
+      cost: if(count > 0 and spend > 0, do: spend / count)
     }
   end
 
@@ -156,22 +153,11 @@ defmodule Geared.Analytics.TeamWeeks do
   # merged in the window, with the session of their first link and the team
   # and the mode of that session.
   defp deliveries(filters, anchor) do
-    deploy_repos = Deployments.deploy_repos()
-
     prs =
       from(p in PullRequest,
-        left_join: dp in "delivery_production",
-        on: dp.repo == p.repo and dp.sha == p.merge_commit_sha,
         where: not is_nil(p.first_linked_at),
         where: p.merged_at >= ^filters.since and p.merged_at < ^filters.until,
-        select: %{
-          at: p.merged_at,
-          repo: p.repo,
-          reverted_at: p.reverted_at,
-          checks: p.merge_checks,
-          escape: dp.escape,
-          session_id: p.first_session_id
-        }
+        select: %{at: p.merged_at, session_id: p.first_session_id}
       )
       |> Repo.all()
 
@@ -183,7 +169,7 @@ defmodule Geared.Analytics.TeamWeeks do
     Enum.group_by(
       prs,
       &{teams[&1.session_id], Integer.floor_div(DateTime.diff(&1.at, anchor), @week)},
-      &%{mode: modes[&1.session_id], escaped: Deployments.escaped?(&1, deploy_repos)}
+      &%{mode: modes[&1.session_id]}
     )
   end
 

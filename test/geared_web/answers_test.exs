@@ -15,7 +15,6 @@ defmodule GearedWeb.AnswersTest do
         ratio: 2.0,
         spend_per_delivery: 50.0,
         idle_share: 0.25,
-        survival: 0.8,
         rework: 0.5,
         rejected: 0.1,
         median_size: 100,
@@ -112,39 +111,6 @@ defmodule GearedWeb.AnswersTest do
 
     no_cost = Answers.answers(numbers(spend: 0.0, spend_per_delivery: nil), nil, context())
     assert no_cost.friction.value == "–"
-
-    nothing = Answers.answers(numbers([]), nil, context())
-    assert nothing.slip.value == "–"
-  end
-
-  test "the answer of the changes per human hour names the repositories with deployment data" do
-    deployed =
-      numbers(
-        production: %{deliveries: 5, reached: 4, repos: ["acme/web"], repos_without: ["acme/api"]},
-        escape: 0.25,
-        escape_rules: %{production: 5, merge: 3}
-      )
-
-    a = Answers.answers(deployed, nil, context())
-    assert a.ratio.sentence =~ "4 of 5 changes in acme/web reached production"
-    assert a.ratio.sentence =~ "1 other repository has no deployment data"
-
-    none =
-      numbers(production: %{deliveries: 0, reached: 0, repos: [], repos_without: ["acme/api"]})
-
-    assert Answers.answers(none, nil, context()).ratio.sentence =~ "cannot see which changes"
-  end
-
-  test "the reverted or failed share has a value and a change, and a dash without a delivery" do
-    now = numbers(escape: 0.05)
-    a = Answers.answers(now, numbers(escape: 0.1), context())
-
-    assert a.slip.value == "5%"
-    assert a.slip.change == %{text: "↓ 5.0 pts", verdict: :noise}
-
-    b = Answers.answers(numbers(deliveries: 0, escape: nil), nil, context())
-    assert b.slip.value == "–"
-    assert b.slip.change == nil
   end
 
   test "a hook missing on some machines adds a caveat, and no previous period gives no change" do
@@ -157,8 +123,8 @@ defmodule GearedWeb.AnswersTest do
   describe "the overall answer" do
     # 20 deliveries in each period, so only the interval decides the verdict.
     defp overall(before, intervals) do
-      now = numbers(deliveries: 20, human_hours: 10.0, escape: 0.05)
-      before = Map.merge(%{now | escape: 0.1}, before)
+      now = numbers(deliveries: 20, human_hours: 10.0)
+      before = Map.merge(now, before)
 
       answers = Answers.answers(now, before, Map.put(context(), :intervals, intervals))
       Answers.overall(now, answers)
@@ -170,7 +136,7 @@ defmodule GearedWeb.AnswersTest do
       assert o.tone == :better
 
       assert o.text ==
-               "Agents delivered 20 changes for $400.00 and 10.0 h of your people. That is $50.00 for each change. Compared with the period before: more changes per human hour. The cost per change and the reverted or failed share moved too little to be sure."
+               "Agents delivered 20 changes for $400.00 and 10.0 h of your people. That is $50.00 for each change. Compared with the period before: more changes per human hour. The cost per change moved too little to be sure."
 
       assert overall(%{spend_per_delivery: 25.0}, %{cost_per_change: {0.5, 1.5}}).tone == :worse
     end
@@ -185,20 +151,22 @@ defmodule GearedWeb.AnswersTest do
       assert o.tone == :mixed
 
       assert o.text =~
-               "Compared with the period before: more changes per human hour and a higher cost per change. The reverted or failed share moved too little to be sure."
+               "Compared with the period before: more changes per human hour and a higher cost per change."
+
+      refute o.text =~ "moved too little"
 
       noise = overall(%{ratio: 1.0}, %{})
       assert noise.tone == :noise
 
       assert noise.text =~
-               "Compared with the period before, the changes per human hour, the cost per change and the reverted or failed share moved too little to be sure."
+               "Compared with the period before, the changes per human hour and the cost per change moved too little to be sure."
 
       # A ratio without a value in the period before has no change, so the
       # sentence does not name it.
       no_before = overall(%{ratio: nil}, %{})
 
       assert no_before.text =~
-               "Compared with the period before, the cost per change and the reverted or failed share moved too little to be sure."
+               "Compared with the period before, the cost per change moved too little to be sure."
     end
 
     test "without a delivery, says what Spend and Human time were and names the next step" do

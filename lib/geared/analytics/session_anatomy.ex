@@ -20,8 +20,7 @@ defmodule Geared.Analytics.SessionAnatomy do
   - Subagents: each Claude Code subagent from its start to its stop, and
     each Codex thread of the session from its first row to its last.
   - Commits and the pull requests: commits with the short SHA, and the
-    link, the merge, the close and the revert of each pull request. Survival
-    at 30 days is a fact of the merge.
+    link, the merge and the close of each pull request.
 
   The span runs from the first row of the session, or the start of an
   earlier mark, to its last row or the end of its last mark. A fact after the span, for example a merge on
@@ -305,7 +304,7 @@ defmodule Geared.Analytics.SessionAnatomy do
     end
   end
 
-  # The link of each pull request, and its merge, close and revert. The
+  # The link of each pull request, and its merge and close. The
   # facts after the span go to `later`.
   defp pull_requests(events, start, finish) do
     links =
@@ -317,8 +316,6 @@ defmodule Geared.Analytics.SessionAnatomy do
       |> Repo.all()
       |> Map.new(&{&1.url, &1})
 
-    survival = survival(Map.values(prs))
-
     facts =
       Enum.flat_map(links, fn {url, linked} ->
         name = short(url)
@@ -327,10 +324,9 @@ defmodule Geared.Analytics.SessionAnatomy do
         [{linked, "#{name} opened"}] ++
           if pr do
             [
-              pr.merged_at && {pr.merged_at, "#{name} merged#{survived(pr, survival)}"},
+              pr.merged_at && {pr.merged_at, "#{name} merged"},
               pr.state == "closed" && pr.closed_at &&
-                {pr.closed_at, "#{name} closed without a merge"},
-              pr.reverted_at && {pr.reverted_at, "#{name} reverted"}
+                {pr.closed_at, "#{name} closed without a merge"}
             ]
             |> Enum.filter(& &1)
           else
@@ -349,27 +345,6 @@ defmodule Geared.Analytics.SessionAnatomy do
        do: %{at: at, title: title}
      )}
   end
-
-  defp survival([]), do: %{}
-
-  defp survival(prs) do
-    from(s in "pull_request_survival",
-      where: s.pull_request_id in ^Enum.map(prs, & &1.id) and s.age_days == 30,
-      select: {s.pull_request_id, s.surviving_lines}
-    )
-    |> Repo.all()
-    |> Map.new()
-  end
-
-  defp survived(%{id: id, additions: additions}, survival)
-       when is_integer(additions) and additions > 0 do
-    case survival[id] do
-      nil -> ""
-      lines -> ", #{round(lines / additions * 100)}% of its lines still there at day 30"
-    end
-  end
-
-  defp survived(_pr, _survival), do: ""
 
   defp short(url) do
     case Regex.run(~r{github\.com/([^/]+/[^/]+)/pull/(\d+)}, url) do

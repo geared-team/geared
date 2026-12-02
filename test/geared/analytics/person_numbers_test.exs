@@ -66,7 +66,6 @@ defmodule Geared.Analytics.PersonNumbersTest do
       number: number,
       state: "merged",
       additions: 10,
-      surviving_lines: 8,
       commits_after_open: 0,
       opened_at: DateTime.add(now, -86_400),
       merged_at: DateTime.add(now, -3600),
@@ -102,7 +101,7 @@ defmodule Geared.Analytics.PersonNumbersTest do
     for row <- rows, row.person do
       total = Analytics.overview(Map.put(filters, :person, row.person)).total
 
-      assert Map.delete(row, :person) == Map.drop(total, [:team, :days, :repos, :escapes]),
+      assert Map.delete(row, :person) == Map.drop(total, [:team, :days]),
              row.person
     end
 
@@ -190,24 +189,23 @@ defmodule Geared.Analytics.PersonNumbersTest do
 
   test "a ratio from few deliveries or few hours is a small sample" do
     row = %{deliveries: 10, autonomous_deliveries: 0, human_hours: 10.0, sized: 10}
-    assert People.small_sample(row) == %{leverage: false, cost: false, slip: false, size: false}
+    assert People.small_sample(row) == %{leverage: false, cost: false, size: false}
 
     assert People.small_sample(%{row | deliveries: 9}) == %{
              leverage: true,
              cost: true,
-             slip: true,
              size: false
            }
 
-    # Autonomous deliveries count for Cost and Slip, not for Leverage.
+    # Autonomous deliveries count for Cost, not for Leverage.
     assert People.small_sample(%{row | deliveries: 12, autonomous_deliveries: 3}) ==
-             %{leverage: true, cost: false, slip: false, size: false}
+             %{leverage: true, cost: false, size: false}
 
     assert People.small_sample(%{row | human_hours: 9.9}).leverage
 
     # The median size counts only the pull requests with line counts.
     assert People.small_sample(%{row | deliveries: 20, sized: 9}) ==
-             %{leverage: false, cost: false, slip: false, size: true}
+             %{leverage: false, cost: false, size: true}
   end
 
   test "the previous window is empty when the data does not cover it", %{filters: filters} do

@@ -165,7 +165,7 @@ defmodule Geared.Annotations.ImpactTest do
 
     # Platform alone: 4 deliveries per hour before, 12 after. $6 for 1
     # delivery before, for 3 after.
-    [leverage, cost, _slip] = result.metrics
+    [leverage, cost] = result.metrics
 
     assert %{method: :own_history, control_teams: 1, mean_before: 4.0, mean_after: 12.0} =
              leverage

@@ -1,16 +1,15 @@
 defmodule GearedWeb.DeliveryLive do
   @moduledoc """
-  The delivery page answers one question: which agent changes merged, and which were reverted or failed?
+  The delivery page answers one question: which agent changes merged?
   It follows the page anatomy of `docs/vision.md`:
 
   1. The question, as the title.
   2. The answer: the delivered changes with their change from the period
-     before, how many were reverted or failed, and the code kept
-     (`GearedWeb.Answers.delivery/3`). These numbers come from
+     before (`GearedWeb.Answers.delivery/3`). These numbers come from
      `Geared.Analytics.period/1`, as on the home page, so both pages show
      the same values. One freshness line for the pull request sync.
-  3. Breakdown: the path from session to production, the deliveries by
-     repository, and agent and human pull requests side by side. The page
+  3. Breakdown: the path from session to merge, and agent and human pull
+     requests side by side. The page
      warns in one line under the answer when the hook coverage is low
      (`Geared.Analytics.Trim.hooks_ok?/1`). The coverage itself is on the
      data health page.
@@ -22,13 +21,8 @@ defmodule GearedWeb.DeliveryLive do
   The agent switch sets the `agent` page filter, so it filters the whole
   page. The repository switch and the dimensions of a drill link narrow
   the pull request table, and only the table: `slip` keeps the pull
-  the pull requests through one step of `Geared.Analytics.SlipFlow`, and
-  `repo` one repository. The export reads the same rows (`export/3`).
-
-  `escaped=1` shows the reverted or failed changes of the answer in place
-  of the pull request table: the escaped deliveries of
-  `Geared.Analytics.Overview` (`total.escapes`), with the reason of each. So the list has as many rows as
-  the count on this page and on the home page.
+  requests through one step of `Geared.Analytics.SlipFlow`, and `repo`
+  one repository. The export reads the same rows (`export/3`).
 
   A member sees the pull requests of the org without the sessions or the
   name of a person. Admins and leads see everything.
@@ -42,7 +36,7 @@ defmodule GearedWeb.DeliveryLive do
   alias Geared.Analytics.{SlipFlow, Trim}
   alias GearedWeb.{Answers, CostViz, Freshness, Leverage, Metrics, Table}
 
-  @dims ~w(slip escaped repo)
+  @dims ~w(slip repo)
 
   @doc "The columns of the pull request table and of its CSV export."
   def columns do
@@ -65,30 +59,11 @@ defmodule GearedWeb.DeliveryLive do
       %{key: "merge", label: "Time to merge (h)", numeric: true, csv: &merge_hours/1},
       %{key: "added", label: "Lines added", numeric: true, csv: &(&1.pr && &1.pr.additions)},
       %{key: "deleted", label: "Lines deleted", numeric: true, csv: &(&1.pr && &1.pr.deletions)},
-      %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost},
-      %{key: "survival", label: "Lines kept (%)", numeric: true, csv: &kept(&1.pr)}
+      %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost}
     ]
   end
 
-  @doc "The columns of the reverted or failed changes and of their CSV export."
-  def escape_columns do
-    [
-      %{key: "change", label: "Change", csv: & &1.url},
-      %{key: "repo", label: "Repository", csv: & &1.repo},
-      %{key: "at", label: "Merged", csv: & &1.at},
-      %{key: "why", label: "Why", csv: &why/1}
-    ]
-  end
-
-  @doc """
-  All pull requests of the page for `params`, for the CSV export. With
-  `escaped=1`, the reverted or failed changes, as on the page.
-  """
-  def export(range, access, %{"escaped" => "1"} = params) do
-    total = range |> DateRange.filters(access) |> Analytics.overview() |> Map.fetch!(:total)
-    {:ok, "reverted-or-failed", escape_columns(), escapes(total, params)}
-  end
-
+  @doc "All pull requests of the page for `params`, for the CSV export."
   def export(range, access, params) do
     rows = range |> filters(access) |> Analytics.outcomes() |> Map.fetch!(:rows)
     rows = drilled(rows, SlipFlow.flows(rows), params)
@@ -106,17 +81,6 @@ defmodule GearedWeb.DeliveryLive do
         is_nil(repo) or row.repo == repo,
         do: row
   end
-
-  # The escaped deliveries of the answer, in the repository of `params`.
-  defp escapes(total, params) do
-    repo = blank(params["repo"])
-    for e <- total.escapes, is_nil(repo) or e.repo == repo, do: e
-  end
-
-  defp why(%{reason: :reverted}), do: "Reverted"
-  defp why(%{reason: :checks_failed}), do: "Checks failed"
-  defp why(%{reason: :rolled_back}), do: "Rolled back"
-  defp why(%{reason: :failed_deployment}), do: "Failed deployment"
 
   defp table(params), do: Table.params(params, columns(), {"opened", "desc"})
 
@@ -148,10 +112,7 @@ defmodule GearedWeb.DeliveryLive do
   @impl true
   def handle_event("sync", _params, socket) do
     task =
-      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn ->
-        result = Geared.Outcomes.sync()
-        %{result | errors: result.errors ++ Geared.Outcomes.Deployments.sync().errors}
-      end)
+      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn -> Geared.Outcomes.sync() end)
 
     {:noreply, assign(socket, sync: task.ref, sync_result: nil)}
   end
@@ -204,8 +165,6 @@ defmodule GearedWeb.DeliveryLive do
 
     assign(socket,
       answer: Answers.delivery(total, period.previous, period.context),
-      total: total,
-      escapes: escapes(total, socket.assigns.drill),
       waste: data.waste,
       coverage: period.overview.coverage,
       findings:
@@ -233,7 +192,7 @@ defmodule GearedWeb.DeliveryLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Delivery
-        <:line>Which agent changes merged, and which were reverted or failed?</:line>
+        <:line>Which agent changes merged?</:line>
         <:actions>
           <.button id="sync-button" phx-click="sync" disabled={@sync != nil} variant="primary">
             {if @sync, do: "Reading GitHub…", else: "Sync with GitHub"}
@@ -253,12 +212,9 @@ defmodule GearedWeb.DeliveryLive do
             change={@answer.change}
             class="align-middle"
           />
-          {@answer.rest}
         </p>
         <.how id="answer-base" class="max-w-4xl">
           <p>{Metrics.label(:deliveries)}.</p>
-          <p>{Metrics.label(:escaped)}.</p>
-          <p>{Metrics.label(:code_kept)}.</p>
         </.how>
         <p
           :if={!Trim.hooks_ok?(@coverage)}
@@ -282,7 +238,7 @@ defmodule GearedWeb.DeliveryLive do
         </p>
       </section>
 
-      <.card id="funnel" title="From session to production">
+      <.card id="funnel" title="From session to merge">
         <div class="space-y-3">
           <div :for={stage <- @d.funnel}>
             <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
@@ -309,7 +265,7 @@ defmodule GearedWeb.DeliveryLive do
             </div>
           </div>
         </div>
-        <dl id="lead-times" class="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-4">
+        <dl id="lead-times" class="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
           <div
             :for={
               {id, label, value, hint} <- [
@@ -317,9 +273,7 @@ defmodule GearedWeb.DeliveryLive do
                  nil},
                 {"lead-commit-pr", "First commit to pull request", @d.lead_times.commit_to_pr,
                  "pull requests with an agent commit"},
-                {"lead-pr-merge", "Pull request to merge", @d.lead_times.pr_to_merge, nil},
-                {"lead-production", "First commit to production", @d.lead_times.to_production,
-                 "repositories with production deployments"}
+                {"lead-pr-merge", "Pull request to merge", @d.lead_times.pr_to_merge, nil}
               ]
             }
             id={id}
@@ -348,89 +302,6 @@ defmodule GearedWeb.DeliveryLive do
 
       <Leverage.trim :if={@findings != []} findings={@findings} title="What to do" />
 
-      <.card id="production" title="Delivered changes and production">
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Repository</.th>
-                <.th numeric>{Metrics.name(:deliveries)}</.th>
-                <.th numeric>Reached production</.th>
-                <.th numeric>{Metrics.name(:escaped)}</.th>
-                <.th>Rule for reverted or failed</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr
-                :for={r <- @total.repos}
-                id={"production-#{String.replace(r.repo, ~r/[^\w-]/, "-")}"}
-                class="border-t border-border"
-              >
-                <td class="py-2.5 pr-4">
-                  <.link
-                    navigate={Filters.path(@range, @access, "/sessions", repo: r.repo)}
-                    class="hover:text-accent-ink hover:underline"
-                  >
-                    {r.repo}
-                  </.link>
-                </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{r.deliveries}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
-                  <%= if r.deployed do %>
-                    {r.reached}
-                    <span class="text-muted-foreground">
-                      ({share_label(r.reached, r.deliveries)})
-                    </span>
-                  <% else %>
-                    <span class="text-muted-foreground">no deployments</span>
-                  <% end %>
-                </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
-                  <.link
-                    :if={r.escaped > 0}
-                    id={"escaped-#{String.replace(r.repo, ~r/[^\w-]/, "-")}"}
-                    patch={
-                      Filters.path(@range, @access, "/delivery#pull-requests",
-                        escaped: "1",
-                        repo: r.repo
-                      )
-                    }
-                    class="font-semibold underline decoration-border underline-offset-2 hover:text-accent-ink"
-                  >
-                    {r.escaped}
-                  </.link>
-                  <span :if={r.escaped == 0}>0</span>
-                </td>
-                <td class="py-2.5 text-xs text-muted-foreground">
-                  {if r.deployed,
-                    do: "Reverted after production, or a failed or rolled back deployment",
-                    else: "Reverted, or failed checks on the merged commit"}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@total.repos == []}>
-            No agent pull request merged in this range.
-          </.empty>
-        </div>
-        <p class="mt-3 text-xs text-muted-foreground">
-          The changes of the answer above, by repository.
-          <.link
-            :if={@total.escaped > 0}
-            id="escaped-link"
-            patch={Filters.path(@range, @access, "/delivery#pull-requests", escaped: "1")}
-            class="font-medium text-accent-ink hover:underline"
-          >
-            See the {@total.escaped} reverted or failed.
-          </.link>
-        </p>
-        <.how id="production-how">
-          <p>
-            The rows have the agent pull requests merged in this range. Production comes from GitHub deployments to the environments in GEARED_PRODUCTION_ENVIRONMENTS (default: production). A repository without them shows no production numbers.
-          </p>
-        </.how>
-      </.card>
-
       <.card id="baseline" title="Agent and human pull requests">
         <.compare
           :if={@o.human.prs > 0}
@@ -451,10 +322,7 @@ defmodule GearedWeb.DeliveryLive do
         </.how>
       </.card>
 
-      <.card
-        id="pull-requests"
-        title={if(@drill["escaped"] == "1", do: "Reverted or failed changes", else: "Pull requests")}
-      >
+      <.card id="pull-requests" title="Pull requests">
         <div class="mb-3 flex flex-wrap items-center gap-3">
           <.pill_group>
             <.pill
@@ -493,54 +361,7 @@ defmodule GearedWeb.DeliveryLive do
             page_filters={false}
           />
         </div>
-        <div :if={@drill["escaped"] == "1"} id="escaped-changes">
-          <div class="mb-3">
-            <Table.tools
-              for="escaped-table"
-              export="pull-requests"
-              range={@range}
-              total={length(@escapes)}
-            />
-          </div>
-          <div class="overflow-x-auto">
-            <table id="escaped-table" class="w-full text-sm">
-              <thead>
-                <tr>
-                  <.th :for={c <- escape_columns()}>{c.label}</.th>
-                </tr>
-              </thead>
-              <tbody class="text-xs">
-                <tr :for={e <- @escapes} class="border-t border-border">
-                  <td class="py-2.5 pr-4">
-                    <a
-                      href={e.url}
-                      target="_blank"
-                      rel="noopener"
-                      class="hover:text-accent-ink"
-                    >
-                      {String.replace_prefix(e.url, "https://github.com/", "")}
-                    </a>
-                    <.link
-                      :if={@access.visible == :all and e.session_id}
-                      navigate={~p"/sessions/#{e.session_id}"}
-                      class="ml-2 font-mono text-[11px] text-muted-foreground hover:text-accent-ink"
-                    >
-                      {String.slice(e.session_id, 0, 8)}
-                    </.link>
-                  </td>
-                  <td class="py-2.5 pr-4">{e.repo}</td>
-                  <td class="py-2.5 pr-4 text-muted-foreground">{ago(e.at)}</td>
-                  <td class="py-2.5">{why(e)}</td>
-                </tr>
-              </tbody>
-            </table>
-            <.empty :if={@escapes == []}>No change was reverted or failed in this range.</.empty>
-          </div>
-          <p class="mt-3 text-xs text-muted-foreground">
-            The merged pull requests of the answer that were reverted or failed.
-          </p>
-        </div>
-        <div :if={@drill["escaped"] != "1"}>
+        <div>
           <p :if={@o.not_synced > 0} class="mb-3 text-sm text-muted-foreground">
             {@o.not_synced} pull requests have no GitHub data yet. Click "Sync with GitHub".
           </p>
@@ -598,11 +419,8 @@ defmodule GearedWeb.DeliveryLive do
                   <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                     {(row.pr && row.pr.deletions) || "–"}
                   </td>
-                  <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
-                    {if row.cost, do: usd(row.cost), else: "–"}
-                  </td>
                   <td class="py-2.5 text-right text-xs tabular-nums">
-                    {kept(row.pr) || "–"}
+                    {if row.cost, do: usd(row.cost), else: "–"}
                   </td>
                 </tr>
               </tbody>
@@ -625,7 +443,7 @@ defmodule GearedWeb.DeliveryLive do
           </p>
           <.how id="pull-requests-how">
             <p>
-              Cost: the cost of each session split evenly across its pull requests. Lines kept: the added lines that git blame still gives to the pull request in the main branch.
+              Cost: the cost of each session split evenly across its pull requests.
             </p>
           </.how>
         </div>
@@ -681,8 +499,6 @@ defmodule GearedWeb.DeliveryLive do
   end
 
   defp baseline_rows(agent, human) do
-    ages = (Map.keys(agent.survival_by_age) ++ Map.keys(human.survival_by_age)) |> Enum.uniq()
-
     [
       {"Merge rate", agent.merge_rate, human.merge_rate, :share},
       {"Median time to merge", agent.median_hours_to_merge, human.median_hours_to_merge, :hours},
@@ -691,16 +507,8 @@ defmodule GearedWeb.DeliveryLive do
       {"Reviews per pull request", agent.reviews_per_pr, human.reviews_per_pr, :number},
       {"Median time to first review", agent.median_hours_to_first_review,
        human.median_hours_to_first_review, :hours},
-      {"Changes requested", agent.changes_requested, human.changes_requested, :share},
-      {"Reverted", agent.reverted, human.reverted, :share},
-      {"Checks failed on the merge commit", agent.merge_checks_failed, human.merge_checks_failed,
-       :share},
-      {"Added lines still in the main branch", agent.survival, human.survival, :share}
-    ] ++
-      for age <- Enum.sort(ages) do
-        {"Lines still there after #{age} days", agent.survival_by_age[age],
-         human.survival_by_age[age], :share}
-      end
+      {"Changes requested", agent.changes_requested, human.changes_requested, :share}
+    ]
   end
 
   defp format(value, :share), do: percent(value)
@@ -735,11 +543,6 @@ defmodule GearedWeb.DeliveryLive do
   defp hours(h) when h < 48, do: "#{Float.round(h * 1.0, 1)} h"
   defp hours(h), do: "#{Float.round(h / 24, 1)} d"
 
-  defp kept(%{surviving_lines: lines, additions: added}) when is_integer(lines) and added > 0,
-    do: round(lines / added * 100)
-
-  defp kept(_pr), do: nil
-
   defp capped([]), do: ""
 
   defp capped(repos),
@@ -755,11 +558,7 @@ defmodule GearedWeb.DeliveryLive do
   # `SlipFlow`.
   defp labels(query) do
     slip = query["slip"]
-
-    %{
-      {"escaped", "1"} => "yes",
-      {"slip", slip} => if(slip in SlipFlow.node_keys(), do: SlipFlow.node_label(slip))
-    }
+    %{{"slip", slip} => if(slip in SlipFlow.node_keys(), do: SlipFlow.node_label(slip))}
   end
 
   # The sessions list has the rows of these funnel steps. The commits of

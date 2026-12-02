@@ -32,8 +32,7 @@ defmodule GearedWeb.Filters do
     "repo" => "Repository",
     "mode" => "Mode",
     "outcome" => "Outcome",
-    "slip" => "Step",
-    "escaped" => "Reverted or failed"
+    "slip" => "Step"
   }
 
   @doc """

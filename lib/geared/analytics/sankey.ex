@@ -11,7 +11,7 @@ defmodule Geared.Analytics.Sankey do
   "carry" node, for example "Not merged".
 
   `node` gives the look of each node: `node.(column, key)` returns a map
-  with `label`, and optionally `tone` (`:waste`, `:carry` or the default
+  with `label`, and optionally `tone` (`:carry` or the default
   `:neutral`), `href` and `rank` (lower first; nodes without a rank follow
   by value, largest first).
   """

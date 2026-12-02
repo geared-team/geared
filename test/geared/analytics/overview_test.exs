@@ -88,8 +88,8 @@ defmodule Geared.Analytics.OverviewTest do
     opened("p1", 1)
     opened("p1", 2)
     opened("d1", 3)
-    pr(1, "merged", %{additions: 10, surviving_lines: 9, commits_after_open: 0})
-    pr(2, "merged", %{additions: 10, surviving_lines: 7, commits_after_open: 2})
+    pr(1, "merged", %{additions: 10, commits_after_open: 0})
+    pr(2, "merged", %{additions: 10, commits_after_open: 2})
     pr(3, "closed", %{})
 
     %{
@@ -97,14 +97,13 @@ defmodule Geared.Analytics.OverviewTest do
     }
   end
 
-  test "computes ratio, spend per change and slip in total and by team", %{filters: filters} do
+  test "computes ratio, spend per change and rework in total and by team", %{filters: filters} do
     o = Analytics.overview(filters)
 
     assert %{deliveries: 2, spend: 40.0} = o.total
     assert_in_delta o.total.human_hours, 0.5, 0.001
     assert_in_delta o.total.ratio, 4.0, 0.001
     assert o.total.spend_per_delivery == 20.0
-    assert o.total.survival == 0.8
     assert o.total.rework == 0.5
     assert_in_delta o.total.rejected, 1 / 3, 0.001
 
@@ -166,20 +165,6 @@ defmodule Geared.Analytics.OverviewTest do
     assert %{deliveries: 3, autonomous_deliveries: 1, sized: 0} = total
     assert_in_delta total.ratio, 4.0, 0.001
     assert total.spend_per_delivery == 15.0
-  end
-
-  test "escape counts merged pull requests that were reverted or failed the merge checks", %{
-    filters: filters
-  } do
-    Repo.update_all(from(p in PullRequest, where: p.number == 1), set: [merge_checks: "failure"])
-    Repo.update_all(from(p in PullRequest, where: p.number == 2), set: [merge_checks: "success"])
-    assert Analytics.overview(filters).total.escape == 0.5
-
-    Repo.update_all(from(p in PullRequest, where: p.number == 2),
-      set: [reverted_at: DateTime.utc_now(:second)]
-    )
-
-    assert Analytics.overview(filters).total.escape == 1.0
   end
 
   test "the agent pull requests count reviews, changes requested and the wait for the first review",

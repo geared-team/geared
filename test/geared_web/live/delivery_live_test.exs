@@ -248,8 +248,7 @@ defmodule GearedWeb.DeliveryLiveTest do
     refute has_element?(view, "#finding-hook-coverage")
   end
 
-  test "a merged pull request in a repository without deployments shows the merge rule, and a direct push does not count",
-       %{conn: conn} do
+  test "a merged pull request counts as a delivery, and a direct push does not", %{conn: conn} do
     now = DateTime.utc_now(:second)
 
     headers = %{
@@ -276,7 +275,6 @@ defmodule GearedWeb.DeliveryLiveTest do
       state: "merged",
       opened_at: DateTime.add(now, -7200),
       merged_at: DateTime.add(now, -3600),
-      merge_checks: "failure",
       synced_at: now
     })
 
@@ -295,14 +293,14 @@ defmodule GearedWeb.DeliveryLiveTest do
       sha: "a07bb86e93222e276ea5f7b40607a5ed925b2f96",
       session_id: "s2",
       committed_at: DateTime.add(now, -60),
-      checks: "failure",
       synced_at: now
     })
 
     {:ok, view, _html} = live(conn, ~p"/delivery")
-
-    assert has_element?(view, "#production-acme-api", "no deployments")
-    assert has_element?(view, "#production-acme-api", "failed checks")
     assert has_element?(view, "#answer-text", "Agents delivered 1 change to the main branch.")
+
+    # An old link to the reverted or failed changes opens the pull requests.
+    {:ok, view, _html} = live(conn, ~p"/delivery?escaped=1")
+    assert has_element?(view, "#pull-request-table", "acme/api#7")
   end
 end

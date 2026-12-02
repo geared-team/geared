@@ -1,6 +1,6 @@
 defmodule Geared.Annotations.Impact do
   @moduledoc """
-  The weekly Leverage, Cost and Slip of the teams that had a change,
+  The weekly Leverage and Cost of the teams that had a change,
   against the teams that did not have it in the same weeks: a difference
   in differences. Without enough comparison teams, against the weeks of
   the same teams before the change: own history.
@@ -58,8 +58,7 @@ defmodule Geared.Annotations.Impact do
   # {key, metric of `GearedWeb.Metrics`, unit}
   @metrics [
     leverage: {:leverage, :ratio},
-    cost: {:cost_per_change, :usd},
-    slip: {:escape_rate, :share}
+    cost: {:cost_per_change, :usd}
   ]
 
   @doc "The metrics of the effect: `{key, name, base, unit}`, with the names of the registry."

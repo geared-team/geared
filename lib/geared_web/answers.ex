@@ -34,10 +34,7 @@ defmodule GearedWeb.Answers do
         ratio(now, previous, context)
         |> finish(:leverage, now, change)
         |> Map.put_new(:caveat, caveat),
-      friction: now |> friction() |> finish(:cost_per_change, now, change),
-      slip:
-        %{value: Metrics.format(:escape_rate, Map.get(now, :escape))}
-        |> finish(:escape_rate, now, change)
+      friction: now |> friction() |> finish(:cost_per_change, now, change)
     }
   end
 
@@ -46,25 +43,22 @@ defmodule GearedWeb.Answers do
   @moves [
     ratio:
       {"changes per human hour", "more changes per human hour", "fewer changes per human hour"},
-    friction: {"cost per change", "a lower cost per change", "a higher cost per change"},
-    slip:
-      {"reverted or failed share", "a smaller share of reverted or failed changes",
-       "a larger share of reverted or failed changes"}
+    friction: {"cost per change", "a lower cost per change", "a higher cost per change"}
   ]
 
   @doc """
   The overall answer of the home page, from `total`, the overview total of
-  the window, and the three answers of `answers/3`. It leads with the
+  the window, and the two answers of `answers/3`. It leads with the
   three totals, Delivered, Spend and Human time, then gives the cost of
   each change. Without a delivery, it names the next step: the sentence of
   the answer of the changes per human hour, such as "Set
   GEARED_GITHUB_TOKEN". Then it says
   which ratios changed against the period before. The tone, from the
-  change verdicts of the three answers, is:
+  change verdicts of the two answers, is:
 
   - `:better`: at least one ratio is better and none is worse.
   - `:worse`: at least one ratio is worse and none is better.
-  - `:mixed`: one ratio is better and another is worse.
+  - `:mixed`: one ratio is better and the other is worse.
   - `:noise`: every change is within noise.
   - `:none`: no ratio has a change.
   """
@@ -105,12 +99,11 @@ defmodule GearedWeb.Answers do
   The answer of the delivery page, from the overview total of the window,
   the total of the period before (or nil) and the context of `answers/3`.
   `lead` says the delivered changes, `change` is their change of
-  `GearedWeb.Metrics.change/4` (or nil), and `rest` says how many were
-  reverted or failed and how much code the merged pull requests kept (or
-  nil). Without a delivery, `lead` says why and what to do.
+  `GearedWeb.Metrics.change/4` (or nil). Without a delivery, `lead` says
+  why and what to do.
   """
   def delivery(%{deliveries: 0} = now, previous, context),
-    do: %{lead: ratio(now, previous, context).sentence, change: nil, rest: nil}
+    do: %{lead: ratio(now, previous, context).sentence, change: nil}
 
   def delivery(now, previous, _context) do
     change =
@@ -119,27 +112,8 @@ defmodule GearedWeb.Answers do
           noise: Metrics.few?(:deliveries, now) or Metrics.few?(:deliveries, previous)
         )
 
-    kept =
-      now.survival &&
-        "#{Metrics.format(:code_kept, now.survival)} of the lines that #{pull_requests(now.survival_checked)} added are still in the main branch."
-
-    rest =
-      [
-        "#{now.escaped} of #{now.deliveries} (#{Metrics.format(:escape_rate, now.escape)}) were reverted or failed.",
-        kept
-      ]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.join(" ")
-
-    %{
-      lead: "Agents delivered #{changes(now.deliveries)} to the main branch.",
-      change: change,
-      rest: rest
-    }
+    %{lead: "Agents delivered #{changes(now.deliveries)} to the main branch.", change: change}
   end
-
-  defp pull_requests(1), do: "1 merged agent pull request"
-  defp pull_requests(n), do: "#{n} merged agent pull requests"
 
   # The ratios with a change: what got better or worse, then the ratios
   # whose change is within noise.
@@ -166,7 +140,7 @@ defmodule GearedWeb.Answers do
   defp join([one]), do: one
   defp join(list), do: Enum.join(Enum.drop(list, -1), ", ") <> " and " <> List.last(list)
 
-  @fields %{leverage: :ratio, cost_per_change: :spend_per_delivery, escape_rate: :escape}
+  @fields %{leverage: :ratio, cost_per_change: :spend_per_delivery}
 
   # The metric, its change and its low confidence label. An answer without
   # a value ("–") has neither.
@@ -211,10 +185,10 @@ defmodule GearedWeb.Answers do
     )
   end
 
-  defp ratio(%{deliveries: n, autonomous_deliveries: n} = now, _previous, _context) do
+  defp ratio(%{deliveries: n, autonomous_deliveries: n}, _previous, _context) do
     answer(
       "#{n} delivered",
-      "#{changes(n)} delivered, all from autonomous sessions, so there are no changes per human hour. An autonomous session has no person in it.#{production(now)}"
+      "#{changes(n)} delivered, all from autonomous sessions, so there are no changes per human hour. An autonomous session has no person in it."
     )
   end
 
@@ -223,7 +197,7 @@ defmodule GearedWeb.Answers do
 
     answer(
       "#{interactive} delivered",
-      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and there are no changes per human hour.#{autonomous(now)}#{production(now)}"
+      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and there are no changes per human hour.#{autonomous(now)}"
     )
   end
 
@@ -231,7 +205,7 @@ defmodule GearedWeb.Answers do
     %{
       value: Metrics.format(:leverage, now.ratio),
       sentence:
-        "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human time: #{deliveries_per_hour(now.ratio)} per hour.#{autonomous(now)}#{production(now)}",
+        "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human time: #{deliveries_per_hour(now.ratio)} per hour.#{autonomous(now)}",
       size: size(now, previous)
     }
   end
@@ -269,29 +243,6 @@ defmodule GearedWeb.Answers do
   defp autonomous(%{autonomous_deliveries: n}),
     do:
       " Autonomous sessions delivered #{changes(n)} more. The changes per human hour do not count them."
-
-  # Only repositories that report deployments to GitHub can show what
-  # reached production, so the sentence names them.
-  defp production(%{production: %{repos: [], deliveries: 0}}),
-    do:
-      " No repository of these changes reports production deployments to GitHub, so Geared cannot see which changes reached production."
-
-  defp production(%{production: p}) do
-    others =
-      case length(p.repos_without) do
-        0 -> ""
-        1 -> " 1 other repository has no deployment data."
-        n -> " #{n} other repositories have no deployment data."
-      end
-
-    " #{p.reached} of #{p.deliveries} changes in #{repos(p.repos)} reached production.#{others}"
-  end
-
-  defp production(_now), do: ""
-
-  defp repos([repo]), do: repo
-  defp repos(list) when length(list) <= 3, do: Enum.join(list, ", ")
-  defp repos(list), do: "#{length(list)} repositories with deployment data"
 
   # A cost per change without spend or without a delivery is undefined, so
   # the value is "–".

@@ -4,7 +4,7 @@ defmodule GearedWeb.MetricsTest do
   alias GearedWeb.Metrics
 
   test "a rate changes in percentage points, and other values in percent" do
-    assert Metrics.change(:escape_rate, 0.06, 0.04).text == "↑ 2.0 pts"
+    assert Metrics.change(:tool_failure_rate, 0.06, 0.04).text == "↑ 2.0 pts"
     assert Metrics.change(:leverage, 0.18, 0.12).text == "↑ 50%"
     assert Metrics.change(:cost_per_change, 3.0, 4.0).text == "↓ 25%"
     assert Metrics.change(:leverage, 0.2, 0) == nil
@@ -15,7 +15,10 @@ defmodule GearedWeb.MetricsTest do
     evidence = [interval: {0.01, 0.1}]
 
     assert Metrics.change(:leverage, 0.18, 0.12, evidence).verdict == :better
-    assert Metrics.change(:escape_rate, 0.06, 0.04, interval: {0.01, 0.03}).verdict == :worse
+
+    assert Metrics.change(:tool_failure_rate, 0.06, 0.04, interval: {0.01, 0.03}).verdict ==
+             :worse
+
     assert Metrics.change(:cost_per_change, 3.0, 4.0, interval: {-2.0, -0.5}).verdict == :better
 
     # The interval includes 0, there is no interval, or a period has few events.

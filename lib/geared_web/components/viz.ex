@@ -3,7 +3,7 @@ defmodule GearedWeb.Viz do
   Charts rendered as SVG on the server, like `GearedWeb.Charts`.
 
   - `sankey/1`: flows in columns of nodes (`Geared.Analytics.Sankey`),
-    with waste nodes in orange and a table view.
+    with a table view.
   """
 
   use Phoenix.Component
@@ -13,7 +13,6 @@ defmodule GearedWeb.Viz do
   attr :label, :string, required: true, doc: "the name of the chart for screen readers"
   attr :format, :any, required: true, doc: "a function that formats a value"
   attr :height, :integer, default: 280
-  attr :waste, :string, default: "No lasting code", doc: "the name of the orange nodes"
 
   def sankey(assigns) do
     %{columns: columns, links: links, total: total} = assigns.chart
@@ -74,7 +73,7 @@ defmodule GearedWeb.Viz do
         <path
           :for={band <- @bands}
           d={band.path}
-          style={"fill: #{band.color}; opacity: 0.3"}
+          style="fill: var(--chart-1); opacity: 0.3"
           class="transition-opacity hover:opacity-60"
         >
           <title>{band.from} to {band.to}: {@format.(band.value)}</title>
@@ -98,15 +97,12 @@ defmodule GearedWeb.Viz do
             fill="none"
           />
           <a :if={l.href} href={l.href} class="group">
-            <.sankey_label l={l} node_w={@node_w} format={@format} waste={@waste} />
+            <.sankey_label l={l} node_w={@node_w} format={@format} />
           </a>
-          <.sankey_label :if={!l.href} l={l} node_w={@node_w} format={@format} waste={@waste} />
+          <.sankey_label :if={!l.href} l={l} node_w={@node_w} format={@format} />
         </g>
       </svg>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>
-          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-warning" />{@waste}
-        </span>
         <span>
           <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Other
         </span>
@@ -135,9 +131,6 @@ defmodule GearedWeb.Viz do
                   {r.node.label}
                 </a>
                 <span :if={!r.node.href}>{r.node.label}</span>
-                <span :if={r.node.tone == :waste} class="text-muted-foreground">
-                  ({String.downcase(@waste)})
-                </span>
               </td>
               <td class="py-1 pr-3 text-right tabular-nums">{@format.(r.node.value)}</td>
               <td class="py-1 text-right tabular-nums">{round(r.node.share * 100)}%</td>
@@ -152,7 +145,6 @@ defmodule GearedWeb.Viz do
   attr :l, :map, required: true
   attr :node_w, :integer, required: true
   attr :format, :any, required: true
-  attr :waste, :string, required: true
 
   defp sankey_label(assigns) do
     ~H"""
@@ -176,21 +168,13 @@ defmodule GearedWeb.Viz do
       stroke-linejoin="round"
       class="fill-muted-foreground stroke-card"
     >
-      {@format.(@l.value)} · {round(@l.share * 100)}%{if @l.tone == :waste,
-        do: " · #{String.downcase(@waste)}"}
+      {@format.(@l.value)} · {round(@l.share * 100)}%
     </text>
     """
   end
 
-  defp node_color(:waste), do: "var(--warning)"
   defp node_color(:carry), do: "var(--border)"
   defp node_color(_), do: "var(--muted-foreground)"
-
-  # A band is orange when it leads into or out of waste, else it has the
-  # first chart color.
-  defp band_color(a, c) do
-    if :waste in [a.tone, c.tone], do: "var(--warning)", else: "var(--chart-1)"
-  end
 
   defp stack(nodes, scale, gap) do
     {placed, _} =
@@ -231,7 +215,6 @@ defmodule GearedWeb.Viz do
       %{
         path:
           "M#{x0},#{y0} C#{mid},#{y0} #{mid},#{y1} #{x1},#{y1} L#{x1},#{y1 + thick} C#{mid},#{y1 + thick} #{mid},#{y0 + thick} #{x0},#{y0 + thick} Z",
-        color: band_color(a, c),
         from: a.label,
         to: c.label,
         value: l.value

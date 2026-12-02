@@ -1,12 +1,11 @@
 defmodule Geared.Analytics.Overview do
   @moduledoc """
-  The three numbers of the home page, for one window, in total and by team.
+  The numbers of the home page, for one window, in total and by team.
 
   - Leverage: deliveries per hour of human attention.
   - Cost: agent spend per delivery.
-  - Slip: the escape rate of the deliveries, then how much of the delivered
-    code survives, how many pull requests needed follow-up commits, and how
-    many were closed without a merge.
+  - Rework: how many pull requests needed follow-up commits, and how many
+    were closed without a merge.
 
   Definitions:
 
@@ -19,14 +18,6 @@ defmodule Geared.Analytics.Overview do
   - Leverage counts only the deliveries of interactive sessions. A delivery
     from an autonomous session (`Geared.Analytics.Modes`) had no person in
     its session, so it is in `autonomous_deliveries` and not in the ratio.
-  - Escape has one rule for each repository. A repository with a
-    successful production deployment uses the production rule: reverted
-    after it reached production, or in a failed or rolled back deployment.
-    The other repositories use the merge rule: reverted on the default
-    branch, or the checks on the merge commit failed. `escaped` is the count of the escaped deliveries, and `escape`
-    is that count divided by the deliveries, so the two always agree.
-    `total.escapes` lists the same deliveries with the reason
-    (`Geared.Outcomes.Deployments.escape/2`), for the drill of the count.
   - The size of a delivery is the lines added plus the lines deleted of a
     merged pull request. `median_size` is the median over the deliveries
     of interactive sessions with line counts, the deliveries of Leverage,
@@ -48,7 +39,7 @@ defmodule Geared.Analytics.Overview do
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
   alias Geared.Analytics.{Delivery, Stats, Timing}
-  alias Geared.Outcomes.{Deployments, PullRequest}
+  alias Geared.Outcomes.PullRequest
 
   @doc """
   The numbers for one window: `total` and a list of `teams`. `human` is the
@@ -57,13 +48,12 @@ defmodule Geared.Analytics.Overview do
 
   When `human` also has `days`, a map from each UTC day of the window to
   its human seconds, `total.days` has one row for each of these days: the
-  deliveries, the deliveries of interactive sessions, the escaped
-  deliveries, the spend and the human hours of the day. The rows add up to
+  deliveries, the deliveries of interactive sessions, the spend and the
+  human hours of the day. The rows add up to
   the total. `Geared.Analytics.period/1` resamples them for the interval
   of a change. Without `days`, `total.days` is nil.
   """
   def overview(filters, human \\ nil) do
-    deploy_repos = Deployments.deploy_repos()
     delivered = linked_prs(filters, :merged_at)
     resolved = linked_prs(filters, :resolved_at)
     teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id), filters)
@@ -86,8 +76,7 @@ defmodule Geared.Analytics.Overview do
           Enum.filter(deliveries, &(&1.team == team)),
           Map.get(human.teams, team, 0.0),
           Map.get(spend, team, 0.0),
-          Enum.filter(resolved, &(&1.team == team)),
-          deploy_repos
+          Enum.filter(resolved, &(&1.team == team))
         )
       end)
 
@@ -97,25 +86,19 @@ defmodule Geared.Analytics.Overview do
         deliveries,
         human.total,
         spend |> Map.values() |> Enum.sum(),
-        resolved,
-        deploy_repos
+        resolved
       )
 
-    days = human[:days] && days(human.days, deliveries, spend_rows, deploy_repos)
+    days = human[:days] && days(human.days, deliveries, spend_rows)
 
     %{
-      total:
-        Map.merge(total, %{
-          days: days,
-          repos: repos(deliveries, deploy_repos),
-          escapes: escapes(deliveries, deploy_repos)
-        }),
+      total: Map.put(total, :days, days),
       teams: team_rows,
       coverage: Delivery.hook_coverage(filters)
     }
   end
 
-  defp days(human_days, deliveries, spend_rows, deploy_repos) do
+  defp days(human_days, deliveries, spend_rows) do
     by_day = Enum.group_by(deliveries, &DateTime.to_date(&1.at))
 
     spend =
@@ -130,58 +113,17 @@ defmodule Geared.Analytics.Overview do
         day: day,
         deliveries: length(delivered),
         interactive: Enum.count(delivered, &(&1.mode != :autonomous)),
-        escaped: Enum.count(delivered, &Deployments.escaped?(&1, deploy_repos)),
         spend: Map.get(spend, day, 0.0),
         hours: seconds / 3600
       }
     end
   end
 
-  # The deliveries of each repository, with the rule that decides there
-  # whether a delivery was reverted or failed: the production rule for a
-  # repository with production deployments, else the merge rule.
-  defp repos(deliveries, deploy_repos) do
-    deliveries
-    |> Enum.group_by(& &1.repo)
-    |> Enum.map(fn {repo, list} ->
-      deployed = MapSet.member?(deploy_repos, repo)
-
-      %{
-        repo: repo,
-        deliveries: length(list),
-        deployed: deployed,
-        reached: if(deployed, do: Enum.count(list, & &1.reached_at)),
-        escaped: Enum.count(list, &Deployments.escaped?(&1, deploy_repos))
-      }
-    end)
-    |> Enum.sort_by(&{not &1.deployed, -&1.deliveries, &1.repo})
-  end
-
-  # The escaped deliveries, each with the reason of
-  # `Geared.Outcomes.Deployments.escape/2`, newest first. `escaped` of
-  # `numbers/7` counts the same deliveries with the same rule.
-  defp escapes(deliveries, deploy_repos) do
-    for d <- Enum.sort_by(deliveries, & &1.at, {:desc, DateTime}),
-        reason = Deployments.escape(d, deploy_repos),
-        do: Map.put(d, :reason, reason)
-  end
-
-  defp numbers(team, deliveries, human_seconds, spend, resolved, deploy_repos) do
+  defp numbers(team, deliveries, human_seconds, spend, resolved) do
     count = length(deliveries)
-    escaped = Enum.count(deliveries, &Deployments.escaped?(&1, deploy_repos))
     autonomous = Enum.count(deliveries, &(&1.mode == :autonomous))
-    deployed = Enum.filter(deliveries, &MapSet.member?(deploy_repos, &1.repo))
-
-    {with_data, without_data} =
-      deliveries
-      |> Enum.map(& &1.repo)
-      |> Enum.uniq()
-      |> Enum.sort()
-      |> Enum.split_with(&MapSet.member?(deploy_repos, &1))
-
     hours = human_seconds / 3600
     merged = Enum.filter(resolved, &(&1.state == "merged"))
-    checked = Enum.filter(merged, &(&1.surviving_lines && &1.additions && &1.additions > 0))
     rework_known = Enum.filter(merged, &(&1.commits_after_open != nil))
 
     sizes =
@@ -200,25 +142,11 @@ defmodule Geared.Analytics.Overview do
       spend_per_delivery: if(count > 0 and spend > 0, do: spend / count),
       median_size: Stats.quantile(sizes, 0.5),
       sized: length(sizes),
-      survival:
-        if(checked != [],
-          do: Enum.sum_by(checked, & &1.surviving_lines) / Enum.sum_by(checked, & &1.additions)
-        ),
-      survival_checked: length(checked),
       rework:
         if(rework_known != [],
           do: Enum.count(rework_known, &(&1.commits_after_open > 0)) / length(rework_known)
         ),
-      rejected: if(resolved != [], do: (length(resolved) - length(merged)) / length(resolved)),
-      escaped: escaped,
-      escape: if(count > 0, do: escaped / count),
-      escape_rules: %{production: length(deployed), merge: count - length(deployed)},
-      production: %{
-        deliveries: length(deployed),
-        reached: Enum.count(deployed, & &1.reached_at),
-        repos: with_data,
-        repos_without: without_data
-      }
+      rejected: if(resolved != [], do: (length(resolved) - length(merged)) / length(resolved))
     }
   end
 
@@ -263,8 +191,6 @@ defmodule Geared.Analytics.Overview do
   defp linked_prs(filters, time_field) do
     query =
       from(p in PullRequest,
-        left_join: dp in "delivery_production",
-        on: dp.repo == p.repo and dp.sha == p.merge_commit_sha,
         where: not is_nil(p.first_linked_at),
         select: %{
           url: p.url,
@@ -273,12 +199,7 @@ defmodule Geared.Analytics.Overview do
           state: p.state,
           additions: p.additions,
           deletions: p.deletions,
-          surviving_lines: p.surviving_lines,
           commits_after_open: p.commits_after_open,
-          reverted_at: p.reverted_at,
-          checks: p.merge_checks,
-          reached_at: type(dp.reached_at, :utc_datetime),
-          escape: dp.escape,
           session_id: p.first_session_id,
           agent: p.first_agent
         }
@@ -349,7 +270,6 @@ defmodule Geared.Analytics.Overview do
   has it already.
   """
   def by_person(filters, human \\ nil) do
-    deploy_repos = Deployments.deploy_repos()
     delivered = linked_prs(filters, :merged_at)
     resolved = linked_prs(filters, :resolved_at)
     owners = session_teams(Enum.map(delivered ++ resolved, & &1.session_id), filters)
@@ -367,8 +287,7 @@ defmodule Geared.Analytics.Overview do
         Map.get(deliveries, person, []),
         Map.get(human, person, 0.0),
         Map.get(spend, person, 0.0),
-        Map.get(resolved, person, []),
-        deploy_repos
+        Map.get(resolved, person, [])
       )
       |> Map.delete(:team)
       |> Map.put(:person, person)
@@ -381,7 +300,7 @@ defmodule Geared.Analytics.Overview do
   """
   def blank_person(person) do
     person
-    |> numbers([], 0.0, 0.0, [], MapSet.new())
+    |> numbers([], 0.0, 0.0, [])
     |> Map.delete(:team)
     |> Map.put(:person, person)
   end

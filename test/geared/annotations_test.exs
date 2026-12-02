@@ -67,7 +67,6 @@ defmodule Geared.AnnotationsTest do
       number: number,
       state: "merged",
       additions: 100,
-      surviving_lines: 90,
       opened_at: DateTime.add(merged_at, -3600) |> DateTime.truncate(:second),
       merged_at: DateTime.truncate(merged_at, :second),
       closed_at: DateTime.truncate(merged_at, :second),
@@ -99,17 +98,6 @@ defmodule Geared.AnnotationsTest do
         }
       ]
     })
-  end
-
-  defp survival(pr, age, lines) do
-    Repo.insert_all("pull_request_survival", [
-      %{
-        pull_request_id: pr.id,
-        age_days: age,
-        surviving_lines: lines,
-        checked_at: DateTime.utc_now(:second)
-      }
-    ])
   end
 
   @lead %Scope{role: "lead"}
@@ -312,12 +300,8 @@ defmodule Geared.AnnotationsTest do
 
       session("api1", "api", 100.0, DateTime.add(at, @day))
 
-      before_prs = for i <- 1..5, do: delivery("b#{i}", i, DateTime.add(at, -i * 3600 * 12))
-      after_prs = for i <- 1..4, do: delivery("a#{i}", 10 + i, DateTime.add(at, i * 3600 * 12))
-
-      # Before merges are older, so they have a 7-day survival measure too.
-      for pr <- before_prs, do: {survival(pr, 0, 95), survival(pr, 7, 60)}
-      for pr <- after_prs, do: survival(pr, 0, 90)
+      for i <- 1..5, do: delivery("b#{i}", i, DateTime.add(at, -i * 3600 * 12))
+      for i <- 1..4, do: delivery("a#{i}", 10 + i, DateTime.add(at, i * 3600 * 12))
 
       {:ok, annotation} =
         Annotations.create(
@@ -374,16 +358,6 @@ defmodule Geared.AnnotationsTest do
                Comparison.compare(model, ctx.filters, 7, ctx.now)
     end
 
-    test "compares survival at the oldest age that both windows have", ctx do
-      c = Comparison.compare(ctx.annotation, ctx.filters, 7, ctx.now)
-      survival = Enum.find(c.rows, &(&1.key == :survival))
-
-      assert c.survival_age == 0
-      assert survival.before == 0.95
-      assert survival.after == 0.9
-      assert survival.sample == {5, 4}
-    end
-
     test "gives no comparison when the data does not cover the before window", ctx do
       # 28 days before the change is before the first data.
       assert %{status: :no_before, rows: [], reach: nil} =
@@ -410,8 +384,8 @@ defmodule Geared.AnnotationsTest do
       # sessions of the team, and delivers one pull request on each side.
       session("ana-b", "web", 5.0, DateTime.add(ctx.annotation.at, -@day), "ana@acme.com")
       session("ana-a", "web", 3.0, DateTime.add(ctx.annotation.at, @day), "ana@acme.com")
-      survival(delivery("ana-b", 50, DateTime.add(ctx.annotation.at, -@day)), 0, 80)
-      survival(delivery("ana-a", 51, DateTime.add(ctx.annotation.at, @day)), 0, 70)
+      delivery("ana-b", 50, DateTime.add(ctx.annotation.at, -@day))
+      delivery("ana-a", 51, DateTime.add(ctx.annotation.at, @day))
 
       {:ok, ana} = Annotations.update(@admin, ctx.annotation, %{"person" => "ana@acme.com"})
       {:ok, filters} = Annotations.filters(@admin, ana)
@@ -420,7 +394,7 @@ defmodule Geared.AnnotationsTest do
       assert %{before: 5.0, after: 3.0} = rows.spend
       assert %{before: 5.0, after: 3.0, sample: {1, 1}} = rows.cost_per_session
       assert rows.people.before == 1 and rows.people.after == 1
-      assert %{before: 0.8, after: 0.7, sample: {1, 1}} = rows.survival
+      assert %{before: 5.0, after: 3.0, sample: {1, 1}} = rows.friction
       assert %{status: :one_person} = Geared.Annotations.Impact.estimate(ana, filters, [ana])
     end
   end

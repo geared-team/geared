@@ -4,8 +4,7 @@ defmodule GearedWeb.Review do
   (`GearedWeb.HomeLive`):
 
   - Signals: the verdicts that passed their gates: a change of the
-    changes per human hour, the cost per change or the reverted or failed
-    share that is better or worse
+    changes per human hour or the cost per change that is better or worse
     (`period/5`), and a tool failure jump, a silent source, a spike day and
     a forecast over the budget (`alert_signals/4`). The alert signals use
     the rules of the alerts (`Geared.Notify`, `Geared.Analytics.Alerts`),
@@ -16,9 +15,9 @@ defmodule GearedWeb.Review do
     page, Copy as text and the digest read them.
 
   The review compares the window of the page with the window of the same
-  length before it. Leverage, the cost per change and the escape
-  rate come from `GearedWeb.Answers`, with the interval of the change, as
-  in the three answers of the home page. The other changes use only the
+  length before it. Leverage and the cost per change come from
+  `GearedWeb.Answers`, with the interval of the change, as in the answers
+  of the home page. The other changes use only the
   count gate.
   """
 
@@ -26,18 +25,11 @@ defmodule GearedWeb.Review do
   alias Geared.Analytics.{Alerts, Burn, Permissions}
   alias GearedWeb.{Answers, Filters, Format, Metrics}
 
-  # The three totals of the home page and the escaped count lead, then the
-  # ratios under them.
-  @metrics ~w(deliveries escaped spend human_hours leverage cost_per_change escape_rate interactive_deliveries pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
+  # The three totals of the home page lead, then the ratios under them.
+  @metrics ~w(deliveries spend human_hours leverage cost_per_change interactive_deliveries pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
 
-  # The metrics of the three answers of the home page.
-  @answers %{leverage: :ratio, cost_per_change: :friction, escape_rate: :slip}
-
-  # The escaped count is the escape rate as a count, so its change and low
-  # confidence label are those of the escape rate. A count of escapes rises
-  # with the deliveries, so its own change would read worse when only the
-  # deliveries grew.
-  @judged_by %{escaped: :escape_rate}
+  # The metrics of the answers of the home page.
+  @answers %{leverage: :ratio, cost_per_change: :friction}
 
   # The list behind each metric: the page and the clicked dimension.
   @targets %{
@@ -47,8 +39,6 @@ defmodule GearedWeb.Review do
     human_hours: {"/attention", []},
     cost_per_change: {"/sessions", []},
     spend: {"/sessions", []},
-    escape_rate: {"/delivery#pull-requests", escaped: "1"},
-    escaped: {"/delivery#pull-requests", escaped: "1"},
     pull_requests: {"/delivery#pull-requests", []},
     sessions: {"/sessions", []},
     approvals_by_hand: {"/permissions", []},
@@ -150,22 +140,12 @@ defmodule GearedWeb.Review do
   def value(:human_hours, r), do: r.human_hours
   def value(:cost_per_change, r), do: r.spend_per_delivery
   def value(:spend, r), do: r.spend
-  def value(:escape_rate, r), do: r[:escape]
-  def value(:escaped, %{deliveries: 0}), do: nil
-  def value(:escaped, r), do: r.escaped
   def value(:pull_requests, r), do: r.pull_requests
   def value(:sessions, r), do: r.sessions
   def value(:approvals_by_hand, r), do: r.approvals
   def value(:tool_failure_rate, %{tool_calls: 0}), do: nil
   def value(:tool_failure_rate, r), do: r.tool_failures / r.tool_calls
   def value(:agent_time, r), do: r.agent_seconds
-
-  @doc """
-  The escaped cell of `period/5` as a line under Delivered: "2 of 40
-  changes reverted or failed". Nil without a delivered change.
-  """
-  def escaped_line(%{raw: nil}), do: nil
-  def escaped_line(cell), do: "#{cell.value} #{cell.detail} reverted or failed"
 
   # The base counts next to a value: the data always shows.
   defp detail(:leverage, r),
@@ -174,14 +154,6 @@ defmodule GearedWeb.Review do
 
   defp detail(:cost_per_change, r),
     do: "#{Format.usd(r.spend)} for #{count(r.deliveries, "change", "changes")}"
-
-  defp detail(metric, %{deliveries: 0}) when metric in [:escape_rate, :escaped],
-    do: "no change"
-
-  defp detail(:escape_rate, r),
-    do: "#{r.escaped} of #{count(r.deliveries, "change", "changes")}"
-
-  defp detail(:escaped, r), do: "of #{count(r.deliveries, "change", "changes")}"
 
   defp detail(:tool_failure_rate, r),
     do: "#{GearedWeb.Table.count(r.tool_failures)} of #{count(r.tool_calls, "call", "calls")}"
@@ -200,7 +172,7 @@ defmodule GearedWeb.Review do
   end
 
   defp cell(metric, row, range_query, filters, judge) do
-    {change, low} = judge.(Map.get(@judged_by, metric, metric))
+    {change, low} = judge.(metric)
     {target, dims} = @targets[metric]
 
     raw = value(metric, row)
@@ -248,7 +220,7 @@ defmodule GearedWeb.Review do
       budget_signals(found.burn, range_query, filters)
   end
 
-  # Only the three answers of the home page give a signal: in the period
+  # Only the answers of the home page give a signal: in the period
   # view their change also passes the bootstrap interval. The other
   # changes show in the table with the count gate only, which is too weak
   # for a signal.

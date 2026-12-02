@@ -47,8 +47,6 @@ defmodule GearedWeb.MetricAgreementTest do
   end
 
   # The session links an agent pull request that merges 2 hours later.
-  # Pull request 1 is reverted an hour after its merge, so it is an escaped
-  # delivery by the merge rule.
   defp merged_pr(session, team, number, at) do
     url = "https://github.com/acme/#{team}/pull/#{number}"
 
@@ -75,7 +73,6 @@ defmodule GearedWeb.MetricAgreementTest do
       opened_at: DateTime.add(at, 900),
       merged_at: DateTime.add(at, 7200),
       closed_at: DateTime.add(at, 7200),
-      reverted_at: if(number == 1, do: DateTime.truncate(DateTime.add(at, 10_800), :second)),
       synced_at: DateTime.utc_now(:second)
     })
   end
@@ -209,32 +206,10 @@ defmodule GearedWeb.MetricAgreementTest do
     assert text(home, "#answer-text") =~
              "Agents delivered #{deliveries} changes for $#{:erlang.float_to_binary(spend, decimals: 2)} and #{hours} of your people."
 
-    # The escaped count of Delivered and the escape rate count the same
-    # escaped delivery.
-    escaped = text(home, "#total-deliveries-escaped")
-    assert number(escaped, ~r/(\d+)\s*of/) == 1
-    assert escaped =~ "of #{deliveries} changes"
-    assert number(copied(home, :escaped), ~r/^(\d+)/) == 1
-
-    # The answer of /delivery says the same delivered and reverted or
-    # failed counts, and its table by repository adds up to them.
+    # The answer of /delivery says the same delivered count.
     answer = text(delivery, "#answer-text")
     assert number(answer, ~r/delivered ([\d,]+) changes/) == deliveries
-    assert answer =~ "1 of #{deliveries} (#{round(100 / deliveries)}%) were reverted or failed"
-
-    production =
-      for td <-
-            delivery
-            |> render()
-            |> LazyHTML.from_fragment()
-            |> LazyHTML.query("[id^=production-] td:nth-child(2)") do
-        td |> LazyHTML.text() |> String.trim() |> String.to_integer()
-      end
-
-    assert Enum.sum(production) == deliveries
     assert has_element?(delivery, "#answer-base", GearedWeb.Metrics.label(:deliveries))
-    assert copied(home, :escape_rate) =~ "1 of #{deliveries} changes"
-    assert copied(home, :escape_rate) =~ "#{round(100 / deliveries)}%"
 
     by_team =
       for row <-
@@ -305,10 +280,6 @@ defmodule GearedWeb.MetricAgreementTest do
         assert page_totals.deliveries == number(d, ~r/([\d,]+)/)
         assert page_totals.hours == money(h, ~r/([\d.]+) h/)
         assert page_totals.spend == money(sp, ~r/\$([\d,]+\.\d\d)/)
-
-        assert text(page, "#total-deliveries-extra") =~
-                 ~r/^ ?\d+ of #{page_totals.deliveries} changes reverted or failed/
-
         page_totals
       end
 

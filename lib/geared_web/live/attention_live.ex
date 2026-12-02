@@ -4,8 +4,7 @@ defmodule GearedWeb.AttentionLive do
   `docs/vision.md`: the human time with its change, the flow of the human
   hours (`Geared.Analytics.AttentionFlow`), the prompts and waits
   (`Geared.Analytics.Attention`), and the agent work of each person as the
-  rows. The reverted or failed share by the share of continue or retry
-  prompts is on the practices page. A member sees no row of another person.
+  rows. A member sees no row of another person.
   """
 
   use GearedWeb, :live_view
@@ -131,7 +130,6 @@ defmodule GearedWeb.AttentionLive do
             chart={@flow.chart}
             label="Human hours by activity, session and delivery"
             format={&hours/1}
-            waste="Reverted or failed"
           />
           <.empty :if={@flow.chart.total == 0}>No human hours in this period.</.empty>
         </div>
@@ -171,7 +169,7 @@ defmodule GearedWeb.AttentionLive do
               "relaying"
             )} is a prompt that only says continue, asks for a retry or pastes an error. Geared finds these prompts from the shape of the prompt, so it is a heuristic. Other is a session command such as /compact, a prompt that Geared cannot classify, or the end of the session. A wait at the end of the period goes to the type of its prompt after the period. A wait before a prompt that an agent started is not human time. When a person works in parallel sessions, each instant goes to the highest activity in the order {String.downcase(
               AttentionFlow.activity_label("steering")
-            )}, {String.downcase(AttentionFlow.activity_label("relaying"))}, other, agent running, split evenly across the sessions with that activity. The even split is a guess. So no hour counts twice, and each column adds up to the human hours. The hours of a delivered session split evenly across its deliveries: deliveries that lasted, and deliveries that were reverted or failed by the rule of their repository. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence.
+            )}, {String.downcase(AttentionFlow.activity_label("relaying"))}, other, agent running, split evenly across the sessions with that activity. The even split is a guess. So no hour counts twice, and each column adds up to the human hours. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence.
           </p>
         </.how>
       </.card>

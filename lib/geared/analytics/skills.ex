@@ -296,27 +296,16 @@ defmodule Geared.Analytics.Skills do
 
   @doc """
   The deliveries of the window with their session: merged pull requests
-  with their first link, with the fields of
-  `Geared.Outcomes.Deployments.escaped?/2`.
+  with their first link.
   """
   def deliveries(filters) do
-    prs =
-      from(p in PullRequest,
-        left_join: dp in "delivery_production",
-        on: dp.repo == p.repo and dp.sha == p.merge_commit_sha,
-        where:
-          not is_nil(p.first_session_id) and p.merged_at >= ^filters.since and
-            p.merged_at < ^filters.until,
-        select: %{
-          session_id: p.first_session_id,
-          repo: p.repo,
-          reverted_at: p.reverted_at,
-          checks: p.merge_checks,
-          escape: dp.escape
-        }
-      )
-
-    Repo.all(prs)
+    from(p in PullRequest,
+      where:
+        not is_nil(p.first_session_id) and p.merged_at >= ^filters.since and
+          p.merged_at < ^filters.until,
+      select: %{session_id: p.first_session_id}
+    )
+    |> Repo.all()
   end
 
   ## Cost

@@ -75,39 +75,6 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :deliveries
     },
-    escape_rate: %{
-      name: "Reverted or failed share",
-      base:
-        "share of the delivered changes that were reverted, failed their checks, or failed or rolled back in production",
-      short: "share of the changes",
-      unit: "percent",
-      format: &__MODULE__.percent/1,
-      direction: :down,
-      rate: true,
-      count: :deliveries
-    },
-    escaped: %{
-      name: "Reverted or failed",
-      base:
-        "delivered changes that were reverted, failed their checks, or failed or rolled back in production",
-      short: "delivered changes",
-      unit: "deliveries",
-      format: &Format.int/1,
-      direction: :down,
-      rate: false,
-      count: :deliveries
-    },
-    code_kept: %{
-      name: "Code kept",
-      base:
-        "share of the lines that the merged agent pull requests added that are still in the main branch",
-      short: "added lines still in the main branch",
-      unit: "percent",
-      format: &__MODULE__.percent/1,
-      direction: :up,
-      rate: true,
-      count: :survival_checked
-    },
     spend: %{
       name: "Spend",
       base: "what all model requests cost at API list price",
@@ -306,7 +273,7 @@ defmodule GearedWeb.Metrics do
   def lines(n) when round(n) == 1, do: "1 line"
   def lines(n), do: "#{round(n)} lines"
 
-  @small %{leverage: :leverage, cost_per_change: :cost, escape_rate: :slip, median_size: :size}
+  @small %{leverage: :leverage, cost_per_change: :cost, median_size: :size}
 
   @doc """
   The low confidence label of `metric` in `row`, a row of

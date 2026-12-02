@@ -82,7 +82,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
     )
   end
 
-  defp pull_request(session, number, who, attrs) do
+  defp pull_request(session, number, who) do
     hook(
       session,
       "PostToolUse",
@@ -95,21 +95,16 @@ defmodule Geared.Analytics.AttentionFlowTest do
       who
     )
 
-    Geared.Fixtures.pull_request!(
-      Map.merge(
-        %{
-          url: "https://github.com/acme/api/pull/#{number}",
-          repo: "acme/api",
-          number: number,
-          state: "merged",
-          merge_commit_sha: "m#{number}",
-          opened_at: DateTime.add(DateTime.utc_now(:second), -86_400),
-          merged_at: DateTime.add(DateTime.utc_now(:second), -3600),
-          synced_at: DateTime.utc_now(:second)
-        },
-        attrs
-      )
-    )
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/#{number}",
+      repo: "acme/api",
+      number: number,
+      state: "merged",
+      merge_commit_sha: "m#{number}",
+      opened_at: DateTime.add(DateTime.utc_now(:second), -86_400),
+      merged_at: DateTime.add(DateTime.utc_now(:second), -3600),
+      synced_at: DateTime.utc_now(:second)
+    })
   end
 
   # A hand decision through OpenTelemetry, as Claude Code sends it.
@@ -171,14 +166,14 @@ defmodule Geared.Analytics.AttentionFlowTest do
     stop("a", at.(30), "ana@acme.com")
 
     # Session b: a turn from 5 to 6, a wait from 6 to 10 that a typed
-    # prompt ends (steering), and a turn from 10 to 12. It has a merged
-    # pull request that was reverted, and one that holds.
+    # prompt ends (steering), and a turn from 10 to 12. It has two merged
+    # pull requests.
     prompt("b", at.(5), "ana@acme.com")
     stop("b", at.(6), "ana@acme.com")
     prompt("b", at.(10), "ana@acme.com")
     stop("b", at.(12), "ana@acme.com")
-    pull_request("b", 1, "ana@acme.com", %{reverted_at: DateTime.utc_now(:second)})
-    pull_request("b", 2, "ana@acme.com", %{})
+    pull_request("b", 1, "ana@acme.com")
+    pull_request("b", 2, "ana@acme.com")
 
     # 0 to 5: a runs. 5 to 6: both run, half each. 6 to 10: b steers, and
     # a still runs. 10 to 12: both run. 12 to 15: a runs. 15 to 30: a
@@ -197,11 +192,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
       sessions = column(chart, 2)
       assert_in_delta minutes(sessions["delivered"]), 5.5, 1.0e-6
       assert_in_delta minutes(sessions["none"]), 9.5, 1.0e-6
-
-      # The hours of b split evenly across its two deliveries.
-      outcome = column(chart, 3)
-      assert_in_delta minutes(outcome["escaped"]), 2.75, 1.0e-6
-      assert_in_delta minutes(outcome["clean"]), 2.75, 1.0e-6
+      assert length(chart.columns) == 3
 
       # At 5 minutes, a runs from 0 to 5, and b fills 5 to 12. At 30
       # minutes, a runs from 0 to 30.

@@ -26,10 +26,6 @@ defmodule Geared.Analytics.Delivery do
     the sessions that also have a hook commit.
   - Codex cost is estimated from tokens and list prices. A model without a
     price has no cost: nil, never zero.
-  - Lead time to production starts at the first agent commit of a merged
-    pull request of the sessions (`Geared.Outcomes.Deployments`): its first
-    hook commit. Only repositories with a successful production deployment
-    have it.
   """
 
   import Ecto.Query
@@ -61,10 +57,7 @@ defmodule Geared.Analytics.Delivery do
         stage(:pull_request, "In a pull request", in_pr, costs),
         stage(:merged, "In a merged pull request", merged, costs)
       ],
-      lead_times:
-        sessions
-        |> lead_times(commits, prs)
-        |> Map.put(:to_production, to_production(deliveries(prs)))
+      lead_times: lead_times(sessions, commits, prs)
     }
   end
 
@@ -188,59 +181,6 @@ defmodule Geared.Analytics.Delivery do
       commit_to_pr: median(to_pr),
       pr_to_merge: median(to_merge)
     }
-  end
-
-  # Merged pull requests, with their production result and the time of
-  # their first agent commit.
-  defp deliveries(prs) do
-    merged_prs = for {_url, %{state: "merged"} = pr} <- prs, do: pr
-    times = commit_times(Enum.flat_map(merged_prs, & &1.commit_shas))
-
-    merged =
-      for pr <- merged_prs do
-        %{
-          repo: pr.repo,
-          sha: pr.merge_commit_sha,
-          reverted_at: pr.reverted_at,
-          checks: pr.merge_checks,
-          first_commit:
-            pr.commit_shas
-            |> Enum.flat_map(&List.wrap(times[&1]))
-            |> Enum.min(DateTime, fn -> nil end)
-        }
-      end
-
-    production =
-      from(p in "delivery_production",
-        where: p.sha in ^for(d <- merged, d.sha, do: d.sha),
-        select:
-          {{p.repo, p.sha}, %{reached_at: type(p.reached_at, :utc_datetime), escape: p.escape}}
-      )
-      |> Repo.all()
-      |> Map.new()
-
-    Enum.map(
-      merged,
-      &Map.merge(&1, production[{&1.repo, &1.sha}] || %{reached_at: nil, escape: nil})
-    )
-  end
-
-  # The time of the first hook row of each commit SHA.
-  defp commit_times(shas) do
-    from(e in Event,
-      where: e.kind == "commit" and fragment("?->>'sha'", e.data) in ^Enum.uniq(shas),
-      group_by: fragment("?->>'sha'", e.data),
-      select: {fragment("?->>'sha'", e.data), min(e.time)}
-    )
-    |> Repo.all()
-    |> Map.new()
-  end
-
-  defp to_production(deliveries) do
-    median(
-      for %{reached_at: %DateTime{} = r, first_commit: %DateTime{} = f} <- deliveries,
-          do: hours(f, r)
-    )
   end
 
   defp min_time(rows), do: rows |> Enum.map(& &1.time) |> Enum.min(DateTime)

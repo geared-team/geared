@@ -3,7 +3,7 @@ defmodule Geared.Notify.Digest do
   The weekly digest of one team, or of the whole org when the team is nil.
   It follows the home page for the last 7 days:
 
-  1. The three totals, Delivered (with the reverted or failed count),
+  1. The three totals, Delivered,
      Spend and Human time, with their change from the 7 days before.
   2. The ratios on one line: changes per human hour and cost per change,
      with their base counts.
@@ -64,9 +64,8 @@ defmodule Geared.Notify.Digest do
       window: review.window,
       totals:
         for m <- @totals do
-          extra = if m == :deliveries, do: Review.escaped_line(cells.escaped)
           c = cells[m]
-          Map.merge(c, %{name: Metrics.name(m), value: Metrics.big(m, c.raw), extra: extra})
+          Map.merge(c, %{name: Metrics.name(m), value: Metrics.big(m, c.raw)})
         end,
       ratios:
         for(m <- @ratios, cells[m].value != "–", do: Map.put(cells[m], :name, Metrics.name(m))),
@@ -92,9 +91,8 @@ defmodule Geared.Notify.Digest do
     }
   end
 
-  # "Delivered: 42 (↑ 12%, better), 2 of 42 changes reverted or failed."
-  defp total_line(cell),
-    do: "#{cell.name}: #{cell.value}#{delta(cell)}#{cell.extra && ", #{cell.extra}"}."
+  # "Delivered: 42 (↑ 12%, better)."
+  defp total_line(cell), do: "#{cell.name}: #{cell.value}#{delta(cell)}."
 
   defp delta(%{change: nil}), do: ""
   defp delta(%{change: change}), do: " (#{Metrics.change_text(change)})"

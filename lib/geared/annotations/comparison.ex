@@ -15,15 +15,11 @@ defmodule Geared.Annotations.Comparison do
     on the home page (`Geared.Analytics.period/1`). Without it, Geared
     shows no comparison.
   - The values, their samples and the change always show. A row is not a
-    verdict: the page takes the verdict of Leverage, Cost and Slip from
+    verdict: the page takes the verdict of Leverage and Cost from
     the weekly impact (`Geared.Annotations.Impact`), which has a band.
   - Total spend and spend per active person show for both windows.
   - The reach of the after window does not need the before data, because
     the reach gate of the weekly impact reads it too.
-  - Code survival compares both windows at the oldest age that both
-    have, because older merges had more time to lose lines. The escape
-    rate has the same bias (later merges had less time for a revert), and
-    the page says so.
   - Another annotation overlaps when it falls inside the windows and it
     touches the numbers: the teams meet (one of them is for all teams, or
     both are for the same team), and the other annotation is for all
@@ -56,18 +52,11 @@ defmodule Geared.Annotations.Comparison do
   that the annotation caused the change.
   """
 
-  import Ecto.Query, except: [windows: 2, windows: 3]
-  import Geared.Analytics.Query, only: [access: 2, person_sessions: 2]
-
-  alias Geared.Activity.Event
   alias Geared.Analytics
-  alias Geared.Analytics.{Outcomes, Permissions, Skills}
+  alias Geared.Analytics.{Permissions, Skills}
   alias Geared.Annotations.Reach
-  alias Geared.Outcomes.PullRequest
-  alias Geared.Repo
 
   @days [7, 14, 28]
-  @min_prs 5
   @mix_models 3
 
   def days, do: @days
@@ -148,7 +137,7 @@ defmodule Geared.Annotations.Comparison do
   """
   def compare(annotation, filters, days, now \\ DateTime.utc_now()) do
     w = windows(annotation.at, days, now)
-    result = %{windows: w, rows: [], survival_age: nil, reach: nil}
+    result = %{windows: w, rows: [], reach: nil}
 
     if w.length == 0 do
       Map.put(result, :status, :not_started)
@@ -196,17 +185,13 @@ defmodule Geared.Annotations.Comparison do
           {active_before, _} = sides.active
           sides = Map.put(sides, :people, pair(sides.active, &length/1))
 
-          {before_survival, after_survival} = sides.survival
-          age = survival_age(counts(before_survival), counts(after_survival))
-
           reach =
             reach_after &&
               %{before: Reach.window(annotation, before_f, active_before), after: reach_after}
 
           Map.merge(result, %{
             status: :ok,
-            rows: rows(sides, age),
-            survival_age: age,
+            rows: rows(sides),
             reach: reach
           })
       end
@@ -222,7 +207,6 @@ defmodule Geared.Annotations.Comparison do
       active: fn -> active(f) end,
       headline: fn -> Analytics.headline(f) end,
       baseline: fn -> Analytics.baseline(f) end,
-      survival: fn -> survival(f) end,
       approvals: fn -> Permissions.approvals_by_hand(f) end,
       tools: fn -> Analytics.tool_results(f) end,
       skills: fn -> f |> Skills.by_root() |> Enum.sum_by(fn {_, s} -> MapSet.size(s) end) end,
@@ -244,7 +228,7 @@ defmodule Geared.Annotations.Comparison do
   defp model_label(nil), do: "Unassigned"
   defp model_label(model), do: model
 
-  defp rows(sides, age) do
+  defp rows(sides) do
     deliveries = pair(sides.total, & &1.deliveries)
     sessions = pair(sides.headline, & &1.sessions)
     spend = pair(sides.total, & &1.spend)
@@ -268,11 +252,6 @@ defmodule Geared.Annotations.Comparison do
           unit: :usd
         },
         pair(sides.total, & &1.spend_per_delivery),
-        deliveries
-      ),
-      row(
-        %{key: :slip, per: "changes", label: label(:escape_rate), unit: :share},
-        pair(sides.total, & &1.escape),
         deliveries
       ),
       row(
@@ -304,16 +283,6 @@ defmodule Geared.Annotations.Comparison do
         },
         {per_person(spend, sides.people, 0), per_person(spend, sides.people, 1)},
         sessions
-      ),
-      row(
-        %{
-          key: :survival,
-          per: "pull requests",
-          label: if(age, do: "Code survival at day #{age}", else: "Code survival"),
-          unit: :share
-        },
-        pair(sides.survival, &(age && &1[age][:share])),
-        pair(sides.survival, &((age && &1[age][:prs]) || 0))
       )
     ] ++
       for {side, name} <- [agent: "agent", human: "human"],
@@ -420,69 +389,6 @@ defmodule Geared.Annotations.Comparison do
       {_, 0} -> nil
       {s, n} -> s / n
     end
-  end
-
-  defp counts(survival), do: Map.new(survival, fn {age, m} -> {age, m.prs} end)
-
-  @doc """
-  The survival age to compare, from the pull requests measured at each age
-  in the two windows (`%{age => count}`). Older merges had more time to
-  lose lines, so both windows use one age. The age is the oldest one where
-  both windows reach the minimum sample. When no age reaches it, the age
-  with the most pull requests in the smaller window. Nil when the windows
-  share no age.
-  """
-  def survival_age(before, later) do
-    before
-    |> Map.keys()
-    |> Enum.filter(&Map.has_key?(later, &1))
-    |> Enum.max_by(
-      fn age ->
-        smaller = min(before[age], later[age])
-        {smaller >= @min_prs, if(smaller >= @min_prs, do: age, else: smaller), age}
-      end,
-      fn -> nil end
-    )
-  end
-
-  # Code survival at each measured age, for the agent pull requests merged
-  # in the window. The pull requests are the agent side of
-  # `Geared.Analytics.baseline/1`.
-  defp survival(filters) do
-    # The links of each pull request, through the index on their URL. A
-    # link is a hook row without a person, so the person filter reads the
-    # sessions of the person.
-    links =
-      from(e in Event,
-        where: e.kind == "pull_request" and fragment("?->>'url'", e.data) == parent_as(:pr).url,
-        select: 1
-      )
-      |> access(Map.delete(filters, :person))
-      |> person_sessions(filters)
-
-    prs =
-      from(p in PullRequest,
-        as: :pr,
-        where: exists(subquery(links)) and p.additions > 0,
-        where: p.merged_at >= ^filters.since and p.merged_at < ^filters.until
-      )
-      |> Repo.all()
-
-    measures =
-      from(s in "pull_request_survival",
-        where: s.pull_request_id in ^Enum.map(prs, & &1.id),
-        select: {s.pull_request_id, {s.age_days, s.surviving_lines}}
-      )
-      |> Repo.all()
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-
-    counts =
-      measures |> Map.values() |> List.flatten() |> Enum.frequencies_by(&elem(&1, 0))
-
-    prs
-    |> Outcomes.metrics(measures)
-    |> Map.fetch!(:survival_by_age)
-    |> Map.new(fn {age, share} -> {age, %{share: share, prs: counts[age]}} end)
   end
 
   defp label(metric), do: "#{GearedWeb.Metrics.name(metric)}: #{GearedWeb.Metrics.short(metric)}"

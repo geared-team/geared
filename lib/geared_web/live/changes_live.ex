@@ -10,8 +10,8 @@ defmodule GearedWeb.ChangesLive do
   color and the weekly impact has no effect.
 
   Each metric has one verdict on the page. The table shows the values and
-  the change of the two windows in gray. The rows of Leverage, Cost and
-  Slip also show the effect by week of `Geared.Annotations.Impact`, with
+  the change of the two windows in gray. The rows of Leverage and Cost
+  also show the effect by week of `Geared.Annotations.Impact`, with
   its band and the same verdict as the status line: within noise when the
   band includes 0. The other rows have no interval, so they have no
   verdict.
@@ -35,10 +35,10 @@ defmodule GearedWeb.ChangesLive do
   @known_days 90
 
   # The registry metric of each weekly impact metric, for its direction.
-  @impact_metrics %{leverage: :leverage, cost: :cost_per_change, slip: :escape_rate}
+  @impact_metrics %{leverage: :leverage, cost: :cost_per_change}
 
   # The weekly impact metric of each table row that has one.
-  @row_impact %{ratio: :leverage, friction: :cost, slip: :slip}
+  @row_impact %{ratio: :leverage, friction: :cost}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -472,7 +472,7 @@ defmodule GearedWeb.ChangesLive do
                 <p class="mt-2">
                   These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. The change of each row is gray. The rows of {and_join(
                     Enum.map(Impact.metrics(), &elem(&1, 1))
-                  )} also show the effect by week, with its 95% band and the verdict of the status line. When the band includes 0, the verdict is within noise. The other rows have no band, so they have no verdict. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), the effect waits. Code survival compares both windows at the same age after the merge. Recent merges had less time for a revert, so the reverted or failed share of the after window can be low at first.
+                  )} also show the effect by week, with its 95% band and the verdict of the status line. When the band includes 0, the verdict is within noise. The other rows have no band, so they have no verdict. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), the effect waits.
                   Tooling rows: approvals by hand and skill runs are per main session. A session counts once for each named skill that it ran. The tool failure rate is the share of the tool calls that failed. The repeated context share is the cost of the cache read tokens divided by the cost of all tokens. The model mix is the share of the spend of each of the models with the most spend in both windows.
                   <span :if={@selected.person}>
                     The change is for one person, so the numbers are the data of that person only, and Geared has no weekly band for one person.

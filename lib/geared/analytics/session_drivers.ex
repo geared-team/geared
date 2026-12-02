@@ -37,8 +37,7 @@ defmodule Geared.Analytics.SessionDrivers do
     work type. A work type with sessions on one side only drops out.
   - Metrics of each side: the delivery rate (the share of the sessions
     with a delivery), the cost per delivered change (spend of the sessions
-    per delivery), the escape rate of the deliveries and the human time per
-    delivery. A delivery is a merged pull request with the session as its
+    per delivery) and the human time per delivery. A delivery is a merged pull request with the session as its
     first link, in the window
     (`Geared.Analytics.Skills.deliveries/1`).
   - Gate: values and counts always show. An effect needs
@@ -46,7 +45,7 @@ defmodule Geared.Analytics.SessionDrivers do
     without a match drop out. A gate counts sessions and deliveries, never
     people.
   - Interval: 95%, by the delta method for the two ratios and by
-    Newcombe's method with Wilson intervals for the two shares
+    Newcombe's method with Wilson intervals for the delivery rate
     (`Geared.Analytics.Stats`).
 
   People choose a practice for some tasks and not for others, and the work
@@ -56,7 +55,6 @@ defmodule Geared.Analytics.SessionDrivers do
 
   alias Geared.Rollups
   alias Geared.Analytics.{Attention, Configs, Practices, Skills, Stats}
-  alias Geared.Outcomes.Deployments
 
   @min_sessions 30
   @min_deliveries 10
@@ -77,7 +75,7 @@ defmodule Geared.Analytics.SessionDrivers do
   # `Geared.Analytics.TeamWeeks.prompt_buckets/0`.
   @bands %{short_prompts: 0..2, medium_prompts: 3..3, long_prompts: 4..5}
 
-  @metrics [:delivery_rate, :cost_per_change, :escape_rate, :human_time_per_delivery]
+  @metrics [:delivery_rate, :cost_per_change, :human_time_per_delivery]
 
   def metrics, do: @metrics
   def min_sessions, do: @min_sessions
@@ -139,7 +137,7 @@ defmodule Geared.Analytics.SessionDrivers do
   @doc """
   The sessions of the module doc, each with `root`, `type` (the work type),
   `cost`, `hours` (human hours), `deliveries`, `delivered` (1 with a
-  delivery, else 0), `escapes`, `signals` (`Practices.signals/1`),
+  delivery, else 0), `signals` (`Practices.signals/1`),
   `configs` (the fingerprints of the session in the window) and `skills`
   (the names of the skills that the session ran, `Skills.by_root/1`).
   """
@@ -155,7 +153,6 @@ defmodule Geared.Analytics.SessionDrivers do
       |> Task.async_stream(& &1.(filters), timeout: :infinity)
       |> Enum.map(fn {:ok, result} -> result end)
 
-    deploy_repos = Deployments.deploy_repos()
     by_session = Enum.group_by(deliveries, & &1.session_id)
 
     for r <- base do
@@ -169,7 +166,6 @@ defmodule Geared.Analytics.SessionDrivers do
         hours: Map.get(signals, :human_seconds, 0.0) / 3600,
         deliveries: length(ds),
         delivered: if(ds == [], do: 0, else: 1),
-        escapes: Enum.count(ds, &Deployments.escaped?(&1, deploy_repos)),
         signals: signals,
         configs: Map.get(configs, r.root, []),
         skills: Map.get(skills, r.root, MapSet.new())
@@ -252,7 +248,6 @@ defmodule Geared.Analytics.SessionDrivers do
       values: %{
         delivery_rate: value.(& &1.delivered, fn _ -> 1 end),
         cost_per_change: value.(& &1.cost, & &1.deliveries),
-        escape_rate: value.(& &1.escapes, & &1.deliveries),
         human_time_per_delivery: value.(& &1.hours, & &1.deliveries)
       }
     }
@@ -280,7 +275,6 @@ defmodule Geared.Analytics.SessionDrivers do
     %{
       delivery_rate: Stats.rate_difference(t, c, & &1.delivered, fn _ -> 1 end, @z),
       cost_per_change: Stats.relative(t, c, & &1.cost, & &1.deliveries, @z),
-      escape_rate: Stats.rate_difference(t, c, & &1.escapes, & &1.deliveries, @z),
       human_time_per_delivery: Stats.relative(t, c, & &1.hours, & &1.deliveries, @z)
     }
   end

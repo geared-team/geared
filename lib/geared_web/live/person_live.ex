@@ -8,7 +8,7 @@ defmodule GearedWeb.PersonLive do
      time.
   2. The coaching summary: the adoption stage with the active days of each
      week (`Geared.Analytics.Stages`) and the three totals of the person,
-     Delivered (with the reverted or failed count), Spend and Human time,
+     Delivered, Spend and Human time,
      with their change. The totals are the cells of
      `GearedWeb.Review.period/5` for the person, the same function as the
      cards of the home page.
@@ -435,7 +435,6 @@ defmodule GearedWeb.PersonLive do
             id={"total-#{m}"}
             metric={m}
             cell={@cells[m]}
-            extra={if(m == :deliveries, do: Review.escaped_line(@cells.escaped))}
           />
         </div>
         <PeopleSections.outcomes_switch
@@ -694,10 +693,9 @@ defmodule GearedWeb.PersonLive do
   attr :id, :string, required: true
   attr :metric, :atom, required: true, doc: "the total, a metric of `GearedWeb.Metrics`"
   attr :cell, :map, required: true, doc: "a cell of `GearedWeb.Review.period/5`"
-  attr :extra, :string, default: nil, doc: "a line under the value"
 
-  # One of the three totals of the person: the value, its change, a line
-  # under it and the metric with its base.
+  # One of the three totals of the person: the value, its change and the
+  # metric with its base.
   defp total(assigns) do
     ~H"""
     <div id={@id} class="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5">
@@ -710,7 +708,6 @@ defmodule GearedWeb.PersonLive do
         </span>
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
       </div>
-      <p :if={@extra} id={"#{@id}-extra"} class="mt-2 text-sm tabular-nums">{@extra}</p>
       <p id={"#{@id}-metric"} class="mt-auto pt-3 text-xs text-muted-foreground">
         {Metrics.label(@metric)}
       </p>
