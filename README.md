@@ -61,7 +61,7 @@ The times of this path on a Mac, with Podman 4.8 in a QEMU machine with 4 CPUs a
 3. Open http://localhost:4000. The overview links to the setup page.
 4. On the setup page, make a token, run the command for your agent, and wait for the first event (see "Connect an agent").
 
-Compose pulls the image in `GEARED_IMAGE`. The default is `ghcr.io/geared-team/geared:latest`. The "Image" workflow builds it for linux/amd64 and linux/arm64 at each version tag (`v1.2.3`), and pushes the tags `1.2.3`, `1.2` and `latest`. A manual run of the workflow pushes `edge` and the commit SHA. To use your own build, run `docker build -t ghcr.io/geared-team/geared .` in this folder before `docker compose up -d`. The build took 94 s on 4 CPUs.
+Compose pulls the image in `GEARED_IMAGE`. The default is `georgeguimaraes/geared:latest`. The "Image" workflow builds it for linux/amd64 and linux/arm64 at each version tag (`v1.2.3`), and pushes the tags `1.2.3`, `1.2` and `latest`. A manual run of the workflow pushes `edge` and the commit SHA. To use your own build, run `docker build -t georgeguimaraes/geared .` in this folder before `docker compose up -d`. The build took 94 s on 4 CPUs.
 
 At the first start, Geared makes a random secret key and keeps it in the `data` volume. The key signs the login cookies, so keep the volume. To use your own key, set `SECRET_KEY_BASE`.
 

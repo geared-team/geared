@@ -51,25 +51,14 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      # The image serves the client of the newest release of
-      # geared-team/geared-cli at /install.sh and /client/: the binaries and
-      # latest.json, after a check of each SHA-256. When a step fails, the
-      # image has no client and the Setup page shows the manual steps.
+      # When the download fails, the image has no client and the Setup page
+      # shows the manual steps.
       - name: Download the Geared client
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          dl="$(mktemp -d)"
-          if gh release download --repo geared-team/geared-cli --dir "$dl" \
-              --pattern latest.json --pattern 'geared-*-apple-darwin' --pattern 'geared-*-linux-musl' &&
-            [ "$(jq '.targets | length' "$dl/latest.json")" -eq 4 ] &&
-            (cd "$dl" && jq -r '.targets[] | "\(.sha256)  \(.file)"' latest.json | sha256sum --check --strict); then
-            mkdir -p priv/client
-            mv "$dl"/latest.json "$dl"/geared-* priv/client/
-            jq -r .version priv/client/latest.json
-          else
+          .github/scripts/download-client.sh ||
             echo "::warning::The Geared client release could not be downloaded, so this image has no client."
-          fi
       - uses: superfly/flyctl-actions/setup-flyctl@master
       - run: flyctl deploy --remote-only
         env:

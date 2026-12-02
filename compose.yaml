@@ -23,8 +23,8 @@ services:
       retries: 30
 
   geared:
-    # To run your own build: docker build -t ghcr.io/geared-team/geared .
-    image: ${GEARED_IMAGE:-ghcr.io/geared-team/geared:latest}
+    # To run your own build: docker build -t georgeguimaraes/geared .
+    image: ${GEARED_IMAGE:-georgeguimaraes/geared:latest}
     restart: unless-stopped
     depends_on:
       db:
