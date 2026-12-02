@@ -15,13 +15,13 @@ Build these once and use them on every page. A page fix that does not use them i
 
 One module (`GearedWeb.Metrics`) defines each metric once: its name, its base (the denominator in words), its unit, its formatter, its direction (higher is better, lower is better, or neutral), whether it is a rate, and its sample count. Every label, tooltip, table header, digest line and CSV header reads the registry.
 
-- The label carries the base: "Changes per human hour: changes from sessions with a person, for each hour of human time", "Reverted or failed share: share of the delivered changes that were reverted, failed their checks, or failed or rolled back in production", "Token cost per delivered change (API list price)".
+- The label carries the base: "Changes per human hour: changes from sessions with a person, for each hour of human time", "Token cost per delivered change (API list price)".
 - Ratios per hour use 2 decimals, from unrounded values, with one formatter. A value under 0.01 shows as "<0.01", never "0.00".
 - A ratio whose base is 0 shows "–", never a number. For example the solo Cost card shows "–" per change with 0 deliveries, and the total spend in the sentence.
 - Money uses 2 decimals.
 - Two metrics with close names get different names. "Cost per change" (all spend / deliveries) and "cost per merged pull request" are two registry entries with their bases in the label.
 - "Approvals by hand" shows 9 on `/attention` and 253 on `/permissions` (mid), 13 and 5,688 (large). A permission prompt happens inside a turn, so the two counts must be close. The turn table counts a decision only inside a turn that starts with a human prompt, so decisions in sessions without turn data or before the first prompt drop out. Find the cause against the real capture fixtures first (seed data or a join), then show one count from one source on every page.
-- Start the registry with the metrics that contradicted each other: approvals by hand, deliveries (interactive and all), changes per human hour, cost per change, the reverted or failed share, spend total, pull requests, agent time. Add other metrics as pages move to it.
+- Start the registry with the metrics that contradicted each other: approvals by hand, deliveries (interactive and all), changes per human hour, cost per change, spend total, pull requests, agent time. Add other metrics as pages move to it.
 
 ### Change from the previous period
 
@@ -95,7 +95,6 @@ The minimum group is gone. These minimums count samples, not people, and remain.
 | Turn classes, per team cell | 50 human turns | data: the cell | show with label |
 | Turn practices in drivers (plan share, relay share, prompt length) | 50 human turns per team week | verdict input | keep |
 | Labels per class | 50 labels | verdict: agreement | keep, show the counts |
-| Reverted or failed share by relay share | 50 turns per band, all bands or none | data: every band | each band stands alone, with label |
 | Skill impact | 30 sessions and 10 deliveries per side | verdict: the effect | keep, show the counts |
 | Practice drivers | 30 team weeks per cell, 20 for a trend | verdict: correlation | keep, say how many more weeks |
 | Change impact | 3 team weeks per group and 2 comparison teams, else own history with 3 calendar weeks | verdict: the effect | keep |
@@ -134,7 +133,7 @@ The minimum group is gone. These minimums count samples, not people, and remain.
 - **Data health (`/data-health`):** a page with one row per person: OpenTelemetry, hook, tool details, skill list, configuration, prompt features and client version, as present, missing or unknown. Missing is never zero. Each person sees their own row. Empty cards name the missing signal and link the fix.
 - **Review and alerts:** a weekly review on Home with fixed sections (signals, focus, metrics), a month view with 3 months side by side, and copy as text. Alerts gate on event counts and windows, never on people, and send at most one message per period: a tool failure rate jumps, a source stops sending, a forecast passes the budget, a cost spike.
 - **Cost:** the headline is "token cost per delivered change (API list price)". Allocation tables end with an Unassigned row and a coverage percent. The share of priced tokens shows next to each total, and an unpriced model is never $0. The forecast shows a band, refuses fewer than 2 weeks of history, and adds next month. It is a Monte Carlo simulation over the install's own history, a block bootstrap with no new dependency: the rest of the month is built from whole past weeks drawn from the last 4 to 8 weeks (and the matching weekdays of one more week for a partial week), 1,000 times. Whole weeks keep the weekly rhythm and keep busy runs of days together, so the band does not come out too narrow. A public holiday in the past or in the rest of the month swaps with a normal day of the same weekday. The median is the forecast and the 10th to 90th percentiles are the band, so a day with no spend is part of a draw and does not collapse the band. Next month and next quarter use a straight line through the last 8 to 12 weekly totals, with a band from the spread of the weeks around the line. The page explains the base in one sentence ("From the last 8 weeks: a typical week costs $1,900, from $1,400 to $2,600"). Public holidays come from `dayoff` (offline, no runtime dependencies), with one country and state setting for the install. Budgets show actual against budget by month. Waste names what it measures, and savings stay estimates that never add into realized numbers.
-- **Tooling:** MCP servers and skills on `/toolset`, named configuration groups, tool failure drill-down by error kind, and practices on `/practices` that compare sessions, so one team gets an answer.
+- **Tooling:** MCP servers and skills on `/toolset`, tool failure drill-down by error kind, and practices on `/practices` that compare sessions, so one team gets an answer.
 
 ## Open questions for a user test
 

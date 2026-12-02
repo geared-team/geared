@@ -455,7 +455,7 @@ The rules:
 - The client also sends `body_bytes`: the length in bytes of the text of `SKILL.md` after the front matter, at most 1,000,000. When the file has no front matter, the client counts the full file. The client does not send the text. When the text is empty, the client does not send the field.
 - The client and the server keep at most 100 project and personal skills and 100 plugin skills for each session start, sorted by name. They remove control characters and keep at most 64 characters of each name. 64 characters is the limit of a skill name in the Agent Skills format.
 - The client always sends the list, also when it is empty. So Geared can tell a person without skills from an older client.
-- Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the practices page, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
+- Older clients sent one hash of the skill names. Geared still accepts that form, and it does not count those sessions as installed skills. For the configuration fingerprint, which the rollout reach of Changes reads, Geared makes the same hash from the list. When a skill folder has another name in its front matter, or a skills folder has files that are not skills, the fingerprint changes once after the update of the client.
 - The skills of Claude Code itself are not in the list. The page shows them as "Not in a list" when people run them.
 
 ### Skill runs
