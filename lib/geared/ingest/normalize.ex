@@ -85,7 +85,7 @@ defmodule Geared.Ingest.Normalize do
     })
   end
 
-  @doc "The agent that sent a row: `claude_code`, `codex` or nil."
+  @doc "The agent that sent a row: `claude_code`, `codex`, `gemini_cli`, `cursor` or nil."
   def agent("claude_code." <> _, _attrs), do: "claude_code"
   def agent("codex." <> _, _attrs), do: "codex"
   def agent("gemini_cli." <> _, _attrs), do: "gemini_cli"
@@ -94,6 +94,7 @@ defmodule Geared.Ingest.Normalize do
     case attrs["service.name"] do
       "claude-code" -> "claude_code"
       "codex" <> _ -> "codex"
+      "cursor" -> "cursor"
       _ -> nil
     end
   end
@@ -136,18 +137,40 @@ defmodule Geared.Ingest.Normalize do
 
   # Gemini CLI, from its documented event names (docs/cli/telemetry.md).
   # Geared has no capture of it yet. Input tokens include cached tokens, as
-  # for Codex. Gemini CLI sends no cost, and Geared has no Gemini prices.
+  # for Codex. Output tokens leave out the thinking tokens, which Google
+  # bills at the output price, so `output_tokens` adds them, as Codex output
+  # does. Gemini CLI sends no cost: the rollups estimate it from the prices.
   defp event_kind("gemini_cli.api_response", a) do
     cached = int(a["cached_content_token_count"])
+    thoughts = int(a["thoughts_token_count"])
 
     {"request",
      compact(%{
        "model" => a["model"],
        "input_tokens" => max(int(a["input_token_count"]) - cached, 0),
-       "output_tokens" => int(a["output_token_count"]),
-       "reasoning_tokens" => int(a["thoughts_token_count"]),
+       "output_tokens" => int(a["output_token_count"]) + thoughts,
+       "reasoning_tokens" => thoughts,
        "cache_read_tokens" => cached,
        "cache_creation_tokens" => 0
+     })}
+  end
+
+  # Cursor Enterprise export, from its wire reference. Geared has no
+  # capture of it yet. The four token counts have their own token types, so
+  # Geared reads input tokens without cache reads and writes. Cursor sends a
+  # cost only as a metric without a session, so the rollups estimate the
+  # cost from the prices, and a model without a price (such as Auto) has no
+  # cost. `cursor.event.id` is the dedupe key of the export: Cursor sends the
+  # same ID again when it sends a record again.
+  defp event_kind("api_request", %{"service.name" => "cursor"} = a) do
+    {"request",
+     compact(%{
+       "model" => a["cursor.model.name"],
+       "input_tokens" => int(a["cursor.api.request.input_tokens"]),
+       "output_tokens" => int(a["cursor.api.request.output_tokens"]),
+       "cache_read_tokens" => int(a["cursor.api.request.cache_read_tokens"]),
+       "cache_creation_tokens" => int(a["cursor.api.request.cache_creation_tokens"]),
+       "request_id" => a["cursor.event.id"]
      })}
   end
 
@@ -280,8 +303,8 @@ defmodule Geared.Ingest.Normalize do
   defp measure("codex.turn.e2e_duration_ms", _), do: {"agent_seconds", 0.001}
   defp measure(_name, _attrs), do: {nil, 1}
 
-  # Claude Code sends request IDs. A request that arrives twice, by OTel and
-  # by transcript import, keeps one row.
+  # Claude Code sends request IDs, and Cursor sends event IDs. A request that
+  # arrives twice, by OTel and by transcript import or by a resend, keeps one row.
   defp source_key(agent, "request", %{"request_id" => id}) when is_binary(id) and id != "",
     do: "#{agent}:request:#{id}"
 

@@ -14,13 +14,13 @@ defmodule Geared.Activity.Prices do
 
   The cost of a request is the cost that the agent reports (Claude Code
   and OpenCode send `cost_usd`). A request without a reported cost (Codex,
-  Gemini CLI) gets an estimate: its stored tokens times the price of its
+  Gemini CLI, Cursor) gets an estimate: its stored tokens times the price of its
   model at its time. A model without a price gives nil, never zero. Older
   releases stored the estimate in the event with `cost_estimated`, and the
   rule ignores that stored value, so old events get the current prices too.
 
-  The estimate leaves out long context prices (above 272K input tokens)
-  and fast mode, so it can be low.
+  The estimate leaves out long context prices (above 272K input tokens for
+  OpenAI, above 200K for Gemini 3.1 Pro) and fast mode, so it can be low.
 
   ## Where the rule runs
 

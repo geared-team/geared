@@ -296,7 +296,7 @@ defmodule Geared.Ingest.NormalizeTest do
     assert Normalize.command_prefix(claude) == "mix test"
   end
 
-  test "maps the documented Gemini CLI events, without a cost" do
+  test "maps the documented Gemini CLI events, without a reported cost" do
     response =
       Normalize.event(%{
         name: "gemini_cli.api_response",
@@ -312,6 +312,8 @@ defmodule Geared.Ingest.NormalizeTest do
     assert %{agent: "gemini_cli", kind: "request"} = response
     assert response.data["input_tokens"] == 200
     assert response.data["cache_read_tokens"] == 1000
+    # Google bills the thinking tokens as output.
+    assert response.data["output_tokens"] == 110
     refute Map.has_key?(response.data, "cost_usd")
 
     assert %{kind: "tool_result", data: %{"tool" => "run_shell_command", "success" => false}} =

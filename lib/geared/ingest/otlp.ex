@@ -18,7 +18,7 @@ defmodule Geared.Ingest.Otlp do
         metric <- Map.get(sm, "metrics", []),
         {instrument, data} <- [instrument(metric)],
         dp <- Map.get(data, "dataPoints", []) do
-      attrs = Map.merge(resource, attributes(dp["attributes"]))
+      attrs = resource |> Map.merge(attributes(dp["attributes"])) |> common()
 
       %{
         name: metric["name"],
@@ -42,7 +42,7 @@ defmodule Geared.Ingest.Otlp do
         resource = attributes(get_in(rl, ["resource", "attributes"])),
         sl <- Map.get(rl, "scopeLogs", []),
         record <- Map.get(sl, "logRecords", []) do
-      attrs = Map.merge(resource, attributes(record["attributes"]))
+      attrs = resource |> Map.merge(attributes(record["attributes"])) |> common()
 
       %{
         name: event_name(any_value(record["body"]), record["eventName"], attrs),
@@ -81,7 +81,23 @@ defmodule Geared.Ingest.Otlp do
   defp instrument(%{"exponentialHistogram" => data}), do: {"histogram", data}
   defp instrument(_), do: {"unsupported", %{}}
 
-  # Claude Code sends `session.id`. Codex sends `conversation.id`.
+  # Cursor puts its prefix on keys that the other agents send without one.
+  # The common key gets the value, so the session and the person of a row
+  # have one rule for every agent. A common key that the row already has wins.
+  @common %{
+    "cursor.conversation.id" => "conversation.id",
+    "cursor.user.email" => "user.email",
+    "cursor.user.account_id" => "user.account_id",
+    "cursor.user.id" => "user.id"
+  }
+
+  defp common(attrs) do
+    for {from, to} <- @common, Map.has_key?(attrs, from), reduce: attrs do
+      acc -> Map.put_new(acc, to, attrs[from])
+    end
+  end
+
+  # Claude Code sends `session.id`. Codex and Cursor send `conversation.id`.
   defp session_id(attrs), do: attrs["session.id"] || attrs["conversation.id"]
 
   # Claude Code puts the event name in the body. Codex puts it in the

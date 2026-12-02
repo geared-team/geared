@@ -131,7 +131,20 @@ defmodule Geared.Ingest.Attributes do
     # the session page).
     "sandbox_policy",
     "approval_policy",
-    "reasoning_effort"
+    "reasoning_effort",
+    # Cursor Enterprise export: the session and the person, which Otlp copies
+    # to the common keys, and the request (Normalize.event_kind/2
+    # api_request). The payload keeps them, so derivation reads them again.
+    "cursor.conversation.id",
+    "cursor.user.email",
+    "cursor.user.account_id",
+    "cursor.user.id",
+    "cursor.event.id",
+    "cursor.model.name",
+    "cursor.api.request.input_tokens",
+    "cursor.api.request.output_tokens",
+    "cursor.api.request.cache_read_tokens",
+    "cursor.api.request.cache_creation_tokens"
   ]
 
   @set MapSet.new(@keys)

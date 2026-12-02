@@ -122,8 +122,9 @@ config :logger, :default_formatter,
 config :phoenix, :json_library, Jason
 
 # List prices in USD per million tokens, {input, cached input, output}, for
-# agents that send tokens but no cost. From
-# https://developers.openai.com/api/docs/pricing, read on 2026-11-25.
+# agents that send tokens but no cost (Codex, Gemini CLI, Cursor). OpenAI
+# prices from https://developers.openai.com/api/docs/pricing, read on
+# 2026-11-25.
 #
 # A price change takes a list in date order, so older usage keeps the older
 # price: "gpt-x" => [{nil, {2.0, 0.2, 10.0}}, {~D[2027-01-01], {1.5, 0.15, 8.0}}].
@@ -152,7 +153,20 @@ config :geared, :model_prices, %{
   "claude-opus-5" => {5.0, 0.5, 25.0, 6.25},
   "claude-sonnet-5-5" => {2.0, 0.1, 10.0, 2.5},
   "claude-sonnet-5" => {2.0, 0.2, 10.0, 2.5},
-  "claude-haiku-5-5" => {0.1, 0.01, 0.5, 0.125}
+  "claude-haiku-5-5" => {0.1, 0.01, 0.5, 0.125},
+  # Google list prices, Standard tier, from https://aistudio.google.com/docs/pricing,
+  # read on 2026-12-02. Output includes thinking tokens. Caching is implicit,
+  # with no cache write price. Gemini 3.1 Pro Preview uses its price for
+  # prompts up to 200K tokens.
+  "gemini-4-carbon" => {4.0, 0.2, 20.0},
+  "gemini-4-argon" => {4.0, 0.2, 20.0},
+  "gemini-4-neon" => {3.0, 0.15, 15.0},
+  "gemini-4-hydrogen" => {1.5, 0.075, 7.5},
+  "gemini-3.8-flash" => [{nil, {0.75, 0.075, 3.75}}, {~D[2027-01-01], {1.5, 0.15, 7.5}}],
+  "gemini-3.6-flash" => [{nil, {0.75, 0.075, 3.75}}, {~D[2027-01-01], {1.5, 0.15, 7.5}}],
+  "gemini-3.5-flash-lite" => {0.3, 0.03, 2.5},
+  "gemini-3.1-pro-preview" => {2.0, 0.2, 12.0},
+  "gemini-3.1-flash-lite" => {0.25, 0.025, 1.5}
 }
 
 # The cheaper model of the same vendor that could do small work, for the
