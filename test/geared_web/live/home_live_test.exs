@@ -228,6 +228,12 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#total-deliveries-leverage", "2.00 / h")
     assert has_element?(view, "#by-team-platform", "2.00")
 
+    # The band loads after the page. The turn of 1,800 s has no action after
+    # its prompt: 300 + 300 s at 5 minutes, 1,800 + 1,800 s at 30 minutes.
+    render_async(view)
+    assert has_element?(view, "#total-human_hours-band", "Between 0.2 h and 1.0 h")
+    assert has_element?(view, "#total-deliveries-leverage-band", "Between 1.00 / h and 6.00 / h")
+
     {:ok, people, _html} = live(conn, ~p"/adoption?range=7d&outcomes=1")
     assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "2.00 / h")
 

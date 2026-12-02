@@ -28,7 +28,7 @@ defmodule GearedWeb.HomeLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Allocation, Trim}
+  alias Geared.Analytics.{Allocation, Timing, Trim}
   alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleViz, Review, Table}
 
   # The three totals: the metric, the ratios of its second line, the answer
@@ -53,6 +53,10 @@ defmodule GearedWeb.HomeLive do
 
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load(socket, false)}
+
+  @impl true
+  def handle_async(:band, {:ok, band}, socket), do: {:noreply, assign(socket, band: band)}
+  def handle_async(:band, {:exit, _}, socket), do: {:noreply, socket}
 
   # `full?` also loads the alert signals. A page without
   # its data gets no ingest (`GearedWeb.DateRange`), so a reload always
@@ -106,6 +110,26 @@ defmodule GearedWeb.HomeLive do
       team_rows: teams.rows ++ [Enum.find(overview.teams, &is_nil(&1.team)) || unassigned(teams)]
     )
     |> then(&assign(&1, markdown: markdown(&1.assigns)))
+    |> assign_new(:band, fn -> nil end)
+    |> cancel_async(:band)
+    |> start_async(:band, fn -> Timing.band(filters) end)
+  end
+
+  @doc """
+  The human time and the changes per human hour with a limit of 5 and of
+  30 minutes (`Geared.Analytics.Timing.band/2`), low to high, from the
+  cells of the window. The changes per human hour keep their changes and
+  take the hours of each limit. Empty until the band loads.
+  """
+  def bands(nil, _cells), do: %{}
+
+  def bands(band, cells) do
+    hours = {band[300] / 3600, band[1800] / 3600}
+    ratio = cells[:leverage].raw
+    per = &if(is_number(ratio) and &1 > 0, do: ratio * band[900] / &1)
+
+    %{human_hours: hours, leverage: {per.(band[1800]), per.(band[300])}}
+    |> Map.reject(fn {_, {low, high}} -> is_nil(low) or is_nil(high) end)
   end
 
   @doc """
@@ -218,6 +242,7 @@ defmodule GearedWeb.HomeLive do
             ratios={ratios}
             answer={answer && @review.answers[answer]}
             link={link}
+            bands={bands(@band, hd(@review.columns).cells)}
           />
         </div>
         <div
@@ -377,6 +402,7 @@ defmodule GearedWeb.HomeLive do
   attr :ratios, :list, required: true, doc: "the metrics of the second line"
   attr :answer, :map, default: nil, doc: "an answer of `GearedWeb.Answers.answers/3`"
   attr :link, :string, required: true
+  attr :bands, :map, default: %{}, doc: "the band of a metric, from `bands/2`"
 
   # One of the three totals: the value and its change, the metric with its
   # base, then the ratios of the second line with their base counts, change
@@ -401,6 +427,9 @@ defmodule GearedWeb.HomeLive do
         </span>
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
       </div>
+      <div :if={@bands[@metric]} class="mt-2">
+        <.band id={"#{@id}-band"} metric={@metric} band={@bands[@metric]} />
+      </div>
       <dl :if={@lines != []} class="mt-3 space-y-2 border-t border-border pt-3">
         <div :for={{m, c} <- @lines} id={"#{@id}-#{m}"}>
           <dt class="text-xs text-muted-foreground" title={Metrics.label(m)}>{Metrics.name(m)}</dt>
@@ -408,6 +437,7 @@ defmodule GearedWeb.HomeLive do
             <span class="text-lg font-semibold tabular-nums">{c.value}</span>
             <span :if={c.detail} class="text-sm tabular-nums">{c.detail}</span>
             <.change :if={c.change} id={"#{@id}-#{m}-change"} change={c.change} />
+            <.band :if={@bands[m]} id={"#{@id}-#{m}-band"} metric={m} band={@bands[m]} />
             <.low_confidence
               :if={c.low_confidence}
               id={"#{@id}-#{m}-low-confidence"}
@@ -456,6 +486,22 @@ defmodule GearedWeb.HomeLive do
         {@link} <.icon name="hero-arrow-right-micro" class="size-4" />
       </.link>
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :metric, :atom, required: true
+  attr :band, :any, required: true
+
+  defp band(assigns) do
+    ~H"""
+    <span
+      id={@id}
+      class="block w-full text-xs tabular-nums text-muted-foreground"
+      title="Geared counts a person as present for 15 minutes without an action. This is the value with a limit of 5 and of 30 minutes."
+    >
+      Between {Metrics.format(@metric, elem(@band, 0))} and {Metrics.format(@metric, elem(@band, 1))} with a limit of 5 or 30 minutes
+    </span>
     """
   end
 
