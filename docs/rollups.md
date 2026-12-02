@@ -400,16 +400,12 @@ The bench changed in three places. The query table is a `duplicate_bag`: a `bag`
 - The thresholds of the band (5, 15 and 30 minutes) apply at read time. Only `session_spans` and the reach in `human_end` hold the threshold. A change of the default threshold or of the band needs a rebuild (section 9).
 - The band at 30 minutes reads the turns whose reach touches the window. A wait of 15 to 30 minutes that starts before the window start and ends inside it is not read. This edge error is at most one wait for each session and window.
 
-### Lead-ins (2026-12-02)
+### Lead-ins, tried and dropped (2026-12-02)
 
-The human segments changed to one rule: a person is present for the 15 minutes before each human action, and while the agent runs, for 15 minutes after it. A turn now has three segments: the lead-in before its first human action, Agent running, and the close before a session end. Their union replaces the wait rule. The old rule gave nothing for a wait longer than 15 minutes. The new rule counts its last 15 minutes, and it also counts the 15 minutes before the first prompt of a session.
+For one day, human time also counted the 15 minutes before each prompt and before the session end (+9.7% on the demo copy). The rule was dropped as too generous and harder to explain: the wait rule stays. The migration `20261202194537_rebuild_human_waits` builds all rollup rows again. Two parts stay from that change:
 
-- `human_end` is now the answer of the turn, or its end when it has no answer, or the last human action when that is later. A lead-in comes before its turn, so the band and the attention flow also select the turns that start up to 30 minutes after the end of the window (`lead_ins: true` of `Rollups.all/5`). The other readers of `session_turns` keep the turns that start in the window.
-- A refresh cuts the spans at the retention limit: the stored part before the limit stays, and the part from the limit comes again from the raw rows. A lead-in can start before the first raw row, so a refresh without the cut stored a second copy of the span.
-- During the rebuild after the migration, the pages can disagree for the sessions that the backfill has not reached yet. The spans of those sessions have no lead-ins, but the band and the flow build their turns again. The difference stops when the backfill ends.
-- The migration `20261202184254_rebuild_human_lead_ins` sets `backfill_before`, so the job builds all rollup rows again.
-- The demo copy, from 2026-10-27 to 2026-11-27: 811.04 h before and 889.78 h after (+9.7%). No person went down. The change per person was +0.25 h to +10.95 h. The band went from 318.39 / 811.04 / 831.13 h to 522.71 / 889.78 / 962.69 h. The two halves of the window add up to the whole, and the flow total equals the human hours, before and after.
-- Leverage falls by the inverse: every ratio per human hour is about 9% lower on the demo copy.
+- The session timeline has a Human time lane: the union of Agent running and the counted waits.
+- A refresh cuts the stored spans at the retention limit. Before, a span from an earlier build that crossed the limit stayed whole and overlapped its new part, and the readers that sum spans counted the overlap twice.
 
 ### Old and new numbers
 

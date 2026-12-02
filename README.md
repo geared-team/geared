@@ -611,22 +611,19 @@ The Codex terminal UI starts an internal thread with its own conversation ID and
 A human hour is time when an agent needed a person, plus a short time of attention after each human action. `Geared.Analytics.Timing` has the rules, and every page reads the same rules:
 
 - **Human actions:** the prompt of a turn when a person started it, the decisions by hand and the interrupts inside the turn. A prompt that an agent started is not a human action: a subagent hand-back, a message from another session, a task notification, or a prompt after a turn that ended with a session cron.
-- **Lead-in:** the 15 minutes before the first human action of a turn: the time to read the agent output and to write the prompt. A prompt that an agent started has no lead-in.
 - **Agent running:** from the first human action of a turn to the end of the turn, but only until 15 minutes after the last human action in the turn. A turn of 45 minutes without input after its prompt gives 15 minutes.
-- **Close:** the 15 minutes before a session end that comes after a turn.
-- **Union:** the segments overlap, and they count once. So a wait of 15 minutes or less between two turns counts in full, and a longer wait counts its last 15 minutes. A lead-in can reach back into a long turn before it.
-- **People:** the human time of a person is the union of these segments over all their sessions, so it can never be more than the wall-clock time. The human time of a team is the sum over its people.
+- **Wait:** from the end of a turn to the human action that answers it: the next prompt when a person started it, or the end of the session, whichever comes first. A wait of 15 minutes or less counts in full. A longer wait is time away and adds nothing. A wait before a prompt that an agent started has no answer, so it adds nothing.
+- **Union:** the human time of a person is the union of these segments over all their sessions, so it can never be more than the wall-clock time. The human time of a team is the sum over its people.
 
-One limit of 15 minutes gives all segments: a person counts as present for the 15 minutes before each human action, and while the agent runs, for at most 15 minutes after it. The limit is the same as the WakaTime default. No study validates it, so the home page and the attention page also show the human hours with a limit of 5 and of 30 minutes, from the same turn rows. The home page also shows the changes per human hour with each limit. The band loads after the page. Claude Code sends an `idle_prompt` notification after about 60 seconds without typing. The attention page shows the share of the counted waits of Claude Code sessions with hooks that had this notification.
+Both rules use the same limit of 15 minutes: a person counts as present for at most 15 minutes without an action. The limit is the same as the WakaTime default. No study validates it, so the home page and the attention page also show the human hours with a limit of 5 and of 30 minutes, from the same turn rows. The home page also shows the changes per human hour with each limit. The band loads after the page. Claude Code sends an `idle_prompt` notification after about 60 seconds without typing. The attention page shows the share of the counted waits of Claude Code sessions with hooks that had this notification.
 
-The session end gives the close for Claude Code, Codex, Cursor and Gemini CLI. Codex also ends a session after 30 minutes idle, so its close can count 15 minutes when nobody was there. The lead-in and the close include the review of the agent output, because no hook shows when the review starts or stops.
+The session end closes the last wait for Claude Code, Codex, Cursor and Gemini CLI, when it comes within 15 minutes. Codex also ends a session after 30 minutes idle, so that end adds nothing. The wait includes the review of the agent output, because no hook shows when the review stops.
 
-The session timeline shows a Human time lane: the union of the lead-ins, Agent running and the closes. Its bars add up to the human time of the session.
+The session timeline shows a Human time lane: the union of Agent running and the counted waits. Its bars add up to the human time of the session.
 
 Limits:
 
-- A prompt after a turn that ended with a session cron counts as started by the agent, because the cron can have started it. With a cron that stays scheduled, every later prompt of the session is agent-started, so the session loses the lead-ins and the in-turn time of those prompts.
-- A gap between two human actions inside one turn counts in full, also when it is longer than 15 minutes. The turn classes use the same rule.
+- A prompt after a turn that ended with a session cron counts as started by the agent, because the cron can have started it. With a cron that stays scheduled, every later prompt of the session is agent-started, so the session loses its waits and the in-turn time of those prompts. The turn classes use the same rule.
 - An interrupt or a decision by hand is the only evidence that a person is present inside a turn. A person who watches a long turn without acting counts for 15 minutes after the last action.
 - The even split of an instant across parallel sessions is a guess.
 
@@ -793,7 +790,7 @@ The spend page shows the spend of the current calendar month against the budget 
 
 Parallel sessions are one practice of the team-week view on the practices page: the average number of sessions that run at the same time while a person is active, for each team week.
 
-- **Run time:** a session runs during its human segments: the 15 minutes before each turn that a person started, and from the first human action of a turn to its end, for at most 15 minutes after the last human action (`Geared.Analytics.Timing`).
+- **Run time:** a session runs during its human segments: from the first human action of a turn to its end, for at most 15 minutes after the last human action, and through the wait after the turn when the wait is 15 minutes or less (`Geared.Analytics.Timing`).
 - **Active time:** a person is active while at least one of their sessions runs.
 - **Parallel sessions of a team week:** the run time of all sessions of its people divided by their active time. It is 1 when each person works in one session at a time, and 2 when each person always has two sessions that run.
 - **Trend:** a local linear smoother with tricube weights over 75% of the points, and a band from 200 bootstrap samples of the team weeks.

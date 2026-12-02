@@ -155,11 +155,10 @@ defmodule Geared.Analytics.TeamWeeksTest do
   } do
     at = DateTime.add(anchor, 86_400)
     # Ana: two captures 5 s apart overlap (active 5 s more than one), and a
-    # third one later runs alone. Each runs from 900 s before its first
-    # prompt, so the third one starts far enough after the others.
+    # third one later runs alone.
     captured("a1", "ana@acme.com", "platform", at)
     captured("a2", "ana@acme.com", "platform", DateTime.add(at, 5))
-    captured("a3", "ana@acme.com", "platform", DateTime.add(at, 2000))
+    captured("a3", "ana@acme.com", "platform", DateTime.add(at, 600))
     # Bo works in one session at a time, in the same team.
     captured("b1", "bo@acme.com", "platform", at)
     # The next week, Ana runs two sessions that start together.
@@ -170,11 +169,10 @@ defmodule Geared.Analytics.TeamWeeksTest do
     [w0, w1] = TeamWeeks.rows(filters, anchor, 0, 1)
 
     assert %{team: "platform", week: 0} = w0
-    # Each session runs for r = 900 + l. Run time: 3 r for Ana and r for
-    # Bo. Active time: (r + 5) + r for Ana and r for Bo.
-    r = 900 + l
-    assert_in_delta w0.parallel, 4 * r / (3 * r + 5), 1.0e-6
-    assert_in_delta w0.human_hours * 3600, 3 * r + 5, 1.0e-3
+    # Run time: 2 l + l for Ana and l for Bo. Active time: (l + 5) + l for
+    # Ana and l for Bo.
+    assert_in_delta w0.parallel, 4 * l / (3 * l + 5), 1.0e-6
+    assert_in_delta w0.human_hours * 3600, 3 * l + 5, 1.0e-3
     assert_in_delta w1.parallel, 2.0, 1.0e-6
   end
 
@@ -199,11 +197,11 @@ defmodule Geared.Analytics.TeamWeeksTest do
     ])
 
     [w0] = TeamWeeks.rows(filters, anchor, 0, 0)
-    # Active from minute -15 to 38. This pins a known limit: the long
-    # session runs only from minute -15 to 15, although its turn goes on to
-    # 40, and the short one runs from minute -5 to 38.
-    assert_in_delta w0.human_hours * 60, 53, 1.0e-6
-    assert_in_delta w0.parallel, (30 + 43) / 53, 1.0e-6
+    # Active from minute 0 to 38. This pins a known limit: the long session
+    # runs only for its first 15 minutes, although its turn goes on for 40,
+    # and the short one runs from minute 10 to 38.
+    assert_in_delta w0.human_hours * 60, 38, 1.0e-6
+    assert_in_delta w0.parallel, 43 / 38, 1.0e-6
   end
 
   test "a session over the edge of two weeks counts in each week with its own part", %{
@@ -214,9 +212,8 @@ defmodule Geared.Analytics.TeamWeeksTest do
     captured("e1", "ana@acme.com", "platform", DateTime.add(edge, -7))
     captured("e2", "ana@acme.com", "platform", DateTime.add(edge, -7))
 
-    # Each session also runs for the 900 s before its first prompt.
     [w0, w1] = TeamWeeks.rows(filters, anchor, 0, 1)
-    assert_in_delta w0.human_hours * 3600, 900 + 7, 1.0e-3
+    assert_in_delta w0.human_hours * 3600, 7, 1.0e-3
     assert_in_delta w1.human_hours * 3600, capture_seconds() - 7, 1.0e-3
     assert_in_delta w0.parallel, 2.0, 1.0e-6
     assert_in_delta w1.parallel, 2.0, 1.0e-6

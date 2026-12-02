@@ -74,11 +74,7 @@ defmodule Geared.RetentionTest do
     from(r in table, select: r.time, order_by: r.time) |> Repo.all()
   end
 
-  test "a refresh at the retention limit cuts the spans there, so they do not repeat" do
-    {:ok, _} = Retention.save_setting(%{"raw_days" => "40"})
-    limit = Geared.Rollups.retention_limit()
-    prompt = DateTime.add(limit, 300)
-
+  defp prompt(at) do
     Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
@@ -86,7 +82,7 @@ defmodule Geared.RetentionTest do
             %{
               "logRecords" => [
                 %{
-                  "timeUnixNano" => nanos(prompt),
+                  "timeUnixNano" => nanos(at),
                   "body" => %{"stringValue" => "claude_code.user_prompt"},
                   "attributes" => [attr("session.id", @session), attr("prompt_length", 40)]
                 }
@@ -96,21 +92,35 @@ defmodule Geared.RetentionTest do
         }
       ]
     })
+  end
 
-    request(DateTime.add(limit, 900))
+  test "a refresh at the retention limit cuts a span over the limit, so the spans do not overlap" do
+    {:ok, _} = Retention.save_setting(%{"raw_days" => "40"})
+    limit = Geared.Rollups.retention_limit()
 
-    # The lead-in of the prompt starts 10 minutes before the limit.
-    for _ <- 1..2, do: Geared.Rollups.refresh([@session])
+    # A span from an earlier build, while the rows before the limit were
+    # still there, runs to 8 minutes after the limit. The raw rows from the
+    # limit give a turn from 5 to 10 minutes after it.
+    Repo.query!(
+      "INSERT INTO session_spans (session_id, root, agent, started_at, ended_at) VALUES ($1, $1, 'claude_code', $2, $3)",
+      [@session, DateTime.add(limit, -300), DateTime.add(limit, 480)]
+    )
+
+    prompt(DateTime.add(limit, 300))
+    request(DateTime.add(limit, 600))
+    Geared.Rollups.refresh([@session])
 
     spans =
-      Repo.query!("SELECT started_at, ended_at FROM session_spans WHERE session_id = $1", [
-        @session
-      ]).rows
+      Repo.query!(
+        "SELECT started_at, ended_at FROM session_spans WHERE session_id = $1 ORDER BY started_at",
+        [@session]
+      ).rows
 
-    assert [[s, f]] = spans
+    assert length(spans) >= 2
 
-    assert {DateTime.compare(DateTime.from_naive!(s, "Etc/UTC"), limit),
-            DateTime.diff(DateTime.from_naive!(f, "Etc/UTC"), limit)} == {:eq, 900}
+    for [[_, f], [s, _]] <- Enum.chunk_every(spans, 2, 1, :discard) do
+      assert NaiveDateTime.compare(s, f) != :lt
+    end
   end
 
   test "keeps every row without a setting" do

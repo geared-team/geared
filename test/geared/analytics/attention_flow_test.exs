@@ -16,10 +16,8 @@ defmodule Geared.Analytics.AttentionFlowTest do
 
     %{
       at: &DateTime.add(t0, &1 * 60),
-      # The window starts an hour before the first prompt, so the 15
-      # minutes before it count whole.
       filters: %{
-        since: DateTime.add(t0, -3600),
+        since: DateTime.add(t0, -60),
         until: DateTime.utc_now(),
         teams: :all,
         agent: nil,
@@ -182,35 +180,33 @@ defmodule Geared.Analytics.AttentionFlowTest do
     pull_request("b", 1, "ana@acme.com", %{reverted_at: DateTime.utc_now(:second)})
     pull_request("b", 2, "ana@acme.com", %{})
 
-    # The lead-ins steer: a from -15 to 0, b from -10 to 5 and from -5 to
-    # 10. -15 to -10: a steers. -10 to 0: a and b steer, half each. 0 to
-    # 10: b steers, and a runs below it. 10 to 12: both run. 12 to 15: a
-    # runs. 15 to 30: a runs past the cap, so this time is only in the
-    # upper bound.
+    # 0 to 5: a runs. 5 to 6: both run, half each. 6 to 10: b steers, and
+    # a still runs. 10 to 12: both run. 12 to 15: a runs. 15 to 30: a
+    # runs past the cap, so this time is only in the upper bound.
     flows(f, fn flow ->
       %{chart: chart} = flow
-      assert_in_delta minutes(chart.total), 30.0, 1.0e-6
+      assert_in_delta minutes(chart.total), 15.0, 1.0e-6
 
       activity = column(chart, 1)
       assert Map.keys(activity) |> Enum.sort() == ["running", "steering"]
-      assert_in_delta minutes(activity["steering"]), 25.0, 1.0e-6
-      assert_in_delta minutes(activity["running"]), 5.0, 1.0e-6
-      assert_in_delta minutes(flow.uncapped_hours), 20.0, 1.0e-6
+      assert_in_delta minutes(activity["steering"]), 4.0, 1.0e-6
+      assert_in_delta minutes(activity["running"]), 11.0, 1.0e-6
+      assert_in_delta minutes(flow.uncapped_hours), 26.0, 1.0e-6
 
-      # b owns 5 + 10 + 1 minutes, a owns the rest.
+      # b owns 0.5 + 4 + 1 minutes, a owns the rest.
       sessions = column(chart, 2)
-      assert_in_delta minutes(sessions["delivered"]), 16.0, 1.0e-6
-      assert_in_delta minutes(sessions["none"]), 14.0, 1.0e-6
+      assert_in_delta minutes(sessions["delivered"]), 5.5, 1.0e-6
+      assert_in_delta minutes(sessions["none"]), 9.5, 1.0e-6
 
       # The hours of b split evenly across its two deliveries.
       outcome = column(chart, 3)
-      assert_in_delta minutes(outcome["escaped"]), 8.0, 1.0e-6
-      assert_in_delta minutes(outcome["clean"]), 8.0, 1.0e-6
+      assert_in_delta minutes(outcome["escaped"]), 2.75, 1.0e-6
+      assert_in_delta minutes(outcome["clean"]), 2.75, 1.0e-6
 
-      # At 5 minutes: a from -5 to 5, and b fills 5 to 12. At 30 minutes:
-      # a from -30 to 30.
-      assert_in_delta minutes(flow.band[300]), 17.0, 1.0e-6
-      assert_in_delta minutes(flow.band[1800]), 60.0, 1.0e-6
+      # At 5 minutes, a runs from 0 to 5, and b fills 5 to 12. At 30
+      # minutes, a runs from 0 to 30.
+      assert_in_delta minutes(flow.band[300]), 12.0, 1.0e-6
+      assert_in_delta minutes(flow.band[1800]), 30.0, 1.0e-6
     end)
   end
 
@@ -230,20 +226,20 @@ defmodule Geared.Analytics.AttentionFlowTest do
     decision("b", at.(30), "bo@acme.com", "config")
     stop("b", at.(60), "bo@acme.com")
 
-    # Each also has the 15 minutes before the prompt.
     flows(f, fn flow ->
-      assert_in_delta minutes(flow.chart.total), 15.0 + 45.0 + 15.0 + 15.0, 1.0e-6
+      assert_in_delta minutes(flow.chart.total), 45.0 + 15.0, 1.0e-6
       assert_in_delta minutes(flow.uncapped_hours), 120.0, 1.0e-6
     end)
   end
 
-  test "a prompt that an agent started has no lead-in", %{
+  test "the wait before a prompt that an agent started is not human time", %{
     at: at,
     filters: f
   } do
     # Claude Code: the first turn ends with a session cron, so the cron can
-    # have started the prompt at 5. That turn has no human action, so it has
-    # no lead-in.
+    # have started the prompt at 5. That turn has no human action, and the
+    # wait before it has no answer. The typed prompt at 10 answers the
+    # wait from 7.
     prompt("a", at.(0), "ana@acme.com")
 
     hook(
@@ -280,15 +276,10 @@ defmodule Geared.Analytics.AttentionFlowTest do
     cursor.("beforeSubmitPrompt", 4, %{"prompt_origin" => "agent", "prompt_length" => 400})
     cursor.("stop", 6, %{"status" => "completed"})
 
-    # a: the lead-in from -15, the turn to 2, then the lead-in of the typed
-    # prompt from -5 to 10 and its turn to 11. The prompt at 5 has no
-    # lead-in. c: the lead-in from -15 (Other, a neutral class) and 0 to 1.
     flows(f, fn flow ->
-      assert_in_delta minutes(flow.chart.total), 26.0 + 16.0, 1.0e-6
-      activity = column(flow.chart, 1)
-      assert_in_delta minutes(activity["steering"]), 25.0, 1.0e-6
-      assert_in_delta minutes(activity["other"]), 15.0, 1.0e-6
-      assert_in_delta minutes(activity["running"]), 1.0 + 1.0, 1.0e-6
+      # a: 0 to 2, 7 to 10 and 10 to 11. c: 0 to 1.
+      assert_in_delta minutes(flow.chart.total), 6.0 + 1.0, 1.0e-6
+      assert_in_delta minutes(column(flow.chart, 1)["steering"]), 3.0, 1.0e-6
     end)
 
     classes =
@@ -304,15 +295,14 @@ defmodule Geared.Analytics.AttentionFlowTest do
            ] = classes
   end
 
-  test "a lead-in at the end of the period keeps the class of its real prompt", %{
+  test "a wait at the end of the period keeps the class of its real prompt", %{
     at: at,
     filters: f
   } do
     f = %{f | until: at.(20)}
 
-    # A turn from 10 to 18, with a lead-in from -5. The typed prompt at 23
-    # is after the end of the period, so the period has 12 minutes of its
-    # lead-in, from 8. That lead-in steers over the turn from 10 to 18.
+    # A turn from 10 to 18. The typed prompt at 23 is after the end of the
+    # period, so the period has 2 minutes of its wait.
     prompt("a", at.(10), "ana@acme.com")
     stop("a", at.(18), "ana@acme.com")
     prompt("a", at.(23), "ana@acme.com")
@@ -320,15 +310,16 @@ defmodule Geared.Analytics.AttentionFlowTest do
 
     flows(f, fn flow ->
       activity = column(flow.chart, 1)
-      assert Map.keys(activity) == ["steering"]
-      assert_in_delta minutes(activity["steering"]), 25.0, 1.0e-6
+      assert Map.keys(activity) |> Enum.sort() == ["running", "steering"]
+      assert_in_delta minutes(activity["steering"]), 2.0, 1.0e-6
+      assert_in_delta minutes(activity["running"]), 8.0, 1.0e-6
     end)
 
     # The prompt after the period is not a turn of the period.
     assert AttentionFlow.flow(f).turns == 1
   end
 
-  test "a session end counts the 15 minutes before it", %{at: at, filters: f} do
+  test "a session end within 15 minutes closes the last wait", %{at: at, filters: f} do
     # What the client sends for the last lines of
     # tests/fixtures/claude_code_hooks.jsonl of geared-team/geared-cli: a turn end, an
     # idle_prompt notification about 60 s later, and the session end.
@@ -337,39 +328,32 @@ defmodule Geared.Analytics.AttentionFlowTest do
     hook("a", "Notification", at.(4), %{"notification_type" => "idle_prompt"}, "ana@acme.com")
     hook("a", "SessionEnd", at.(8), %{}, "ana@acme.com")
 
-    # A session end after 20 minutes counts its last 15.
+    # A session end after 20 minutes is time away.
     prompt("b", at.(0), "bo@acme.com")
     stop("b", at.(3), "bo@acme.com")
     hook("b", "SessionEnd", at.(23), %{}, "bo@acme.com")
 
-    # a: the close from -7 to 8 is Other, over the turn from 0 to 3. b:
-    # the turn runs from 0 to 3, and the close is Other from 8 to 23.
     flows(f, fn flow ->
       activity = column(flow.chart, 1)
-      assert_in_delta minutes(activity["steering"]), 15.0 + 15.0, 1.0e-6
-      assert_in_delta minutes(activity["other"]), 8.0 + 15.0, 1.0e-6
-      assert_in_delta minutes(activity["running"]), 3.0, 1.0e-6
+      assert_in_delta minutes(activity["other"]), 5.0, 1.0e-6
+      assert_in_delta minutes(activity["running"]), 3.0 + 3.0, 1.0e-6
       assert flow.waits == %{flagged: 1, idle: 1}
     end)
 
     assert %{waits: 1, wait_seconds: 300.0} = Timing.prompts(f)
   end
 
-  test "a tie at the top splits evenly, and a lead-in before a relay prompt is relaying" do
-    none = %{ls: nil, le: nil, rs: nil, rf: nil, cs: nil, ce: nil, own: nil}
-    run = &%{none | rs: &1, rf: &2}
-    relay = &%{none | ls: &1, le: &2, own: "relay"}
+  test "a tie at the top splits evenly, and a wait before a relay prompt is relaying" do
+    turn = fn s, e, h, next -> %{e: e, rs: s, rf: e, h: h, next: next} end
 
     seconds =
       AttentionFlow.sweep([
-        # x: a turn from 0 to 100, then a relay prompt with a lead-in from
-        # 100 to 160. A second lead-in of x from 120 overlaps it, and x
-        # still counts once.
-        %{sid: "x", who: "p", turns: [run.(0, 100), relay.(100, 160), relay.(120, 160)]},
-        # y: a turn from 50 to 100, then a lead-in from 100 to 160.
-        %{sid: "y", who: "p", turns: [run.(50, 100), relay.(100, 160)]},
+        # x: a turn from 0 to 100, then a wait to 160 before a relay prompt.
+        %{sid: "x", who: "p", turns: [turn.(0, 100, 160, "relay")]},
+        # y: a turn from 50 to 100, then a wait to 160 before a relay prompt.
+        %{sid: "y", who: "p", turns: [turn.(50, 100, 160, "relay")]},
         # z: another person at the same time counts on their own.
-        %{sid: "z", who: "q", turns: [run.(0, 160)]}
+        %{sid: "z", who: "q", turns: [turn.(0, 160, 160, nil)]}
       ])
 
     assert seconds == %{

@@ -4,14 +4,12 @@ defmodule Geared.Analytics.SessionAnatomy do
   time axis with a lane for each kind of activity.
 
   - The human lanes come from the human segments of `Geared.Analytics.Timing`
-    (`Timing.running_end/1`, `Timing.close_at/0`), the same SQL as the human
-    hours and the attention flow.
-    - Human time: the union of the segments below, so its bars add up to
-      the human seconds of the session.
-    - Steering, Relaying and Other: the lead-ins, the 15 minutes before
-      the first human action of a turn, by the group of the class of the
-      turn (`Geared.Analytics.TurnClasses`). The close before a session
-      end is Other. A lead-in can overlap the turn before.
+    (`Timing.running_end/1`, `Timing.wait_end/1`), the same SQL as the human
+    hours and the attention flow. So the human lanes of an interactive
+    session add up to its human seconds.
+    - Steering, Relaying and Other: the waits, by the group of the class of
+      the next prompt (`Geared.Analytics.TurnClasses`). A wait that the end
+      of the session closes is Other.
     - Agent running: the Agent running segments. The rest of each turn is
       the upper bound, the in-turn time without the cap.
   - Approvals: the decisions by hand, as markers at the decision. The title
@@ -110,7 +108,7 @@ defmodule Geared.Analytics.SessionAnatomy do
       filters,
       """
       SELECT interactive, started_at, ended_at, first_action, answer_at,
-        #{Timing.running_end()} AS running_end, #{Timing.close_at()} AS close_at, #{features}
+        #{Timing.running_end()} AS running_end, #{Timing.wait_end()} AS wait_end, #{features}
       FROM rows WHERE session_id = $9 ORDER BY started_at
       """,
       [session_id]
@@ -127,21 +125,18 @@ defmodule Geared.Analytics.SessionAnatomy do
     groups = Map.new(turns, &{&1.started_at, &1 |> TurnClasses.classify() |> TurnClasses.group()})
     interactive = Enum.any?(turns, & &1.interactive)
 
-    leads =
-      for t <- turns, t.interactive and t.first_action != nil do
+    waits =
+      for t <- turns,
+          t.interactive and t.wait_end != nil,
+          DateTime.compare(t.wait_end, t.ended_at) == :gt do
         group =
-          case groups[t.started_at] do
+          case groups[t.answer_at] do
             "steering" -> "steering"
             "relay" -> "relaying"
             _ -> "other"
           end
 
-        {group, %{s: before(t.first_action), f: t.first_action, title: lead_title(group)}}
-      end
-
-    closes =
-      for t <- turns, t.interactive and t.close_at != nil do
-        {"other", %{s: before(t.close_at), f: t.close_at, title: lead_title("close")}}
+        {group, %{s: t.ended_at, f: t.wait_end, title: wait_title(group)}}
       end
 
     running =
@@ -162,11 +157,10 @@ defmodule Geared.Analytics.SessionAnatomy do
           DateTime.compare(f, s) == :gt,
           do: %{s: s, f: f, title: "Agent running, upper bound: nobody acted for 15 minutes"}
 
-    by = Enum.group_by(leads ++ closes, &elem(&1, 0), &elem(&1, 1))
-    human = union(Enum.map(leads ++ closes, &elem(&1, 1)) ++ running)
+    by = Enum.group_by(waits, &elem(&1, 0), &elem(&1, 1))
 
     [
-      lane("human", "Human time", :bars, human),
+      lane("human", "Human time", :bars, union(running ++ Enum.map(waits, &elem(&1, 1)))),
       lane("steering", label("steering"), :bars, Map.get(by, "steering", [])),
       lane("relaying", label("relaying"), :bars, Map.get(by, "relaying", [])),
       lane("other", label("other"), :bars, Map.get(by, "other", [])),
@@ -175,8 +169,6 @@ defmodule Geared.Analytics.SessionAnatomy do
     ]
     |> Enum.reject(&(not interactive and &1.key in ~w(human steering relaying other)))
   end
-
-  defp before(at), do: DateTime.add(at, -Timing.away())
 
   # The union of the segments: overlapping bars merge into one, so each
   # instant counts once.
@@ -204,17 +196,14 @@ defmodule Geared.Analytics.SessionAnatomy do
 
   defp label(activity), do: Geared.Analytics.AttentionFlow.activity_label(activity)
 
-  defp lead_title("steering"),
-    do: "#{label("steering")}: the 15 minutes before a plan, correction, answer or instruction"
+  defp wait_title("steering"),
+    do: "#{label("steering")}: the wait before a plan, correction, answer or instruction"
 
-  defp lead_title("relaying"),
-    do: "#{label("relaying")}: the 15 minutes before a continue, retry or error paste"
+  defp wait_title("relaying"),
+    do: "#{label("relaying")}: the wait before a continue, retry or error paste"
 
-  defp lead_title("other"),
-    do: "#{label("other")}: the 15 minutes before another prompt or a decision by hand"
-
-  defp lead_title("close"),
-    do: "#{label("other")}: the 15 minutes before the session end"
+  defp wait_title("other"),
+    do: "#{label("other")}: the wait before another prompt or the session end"
 
   # The parts of a turn outside its Agent running segment.
   defp outside(%{interactive: true, first_action: s0, running_end: f0} = t) when not is_nil(s0),

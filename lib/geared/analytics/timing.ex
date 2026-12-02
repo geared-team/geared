@@ -18,30 +18,23 @@ defmodule Geared.Analytics.Timing do
     started (`agent_started`) is not a human action.
   - Waits: from the end of a turn to the human action that answers it: the
     next prompt when a person started it, or the end of the session,
-    whichever comes first. This is human response time, a statistic
-    (`wait_end/1`, `counted_wait/0`), not a part of human time. A wait
-    before a prompt that an agent started has no answer. A permission
-    prompt stops the agent inside a turn, so its wait is not one of these
-    waits: it is in the turn, and its measured time is in
+    whichever comes first. This is human response time. A wait before a
+    prompt that an agent started has no answer, so it is not human time.
+    A permission prompt stops the agent inside a turn, so its wait is not
+    one of these waits: it is in the turn, and its measured time is in
     `Geared.Analytics.Permissions.waits/1`.
-  - Human segments (`segments/2`), with a threshold of 15 minutes. One rule
-    gives them: a person is present for the 15 minutes before each human
-    action, and while the agent runs, for 15 minutes after it.
-    - Lead-in: the 15 minutes before the first human action of a turn, the
-      time to read the agent output and to write the prompt. The human
-      actions after the first one are inside Agent running.
+  - Human segments (`segments/2`), with a threshold of 15 minutes:
     - Agent running: from the first human action of a turn to its end, but
-      only until 15 minutes after the last human action.
-    - Close: the 15 minutes before a session end that answers a turn
-      (`close_at/0`).
-    So a wait of 15 minutes or less counts whole, and a longer wait counts
-    its last 15 minutes. A lead-in can reach back into the turn before.
+      only until 15 minutes after the last human action. A person counts as
+      present for at most 15 minutes without an action.
+    - Wait: the whole wait, when it is 15 minutes or less. A longer wait is
+      time away: it adds 0.
     Only interactive sessions (`Geared.Analytics.Modes`) have human
     segments and waits.
 
   A window cuts the turns and the segments at its start and its end. A
-  turn that starts up to 30 minutes (the largest threshold of `band/0`)
-  after the end of a window can give a lead-in inside it.
+  prompt counts in the window of its time, and a wait in the window of the
+  action that ends it.
 
   No study validates the threshold, so `band/2` gives the human time at 5,
   15 and 30 minutes from the same turn rows.
@@ -83,7 +76,7 @@ defmodule Geared.Analytics.Timing do
   @doc """
   SQL for the human segments of the turn rows of the query `turns`, with a
   threshold of `away` seconds: each interactive turn row with `kind`
-  (`lead`, `running` or `close`) and the times `s` and `f`. Empty segments are not
+  (`running` or `wait`) and the times `s` and `f`. Empty segments are not
   there. `session_spans` merges these segments at the default threshold,
   and `Geared.Analytics.AttentionFlow` sweeps the same ones, so the two
   give the same human time.
@@ -92,20 +85,12 @@ defmodule Geared.Analytics.Timing do
     """
     SELECT t.*, x.kind, x.s, x.f FROM (#{turns}) t
     CROSS JOIN LATERAL (VALUES
-      ('lead', first_action - interval '#{away} seconds', first_action),
       ('running', first_action, #{running_end(away)}),
-      ('close', #{close_at()} - interval '#{away} seconds', #{close_at()})
+      ('wait', ended_at, #{wait_end(away)})
     ) x(kind, s, f)
     WHERE t.interactive AND x.f > x.s
     """
   end
-
-  @doc """
-  SQL for the session end that answers the turn of a turn row, else NULL.
-  When the answer is the next prompt, that prompt is the first human action
-  of the next turn, which has its own lead-in.
-  """
-  def close_at, do: "CASE WHEN answer_at IS DISTINCT FROM next_at THEN answer_at END"
 
   @doc """
   SQL for the end of the Agent running segment of a turn row: the turn end,
@@ -115,9 +100,8 @@ defmodule Geared.Analytics.Timing do
   def running_end(away \\ @away), do: "least(ended_at, last_action + interval '#{away} seconds')"
 
   @doc """
-  SQL for the end of a counted wait of a turn row, a statistic of human
-  response time: the answer when the wait is `away` seconds or less, else
-  NULL.
+  SQL for the end of the wait segment of a turn row: the answer when the
+  wait is `away` seconds or less, else NULL.
   """
   def wait_end(away \\ @away),
     do: "CASE WHEN answer_at - ended_at <= interval '#{away} seconds' THEN answer_at END"
@@ -276,12 +260,12 @@ defmodule Geared.Analytics.Timing do
   threshold of `band/0` gives the sum over the people of the union of the
   segments at that threshold, from the turn rows, so 15 minutes equals the
   total of `human_seconds/1`. `:uncapped` gives the union of the whole
-  turns, the lead-ins and the closes, which is Agent running without its
-  cap, plus the lead-ins and the closes.
+  turns and the waits of 15 minutes or less, which is Agent running
+  without its cap, plus the waits.
   """
   def band(filters, aways \\ @band) do
     turns =
-      "SELECT session_id, person, interactive, started_at, first_action, last_action, ended_at, next_at, answer_at FROM rows"
+      "SELECT session_id, person, interactive, started_at, first_action, last_action, ended_at, answer_at FROM rows"
 
     segments =
       Enum.map_join(aways, " UNION ALL ", fn away ->
@@ -299,9 +283,7 @@ defmodule Geared.Analytics.Timing do
         )
         SELECT away, sum(seconds) AS seconds FROM (#{union_seconds("SELECT * FROM h", ["away", "who"])}) u
         GROUP BY away
-        """,
-        [],
-        lead_ins: true
+        """
       )
       |> Map.new(&{&1.away, float(&1.seconds)})
 
@@ -311,11 +293,7 @@ defmodule Geared.Analytics.Timing do
   defp band_segments(turns, :uncapped) do
     """
     SELECT t.*, x.s, x.f FROM (#{turns}) t
-    CROSS JOIN LATERAL (VALUES
-      (started_at, ended_at),
-      (first_action - interval '#{@away} seconds', first_action),
-      (#{close_at()} - interval '#{@away} seconds', #{close_at()})
-    ) x(s, f)
+    CROSS JOIN LATERAL (VALUES (started_at, ended_at), (ended_at, #{wait_end()})) x(s, f)
     WHERE t.interactive AND x.f > x.s
     """
   end

@@ -116,10 +116,9 @@ defmodule Geared.Annotations.ImpactTest do
     # it, so 3 complete weeks are before and 3 after.
     anchor = TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -3 * @week - 7200))
 
-    # Per 30 minutes of human time (the lead-in and 15 minutes of the
-    # turn): platform goes from 1 to 3 deliveries, the comparison teams
-    # from 2 to 3. The true effect on Leverage is (3 - 1) * 2 - (3 - 2) * 2
-    # = +2 per hour.
+    # Per 15 minutes of human time: platform goes from 1 to 3 deliveries,
+    # the comparison teams from 2 to 3. The true effect on Leverage is
+    # (3 - 1) * 4 - (3 - 2) * 4 = +4 per hour.
     for week <- -4..2 do
       week_of_work("platform", week, if(week < 0, do: 1, else: 3), anchor)
       week_of_work("data", week, if(week < 0, do: 2, else: 3), anchor)
@@ -138,8 +137,8 @@ defmodule Geared.Annotations.ImpactTest do
 
     leverage = Enum.find(result.metrics, &(&1.key == :leverage))
     assert %{method: :comparison, status: :ok, effect: effect, low: low, high: high} = leverage
-    assert_in_delta effect, 2.0, 1.0e-9
-    assert low <= 2.0 and high >= 2.0
+    assert_in_delta effect, 4.0, 1.0e-9
+    assert low <= 4.0 and high >= 4.0
 
     assert leverage.counts == %{
              treated_before: 3,
@@ -150,8 +149,8 @@ defmodule Geared.Annotations.ImpactTest do
 
     # The comparison line, moved to the level of platform before the
     # change, shows where platform would be without the change.
-    assert %{treated: 6.0, control: 6.0, expected: expected} = List.last(leverage.series)
-    assert_in_delta expected, 4.0, 1.0e-9
+    assert %{treated: 12.0, control: 12.0, expected: expected} = List.last(leverage.series)
+    assert_in_delta expected, 8.0, 1.0e-9
 
     # Cost: $6 for 1 then 3 deliveries, against $6 for 2 then 3.
     cost = Enum.find(result.metrics, &(&1.key == :cost))
@@ -164,14 +163,14 @@ defmodule Geared.Annotations.ImpactTest do
 
     assert %{status: :ok, control: ["data"]} = result
 
-    # Platform alone: 2 deliveries per hour before, 6 after. $6 for 1
+    # Platform alone: 4 deliveries per hour before, 12 after. $6 for 1
     # delivery before, for 3 after.
     [leverage, cost, _slip] = result.metrics
 
-    assert %{method: :own_history, control_teams: 1, mean_before: 2.0, mean_after: 6.0} =
+    assert %{method: :own_history, control_teams: 1, mean_before: 4.0, mean_after: 12.0} =
              leverage
 
-    assert_in_delta leverage.effect, 4.0, 1.0e-9
+    assert_in_delta leverage.effect, 8.0, 1.0e-9
     assert_in_delta cost.effect, 2.0 - 6.0, 1.0e-9
   end
 
@@ -180,8 +179,8 @@ defmodule Geared.Annotations.ImpactTest do
 
     assert %{status: :ok, team: nil, control: []} = result
 
-    # Deliveries per hour, 3 weeks before and 3 after: platform 2 then 6
-    # (+4), data and mobile 4 then 6 (+2). Each team has 6 team weeks.
+    # Deliveries per hour, 3 weeks before and 3 after: platform 4 then 12
+    # (+8), data and mobile 8 then 12 (+4). Each team has 6 team weeks.
     leverage = hd(result.metrics)
 
     assert %{
@@ -190,6 +189,6 @@ defmodule Geared.Annotations.ImpactTest do
              own_weeks: %{before: 3, after: 3}
            } = leverage
 
-    assert_in_delta leverage.effect, (4.0 + 2.0 + 2.0) / 3, 1.0e-9
+    assert_in_delta leverage.effect, (8.0 + 4.0 + 4.0) / 3, 1.0e-9
   end
 end
