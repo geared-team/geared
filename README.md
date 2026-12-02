@@ -34,7 +34,7 @@ You need Docker or Podman with Compose. Three commands show your own Claude Code
 With Podman, write `podman compose` in place of `docker compose`. `podman compose` needs a Compose provider: `docker-compose` or `podman-compose`. The path worked with both, with Compose v2.23 and with podman-compose 1.2.0.
 
 - Nobody logs in, because Geared runs open until the first person exists. Every visitor has the access of an admin, so the overview shows the numbers of your team of one person. The port listens only on 127.0.0.1, so other machines cannot open Geared. To add a login, see "Add the first admin".
-- OpenTelemetry alone shows the session, its cost, tokens, prompts, tool calls and human attention. The Geared client adds commits and pull request links, so Leverage, Cost per change and Slip get numbers (see "What the Geared client adds").
+- OpenTelemetry alone shows the session, its cost, tokens, prompts, tool calls and human attention. The Geared client adds commits and pull request links, so Leverage and Cost per change get numbers (see "What the Geared client adds").
 - To stop Geared, run `docker compose down`. To also delete all data, run `docker compose down -v`.
 
 The times of this path on a Mac, with Podman 4.8 in a QEMU machine with 4 CPUs and Compose v2.23, in three runs from empty volumes:
@@ -77,7 +77,7 @@ Set these variables before `docker compose up -d` when you need them:
 - `GEARED_INGEST_URL`: the address that agents send to, if it is not the address of the pages. For example `https://ingest.example.com` next to `https://app.example.com`. The setup page puts it into the agent commands.
 - `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes. With a token, Geared reads GitHub every hour.
 - `GEARED_GITHUB_SYNC`: set it to `off` to stop the hourly GitHub sync. The "Sync with GitHub" button still works.
-- `GEARED_TIMEZONE`, `GEARED_PRODUCTION_ENVIRONMENTS` and the SMTP variables: see the sections below.
+- `GEARED_TIMEZONE` and the SMTP variables: see the sections below.
 
 To change a variable later, set it and run `docker compose up -d` again. Compose starts Geared again with the new value in about 15 s.
 
@@ -166,13 +166,13 @@ OpenTelemetry alone is enough to see a Claude Code session on the overview. A te
 
 - On the overview: 1 interactive session, its spend, 3 prompts, the share of short prompts, the time that the agent waited for a person (median 6 min), 0.2 human hours and the work type of the session.
 - On the session page: the duration, the cost, the requests, the tokens and a timeline of prompts and model requests.
-- Leverage, Cost per change and Slip had no numbers, because Geared knew no commit and no pull request of the session.
+- Leverage and Cost per change had no numbers, because Geared knew no commit and no pull request of the session.
 
 Human hours come from the OpenTelemetry prompts when a session has no hook prompts (see "Human hours").
 
 The hooks and the Geared client add these facts:
 
-- The SHA of each `git commit` and the URL of each `gh pr create`. With `GEARED_GITHUB_TOKEN`, Geared then finds the merged pull requests, and Leverage, Cost per change and Slip get numbers.
+- The SHA of each `git commit` and the URL of each `gh pr create`. With `GEARED_GITHUB_TOKEN`, Geared then finds the merged pull requests, and Leverage and Cost per change get numbers.
 - The end of each turn (Stop), so the turns, the waits and the human hours are exact.
 - The features of each prompt for the turn classes, the subagents, the permission prompts, the interrupts, the configuration fingerprints and the names of the installed skills.
 
@@ -252,7 +252,7 @@ The setup page shows the configuration for each one.
 
 ## Pull request outcomes
 
-The delivery page shows what happened to the pull requests that agents opened: merged, closed or open, the time to merge, the cost and the code survival.
+The delivery page shows what happened to the pull requests that agents opened: merged, closed or open, the time to merge and the cost.
 
 Geared links a session to a pull request in these ways:
 
@@ -271,9 +271,9 @@ The sync reads the pull request list of each repository that has agent pull requ
 
 For each pull request, the sync reads the pull request, its commits, reviews and files, and the check runs of its last 5 commits. That is about 10 requests for each pull request, so a sync makes at most about 330 baseline requests for each repository. Human pull requests that were open at the last read are read again, under the same cap of 30. A merged pull request is not read again after Geared has its signals.
 
-Code survival adds requests for merged pull requests of both groups: 1 file list and 1 blame request for each changed file, at each age (0, 7, 30 and 90 days). Geared does not measure survival for a pull request that changes more than 100 files, so one measure costs at most 101 requests. The checks on the merge commit add 1 request for each merged pull request, and the revert search reads at most 10 pages of commits for each repository. A GitHub token allows 5,000 requests an hour.
+A GitHub token allows 5,000 requests an hour.
 
-The baseline has the same numbers for both groups: merge rate, time to merge, commits after open, reviews, time to first review, changes requested, reverts, merge check failures and code survival at each measured age. The Slip answer adds the revert shares of both groups when both are known. The numbers show what happened, not why.
+The baseline has the same numbers for both groups: merge rate, time to merge, commits after open, reviews, time to first review and changes requested. The numbers show what happened, not why.
 
 ### Verification signals
 
@@ -392,50 +392,25 @@ Rules of the metrics:
 - Merge rate is merged pull requests divided by merged and closed pull requests. Open pull requests are not in the rate.
 - The cost of a session is split evenly across the pull requests that it is linked to. Cost per merged pull request is an estimate.
 - A merged pull request is not read again. A closed pull request is read again, because it can be reopened.
-- Escape rate is the share of merged pull requests that were reverted on the default branch, or whose merge commit failed its checks. A revert commit says "This reverts commit <sha>", and in a squash merge that SHA is the merge commit. Geared checks merged pull requests of the last 90 days on each sync. This is the merge rule. A repository with production deployments uses the production rule (see "Deliveries and production").
 - Review load: reviews per pull request, the time to the first review, pull requests with changes requested, and the share that the busiest reviewer reviewed.
-- Code survival is the share of added lines of merged pull requests that git blame still gives to the pull request in the default branch. The commits of the pull request and its merge commit count, so squash merges work. Rebase merges with more than one commit, moved lines and reformatted lines count as removed. Geared measures it on the merge day and again 7, 30 and 90 days after the merge, and the delivery page shows the curve.
 
-## Deliveries and production
+## Deliveries
 
 A delivery is a merged AI-assisted pull request: an agent created it, or it contains an agent commit. Its commit is the merge commit, which is the squash commit for a squash merge.
 
 An agent commit pushed to the default branch without a pull request is not a delivery. Commits and pull requests are different units: five commits pushed directly would count five times, and the same commits in one pull request would count once. So Geared counts one unit, the pull request. Geared stores each commit without a pull request in `direct_deliveries` only so that it does not ask GitHub about that commit again.
 
-### Production
-
-Geared reads GitHub deployments for each repository with an agent delivery in the last 90 days.
-
-- A deployment counts as production when its environment is in `GEARED_PRODUCTION_ENVIRONMENTS`, for example `production,github-pages`. The default is `production`. Letter case does not matter. Geared does not use the `production_environment` flag of GitHub, because Vercel and other tools do not set it.
-- A deployment succeeded when one of its statuses is `success`. GitHub marks an older deployment `inactive` when a newer one succeeds, so the latest status is not enough.
-- A deployment contains a delivery when the commit of the delivery is the deployment commit or one of its ancestors on the default branch.
-- A delivery reached production at the first successful deployment that contains it. The delivery page shows the median time from the first agent commit to production.
-
-### Escape rate
-
-Each repository uses one of two rules:
-
-- **Production rule**, for a repository with a successful production deployment. A delivery escaped when a later successful deployment no longer contains it (a rollback to an older commit), when a failed deployment contains it and the deployment before did not, or when a revert reached the default branch after the delivery reached production. Before the first successful deployment that Geared read, a failed deployment marks nothing.
-- **Merge rule**, for the other repositories. A delivery escaped when a revert of it is on the default branch, or when the checks on its merge commit failed.
-
-The Slip answer and the delivery page say which rule applies.
-
 ### GitHub requests
 
-On each sync, for each repository with an agent delivery:
+On each sync, Geared asks GitHub for the pull requests of each agent commit that has no link yet (1 request for each commit). When the answer is empty and the commit is older than 7 days, Geared stores the commit in `direct_deliveries` and does not ask again. A younger commit is asked again on the next sync, because a person can still open a pull request for it.
 
-1. One list of the default branch commits since the oldest delivery, at most 1000 commits (10 requests). This list shows which agent commits are on the default branch, the parents of each commit and the revert commits. The compare API needs one request for each commit or pair. GraphQL needs a token, so the tests cannot read the public API with it.
-2. One request for the pull requests of each new agent commit on the default branch.
-3. The deployments of each production environment, at most 300 (3 requests).
-4. One request for the statuses of each deployment, until it has a final state.
-
-The sync button on the delivery page and `mix geared.outcomes` read the deliveries and deployments after the pull requests.
+The sync button on the delivery page and `mix geared.outcomes` read the commit links after the pull requests.
 
 ## Weekly digest, budgets and alerts
 
 Open http://localhost:4000/settings to set a monthly budget in USD and a Slack incoming webhook for each team, and for all teams.
 
-- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Leverage, Cost and Slip sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview.
+- **Weekly digest:** each Monday at 09:00 in the dashboard time zone (`GEARED_TIMEZONE`), Geared sends a digest to each webhook. The digest of a team goes to the webhook of that team. The webhook for all teams gets the digest of all teams. The digest has the Leverage and Cost sentences of the home page for the last 7 days. Each sentence shows the change from the 7 days before. The digest also has the top 3 trim findings and a link to the overview.
 - **Budget alerts:** Geared sends an alert when the spend of a team in the current calendar month passes 80% and 100% of its budget. The month is in the dashboard time zone. Spend is the cost of all model requests, the same as on the home page. An alert goes to the webhook of its team, else to the webhook for all teams. A team without a webhook and without a webhook for all teams gets no alert.
 - **No double sends:** a process checks every 5 minutes for a digest or alert that is due. Geared keeps each sent message in the `notify_sent` table, so a restart does not send a message again. If Geared was stopped on Monday at 09:00, it sends the digest of that week when it starts again. A failed Slack post is tried again 5 minutes later.
 - **Slack errors:** Slack can refuse a webhook for good, for example with 404 `no_service` or 410 `channel_is_archived`. Geared then sends nothing more to that webhook, also no alerts of teams that use it. The settings page shows the error. Save a new webhook to send again. After a 429, Geared waits for the time in the `Retry-After` header. Other errors, such as a 5xx, are tried again 5 minutes later.
@@ -498,7 +473,7 @@ Without `OTEL_LOG_TOOL_DETAILS=1`, Claude Code sends a placeholder (`custom_skil
 - **Adoption by team:** for each skill and team, the share of the active people of the team who ran the skill in the period, with a line of the weekly share over the last 8 weeks.
 - **Installed and used:** for each skill, the people who have it installed and the people who ran it. A skill that people installed and nobody ran shows "Not used". Only people whose client sent a list count as installed. The page says how many of the active people did.
 - **Lifecycle:** for each skill, the first time Geared saw it, the week with the most people who ran it, and the last run, from the last 13 weeks.
-- **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, and in Slip (escape rate) in percentage points, with a 90% band. A delivery is a merged pull request with the session as its first link, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
+- **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, with a 90% band. A delivery is a merged pull request with the session as its first link, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
 - **Skills of each person:** the installed skills, the runs and the installed skills without a run. Leads and admins see each person. A member sees only their own row.
 
 ## Interactive and autonomous sessions
@@ -531,11 +506,10 @@ Admins and leads see the numbers of every person. A member sees only their own p
 
 ### Definitions
 
-The numbers of a person have the same definitions as the numbers of a team (see "Deliveries and production"). One function, `Geared.Analytics.Overview.by_person/1`, computes them with the same queries as the team numbers. The person page reads the same rows, so the people table and the person page never disagree.
+The numbers of a person have the same definitions as the numbers of a team (see "Deliveries"). One function, `Geared.Analytics.Overview.by_person/1`, computes them with the same queries as the team numbers. The person page reads the same rows, so the people table and the person page never disagree.
 
 - **Leverage:** the deliveries of the interactive sessions of the person, divided by their human hours.
 - **Cost:** the spend of the person, divided by their deliveries.
-- **Slip:** the share of the deliveries of the person that escaped.
 - The person of a delivery is the person of its session: the `user.email` of OpenTelemetry, else the account ID, else the email of the hook rows (Cursor).
 - The human hours of a person are the union of the human intervals of all their sessions, as for a team (see "Supervision load").
 
@@ -546,9 +520,9 @@ The people of a team add up to the team for deliveries, human hours and spend. A
 A count of n deliveries has a relative error of about 1/√n: about 70% for 2 deliveries, 32% for 10 deliveries and 16% for 40 deliveries. So a ratio from a small base gets a "low confidence" label with its count: in the answers, in the people table, as a ring on the map and as a hollow point on the weekly charts. The threshold is in `config :geared, :low_confidence`, with a version:
 
 - **Leverage:** fewer than 10 deliveries of interactive sessions, or fewer than 10 human hours.
-- **Cost per change and escape rate:** fewer than 10 deliveries.
+- **Cost per change:** fewer than 10 deliveries.
 
-The change from the previous period shows only when the data covers the whole previous period. A rate, such as the escape rate, changes in percentage points. Other values change in percent. The color says better (green) or worse (red), from the direction of the metric, and the text says the same word. A neutral metric, such as spend, has no color. A change is gray and says "within noise" when either period is low confidence. On the overview, the person page and the digest, a change is also within noise when its 95% interval includes 0. The interval comes from 1,000 bootstrap samples of the days of both periods, and each day keeps its deliveries, human hours and spend together. The people table uses only the count rule.
+The change from the previous period shows only when the data covers the whole previous period. A rate, such as the tool failure rate, changes in percentage points. Other values change in percent. The color says better (green) or worse (red), from the direction of the metric, and the text says the same word. A neutral metric, such as spend, has no color. A change is gray and says "within noise" when either period is low confidence. On the overview, the person page and the digest, a change is also within noise when its 95% interval includes 0. The interval comes from 1,000 bootstrap samples of the days of both periods, and each day keeps its deliveries, human hours and spend together. The people table uses only the count rule.
 
 `GearedWeb.Metrics` defines each shared metric once: its name, its base, its formatter, its direction and whether it is a rate. A ratio with a base of 0 shows "–".
 
@@ -560,7 +534,7 @@ The change from the previous period shows only when the data covers the whole pr
 ### The person page
 
 - **Weekly line:** changes per human hour for each of the last 8 weeks of 7 days, as one line.
-- **Agent profile:** the agents and models, with their share of the sessions and of the spend. The MCP servers, the slash commands and the subagent types. The permission mode of the human turns, and the share of approvals that a rule gave. The configuration groups, as on `/practices`.
+- **Agent profile:** the agents and models, with their share of the sessions and of the spend. The MCP servers, the slash commands and the subagent types. The permission mode of the human turns, and the share of approvals that a rule gave.
 
 Limits:
 
@@ -689,20 +663,17 @@ Geared follows the spend, the agent pull requests and the human hours of a perio
 
 ### Where the spend goes
 
-The spend waterfall of the context page splits all spend of the period in dollars (`Geared.Analytics.CostFlow`) by:
+Geared splits all spend of the period in dollars (`Geared.Analytics.CostFlow`) by:
 
 1. The work type (code, research, operations, reading or chat), the team and the agent. A split by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
 2. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
-3. After the merge: still in the default branch, rewritten within 30 days, reverted, or not measured yet.
 
-Waste needs the intent to write code:
+"Spend that never reached main" is the waste. Waste needs the intent to write code:
 
 - A code session with no commit. A session is code when it committed or edited files.
 - A pull request closed without a merge.
-- A reverted pull request. A revert wins over the survival check.
-- The share of added lines that are no longer in the default branch at the last survival check of at most 30 days after the merge. A pull request with only a later check is "not measured yet".
 
-A research, operations, reading or chat session without a commit is not waste. Each waste step links to the page `/waste`, which lists the sessions of that step for the same period and filters, the largest first.
+A merged pull request is not waste. A research, operations, reading or chat session without a commit is not waste. Each waste step links to the page `/waste`, which lists the sessions of that step for the same period and filters, the largest first.
 
 ### Path of the agent pull requests
 
@@ -711,11 +682,8 @@ The delivery page follows the agent pull requests of the period (`Geared.Analyti
 1. Agent pull requests.
 2. First pass (no commit after the pull request opened), follow-up commits, or not known.
 3. Merged, closed, or open (also not synced).
-4. The checks on the merge commit: passed, failed or none.
-5. Reached production or not yet, for a repository with a successful production deployment. Other repositories have no deployment data.
-6. Held, reverted, rolled back (also a failed deployment) or escaped by failed checks, by the escape rule of the repository (see "Escape rate"). Failed checks on the merge commit are an escape only under the merge rule.
 
-The ends reverted, rolled back and failed checks add up to the reverted or failed pull requests. Each step opens its pull requests in the pull request table.
+Each step opens its pull requests in the pull request table.
 
 ### Attention flow
 
@@ -727,7 +695,6 @@ The attention page (`/attention`) follows the human hours of the period (`Geared
    - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
    - Approving: the wait for a permission decision is inside a turn. So this time stays in Agent running, and the page shows the count of approvals by hand and the measured wait (`Geared.Analytics.Permissions.waits/1`). Every page reads this count from the permission decisions, the same source as `/permissions`.
 3. Session: delivered (a merged agent pull request of the session or its Codex threads, at any time), committed only, or no commit.
-4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
 
 The priority rule for parallel sessions: at each instant of the human time of a person, the activity is the highest of Steering, Relaying, Other and Agent running, in this order. The instant goes to the sessions with that activity, split evenly. So no hour counts twice. The even split of a tie is a guess.
 
@@ -735,9 +702,7 @@ Above the chart, the page shows the human hours with a limit of 5 and of 30 minu
 
 Autonomous sessions use no human hours, so they are not in the flow. A line above the chart gives their agent hours and their deliveries.
 
-Below the chart, the page shows the escape rate of the delivered sessions in bands of their relay share: relay turns divided by steering and relay turns in the period. This is a correlation, not a cause.
-
-Minimums: the flow and each band of the relay share show their values for any count of turns. Below 50 human turns, as for the turn classes, the flow or the band has a low confidence label with the count. Each band stands alone. The page is for teams only. It has no view for one person.
+Minimums: the flow shows its values for any count of turns. Below 50 human turns, as for the turn classes, the flow has a low confidence label with the count. The page is for teams only. It has no view for one person.
 
 ### Session anatomy
 
@@ -748,7 +713,7 @@ The session page shows the whole session on one time axis (`Geared.Analytics.Ses
 - **Approvals:** the decisions by hand, as markers at the decision. The tooltip has the wait from the `PermissionRequest` hook, when the prompt has one.
 - **Subagents:** each subagent from its start to its stop, and each Codex thread of the session.
 - **Tool calls:** one lane for each of the 6 most used tools and one for the others. A call runs from its end minus its duration to its end.
-- **Commits and pull requests:** each commit with its short SHA, and the link, the merge, the close and the revert of each pull request. A merge also gives the share of its lines that are still in the default branch at day 30. A fact after the end of the session shows below the chart with its date.
+- **Commits and pull requests:** each commit with its short SHA, and the link, the merge and the close of each pull request. A fact after the end of the session shows below the chart with its date.
 
 The human lanes come from the same human segments as the human hours, so their sum is the human time of the session. The axis fits the whole session, and a bar is at least 2 px wide. Marks of one lane that would touch on the screen merge into one mark, and its tooltip gives the count. Every mark has a tooltip, and the table view lists every mark with its start and duration. The page follows the access rules of the session page: a member sees only their own sessions.
 
@@ -756,17 +721,9 @@ The human lanes come from the same human segments as the human hours, so their s
 
 Three charts answer where the money goes, what it buys and when the agents run. Each chart has hover tooltips or a table view.
 
-### Spend waterfall
+### Spend that never reached main
 
-The context page shows the spend of the period as steps (`Geared.Analytics.CostFlow.waterfall/2`), from the rows of "Where the spend goes".
-
-1. All spend.
-2. Minus the waste, in orange: code with no commit, pull requests closed, reverted, and rewritten within 30 days.
-3. Minus other work with no commit, in gray: research, operations, reading and chat. This spend is not waste.
-4. Minus the spend whose outcome is not known yet, in gray: a pull request that is open or not synced, a commit without a pull request, and a merge that Geared did not measure yet.
-5. The end: the spend still in the default branch.
-
-Each waste step links to the `/waste` list of its sessions.
+The delivery page shows the waste in one line (`GearedWeb.CostViz.waste/1`): the spend of code sessions with no commit and of closed pull requests, with its share of all spend (see "Where the spend goes"). The line links to the `/waste` list of its sessions.
 
 ### Budget burn-up
 
@@ -802,7 +759,7 @@ The team-week view of the practices page (`/practices`) shows which practices go
 
 Each cell is the Spearman rank correlation of one practice and one outcome over the team weeks of the period (4, 13 or 26 weeks, the default is 13), with a 95% interval from the Fisher transform with the variance 1.06 / (n - 3). Click a cell to see the team weeks behind it. The page says "Correlation, not proof".
 
-- **Outcomes:** Leverage, Cost and Slip of each team week, with the rules of the overview.
+- **Outcomes:** Leverage and Cost of each team week, with the rules of the overview.
 - **Practices:** the share of human turns in plan mode, the MCP servers that each session used (tool names `mcp__<server>__…`), the share of tool approvals by a rule, the relay share of the steering and relay turns (see "Turn classes"), the median own length of the prompts (as the bucket of the client) and the parallel sessions. The plan mode, relay and prompt length need 50 human turns in the team week.
 - **CLAUDE.md size:** not collected. The client sends only a hash of `CLAUDE.md`, so the row says "Not collected".
 - **Color:** blue for a positive correlation, magenta for a negative one, three steps each by the size of rho. A positive correlation is not good or bad: a higher Cost is worse, a higher Leverage is better.
@@ -827,28 +784,25 @@ Everybody sees the changes for all teams and the changes of their own teams. The
 
 Geared compares two windows of the same length: the days before the change and the days after it. Choose 7, 14 or 28 days. The default is 14 days. The numbers come from the same functions as the other pages:
 
-- Leverage, Cost and Slip (escape rate), from the overview totals.
+- Leverage and Cost, from the overview totals.
 - Cost per session and active people.
-- Code survival of the agent pull requests that merged in each window.
-- Time to merge and commits after open, for agent and for human pull requests, as in the Slip answer.
+- Time to merge and commits after open, for agent and for human pull requests.
 
-Each row shows the value before, the value after, the change and the sample size of each window. A share (escape rate, survival) changes in percentage points. The other numbers change in percent.
+Each row shows the value before, the value after, the change and the sample size of each window. A share changes in percentage points. The other numbers change in percent.
 
 Rules:
 
 - **Cut at now:** the after window never goes past now. When the after window is not complete, the before window gets the same length, and the page says how many days the windows cover.
 - **Full data:** when the data does not cover the whole before window, the page shows no comparison. The home page uses the same rule.
-- **One verdict for each metric:** the values, the samples and the change always show, in gray. The rows of Leverage, Cost and Slip also show the effect by week (see "Change impact by week"), with its 95% band and the same verdict as the status line. When the band includes 0, the verdict is "within noise". The other rows have no band, so they have no verdict.
+- **One verdict for each metric:** the values, the samples and the change always show, in gray. The rows of Leverage and Cost also show the effect by week (see "Change impact by week"), with its 95% band and the same verdict as the status line. When the band includes 0, the verdict is "within noise". The other rows have no band, so they have no verdict.
 - **Teams off:** when the org has no teams, every change is for the whole org. The numbers and the labels do not use the team of the change, and the page says that teams are off.
-- **Same age for survival:** older merges had more time to lose lines. So Geared compares survival at one age after the merge: the oldest age where both windows reach the minimum sample.
-- **Escape rate:** recent merges had less time for a revert, so the escape rate of the after window can be low at first. The page says so.
 - **Overlap:** when another change falls inside the windows, the page shows a warning. Two changes overlap when one of them is for all teams, or when both are for the same team.
 
 The comparison shows what changed in the same period. It does not show that the change caused it.
 
 ### Change impact by week
 
-Below the comparison, the page shows the weekly Leverage, Cost and Slip of the team of the change against a comparison group: a difference in differences. Without enough comparison teams, the page compares the team with its own weeks before the change. Each metric has its own chart, and the card says which method each metric uses.
+Below the comparison, the page shows the weekly Leverage and Cost of the team of the change against a comparison group: a difference in differences. Without enough comparison teams, the page compares the team with its own weeks before the change. Each metric has its own chart, and the card says which method each metric uses.
 
 - **Weeks:** 7-day weeks from the time of the change, at most 6 before and 6 after it. Only complete weeks count. A week after the change must end before now, and a week before it must start after the first data.
 - **Teams with the change:** the team of the change. For a change for all teams, all the team weeks that you may see.
@@ -880,7 +834,7 @@ The thresholds come from local Claude Code transcripts: the median session has 2
 
 ## Demo data
 
-`priv/repo/demo_seeds.exs` is a development tool. Geared shows only real telemetry. The script makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes, and production deployments for `acme/api` and `acme/web` with a failed deployment, a revert and a rollback. Each Claude Code session sends its installed skills: project skills for each team and personal skills for each person. Growth adds `pr-review` with the review skill change and runs it in 70% of its sessions. `legacy-release` and `ios-build` are installed and never run. Use a separate database:
+`priv/repo/demo_seeds.exs` is a development tool. Geared shows only real telemetry. The script makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes. Each Claude Code session sends its installed skills: project skills for each team and personal skills for each person. Growth adds `pr-review` with the review skill change and runs it in 70% of its sessions. `legacy-release` and `ios-build` are installed and never run. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -897,7 +851,6 @@ GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused GEARED_GITHUB_SYNC=off PORT
 GEARED_DEV_DB=geared_scale mix ecto.create
 GEARED_DEV_DB=geared_scale mix ecto.migrate
 GEARED_DEV_DB=geared_scale mix run priv/repo/scale_seeds.exs
-GEARED_DEV_DB=geared_scale mix run --no-start priv/repo/scale_bench.exs
 ```
 
 The seed makes these rows. On a laptop with 10 cores, it took 4 min, and 6 min more to sort the tables by time:
@@ -905,11 +858,11 @@ The seed makes these rows. On a laptop with 10 cores, it took 4 min, and 6 min m
 - 119,793 sessions.
 - 13.3 M events: 4.5 M tool results, 4.5 M hook tool sizes, 2.2 M model requests, 1.2 M turn ends and prompts from the hook, 480,000 prompts, 180,000 commits, 120,000 configuration fingerprints, 73,000 permission decisions and 39,000 pull request links.
 - 320,000 metric points and 440,000 payloads.
-- 39,000 agent pull requests, 3,000 human pull requests, 10,500 direct pushes and 3,900 deployments.
+- 39,000 agent pull requests, 3,000 human pull requests and 10,500 direct pushes.
 
 The database is 8.8 GB, and 10.5 GB with the indexes and the session facts. The events table is 8 GB of it.
 
-`priv/repo/scale_bench.exs` times the data loading of each page. The timings and a design for faster pages are in `docs/rollups.md`. At this size, most pages take seconds, and some pages pass the 15 s query timeout at 90 and 180 days.
+The timings of each page and a design for faster pages are in `docs/rollups.md`. At this size, most pages take seconds, and some pages pass the 15 s query timeout at 90 and 180 days.
 
 Geared sets `work_mem` to 64 MB for its database connections, so Postgres keeps the sorts of the pages in memory. Each connection can use this amount for each sort, so make sure that the database server has the memory for the pool size (10 connections by default).
 
@@ -927,13 +880,12 @@ The roles decide what each person sees (see "Roles"):
 
 Some numbers need a minimum sample, because a ratio or a correlation from few data points changes too much to be useful. These minimums count turns, labels, sessions, deliveries, hours or team weeks, never people. Below a minimum, a value still shows with a low confidence label. Only a verdict waits: the color of a change, an effect, a quadrant or a correlation.
 
-- Turn classes, the attention flow and its relay bands: 50 human turns (`config :geared, :min_turns`), for the low confidence label. The labels use the same number of labels.
+- Turn classes and the attention flow: 50 human turns (`config :geared, :min_turns`), for the low confidence label. The labels use the same number of labels.
 - Turn practices of a team week (plan share, relay share, prompt length): 50 human turns.
 - Skill impact: 30 sessions and 10 deliveries on each side.
 - Person numbers and the answers: a low confidence label marks a ratio from fewer than 10 deliveries, or for Leverage fewer than 10 human hours (`config :geared, :low_confidence`).
 - Cost and quality chart: 10 deliveries for a full dot and its quadrant. A unit with fewer is a hollow dot.
-- Configurations: 5 sessions for each configuration, for the low confidence label.
-- Changes: the verdict of Leverage, Cost and Slip comes from the effect by week, which needs 3 team weeks before and after the change. The other rows have no verdict.
+- Changes: the verdict of Leverage and Cost comes from the effect by week, which needs 3 team weeks before and after the change. The other rows have no verdict.
 - Change impact: 3 team weeks in each group and 2 comparison teams, else 3 calendar weeks before and after the change.
 - Practice drivers: 30 team weeks for a cell, and 20 team weeks for a trend. The parallel sessions chart also needs 20 team weeks for a trend.
 
@@ -964,9 +916,8 @@ Older versions of Geared stored all attributes except 7. Those rows keep the ext
   - `data` keeps the common keys. Claude Code rows also keep `prompt_id` (from `prompt.id`), so a request, a tool call or a decision joins to its prompt. A decision keeps `permission_mode`. A prompt keeps `command_name` and `command_source` when it runs a slash command. A Stop keeps its `prompt_id`. Rows that arrived before these keys existed have the values only in `attributes`.
   - A hook row keeps only fixed values: lengths, counts, flags, IDs and values from a short list, for example the permission mode, the turn ID, the paste ratio of a prompt and the type of a notification. Geared drops a value that is not in the list of its field. The one exception is the skill list of a session start, which goes to `session_skills`.
 - `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
-- `direct_deliveries`: one row for each agent commit on the default branch without a pull request. It is not a delivery. The row stops the sync from asking GitHub about the commit again.
-- `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.
-- `delivery_production`: the first successful deployment that contains each delivery, and the escape of the delivery.
+- `direct_deliveries`: one row for each agent commit that has no pull request 7 days after the commit. It is not a delivery. The row stops the sync from asking GitHub about the commit again.
+- `deployments`, `delivery_production`, `pull_request_survival` and `config_groups`: tables of removed features. Geared does not read or write them. A later migration drops them.
 - `turn_labels`: the opt-in labels of the turn classes (see "Labels").
 - `metric_points`: one row for each metric data point, histograms included, with a common `measure`: `lines_added`, `lines_removed`, `commits`, `pull_requests`, `edits_accepted`, `edits_rejected`, `agent_seconds` and `human_seconds`.
 - `session_skills`: the installed skills of each session start, one row for each session and skill list: the names, the scopes and the folder names (see "Skills"). The toolset page reads this narrow table, not the `session_config` rows of the large `events` table.
@@ -986,17 +937,16 @@ When a limit is set, Geared deletes old raw rows once an hour:
 Geared keeps these rows at every age:
 
 - The `pull_request` and `commit` events. They link sessions to pull requests, and the GitHub sync reads them to know which pull requests an agent made.
-- `pull_requests`, `pull_request_survival`, `direct_deliveries`, `deployments` and `delivery_production`.
+- `pull_requests` and `direct_deliveries`.
 - `session_facts`, so an old pull request keeps the team and the person of its session.
 
 The pages read the raw rows. A range that starts before the limit shows only the rows after the limit, with the label of the full range. What each page can still show for a period before the limit:
 
-- **Overview, person page and digest:** the merged changes, survival, rework, rejected pull requests and escapes, by team. Human hours, spend, attention and work types are not there, so Leverage and Cost are not correct for that period. A change from the previous period shows only when the data covers the whole previous period, so a limit of 60 days or less hides the change of the 30-day range.
-- **Outcomes:** the pull requests, the merge rate, the review numbers and the survival. The cost of a pull request and the spend by issue key are not there.
-- **Delivery:** the pull requests and production. The sessions, the cost and the hook coverage are not there.
+- **Overview, person page and digest:** the merged changes, rework and rejected pull requests, by team. Human hours, spend, attention and work types are not there, so Leverage and Cost are not correct for that period. A change from the previous period shows only when the data covers the whole previous period, so a limit of 60 days or less hides the change of the 30-day range.
+- **Outcomes:** the pull requests, the merge rate and the review numbers. The cost of a pull request and the spend by issue key are not there.
+- **Delivery:** the pull requests. The sessions, the cost and the hook coverage are not there.
 - **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
-- **Configurations:** reads the last 90 days. A limit under 90 days shows fewer sessions.
-- **People:** the supervision trend and the Leverage, Cost and Slip trend of a person read the last 8 weeks.
+- **People:** the supervision trend and the Leverage and Cost trend of a person read the last 8 weeks.
 - **Usage, context and cost, skills, permission prompts and session pages:** nothing.
 
 On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160,000 metric points in 77 s. Postgres reuses the space of deleted rows for new rows, so the database file does not get smaller after the first delete. It stops growing when the deletes keep up with ingest. Run `VACUUM FULL` to make the file smaller. It locks the tables while it runs.
@@ -1011,8 +961,8 @@ The long tables (sessions, waste, pull requests, people, spend, toolset and perm
 
 The navigation has Home and Delivery at the top, then four groups.
 
-- **Home (`/`):** what did the agents deliver, at what cost and human time? One answer sentence and the three totals: Delivered (with the count of reverted or failed changes), Spend and Human time, each with its change. Under the totals: changes per human hour, cost per change and the reverted or failed share, each with its base. Then the signals, the top 3 findings, the totals week by week, the numbers by team when teams exist, and the metrics table with "Copy as text".
-- **Delivery (`/delivery`):** which agent changes merged, and which were reverted or failed? The delivered changes, the reverted or failed count and the code kept. The path from session to production, what happened to the agent pull requests, code survival, agent and human pull requests, verification signals and review load. One pull request table with an agent and a repository switch.
+- **Home (`/`):** what did the agents deliver, at what cost and human time? One answer sentence and the three totals: Delivered, Spend and Human time, each with its change. Under the totals: changes per human hour and cost per change, each with its base. Then the signals, the top 3 findings, the totals week by week, the numbers by team when teams exist, and the metrics table with "Copy as text".
+- **Delivery (`/delivery`):** which agent changes merged? The delivered changes and the spend that never reached main. The path from session to merge, what happened to the agent pull requests, agent and human pull requests, verification signals and review load. One pull request table with an agent and a repository switch.
 
 People:
 
@@ -1027,7 +977,7 @@ Cost:
 
 Improve:
 
-- **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice, a skill or a named configuration group, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
+- **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice or a skill, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
 - **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers and skills, each with the most failures or the most use, the highest cost and one table (see "Skills").
 - **Permissions (`/permissions`):** which tool calls wait for an approval by hand? The tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Changes (`/changes`):** did our change help? The changes that people marked, the numbers before and after the selected change, and its impact by week (see "Changes: before and after").

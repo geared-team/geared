@@ -135,7 +135,7 @@ The scripts in `prototype/` already compute session time, human attention, skill
 ### 4.5 Git and GitHub (both agents)
 
 1. Geared reads commit trailers from a GitHub App webhook, or from a local `git log` scan in personal mode.
-2. For each pull request that has agent commits, Geared stores the state, time to merge, review count, CI result and later reverts.
+2. For each pull request that has agent commits, Geared stores the state, time to merge, review count and CI result.
 3. This data gives the outcome charts in section 5.3 for both agents. Claude Code metrics count only the commits that the agent runs itself. The trailers also count commits that a person makes from agent work.
 
 ## 5. Dashboard features
@@ -268,7 +268,7 @@ The dashboard shows these labels next to the values:
 4. **Outcomes**
    - Commit trailer hooks for both agents.
    - GitHub App and pull request outcomes.
-   - Cost per merged pull request and code survival.
+   - Cost per merged pull request.
    - Done when the dashboard shows the merge rate of agent pull requests for one real repository.
 
 ## 10. Open decisions

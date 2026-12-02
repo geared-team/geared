@@ -4,7 +4,7 @@ The coordinator fills the {placeholders}, saves this file as `{OUT}/BRIEF.md`, a
 
 ---
 
-Geared is a self-hosted analytics app for coding agents (Claude Code, Codex, Gemini CLI, Cursor, OpenCode). It collects OpenTelemetry and hook data (no prompt text). Home leads with three totals: Delivered (merged pull requests and direct pushes to the default branch, with "N of M reverted or failed"), Spend (token spend at API list price) and Human time (the hours people spent with the agents). A second line gives the ratios: delivered changes per human hour, cost per delivered change and the share that escaped. Human time: the time inside a turn until 15 minutes after the last human action, plus the wait after a turn of up to 15 minutes.
+Geared is a self-hosted analytics app for coding agents (Claude Code, Codex, Gemini CLI, Cursor, OpenCode). It collects OpenTelemetry and hook data (no prompt text). Home leads with three totals: Delivered (merged agent pull requests), Spend (token spend at API list price) and Human time (the hours people spent with the agents). A second line gives the ratios: delivered changes per human hour and cost per delivered change. Geared does not track what happens after the merge: no reverts, deployments or line survival. Human time: the time inside a turn until 15 minutes after the last human action, plus the wait after a turn of up to 15 minutes.
 
 The product rules: plain words, no invented metric names, simple charts. Each page opens with a question, a one-sentence answer and a freshness line, then at most 3 charts, findings and one table. Teams are optional: without teams the pages report for the org and by person.
 
@@ -53,7 +53,7 @@ Criticize the product from your persona's point of view. Name the page, the elem
 1. UX: layout, hierarchy, labels and terms (do you understand them without the docs?), visual noise, hard charts, empty and error states, light and dark theme, phone width (capture one page with `--width 390`), accessibility (keyboard, color-only signals).
 2. Data coverage: questions that fail because the data is not collected, data that is collected but not shown, and which agents and setups get a worse product.
 3. Speed of use: page loads and steps per top question. Where do you jump between pages, remember numbers or rebuild filters? What would make it one step?
-4. Latency of results: page load times (quiet and under load), and how fresh the data is (sessions, pull request outcomes, survival, Slip). Does the product say when data is stale?
+4. Latency of results: page load times (quiet and under load), and how fresh the data is (sessions, pull request outcomes). Does the product say when data is stale?
 5. Data drilling: from a number you doubt, can you reach the rows behind it? Count the clicks. Where does the drill stop? Do filters and range carry from team to person to session to turn and back?
 6. More angles: trust and explainability, onboarding and first value, alerts, sharing and export, comparisons over time and between teams, privacy perception of the people being measured, and consistency (find two pages that show the same metric and check that they agree).
 

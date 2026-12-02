@@ -9,12 +9,14 @@ The sections are a log. Each timing names the route of the page at the time of t
 | `/usage` | Spend, `/spend` |
 | `/people` | Adoption, `/adoption`. The person pages keep `/people/:person` |
 | `/outcomes` | Delivery, `/delivery` |
-| `/configs`, `/drivers` | Practices, `/practices` |
+| `/configs`, `/drivers`, `/practices/configurations` | Practices, `/practices` |
 | `/skills`, `/mcp` | Toolset, `/toolset` (`?kind=skill`, `?kind=mcp`) |
 | `/health` | Data health, `/data-health` |
 | `/review` | Home, `/` |
 
 The cost and quality quadrant of `/outcomes` (section 18), the cost flow and slip flow Sankeys (section 14) and the agent fleet of `/people?view=team` (section 19) are no longer in the product. Their timings stay as a record.
+
+On Dec 2, 2026, the configurations page, line survival, the reverted or failed metric, deployments and production went from the product (`docs/vision.md`, Decisions). The timings of these parts, for example `delivery_production` and the configuration groups, stay as a record. `priv/repo/scale_bench.exs`, the script of the timings, also went, because most of its calls named functions that no longer exist. Git history keeps it.
 
 ## 1. Measured timings
 
