@@ -21,8 +21,16 @@ defmodule Geared.Activity do
   loads its data again, so Geared tells them at most once in
   `config :geared, :broadcast_interval_ms` (10 s by default). Rows that
   arrive inside the interval get one message at its end.
+
+  `config :geared, :broadcast, false` turns the messages off. The test
+  configuration does that: async tests share the topic, so a message from
+  one test would reload the open pages of the others.
   """
   def broadcast(source) do
+    if Application.get_env(:geared, :broadcast, true), do: throttled_broadcast(source), else: :ok
+  end
+
+  defp throttled_broadcast(source) do
     interval = Application.get_env(:geared, :broadcast_interval_ms, 10_000)
     state = broadcast_state()
     previous = :atomics.get(state, 1)

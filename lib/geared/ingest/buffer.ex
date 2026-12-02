@@ -53,7 +53,8 @@ defmodule Geared.Ingest.Buffer do
 
   @doc """
   Stores everything that the buffer holds now, after the flush that runs.
-  Returns `:ok`, or `{:error, exception}` when the store fails.
+  Returns `:ok`, or `{:error, :unavailable}` when the database does not
+  answer.
   """
   def flush(server \\ __MODULE__), do: GenServer.call(server, :flush, :infinity)
 
@@ -94,9 +95,17 @@ defmodule Geared.Ingest.Buffer do
     {:noreply, start_flush(state)}
   end
 
-  def handle_info({ref, _result}, %{task: %Task{ref: ref}} = state) do
+  def handle_info({ref, waiting}, %{task: %Task{ref: ref}} = state) do
     Process.demonitor(ref, [:flush])
-    {:noreply, done(state)}
+    state = done(state, waiting)
+    # A backlog drains batch after batch, and a batch that waits for the
+    # database waits for the next tick.
+    state =
+      if waiting == [] and pending(state) >= state.opts.batch_rows,
+        do: start_flush(state),
+        else: state
+
+    {:noreply, state}
   end
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{task: %Task{ref: ref}} = state) do
@@ -111,8 +120,8 @@ defmodule Geared.Ingest.Buffer do
       {:ok, _state} ->
         :ok
 
-      {{:error, e}, state} ->
-        Logger.error("Lost #{state.rows} rows at shutdown: #{Exception.message(e)}")
+      {{:error, :unavailable}, state} ->
+        Logger.error("Lost #{state.rows} rows at shutdown: the database does not answer.")
     end
   end
 
@@ -122,18 +131,46 @@ defmodule Geared.Ingest.Buffer do
 
   defp pending(state), do: state.rows - Enum.sum_by(state.inflight, &rows/1)
 
-  # One flush at a time. The buffer keeps the newest item first, and a batch
-  # stores the oldest first.
+  # One flush at a time, of at most `batch_rows` rows (and at least one
+  # item). The buffer keeps the newest item first, and a batch stores the
+  # oldest first.
   defp start_flush(%{task: nil, items: [_ | _]} = state) do
-    batch = Enum.reverse(state.items)
+    {batch, rest} = take_batch(state)
     task = Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn -> Ingest.store(batch) end)
-    %{state | task: task, inflight: batch, items: []}
+    %{state | task: task, inflight: batch, items: rest}
   end
 
   defp start_flush(state), do: state
 
-  defp done(state) do
-    %{state | task: nil, rows: state.rows - Enum.sum_by(state.inflight, &rows/1), inflight: []}
+  defp take_batch(state) do
+    {batch, _rows, rest} =
+      state.items
+      |> Enum.reverse()
+      |> Enum.reduce({[], 0, []}, fn item, {batch, count, rest} ->
+        if batch == [] or (rest == [] and count + rows(item) <= state.opts.batch_rows),
+          do: {[item | batch], count + rows(item), rest},
+          else: {batch, count, [item | rest]}
+      end)
+
+    {Enum.reverse(batch), rest}
+  end
+
+  # `waiting` are the items of the batch that wait for the database
+  # (`Geared.Ingest.store/1`). They go back behind the newer items, so they
+  # are the oldest part of the next batch.
+  defp done(state, waiting) do
+    stored = Enum.sum_by(state.inflight, &rows/1) - Enum.sum_by(waiting, &rows/1)
+
+    if waiting != [],
+      do: Logger.warning("Could not store #{length(waiting)} payloads yet, trying again.")
+
+    %{
+      state
+      | task: nil,
+        rows: state.rows - stored,
+        items: state.items ++ Enum.reverse(waiting),
+        inflight: []
+    }
   end
 
   # The failed batch goes back behind the newer items, so it is the oldest
@@ -150,17 +187,21 @@ defmodule Geared.Ingest.Buffer do
 
   defp await_flush(%{task: task} = state) do
     case Task.yield(task, :infinity) do
-      {:ok, _result} -> done(state)
+      {:ok, waiting} -> done(state, waiting)
       {:exit, reason} -> failed(state, reason)
     end
   end
 
+  # Batch after batch, until the buffer is empty or the database does not
+  # answer.
   defp flush_now(%{items: []} = state), do: {:ok, state}
 
   defp flush_now(state) do
-    Ingest.store(Enum.reverse(state.items))
-    {:ok, %{state | items: [], rows: 0}}
-  rescue
-    e -> {{:error, e}, state}
+    {batch, rest} = take_batch(state)
+    state = done(%{state | inflight: batch, items: rest}, Ingest.store(batch))
+
+    if state.items == rest,
+      do: flush_now(state),
+      else: {{:error, :unavailable}, state}
   end
 end

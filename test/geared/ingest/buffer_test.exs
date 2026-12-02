@@ -10,14 +10,12 @@ defmodule Geared.Ingest.BufferTest do
 
   defp item, do: Ingest.prepare("logs", otlp("claude_logs"), nil)
 
-  # A buffer of this test only. `allow: false` keeps it out of the test's
-  # database sandbox, so its store fails as with a database that is down.
+  # A buffer of this test only, in the test's database sandbox.
   defp start_buffer(opts) do
-    {allow, opts} = Keyword.pop(opts, :allow, true)
     name = :"buffer_#{System.unique_integer([:positive])}"
     opts = Keyword.merge([name: name, enabled: true, flush_ms: 60_000], opts)
     pid = start_supervised!({Buffer, opts})
-    if allow, do: Sandbox.allow(Repo, self(), pid)
+    Sandbox.allow(Repo, self(), pid)
     name
   end
 
@@ -40,36 +38,52 @@ defmodule Geared.Ingest.BufferTest do
     assert {:error, :full} = Buffer.push(buffer, item())
   end
 
-  test "a failed flush keeps the bodies, and the next flush stores them" do
-    buffer = start_buffer(allow: false)
+  test "a flush that waits for the database keeps the bodies, and the next flush stores them" do
+    buffer = start_buffer([])
     Buffer.push(buffer, item())
 
-    assert {:error, _} = Buffer.flush(buffer)
+    # The test holds the shared connection, so the store of the buffer waits
+    # in the pool queue until it gives up, as with a database that is down.
+    Repo.transaction(fn -> assert {:error, :unavailable} = Buffer.flush(buffer) end)
     assert Repo.aggregate(Payload, :count) == 0
 
-    Sandbox.allow(Repo, self(), GenServer.whereis(buffer))
     assert :ok = Buffer.flush(buffer)
     assert Repo.aggregate(Payload, :count) == 1
   end
 
-  test "a stop stores what the buffer holds" do
-    buffer = start_buffer([])
-    Buffer.push(buffer, item())
+  test "a stop stores what the buffer holds, batch after batch" do
+    buffer = start_buffer(batch_rows: 1)
+    for _ <- 1..3, do: Buffer.push(buffer, item())
+    Buffer.flush(buffer)
     Buffer.push(buffer, item())
 
     stop_supervised!(buffer)
 
-    assert Repo.aggregate(Payload, :count) == 2
+    assert Repo.aggregate(Payload, :count) == 4
   end
 
-  test "one bad body in a batch does not lose the others" do
+  test "a body whose rows do not store keeps its payload, and the others keep their rows" do
     good = item()
     bad = %{good | rows: [%{hd(good.rows) | time: nil, source_key: nil}]}
 
-    assert :ok = Ingest.store([good, bad])
+    assert [] = Ingest.store([good, bad])
 
-    # Both payloads stay. Only the good body has rows.
     assert Repo.aggregate(Payload, :count) == 2
+    assert Repo.aggregate(Event, :count) == length(good.rows)
+  end
+
+  test "a body that does not store at all is dropped, once, and does not block the buffer" do
+    good = item()
+    # Postgres refuses a NUL character in a string.
+    poison = %{good | body: put_in(good.body, ["resourceLogs"], [%{"schemaUrl" => "a\u0000b"}])}
+    buffer = start_buffer([])
+    Buffer.push(buffer, good)
+    Buffer.push(buffer, poison)
+
+    assert :ok = Buffer.flush(buffer)
+    assert :ok = Buffer.flush(buffer)
+
+    assert Repo.aggregate(Payload, :count) == 1
     assert Repo.aggregate(Event, :count) == length(good.rows)
   end
 end

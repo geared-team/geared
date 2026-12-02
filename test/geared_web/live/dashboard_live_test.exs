@@ -9,8 +9,7 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#empty")
 
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
-    # Geared tells open pages about new data at most once in 10 s.
-    Phoenix.PubSub.broadcast(Geared.PubSub, Geared.Activity.topic(), {:ingested, "logs"})
+    send(view.pid, {:ingested, "logs"})
 
     refute has_element?(view, "#empty")
     render_async(view, 5_000)

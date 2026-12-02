@@ -32,9 +32,17 @@ defmodule Geared.Ingest do
   request. Returns the payload. The OTLP endpoints use `accept/3`.
   """
   def ingest(signal, body, team \\ nil) when signal in ["metrics", "logs"] do
-    payload = signal |> prepare(body, team) |> store_item()
-    Activity.broadcast(signal)
-    payload
+    case signal |> prepare(body, team) |> store_item() do
+      {:ok, payload} ->
+        Activity.broadcast(signal)
+        payload
+
+      :dropped ->
+        nil
+
+      :retry ->
+        raise DBConnection.ConnectionError, "The database does not answer."
+    end
   end
 
   @doc """
@@ -47,9 +55,11 @@ defmodule Geared.Ingest do
   def accept(signal, body, team \\ nil) when signal in ["metrics", "logs"] do
     item = prepare(signal, body, team)
 
-    if Process.whereis(Buffer),
-      do: Buffer.push(item),
-      else: store([item])
+    cond do
+      Process.whereis(Buffer) -> Buffer.push(item)
+      store([item]) == [] -> :ok
+      true -> raise DBConnection.ConnectionError, "The database does not answer."
+    end
   end
 
   @doc """
@@ -71,12 +81,15 @@ defmodule Geared.Ingest do
 
   @doc """
   Stores prepared items (`prepare/3`) in one transaction: the payloads,
-  then the rows of each schema. When the batch fails for another reason
-  than the connection, each item is stored on its own, so one bad item does
-  not lose the others. A connection error raises, so the caller can try
-  again with the same items.
+  then the rows of each schema. Returns the items that wait for the
+  database, so the caller can try them again: `[]` when all are stored.
+
+  When the batch fails for another reason than the connection, each item
+  is stored on its own (`store_item/1`), so one bad item does not lose or
+  block the others. Each item is stored in one step, so an item is never
+  stored twice.
   """
-  def store([]), do: :ok
+  def store([]), do: []
 
   def store(items) do
     Repo.transaction(fn ->
@@ -97,40 +110,81 @@ defmodule Geared.Ingest do
     end)
 
     broadcast(items)
+    []
   rescue
-    e in DBConnection.ConnectionError ->
-      reraise e, __STACKTRACE__
+    # The transaction stored nothing.
+    DBConnection.ConnectionError ->
+      items
 
     e ->
       Logger.warning(
         "Could not store a batch of #{length(items)} payloads: #{Exception.message(e)}"
       )
 
-      Enum.each(items, &store_item/1)
-      broadcast(items)
+      store_each(items)
+  end
+
+  # Stops at the first item that waits for the database, and returns it with
+  # the items after it.
+  defp store_each(items) do
+    {waiting, stored} =
+      items
+      |> Enum.with_index()
+      |> Enum.reduce_while({[], []}, fn {item, i}, {[], stored} ->
+        if store_item(item) == :retry,
+          do: {:halt, {Enum.drop(items, i), stored}},
+          else: {:cont, {[], [item | stored]}}
+      end)
+
+    broadcast(stored)
+    waiting
   end
 
   defp broadcast(items) do
     items |> Enum.map(& &1.signal) |> Enum.uniq() |> Enum.each(&Activity.broadcast/1)
   end
 
-  # The payload is stored first and on its own, so a derivation that fails
-  # does not lose it.
+  # An item with its rows, else its payload alone, so `derive/1` can run
+  # again later, else nothing: an item that does not store at all (such as a
+  # string that Postgres refuses) is dropped, so it cannot block the buffer.
+  # Returns `{:ok, payload}`, `:dropped`, or `:retry` when the database does
+  # not answer.
   defp store_item(item) do
-    payload = Repo.insert!(%Payload{signal: item.signal, body: item.body, team: item.team})
+    with {:error, e} <- attempt(fn -> insert_item(item, item.rows) end) do
+      case attempt(fn -> insert_item(item, []) end) do
+        {:ok, payload} ->
+          Logger.error("Could not derive payload #{payload.id}: #{Exception.message(e)}")
+          {:ok, payload}
 
-    try do
-      rows = Enum.map(item.rows, &Map.put(&1, :payload_id, payload.id))
-      Repo.transaction(fn -> Activity.insert(item.schema, rows) end)
-    rescue
-      e in DBConnection.ConnectionError ->
-        reraise e, __STACKTRACE__
+        {:error, e} ->
+          Logger.error(
+            "Dropped a #{item.signal} payload that does not store: #{Exception.message(e)}"
+          )
 
-      e ->
-        Logger.error("Could not derive payload #{payload.id}: #{Exception.message(e)}")
+          :dropped
+
+        :retry ->
+          :retry
+      end
     end
+  end
+
+  defp insert_item(item, rows) do
+    {:ok, payload} =
+      Repo.transaction(fn ->
+        payload = Repo.insert!(%Payload{signal: item.signal, body: item.body, team: item.team})
+        Activity.insert(item.schema, Enum.map(rows, &Map.put(&1, :payload_id, payload.id)))
+        payload
+      end)
 
     payload
+  end
+
+  defp attempt(fun) do
+    {:ok, fun.()}
+  rescue
+    DBConnection.ConnectionError -> :retry
+    e -> {:error, e}
   end
 
   @doc """
