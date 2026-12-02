@@ -37,6 +37,7 @@ defmodule GearedWeb.DashboardLive do
     {"repo", "Repository"},
     {"agent", "Agent"},
     {"issue", "Issue"},
+    {"plan", "Plan"},
     {"team", "Team"}
   ]
 
@@ -202,7 +203,7 @@ defmodule GearedWeb.DashboardLive do
   end
 
   defp rows(split, filters, _pr_filters, range, access)
-       when split in ["person", "model", "team"] do
+       when split in ["person", "model", "team", "plan"] do
     total = Analytics.headline(filters).cost
 
     {source, key, cost, estimates} =
@@ -215,6 +216,12 @@ defmodule GearedWeb.DashboardLive do
           {Analytics.cost_by_team(filters), &elem(&1, 0), &elem(&1, 1),
            Analytics.estimated_by(filters, "team")}
 
+        "plan" ->
+          plans = Analytics.cost_by_plan(filters)
+
+          {Enum.map(plans, fn {plan, cost, _} -> {plan, cost} end), &elem(&1, 0), &elem(&1, 1),
+           Map.new(plans, fn {plan, _, estimated} -> {plan, estimated} end)}
+
         "model" ->
           models = Analytics.models(filters)
 
@@ -223,7 +230,12 @@ defmodule GearedWeb.DashboardLive do
       end
 
     allocation = Allocation.split(source, total, key, cost)
-    unassigned = allocation.unassigned |> unassigned() |> Map.put(:estimated, estimates[nil])
+
+    unassigned =
+      allocation.unassigned
+      |> unassigned()
+      |> Map.put(:estimated, estimates[nil])
+      |> then(&if(split == "plan", do: %{&1 | name: "No plan sent", id: "no-plan"}, else: &1))
 
     %{
       rows:
@@ -319,6 +331,15 @@ defmodule GearedWeb.DashboardLive do
       name: team,
       id: slug(team),
       href: Filters.path(range, access, "/sessions", team: team),
+      spend: cost,
+      share: cost && fraction(cost, total)
+    }
+
+  defp row("plan", {plan, cost}, total, _range, _access),
+    do: %{
+      name: "#{String.capitalize(plan)} subscription",
+      id: slug(plan),
+      href: nil,
       spend: cost,
       share: cost && fraction(cost, total)
     }
@@ -800,12 +821,17 @@ defmodule GearedWeb.DashboardLive do
   defp coverage_noun("repo"), do: "Repositories"
   defp coverage_noun("agent"), do: "Agents"
   defp coverage_noun("team"), do: "Teams"
+  defp coverage_noun("plan"), do: "Plans"
 
   defp note("person"),
     do: "The spend of each person at API list price. A person opens their page."
 
   defp note("model"), do: "The spend of each model at API list price. A model opens its sessions."
   defp note("team"), do: "The spend of each team at API list price. A team opens its sessions."
+
+  defp note("plan"),
+    do:
+      "The spend of each subscription plan at API list price. A subscription has a fixed price, so its row is what the same requests cost on the API, not the bill."
 
   defp note("issue"),
     do:
@@ -824,6 +850,10 @@ defmodule GearedWeb.DashboardLive do
       "Codex sends no cost. Geared estimates it from tokens and list prices. A model without a list price shows \"not priced\" and stays out of the spend. Unassigned is the spend without a model."
 
   defp how_text("team"), do: "Unassigned is the spend of the sessions without a team."
+
+  defp how_text("plan"),
+    do:
+      "Claude Code sends the plan of its account. Use above the limits of a plan is extra usage, billed at API rates. Geared cannot see which requests were extra usage. Team and Enterprise admins see the extra usage of each member in Claude, in Organization settings > Usage. No plan sent is the spend of the other agents and of Claude Code sessions without a plan, also all sessions before 2 December 2026, when Geared started to store the plan."
 
   defp how_text("issue"),
     do:

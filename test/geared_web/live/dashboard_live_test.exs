@@ -72,9 +72,10 @@ defmodule GearedWeb.DashboardLiveTest do
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
   # A priced Claude Code request with 1,000 tokens.
-  defp claude_request(session, team, cost, email \\ nil) do
+  defp claude_request(session, team, cost, email \\ nil, plan \\ nil) do
     resource = if team, do: %{"attributes" => [attr("team.name", team)]}, else: %{}
     person = if email, do: [attr("user.email", email)], else: []
+    person = if plan, do: [attr("anthropic.plan", plan) | person], else: person
 
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
@@ -116,7 +117,7 @@ defmodule GearedWeb.DashboardLiveTest do
   # The rows of the cards that the table replaced, read from the page
   # before the change (commit cfcc999), with the same fixture.
   test "each breakdown keeps the numbers of the card that it replaced", %{conn: conn} do
-    claude_request("c1", "platform", 3.0, "ana@acme.dev")
+    claude_request("c1", "platform", 3.0, "ana@acme.dev", "max")
     claude_request("c2", nil, 1.0)
     claude_request("c3", nil, 0.5, "bo@acme.dev")
     Geared.AccountsFixtures.team_fixture("platform")
@@ -184,6 +185,13 @@ defmodule GearedWeb.DashboardLiveTest do
              ["Team", "Spend (USD)", "Share of spend (%)"],
              ["platform", "$3.00", "66.7%"],
              ["Unassigned", "$1.50", "33.3%"]
+           ]
+
+    # Claude Code sends the plan of c1. The other sessions sent none.
+    assert rows(conn, "&split=plan") == [
+             ["Plan", "Spend (USD)", "Share of spend (%)"],
+             ["Max subscription", "$3.00", "66.7%"],
+             ["No plan sent", "$1.50", "33.3%"]
            ]
 
     # The export follows the switch and keeps the footer rows last.

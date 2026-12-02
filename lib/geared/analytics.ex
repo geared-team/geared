@@ -498,6 +498,30 @@ defmodule Geared.Analytics do
   end
 
   @doc """
+  The spend of each subscription plan in the filters, as `{plan, cost,
+  estimated}`, the highest cost first. The plan of a session comes from
+  `Geared.Activity.SessionFacts`. The spend of the sessions without a plan
+  has the plan nil. The rows add up to the spend of `headline/1`.
+  """
+  def cost_by_plan(filters) do
+    Rollups.all(
+      "session_hours",
+      filters,
+      """
+      SELECT f.plan, sum(r.cost) AS cost, sum(r.estimated_cost) AS estimated
+      FROM rows r
+      LEFT JOIN (
+        SELECT session_id, max(plan) AS plan FROM session_facts
+        WHERE session_id IN (SELECT session_id FROM rows) GROUP BY session_id
+      ) f ON f.session_id = r.session_id
+      WHERE r.requests > 0
+      GROUP BY 1 ORDER BY 2 DESC NULLS LAST
+      """
+    )
+    |> Enum.map(&{&1.plan, &1.cost, &1.estimated})
+  end
+
+  @doc """
   The part of the spend of each `person` or `team` in the filters that is
   an estimate from tokens and list prices (`Geared.Activity.Prices`), as a
   map. A key without an estimate is not in the map.

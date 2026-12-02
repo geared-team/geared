@@ -13,6 +13,9 @@ defmodule Geared.Activity.SessionFacts do
     events, because hook rows can come without a team or a person.
   - `person`: the largest person over all events, also hook rows (Cursor
     sends `user.email` in its hooks).
+  - `plan`: the subscription plan that Claude Code sends as
+    `anthropic.plan`, such as `max`. Nil for a session that sends no plan:
+    other agents, and Claude Code sessions without one.
   - `first_at`: the first event with a `kind` that is not a signal
     (`Geared.Activity.Event.signals/0`).
   - `headless`: an OpenTelemetry event says that the agent runs without its
@@ -55,6 +58,7 @@ defmodule Geared.Activity.SessionFacts do
     field :first_at, :utc_datetime_usec
     field :headless, :boolean
     field :person, :string
+    field :plan, :string
     field :root, :string
     field :thread_type, :string
     field :acted, :boolean
@@ -81,7 +85,7 @@ defmodule Geared.Activity.SessionFacts do
 
   @headless "(attributes->>'query_source' = 'sdk' OR attributes->>'originator' = 'codex_exec' OR attributes->>'service.name' = 'codex_exec')"
   @person "coalesce(attributes->>'user.email', attributes->>'user.account_id', attributes->>'user.id')"
-  @facts ~w(agent team otel_team otel_person first_at headless person root thread_type acted hooked committed delivered)
+  @facts ~w(agent team otel_team otel_person first_at headless person root thread_type acted hooked committed delivered plan)
   @flags ~w(headless acted hooked committed delivered)
 
   defp combine("first_at"), do: "min"
@@ -120,17 +124,18 @@ defmodule Geared.Activity.SessionFacts do
           #{@person} AS person, NULL AS root, NULL AS thread_type,
           source = 'otel' AND kind = 'tool_decision' AND data->>'decided_by' = 'user' AS acted,
           kind = 'tool_size' AS hooked, kind = 'commit' AS committed,
-          kind IN ('commit', 'pull_request') AS delivered
+          kind IN ('commit', 'pull_request') AS delivered,
+          CASE WHEN source = 'otel' THEN attributes->>'anthropic.plan' END AS plan
         FROM events WHERE session_id IS NOT NULL AND #{filter}
         UNION ALL
         SELECT data->>'agent_id', NULL, NULL, NULL, NULL, NULL, NULL, NULL, session_id,
-          data->>'agent_type', NULL, NULL, NULL, NULL
+          data->>'agent_type', NULL, NULL, NULL, NULL, NULL
         FROM events
         WHERE kind IN ('subagent_start', 'subagent_stop') AND data->>'own_session' IS NOT NULL
           AND data->>'agent_id' IS NOT NULL AND session_id IS NOT NULL AND #{filter}
         UNION ALL
         SELECT session_id, agent, attributes->>'team.name', NULL, NULL, NULL, NULL, NULL, NULL,
-          NULL, measure = 'human_seconds' AND value > 0, NULL, NULL, NULL
+          NULL, measure = 'human_seconds' AND value > 0, NULL, NULL, NULL, NULL
         FROM metric_points WHERE session_id IS NOT NULL AND #{filter}
       ) raw
       GROUP BY session_id

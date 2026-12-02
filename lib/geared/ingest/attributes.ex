@@ -36,6 +36,10 @@ defmodule Geared.Ingest.Attributes do
     # The version of the agent, for the health page (Geared.Analytics.Health).
     "service.version",
 
+    # The subscription plan of a Claude Code session, for the spend by plan
+    # (Geared.Activity.SessionFacts, Geared.Analytics.cost_by_plan/1).
+    "anthropic.plan",
+
     # Session list: project and branch (Geared.Analytics.Sessions,
     # Geared.Rollups "project").
     "project",
