@@ -67,15 +67,13 @@ defmodule Geared.Activity do
   the sessions go to the rollup queue (`Geared.Rollups`), in the same
   transaction.
   """
-  def insert(schema, rows, payload_id \\ nil) do
+  def insert(schema, rows) do
     {:ok, count} =
       Repo.transaction(fn ->
         count =
           rows
           |> Enum.map(fn row ->
-            row
-            |> Map.update!(:attributes, &Geared.Ingest.Attributes.take/1)
-            |> Map.put(:payload_id, payload_id)
+            Map.update!(row, :attributes, &Geared.Ingest.Attributes.take/1)
           end)
           |> Enum.chunk_every(1000)
           |> Enum.reduce(0, fn chunk, total ->

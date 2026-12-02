@@ -25,25 +25,112 @@ defmodule Geared.Ingest do
   require Logger
   alias Geared.{Activity, Repo}
   alias Geared.Activity.{Event, MetricPoint}
-  alias Geared.Ingest.{Attributes, Hook, Normalize, Otlp, Payload, Protobuf}
+  alias Geared.Ingest.{Attributes, Buffer, Hook, Normalize, Otlp, Payload, Protobuf}
 
-  @doc "Stores an OTLP body in the OTLP/JSON shape and derives its rows."
+  @doc """
+  Stores an OTLP body in the OTLP/JSON shape and derives its rows, in the
+  request. Returns the payload. The OTLP endpoints use `accept/3`.
+  """
   def ingest(signal, body, team \\ nil) when signal in ["metrics", "logs"] do
-    payload = Repo.insert!(%Payload{signal: signal, body: scrub(signal, body), team: team})
-
-    try do
-      insert_rows(signal, body, payload.id, team)
-      Activity.broadcast(signal)
-    rescue
-      e -> Logger.error("Could not derive payload #{payload.id}: #{Exception.message(e)}")
-    end
-
+    payload = signal |> prepare(body, team) |> store_item()
+    Activity.broadcast(signal)
     payload
   end
 
-  @doc "Decodes an OTLP protobuf body, then ingests it."
-  def ingest_protobuf(signal, binary, team \\ nil) do
-    with {:ok, body} <- Protobuf.decode(signal, binary), do: {:ok, ingest(signal, body, team)}
+  @doc """
+  Takes an OTLP body from the endpoints. The body goes to the buffer
+  (`Geared.Ingest.Buffer`), which stores it within about a second, so the
+  request does not wait for the database. Returns `{:error, :full}` when the
+  buffer is full. Without the buffer (the test configuration turns it off),
+  the body is stored in the request.
+  """
+  def accept(signal, body, team \\ nil) when signal in ["metrics", "logs"] do
+    item = prepare(signal, body, team)
+
+    if Process.whereis(Buffer),
+      do: Buffer.push(item),
+      else: store([item])
+  end
+
+  @doc """
+  The scrubbed payload and the derived rows of an OTLP body, without the
+  database. A body that does not derive keeps its payload and has no rows.
+  """
+  def prepare(signal, body, team) do
+    {schema, rows} =
+      try do
+        derived_rows(signal, body, team)
+      rescue
+        e ->
+          Logger.error("Could not derive a #{signal} payload: #{Exception.message(e)}")
+          {schema(signal), []}
+      end
+
+    %{signal: signal, body: scrub(signal, body), team: team, schema: schema, rows: rows}
+  end
+
+  @doc """
+  Stores prepared items (`prepare/3`) in one transaction: the payloads,
+  then the rows of each schema. When the batch fails for another reason
+  than the connection, each item is stored on its own, so one bad item does
+  not lose the others. A connection error raises, so the caller can try
+  again with the same items.
+  """
+  def store([]), do: :ok
+
+  def store(items) do
+    Repo.transaction(fn ->
+      now = DateTime.utc_now()
+
+      payloads =
+        Enum.map(items, &%{signal: &1.signal, body: &1.body, team: &1.team, inserted_at: now})
+
+      {_, ids} = Repo.insert_all(Payload, payloads, returning: [:id])
+
+      items
+      |> Enum.zip(ids)
+      |> Enum.flat_map(fn {item, %{id: id}} ->
+        Enum.map(item.rows, &{item.schema, Map.put(&1, :payload_id, id)})
+      end)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.each(fn {schema, rows} -> Activity.insert(schema, rows) end)
+    end)
+
+    broadcast(items)
+  rescue
+    e in DBConnection.ConnectionError ->
+      reraise e, __STACKTRACE__
+
+    e ->
+      Logger.warning(
+        "Could not store a batch of #{length(items)} payloads: #{Exception.message(e)}"
+      )
+
+      Enum.each(items, &store_item/1)
+      broadcast(items)
+  end
+
+  defp broadcast(items) do
+    items |> Enum.map(& &1.signal) |> Enum.uniq() |> Enum.each(&Activity.broadcast/1)
+  end
+
+  # The payload is stored first and on its own, so a derivation that fails
+  # does not lose it.
+  defp store_item(item) do
+    payload = Repo.insert!(%Payload{signal: item.signal, body: item.body, team: item.team})
+
+    try do
+      rows = Enum.map(item.rows, &Map.put(&1, :payload_id, payload.id))
+      Repo.transaction(fn -> Activity.insert(item.schema, rows) end)
+    rescue
+      e in DBConnection.ConnectionError ->
+        reraise e, __STACKTRACE__
+
+      e ->
+        Logger.error("Could not derive payload #{payload.id}: #{Exception.message(e)}")
+    end
+
+    payload
   end
 
   @doc """
@@ -98,19 +185,24 @@ defmodule Geared.Ingest do
     end
   end
 
-  def derive(%Payload{} = payload),
-    do: insert_rows(payload.signal, payload.body, payload.id, payload.team)
+  def derive(%Payload{} = payload) do
+    {schema, rows} = derived_rows(payload.signal, payload.body, payload.team)
+    rows = Enum.map(rows, &Map.put(&1, :payload_id, payload.id))
+    Repo.transaction(fn -> Activity.insert(schema, rows) end)
+  end
 
-  defp insert_rows(signal, body, payload_id, team) do
-    {schema, rows} =
+  defp derived_rows(signal, body, team) do
+    rows =
       case signal do
-        "metrics" -> {MetricPoint, body |> Otlp.metric_points() |> Enum.map(&Normalize.metric/1)}
-        "logs" -> {Event, body |> Otlp.events() |> Enum.map(&Normalize.event/1)}
+        "metrics" -> body |> Otlp.metric_points() |> Enum.map(&Normalize.metric/1)
+        "logs" -> body |> Otlp.events() |> Enum.map(&Normalize.event/1)
       end
 
-    rows = Enum.map(rows, &put_team(&1, team))
-    Repo.transaction(fn -> Activity.insert(schema, rows, payload_id) end)
+    {schema(signal), Enum.map(rows, &put_team(&1, team))}
   end
+
+  defp schema("metrics"), do: MetricPoint
+  defp schema("logs"), do: Event
 
   # The team of the token wins over the team that the client sent.
   defp put_team(row, nil), do: row

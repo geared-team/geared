@@ -4,6 +4,11 @@
 # `fly secrets set`, never here.
 app = "geared"
 primary_region = "iad"
+# SIGTERM stops the release cleanly, so the ingest buffer stores what it
+# holds before the machine stops (Geared.Ingest.Buffer). SIGINT would halt
+# the VM at once.
+kill_signal = "SIGTERM"
+kill_timeout = 30
 
 [build]
 

@@ -14,6 +14,10 @@ defmodule Geared.Application do
       {DNSCluster, query: Application.get_env(:geared, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Geared.PubSub},
       {Task.Supervisor, name: Geared.TaskSupervisor},
+      # After the Repo and the task supervisor and before the Endpoint, so at
+      # shutdown the Endpoint stops first and the buffer stores what it holds
+      # while the Repo still runs.
+      Geared.Ingest.Buffer,
       Geared.Notify.Scheduler,
       Geared.Retention,
       Geared.Rollups.Worker,
