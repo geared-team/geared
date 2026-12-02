@@ -4,6 +4,7 @@ defmodule Geared.Application do
   @moduledoc false
 
   use Application
+  require Logger
 
   @impl true
   def start(_type, _args) do
@@ -17,21 +18,37 @@ defmodule Geared.Application do
       Geared.Retention,
       Geared.Rollups.Worker,
       Geared.Outcomes.Scheduler,
-      GearedWeb.Endpoint
+      GearedWeb.Endpoint,
+      Supervisor.child_spec({Task, &boot_steps/0}, id: :boot_steps)
     ]
 
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Geared.Supervisor]
 
-    with {:ok, pid} <- Supervisor.start_link(children, opts) do
+    Supervisor.start_link(children, opts)
+  end
+
+  # The steps that read the database at boot. They run in a task after the
+  # start, so a slow database delays them and does not stop the start. Each
+  # step tries again until the database answers. The test configuration
+  # turns them off, because the tests own the database connections.
+  defp boot_steps do
+    if Application.get_env(:geared, :boot_steps, true) do
       if email = Application.get_env(:geared, :admin_email),
-        do: Geared.Accounts.ensure_admin(email)
+        do: retry(fn -> Geared.Accounts.ensure_admin(email) end)
 
-      GearedWeb.FirstAdminController.log_link()
-
-      {:ok, pid}
+      retry(&GearedWeb.FirstAdminController.log_link/0)
     end
+  end
+
+  defp retry(step, wait \\ 1_000) do
+    step.()
+  rescue
+    e in DBConnection.ConnectionError ->
+      Logger.warning("The database does not answer yet: #{Exception.message(e)}")
+      Process.sleep(wait)
+      retry(step, min(wait * 2, 30_000))
   end
 
   # Tell Phoenix to update the endpoint configuration
