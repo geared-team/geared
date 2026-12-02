@@ -5,8 +5,7 @@
 # an installed Geared client sends: a configuration fingerprint at the
 # start of each session, the sizes of each tool call, and the end and the
 # next prompt of each turn of an interactive session. The seed also adds
-# three changes, direct pushes and a production deployment
-# each working day.
+# three changes and direct pushes.
 #
 # OpenTelemetry goes through `Geared.Ingest.ingest/2`, the same path as
 # real data. Hook rows come from `Geared.Ingest.Hook.rows/2`, but the seed
@@ -25,8 +24,7 @@
 alias Geared.{Activity, Ingest, Repo}
 alias Geared.Activity.Event
 alias Geared.Ingest.Hook
-import Ecto.Query
-alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery, PullRequest}
+alias Geared.Outcomes.{DirectDelivery, PullRequest}
 
 Logger.configure(level: :warning)
 
@@ -107,15 +105,13 @@ true = hook_rows.(elem(sample, 0), elem(sample, 1), recent) == Hook.rows(elem(sa
 now = DateTime.utc_now()
 pr_number = :counters.new(1, [])
 
-signals = fn kind, state, opened, merged_at, team ->
+signals = fn kind, opened, team ->
   odds =
     if kind == "agent",
-      do: %{tests: 0.55, ci: 0.3, stamp: 0.45, revert: 0.05, checks: 0.08, changes: 0.3},
-      else: %{tests: 0.7, ci: 0.18, stamp: 0.25, revert: 0.02, checks: 0.04, changes: 0.22}
+      do: %{tests: 0.55, ci: 0.3, stamp: 0.45, changes: 0.3},
+      else: %{tests: 0.7, ci: 0.18, stamp: 0.25, changes: 0.22}
 
   reviews = Enum.random([0, 1, 1, 2, 3])
-  merged? = state == "merged"
-  reverted = DateTime.add(merged_at, trunc(uniform.(4, 96) * 3600))
 
   %{
     reviews: reviews,
@@ -125,38 +121,12 @@ signals = fn kind, state, opened, merged_at, team ->
     test_files: :rand.uniform() < odds.tests,
     ci_failed: :rand.uniform() < odds.ci,
     rubber_stamp: if(reviews > 0, do: :rand.uniform() < odds.stamp),
-    merge_checks: if(merged?, do: if(:rand.uniform() < odds.checks, do: "failure", else: "success")),
-    reverted_at:
-      if(merged? and DateTime.compare(reverted, now) == :lt and :rand.uniform() < odds.revert,
-        do: reverted
-      ),
     issue_keys:
       if(:rand.uniform() < 0.7,
         do: ["#{team |> String.slice(0, 4) |> String.upcase()}-#{Enum.random(100..400)}"],
         else: []
       )
   }
-end
-
-# Survival at the ages that are old enough.
-survive = fn
-  %PullRequest{state: "merged", surviving_lines: lines, merged_at: merged_at} = pr ->
-    ages = for age <- [0, 7, 30, 90], DateTime.diff(now, merged_at) > age * 86_400, do: age
-
-    Repo.insert_all(
-      "pull_request_survival",
-      for age <- ages do
-        %{
-          pull_request_id: pr.id,
-          age_days: age,
-          surviving_lines: if(age == 0, do: div(pr.additions + lines, 2), else: lines),
-          checked_at: DateTime.truncate(now, :second)
-        }
-      end
-    )
-
-  _pr ->
-    :ok
 end
 
 # A few configurations for each team, changed every 30 days. The MCP
@@ -423,7 +393,6 @@ session = fn person, team, repos, date, day ->
           session_id: id,
           agent: agent,
           committed_at: finish,
-          checks: if(:rand.uniform() < 0.9, do: "success", else: "failure"),
           synced_at: DateTime.truncate(now, :second)
         })
       end
@@ -462,14 +431,11 @@ session = fn person, team, repos, date, day ->
               changed_files: Enum.random(1..9),
               commit_shas: shas,
               commits_after_open: Enum.random([0, 0, 0, 1, 1, 2, 3]),
-              surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.6, 1.0))),
               merge_commit_sha: if(state == "merged", do: hex.(40)),
-              survival_checked_at: if(state == "merged", do: DateTime.truncate(now, :second)),
               synced_at: DateTime.truncate(now, :second)
             }
-            |> struct!(signals.("agent", state, finish, merged_at, team))
+            |> struct!(signals.("agent", finish, team))
             |> Repo.insert!()
-            |> survive.()
           end
 
           hook_rows.(
@@ -569,75 +535,15 @@ for {team, repos} <- teams, repo <- repos, day <- days..1//-1 do
         deletions: trunc(additions * uniform.(0.1, 0.6)),
         changed_files: Enum.random(1..7),
         commits_after_open: Enum.random([0, 0, 1, 1, 1, 2]),
-        surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.7, 1.0))),
-        survival_checked_at: if(state == "merged", do: DateTime.truncate(now, :second)),
         synced_at: DateTime.truncate(now, :second)
       }
-      |> struct!(signals.("human", state, opened, merged_at, team))
+      |> struct!(signals.("human", opened, team))
       |> Repo.insert!()
-      |> survive.()
     end
   end
 end
 
 IO.puts("Seeded synthetic scale data in #{System.monotonic_time(:second) - started} s.")
-
-# One production deployment each working day for each repository, of the
-# newest delivery, as in the demo.
-for {_team, repos} <- teams, repo <- repos do
-  deliveries =
-    Repo.all(
-      from p in PullRequest,
-        where: p.repo == ^repo and p.state == "merged" and not is_nil(p.merge_commit_sha),
-        select: {p.merge_commit_sha, p.merged_at}
-    ) ++
-      Repo.all(from d in DirectDelivery, where: d.repo == ^repo, select: {d.sha, d.committed_at})
-
-  deliveries = Enum.sort_by(deliveries, &elem(&1, 1), DateTime)
-
-  {branch, _} =
-    Enum.map_reduce(deliveries, [], fn {sha, at}, parents ->
-      {%{
-         "sha" => sha,
-         "parents" => Enum.map(parents, &%{"sha" => &1}),
-         "commit" => %{"message" => "change", "committer" => %{"date" => DateTime.to_iso8601(at)}}
-       }, [sha]}
-    end)
-
-  {deploys, _} =
-    for day <- days..0//-1,
-        at = now |> DateTime.add(-day * 86_400) |> DateTime.truncate(:second),
-        Date.day_of_week(DateTime.to_date(at)) <= 5,
-        reduce: {[], deliveries} do
-      {rows, pending} ->
-        {shipped, later} = Enum.split_while(pending, &(DateTime.compare(elem(&1, 1), at) == :lt))
-
-        case List.last(shipped) do
-          nil -> {rows, later}
-          {sha, _} -> {[%{sha: sha, created_at: at} | rows], later}
-        end
-    end
-
-  deploys
-  |> Enum.reverse()
-  |> Enum.with_index(1)
-  |> Enum.each(fn {row, i} ->
-    Repo.insert!(%Deployment{
-      repo: repo,
-      github_id: i,
-      environment: "production",
-      sha: row.sha,
-      created_at: row.created_at,
-      state: "success",
-      succeeded_at: DateTime.add(row.created_at, 300),
-      synced_at: DateTime.truncate(now, :second)
-    })
-  end)
-
-  Deployments.put_links(repo, branch)
-end
-
-IO.puts("Seeded deployments in #{System.monotonic_time(:second) - started} s.")
 
 # Real ingest writes rows in time order. The seed writes them for each
 # person in parallel, so it puts the tables in time order, as real data is.

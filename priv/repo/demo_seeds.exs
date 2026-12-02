@@ -1,8 +1,7 @@
 # Synthetic demo data: 4 teams, 22 people and 28 days of Claude Code,
 # Codex and Cursor sessions, sent through the same ingest paths as real data
 # (OpenTelemetry and agent hooks), plus GitHub pull request rows,
-# three changes for the changes page, direct pushes and production
-# deployments for acme/api and acme/web.
+# three changes for the changes page and direct pushes.
 #
 # About 15% of the sessions are autonomous (claude -p, codex exec). ana runs
 # 4 to 6 sessions in parallel. marco often works in the evening and on
@@ -16,8 +15,7 @@
 #     GEARED_DEV_DB=geared_demo mix run priv/repo/demo_seeds.exs
 
 alias Geared.{Ingest, Repo}
-import Ecto.Query
-alias Geared.Outcomes.{Deployment, Deployments, DirectDelivery, PullRequest}
+alias Geared.Outcomes.{DirectDelivery, PullRequest}
 
 :rand.seed(:exsss, {7, 11, 2026})
 
@@ -163,15 +161,13 @@ end
 
 # Review, verification and issue facts of a synthetic pull request. Agent
 # and human pull requests get different odds, so the baseline shows a gap.
-signals = fn kind, state, opened, merged_at, team ->
+signals = fn kind, opened, team ->
   odds =
     if kind == "agent",
-      do: %{tests: 0.55, ci: 0.3, stamp: 0.45, revert: 0.05, checks: 0.08, changes: 0.3},
-      else: %{tests: 0.7, ci: 0.18, stamp: 0.25, revert: 0.02, checks: 0.04, changes: 0.22}
+      do: %{tests: 0.55, ci: 0.3, stamp: 0.45, changes: 0.3},
+      else: %{tests: 0.7, ci: 0.18, stamp: 0.25, changes: 0.22}
 
   reviews = Enum.random([0, 1, 1, 2, 3])
-  merged? = state == "merged"
-  reverted = DateTime.add(merged_at, trunc(uniform.(4, 96) * 3600))
 
   %{
     reviews: reviews,
@@ -181,38 +177,12 @@ signals = fn kind, state, opened, merged_at, team ->
     test_files: :rand.uniform() < odds.tests,
     ci_failed: :rand.uniform() < odds.ci,
     rubber_stamp: if(reviews > 0, do: :rand.uniform() < odds.stamp),
-    merge_checks: if(merged?, do: if(:rand.uniform() < odds.checks, do: "failure", else: "success")),
-    reverted_at:
-      if(merged? and DateTime.compare(reverted, now) == :lt and :rand.uniform() < odds.revert,
-        do: reverted
-      ),
     issue_keys:
       if(:rand.uniform() < 0.7,
         do: ["#{team |> String.slice(0, 4) |> String.upcase()}-#{Enum.random(100..130)}"],
         else: []
       )
   }
-end
-
-# Survival on the merge day, and again after 7 days when the merge is old
-# enough, for the survival rows of the baseline.
-survive = fn
-  %PullRequest{state: "merged", surviving_lines: lines, merged_at: merged_at} = pr ->
-    ages = if DateTime.diff(now, merged_at) > 7 * 86_400, do: [0, 7], else: [0]
-
-    for age <- ages do
-      Repo.insert_all("pull_request_survival", [
-        %{
-          pull_request_id: pr.id,
-          age_days: age,
-          surviving_lines: if(age == 0, do: div(pr.additions + lines, 2), else: lines),
-          checked_at: DateTime.truncate(now, :second)
-        }
-      ])
-    end
-
-  _pr ->
-    :ok
 end
 
 for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
@@ -684,7 +654,6 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
             session_id: id,
             agent: agent,
             committed_at: at,
-            checks: if(:rand.uniform() < 0.9, do: "success", else: "failure"),
             synced_at: DateTime.truncate(now, :second)
           })
         end
@@ -731,13 +700,10 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               merge_commit_sha: if(state == "merged", do: hex.(40)),
               commit_shas: shas,
               commits_after_open: Enum.random([0, 0, 0, 1, 1, 2, 3]),
-              surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.6, 1.0))),
-              survival_checked_at: if(state == "merged", do: DateTime.truncate(now, :second)),
               synced_at: DateTime.truncate(now, :second)
             }
-            |> struct!(signals.("agent", state, finish, merged_at, team))
+            |> struct!(signals.("agent", finish, team))
             |> Repo.insert!()
-            |> survive.()
           end
         end
       end
@@ -783,13 +749,10 @@ for {team, {people, repos}} <- teams, repo <- repos, day <- 28..1//-1 do
         deletions: trunc(additions * uniform.(0.1, 0.6)),
         changed_files: Enum.random(1..7),
         commits_after_open: Enum.random([0, 0, 1, 1, 1, 2]),
-        surviving_lines: if(state == "merged", do: trunc(additions * uniform.(0.7, 1.0))),
-        survival_checked_at: if(state == "merged", do: DateTime.truncate(now, :second)),
         synced_at: DateTime.truncate(now, :second)
       }
-      |> struct!(signals.("human", state, opened, merged_at, team))
+      |> struct!(signals.("human", opened, team))
       |> Repo.insert!()
-      |> survive.()
     end
   end
 end
@@ -896,98 +859,6 @@ for k <- 1..8 do
     context: &(50_000 + &1 * 1_500),
     tools: for(m <- [10, 25, 40, 55], do: {"mcp__grafana__query_range", 120_000, m, %{}})
   })
-end
-
-
-# Production deployments for two repositories. The default branch is one
-# line of the deliveries in time order. Each day, a deployment ships the
-# newest delivery. acme/api has one failed deployment and one revert of a
-# direct push. acme/web has one rollback to the SHA of the deployment before.
-iso = &DateTime.to_iso8601/1
-
-for {repo, failed, rollback} <- [{"acme/api", 6, nil}, {"acme/web", nil, 5}] do
-  deliveries =
-    Repo.all(
-      from p in PullRequest,
-        where: p.repo == ^repo and p.state == "merged" and not is_nil(p.merge_commit_sha),
-        select: {p.merge_commit_sha, p.merged_at}
-    ) ++
-      Repo.all(from d in DirectDelivery, where: d.repo == ^repo, select: {d.sha, d.committed_at})
-
-  deliveries = Enum.sort_by(deliveries, &elem(&1, 1), DateTime)
-
-  {branch, _} =
-    Enum.map_reduce(deliveries, [], fn {sha, at}, parents ->
-      {%{
-         "sha" => sha,
-         "parents" => Enum.map(parents, &%{"sha" => &1}),
-         "commit" => %{"message" => "change", "committer" => %{"date" => iso.(at)}}
-       }, [sha]}
-    end)
-
-  # A revert of the oldest direct push of acme/api, 2 days after it.
-  branch =
-    case {repo, Repo.one(from d in DirectDelivery, where: d.repo == ^repo, order_by: d.committed_at, limit: 1)} do
-      {"acme/api", %DirectDelivery{} = d} ->
-        [
-          %{
-            "sha" => hex.(40),
-            "parents" => [],
-            "commit" => %{
-              "message" => "Revert \"change\"\n\nThis reverts commit #{d.sha}.",
-              "committer" => %{"date" => iso.(DateTime.add(d.committed_at, 2 * 86_400))}
-            }
-          }
-          | branch
-        ]
-
-      _ ->
-        branch
-    end
-
-  deploys =
-    for day <- 27..0//-1,
-        at = now |> DateTime.add(-day * 86_400) |> DateTime.truncate(:second),
-        {sha, _} = deliveries |> Enum.filter(&(DateTime.compare(elem(&1, 1), at) == :lt)) |> List.last() || {nil, nil},
-        sha do
-      {at, sha}
-    end
-    |> Enum.dedup_by(&elem(&1, 1))
-    |> Enum.with_index()
-
-  # The deployment at index `failed` fails. A rollback to the SHA before
-  # follows the deployment at index `rollback`.
-  {_, rows} =
-    Enum.reduce(deploys, {nil, []}, fn {{at, sha}, i}, {previous, rows} ->
-      failed = i == failed
-      row = %{sha: sha, created_at: at, state: if(failed, do: "failure", else: "success"), succeeded_at: if(not failed, do: DateTime.add(at, 300))}
-
-      rows =
-        if i == rollback and previous,
-          do: [%{row | sha: previous, created_at: DateTime.add(at, 3600), succeeded_at: DateTime.add(at, 3900)}, row | rows],
-          else: [row | rows]
-
-      {if(failed, do: previous, else: sha), rows}
-    end)
-
-  rows
-  |> Enum.reverse()
-  |> Enum.with_index(1)
-  |> Enum.each(fn {row, i} ->
-    Repo.insert!(
-      struct(
-        Deployment,
-        Map.merge(row, %{
-          repo: repo,
-          github_id: i,
-          environment: "production",
-          synced_at: DateTime.truncate(now, :second)
-        })
-      )
-    )
-  end)
-
-  Deployments.put_links(repo, branch)
 end
 
 IO.puts("Seeded synthetic demo data.")

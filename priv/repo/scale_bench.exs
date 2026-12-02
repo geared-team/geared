@@ -123,7 +123,6 @@ pages = [
    fn f ->
      Analytics.period(f)
      Analytics.delivery(f)
-     Analytics.survival_curve(f)
      rows = f |> Analytics.outcomes() |> Map.fetch!(:rows)
      Geared.Analytics.SlipFlow.flows(rows)
      columns = GearedWeb.DeliveryLive.columns()
@@ -243,7 +242,6 @@ pages = [
      Task.await(sessions, :infinity)
    end},
   {"/permissions", fn f -> Analytics.permissions(f) end},
-  {"/configs", fn f -> Analytics.configs(f) end},
   {"/health",
    fn f -> f |> Geared.Analytics.Health.rows() |> Geared.Analytics.Health.summary() end},
   # A lead: the person rows of every person of the view.
