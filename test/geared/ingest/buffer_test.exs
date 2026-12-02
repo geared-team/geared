@@ -112,4 +112,31 @@ defmodule Geared.Ingest.BufferTest do
 
     assert team == hd(otlp.rows).attributes["team.name"]
   end
+
+  test "a hook row with its own team keeps it" do
+    otlp = item()
+    session = hd(otlp.rows).session_id
+    body = %{"session_id" => session, "hook_event_name" => "Stop"}
+    headers = %{"x-geared-agent" => "claude_code"}
+
+    assert [] =
+             Ingest.store([
+               otlp,
+               Ingest.prepare_hook(body, headers, nil),
+               Ingest.prepare_hook(
+                 %{body | "hook_event_name" => "SessionEnd"},
+                 headers,
+                 "Platform"
+               )
+             ])
+
+    teams =
+      Repo.all(
+        from e in Event,
+          where: e.source == "hook" and e.session_id == ^session,
+          select: e.attributes["team.name"]
+      )
+
+    assert Enum.sort(teams) == Enum.sort(["Platform", hd(otlp.rows).attributes["team.name"]])
+  end
 end

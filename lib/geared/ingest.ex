@@ -241,8 +241,12 @@ defmodule Geared.Ingest do
   Takes a hook call from the endpoint, through the buffer as `accept/3`.
   Returns `:ok`, or `{:error, :full}` when the buffer is full.
   """
-  def accept_hook(body, headers, team \\ nil),
-    do: body |> prepare_hook(headers, team) |> enqueue()
+  def accept_hook(body, headers, team \\ nil) do
+    case prepare_hook(body, headers, team) do
+      %{rows: [], skills: []} -> :ok
+      item -> enqueue(item)
+    end
+  end
 
   @doc """
   The rows and the skill lists of a hook call, without the database. The
@@ -291,7 +295,7 @@ defmodule Geared.Ingest do
     Enum.map(rows, fn row ->
       case teams[row.session_id] do
         nil -> row
-        team -> put_in(row.attributes["team.name"], team)
+        team -> update_in(row.attributes, &Map.put_new(&1, "team.name", team))
       end
     end)
   end
