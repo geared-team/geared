@@ -24,9 +24,8 @@ defmodule Geared.Analytics.AttentionFlow do
      inside a turn, so its time stays inside Agent running. The page shows
      the count of approvals by hand and the measured wait
      (`Geared.Analytics.Permissions.waits/1`).
-  3. Session: delivered (a merged agent pull request or a direct push,
-     at any time, also through a Codex thread of the session), committed
-     only, or no commit.
+  3. Session: delivered (a merged agent pull request at any time, also
+     through a Codex thread of the session), committed only, or no commit.
   4. Outcome: the hours of a delivered session split evenly across its
      deliveries, clean or escaped by the escape rule of their repository
      (`Geared.Outcomes.Deployments.escaped?/2`). Other hours go on as
@@ -203,8 +202,8 @@ defmodule Geared.Analytics.AttentionFlow do
   end
 
   # The sessions in `ids`. Their deliveries at any time: merged agent pull
-  # requests through any link of the session or of its Codex threads, and
-  # direct pushes, as a map from the session to `{deliveries, escaped}`.
+  # requests through any link of the session or of its Codex threads, as a
+  # map from the session to `{deliveries, escaped}`.
   # And the set of the sessions with a commit. No row of a session is older
   # than its first time, so the links come from that time on (as in
   # `Geared.Analytics.Query.of_sessions/2`).
@@ -236,10 +235,6 @@ defmodule Geared.Analytics.AttentionFlow do
         ) l
         JOIN pull_requests p ON p.url = l.url AND p.state = 'merged'
         LEFT JOIN delivery_production dp ON dp.repo = p.repo AND dp.sha = p.merge_commit_sha
-        UNION ALL
-        SELECT ids.root, d.repo, d.reverted_at, d.checks, dp.escape, true
-        FROM direct_deliveries d JOIN ids ON ids.sid = d.session_id
-        LEFT JOIN delivery_production dp ON dp.repo = d.repo AND dp.sha = d.sha
         """,
         [ids, first]
       )

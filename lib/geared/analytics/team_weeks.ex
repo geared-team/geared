@@ -38,7 +38,7 @@ defmodule Geared.Analytics.TeamWeeks do
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
   alias Geared.Analytics.{Modes, Query, Timing}
-  alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
+  alias Geared.Outcomes.{Deployments, PullRequest}
 
   @week 7 * 86_400
   @buckets ~w(0 1-19 20-99 100-499 500-1999 2000+)
@@ -153,8 +153,8 @@ defmodule Geared.Analytics.TeamWeeks do
   end
 
   # The deliveries of `Geared.Analytics.Overview`: agent pull requests that
-  # merged in the window (with the session of their first link) and direct
-  # pushes, with the team and the mode of their session.
+  # merged in the window, with the session of their first link and the team
+  # and the mode of that session.
   defp deliveries(filters, anchor) do
     deploy_repos = Deployments.deploy_repos()
 
@@ -175,30 +175,13 @@ defmodule Geared.Analytics.TeamWeeks do
       )
       |> Repo.all()
 
-    direct =
-      from(d in DirectDelivery,
-        left_join: dp in "delivery_production",
-        on: dp.repo == d.repo and dp.sha == d.sha,
-        where: d.committed_at >= ^filters.since and d.committed_at < ^filters.until,
-        select: %{
-          at: d.committed_at,
-          repo: d.repo,
-          reverted_at: d.reverted_at,
-          checks: d.checks,
-          escape: dp.escape,
-          session_id: d.session_id
-        }
-      )
-      |> Repo.all()
-
-    all = prs ++ direct
-    ids = Enum.map(all, & &1.session_id)
+    ids = Enum.map(prs, & &1.session_id)
     modes = Modes.of(ids)
 
     teams = session_teams(ids, filters)
 
     Enum.group_by(
-      all,
+      prs,
       &{teams[&1.session_id], Integer.floor_div(DateTime.diff(&1.at, anchor), @week)},
       &%{mode: modes[&1.session_id], escaped: Deployments.escaped?(&1, deploy_repos)}
     )

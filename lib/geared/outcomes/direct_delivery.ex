@@ -1,5 +1,5 @@
 defmodule Geared.Outcomes.DirectDelivery do
-  @moduledoc "An agent commit that reached the default branch of its repository without a pull request."
+  @moduledoc "An agent commit on the default branch of its repository without a pull request. Not a delivery: Geared keeps it so that it does not ask GitHub again."
   use Ecto.Schema
 
   schema "direct_deliveries" do

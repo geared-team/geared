@@ -39,7 +39,7 @@ defmodule Geared.Analytics.SessionDrivers do
     with a delivery), the cost per delivered change (spend of the sessions
     per delivery), the escape rate of the deliveries and the human time per
     delivery. A delivery is a merged pull request with the session as its
-    first link, or a direct push of the session, in the window
+    first link, in the window
     (`Geared.Analytics.Skills.deliveries/1`).
   - Gate: values and counts always show. An effect needs
     #{30} sessions and #{10} deliveries on each side, after the work types

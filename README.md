@@ -172,7 +172,7 @@ Human hours come from the OpenTelemetry prompts when a session has no hook promp
 
 The hooks and the Geared client add these facts:
 
-- The SHA of each `git commit` and the URL of each `gh pr create`. With `GEARED_GITHUB_TOKEN`, Geared then finds the merged pull requests and the direct pushes, and Leverage, Cost per change and Slip get numbers.
+- The SHA of each `git commit` and the URL of each `gh pr create`. With `GEARED_GITHUB_TOKEN`, Geared then finds the merged pull requests, and Leverage, Cost per change and Slip get numbers.
 - The end of each turn (Stop), so the turns, the waits and the human hours are exact.
 - The features of each prompt for the turn classes, the subagents, the permission prompts, the interrupts, the configuration fingerprints and the names of the installed skills.
 
@@ -398,12 +398,9 @@ Rules of the metrics:
 
 ## Deliveries and production
 
-A delivery is an agent change that reached the default branch of its repository. Pull requests and reviews are only one way to check a change, so Geared counts two kinds of delivery:
+A delivery is a merged AI-assisted pull request: an agent created it, or it contains an agent commit. Its commit is the merge commit, which is the squash commit for a squash merge.
 
-- A merged agent pull request. Its commit is the merge commit, which is the squash commit for a squash merge.
-- An agent commit from the hook that is on the default branch and that GitHub links to no pull request. This is a direct push. Each commit is one delivery.
-
-Leverage and Cost on the overview count both kinds.
+An agent commit pushed to the default branch without a pull request is not a delivery. Commits and pull requests are different units: five commits pushed directly would count five times, and the same commits in one pull request would count once. So Geared counts one unit, the pull request. Geared stores each commit without a pull request in `direct_deliveries` only so that it does not ask GitHub about that commit again.
 
 ### Production
 
@@ -419,7 +416,7 @@ Geared reads GitHub deployments for each repository with an agent delivery in th
 Each repository uses one of two rules:
 
 - **Production rule**, for a repository with a successful production deployment. A delivery escaped when a later successful deployment no longer contains it (a rollback to an older commit), when a failed deployment contains it and the deployment before did not, or when a revert reached the default branch after the delivery reached production. Before the first successful deployment that Geared read, a failed deployment marks nothing.
-- **Merge rule**, for the other repositories. A delivery escaped when a revert of it is on the default branch, or when the checks on its merge commit or pushed commit failed.
+- **Merge rule**, for the other repositories. A delivery escaped when a revert of it is on the default branch, or when the checks on its merge commit failed.
 
 The Slip answer and the delivery page say which rule applies.
 
@@ -429,9 +426,8 @@ On each sync, for each repository with an agent delivery:
 
 1. One list of the default branch commits since the oldest delivery, at most 1000 commits (10 requests). This list shows which agent commits are on the default branch, the parents of each commit and the revert commits. The compare API needs one request for each commit or pair. GraphQL needs a token, so the tests cannot read the public API with it.
 2. One request for the pull requests of each new agent commit on the default branch.
-3. One request for the check runs of each direct push, until the checks finish.
-4. The deployments of each production environment, at most 300 (3 requests).
-5. One request for the statuses of each deployment, until it has a final state.
+3. The deployments of each production environment, at most 300 (3 requests).
+4. One request for the statuses of each deployment, until it has a final state.
 
 The sync button on the delivery page and `mix geared.outcomes` read the deliveries and deployments after the pull requests.
 
@@ -502,7 +498,7 @@ Without `OTEL_LOG_TOOL_DETAILS=1`, Claude Code sends a placeholder (`custom_skil
 - **Adoption by team:** for each skill and team, the share of the active people of the team who ran the skill in the period, with a line of the weekly share over the last 8 weeks.
 - **Installed and used:** for each skill, the people who have it installed and the people who ran it. A skill that people installed and nobody ran shows "Not used". Only people whose client sent a list count as installed. The page says how many of the active people did.
 - **Lifecycle:** for each skill, the first time Geared saw it, the week with the most people who ran it, and the last run, from the last 13 weeks.
-- **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, and in Slip (escape rate) in percentage points, with a 90% band. A delivery is a merged pull request with the session as its first link, or a direct push of the session, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
+- **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, and in Slip (escape rate) in percentage points, with a 90% band. A delivery is a merged pull request with the session as its first link, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
 - **Skills of each person:** the installed skills, the runs and the installed skills without a run. Leads and admins see each person. A member sees only their own row.
 
 ## Interactive and autonomous sessions
@@ -710,7 +706,7 @@ A research, operations, reading or chat session without a commit is not waste. E
 
 ### Path of the agent pull requests
 
-The delivery page follows the agent pull requests of the period (`Geared.Analytics.SlipFlow`). A pull request counts when one of its links is in the period. Direct pushes are not in this path.
+The delivery page follows the agent pull requests of the period (`Geared.Analytics.SlipFlow`). A pull request counts when one of its links is in the period.
 
 1. Agent pull requests.
 2. First pass (no commit after the pull request opened), follow-up commits, or not known.
@@ -730,7 +726,7 @@ The attention page (`/attention`) follows the human hours of the period (`Geared
    - Agent running: the time inside a turn, until 15 minutes after the last human action in the turn. A person can leave the desk during a turn, so this value can still be too high. The page also shows the in-turn time without the limit, as an upper bound.
    - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
    - Approving: the wait for a permission decision is inside a turn. So this time stays in Agent running, and the page shows the count of approvals by hand and the measured wait (`Geared.Analytics.Permissions.waits/1`). Every page reads this count from the permission decisions, the same source as `/permissions`.
-3. Session: delivered (a merged agent pull request or a direct push of the session or its Codex threads, at any time), committed only, or no commit.
+3. Session: delivered (a merged agent pull request of the session or its Codex threads, at any time), committed only, or no commit.
 4. Outcome: the hours of a delivered session split evenly across its deliveries, clean or escaped by the escape rule of the repository. The other hours go on as "No delivery".
 
 The priority rule for parallel sessions: at each instant of the human time of a person, the activity is the highest of Steering, Relaying, Other and Agent running, in this order. The instant goes to the sessions with that activity, split evenly. So no hour counts twice. The even split of a tie is a guess.
@@ -968,7 +964,7 @@ Older versions of Geared stored all attributes except 7. Those rows keep the ext
   - `data` keeps the common keys. Claude Code rows also keep `prompt_id` (from `prompt.id`), so a request, a tool call or a decision joins to its prompt. A decision keeps `permission_mode`. A prompt keeps `command_name` and `command_source` when it runs a slash command. A Stop keeps its `prompt_id`. Rows that arrived before these keys existed have the values only in `attributes`.
   - A hook row keeps only fixed values: lengths, counts, flags, IDs and values from a short list, for example the permission mode, the turn ID, the paste ratio of a prompt and the type of a notification. Geared drops a value that is not in the list of its field. The one exception is the skill list of a session start, which goes to `session_skills`.
 - `pull_requests`: one row for each linked pull request and each human pull request of the baseline (`author_kind`), with the title, state, times, line counts, commit SHAs, reviews, verification signals and issue keys from GitHub.
-- `direct_deliveries`: one row for each agent commit that reached the default branch without a pull request.
+- `direct_deliveries`: one row for each agent commit on the default branch without a pull request. It is not a delivery. The row stops the sync from asking GitHub about the commit again.
 - `deployments`: one row for each GitHub deployment to a production environment, with its commit, its latest status and the time of its success.
 - `delivery_production`: the first successful deployment that contains each delivery, and the escape of the delivery.
 - `turn_labels`: the opt-in labels of the turn classes (see "Labels").
@@ -997,7 +993,7 @@ The pages read the raw rows. A range that starts before the limit shows only the
 
 - **Overview, person page and digest:** the merged changes, survival, rework, rejected pull requests and escapes, by team. Human hours, spend, attention and work types are not there, so Leverage and Cost are not correct for that period. A change from the previous period shows only when the data covers the whole previous period, so a limit of 60 days or less hides the change of the 30-day range.
 - **Outcomes:** the pull requests, the merge rate, the review numbers and the survival. The cost of a pull request and the spend by issue key are not there.
-- **Delivery:** the pull requests, the direct pushes and production. The sessions, the cost and the hook coverage are not there.
+- **Delivery:** the pull requests and production. The sessions, the cost and the hook coverage are not there.
 - **Changes:** a comparison reads up to 28 days before and 28 days after a change. A change that is older than the limit minus 28 days has only the pull request numbers.
 - **Configurations:** reads the last 90 days. A limit under 90 days shows fewer sessions.
 - **People:** the supervision trend and the Leverage, Cost and Slip trend of a person read the last 8 weeks.

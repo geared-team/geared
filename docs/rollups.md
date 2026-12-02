@@ -602,7 +602,7 @@ The change impact on `/changes`, the chart of parallel sessions on `/people` and
 - `session_turns`: one count for each distinct feature tuple. Elixir classifies each tuple once (`TurnClasses.classify/2`).
 - `session_hour_decisions`: the approvals by a person and by a rule.
 - `session_hour_tools`: the distinct MCP servers of each session. The query reads only the tool rows that start with `mcp__`. The first version counted the servers over all tool rows and took 4.8 s at 13 weeks.
-- `pull_requests` and `direct_deliveries`: the deliveries, with the team and the mode of their session, as `Geared.Analytics.Overview` finds them.
+- `pull_requests`: the deliveries, with the team and the mode of their session, as `Geared.Analytics.Overview` finds them.
 
 The weeks start at a whole UTC hour, so each hour row falls into one week. The day rows have no day column, so these queries read the hour rows.
 

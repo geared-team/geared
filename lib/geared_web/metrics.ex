@@ -37,8 +37,8 @@ defmodule GearedWeb.Metrics do
     },
     deliveries: %{
       name: "Delivered",
-      base: "pull requests and commits of the agents that reached the main branch",
-      short: "agent changes on the main branch",
+      base: "merged pull requests that an agent helped with",
+      short: "merged agent pull requests",
       unit: "deliveries",
       format: &Format.int/1,
       direction: :up,

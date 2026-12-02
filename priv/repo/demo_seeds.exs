@@ -945,8 +945,6 @@ for {repo, failed, rollback} <- [{"acme/api", 6, nil}, {"acme/web", nil, 5}] do
         branch
     end
 
-  Deployments.put_reverts(repo, branch)
-
   deploys =
     for day <- 27..0//-1,
         at = now |> DateTime.add(-day * 86_400) |> DateTime.truncate(:second),

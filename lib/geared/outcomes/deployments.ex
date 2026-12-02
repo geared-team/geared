@@ -1,16 +1,12 @@
 defmodule Geared.Outcomes.Deployments do
   @moduledoc """
-  Deliveries without a pull request, GitHub deployments to production, and
-  escapes from production.
+  GitHub deployments to production, and escapes from production.
 
-  A delivery is an agent change that reached the default branch of its
-  repository:
-
-  - A merged agent pull request. Its SHA is the merge commit, which is the
-    squash commit for a squash merge.
-  - An agent commit from the hook that is on the default branch and that
-    GitHub links to no pull request: a direct push. Each commit is one
-    delivery.
+  A delivery is a merged AI-assisted pull request. Its SHA is the merge
+  commit, which is the squash commit for a squash merge. An agent commit
+  on the default branch that GitHub links to no pull request is not a
+  delivery. Geared stores it in `direct_deliveries` only so that it does
+  not ask GitHub about that commit again.
 
   Rules:
 
@@ -47,9 +43,8 @@ defmodule Geared.Outcomes.Deployments do
     tip of a branch. GraphQL needs a token, so tests cannot read the public
     API with it.
   - `/commits/{sha}/pulls` once for each new agent commit on the default
-    branch without a pull request link. An empty answer makes it a direct
-    push.
-  - The check runs of each direct push, until they finish.
+    branch without a pull request link. An empty answer stores it in
+    `direct_deliveries`.
   - The deployments of each production environment, newest first, at most
     300 (3 requests).
   - The statuses of each deployment, until it has a final state.
@@ -61,11 +56,10 @@ defmodule Geared.Outcomes.Deployments do
   alias Geared.Outcomes.{Deployment, DirectDelivery, GitHub, PullRequest}
 
   @final ~w(success failure error inactive)
-  @revert ~r/This reverts commit ([0-9a-f]{40})/
 
   @doc """
-  Finds direct pushes, reads production deployments and links them to the
-  deliveries. Run it after `Geared.Outcomes.sync/1`, which links agent
+  Marks the agent commits without a pull request, reads production
+  deployments and links them to the deliveries. Run it after `Geared.Outcomes.sync/1`, which links agent
   commits to pull requests and reads the merge commits. Options: `days`
   (90), how old a delivery can be. Needs a GitHub token.
   """
@@ -74,7 +68,6 @@ defmodule Geared.Outcomes.Deployments do
       do: read(opts),
       else: %{
         repos: 0,
-        direct: 0,
         deployments: 0,
         errors: [{:github, :no_token}],
         milliseconds: 0
@@ -102,7 +95,6 @@ defmodule Geared.Outcomes.Deployments do
 
     %{
       repos: length(repos),
-      direct: Repo.aggregate(DirectDelivery, :count),
       deployments: Repo.aggregate(Deployment, :count),
       errors: errors,
       milliseconds: System.monotonic_time(:millisecond) - started
@@ -117,9 +109,7 @@ defmodule Geared.Outcomes.Deployments do
 
     case branch_commits(repo, since) do
       {:ok, branch} ->
-        errors = find_direct(repo, commits, branch)
-        put_reverts(repo, branch)
-        errors = errors ++ follow_checks(repo) ++ read_deployments(repo, since)
+        errors = find_direct(repo, commits, branch) ++ read_deployments(repo, since)
         put_links(repo, branch)
         errors
 
@@ -142,23 +132,6 @@ defmodule Geared.Outcomes.Deployments do
 
     add_direct(repo, for({c, {:ok, prs}} <- answers, do: {c, prs}))
     for {c, {:error, reason}} <- answers, do: {c.sha, reason}
-  end
-
-  defp follow_checks(repo) do
-    from(d in DirectDelivery,
-      where: d.repo == ^repo and (is_nil(d.checks) or d.checks == "pending")
-    )
-    |> Repo.all()
-    |> Enum.flat_map(fn d ->
-      case check_runs(repo, d.sha) do
-        {:ok, runs} ->
-          put_checks(d, runs)
-          []
-
-        {:error, reason} ->
-          [{d.sha, reason}]
-      end
-    end)
   end
 
   defp read_deployments(repo, since) do
@@ -202,15 +175,8 @@ defmodule Geared.Outcomes.Deployments do
   def branch_commits(repo, since),
     do: GitHub.get_all("/repos/#{repo}/commits", [since: DateTime.to_iso8601(since)], 1000)
 
-  @doc "The pull requests that contain a commit. GitHub answers `[]` for a direct push."
+  @doc "The pull requests that contain a commit. GitHub answers `[]` for a commit without one."
   def pulls(repo, sha), do: GitHub.get("/repos/#{repo}/commits/#{sha}/pulls")
-
-  @doc "The check runs on a commit."
-  def check_runs(repo, sha) do
-    with {:ok, %{"check_runs" => runs}} <-
-           GitHub.get("/repos/#{repo}/commits/#{sha}/check-runs", per_page: 100),
-         do: {:ok, runs}
-  end
 
   @doc "The deployments of one environment, newest first. GitHub matches the name without regard to case."
   def deployments(repo, environment, max \\ 300),
@@ -260,16 +226,6 @@ defmodule Geared.Outcomes.Deployments do
       })
     end
     |> Enum.uniq_by(& &1.sha)
-  end
-
-  @doc "The revert commits of a commit list: the reverted SHA, the revert SHA and its time."
-  def reverts(branch) do
-    for c <- branch,
-        [_, sha] <- Regex.scan(@revert, get_in(c, ["commit", "message"]) || ""),
-        into: %{} do
-      {sha,
-       %{revert_sha: c["sha"], reverted_at: time(get_in(c, ["commit", "committer", "date"]))}}
-    end
   end
 
   @doc "The parents of each commit of a commit list."
@@ -407,10 +363,10 @@ defmodule Geared.Outcomes.Deployments do
   end
 
   @doc """
-  Stores the direct pushes of a repository. `answers` is a list of
-  `{commit, pulls}`, with each commit from `on_default_branch/2` and the
-  answer of `pulls/2`. A commit without pull requests is a direct push.
-  Returns the number of new rows.
+  Stores the agent commits of a repository that have no pull request.
+  `answers` is a list of `{commit, pulls}`, with each commit from
+  `on_default_branch/2` and the answer of `pulls/2`. Returns the number of
+  new rows.
   """
   def add_direct(repo, answers) do
     now = DateTime.utc_now(:second)
@@ -431,20 +387,6 @@ defmodule Geared.Outcomes.Deployments do
       Repo.insert_all(DirectDelivery, rows, on_conflict: :nothing, conflict_target: [:repo, :sha])
 
     count
-  end
-
-  @doc "Stores the result of the check runs on a direct push."
-  def put_checks(delivery, runs),
-    do: delivery |> Ecto.Changeset.change(checks: Outcomes.checks(runs)) |> Repo.update!()
-
-  @doc "Marks the direct pushes of a repository that a commit in `branch` reverts."
-  def put_reverts(repo, branch) do
-    reverts = reverts(branch)
-
-    for d <- Repo.all(from d in DirectDelivery, where: d.repo == ^repo and is_nil(d.reverted_at)),
-        r = reverts[d.sha] do
-      d |> Ecto.Changeset.change(r) |> Repo.update!()
-    end
   end
 
   @doc "Stores the production deployments of a GitHub deployment list. Returns the number of new rows."
@@ -493,13 +435,6 @@ defmodule Geared.Outcomes.Deployments do
         select: %{sha: p.merge_commit_sha, reverted_at: p.reverted_at}
       )
       |> Repo.all()
-      |> Kernel.++(
-        Repo.all(
-          from d in DirectDelivery,
-            where: d.repo == ^repo,
-            select: %{sha: d.sha, reverted_at: d.reverted_at}
-        )
-      )
 
     deployments = Repo.all(from d in Deployment, where: d.repo == ^repo)
 
@@ -517,7 +452,7 @@ defmodule Geared.Outcomes.Deployments do
   Whether a delivery escaped. A repository in `deploy_repos` uses the
   production rule, the result of `link/3`. The other repositories use the
   merge rule: reverted on the default branch, or failed checks on the merge
-  commit or the pushed commit.
+  commit.
   """
   def escaped?(delivery, deploy_repos), do: escape(delivery, deploy_repos) != nil
 

@@ -165,7 +165,7 @@ defmodule GearedWeb.DrillTest do
     assert has_element?(kinds, "#tool-failures", "3 failures")
   end
 
-  test "the reverted or failed count of the home page opens the same changes, direct pushes too",
+  test "the reverted or failed count of the home page opens the same changes, without direct pushes",
        %{conn: conn} do
     now = DateTime.utc_now(:second)
     before_window = DateTime.add(now, -10 * 86_400)
@@ -208,7 +208,7 @@ defmodule GearedWeb.DrillTest do
       })
     end
 
-    # A direct push whose checks failed.
+    # A direct push whose checks failed is not a delivery.
     hook("d1", "git commit -m x", "[main a07bb86] x")
 
     Geared.Repo.insert!(%Geared.Outcomes.DirectDelivery{
@@ -231,13 +231,13 @@ defmodule GearedWeb.DrillTest do
     {:ok, view, _html} = live(conn, ~p"/delivery?range=7d")
     {count, href} = count_link(view, "#escaped-link")
     assert count == String.to_integer(home_count)
-    assert count == 3
+    assert count == 2
     assert URI.parse(href).fragment == "pull-requests"
 
     {:ok, drill, _html} = live(conn, href)
     assert drill |> doc() |> LazyHTML.query("#escaped-table tbody tr") |> Enum.count() == count
     assert has_element?(drill, "#escaped-table", "acme/web/pull/4")
-    assert has_element?(drill, "#escaped-table", "Checks failed, direct push")
+    refute has_element?(drill, "#escaped-table", "a07bb86")
     assert has_element?(drill, "#pull-request-filters-chips")
 
     # The export of the list has the same rows.
@@ -246,7 +246,6 @@ defmodule GearedWeb.DrillTest do
 
     csv = conn |> get(export) |> response(200)
     assert csv |> String.split("\n", trim: true) |> length() == count + 1
-    assert csv =~ "Checks failed, direct push"
 
     # The link of Delivered on home opens the merged agent pull requests.
     [href] =

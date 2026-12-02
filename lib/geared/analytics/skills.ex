@@ -36,7 +36,7 @@ defmodule Geared.Analytics.Skills do
   alias Geared.Activity.{Prices, SessionFacts}
   alias Geared.Analytics.{Context, Query}
   alias Geared.Ingest.Normalize
-  alias Geared.Outcomes.{DirectDelivery, PullRequest}
+  alias Geared.Outcomes.PullRequest
 
   @weeks 13
   @week 7 * 86_400
@@ -296,7 +296,7 @@ defmodule Geared.Analytics.Skills do
 
   @doc """
   The deliveries of the window with their session: merged pull requests
-  with their first link, and direct pushes, with the fields of
+  with their first link, with the fields of
   `Geared.Outcomes.Deployments.escaped?/2`.
   """
   def deliveries(filters) do
@@ -316,21 +316,7 @@ defmodule Geared.Analytics.Skills do
         }
       )
 
-    direct =
-      from(d in DirectDelivery,
-        left_join: dp in "delivery_production",
-        on: dp.repo == d.repo and dp.sha == d.sha,
-        where: d.committed_at >= ^filters.since and d.committed_at < ^filters.until,
-        select: %{
-          session_id: d.session_id,
-          repo: d.repo,
-          reverted_at: d.reverted_at,
-          checks: d.checks,
-          escape: dp.escape
-        }
-      )
-
-    Repo.all(prs) ++ Repo.all(direct)
+    Repo.all(prs)
   end
 
   ## Cost

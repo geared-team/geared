@@ -207,14 +207,14 @@ defmodule GearedWeb.Answers do
   defp ratio(%{deliveries: 0}, _previous, _context) do
     answer(
       "–",
-      "No agent change was merged or pushed to a default branch in this period."
+      "No pull request that an agent helped with was merged in this period."
     )
   end
 
   defp ratio(%{deliveries: n, autonomous_deliveries: n} = now, _previous, _context) do
     answer(
       "#{n} delivered",
-      "#{changes(n)} delivered, all from autonomous sessions, so there are no changes per human hour. An autonomous session has no person in it.#{direct(now)}#{production(now)}"
+      "#{changes(n)} delivered, all from autonomous sessions, so there are no changes per human hour. An autonomous session has no person in it.#{production(now)}"
     )
   end
 
@@ -223,7 +223,7 @@ defmodule GearedWeb.Answers do
 
     answer(
       "#{interactive} delivered",
-      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and there are no changes per human hour.#{autonomous(now)}#{direct(now)}#{production(now)}"
+      "#{changes(interactive)} delivered, but no interactive session had a human prompt, so there is no human time and there are no changes per human hour.#{autonomous(now)}#{production(now)}"
     )
   end
 
@@ -231,7 +231,7 @@ defmodule GearedWeb.Answers do
     %{
       value: Metrics.format(:leverage, now.ratio),
       sentence:
-        "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human time: #{deliveries_per_hour(now.ratio)} per hour.#{autonomous(now)}#{direct(now)}#{production(now)}",
+        "#{changes(now.deliveries - now.autonomous_deliveries)} delivered for #{hours(now.human_hours)} of human time: #{deliveries_per_hour(now.ratio)} per hour.#{autonomous(now)}#{production(now)}",
       size: size(now, previous)
     }
   end
@@ -269,14 +269,6 @@ defmodule GearedWeb.Answers do
   defp autonomous(%{autonomous_deliveries: n}),
     do:
       " Autonomous sessions delivered #{changes(n)} more. The changes per human hour do not count them."
-
-  defp direct(%{direct: 1}),
-    do: " 1 delivery reached the default branch without a pull request."
-
-  defp direct(%{direct: n}) when n > 0,
-    do: " #{n} deliveries reached the default branch without a pull request."
-
-  defp direct(_now), do: ""
 
   # Only repositories that report deployments to GitHub can show what
   # reached production, so the sentence names them.

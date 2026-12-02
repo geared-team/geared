@@ -3,8 +3,8 @@ defmodule Mix.Tasks.Geared.Outcomes do
 
   @moduledoc """
   Finds the pull requests of agent commits, then reads the linked pull
-  requests from GitHub. Then finds the agent commits that reached the
-  default branch without a pull request, and reads production deployments.
+  requests from GitHub. Then marks the agent commits without a pull
+  request, and reads production deployments.
 
       mix geared.outcomes [--days 30]
 
@@ -30,7 +30,7 @@ defmodule Mix.Tasks.Geared.Outcomes do
     Mix.shell().info("""
     #{result.linked} linked pull requests, #{result.commit_links} new links from agent commits.
     Read #{result.fetched} pull requests from GitHub in #{result.milliseconds} ms.
-    #{deliveries.direct} direct pushes and #{deliveries.deployments} production deployments in #{deliveries.repos} repositories, read in #{deliveries.milliseconds} ms.\
+    #{deliveries.deployments} production deployments in #{deliveries.repos} repositories, read in #{deliveries.milliseconds} ms.\
     """)
 
     for {url, reason} <- result.errors ++ deliveries.errors,

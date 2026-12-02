@@ -27,10 +27,9 @@ defmodule Geared.Analytics.Delivery do
   - Codex cost is estimated from tokens and list prices. A model without a
     price has no cost: nil, never zero.
   - Lead time to production starts at the first agent commit of a merged
-    pull request or a direct push of the sessions
-    (`Geared.Outcomes.Deployments`): the first hook commit of a pull
-    request, or the pushed commit. Only repositories with a successful
-    production deployment have it.
+    pull request of the sessions (`Geared.Outcomes.Deployments`): its first
+    hook commit. Only repositories with a successful production deployment
+    have it.
   """
 
   import Ecto.Query
@@ -38,7 +37,7 @@ defmodule Geared.Analytics.Delivery do
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.Event
   alias Geared.Analytics.Allocation
-  alias Geared.Outcomes.{DirectDelivery, PullRequest}
+  alias Geared.Outcomes.PullRequest
 
   def delivery(filters) do
     sessions = sessions(filters)
@@ -65,7 +64,7 @@ defmodule Geared.Analytics.Delivery do
       lead_times:
         sessions
         |> lead_times(commits, prs)
-        |> Map.put(:to_production, to_production(deliveries(prs, ids)))
+        |> Map.put(:to_production, to_production(deliveries(prs)))
     }
   end
 
@@ -191,9 +190,9 @@ defmodule Geared.Analytics.Delivery do
     }
   end
 
-  # Merged pull requests and direct pushes, with their production result
-  # and the time of their first agent commit.
-  defp deliveries(prs, ids) do
+  # Merged pull requests, with their production result and the time of
+  # their first agent commit.
+  defp deliveries(prs) do
     merged_prs = for {_url, %{state: "merged"} = pr} <- prs, do: pr
     times = commit_times(Enum.flat_map(merged_prs, & &1.commit_shas))
 
@@ -202,7 +201,6 @@ defmodule Geared.Analytics.Delivery do
         %{
           repo: pr.repo,
           sha: pr.merge_commit_sha,
-          direct: false,
           reverted_at: pr.reverted_at,
           checks: pr.merge_checks,
           first_commit:
@@ -212,25 +210,9 @@ defmodule Geared.Analytics.Delivery do
         }
       end
 
-    direct =
-      from(d in DirectDelivery,
-        where: d.session_id in ^ids,
-        select: %{
-          repo: d.repo,
-          sha: d.sha,
-          direct: true,
-          reverted_at: d.reverted_at,
-          checks: d.checks,
-          first_commit: d.committed_at
-        }
-      )
-      |> Repo.all()
-
-    all = merged ++ direct
-
     production =
       from(p in "delivery_production",
-        where: p.sha in ^for(d <- all, d.sha, do: d.sha),
+        where: p.sha in ^for(d <- merged, d.sha, do: d.sha),
         select:
           {{p.repo, p.sha}, %{reached_at: type(p.reached_at, :utc_datetime), escape: p.escape}}
       )
@@ -238,7 +220,7 @@ defmodule Geared.Analytics.Delivery do
       |> Map.new()
 
     Enum.map(
-      all,
+      merged,
       &Map.merge(&1, production[{&1.repo, &1.sha}] || %{reached_at: nil, escape: nil})
     )
   end

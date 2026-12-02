@@ -248,23 +248,55 @@ defmodule GearedWeb.DeliveryLiveTest do
     refute has_element?(view, "#finding-hook-coverage")
   end
 
-  test "a direct push in a repository without deployments shows the merge rule", %{conn: conn} do
+  test "a merged pull request in a repository without deployments shows the merge rule, and a direct push does not count",
+       %{conn: conn} do
+    now = DateTime.utc_now(:second)
+
+    headers = %{
+      "x-geared-agent" => "claude_code",
+      "x-geared-repo" => "git@github.com:acme/api.git"
+    }
+
+    url = "https://github.com/acme/api/pull/7"
+
     Geared.Ingest.hook(
       %{
         "session_id" => "s1",
         "tool_use_id" => "t1",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url}
+      },
+      headers
+    )
+
+    Geared.Fixtures.pull_request!(%{
+      url: url,
+      repo: "acme/api",
+      number: 7,
+      state: "merged",
+      opened_at: DateTime.add(now, -7200),
+      merged_at: DateTime.add(now, -3600),
+      merge_checks: "failure",
+      synced_at: now
+    })
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "s2",
+        "tool_use_id" => "t2",
         "tool_input" => %{"command" => "git commit -m x"},
         "tool_response" => %{"stdout" => "[main a07bb86] x"}
       },
-      %{"x-geared-agent" => "claude_code", "x-geared-repo" => "git@github.com:acme/api.git"}
+      headers
     )
 
     Geared.Repo.insert!(%Geared.Outcomes.DirectDelivery{
       repo: "acme/api",
       sha: "a07bb86e93222e276ea5f7b40607a5ed925b2f96",
-      session_id: "s1",
-      committed_at: DateTime.add(DateTime.utc_now(:second), -60),
-      synced_at: DateTime.utc_now(:second)
+      session_id: "s2",
+      committed_at: DateTime.add(now, -60),
+      checks: "failure",
+      synced_at: now
     })
 
     {:ok, view, _html} = live(conn, ~p"/delivery")

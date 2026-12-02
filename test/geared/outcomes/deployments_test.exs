@@ -55,7 +55,14 @@ defmodule Geared.Outcomes.DeploymentsTest do
         "tool_input" => %{"command" => "git commit -m change"},
         "tool_response" => %{"stdout" => "[main #{String.slice(sha, 0, 7)}] change"}
       },
-      if(opts[:head], do: Map.put(headers, "x-geared-head", sha), else: headers)
+      headers
+      |> then(&if(opts[:head], do: Map.put(&1, "x-geared-head", sha), else: &1))
+      |> then(
+        &if(opts[:at],
+          do: Map.put(&1, "x-geared-time", "#{DateTime.to_unix(opts[:at], :millisecond)}"),
+          else: &1
+        )
+      )
     )
   end
 
@@ -209,20 +216,12 @@ defmodule Geared.Outcomes.DeploymentsTest do
     assert escaped == DateTime.add(deployed(@direct_new).created_at, 3600)
   end
 
-  test "reverts come from the revert commits on the default branch" do
-    assert %{"eaaff4cd30a839e7445bd8d4b9b913d31e2533af" => revert} =
-             Deployments.reverts([fixture("lv_revert_commit")])
-
-    assert revert.revert_sha == "6e5f11198f7ee645be5cabb4589d10576b59667b"
-    assert revert.reverted_at == ~U[2024-11-17 18:55:04Z]
-  end
-
-  test "agent commits from the hook become direct deliveries, reach production and count in the overview" do
+  test "agent commits without a pull request are stored once and do not count, and the squash pull request reaches production" do
     # Session s-push pushed two commits to main, one with a short SHA only.
     # Session s-pr made a commit that GitHub links to pull request 1862.
     commit("s-push", @direct_old, head: true)
     commit("s-push", @direct_new)
-    commit("s-pr", @squash, head: true)
+    commit("s-pr", @squash, head: true, at: ~U[2026-11-21 09:30:00Z])
     commit("s-pr", "abcdef1234567890abcdef1234567890abcdef12", head: true)
 
     commits = Geared.Outcomes.pending_commits(~U[2026-01-01 00:00:00Z])
@@ -266,6 +265,7 @@ defmodule Geared.Outcomes.DeploymentsTest do
       opened_at: ~U[2026-11-21 09:00:00Z],
       merged_at: ~U[2026-11-21 10:11:48Z],
       merge_commit_sha: pr["merge_commit_sha"],
+      commit_shas: [@squash],
       synced_at: ~U[2026-11-22 00:00:00Z]
     })
 
@@ -286,58 +286,21 @@ defmodule Geared.Outcomes.DeploymentsTest do
              from p in "delivery_production",
                order_by: p.reached_at,
                select: {p.sha, p.escape}
-           ) == [{@direct_old, nil}, {@direct_new, nil}, {@squash, nil}]
+           ) == [{@squash, nil}]
 
+    # Only the pull request is a delivery. The session s-push delivered
+    # nothing, on every page that counts deliveries.
     o = Analytics.overview(@all).total
-    assert %{deliveries: 3, direct: 2, escape: +0.0} = o
+    assert %{deliveries: 1, escape: +0.0} = o
+    assert o.production == %{deliveries: 1, reached: 1, repos: [@repo], repos_without: []}
+    assert o.escape_rules == %{production: 1, merge: 0}
+    assert o.repos == [%{repo: @repo, deliveries: 1, deployed: true, reached: 1, escaped: 0}]
+    assert [%{session_id: "s-pr"}] = Geared.Analytics.Skills.deliveries(@all)
 
-    assert o.production == %{
-             deliveries: 3,
-             reached: 3,
-             repos: [@repo],
-             repos_without: []
-           }
-
-    assert o.escape_rules == %{production: 3, merge: 0}
-
-    assert o.repos == [
-             %{repo: @repo, deliveries: 3, direct: 2, deployed: true, reached: 3, escaped: 0}
-           ]
-
-    # The delivery page: the pushes reached production about 1 minute after
-    # the commit. The pull request row has no commit SHAs, so it has no
-    # first commit.
+    # The delivery page: the lead time runs from the agent commit at 09:30
+    # to the deployment that reached production at 10:12:31.
     d = Analytics.delivery(%{@all | until: ~U[2100-01-01 00:00:00Z]})
-
-    assert_in_delta d.lead_times.to_production, 61 / 3600, 0.0001
-  end
-
-  test "a repository without deployments keeps the merge rule for escape" do
-    Repo.insert!(%DirectDelivery{
-      repo: "acme/shop",
-      sha: "c1",
-      session_id: "s1",
-      agent: "claude_code",
-      committed_at: ~U[2026-11-20 10:00:00Z],
-      checks: "failure",
-      synced_at: ~U[2026-11-21 00:00:00Z]
-    })
-
-    Repo.insert!(%DirectDelivery{
-      repo: "acme/shop",
-      sha: "c2",
-      session_id: "s1",
-      agent: "claude_code",
-      committed_at: ~U[2026-11-20 11:00:00Z],
-      checks: "success",
-      synced_at: ~U[2026-11-21 00:00:00Z]
-    })
-
-    o = Analytics.overview(@all).total
-
-    assert %{deliveries: 2, direct: 2, escape: 0.5} = o
-    assert o.escape_rules == %{production: 0, merge: 2}
-    assert o.production == %{deliveries: 0, reached: 0, repos: [], repos_without: ["acme/shop"]}
+    assert_in_delta d.lead_times.to_production, (42 * 60 + 31) / 3600, 0.0001
   end
 
   defp link_pr(session, url) do

@@ -389,7 +389,7 @@ defmodule GearedWeb.HomeLive do
         </div>
         <CostViz.coverage id="team-coverage" noun="Teams" coverage={@teams.coverage} />
         <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is an agent pull request merged in the period, or an agent commit that reached the default branch in the period without a pull request. Delivered counts the deliveries of all sessions. Changes per human hour counts only the interactive deliveries, because an autonomous session has no human hours. The cost per change divides all agent spend at API list price by the deliveries, so work that did not ship counts too. Unassigned is the work of sessions without a team.
+          A delivery is a pull request merged in the period that an agent helped with: the agent opened it or made a commit in it. An agent commit pushed without a pull request does not count. Delivered counts the deliveries of all sessions. Changes per human hour counts only the interactive deliveries, because an autonomous session has no human hours. The cost per change divides all agent spend at API list price by the deliveries, so work that did not ship counts too. Unassigned is the work of sessions without a team.
         </p>
       </.card>
     </Layouts.app>

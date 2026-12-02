@@ -120,14 +120,12 @@ defmodule GearedWeb.AnswersTest do
   test "the answer of the changes per human hour names the repositories with deployment data" do
     deployed =
       numbers(
-        direct: 3,
         production: %{deliveries: 5, reached: 4, repos: ["acme/web"], repos_without: ["acme/api"]},
         escape: 0.25,
         escape_rules: %{production: 5, merge: 3}
       )
 
     a = Answers.answers(deployed, nil, context())
-    assert a.ratio.sentence =~ "3 deliveries reached the default branch without a pull request"
     assert a.ratio.sentence =~ "4 of 5 changes in acme/web reached production"
     assert a.ratio.sentence =~ "1 other repository has no deployment data"
 

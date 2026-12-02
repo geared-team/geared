@@ -27,8 +27,7 @@ defmodule GearedWeb.DeliveryLive do
 
   `escaped=1` shows the reverted or failed changes of the answer in place
   of the pull request table: the escaped deliveries of
-  `Geared.Analytics.Overview` (`total.escapes`), merged pull requests and
-  direct pushes, with the reason of each. So the list has as many rows as
+  `Geared.Analytics.Overview` (`total.escapes`), with the reason of each. So the list has as many rows as
   the count on this page and on the home page.
 
   A member sees the pull requests of the org without the sessions or the
@@ -74,9 +73,9 @@ defmodule GearedWeb.DeliveryLive do
   @doc "The columns of the reverted or failed changes and of their CSV export."
   def escape_columns do
     [
-      %{key: "change", label: "Change", csv: &(&1[:url] || &1.sha)},
+      %{key: "change", label: "Change", csv: & &1.url},
       %{key: "repo", label: "Repository", csv: & &1.repo},
-      %{key: "at", label: "Merged or pushed", csv: & &1.at},
+      %{key: "at", label: "Merged", csv: & &1.at},
       %{key: "why", label: "Why", csv: &why/1}
     ]
   end
@@ -114,17 +113,10 @@ defmodule GearedWeb.DeliveryLive do
     for e <- total.escapes, is_nil(repo) or e.repo == repo, do: e
   end
 
-  defp why(%{reason: reason, kind: kind}) do
-    text =
-      case reason do
-        :reverted -> "Reverted"
-        :checks_failed -> "Checks failed"
-        :rolled_back -> "Rolled back"
-        :failed_deployment -> "Failed deployment"
-      end
-
-    if kind == :direct, do: text <> ", direct push", else: text
-  end
+  defp why(%{reason: :reverted}), do: "Reverted"
+  defp why(%{reason: :checks_failed}), do: "Checks failed"
+  defp why(%{reason: :rolled_back}), do: "Rolled back"
+  defp why(%{reason: :failed_deployment}), do: "Failed deployment"
 
   defp table(params), do: Table.params(params, columns(), {"opened", "desc"})
 
@@ -363,7 +355,6 @@ defmodule GearedWeb.DeliveryLive do
               <tr>
                 <.th>Repository</.th>
                 <.th numeric>{Metrics.name(:deliveries)}</.th>
-                <.th numeric>Without a pull request</.th>
                 <.th numeric>Reached production</.th>
                 <.th numeric>{Metrics.name(:escaped)}</.th>
                 <.th>Rule for reverted or failed</.th>
@@ -384,7 +375,6 @@ defmodule GearedWeb.DeliveryLive do
                   </.link>
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">{r.deliveries}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{r.direct}</td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   <%= if r.deployed do %>
                     {r.reached}
@@ -420,7 +410,7 @@ defmodule GearedWeb.DeliveryLive do
             </tbody>
           </table>
           <.empty :if={@total.repos == []}>
-            No agent pull request merged and no agent commit reached the main branch in this range.
+            No agent pull request merged in this range.
           </.empty>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
@@ -436,7 +426,7 @@ defmodule GearedWeb.DeliveryLive do
         </p>
         <.how id="production-how">
           <p>
-            The rows have the agent pull requests merged in this range, and the agent commits that reached the main branch without a pull request. Production comes from GitHub deployments to the environments in GEARED_PRODUCTION_ENVIRONMENTS (default: production). A repository without them shows no production numbers.
+            The rows have the agent pull requests merged in this range. Production comes from GitHub deployments to the environments in GEARED_PRODUCTION_ENVIRONMENTS (default: production). A repository without them shows no production numbers.
           </p>
         </.how>
       </.card>
@@ -523,7 +513,6 @@ defmodule GearedWeb.DeliveryLive do
                 <tr :for={e <- @escapes} class="border-t border-border">
                   <td class="py-2.5 pr-4">
                     <a
-                      :if={e[:url]}
                       href={e.url}
                       target="_blank"
                       rel="noopener"
@@ -531,7 +520,6 @@ defmodule GearedWeb.DeliveryLive do
                     >
                       {String.replace_prefix(e.url, "https://github.com/", "")}
                     </a>
-                    <span :if={!e[:url]} class="font-mono">{String.slice(e.sha, 0, 8)}</span>
                     <.link
                       :if={@access.visible == :all and e.session_id}
                       navigate={~p"/sessions/#{e.session_id}"}
@@ -549,7 +537,7 @@ defmodule GearedWeb.DeliveryLive do
             <.empty :if={@escapes == []}>No change was reverted or failed in this range.</.empty>
           </div>
           <p class="mt-3 text-xs text-muted-foreground">
-            The changes of the answer that were reverted or failed: merged pull requests and direct pushes.
+            The merged pull requests of the answer that were reverted or failed.
           </p>
         </div>
         <div :if={@drill["escaped"] != "1"}>

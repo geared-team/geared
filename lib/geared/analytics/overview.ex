@@ -10,29 +10,27 @@ defmodule Geared.Analytics.Overview do
 
   Definitions:
 
-  - A delivery is an agent pull request (linked through the hook) that was
-    merged in the window, or an agent commit that reached the default
-    branch in the window without a pull request
-    (`Geared.Outcomes.Deployments`). The team of a delivery is the team of
-    its first linked session, or of the session of the commit.
+  - A delivery is an AI-assisted pull request that was merged in the
+    window: the agent created it, or it contains an agent commit
+    (`Geared.Outcomes`). An agent commit pushed to the default branch
+    without a pull request is not a delivery, so a pull request with five
+    commits and five direct commits do not count differently. The team of
+    a delivery is the team of its first linked session.
   - Leverage counts only the deliveries of interactive sessions. A delivery
-    from an autonomous session (`Geared.Analytics.Modes`), a direct push
-    included, had no person in its session, so it is in
-    `autonomous_deliveries` and not in the ratio.
+    from an autonomous session (`Geared.Analytics.Modes`) had no person in
+    its session, so it is in `autonomous_deliveries` and not in the ratio.
   - Escape has one rule for each repository. A repository with a
     successful production deployment uses the production rule: reverted
     after it reached production, or in a failed or rolled back deployment.
     The other repositories use the merge rule: reverted on the default
-    branch, or the checks on the merge commit (or the pushed commit)
-    failed. `escaped` is the count of the escaped deliveries, and `escape`
+    branch, or the checks on the merge commit failed. `escaped` is the count of the escaped deliveries, and `escape`
     is that count divided by the deliveries, so the two always agree.
     `total.escapes` lists the same deliveries with the reason
     (`Geared.Outcomes.Deployments.escape/2`), for the drill of the count.
   - The size of a delivery is the lines added plus the lines deleted of a
-    merged pull request. A direct push has no line counts, so
-    `median_size` is the median over the merged pull requests of
-    interactive sessions with line counts, the deliveries of Leverage, and
-    `sized` is their count. A size does not change Leverage: it shows when
+    merged pull request. `median_size` is the median over the deliveries
+    of interactive sessions with line counts, the deliveries of Leverage,
+    and `sized` is their count. A size does not change Leverage: it shows when
     Leverage rose only because the changes became smaller.
   - Human attention is the human time of `Geared.Analytics.Timing`: for
     each person, the union of the human segments of their interactive
@@ -50,7 +48,7 @@ defmodule Geared.Analytics.Overview do
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.SessionFacts
   alias Geared.Analytics.{Delivery, Stats, Timing}
-  alias Geared.Outcomes.{Deployments, DirectDelivery, PullRequest}
+  alias Geared.Outcomes.{Deployments, PullRequest}
 
   @doc """
   The numbers for one window: `total` and a list of `teams`. `human` is the
@@ -66,7 +64,7 @@ defmodule Geared.Analytics.Overview do
   """
   def overview(filters, human \\ nil) do
     deploy_repos = Deployments.deploy_repos()
-    delivered = merged_prs(filters) ++ direct_deliveries(filters)
+    delivered = linked_prs(filters, :merged_at)
     resolved = linked_prs(filters, :resolved_at)
     teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id), filters)
     deliveries = deliveries(delivered, filters, teams)
@@ -151,7 +149,6 @@ defmodule Geared.Analytics.Overview do
       %{
         repo: repo,
         deliveries: length(list),
-        direct: Enum.count(list, &(&1.kind == :direct)),
         deployed: deployed,
         reached: if(deployed, do: Enum.count(list, & &1.reached_at)),
         escaped: Enum.count(list, &Deployments.escaped?(&1, deploy_repos))
@@ -188,14 +185,13 @@ defmodule Geared.Analytics.Overview do
     rework_known = Enum.filter(merged, &(&1.commits_after_open != nil))
 
     sizes =
-      for %{kind: :pull_request, additions: added, deletions: deleted} = d <- deliveries,
+      for %{additions: added, deletions: deleted} = d <- deliveries,
           d.mode != :autonomous and is_integer(added) and is_integer(deleted),
           do: added + deleted
 
     %{
       team: team,
       deliveries: count,
-      direct: Enum.count(deliveries, &(&1.kind == :direct)),
       autonomous_deliveries: autonomous,
       interactive: count - autonomous,
       human_hours: hours,
@@ -244,41 +240,13 @@ defmodule Geared.Analytics.Overview do
     |> Map.new(fn {id, owner} -> {id, %{owner | team: name.(owner.team)}} end)
   end
 
-  # Merged pull requests with `merged_at` in the window and direct pushes
-  # with the commit in the window, with the team and the mode of their
-  # session.
+  # Merged pull requests with `merged_at` in the window, with the team and
+  # the mode of their session.
   defp deliveries(delivered, filters, teams) do
     deliveries = with_team(delivered, filters, teams)
     modes = Geared.Analytics.Modes.of(Enum.map(deliveries, & &1.session_id))
     Enum.map(deliveries, &Map.put(&1, :mode, modes[&1.session_id]))
   end
-
-  defp direct_deliveries(filters) do
-    from(d in DirectDelivery,
-      left_join: dp in "delivery_production",
-      on: dp.repo == d.repo and dp.sha == d.sha,
-      where: d.committed_at >= ^filters.since and d.committed_at < ^filters.until,
-      select: %{
-        repo: d.repo,
-        sha: d.sha,
-        at: d.committed_at,
-        session_id: d.session_id,
-        agent: d.agent,
-        reverted_at: d.reverted_at,
-        checks: d.checks,
-        reached_at: type(dp.reached_at, :utc_datetime),
-        escape: dp.escape
-      }
-    )
-    |> then(fn q ->
-      if filters[:agent], do: where(q, [d], d.agent == ^filters.agent), else: q
-    end)
-    |> Repo.all()
-    |> Enum.map(&Map.put(&1, :kind, :direct))
-  end
-
-  defp merged_prs(filters),
-    do: filters |> linked_prs(:merged_at) |> Enum.map(&Map.put(&1, :kind, :pull_request))
 
   defp with_team(prs, filters, owners) do
     prs
@@ -382,7 +350,7 @@ defmodule Geared.Analytics.Overview do
   """
   def by_person(filters, human \\ nil) do
     deploy_repos = Deployments.deploy_repos()
-    delivered = merged_prs(filters) ++ direct_deliveries(filters)
+    delivered = linked_prs(filters, :merged_at)
     resolved = linked_prs(filters, :resolved_at)
     owners = session_teams(Enum.map(delivered ++ resolved, & &1.session_id), filters)
     deliveries = delivered |> deliveries(filters, owners) |> Enum.group_by(& &1.person)

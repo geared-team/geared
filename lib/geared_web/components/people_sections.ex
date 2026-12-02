@@ -213,7 +213,7 @@ defmodule GearedWeb.PeopleSections do
       <p :if={@outcomes}>
         {Metrics.label(:leverage)}. {Metrics.label(:cost_per_change)}. {Metrics.label(:escape_rate)}. {Metrics.label(
           :median_size
-        )}. Direct pushes have no line counts, so the median does not include them. The definitions are the same as for the team. A person row adds up to the team for delivered changes, human hours and spend. A ratio of the team is not the mean of the ratios of its people. Low confidence: fewer than {@min_deliveries} delivered changes, or for changes per human hour also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more, and it sorts after the other values. For Median size, the label marks a median from fewer than {@min_deliveries} pull requests with line counts. The arrows show the change from the previous period of the same length, and only when the data covers that period. A change is within noise when either period is low confidence.
+        )}. The definitions are the same as for the team. A person row adds up to the team for delivered changes, human hours and spend. A ratio of the team is not the mean of the ratios of its people. Low confidence: fewer than {@min_deliveries} delivered changes, or for changes per human hour also fewer than {@min_hours} human hours. Such a ratio has an error of about a third or more, and it sorts after the other values. For Median size, the label marks a median from fewer than {@min_deliveries} pull requests with line counts. The arrows show the change from the previous period of the same length, and only when the data covers that period. A change is within noise when either period is low confidence.
       </p>
     </.how>
     """
