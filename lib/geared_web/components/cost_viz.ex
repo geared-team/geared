@@ -31,14 +31,14 @@ defmodule GearedWeb.CostViz do
   attr :class, :string, default: nil
 
   @doc """
-  The spend with no lasting code in one line, with the same words and
+  The spend that never reached main in one line, with the same words and
   numbers on each page that shows it.
   """
   def waste(assigns) do
     ~H"""
     <p id={@id} class={["text-sm", @class]}>
       <%= if @waste.share do %>
-        Spend with no lasting code:
+        Spend that never reached main:
         <span class="font-semibold tabular-nums">{usd(@waste.waste)}</span>
         of {usd(@waste.total)}, {round(@waste.share * 100)}% of the spend.
         <.link

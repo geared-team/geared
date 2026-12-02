@@ -3,8 +3,8 @@ defmodule GearedWeb.WasteLive do
   The sessions behind one waste node of the cost flow
   (`Geared.Analytics.CostFlow`), for the window and filters of the page
   that linked here, as a `GearedWeb.Table`. Without a kind, the sessions
-  of all waste nodes: their total is the spend with no lasting code of
-  the other pages (`Geared.Analytics.waste/1`).
+  of all waste nodes: their total is the spend that never reached main
+  on the other pages (`Geared.Analytics.waste/1`).
   """
 
   use GearedWeb, :live_view
@@ -17,17 +17,13 @@ defmodule GearedWeb.WasteLive do
   @kinds %{
     "all" =>
       {"All parts",
-       "Code sessions with no commit, closed and reverted pull requests, and lines rewritten within 30 days. A session with several of these counts once, with the cost of those parts."},
+       "Code sessions with no commit, and closed pull requests. A session with both counts once, with the cost of both parts."},
     "no_commit_code" =>
       {"Code sessions with no commit",
        "Sessions that edited code and made no commit. Geared counts all the spend of these sessions here."},
     "closed" =>
       {"Closed pull requests",
-       "Sessions with a pull request that was closed without a merge. The cost of a session is split evenly across its pull requests."},
-    "reverted" => {"Reverted", "Sessions with a merged pull request that was reverted later."},
-    "rewritten" =>
-      {"Rewritten within 30 days",
-       "Sessions with a merged pull request whose lines are not all in the default branch at the last check in the first 30 days. The cost here is the share of lines that changed or went away."}
+       "Sessions with a pull request that was closed without a merge. The cost of a session is split evenly across its pull requests."}
   }
 
   @doc "The columns of the table and of its CSV export."
@@ -37,7 +33,7 @@ defmodule GearedWeb.WasteLive do
       %{key: "type", label: "Work type", numeric: false, csv: & &1.type},
       %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
       %{key: "team", label: "Team", numeric: false, csv: & &1.team},
-      %{key: "cost", label: "Spend with no lasting code (USD)", numeric: true, csv: & &1.cost}
+      %{key: "cost", label: "Spend that never reached main (USD)", numeric: true, csv: & &1.cost}
     ]
   end
 
@@ -97,8 +93,8 @@ defmodule GearedWeb.WasteLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
-        Spend with no lasting code
-        <:line>Which sessions spent money and left no lasting code?</:line>
+        Spend that never reached main
+        <:line>Which sessions spent money on code that never reached main?</:line>
         <:actions>
           <.button
             id="all-sessions"
@@ -116,7 +112,7 @@ defmodule GearedWeb.WasteLive do
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <PageAnswer.answer range={@range}>
-        {Table.count(@table.total)} sessions spent {if @cost, do: usd(@cost), else: "$0.00"} with no lasting code {PageAnswer.window_words(
+        {Table.count(@table.total)} sessions spent {if @cost, do: usd(@cost), else: "$0.00"} on code that never reached main {PageAnswer.window_words(
           @range
         )}.
       </PageAnswer.answer>

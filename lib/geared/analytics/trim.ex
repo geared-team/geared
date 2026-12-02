@@ -41,7 +41,7 @@ defmodule Geared.Analytics.Trim do
     rank by it: the saving estimate of the context, model choice, skill
     and large output rules (`Geared.Analytics.Savings`), the spend of the
     long sessions above their share of the merges, and the spend that
-    left no lasting code.
+    never reached main.
 
   The list starts with the best finding of each kind, taken in turn from
   the two lists: the best time finding, the best cost finding, the next
@@ -378,14 +378,14 @@ defmodule Geared.Analytics.Trim do
     s
   end
 
-  # At least 40% of the spend left no lasting code (`Analytics.waste/1`).
+  # At least 40% of the spend never reached main (`Analytics.waste/1`).
   # The link opens the sessions of all of it.
   defp waste(%{share: share} = w, filters) do
     if share != nil and share >= 0.4 and w.total >= 10 do
       finding(
-        "spend-no-lasting-code",
-        "#{round(share * 100)}% of the spend left no lasting code",
-        "Code sessions with no commit, closed and reverted pull requests, and lines rewritten within 30 days took #{Format.usd(w.waste)} of #{Format.usd(w.total)}.",
+        "spend-never-reached-main",
+        "#{round(share * 100)}% of the spend never reached main",
+        "Code sessions with no commit and closed pull requests took #{Format.usd(w.waste)} of #{Format.usd(w.total)}.",
         view("/waste", filters)
       )
       |> cost(w.waste)

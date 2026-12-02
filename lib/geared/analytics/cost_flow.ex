@@ -1,7 +1,7 @@
 defmodule Geared.Analytics.CostFlow do
   @moduledoc """
-  Where the spend of a window went, in dollars, for the spend with no
-  lasting code (`summary/1`) and its waste drill. Each row of `rows/1` has:
+  Where the spend of a window went, in dollars, for the spend that never
+  reached main (`summary/1`) and its waste drill. Each row of `rows/1` has:
 
   - The work type (`Geared.Analytics.Attention.work_type_sql/0`), the team
     and the agent of the spend.
@@ -9,26 +9,20 @@ defmodule Geared.Analytics.CostFlow do
     synced, closed), a commit without a pull request, or no commit. The
     cost of a session is split evenly across its pull requests. A session
     with no commit is "code" when its work type is code, else "other work".
-  - After the merge: reverted, rewritten within 30 days, still in the
-    default branch, or not measured yet. Spend that did not merge is
-    "not_merged".
 
-  Waste needs the intent to write code: a code session with no commit, a
-  closed pull request, a reverted pull request, and the share of the added
-  lines of a merged pull request that are no longer in the default branch
-  at the last survival check of at most 30 days after the merge. A revert
-  wins over the survival check. A research, operations, reading or chat
+  Waste needs the intent to write code: a code session with no commit,
+  and a closed pull request. A research, operations, reading or chat
   session without a commit is not waste.
   """
 
   alias Geared.Rollups
 
-  # The outcome and after-merge keys that are waste.
-  @waste ~w(no_commit_code closed rewritten reverted)
+  # The outcomes that are waste.
+  @waste ~w(no_commit_code closed)
 
   @doc """
   The spend of the window at its finest grain: one row for each work type,
-  team, agent, outcome and after-merge state, with its cost.
+  team, agent and outcome, with its cost.
   """
   def rows(filters) do
     Rollups.all(
@@ -36,9 +30,9 @@ defmodule Geared.Analytics.CostFlow do
       filters,
       """
       #{ctes()}
-      SELECT s.type, d.team, d.agent, o.outcome, o.after, sum(d.cost * o.share) AS cost
+      SELECT s.type, d.team, d.agent, o.outcome, sum(d.cost * o.share) AS cost
       FROM d JOIN s USING (root) JOIN o USING (root)
-      GROUP BY 1, 2, 3, 4, 5
+      GROUP BY 1, 2, 3, 4
       """
     )
   end
@@ -67,7 +61,7 @@ defmodule Geared.Analytics.CostFlow do
         SELECT d.root AS session_id, max(s.type) AS type, max(d.team) AS team, max(d.agent) AS agent,
           sum(d.cost * o.share) AS cost
         FROM d JOIN s USING (root) JOIN o USING (root)
-        WHERE o.outcome = ANY($9::text[]) OR o.after = ANY($9::text[])
+        WHERE o.outcome = ANY($9::text[])
         GROUP BY d.root
       )
       SELECT *, count(*) OVER () AS sessions, sum(cost) OVER () AS total FROM w
@@ -82,7 +76,7 @@ defmodule Geared.Analytics.CostFlow do
   # `d`: the cost by main session, team and agent, from the rows of the
   # spend of the overview (`requests > 0`), so the totals agree. A row
   # without a cost adds nothing. `o`: the share of each main session in
-  # each outcome and after-merge state.
+  # each outcome.
   defp ctes do
     """
     , s AS (
@@ -105,39 +99,23 @@ defmodule Geared.Analytics.CostFlow do
       WHERE kind = 'pull_request' AND session_id IN (SELECT root FROM d)
     ), n AS (
       SELECT root, count(*)::float8 AS links FROM l GROUP BY root
-    ), pr AS (
-      SELECT l.root, 1 / n.links AS share, p.state, p.reverted_at, sv.survival
+    ), o AS (
+      SELECT l.root,
+        CASE WHEN p.state IN ('merged', 'closed') THEN p.state ELSE 'open' END AS outcome,
+        1 / n.links AS share
       FROM l JOIN n USING (root)
       LEFT JOIN pull_requests p ON p.url = l.url
-      LEFT JOIN LATERAL (
-        SELECT least(x.surviving_lines::float8 / p.additions, 1) AS survival
-        FROM pull_request_survival x
-        WHERE x.pull_request_id = p.id AND x.age_days <= 30 AND p.additions > 0
-        ORDER BY x.age_days DESC LIMIT 1
-      ) sv ON true
-    ), o AS (
-      SELECT root, 'merged' AS outcome, a.after, share * a.part AS share
-      FROM pr CROSS JOIN LATERAL (VALUES
-        ('reverted', CASE WHEN reverted_at IS NOT NULL THEN 1.0 END),
-        ('kept', CASE WHEN reverted_at IS NULL THEN survival END),
-        ('rewritten', CASE WHEN reverted_at IS NULL THEN 1 - survival END),
-        ('unmeasured', CASE WHEN reverted_at IS NULL AND survival IS NULL THEN 1.0 END)
-      ) a(after, part)
-      WHERE state = 'merged' AND a.part > 0
-      UNION ALL
-      SELECT root, CASE WHEN state = 'closed' THEN 'closed' ELSE 'open' END, 'not_merged', share
-      FROM pr WHERE state IS DISTINCT FROM 'merged'
       UNION ALL
       SELECT root,
         CASE WHEN committed THEN 'commit_only' WHEN type = 'code' THEN 'no_commit_code' ELSE 'no_commit_other' END,
-        'not_merged', 1.0
+        1.0
       FROM s WHERE root NOT IN (SELECT root FROM n)
     )
     """
   end
 
   @doc """
-  The spend with no lasting code of `rows/1`: `%{waste, total, share}`,
+  The spend that never reached main of `rows/1`: `%{waste, total, share}`,
   in USD. `share` is the waste divided by all spend, nil without spend.
   """
   def summary(rows) do
@@ -149,7 +127,7 @@ defmodule Geared.Analytics.CostFlow do
   @doc "The waste in `rows/1`, in USD."
   def waste(rows) do
     rows
-    |> Enum.filter(&(&1.outcome in @waste or &1.after in @waste))
+    |> Enum.filter(&(&1.outcome in @waste))
     |> Enum.sum_by(& &1.cost)
   end
 end

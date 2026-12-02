@@ -180,7 +180,7 @@ defmodule Geared.Analytics do
   defdelegate total_spend(filters), to: Overview
 
   @doc """
-  The spend with no lasting code of the window
+  The spend that never reached main of the window
   (`Geared.Analytics.CostFlow.summary/1`): `%{waste, total, share}`. The
   spend, context and delivery pages and the findings read this amount and
   share here, so they show the same numbers.

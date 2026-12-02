@@ -271,8 +271,8 @@ defmodule GearedWeb.DashboardLive do
       end
 
     # A session takes its repository from its commits, its pull requests or
-    # where it started, so Unassigned is not the spend with no lasting
-    # code (`Geared.Analytics.waste/1`), and the row says so.
+    # where it started, so Unassigned is not the spend that never reached
+    # main (`Geared.Analytics.waste/1`), and the row says so.
     unassigned =
       allocation.unassigned
       |> unassigned()
@@ -283,7 +283,7 @@ defmodule GearedWeb.DashboardLive do
         note:
           if(split == "repo",
             do:
-              "the sessions with no commit, pull request or start repository. It is not the spend with no lasting code."
+              "the sessions with no commit, pull request or start repository. It is not the spend that never reached main."
           )
       })
 
