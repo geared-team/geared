@@ -1,4 +1,40 @@
-This is a web application written using the Phoenix web framework.
+# Geared
+
+Geared is an open source, self-hosted Phoenix app. It measures AI coding agents and their people: what the agents shipped, what it cost and how much human time it took. The README is the reference for how Geared works. `docs/vision.md` has the product rules.
+
+## Commits
+
+- Write the subject as `<type>: <Plain sentence>`. Types: `feat`, `fix`, `refactor`, `chore`, `docs`, `ci`, `test`. Start the sentence with a capital letter.
+- Say what changes for the reader, not which file changed. Example: `fix: Count only merged AI-assisted pull requests as deliveries`.
+- Write the body in ASD-STE100 Simplified Technical English: short sentences, active voice, no em dashes. Tell why the change is necessary.
+- Make one commit for each change that a person can review alone.
+- Do not add AI attribution, `Co-authored-by` lines or session links.
+- Run `mix precommit` before each commit. It compiles with warnings as errors, formats and runs the tests.
+
+## Pushing
+
+- Geared is a prototype. Commit to `main` and push. CI runs the tests and deploys the app to Fly.io.
+- Run `git fetch` and rebase on `origin/main` before each push. Never force-push `main`.
+- Ask a person before other outward actions: a `v*` tag, an image push to Docker Hub, a secret, a change to the production database, a message to Slack.
+
+## Work with agents
+
+- Give each session one task and its own git worktree under `.claude/worktrees/`.
+- Before you edit shared files, tell the other running sessions which files you will change. Wait for their push when they edit the same file.
+- Do not use `git stash`. All worktrees share the stash. Make a temporary commit instead.
+- Use subagents for research and for reviews. Give a reviewer a clear charter, for example "find correctness bugs in this diff".
+- Use the `persona-review` skill (`.claude/skills/persona-review`) to review the product through buyer and user personas.
+
+## Product and code rules
+
+- Use plain words in the UI: "what it cost", not invented metric names. Every chart must be easy to read in a few seconds.
+- Write the README and the docs in ASD-STE100. Change the README in the same commit as the behavior that it describes.
+- Do not use stubs, fakes or mocks in tests. Keep the logic in pure functions, and test them with real data and recorded fixtures. Test against real services only in tests tagged `:external`. Run them with `mix test --include external`.
+- Test only where a bug matters: branches, parsing, transformations and business rules.
+
+# Phoenix and Elixir guidelines
+
+These are the guidelines of the Phoenix generator.
 
 ## Project guidelines
 
