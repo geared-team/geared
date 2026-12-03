@@ -1,8 +1,8 @@
 defmodule Geared.Repo.Migrations.AddUserIngestTokens do
   use Ecto.Migration
 
-  # `otlp_payloads.team` stays for now: the old machine writes it during a
-  # deploy. The migration that drops it runs the backfill again first.
+  # Only DDL, so the locks on ingest_tokens and otlp_payloads end at once.
+  # The backfill of the stamp is the next migration.
   def up do
     alter table(:ingest_tokens) do
       add :user_id, references(:users, on_delete: :nilify_all)
@@ -16,8 +16,6 @@ defmodule Geared.Repo.Migrations.AddUserIngestTokens do
     alter table(:otlp_payloads) do
       add :stamp, :map, null: false, default: %{}
     end
-
-    execute "UPDATE otlp_payloads SET stamp = jsonb_build_object('team.name', team) WHERE team IS NOT NULL"
   end
 
   def down do
