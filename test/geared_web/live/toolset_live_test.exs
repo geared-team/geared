@@ -225,6 +225,56 @@ defmodule GearedWeb.ToolsetLiveTest do
     refute has_element?(view, "#toolset-table-github-unused")
     assert has_element?(view, "#answer-text", "1 installed MCP server was not used.")
     assert has_element?(view, "#finding-unused-toolset", "1 installed MCP server ran 0 times.")
+    assert has_element?(view, "#mcp-context-gap")
+
+    # n1 sends context sizes: the tools of linear take 40,000 bytes in one
+    # priced request, 10,000 tokens at $0.10 per million cache reads.
+    at = DateTime.add(DateTime.utc_now(), -1800)
+
+    ingest("web", [
+      %{
+        "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+        "body" => %{"stringValue" => "claude_code.api_request"},
+        "attributes" => [
+          attr("session.id", "n1"),
+          attr("user.email", "ana@acme.com"),
+          attr("request_id", "r-n1"),
+          attr("model", "claude-sonnet-5-5")
+        ]
+      }
+    ])
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "n1",
+        "hook_event_name" => "Stop",
+        "geared_context" => %{
+          "mcp_servers" => [
+            %{
+              "name" => "linear",
+              "listed_tools" => 4,
+              "loaded_tools" => 0,
+              "listed_bytes" => 40_000,
+              "loaded_bytes" => 0,
+              "deferred" => false
+            }
+          ],
+          "skills" => []
+        }
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=mcp")
+    refute has_element?(view, "#mcp-context-gap")
+
+    assert has_element?(
+             view,
+             "#finding-unused-toolset",
+             "The MCP servers cost <$0.01 in context."
+           )
+
+    assert view |> element("#toolset-table-linear") |> render() =~ "&lt;$0.01"
   end
 
   test "the subagents kind shows the spend of each subagent type and opens its sessions", %{

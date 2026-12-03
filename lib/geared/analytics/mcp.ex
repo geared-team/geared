@@ -168,21 +168,32 @@ defmodule Geared.Analytics.Mcp do
   `failures`, `sessions`, `people`, `sized` (calls with a result size),
   `tokens`, `cost`, `trend` (calls per bucket, oldest first) and
   `last_used`. A server row also has `tools`, its number of tools with a
-  use, and `installed`, the people who have it installed. A server that
-  people installed and nobody used has a row with 0 calls. `reporting` is
-  the number of people whose client sent the list of MCP servers.
+  use, `installed`, the people who have it installed, and
+  `context_cost`, its cost in the context (`context/1`), nil when it is not
+  known. A server that people installed and nobody used, or that is only
+  in the context sizes, has a row with 0 calls. `reporting` is the number
+  of people whose client sent the list of MCP servers, and
+  `context_sessions` the number of sessions that sent context sizes.
   """
   def page(filters) do
     {days, n} = buckets(filters)
     names = names(filters)
 
-    %{stats: stats, trend: trend, cost: cost, last: last, installed: installed} =
+    %{
+      stats: stats,
+      trend: trend,
+      cost: cost,
+      last: last,
+      installed: installed,
+      context: context
+    } =
       Analytics.concurrently(%{
         stats: fn -> stats(filters, names) end,
         trend: fn -> trend(filters, names, days * @day, n) end,
         cost: fn -> cost(filters, names) end,
         last: fn -> last_used(filters, names) end,
-        installed: fn -> installed(filters) end
+        installed: fn -> installed(filters) end,
+        context: fn -> context(filters) end
       })
 
     rows = Enum.map(stats, &row(&1, trend, cost, last, n))
@@ -194,20 +205,22 @@ defmodule Geared.Analytics.Mcp do
 
     %{
       servers:
-        (Map.keys(used) ++ Map.keys(installers))
+        (Map.keys(used) ++ Map.keys(installers) ++ Map.keys(context.cost))
         |> Enum.uniq()
         |> Enum.map(fn server ->
           used
           |> Map.get_lazy(server, fn -> unused(server, last, n) end)
           |> Map.merge(%{
             tools: Map.get(counts, server, 0),
-            installed: installers |> Map.get(server, []) |> people()
+            installed: installers |> Map.get(server, []) |> people(),
+            context_cost: context.cost[server]
           })
         end)
         |> Enum.sort_by(&{-&1.calls, -&1.people, -&1.installed, &1.server}),
       tools: Enum.sort_by(tools, &{-&1.calls, &1.name}),
       unnamed: Enum.find(unnamed, &is_nil(&1.tool)) || empty(),
       reporting: installed |> Enum.map(& &1.person) |> people(),
+      context_sessions: context.sessions,
       bucket: days
     }
   end
@@ -226,6 +239,51 @@ defmodule Geared.Analytics.Mcp do
   end
 
   defp people(list), do: list |> Enum.reject(&is_nil/1) |> Enum.uniq() |> length()
+
+  @doc """
+  The context cost of each MCP server in the window, from the context
+  sizes of the sessions (`session_contexts`, the latest send of each
+  session), as a map `cost` from the server name (`server_name/1`) to
+  USD. For each session with requests in the window, `listed_bytes` and
+  `loaded_bytes` of the server count in each request that is not an
+  overhead request, at the cache read price of the model of the request.
+  The listed tools are in every request. The context sizes do not say in
+  which request a loaded definition enters, so the loaded bytes count in
+  every request too, and the cost is an upper bound. A cost is nil when no
+  model of its sessions has a price. `sessions` is the number of sessions
+  with requests in the window that sent context sizes.
+  """
+  def context(filters) do
+    rows =
+      Rollups.all(
+        "session_hour_models",
+        filters,
+        """
+        , r AS (
+          SELECT session_id, model, sum(requests) AS requests FROM rows
+          WHERE thread <> 'overhead' GROUP BY 1, 2
+        ), x AS (
+          SELECT session_id, mcp_servers FROM session_contexts
+          WHERE session_id IN (SELECT session_id FROM r)
+        )
+        SELECT s->>'name' AS name, r.model,
+          sum(r.requests * ((s->>'listed_bytes')::bigint + (s->>'loaded_bytes')::bigint))::bigint AS bytes
+        FROM r JOIN x USING (session_id) CROSS JOIN LATERAL jsonb_array_elements(x.mcp_servers) s
+        GROUP BY 1, 2
+        UNION ALL
+        SELECT NULL, NULL, count(*) FROM x
+        """
+      )
+
+    {[%{bytes: sessions}], servers} = Enum.split_with(rows, &is_nil(&1.name))
+
+    cost =
+      servers
+      |> Enum.group_by(&server_name(&1.name), &{&1.model, &1.bytes})
+      |> Map.new(fn {server, parts} -> {server, price(parts, "cache_read_tokens")} end)
+
+    %{cost: cost, sessions: sessions}
+  end
 
   @doc "The main sessions that used a tool of `server`."
   def session_ids(filters, server) do
@@ -438,7 +496,7 @@ defmodule Geared.Analytics.Mcp do
       people: stat.people,
       sized: stat.sized,
       tokens: if(stat.sized > 0, do: div(bytes, Context.bytes_per_token())),
-      cost: if(stat.sized > 0, do: price(parts)),
+      cost: if(stat.sized > 0, do: price(parts, "cache_creation_tokens")),
       trend: for(b <- 0..(n - 1), do: Map.get(by_bucket, b, 0)),
       last_used: last[key]
     }
@@ -454,13 +512,12 @@ defmodule Geared.Analytics.Mcp do
     binary_part(tool, n, byte_size(tool) - n)
   end
 
-  # The cache write price of the result tokens. Nil when no model of the
-  # sized calls has a price, so an unpriced cost is never $0.
-  defp price(parts) do
+  # The price of the tokens of `bytes` for each model, as `kind` tokens.
+  # Nil when no model has a price, so an unpriced cost is never $0.
+  defp price(parts, kind) do
     priced =
       for {model, bytes} <- parts,
-          split =
-            Prices.split(model, %{"cache_creation_tokens" => bytes / Context.bytes_per_token()}),
+          split = Prices.split(model, %{kind => bytes / Context.bytes_per_token()}),
           do: split |> Map.values() |> Enum.sum()
 
     if priced != [], do: Enum.sum(priced)

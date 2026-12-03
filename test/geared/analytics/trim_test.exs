@@ -196,6 +196,35 @@ defmodule Geared.Analytics.TrimTest do
 
     toolset_session("u2", "api", 1, [], ["sentry"], [])
 
+    # u1 sent context sizes: the tools of linear take 40,000 bytes.
+    context = fn id, server, bytes ->
+      Ingest.hook(
+        %{
+          "session_id" => id,
+          "hook_event_name" => "Stop",
+          "geared_context" => %{
+            "mcp_servers" => [
+              %{
+                "name" => server,
+                "listed_tools" => 3,
+                "loaded_tools" => 0,
+                "listed_bytes" => bytes,
+                "loaded_bytes" => 0,
+                "deferred" => false
+              }
+            ],
+            "skills" => []
+          }
+        },
+        %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-time" => "#{DateTime.to_unix(DateTime.utc_now()) - 60}"
+        }
+      )
+    end
+
+    context.("u1", "linear", 40_000)
+
     filters = fn teams ->
       %{
         since: DateTime.add(DateTime.utc_now(), -2 * 3600),
@@ -207,15 +236,16 @@ defmodule Geared.Analytics.TrimTest do
 
     # deploy: Claude Code cuts the description to 1,536 bytes, 384 tokens
     # in each of 20 requests, at $0.10 per million cache read tokens.
+    # linear: 40,000 bytes, 10,000 tokens in each of 20 requests: $0.02.
     assert %{title: title, detail: detail, usd: usd, link: link} =
              Trim.unused_toolset(filters.(["web"]))
 
     assert title == "Installed, but not used: 1 installed skill and 1 MCP server"
 
     assert detail ==
-             "1 installed skill and 1 MCP server ran 0 times. The skills cost <$0.01 in context. Geared does not measure the context cost of MCP servers yet."
+             "1 installed skill and 1 MCP server ran 0 times. The skills cost <$0.01 in context. The MCP servers cost $0.02 in context."
 
-    assert_in_delta usd, 384 * 20 * 1.0e-7, 1.0e-12
+    assert_in_delta usd, (384 + 10_000) * 20 * 1.0e-7, 1.0e-12
     assert link == "/toolset?range=all&kind=skill"
 
     # Below $1, Home and the digest leave the finding out.
@@ -225,7 +255,14 @@ defmodule Geared.Analytics.TrimTest do
              Trim.unused_toolset(filters.(["api"]))
 
     assert mcp_only ==
-             "1 installed MCP server ran 0 times. Geared does not measure the context cost of MCP servers yet."
+             "1 installed MCP server ran 0 times. The client sent no context size, so the cost of the MCP servers is not known."
+
+    # At $1 or more, the MCP cost alone puts the finding on Home and in the
+    # digest: 1,000,000,000 bytes in 1 request.
+    context.("u2", "sentry", 1_000_000_000)
+    assert %{usd: usd} = Trim.unused_toolset(filters.(["api"]))
+    assert_in_delta usd, 25.0, 1.0e-9
+    assert "unused-toolset" in Enum.map(Analytics.findings(filters.(["api"])), & &1.id)
 
     assert Trim.unused_toolset(filters.(["ops"])) == nil
   end

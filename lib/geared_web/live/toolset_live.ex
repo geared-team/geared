@@ -100,6 +100,7 @@ defmodule GearedWeb.ToolsetLive do
       call_columns() ++
       [
         cost_column(),
+        %{key: "context_cost", label: "Context cost, USD", numeric: true, csv: & &1.context_cost},
         last_used_column()
       ]
   end
@@ -374,8 +375,12 @@ defmodule GearedWeb.ToolsetLive do
     }
   end
 
-  defp loaded("mcp", %{tools: page}),
-    do: %{servers: for(s <- page.servers, Mcp.unused?(s), do: s.server)}
+  defp loaded("mcp", %{tools: page}) do
+    %{
+      servers: for(s <- page.servers, Mcp.unused?(s), do: s.server),
+      server_costs: Map.new(page.servers, &{&1.server, &1.context_cost})
+    }
+  end
 
   # The answer follows the tab. It reads all rows of the kind, not the page of the table.
   defp kind_answer("skill", data), do: skill_answer(data.kind.rows)
@@ -448,6 +453,7 @@ defmodule GearedWeb.ToolsetLive do
     assign(socket,
       unnamed: page.unnamed,
       reporting: page.reporting,
+      context_sessions: page.context_sessions,
       bucket: page.bucket,
       gap:
         if(kind == "mcp" and not Enum.any?(page.servers, &(&1.calls > 0)),
@@ -599,6 +605,7 @@ defmodule GearedWeb.ToolsetLive do
           kind={@kind}
           unnamed={@unnamed}
           reporting={@reporting}
+          context_sessions={@context_sessions}
           gap={@gap}
           bucket={@bucket}
         />
@@ -916,6 +923,15 @@ defmodule GearedWeb.ToolsetLive do
                   Not collected
               <% end %>
             </td>
+            <td
+              :if={@kind == "mcp"}
+              class={[
+                "py-2.5 pr-4 text-right tabular-nums",
+                !row.context_cost && "text-muted-foreground"
+              ]}
+            >
+              {if row.context_cost, do: GearedWeb.Format.usd(row.context_cost), else: "–"}
+            </td>
             <td class="py-2.5 pr-4 text-right text-muted-foreground">
               {if row.last_used, do: ago(row.last_used), else: "never"}
             </td>
@@ -1104,12 +1120,20 @@ defmodule GearedWeb.ToolsetLive do
   attr :gap, :any, required: true
   attr :bucket, :integer, required: true
   attr :reporting, :integer, required: true
+  attr :context_sessions, :integer, required: true
 
   defp tool_notes(assigns) do
     ~H"""
     <GearedWeb.HealthLive.gap id="mcp-gap" signal={:tool_details} gap={@gap} />
     <p :if={@kind == "mcp"} id="mcp-reporting" class="mt-3 text-xs text-muted-foreground">
       {count(@reporting, "person", "people")} sent a list of installed MCP servers in this period. The Geared client for Claude Code sends this list at each session start. For Codex, the list is the servers in the context sizes that the client sends at each turn end. Only people with a list count as installed.
+    </p>
+    <p
+      :if={@kind == "mcp" and @context_sessions == 0}
+      id="mcp-context-gap"
+      class="mt-3 text-xs text-muted-foreground"
+    >
+      No session in this period sent context sizes, so the context cost of the MCP servers is not known. The Geared client sends them at each turn end of Claude Code and Codex.
     </p>
     <p :if={@unnamed.calls > 0} id="mcp-unnamed" class="mt-3 text-xs text-muted-foreground">
       {count(@unnamed.calls, "MCP call")} in {count(@unnamed.sessions, "session")} {if @unnamed.calls ==
@@ -1129,7 +1153,7 @@ defmodule GearedWeb.ToolsetLive do
         )} of the range, oldest first.
       </p>
       <p :if={@kind == "mcp"}>
-        A person used a server when the server has a call or a hook size in a session of the person. The hooks send the server name also without OTEL_LOG_TOOL_DETAILS=1, so a server can have people who used it and 0 calls. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin.
+        Context cost: the size of the tools of the server in the context, in every request of each session that sent context sizes, at the cache read price. A tool that the agent lists by name only counts its name. A tool that the agent loads counts its full definition in every request, also before it loads, so this part is an upper bound. A person used a server when the server has a call or a hook size in a session of the person. The hooks send the server name also without OTEL_LOG_TOOL_DETAILS=1, so a server can have people who used it and 0 calls. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin.
       </p>
       <p>
         Last used: the last hour with a call or a hook size, from the {Mcp.last_weeks()} weeks before the end of the range.

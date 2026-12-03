@@ -391,35 +391,53 @@ defmodule Geared.Analytics.Trim do
     every request. A skill without a description length has no cost, and
     the finding says when no skill has one.
   - MCP servers: the installed servers that no person used
-    (`Geared.Analytics.Mcp.unused/1`). Geared does not measure the size of
-    their tool definitions yet, so they have no cost.
+    (`Geared.Analytics.Mcp.unused/1`). Their cost is the context cost
+    (`Geared.Analytics.Mcp.context/1`): the size of their tools in every
+    request. A server without context sizes has no cost, and the finding
+    says when no server has one.
 
-  `usd` is the cost of the skills, 0 when it is not known. `loaded` takes
-  the parts that a page has already: `skills` (the skill rows of
-  `Geared.Analytics.Skills.list/1`), `overhead` (`Skills.overhead/1`) and
-  `servers` (`Geared.Analytics.Mcp.unused/1`). The toolset page always shows the finding. `findings/4` (Home and the digest) keeps
-  it only at $1 or more, the floor of the other cost findings.
+  `usd` is the cost of the skills and the servers, 0 when it is not known.
+  `loaded` takes the parts that a page has already: `skills` (the skill
+  rows of `Geared.Analytics.Skills.list/1`), `overhead`
+  (`Skills.overhead/1`), `servers` (`Geared.Analytics.Mcp.unused/1`) and
+  `server_costs` (the `cost` of `Mcp.context/1`). The toolset page always
+  shows the finding. `findings/4` (Home and the digest) keeps it only at
+  $1 or more, the floor of the other cost findings.
   """
   def unused_toolset(filters, loaded \\ %{}) do
-    %{skills: rows, overhead: overhead, servers: servers} =
+    %{skills: rows, overhead: overhead, servers: servers, server_costs: server_costs} =
       Analytics.concurrently(%{
         skills: fn -> loaded[:skills] || Skills.list(filters).skills end,
         overhead: fn -> loaded[:overhead] || Skills.overhead(filters) end,
-        servers: fn -> loaded[:servers] || Mcp.unused(filters) end
+        servers: fn -> loaded[:servers] || Mcp.unused(filters) end,
+        server_costs: fn -> loaded[:server_costs] || Mcp.context(filters).cost end
       })
 
     skills = for s <- rows, s.installed > 0 and s.used == 0, do: s.name
-    costs = for name <- skills, usd = overhead[name], do: usd
-    usd = if costs != [], do: Enum.sum(costs)
+    skill_usd = sum_known(for name <- skills, do: overhead[name])
+    server_usd = sum_known(for name <- servers, do: server_costs[name])
 
     if skills != [] or servers != [] do
       finding(
         "unused-toolset",
         "Installed, but not used: #{unused_names(length(skills), length(servers))}",
-        "#{upcase_first(unused_names(length(skills), length(servers)))} ran 0 times. #{unused_cost(skills, servers, usd)}",
+        "#{upcase_first(unused_names(length(skills), length(servers)))} ran 0 times. " <>
+          Enum.join(
+            unused_cost(skills, skill_usd, "skills", "description length") ++
+              unused_cost(servers, server_usd, "MCP servers", "context size"),
+            " "
+          ),
         view("/toolset", filters, kind: if(skills != [], do: "skill", else: "mcp"))
       )
-      |> cost(usd || 0.0)
+      |> cost((skill_usd || 0.0) + (server_usd || 0.0))
+    end
+  end
+
+  # The sum of the known costs, nil when none is known.
+  defp sum_known(costs) do
+    case Enum.reject(costs, &is_nil/1) do
+      [] -> nil
+      known -> Enum.sum(known)
     end
   end
 
@@ -432,19 +450,13 @@ defmodule Geared.Analytics.Trim do
   defp count(1, noun), do: "1 #{noun}"
   defp count(n, noun), do: "#{n} #{noun}s"
 
-  defp unused_cost([], _servers, _usd),
-    do: "Geared does not measure the context cost of MCP servers yet."
+  defp unused_cost([], _usd, _noun, _size), do: []
 
-  defp unused_cost(_skills, servers, usd) do
-    skills =
-      if usd,
-        do: "The skills cost #{Format.usd(usd)} in context.",
-        else: "The client sent no description length, so the cost of the skills is not known."
+  defp unused_cost(_names, nil, noun, size),
+    do: ["The client sent no #{size}, so the cost of the #{noun} is not known."]
 
-    if servers == [],
-      do: skills,
-      else: skills <> " Geared does not measure the context cost of MCP servers yet."
-  end
+  defp unused_cost(_names, usd, noun, _size),
+    do: ["The #{noun} cost #{Format.usd(usd)} in context."]
 
   # At least 40% of the spend never reached main (`Analytics.waste/1`).
   # The link opens the sessions of all of it.
