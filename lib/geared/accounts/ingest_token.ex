@@ -37,6 +37,7 @@ defmodule Geared.Accounts.IngestToken do
       |> update_change(:name, &String.trim/1)
       |> validate_required([:name])
       |> validate_length(:name, max: 80)
+      |> foreign_key_constraint(:user_id)
 
     {token, changeset}
   end

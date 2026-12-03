@@ -143,10 +143,13 @@ defmodule Geared.Accounts do
   @doc """
   Removes a person and revokes their ingest tokens. The database removes
   the person from a token (`user_id`), so a token that is not revoked
-  would become a token of the org.
+  would become a token of the org. The lock on the person makes a new token
+  of the person wait, and then fail on the foreign key.
   """
   def delete_user(%User{} = user) do
     Repo.transact(fn ->
+      Repo.all(from u in User, where: u.id == ^user.id, lock: "FOR UPDATE", select: u.id)
+
       Repo.update_all(
         from(t in IngestToken, where: t.user_id == ^user.id and is_nil(t.revoked_at)),
         set: [revoked_at: DateTime.utc_now(:second)]
