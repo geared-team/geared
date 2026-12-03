@@ -126,6 +126,71 @@ defmodule Geared.Analytics.McpTest do
     assert Geared.Analytics.tool_sessions(filters(), "mcp__github__create_pr") == ["m1"]
   end
 
+  # A Claude Code session start of `email` that lists the MCP servers
+  # `servers`, and a hook size for each tool name of `sized`.
+  defp hooks(id, team, email, at, servers, sized) do
+    headers = %{
+      "x-geared-agent" => "claude_code",
+      "x-geared-team" => team,
+      "x-geared-time" => "#{DateTime.to_unix(at)}"
+    }
+
+    Ingest.hook(
+      %{
+        "session_id" => id,
+        "user_email" => email,
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{
+          "mcp_servers" => Enum.map(servers, &%{"name" => &1, "scope" => "user"})
+        }
+      },
+      headers
+    )
+
+    for {tool, i} <- Enum.with_index(sized) do
+      Ingest.hook(
+        %{
+          "session_id" => id,
+          "user_email" => email,
+          "hook_event_name" => "PostToolUse",
+          "tool_use_id" => "#{id}-h#{i}",
+          "tool_name" => tool,
+          "tool_result_bytes" => 500
+        },
+        headers
+      )
+    end
+  end
+
+  test "a server is used with a call or a hook size, and installed from the lists" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    # Ana calls github with the tool details. Her Granola call has no
+    # details, so only the hook names the server.
+    session("i1", "web", "ana@acme.com", at, [{"github", "get_issue", true, 400}, :unnamed])
+
+    hooks("i1", "web", "ana@acme.com", at, ["github", "claude.ai Granola", "linear"], [
+      "mcp__claude_ai_Granola__list_meetings"
+    ])
+
+    # Bo lists linear and uses nothing. Cy uses sentry with no list.
+    hooks("i2", "web", "bo@acme.com", at, ["linear"], [])
+    session("i3", "web", "cy@acme.com", at, [{"sentry", "issues", true, 400}])
+
+    page = Mcp.page(filters())
+    servers = Map.new(page.servers, &{&1.server, &1})
+
+    assert %{installed: 1, people: 1, calls: 1, sessions: 1} = servers["github"]
+    assert %{installed: 1, people: 1, calls: 0, sessions: 1} = servers["claude_ai_Granola"]
+    assert %{installed: 2, people: 0, calls: 0, sessions: 0, last_used: nil} = servers["linear"]
+    assert %{installed: 0, people: 1} = servers["sentry"]
+    assert %DateTime{} = servers["claude_ai_Granola"].last_used
+    assert page.reporting == 2
+
+    assert Mcp.session_ids(filters(), "claude_ai_Granola") == ["i1"]
+    assert Mcp.page(filters(["api"])).servers == []
+  end
+
   test "a window longer than a month has weekly buckets, and a long window has fewer bars" do
     until = DateTime.utc_now()
     window = &%{since: DateTime.add(until, -&1), until: until}

@@ -186,11 +186,44 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert GearedWeb.ToolsetLive.skill_answer([skill.("deploy", 2, 0, 0)]) ==
              "No skill ran in this period. 1 installed skill did not run."
 
+    server = fn name, calls, failures, installed, people ->
+      %{server: name, calls: calls, failures: failures, installed: installed, people: people}
+    end
+
     assert GearedWeb.ToolsetLive.mcp_answer([
-             %{server: "github", calls: 10, failures: 1},
-             %{server: "linear", calls: 4, failures: 2}
+             server.("github", 10, 1, 2, 2),
+             server.("linear", 4, 2, 0, 1),
+             server.("sentry", 0, 0, 3, 0)
            ]) ==
-             "The MCP server linear had the most failures: 2 of 4 calls (50.0%). All MCP servers: 3 of 14 calls failed (21.4%)."
+             "The MCP server linear had the most failures: 2 of 4 calls (50.0%). All MCP servers: 3 of 14 calls failed (21.4%). 1 installed MCP server was not used."
+  end
+
+  test "an installed MCP server without a use shows Not used", %{conn: conn} do
+    tool_session("n1", "ana@acme.com", [{"mcp__github__get_issue", true, nil}])
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "n1",
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{
+          "mcp_servers" => [
+            %{"name" => "github", "scope" => "user"},
+            %{"name" => "linear", "scope" => "project"}
+          ]
+        }
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-team" => "web",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3600))}"
+      }
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=mcp")
+
+    assert has_element?(view, "#toolset-table-linear-unused", "Not used")
+    refute has_element?(view, "#toolset-table-github-unused")
+    assert has_element?(view, "#answer-text", "1 installed MCP server was not used.")
   end
 
   test "the kind switch changes the charts and the table in place", %{conn: conn} do

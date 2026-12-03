@@ -8,7 +8,8 @@ defmodule GearedWeb.ToolsetLive do
   2. The answer follows the kind. Tools (`answer/2`): the tool with the
      most failures and its base, and the failure rate of all tools against
      the period before, from `Geared.Analytics.tool_results/1`. MCP servers
-     (`mcp_answer/1`): the server with the most failures. Skills
+     (`mcp_answer/1`): the server with the most failures, and the
+     installed servers that nobody used. Skills
      (`skill_answer/1`): the skill with the most runs and the installed
      skills that did not run. One freshness line.
   3. A kind switch (`kind`: `tool`, `mcp` or `skill`) and the charts of
@@ -65,33 +66,45 @@ defmodule GearedWeb.ToolsetLive do
     ]
   end
 
-  def columns(kind) do
-    names =
-      if kind == "mcp",
-        do: [
-          %{key: "server", label: "MCP server", numeric: false, csv: & &1.server},
-          %{key: "tools", label: "Tools", numeric: true, csv: & &1.tools}
-        ],
-        else: [
-          %{key: "tool", label: "Tool", numeric: false, csv: & &1.tool},
-          %{key: "server", label: "MCP server", numeric: false, csv: & &1.server}
-        ]
-
-    names ++
+  def columns("mcp") do
+    [
+      %{key: "server", label: "MCP server", numeric: false, csv: & &1.server},
+      %{key: "tools", label: "Tools", numeric: true, csv: & &1.tools},
+      %{key: "installed", label: "People who installed it", numeric: true, csv: & &1.installed},
+      %{key: "people", label: "People who used it", numeric: true, csv: & &1.people}
+    ] ++
+      call_columns() ++
       [
-        %{key: "calls", label: Metrics.name(:tool_calls), numeric: true, csv: & &1.calls},
-        %{key: "failures", label: "Failures", numeric: true, csv: & &1.failures},
-        %{
-          key: "rate",
-          label: Metrics.name(:tool_failure_rate),
-          numeric: true,
-          csv: &rate/1,
-          sort: &rate/1
-        },
-        %{key: "sessions", label: "Sessions", numeric: true, csv: & &1.sessions},
-        %{key: "people", label: "People", numeric: true, csv: & &1.people},
-        %{key: "cost", label: "#{Metrics.name(:result_cost)}, USD", numeric: true, csv: & &1.cost}
+        cost_column(),
+        %{key: "last_used", label: "Last used", numeric: true, csv: & &1.last_used}
       ]
+  end
+
+  def columns(_kind) do
+    [
+      %{key: "tool", label: "Tool", numeric: false, csv: & &1.tool},
+      %{key: "server", label: "MCP server", numeric: false, csv: & &1.server}
+    ] ++
+      call_columns() ++
+      [%{key: "people", label: "People", numeric: true, csv: & &1.people}, cost_column()]
+  end
+
+  defp cost_column,
+    do: %{key: "cost", label: "#{Metrics.name(:result_cost)}, USD", numeric: true, csv: & &1.cost}
+
+  defp call_columns do
+    [
+      %{key: "calls", label: Metrics.name(:tool_calls), numeric: true, csv: & &1.calls},
+      %{key: "failures", label: "Failures", numeric: true, csv: & &1.failures},
+      %{
+        key: "rate",
+        label: Metrics.name(:tool_failure_rate),
+        numeric: true,
+        csv: &rate/1,
+        sort: &rate/1
+      },
+      %{key: "sessions", label: "Sessions", numeric: true, csv: & &1.sessions}
+    ]
   end
 
   @doc "All rows of the table of the kind of `params`, for the CSV export."
@@ -165,9 +178,18 @@ defmodule GearedWeb.ToolsetLive do
   @doc """
   The answer of the MCP servers tab, from the server rows of
   `Geared.Analytics.Mcp.page/1`: the server with the most failures with
-  its base, and the failures of all MCP servers.
+  its base, the failures of all MCP servers, and the installed servers
+  that nobody used.
   """
   def mcp_answer(servers) do
+    case Enum.count(servers, &(&1.installed > 0 and &1.people == 0)) do
+      0 -> failures_answer(servers)
+      1 -> "#{failures_answer(servers)} 1 installed MCP server was not used."
+      n -> "#{failures_answer(servers)} #{Table.count(n)} installed MCP servers were not used."
+    end
+  end
+
+  defp failures_answer(servers) do
     calls = Enum.sum_by(servers, & &1.calls)
     failures = Enum.sum_by(servers, & &1.failures)
     top = Enum.max_by(servers, &{&1.failures, &1.calls}, fn -> nil end)
@@ -329,9 +351,10 @@ defmodule GearedWeb.ToolsetLive do
 
     assign(socket,
       unnamed: page.unnamed,
+      reporting: page.reporting,
       bucket: page.bucket,
       gap:
-        if(kind == "mcp" and page.servers == [],
+        if(kind == "mcp" and not Enum.any?(page.servers, &(&1.calls > 0)),
           do: Geared.Analytics.Health.gap(filters, :tool_details)
         ),
       failure_bars:
@@ -475,6 +498,7 @@ defmodule GearedWeb.ToolsetLive do
           :if={@kind != "skill"}
           kind={@kind}
           unnamed={@unnamed}
+          reporting={@reporting}
           gap={@gap}
           bucket={@bucket}
         />
@@ -704,6 +728,27 @@ defmodule GearedWeb.ToolsetLive do
             <%= if @kind == "mcp" do %>
               <td class="py-2.5 pr-4 font-medium">{row.server}</td>
               <td class="py-2.5 pr-4 text-right tabular-nums">{row.tools}</td>
+              <td class="py-2.5 pr-4 text-right tabular-nums">
+                <span
+                  :if={row.installed == 0}
+                  id={"#{@id}-#{dom(row)}-unlisted"}
+                  class="text-muted-foreground"
+                  title="No list of these people names it: a server of a plugin, or a client that sends no list."
+                >
+                  Not in a list
+                </span>
+                <span :if={row.installed > 0}>{Table.count(row.installed)}</span>
+              </td>
+              <td class="py-2.5 pr-4 text-right tabular-nums">
+                {Table.count(row.people)}
+                <span
+                  :if={row.installed > 0 and row.people == 0}
+                  id={"#{@id}-#{dom(row)}-unused"}
+                  class="ml-1 rounded bg-warning/15 px-1.5 py-0.5 text-warning"
+                >
+                  Not used
+                </span>
+              </td>
             <% else %>
               <td class="py-2.5 pr-4 font-medium">{row.tool}</td>
               <td class="py-2.5 pr-4 text-muted-foreground">{row.server || "–"}</td>
@@ -739,16 +784,23 @@ defmodule GearedWeb.ToolsetLive do
               />
             </td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.sessions)}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.people)}</td>
+            <td :if={@kind != "mcp"} class="py-2.5 pr-4 text-right tabular-nums">
+              {Table.count(row.people)}
+            </td>
             <td class={["py-2.5 pr-4 text-right tabular-nums", !row.cost && "text-muted-foreground"]}>
               <%= cond do %>
                 <% row.cost -> %>
                   {Metrics.format(:result_cost, row.cost)}
                 <% row.tokens -> %>
                   <span title="No model of these sessions has a list price.">No price</span>
+                <% row.calls == 0 -> %>
+                  –
                 <% true -> %>
                   Not collected
               <% end %>
+            </td>
+            <td :if={@kind == "mcp"} class="py-2.5 pr-4 text-right text-muted-foreground">
+              {if row.last_used, do: ago(row.last_used), else: "never"}
             </td>
             <td class="py-2.5">
               <PeopleViz.sparkline
@@ -876,10 +928,14 @@ defmodule GearedWeb.ToolsetLive do
   attr :unnamed, :map, required: true
   attr :gap, :any, required: true
   attr :bucket, :integer, required: true
+  attr :reporting, :integer, required: true
 
   defp tool_notes(assigns) do
     ~H"""
     <GearedWeb.HealthLive.gap id="mcp-gap" signal={:tool_details} gap={@gap} />
+    <p :if={@kind == "mcp"} id="mcp-reporting" class="mt-3 text-xs text-muted-foreground">
+      {count(@reporting, "person", "people")} sent a list of installed MCP servers in this period. Only the Geared client for Claude Code sends this list, and only people with a list count as installed.
+    </p>
     <p :if={@unnamed.calls > 0} id="mcp-unnamed" class="mt-3 text-xs text-muted-foreground">
       {count(@unnamed.calls, "MCP call")} in {count(@unnamed.sessions, "session")} {if @unnamed.calls ==
                                                                                          1,
@@ -896,6 +952,9 @@ defmodule GearedWeb.ToolsetLive do
         )}. "Not collected": no call sent a result size. The trend shows the calls of each {bucket(
           @bucket
         )} of the range, oldest first.
+      </p>
+      <p :if={@kind == "mcp"}>
+        A person used a server when the server has a call or a hook size in a session of the person. The hooks send the server name also without OTEL_LOG_TOOL_DETAILS=1, so a server can have people who used it and 0 calls. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin. The last use is from the {Mcp.last_weeks()} weeks before the end of the range.
       </p>
     </.how>
     """

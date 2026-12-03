@@ -476,6 +476,16 @@ Without `OTEL_LOG_TOOL_DETAILS=1`, Claude Code sends a placeholder (`custom_skil
 - **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, with a 90% band. A delivery is a merged pull request with the session as its first link, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
 - **Skills of each person:** the installed skills, the runs and the installed skills without a run. Leads and admins see each person. A member sees only their own row.
 
+## MCP servers
+
+The toolset page (`/toolset?kind=mcp`) shows which MCP servers people have installed, which servers they use, and how often the calls fail.
+
+- **Installed:** at each `SessionStart`, the Geared client for Claude Code sends the names of the MCP servers (see "The Geared client"). A person has a server installed when a session start in the period lists it. Only people whose client sent the list count, and the page says how many people did.
+- **Used:** a person used a server when a session of the person has a call or a hook size of a tool `mcp__<server>__<tool>`. The hooks send this name also without `OTEL_LOG_TOOL_DETAILS=1`. So a server can have people who used it and 0 calls: the calls and the failures come from OpenTelemetry only.
+- **Names:** Claude Code changes each character of a server name that is not a letter, a digit, `_` or `-` to `_` in the tool names. Geared does the same to the names of the lists, so `claude.ai Granola` in a list is the server `claude_ai_Granola` of the calls.
+- **Not used:** a server that people installed and nobody used. **Not in a list:** a server that people used and no list names, for example a server of a plugin.
+- **Last used:** the last hour with a use, from the 13 weeks before the end of the period.
+
 ## Interactive and autonomous sessions
 
 Geared marks each session as interactive (a person works in it) or autonomous (an agent runs alone, for example `claude -p`, `codex exec`, an Agent SDK app or a CI job). One function, `Geared.Analytics.Modes.classify/1`, applies the rule in this order:
@@ -978,7 +988,7 @@ Cost:
 Improve:
 
 - **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice or a skill, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
-- **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers and skills, each with the most failures or the most use, the highest cost and one table (see "Skills").
+- **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers and skills, each with the most failures or the most use, the highest cost and one table (see "Skills" and "MCP servers").
 - **Permissions (`/permissions`):** which tool calls wait for an approval by hand? The tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Changes (`/changes`):** did our change help? The changes that people marked, the numbers before and after the selected change, and its impact by week (see "Changes: before and after").
 
