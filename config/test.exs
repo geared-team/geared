@@ -5,11 +5,16 @@ import Config
 # The MIX_TEST_PARTITION environment variable can be used
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
+#
+# Each checkout, such as a git worktree, has its own test database. All
+# connections to one database share the rollup lock and the unique indexes,
+# so two test runs on one database can make each other fail.
 config :geared, Geared.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
-  database: "geared_test#{System.get_env("MIX_TEST_PARTITION")}",
+  database:
+    "geared_test_#{:erlang.phash2(Path.expand("..", __DIR__))}#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2,
   # Async LiveView tests share one PubSub topic, so a page can reload while
