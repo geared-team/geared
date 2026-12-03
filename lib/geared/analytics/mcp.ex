@@ -85,8 +85,9 @@ defmodule Geared.Analytics.Mcp do
   `__` after `server_name/1` ("Linear (prod)" is `Linear__prod_`), so the
   longest listed name that the tool name starts with (`mcp__<name>__`) is
   the server. Without one, the server is the part before the next `__`.
-  The server is empty for the placeholder of Claude Code and null for a
-  tool that is not an MCP tool. Every reader of this module and
+  A name needs a tool part after the server, as `parse/1`. The server is
+  empty for the placeholder of Claude Code and null for a tool that is not
+  an MCP tool. Every reader of this module and
   `Geared.Analytics.ToolFailures` takes the server from here.
   """
   def server_sql(column, n) do
@@ -96,9 +97,10 @@ defmodule Geared.Analytics.Mcp do
     CASE
       WHEN #{column} = '#{@placeholder}' THEN ''
       WHEN starts_with(#{column}, 'mcp__') THEN coalesce(
-        (SELECT k FROM unnest($#{n}::text[]) k WHERE starts_with(#{tool}, 'mcp__' || k || '__')
+        (SELECT k FROM unnest($#{n}::text[]) k
+          WHERE starts_with(#{tool}, 'mcp__' || k || '__') AND length(#{tool}) > length(k) + 7
           ORDER BY length(k) DESC LIMIT 1),
-        nullif(split_part(#{tool}, '__', 2), ''))
+        CASE WHEN split_part(#{tool}, '__', 3) <> '' THEN nullif(split_part(#{tool}, '__', 2), '') END)
     END
     """
   end

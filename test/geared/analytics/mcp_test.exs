@@ -298,6 +298,31 @@ defmodule Geared.Analytics.McpTest do
     assert Mcp.unused(filters()) == []
   end
 
+  test "a tool name without a tool part after the server is not an MCP tool" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    # The code of an exec call can name tools.mcp__docs, and a hook can
+    # send mcp__notes__. Neither has a tool.
+    hooks("e1", "web", "ana@acme.com", at, ["notes"], ["mcp__notes__"])
+
+    Ingest.hook(
+      %{
+        "session_id" => "e2",
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "call_1",
+        "tool_name" => "exec",
+        "tool_result_bytes" => 6,
+        "mcp_tools" => %{"mcp__docs" => 1}
+      },
+      %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+
+    page = Mcp.page(filters())
+    assert [%{server: "notes", people: 0}] = page.servers
+    assert %{server: nil} = Enum.find(page.tools, &(&1.name == "mcp__docs"))
+    assert %{server: nil} = Enum.find(page.tools, &(&1.name == "mcp__notes__"))
+  end
+
   # The body that geared-cli queues for the session end of its
   # tests/fixtures/codex_rollout.jsonl (`geared::queue_event`).
   @codex_end ~S({"session_id":"s1","hook_event_name":"SessionEnd","geared_context":{"mcp_servers":[{"name":"docs","listed_tools":0,"loaded_tools":1,"listed_bytes":46,"loaded_bytes":147,"deferred":true},{"name":"acme__wiki","listed_tools":0,"loaded_tools":1,"listed_bytes":32,"loaded_bytes":78,"deferred":true},{"name":"plain","listed_tools":0,"loaded_tools":0,"listed_bytes":15,"loaded_bytes":0,"deferred":true}],"skills":[{"name":"team:review","listed_bytes":85},{"name":"alpha","listed_bytes":81}]}})
