@@ -265,10 +265,8 @@ defmodule Geared.Ingest.Normalize do
   # connected, disconnected or failed to connect. `status` is `connected`,
   # `disconnected` or `failed` (Claude Code monitoring docs). `server` has
   # the characters of the server part of a tool name (`mcp_name/2`), and
-  # Claude Code sends it only with OTEL_LOG_TOOL_DETAILS=1. `plugin` is the
-  # plugin of the server, "third-party" for a plugin that is not from
-  # Anthropic when the details are off. Geared keeps `error_code` and drops
-  # `error`, which is free text.
+  # Claude Code sends it only with OTEL_LOG_TOOL_DETAILS=1. Geared keeps
+  # `error_code` and drops `error`, which is free text.
   # test/support/fixtures/claude_mcp_capture.json is a real capture.
   defp event_kind("claude_code.mcp_server_connection", a) do
     server = a["server_name"]
@@ -277,7 +275,6 @@ defmodule Geared.Ingest.Normalize do
      compact(%{
        "status" => blank_to_nil(a["status"]),
        "server" => if(present?(server), do: mcp_part(server)),
-       "plugin" => if(a["is_plugin"] in [true, "true"], do: blank_to_nil(a["plugin.name"])),
        "duration_ms" => nil_or_int(a["duration_ms"]),
        "error_code" => blank_to_nil(a["error_code"])
      })}

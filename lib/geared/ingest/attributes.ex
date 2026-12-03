@@ -131,14 +131,12 @@ defmodule Geared.Ingest.Attributes do
     "status_code",
     "http.response.status_code",
 
-    # MCP server connections (Normalize.event_kind/2 mcp_server_connection,
-    # Geared.Analytics.Mcp.connection_failures/1): the status, the server,
-    # the plugin of the server and the error code. The error message is
-    # free text, so Geared drops it.
+    # MCP server connections (Normalize.event_kind/2 mcp_server_connection):
+    # the status and the server (Geared.Analytics.Mcp.connection_failures/1)
+    # and the error code (the session page). The error message is free
+    # text, so Geared drops it.
     "status",
     "server_name",
-    "is_plugin",
-    "plugin.name",
     "error_code",
 
     # Codex session start (Normalize.event_kind/2 conversation_starts, and

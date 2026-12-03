@@ -356,7 +356,9 @@ defmodule GearedWeb.SessionLive do
     do: d |> Map.get("parts", %{}) |> Map.keys() |> Enum.sort() |> Enum.join(", ")
 
   defp details(%{kind: "mcp_connection", data: d}),
-    do: "#{d["server"] || "a server without a name"}: #{d["status"]}"
+    do:
+      "#{d["server"] || "a server without a name"}: #{d["status"]}" <>
+        if(d["error_code"], do: " (#{d["error_code"]})", else: "")
 
   defp details(%{data: d}),
     do:
