@@ -5,8 +5,10 @@ defmodule Geared.Analytics.Subagents do
   - Spend and tokens: the requests of the subagent thread in
     `session_hour_models` (`thread` is `subagent`), by `agent_type`. The
     type comes from OpenTelemetry (`Geared.Ingest.Normalize.thread/1`).
-    Claude Code sends the name of a custom agent as `custom`, so all custom
-    agents share one row. A request without a type has the type nil.
+    Claude Code 2.1.335 sends the name of a custom agent in `agent.name`
+    (test/support/fixtures/claude_mcp_capture.json). A request with only
+    the query source `agent:custom` has the type `custom`. A request
+    without a type has the type nil.
   - Sessions and people: the main sessions and the people with a request
     of the type.
   - Share of session spend: the spend of the type, divided by the whole
@@ -16,7 +18,7 @@ defmodule Geared.Analytics.Subagents do
   - Runs: the distinct `agent_id` of the `SubagentStart` hook rows. Only
     the hook sends them. The type of a run is the type of a request with
     the same `agent_id`, so a run and its spend land on one row: the hook
-    sends the real name of a custom agent, and OpenTelemetry sends
+    sends the real name of a custom agent, and a request can have only
     `custom`. A run without such a request keeps the type of the hook.
   - Cost per run: the spend of the type in the main sessions with a
     `SubagentStart` row, divided by the runs. A session without the hook

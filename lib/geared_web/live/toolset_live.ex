@@ -612,7 +612,7 @@ defmodule GearedWeb.ToolsetLive do
         <.skill_notes :if={@kind == "skill"} a={@a} coverage={@coverage} />
         <.how :if={@kind == "subagent"} id="subagents-how">
           <p>
-            A row is one type of subagent, from the requests of the subagents. Claude Code sends the name of a custom agent as "custom", so all custom agents share one row. Share of session spend: the spend of the subagent, divided by the whole spend of the sessions that used it. A run is one start of a subagent, from the SubagentStart hook. Cost per run uses only the sessions that sent this hook. Cache read share: the cache reads of all input tokens.
+            A row is one type of subagent, from the requests of the subagents. A custom agent has its own row when Claude Code sends its name. Requests that say only "custom" share the row "custom". Share of session spend: the spend of the subagent, divided by the whole spend of the sessions that used it. A run is one start of a subagent, from the SubagentStart hook. Cost per run uses only the sessions that sent this hook. Cache read share: the cache reads of all input tokens.
           </p>
         </.how>
       </.card>

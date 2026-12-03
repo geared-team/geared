@@ -365,7 +365,8 @@ defmodule Geared.Ingest.Normalize do
 
   The server and the tool keep letters, digits, `_` and `-`, and the other
   characters become `_`, as Claude Code does, so the names of the hooks
-  and of OpenTelemetry match. No capture of an MCP call exists yet.
+  and of OpenTelemetry match. test/support/fixtures/claude_mcp_capture.json
+  is a real capture of Claude Code 2.1.335 with both names.
   """
   def tool_name(a) do
     with json when is_binary(json) <- a["tool_parameters"],

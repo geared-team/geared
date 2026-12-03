@@ -498,7 +498,7 @@ The toolset page (`/toolset?kind=mcp`) shows which MCP servers people have insta
 
 The toolset page (`/toolset?kind=subagent`) shows the spend of each type of subagent.
 
-- **Type:** the type of the subagent requests in OpenTelemetry, for example `Explore`. Claude Code sends the name of a custom agent as `custom`, so all custom agents share one row.
+- **Type:** the type of the subagent requests in OpenTelemetry, for example `Explore`. A custom agent has its own row when Claude Code sends its name in `agent.name`, as 2.1.335 does. Requests that say only `custom` share the row `custom`.
 - **Spend, requests and tokens:** the requests of the subagent thread. **Share of session spend:** the spend of the type, divided by the whole spend of the sessions that used it.
 - **Runs:** the starts of the type in the `SubagentStart` hook. **Cost per run:** the spend of the type in the sessions that sent this hook, divided by the runs. A session without the hook stays out of the cost per run.
 - **Cache read share:** the cache read tokens of all input tokens.

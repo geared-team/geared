@@ -1,0 +1,1677 @@
+{
+  "logs": [
+    {
+      "resourceLogs": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "claude-code"
+                }
+              }
+            ]
+          },
+          "scopeLogs": [
+            {
+              "scope": {
+                "name": "claude_code"
+              },
+              "logRecords": [
+                {
+                  "timeUnixNano": "946684801000000000",
+                  "body": {
+                    "stringValue": "claude_code.mcp_server_connection"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "mcp_server_connection"
+                      }
+                    },
+                    {
+                      "key": "server_name",
+                      "value": {
+                        "stringValue": "sample"
+                      }
+                    },
+                    {
+                      "key": "status",
+                      "value": {
+                        "stringValue": "connected"
+                      }
+                    },
+                    {
+                      "key": "duration_ms",
+                      "value": {
+                        "stringValue": "59"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684802000000000",
+                  "body": {
+                    "stringValue": "claude_code.user_prompt"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "user_prompt"
+                      }
+                    },
+                    {
+                      "key": "prompt_length",
+                      "value": {
+                        "stringValue": "20"
+                      }
+                    },
+                    {
+                      "key": "prompt.id",
+                      "value": {
+                        "stringValue": "synthetic-prompt-1"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resourceLogs": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "claude-code"
+                }
+              }
+            ]
+          },
+          "scopeLogs": [
+            {
+              "scope": {
+                "name": "claude_code"
+              },
+              "logRecords": [
+                {
+                  "timeUnixNano": "946684803000000000",
+                  "body": {
+                    "stringValue": "claude_code.api_request"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "api_request"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-1"
+                      }
+                    },
+                    {
+                      "key": "model",
+                      "value": {
+                        "stringValue": "claude-sonnet-4-5"
+                      }
+                    },
+                    {
+                      "key": "input_tokens",
+                      "value": {
+                        "intValue": 1000
+                      }
+                    },
+                    {
+                      "key": "output_tokens",
+                      "value": {
+                        "intValue": 100
+                      }
+                    },
+                    {
+                      "key": "cache_read_tokens",
+                      "value": {
+                        "intValue": 500
+                      }
+                    },
+                    {
+                      "key": "cost_usd",
+                      "value": {
+                        "stringValue": "0.005"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684804000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_decision"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_decision"
+                      }
+                    },
+                    {
+                      "key": "decision",
+                      "value": {
+                        "stringValue": "accept"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "Skill"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-1"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-1"
+                      }
+                    },
+                    {
+                      "key": "tool_parameters",
+                      "value": {
+                        "stringValue": "{\"skill_name\":\"sample-skill\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684805000000000",
+                  "body": {
+                    "stringValue": "claude_code.skill_activated"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "skill_activated"
+                      }
+                    },
+                    {
+                      "key": "skill.name",
+                      "value": {
+                        "stringValue": "sample-skill"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684806000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_result"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_result"
+                      }
+                    },
+                    {
+                      "key": "success",
+                      "value": {
+                        "stringValue": "true"
+                      }
+                    },
+                    {
+                      "key": "duration_ms",
+                      "value": {
+                        "stringValue": "25"
+                      }
+                    },
+                    {
+                      "key": "tool_input_size_bytes",
+                      "value": {
+                        "stringValue": "32"
+                      }
+                    },
+                    {
+                      "key": "tool_result_size_bytes",
+                      "value": {
+                        "stringValue": "128"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "Skill"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-1"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-1"
+                      }
+                    },
+                    {
+                      "key": "tool_parameters",
+                      "value": {
+                        "stringValue": "{\"skill_name\":\"sample-skill\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684807000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_decision"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_decision"
+                      }
+                    },
+                    {
+                      "key": "decision",
+                      "value": {
+                        "stringValue": "accept"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "ToolSearch"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-2"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-1"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684809000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_result"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_result"
+                      }
+                    },
+                    {
+                      "key": "success",
+                      "value": {
+                        "stringValue": "true"
+                      }
+                    },
+                    {
+                      "key": "duration_ms",
+                      "value": {
+                        "stringValue": "25"
+                      }
+                    },
+                    {
+                      "key": "tool_input_size_bytes",
+                      "value": {
+                        "stringValue": "32"
+                      }
+                    },
+                    {
+                      "key": "tool_result_size_bytes",
+                      "value": {
+                        "stringValue": "128"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "ToolSearch"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-2"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-1"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resourceLogs": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "claude-code"
+                }
+              }
+            ]
+          },
+          "scopeLogs": [
+            {
+              "scope": {
+                "name": "claude_code"
+              },
+              "logRecords": [
+                {
+                  "timeUnixNano": "946684810000000000",
+                  "body": {
+                    "stringValue": "claude_code.api_request"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "api_request"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-2"
+                      }
+                    },
+                    {
+                      "key": "model",
+                      "value": {
+                        "stringValue": "claude-sonnet-4-5"
+                      }
+                    },
+                    {
+                      "key": "input_tokens",
+                      "value": {
+                        "intValue": 1000
+                      }
+                    },
+                    {
+                      "key": "output_tokens",
+                      "value": {
+                        "intValue": 100
+                      }
+                    },
+                    {
+                      "key": "cache_read_tokens",
+                      "value": {
+                        "intValue": 500
+                      }
+                    },
+                    {
+                      "key": "cost_usd",
+                      "value": {
+                        "stringValue": "0.005"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684811000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_decision"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_decision"
+                      }
+                    },
+                    {
+                      "key": "decision",
+                      "value": {
+                        "stringValue": "accept"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "mcp_tool"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-3"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-2"
+                      }
+                    },
+                    {
+                      "key": "tool_parameters",
+                      "value": {
+                        "stringValue": "{\"mcp_server_name\":\"sample\",\"mcp_tool_name\":\"lookup\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684813000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_result"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_result"
+                      }
+                    },
+                    {
+                      "key": "success",
+                      "value": {
+                        "stringValue": "true"
+                      }
+                    },
+                    {
+                      "key": "duration_ms",
+                      "value": {
+                        "stringValue": "25"
+                      }
+                    },
+                    {
+                      "key": "tool_input_size_bytes",
+                      "value": {
+                        "stringValue": "32"
+                      }
+                    },
+                    {
+                      "key": "tool_result_size_bytes",
+                      "value": {
+                        "stringValue": "128"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "mcp_tool"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-3"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-2"
+                      }
+                    },
+                    {
+                      "key": "tool_parameters",
+                      "value": {
+                        "stringValue": "{\"mcp_server_name\":\"sample\",\"mcp_tool_name\":\"lookup\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684814000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_decision"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_decision"
+                      }
+                    },
+                    {
+                      "key": "decision",
+                      "value": {
+                        "stringValue": "accept"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "Agent"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-4"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-2"
+                      }
+                    },
+                    {
+                      "key": "tool_parameters",
+                      "value": {
+                        "stringValue": "{\"subagent_type\":\"synthetic-reviewer\"}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684816000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_result"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_result"
+                      }
+                    },
+                    {
+                      "key": "success",
+                      "value": {
+                        "stringValue": "true"
+                      }
+                    },
+                    {
+                      "key": "duration_ms",
+                      "value": {
+                        "stringValue": "25"
+                      }
+                    },
+                    {
+                      "key": "tool_input_size_bytes",
+                      "value": {
+                        "stringValue": "32"
+                      }
+                    },
+                    {
+                      "key": "tool_result_size_bytes",
+                      "value": {
+                        "stringValue": "128"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "Agent"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-4"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-2"
+                      }
+                    },
+                    {
+                      "key": "tool_parameters",
+                      "value": {
+                        "stringValue": "{\"subagent_type\":\"synthetic-reviewer\"}"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resourceLogs": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "claude-code"
+                }
+              }
+            ]
+          },
+          "scopeLogs": [
+            {
+              "scope": {
+                "name": "claude_code"
+              },
+              "logRecords": [
+                {
+                  "timeUnixNano": "946684818000000000",
+                  "body": {
+                    "stringValue": "claude_code.api_request"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "api_request"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-3"
+                      }
+                    },
+                    {
+                      "key": "model",
+                      "value": {
+                        "stringValue": "claude-sonnet-4-5"
+                      }
+                    },
+                    {
+                      "key": "input_tokens",
+                      "value": {
+                        "intValue": 1000
+                      }
+                    },
+                    {
+                      "key": "output_tokens",
+                      "value": {
+                        "intValue": 100
+                      }
+                    },
+                    {
+                      "key": "cache_read_tokens",
+                      "value": {
+                        "intValue": 500
+                      }
+                    },
+                    {
+                      "key": "cost_usd",
+                      "value": {
+                        "stringValue": "0.005"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684820000000000",
+                  "body": {
+                    "stringValue": "claude_code.api_request"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "api_request"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-4"
+                      }
+                    },
+                    {
+                      "key": "model",
+                      "value": {
+                        "stringValue": "claude-sonnet-4-5"
+                      }
+                    },
+                    {
+                      "key": "input_tokens",
+                      "value": {
+                        "intValue": 1000
+                      }
+                    },
+                    {
+                      "key": "output_tokens",
+                      "value": {
+                        "intValue": 100
+                      }
+                    },
+                    {
+                      "key": "cache_read_tokens",
+                      "value": {
+                        "intValue": 500
+                      }
+                    },
+                    {
+                      "key": "cost_usd",
+                      "value": {
+                        "stringValue": "0.005"
+                      }
+                    },
+                    {
+                      "key": "agent_id",
+                      "value": {
+                        "stringValue": "synthetic-child"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "synthetic-reviewer"
+                      }
+                    },
+                    {
+                      "key": "query_source",
+                      "value": {
+                        "stringValue": "agent:custom"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684821000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_decision"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_decision"
+                      }
+                    },
+                    {
+                      "key": "decision",
+                      "value": {
+                        "stringValue": "accept"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "mcp_tool"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-5"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-4"
+                      }
+                    },
+                    {
+                      "key": "tool_parameters",
+                      "value": {
+                        "stringValue": "{\"mcp_server_name\":\"sample\",\"mcp_tool_name\":\"lookup\"}"
+                      }
+                    },
+                    {
+                      "key": "agent_id",
+                      "value": {
+                        "stringValue": "synthetic-child"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684823000000000",
+                  "body": {
+                    "stringValue": "claude_code.tool_result"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "tool_result"
+                      }
+                    },
+                    {
+                      "key": "success",
+                      "value": {
+                        "stringValue": "true"
+                      }
+                    },
+                    {
+                      "key": "duration_ms",
+                      "value": {
+                        "stringValue": "25"
+                      }
+                    },
+                    {
+                      "key": "tool_input_size_bytes",
+                      "value": {
+                        "stringValue": "32"
+                      }
+                    },
+                    {
+                      "key": "tool_result_size_bytes",
+                      "value": {
+                        "stringValue": "128"
+                      }
+                    },
+                    {
+                      "key": "tool_name",
+                      "value": {
+                        "stringValue": "mcp_tool"
+                      }
+                    },
+                    {
+                      "key": "tool_use_id",
+                      "value": {
+                        "stringValue": "synthetic-call-5"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-4"
+                      }
+                    },
+                    {
+                      "key": "tool_parameters",
+                      "value": {
+                        "stringValue": "{\"mcp_server_name\":\"sample\",\"mcp_tool_name\":\"lookup\"}"
+                      }
+                    },
+                    {
+                      "key": "agent_id",
+                      "value": {
+                        "stringValue": "synthetic-child"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resourceLogs": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "claude-code"
+                }
+              }
+            ]
+          },
+          "scopeLogs": [
+            {
+              "scope": {
+                "name": "claude_code"
+              },
+              "logRecords": [
+                {
+                  "timeUnixNano": "946684824000000000",
+                  "body": {
+                    "stringValue": "claude_code.api_request"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "api_request"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-5"
+                      }
+                    },
+                    {
+                      "key": "model",
+                      "value": {
+                        "stringValue": "claude-sonnet-4-5"
+                      }
+                    },
+                    {
+                      "key": "input_tokens",
+                      "value": {
+                        "intValue": 1000
+                      }
+                    },
+                    {
+                      "key": "output_tokens",
+                      "value": {
+                        "intValue": 100
+                      }
+                    },
+                    {
+                      "key": "cache_read_tokens",
+                      "value": {
+                        "intValue": 500
+                      }
+                    },
+                    {
+                      "key": "cost_usd",
+                      "value": {
+                        "stringValue": "0.005"
+                      }
+                    },
+                    {
+                      "key": "agent_id",
+                      "value": {
+                        "stringValue": "synthetic-child"
+                      }
+                    },
+                    {
+                      "key": "agent.name",
+                      "value": {
+                        "stringValue": "synthetic-reviewer"
+                      }
+                    },
+                    {
+                      "key": "query_source",
+                      "value": {
+                        "stringValue": "agent:custom"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684825000000000",
+                  "body": {
+                    "stringValue": "claude_code.subagent_completed"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "subagent_completed"
+                      }
+                    },
+                    {
+                      "key": "agent_type",
+                      "value": {
+                        "stringValue": "synthetic-reviewer"
+                      }
+                    },
+                    {
+                      "key": "agent_id",
+                      "value": {
+                        "stringValue": "synthetic-child"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684826000000000",
+                  "body": {
+                    "stringValue": "claude_code.user_prompt"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "user_prompt"
+                      }
+                    },
+                    {
+                      "key": "prompt_length",
+                      "value": {
+                        "stringValue": "20"
+                      }
+                    },
+                    {
+                      "key": "prompt.id",
+                      "value": {
+                        "stringValue": "synthetic-prompt-2"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resourceLogs": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "claude-code"
+                }
+              }
+            ]
+          },
+          "scopeLogs": [
+            {
+              "scope": {
+                "name": "claude_code"
+              },
+              "logRecords": [
+                {
+                  "timeUnixNano": "946684827000000000",
+                  "body": {
+                    "stringValue": "claude_code.api_request"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "api_request"
+                      }
+                    },
+                    {
+                      "key": "request_id",
+                      "value": {
+                        "stringValue": "synthetic-request-6"
+                      }
+                    },
+                    {
+                      "key": "model",
+                      "value": {
+                        "stringValue": "claude-sonnet-4-5"
+                      }
+                    },
+                    {
+                      "key": "input_tokens",
+                      "value": {
+                        "intValue": 1000
+                      }
+                    },
+                    {
+                      "key": "output_tokens",
+                      "value": {
+                        "intValue": 100
+                      }
+                    },
+                    {
+                      "key": "cache_read_tokens",
+                      "value": {
+                        "intValue": 500
+                      }
+                    },
+                    {
+                      "key": "cost_usd",
+                      "value": {
+                        "stringValue": "0.005"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "timeUnixNano": "946684829000000000",
+                  "body": {
+                    "stringValue": "claude_code.mcp_server_connection"
+                  },
+                  "attributes": [
+                    {
+                      "key": "session.id",
+                      "value": {
+                        "stringValue": "synthetic-mcp-session"
+                      }
+                    },
+                    {
+                      "key": "user.email",
+                      "value": {
+                        "stringValue": "tester@example.invalid"
+                      }
+                    },
+                    {
+                      "key": "event.name",
+                      "value": {
+                        "stringValue": "mcp_server_connection"
+                      }
+                    },
+                    {
+                      "key": "server_name",
+                      "value": {
+                        "stringValue": "sample"
+                      }
+                    },
+                    {
+                      "key": "status",
+                      "value": {
+                        "stringValue": "disconnected"
+                      }
+                    },
+                    {
+                      "key": "duration_ms",
+                      "value": {
+                        "stringValue": "10"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684800100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "SessionStart",
+        "source": "startup",
+        "geared_config": {
+          "mcp_servers": [],
+          "plugins": [],
+          "skills": [
+            {
+              "name": "sample-skill",
+              "scope": "project",
+              "description_bytes": 64,
+              "body_bytes": 512
+            }
+          ]
+        }
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684802100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt_id": "synthetic-prompt-1",
+        "prompt_length": 20
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684806100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Skill",
+        "tool_use_id": "synthetic-call-1",
+        "tool_input_bytes": 32,
+        "tool_result_bytes": 128
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684809100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "ToolSearch",
+        "tool_use_id": "synthetic-call-2",
+        "tool_input_bytes": 32,
+        "tool_result_bytes": 128
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684813100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "mcp__sample__lookup",
+        "tool_use_id": "synthetic-call-3",
+        "tool_input_bytes": 32,
+        "tool_result_bytes": 128
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684816100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Agent",
+        "tool_use_id": "synthetic-call-4",
+        "tool_input_bytes": 32,
+        "tool_result_bytes": 128
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684817100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "SubagentStart",
+        "agent_id": "synthetic-child",
+        "agent_type": "synthetic-reviewer"
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684819100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "Stop",
+        "prompt_id": "synthetic-prompt-1",
+        "geared_context": {
+          "mcp_servers": [
+            {
+              "name": "sample",
+              "listed_tools": 4,
+              "loaded_tools": 1,
+              "listed_bytes": 256,
+              "loaded_bytes": 1024,
+              "deferred": true
+            }
+          ],
+          "skills": [
+            {
+              "name": "sample-skill",
+              "listed_bytes": 64
+            }
+          ]
+        }
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684823100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "mcp__sample__lookup",
+        "tool_use_id": "synthetic-call-5",
+        "tool_input_bytes": 32,
+        "tool_result_bytes": 128,
+        "agent_id": "synthetic-child",
+        "agent_type": "synthetic-reviewer"
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684825100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "SubagentStop",
+        "agent_type": "synthetic-reviewer",
+        "agent_id": "synthetic-child"
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684826100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt_id": "synthetic-prompt-2",
+        "prompt_length": 20
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684828100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "Stop",
+        "prompt_id": "synthetic-prompt-2",
+        "geared_context": {
+          "mcp_servers": [
+            {
+              "name": "sample",
+              "listed_tools": 4,
+              "loaded_tools": 1,
+              "listed_bytes": 256,
+              "loaded_bytes": 1024,
+              "deferred": true
+            }
+          ],
+          "skills": [
+            {
+              "name": "sample-skill",
+              "listed_bytes": 64
+            }
+          ]
+        }
+      }
+    },
+    {
+      "headers": {
+        "x-geared-agent": "claude_code",
+        "x-geared-time": "946684830100"
+      },
+      "body": {
+        "session_id": "synthetic-mcp-session",
+        "hook_event_name": "SessionEnd",
+        "geared_context": {
+          "mcp_servers": [
+            {
+              "name": "sample",
+              "listed_tools": 4,
+              "loaded_tools": 1,
+              "listed_bytes": 256,
+              "loaded_bytes": 1024,
+              "deferred": true
+            }
+          ],
+          "skills": [
+            {
+              "name": "sample-skill",
+              "listed_bytes": 64
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

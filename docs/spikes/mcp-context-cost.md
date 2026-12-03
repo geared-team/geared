@@ -33,8 +33,23 @@ Codex CLI 0.171.0, `codex exec --ignore-user-config --disable hooks`, with the t
 
 Rule for Codex: listed bytes of a server = the byte length of its line `- mcp__<server>: <instructions>`, from the latest `world_state`. Listed tools = 0 (Codex does not list them). Loaded bytes = the byte length of each `{"name":"mcp__<server>__<tool>", ...}` object in `exec` outputs. Skills: the byte length of each skill line.
 
+## Live capture
+
+Date: 2026-12-03. Claude Code 2.1.335 and geared-cli 0.2.0, `claude -p` in a scratch project with the 83-tool test server, a project skill and a custom agent `notes-checker`. The hooks and OpenTelemetry went to a local capture server. test/support/fixtures/claude_mcp_capture.json keeps the capture, with fake account fields.
+
+1. Hooks: `PostToolUse` has the full name `mcp__spike__gamma` and a field `mcp_server`. A hook from a subagent also has `agent_id` and `agent_type`.
+2. OpenTelemetry: `tool_result` and `tool_decision` have the tool name `mcp_tool`. With `OTEL_LOG_TOOL_DETAILS=1`, `tool_parameters` has `mcp_server_name` and `mcp_tool_name`. Geared makes the same name from the hook and from OpenTelemetry.
+3. Custom agent: the hooks send `agent_type: "notes-checker"`. The requests of the subagent have `query_source: "agent:custom"` and `agent.name: "notes-checker"`, so the toolset page shows the real name.
+4. `geared_context` at the end of each turn: server `spike`, 83 listed tools, 1 loaded tool, 1,333 listed bytes, 6,215 loaded bytes, deferred.
+5. OpenTelemetry also sends `mcp_server_connection` with `status` (`connected`, `disconnected`), `transport_type`, `server_name` and `duration_ms`. Geared drops this event today.
+
+Codex 0.171.0, `codex exec` without hooks:
+
+6. With `-c mcp_servers.spike.default_tools_approval_mode="approve"`, the MCP calls succeed. One `exec` call ran `tools.mcp__spike__gamma({x: 1})` and `tools.mcp__spike__alpha({x: 2})`.
+7. The client read the rollout: server `spike` with 46 listed bytes, 2 loaded tools and 6,679 loaded bytes. The rollout also lists the built-in apps of Codex as servers, for example `mcp__codex_apps__github`. Geared shows each one as an MCP server, for example `codex_apps__github`.
+
 ## Not checked
 
 - The exact tool search threshold of Claude Code.
-- Codex MCP calls that succeed: the test call needed an approval that `codex exec` could not give. The listing and the search do not depend on it. It is between 3 small tools and 83 tools of 2,000 characters.
+- The Codex hook payload of an `exec` call. Codex runs a new hook only after the person trusts it in `/hooks`, so the live capture below ran Codex without hooks.
 - Plugin-provided MCP servers and servers that fail to connect (`failedMcpServers`, `pendingMcpServers` in the delta).

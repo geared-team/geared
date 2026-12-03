@@ -88,8 +88,8 @@ defmodule Geared.Analytics.SubagentsTest do
   test "a run takes the type of the requests of its subagent, so a custom agent has one row" do
     at = DateTime.add(DateTime.utc_now(), -3600)
 
-    # OpenTelemetry sends the custom agent as "custom". The hook sends its
-    # real name.
+    # A request without `agent.name` has only "custom" for a custom agent.
+    # The hook sends its real name.
     requests("c1", "ana@acme.com", at, [{nil, 1.0}, {{"x9", "agent:custom"}, 2.0}])
     start("c1", at, "x9", "code-reviewer")
 
