@@ -191,6 +191,23 @@ defmodule Geared.Analytics.McpTest do
     assert Mcp.page(filters(["api"])).servers == []
   end
 
+  test "the last use comes from the weeks before the window" do
+    now = DateTime.utc_now()
+    old = DateTime.add(now, -20 * 86_400)
+
+    session("l1", "web", "ana@acme.com", old, [{"linear", "issues", true, 400}])
+    session("l2", "web", "ana@acme.com", DateTime.add(now, -3600), [{"github", "pr", true, 400}])
+    hooks("l2", "web", "ana@acme.com", DateTime.add(now, -3600), ["linear", "github"], [])
+
+    page = Mcp.page(%{since: DateTime.add(now, -7 * 86_400), until: now, teams: :all})
+    servers = Map.new(page.servers, &{&1.server, &1})
+
+    # linear has no use in the 7 days, but its last use is 20 days ago.
+    assert %{sessions: 0, installed: 1} = servers["linear"]
+    assert DateTime.diff(now, servers["linear"].last_used, :day) in 19..20
+    assert [%{tool: "pr", last_used: %DateTime{}}] = page.tools
+  end
+
   test "a window longer than a month has weekly buckets, and a long window has fewer bars" do
     until = DateTime.utc_now()
     window = &%{since: DateTime.add(until, -&1), until: until}

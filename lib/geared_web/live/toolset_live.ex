@@ -100,7 +100,7 @@ defmodule GearedWeb.ToolsetLive do
       call_columns() ++
       [
         cost_column(),
-        %{key: "last_used", label: "Last used", numeric: true, csv: & &1.last_used}
+        last_used_column()
       ]
   end
 
@@ -110,8 +110,15 @@ defmodule GearedWeb.ToolsetLive do
       %{key: "server", label: "MCP server", numeric: false, csv: & &1.server}
     ] ++
       call_columns() ++
-      [%{key: "people", label: "People", numeric: true, csv: & &1.people}, cost_column()]
+      [
+        %{key: "people", label: "People", numeric: true, csv: & &1.people},
+        cost_column(),
+        last_used_column()
+      ]
   end
+
+  defp last_used_column,
+    do: %{key: "last_used", label: "Last used", numeric: true, csv: & &1.last_used}
 
   defp cost_column,
     do: %{key: "cost", label: "#{Metrics.name(:result_cost)}, USD", numeric: true, csv: & &1.cost}
@@ -892,7 +899,7 @@ defmodule GearedWeb.ToolsetLive do
                   Not collected
               <% end %>
             </td>
-            <td :if={@kind == "mcp"} class="py-2.5 pr-4 text-right text-muted-foreground">
+            <td class="py-2.5 pr-4 text-right text-muted-foreground">
               {if row.last_used, do: ago(row.last_used), else: "never"}
             </td>
             <td class="py-2.5">
@@ -1105,7 +1112,10 @@ defmodule GearedWeb.ToolsetLive do
         )} of the range, oldest first.
       </p>
       <p :if={@kind == "mcp"}>
-        A person used a server when the server has a call or a hook size in a session of the person. The hooks send the server name also without OTEL_LOG_TOOL_DETAILS=1, so a server can have people who used it and 0 calls. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin. The last use is from the {Mcp.last_weeks()} weeks before the end of the range.
+        A person used a server when the server has a call or a hook size in a session of the person. The hooks send the server name also without OTEL_LOG_TOOL_DETAILS=1, so a server can have people who used it and 0 calls. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin.
+      </p>
+      <p>
+        Last used: the last hour with a call or a hook size, from the {Mcp.last_weeks()} weeks before the end of the range.
       </p>
     </.how>
     """

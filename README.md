@@ -484,7 +484,7 @@ The toolset page (`/toolset?kind=mcp`) shows which MCP servers people have insta
 - **Used:** a person used a server when a session of the person has a call or a hook size of a tool `mcp__<server>__<tool>`. The hooks send this name also without `OTEL_LOG_TOOL_DETAILS=1`. So a server can have people who used it and 0 calls: the calls and the failures come from OpenTelemetry only.
 - **Names:** Claude Code changes each character of a server name that is not a letter, a digit, `_` or `-` to `_` in the tool names. Geared does the same to the names of the lists, so `claude.ai Granola` in a list is the server `claude_ai_Granola` of the calls.
 - **Not used:** a server that people installed and nobody used. **Not in a list:** a server that people used and no list names, for example a server of a plugin.
-- **Last used:** the last hour with a use, from the 13 weeks before the end of the period.
+- **Last used:** the last hour with a call or a hook size, from the 13 weeks before the end of the period. The tools table (`/toolset`) has the same column with the same rule.
 - **Not used finding:** the toolset page and the home findings say how many installed skills and MCP servers ran 0 times in the period, and what the skills cost in context: the description of each skill in every request (see "Skills"). Geared does not measure the size of the tool definitions of an MCP server yet, so the finding gives no cost for MCP servers.
 
 ## Subagents
