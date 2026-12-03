@@ -658,12 +658,12 @@ defmodule Geared.Ingest.HookTest do
     # Two sends of one session in one batch: the latest wins.
     codex = Jason.decode!(@codex_context) |> Map.put("session_id", "c1")
     headers = Map.put(@headers, "x-geared-agent", "codex")
-    first = Ingest.prepare_hook(codex, Map.put(headers, "x-geared-time", "#{base + 300}"), nil)
+    first = Ingest.prepare_hook(codex, Map.put(headers, "x-geared-time", "#{base + 300}"), %{})
 
     second =
       codex
       |> put_in(["geared_context", "skills"], [])
-      |> Ingest.prepare_hook(Map.put(headers, "x-geared-time", "#{base + 400}"), nil)
+      |> Ingest.prepare_hook(Map.put(headers, "x-geared-time", "#{base + 400}"), %{})
 
     assert Ingest.store([second, first]) == []
     assert [{"c1", "codex", [%{"name" => "docs"} | _], []}, _] = contexts()

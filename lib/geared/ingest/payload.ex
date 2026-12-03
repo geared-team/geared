@@ -4,8 +4,9 @@ defmodule Geared.Ingest.Payload do
   schema "otlp_payloads" do
     field :signal, :string
     field :body, :map
-    # The team of the ingest token that sent the payload, or nil.
-    field :team, :string
+    # The attributes that the ingest token sets on every row
+    # (`Geared.Accounts.ingest_stamp/1`).
+    field :stamp, :map, default: %{}
     timestamps(type: :utc_datetime_usec, updated_at: false)
   end
 end

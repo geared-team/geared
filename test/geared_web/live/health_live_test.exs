@@ -37,13 +37,13 @@ defmodule GearedWeb.HealthLiveTest do
           }
         ]
       },
-      "billing"
+      %{"team.name" => "billing"}
     )
 
     Ingest.hook(
       %{"session_id" => "anon-1", "hook_event_name" => "Stop"},
       %{"x-geared-agent" => "opencode"},
-      "billing"
+      %{"team.name" => "billing"}
     )
 
     :ok

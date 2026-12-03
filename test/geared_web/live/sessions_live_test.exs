@@ -26,7 +26,7 @@ defmodule GearedWeb.SessionsLiveTest do
     Geared.Ingest.ingest(
       "logs",
       %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]},
-      team
+      %{"team.name" => team}
     )
   end
 

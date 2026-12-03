@@ -10,7 +10,7 @@ defmodule Geared.Ingest.BufferTest do
   alias Geared.Ingest
   alias Geared.Ingest.{Buffer, Payload}
 
-  defp item, do: Ingest.prepare("logs", otlp("claude_logs"), nil)
+  defp item, do: Ingest.prepare("logs", otlp("claude_logs"), %{})
 
   # A buffer of this test only, in the test's database sandbox.
   defp start_buffer(opts) do
@@ -97,7 +97,7 @@ defmodule Geared.Ingest.BufferTest do
       Ingest.prepare_hook(
         %{"session_id" => session, "hook_event_name" => "Stop"},
         %{"x-geared-agent" => "claude_code"},
-        nil
+        %{}
       )
 
     # The hook comes first in the batch. The OpenTelemetry rows still store first.
@@ -122,11 +122,11 @@ defmodule Geared.Ingest.BufferTest do
     assert [] =
              Ingest.store([
                otlp,
-               Ingest.prepare_hook(body, headers, nil),
+               Ingest.prepare_hook(body, headers, %{}),
                Ingest.prepare_hook(
                  %{body | "hook_event_name" => "SessionEnd"},
                  headers,
-                 "Platform"
+                 %{"team.name" => "Platform"}
                )
              ])
 

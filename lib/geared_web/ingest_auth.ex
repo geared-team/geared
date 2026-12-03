@@ -1,8 +1,9 @@
 defmodule GearedWeb.IngestAuth do
   @moduledoc """
   Reads `Authorization: Bearer <token>` on the ingest endpoints and assigns
-  `ingest_team`. `Geared.Accounts.ingest_team/1` decides. A request that it
-  refuses gets a 401.
+  `ingest_stamp`, the attributes that the token sets on every row.
+  `Geared.Accounts.ingest_stamp/1` decides. A request that it refuses gets
+  a 401.
   """
 
   import Plug.Conn
@@ -10,9 +11,9 @@ defmodule GearedWeb.IngestAuth do
   def init(opts), do: opts
 
   def call(conn, _opts) do
-    case Geared.Accounts.ingest_team(bearer(conn)) do
-      {:ok, team} ->
-        assign(conn, :ingest_team, team)
+    case Geared.Accounts.ingest_stamp(bearer(conn)) do
+      {:ok, stamp} ->
+        assign(conn, :ingest_stamp, stamp)
 
       :error ->
         conn

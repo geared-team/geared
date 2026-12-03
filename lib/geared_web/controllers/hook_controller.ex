@@ -11,7 +11,7 @@ defmodule GearedWeb.HookController do
     case Geared.Ingest.accept_hook(
            conn.body_params,
            Map.new(conn.req_headers),
-           conn.assigns.ingest_team
+           conn.assigns.ingest_stamp
          ) do
       :ok ->
         json(conn, %{})

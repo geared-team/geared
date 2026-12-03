@@ -44,7 +44,7 @@ defmodule GearedWeb.AdminLiveTest do
     html = lv |> form("#token-form", token: %{name: "org"}) |> render_submit()
 
     [token] = Regex.run(~r/gt_[A-Za-z0-9_-]+/, html)
-    assert Accounts.ingest_team(token) == {:ok, nil}
+    assert Accounts.ingest_stamp(token) == {:ok, %{}}
     refute Accounts.teams?()
   end
 
@@ -57,11 +57,11 @@ defmodule GearedWeb.AdminLiveTest do
       lv |> form("#token-form", token: %{team_id: team.id, name: "laptops"}) |> render_submit()
 
     [token] = Regex.run(~r/gt_[A-Za-z0-9_-]+/, html)
-    assert Accounts.ingest_team(token) == {:ok, "platform"}
+    assert Accounts.ingest_stamp(token) == {:ok, %{"team.name" => "platform"}}
 
     [record] = Accounts.list_ingest_tokens()
     lv |> element("#token-#{record.id} button", "Revoke") |> render_click()
     refute has_element?(lv, "#new-token")
-    assert Accounts.ingest_team(token) == :error
+    assert Accounts.ingest_stamp(token) == :error
   end
 end

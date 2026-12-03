@@ -44,7 +44,7 @@ defmodule GearedWeb.PeopleAccessTest do
           }
         ]
       },
-      team
+      %{"team.name" => team}
     )
   end
 
@@ -168,7 +168,7 @@ defmodule GearedWeb.PeopleAccessTest do
     Ingest.ingest(
       "logs",
       %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]},
-      "web"
+      %{"team.name" => "web"}
     )
 
     {:ok, own, _} = live(log_in_user(build_conn(), member), ~p"/people/wendy@acme.com")

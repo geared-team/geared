@@ -49,7 +49,7 @@ defmodule Geared.OutcomesTest do
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
   # A Claude Code session with one priced model request, through OTLP.
-  defp session(id, cost, team \\ nil) do
+  defp session(id, cost, stamp \\ %{}) do
     at = "#{DateTime.to_unix(~U[2026-11-20 10:00:00Z], :nanosecond)}"
 
     Ingest.ingest(
@@ -75,12 +75,12 @@ defmodule Geared.OutcomesTest do
           }
         ]
       },
-      team
+      stamp
     )
   end
 
   # The agent hook reports `gh pr create` in a session.
-  defp link(session, url, team \\ nil) do
+  defp link(session, url, stamp \\ %{}) do
     Ingest.hook(
       %{
         "session_id" => session,
@@ -91,7 +91,7 @@ defmodule Geared.OutcomesTest do
         "tool_response" => %{"stdout" => url <> "\n"}
       },
       %{"x-geared-agent" => "claude_code", "x-geared-time" => "1795600000"},
-      team
+      stamp
     )
   end
 
@@ -292,7 +292,7 @@ defmodule Geared.OutcomesTest do
         "x-geared-repo" => "git@github.com:elixir-nx/nx.git",
         "x-geared-head" => sha
       },
-      "platform"
+      %{"team.name" => "platform"}
     )
 
     since = DateTime.add(DateTime.utc_now(), -86_400)
@@ -471,10 +471,10 @@ defmodule Geared.OutcomesTest do
     end
 
     test "a team sees the baseline of its own repositories, and agent pull requests of other teams are not human" do
-      session("w", 2.0, "web")
-      session("k", 2.0, "api")
-      link("w", "#{@nx}/1909", "web")
-      link("k", "https://github.com/apache/kafka/pull/24399", "api")
+      session("w", 2.0, %{"team.name" => "web"})
+      session("k", 2.0, %{"team.name" => "api"})
+      link("w", "#{@nx}/1909", %{"team.name" => "web"})
+      link("k", "https://github.com/apache/kafka/pull/24399", %{"team.name" => "api"})
       store(1909, "agent")
 
       kafka = Enum.find(fixture("kafka_pulls.json"), &(&1["number"] == 24398))
@@ -485,7 +485,7 @@ defmodule Geared.OutcomesTest do
       ])
 
       # The api team links nx#1903 after Geared read it as human.
-      link("k", "#{@nx}/1903", "api")
+      link("k", "#{@nx}/1903", %{"team.name" => "api"})
       Outcomes.mark_authors()
 
       web = Analytics.outcomes(%{@all | teams: ["web"]})

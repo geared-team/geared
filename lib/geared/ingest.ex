@@ -17,9 +17,11 @@ defmodule Geared.Ingest do
   the attributes on the allowlist. A later `derive/1` from the stored
   payload cannot recover those fields.
 
-  `team` is the team of the ingest token that sent the data, or nil without
-  a token. It replaces `team.name` on every row, so a client cannot claim
-  another team. The payload keeps it, so `derive/1` gives the same team.
+  `stamp` holds the attributes of the ingest token that sent the data
+  (`Geared.Accounts.ingest_stamp/1`): the `team.name` of a team token or
+  the `user.email` of a person token. They replace the same attributes on
+  every row, so a client cannot claim another team or person. The payload
+  keeps the stamp, so `derive/1` gives the same rows.
   """
 
   require Logger
@@ -33,8 +35,8 @@ defmodule Geared.Ingest do
   Stores an OTLP body in the OTLP/JSON shape and derives its rows, in the
   request. Returns the payload. The OTLP endpoints use `accept/3`.
   """
-  def ingest(signal, body, team \\ nil) when signal in ["metrics", "logs"] do
-    case signal |> prepare(body, team) |> store_item() do
+  def ingest(signal, body, stamp \\ %{}) when signal in ["metrics", "logs"] and is_map(stamp) do
+    case signal |> prepare(body, stamp) |> store_item() do
       {:ok, payload} ->
         Activity.broadcast(signal)
         payload
@@ -54,8 +56,8 @@ defmodule Geared.Ingest do
   buffer is full. Without the buffer (the test configuration turns it off),
   the body is stored in the request.
   """
-  def accept(signal, body, team \\ nil) when signal in ["metrics", "logs"] do
-    signal |> prepare(body, team) |> enqueue()
+  def accept(signal, body, stamp \\ %{}) when signal in ["metrics", "logs"] and is_map(stamp) do
+    signal |> prepare(body, stamp) |> enqueue()
   end
 
   defp enqueue(item) do
@@ -75,17 +77,17 @@ defmodule Geared.Ingest do
   The scrubbed payload and the derived rows of an OTLP body, without the
   database. A body that does not derive keeps its payload and has no rows.
   """
-  def prepare(signal, body, team) do
+  def prepare(signal, body, stamp) do
     {schema, rows} =
       try do
-        derived_rows(signal, body, team)
+        derived_rows(signal, body, stamp)
       rescue
         e ->
           Logger.error("Could not derive a #{signal} payload: #{Exception.message(e)}")
           {schema(signal), []}
       end
 
-    %{signal: signal, body: scrub(signal, body), team: team, schema: schema, rows: rows}
+    %{signal: signal, body: scrub(signal, body), stamp: stamp, schema: schema, rows: rows}
   end
 
   @doc """
@@ -148,7 +150,7 @@ defmodule Geared.Ingest do
     now = DateTime.utc_now()
 
     payloads =
-      Enum.map(items, &%{signal: &1.signal, body: &1.body, team: &1.team, inserted_at: now})
+      Enum.map(items, &%{signal: &1.signal, body: &1.body, stamp: &1.stamp, inserted_at: now})
 
     {_, ids} = Repo.insert_all(Payload, payloads, returning: [:id])
 
@@ -251,7 +253,7 @@ defmodule Geared.Ingest do
   defp insert_item(item, rows) do
     {:ok, payload} =
       Repo.transaction(fn ->
-        payload = Repo.insert!(%Payload{signal: item.signal, body: item.body, team: item.team})
+        payload = Repo.insert!(%Payload{signal: item.signal, body: item.body, stamp: item.stamp})
         Activity.insert(item.schema, Enum.map(rows, &Map.put(&1, :payload_id, payload.id)))
         payload
       end)
@@ -282,8 +284,8 @@ defmodule Geared.Ingest do
   Stores the facts from an agent hook call. The hook JSON itself is not
   stored, because it has the command output. Returns the number of rows.
   """
-  def hook(body, headers, team \\ nil) do
-    item = prepare_hook(body, headers, team)
+  def hook(body, headers, stamp \\ %{}) when is_map(stamp) do
+    item = prepare_hook(body, headers, stamp)
     {:ok, count} = Repo.transaction(fn -> insert_hooks([item]) end)
     if count > 0, do: Activity.broadcast("hook")
     count
@@ -293,8 +295,8 @@ defmodule Geared.Ingest do
   Takes a hook call from the endpoint, through the buffer as `accept/3`.
   Returns `:ok`, or `{:error, :full}` when the buffer is full.
   """
-  def accept_hook(body, headers, team \\ nil) do
-    case prepare_hook(body, headers, team) do
+  def accept_hook(body, headers, stamp \\ %{}) when is_map(stamp) do
+    case prepare_hook(body, headers, stamp) do
       %{rows: [], skills: [], contexts: []} -> :ok
       item -> enqueue(item)
     end
@@ -305,11 +307,11 @@ defmodule Geared.Ingest do
   team of a row without one comes from its session when the rows are stored
   (`store/1`).
   """
-  def prepare_hook(body, headers, team) do
+  def prepare_hook(body, headers, stamp) do
     {rows, {skills, contexts}} =
       body
       |> Hook.rows(headers)
-      |> Enum.map(&put_team(&1, team))
+      |> Enum.map(&stamp(&1, stamp))
       |> Enum.map_reduce({[], []}, fn row, {skills, contexts} ->
         {row, skills} = take_skills(row, skills)
         {row, contexts} = take_context(row, contexts)
@@ -319,7 +321,7 @@ defmodule Geared.Ingest do
     %{
       signal: "hook",
       body: nil,
-      team: team,
+      stamp: stamp,
       schema: Event,
       rows: rows,
       skills: skills,
@@ -381,27 +383,26 @@ defmodule Geared.Ingest do
   end
 
   def derive(%Payload{} = payload) do
-    {schema, rows} = derived_rows(payload.signal, payload.body, payload.team)
+    {schema, rows} = derived_rows(payload.signal, payload.body, payload.stamp)
     rows = Enum.map(rows, &Map.put(&1, :payload_id, payload.id))
     Repo.transaction(fn -> Activity.insert(schema, rows) end)
   end
 
-  defp derived_rows(signal, body, team) do
+  defp derived_rows(signal, body, stamp) do
     rows =
       case signal do
         "metrics" -> body |> Otlp.metric_points() |> Enum.map(&Normalize.metric/1)
         "logs" -> body |> Otlp.events() |> Enum.map(&Normalize.event/1)
       end
 
-    {schema(signal), Enum.map(rows, &put_team(&1, team))}
+    {schema(signal), Enum.map(rows, &stamp(&1, stamp))}
   end
 
   defp schema("metrics"), do: MetricPoint
   defp schema("logs"), do: Event
 
-  # The team of the token wins over the team that the client sent.
-  defp put_team(row, nil), do: row
-  defp put_team(row, team), do: put_in(row.attributes["team.name"], team)
+  # The attributes of the token win over the attributes that the client sent.
+  defp stamp(row, stamp), do: update_in(row.attributes, &Map.merge(&1, stamp))
 
   @allowed_sql "SELECT coalesce(jsonb_object_agg(key, value), '{}') FROM jsonb_each(attributes) WHERE key = ANY($1)"
 

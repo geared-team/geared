@@ -140,7 +140,21 @@ defmodule Geared.Accounts do
   def update_user_role(%User{} = user, role),
     do: user |> User.role_changeset(role) |> Repo.update()
 
-  def delete_user(%User{} = user), do: Repo.delete(user)
+  @doc """
+  Removes a person and revokes their ingest tokens. The database removes
+  the person from a token (`user_id`), so a token that is not revoked
+  would become a token of the org.
+  """
+  def delete_user(%User{} = user) do
+    Repo.transact(fn ->
+      Repo.update_all(
+        from(t in IngestToken, where: t.user_id == ^user.id and is_nil(t.revoked_at)),
+        set: [revoked_at: DateTime.utc_now(:second)]
+      )
+
+      Repo.delete(user)
+    end)
+  end
 
   ## Teams
 
@@ -396,20 +410,49 @@ defmodule Geared.Accounts do
   ## Ingest tokens
 
   def list_ingest_tokens do
-    Repo.all(from t in IngestToken, order_by: [desc: t.inserted_at, desc: t.id], preload: :team)
+    Repo.all(
+      from t in IngestToken,
+        order_by: [desc: t.inserted_at, desc: t.id],
+        preload: [:team, :user]
+    )
   end
 
   @doc """
-  Adds a token for `team`, or for no team with nil. Returns
-  `{:ok, token, record}`: the clear text token exists only in this return
-  value.
+  Adds a token for `owner`: nil for the org, a `%Team{}` or a `%User{}`.
+  Returns `{:ok, token, record}`: the clear text token exists only in this
+  return value.
   """
-  def create_ingest_token(team, attrs) do
-    {token, changeset} = IngestToken.build(team, attrs)
+  def create_ingest_token(owner, attrs) do
+    {token, changeset} = IngestToken.build(owner, attrs)
 
     with {:ok, record} <- Repo.insert(changeset) do
-      {:ok, token, Repo.preload(record, :team)}
+      {:ok, token, Repo.preload(record, [:team, :user])}
     end
+  end
+
+  @doc """
+  Adds a token of the person of `scope`, as `create_ingest_token/2`. The
+  first token turns token checks on for everyone, so only an admin can make
+  it: a member gets `{:error, :no_tokens}` while no token exists. A scope
+  without a person (`Scope.open/0`) gets `{:error, :no_user}`.
+  """
+  def create_own_ingest_token(%Scope{user: nil}, _attrs), do: {:error, :no_user}
+
+  def create_own_ingest_token(%Scope{user: %User{} = user}, attrs) do
+    if user.role == "admin" or ingest_tokens?(),
+      do: create_ingest_token(user, attrs),
+      else: {:error, :no_tokens}
+  end
+
+  @doc "The tokens of the person of `scope`, also the revoked ones."
+  def list_own_ingest_tokens(%Scope{user: nil}), do: []
+
+  def list_own_ingest_tokens(%Scope{user: %User{id: user_id}}) do
+    Repo.all(
+      from t in IngestToken,
+        where: t.user_id == ^user_id,
+        order_by: [desc: t.inserted_at, desc: t.id]
+    )
   end
 
   @doc "Whether an ingest token was ever made. Revoked tokens count."
@@ -422,27 +465,63 @@ defmodule Geared.Accounts do
   end
 
   @doc """
-  The team for an ingest request, from its bearer token.
+  Revokes a token of the person of `scope`. A token of another person stays
+  as it is. Returns the number of revoked tokens.
+  """
+  def revoke_own_ingest_token(%Scope{user: %User{id: user_id}}, id) do
+    {count, _} =
+      Repo.update_all(
+        from(t in IngestToken,
+          where: t.id == ^id and t.user_id == ^user_id and is_nil(t.revoked_at)
+        ),
+        set: [revoked_at: DateTime.utc_now(:second)]
+      )
 
-  - A valid token gives `{:ok, team_name}`, or `{:ok, nil}` for a token
-    without a team.
-  - A missing token gives `{:ok, nil}` while no token was ever made, so a
+    count
+  end
+
+  @doc """
+  The attributes that an ingest request sets on every row, from its bearer
+  token (`Geared.Ingest`). They win over the attributes that the agent
+  sends.
+
+  - An org token gives `{:ok, %{}}`, a team token `{:ok, %{"team.name" =>
+    name}}` and a person token `{:ok, %{"user.email" => email}}`.
+  - A missing token gives `{:ok, %{}}` while no token was ever made, so a
     single developer needs no token. After the first token, also a revoked
     one, it gives `:error`.
   - An unknown or revoked token gives `:error`.
-  """
-  def ingest_team(nil), do: if(ingest_tokens?(), do: :error, else: {:ok, nil})
 
-  def ingest_team(token) when is_binary(token) do
+  A valid token also gets `last_used_at`, at most once in 5 minutes, because
+  an agent sends a request every few seconds.
+  """
+  def ingest_stamp(nil), do: if(ingest_tokens?(), do: :error, else: {:ok, %{}})
+
+  def ingest_stamp(token) when is_binary(token) do
     from(t in IngestToken,
       left_join: team in assoc(t, :team),
+      left_join: user in assoc(t, :user),
       where: t.token_hash == ^IngestToken.hash(token) and is_nil(t.revoked_at),
-      select: {team.name}
+      select: {t.id, t.last_used_at, team.name, user.email}
     )
     |> Repo.one()
     |> case do
-      nil -> :error
-      {name} -> {:ok, name}
+      nil ->
+        :error
+
+      {id, last_used_at, team, email} ->
+        touch(id, last_used_at)
+
+        {:ok,
+         for({k, v} <- [{"team.name", team}, {"user.email", email}], v, into: %{}, do: {k, v})}
+    end
+  end
+
+  defp touch(id, last_used_at) do
+    now = DateTime.utc_now(:second)
+
+    if is_nil(last_used_at) or DateTime.diff(now, last_used_at) >= 300 do
+      Repo.update_all(from(t in IngestToken, where: t.id == ^id), set: [last_used_at: now])
     end
   end
 
