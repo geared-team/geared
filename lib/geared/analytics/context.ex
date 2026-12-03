@@ -11,13 +11,15 @@ defmodule Geared.Analytics.Context do
     OpenTelemetry, which Geared uses for a session without hook sizes.
     About 4 bytes make one token.
   - Skills: what the Skill tool loaded (Claude Code). The skill name comes
-    from the tool parameters, when Claude Code sends them.
+    from the tool parameters, when Claude Code sends them. The size of the
+    skill text comes from the skill list of the session (`skills/1`).
 
   Geared does not know when an agent compacts its context, so it shows
   what entered the context, not how long it stayed.
   """
 
   alias Geared.Rollups
+  alias Geared.Analytics.Skills
 
   @bytes_per_token 4
   def bytes_per_token, do: @bytes_per_token
@@ -81,19 +83,49 @@ defmodule Geared.Analytics.Context do
     |> Enum.sort_by(&(-&1.bytes))
   end
 
+  @doc """
+  The Skill tool loads of each skill: `loads`, `sessions` and
+  `tokens_per_load`. The size of one load is `body_bytes` of the skill in
+  the latest skill list of the session, else a Skill tool result that holds
+  the text (`Geared.Analytics.Skills.result_text_bytes/1`). Claude Code puts
+  only a short line in the result, so the result size is not the size of
+  the skill text. `tokens_per_load` is the mean of the loads with a size,
+  nil when no load has one.
+  """
   def skills(filters) do
-    Rollups.all(
-      "session_hour_tools",
-      filters,
-      """
-      SELECT skill, sum(calls) AS loads, count(DISTINCT session_id) AS sessions,
-        sum(result_bytes) AS bytes
-      FROM rows WHERE tool = 'Skill' AND calls > 0 GROUP BY skill
-      """
-    )
-    |> Enum.map(fn s ->
-      Map.put(s, :tokens_per_load, div(div(s.bytes, max(s.loads, 1)), @bytes_per_token))
+    rows =
+      Rollups.all(
+        "session_hour_tools",
+        filters,
+        """
+        SELECT session_id, skill, sum(calls) AS loads, sum(result_calls) AS result_calls,
+          sum(result_bytes) AS result_bytes
+        FROM rows WHERE tool = 'Skill' AND calls > 0 GROUP BY 1, 2
+        """
+      )
+
+    texts = rows |> Enum.map(& &1.session_id) |> Skills.session_text_bytes()
+
+    rows
+    |> Enum.map(fn r ->
+      result = if r.result_calls > 0, do: div(r.result_bytes, r.result_calls)
+      Map.put(r, :bytes, texts[{r.session_id, r.skill}] || Skills.result_text_bytes(result))
     end)
-    |> Enum.sort_by(&(-&1.bytes))
+    |> Enum.group_by(& &1.skill)
+    |> Enum.map(fn {skill, group} ->
+      sized = Enum.filter(group, & &1.bytes)
+      loads = Enum.sum_by(sized, & &1.loads)
+
+      %{
+        skill: skill,
+        loads: Enum.sum_by(group, & &1.loads),
+        sessions: group |> Enum.uniq_by(& &1.session_id) |> length(),
+        tokens_per_load:
+          if(loads > 0,
+            do: div(div(Enum.sum_by(sized, &(&1.loads * &1.bytes)), loads), @bytes_per_token)
+          )
+      }
+    end)
+    |> Enum.sort_by(&{-&1.loads, &1.skill || ""})
   end
 end

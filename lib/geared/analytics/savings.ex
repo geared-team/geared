@@ -17,6 +17,11 @@ defmodule Geared.Analytics.Savings do
     a new session with a summary.
   - `:skills`: the cost to carry each loaded skill through the later
     requests of its session. Geared cannot tell if a session used a skill.
+    The size of a skill is `body_bytes` of the skill in the latest skill
+    list of the session (`Geared.Analytics.Skills.session_text_bytes/1`).
+    Without it, the Skill tool result counts when it holds the text
+    (`Geared.Analytics.Skills.result_text_bytes/1`), else the load has no
+    size and no estimate. Claude Code puts only a short line in the result.
   - `:outputs`: the cost to carry large tool outputs through the later
     requests of their session.
 
@@ -38,7 +43,8 @@ defmodule Geared.Analytics.Savings do
   alias Geared.Repo
   alias Geared.Rollups
   alias Geared.Activity.{Event, Prices, SessionFacts}
-  alias Geared.Analytics.Context
+  alias Geared.Analytics.{Context, Skills}
+  alias Geared.Ingest.Normalize
 
   # Model choice: a small session. Local Claude Code sessions have a median
   # of 2,500 output tokens and 7 tool calls.
@@ -290,6 +296,8 @@ defmodule Geared.Analytics.Savings do
     tool_calls =
       Enum.reduce(calls, %{}, fn {s, _kind, n}, acc -> Map.update(acc, s, n, &max(&1, n)) end)
 
+    texts = Skills.session_text_bytes(Map.keys(items))
+
     requests
     |> Enum.group_by(& &1.session)
     |> Enum.map(fn {id, reqs} ->
@@ -312,7 +320,9 @@ defmodule Geared.Analytics.Savings do
           for(
             r <- rows,
             r.kind == "tool_result" and r.tool == "Skill",
-            do: item(r, r.skill || "skill with no name")
+            {name, bytes} <- [skill_size(texts, id, r)],
+            bytes,
+            do: item(%{r | bytes: bytes}, name || "skill with no name")
           ),
         outputs:
           for(
@@ -343,6 +353,12 @@ defmodule Geared.Analytics.Savings do
       prices: unit_prices(model),
       scale: if((is_number(cost) and list) && list > 0, do: cost / list, else: 1.0)
     }
+  end
+
+  # The name and the size of a loaded skill, of the module doc.
+  defp skill_size(texts, id, row) do
+    name = Normalize.skill_name(row.skill)
+    {name, texts[{id, name}] || Skills.result_text_bytes(row.bytes)}
   end
 
   defp item(row, label) do

@@ -211,6 +211,48 @@ defmodule Geared.Analytics.SavingsTest do
                       1.0e-9
     end
 
+    test "the size of a skill is the skill text of the list, not the short Skill tool result", %{
+      t0: t0,
+      filters: f
+    } do
+      at = fn i -> DateTime.add(t0, i) end
+
+      # Claude Code puts a short line in the Skill tool result. Only "k1"
+      # has a skill list with the length of the skill text.
+      Ingest.hook(
+        %{
+          "session_id" => "k1",
+          "hook_event_name" => "SessionStart",
+          "geared_config" => %{
+            "skills" => [%{"name" => "phoenix", "scope" => "project", "body_bytes" => 40_000}]
+          }
+        },
+        %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(t0)}"}
+      )
+
+      for id <- ["k1", "k2"] do
+        request(id, at.(0), cache_read_tokens: 30_000)
+
+        log("claude_code.tool_result", id, at.(10),
+          tool_name: "Skill",
+          tool_use_id: "#{id}-skill",
+          success: true,
+          tool_result_size_bytes: 120,
+          tool_parameters: Jason.encode!(%{"skill_name" => "phoenix"})
+        )
+
+        for i <- [20, 30, 40], do: request(id, at.(i), cache_read_tokens: 50_000)
+      end
+
+      savings = f |> Savings.sessions() |> Savings.skills() |> by_session()
+
+      # 40,000 bytes / 4 = 10,000 tokens. The first request after the load
+      # reads it as new context, and 2 requests read it again: $0.002.
+      assert_in_delta savings["k1"], 0.002, 1.0e-9
+      # Without a list, a 120-byte result is not the skill text: no size.
+      refute Map.has_key?(savings, "k2")
+    end
+
     test "no request carries more than its cache reads", %{t0: t0, filters: f} do
       request("s2", t0, cache_read_tokens: 30_000)
 

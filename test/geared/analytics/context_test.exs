@@ -133,6 +133,39 @@ defmodule Geared.Analytics.ContextTest do
     assert tools["Bash"].calls == 2
   end
 
+  test "the skill loads take the size of the skill text from the skill list of the session", %{
+    t0: t0,
+    filters: f
+  } do
+    hook(
+      "claude_code",
+      "s1",
+      %{
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{
+          "skills" => [%{"name" => "phoenix", "scope" => "project", "body_bytes" => 40_000}]
+        }
+      },
+      t0
+    )
+
+    # Claude Code puts a short line in the result. "ecto" is in no list.
+    for {skill, i} <- Enum.with_index(["phoenix", "phoenix", "ecto"]) do
+      log("claude_code.tool_result", "s1", t0,
+        tool_name: "Skill",
+        tool_use_id: "k#{i}",
+        success: true,
+        tool_result_size_bytes: 120,
+        tool_parameters: Jason.encode!(%{"skill_name" => skill})
+      )
+    end
+
+    skills = Analytics.skills(f) |> Map.new(&{&1.skill, &1})
+
+    assert %{loads: 2, sessions: 1, tokens_per_load: 10_000} = skills["phoenix"]
+    assert %{loads: 1, tokens_per_load: nil} = skills["ecto"]
+  end
+
   test "a person filter keeps only the hook rows of that person's sessions", %{t0: t0, filters: f} do
     log("claude_code.user_prompt", "ana-1", t0, prompt_length: 30, "user.email": "ana@acme.dev")
     log("claude_code.user_prompt", "bo-1", t0, prompt_length: 30, "user.email": "bo@acme.dev")

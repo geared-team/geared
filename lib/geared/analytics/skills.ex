@@ -329,10 +329,10 @@ defmodule Geared.Analytics.Skills do
     the most requests of the session.
   - Carry: the size times each request of the session from the hour of its
     first run of the skill on, at the cache read price of the model of the
-    request. Overhead requests do not count. This differs from the `:skills`
-    rule of `Geared.Analytics.Savings`, which takes its size from the Skill
-    tool result, so it misses slash commands and the skill text. The rule of
-    Savings also needs each request, which the hour rollups do not keep.
+    request. Overhead requests do not count. The `:skills` rule of
+    `Geared.Analytics.Savings` counts only Skill tool calls, takes the size
+    from the list of the session only, and needs each request, which the
+    hour rollups do not keep.
     The carry counts every later request, and the whole hour of the first
     run, so it is an upper bound: the agent can compact the context before.
   - Installed overhead: Claude Code puts the description of each installed
@@ -429,7 +429,7 @@ defmodule Geared.Analytics.Skills do
     result = if sized > 0, do: div(Enum.sum_by(hours, & &1.result_bytes), sized), else: 0
 
     texts[{"session", id, skill}] || texts[{"person", person, skill}] ||
-      if(result > @result_text_bytes, do: result)
+      result_text_bytes(result)
   end
 
   # The list price of the tokens in `bytes` as `type`, 0 for a model
@@ -494,6 +494,39 @@ defmodule Geared.Analytics.Skills do
       {{kind, key, name}, bytes}
     end)
   end
+
+  @doc """
+  The `body_bytes` of each skill in the latest list of each session in
+  `ids`, by `{session_id, name}`. The `:skills` rule of
+  `Geared.Analytics.Savings` and the skill loads of
+  `Geared.Analytics.Context` take the size of a skill text from here.
+  """
+  def session_text_bytes([]), do: %{}
+
+  def session_text_bytes(ids) do
+    Repo.query!(
+      """
+      WITH l AS (
+        SELECT DISTINCT ON (session_id) session_id, skills FROM session_skills
+        WHERE session_id = ANY($1) ORDER BY session_id, time DESC
+      )
+      SELECT DISTINCT ON (l.session_id, e->>'name') l.session_id, e->>'name', (e->>'body_bytes')::bigint
+      FROM l CROSS JOIN LATERAL jsonb_array_elements(l.skills) e
+      WHERE e ? 'body_bytes'
+      """,
+      [Enum.uniq(ids)]
+    ).rows
+    |> Map.new(fn [id, name, bytes] -> {{id, name}, bytes} end)
+  end
+
+  @doc """
+  The size of a skill text from the size of a Skill tool result: the
+  result when it is larger than #{@result_text_bytes} bytes, because some
+  agents put the text in the result, else nil. Claude Code puts a short
+  line in the result.
+  """
+  def result_text_bytes(bytes) when is_integer(bytes) and bytes > @result_text_bytes, do: bytes
+  def result_text_bytes(_bytes), do: nil
 
   defp median([]), do: nil
 

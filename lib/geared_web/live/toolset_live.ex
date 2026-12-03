@@ -632,7 +632,12 @@ defmodule GearedWeb.ToolsetLive do
             <td class="py-2.5 pr-4 text-sm">{s.skill || "skill with no name in the data"}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{s.loads}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{s.sessions}</td>
-            <td class="py-2.5 text-right tabular-nums">{compact(s.tokens_per_load)}</td>
+            <td class={[
+              "py-2.5 text-right tabular-nums",
+              !s.tokens_per_load && "text-muted-foreground"
+            ]}>
+              {if s.tokens_per_load, do: compact(s.tokens_per_load), else: "Not collected"}
+            </td>
           </tr>
         </tbody>
       </table>
@@ -643,7 +648,7 @@ defmodule GearedWeb.ToolsetLive do
     </p>
     <.how id="skill-loads-how">
       <p>
-        A load is a call of the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1. The table above counts runs, which also include slash commands, so its numbers can be higher.
+        A load is a call of the Skill tool. The skill name needs OTEL_LOG_TOOL_DETAILS=1. The size is the length of the skill text that the Geared client sends. "Not collected": the client of the session sent no length. The table above counts runs, which also include slash commands, so its numbers can be higher.
       </p>
     </.how>
     """
