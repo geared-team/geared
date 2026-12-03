@@ -240,7 +240,7 @@ Codex sends tokens but no cost. Geared estimates the cost from the tokens and th
 
 The setup page shows the configuration for each one.
 
-- **Gemini CLI:** OpenTelemetry over HTTP (`telemetry.otlpProtocol: "http"` in `~/.gemini/settings.json`) and hooks on `AfterTool`, `BeforeAgent`, `AfterAgent`, `Notification`, `SessionStart` and `SessionEnd`. Geared maps the documented event names, but it has no capture of real Gemini CLI data yet. Gemini CLI sends no cost, and Geared has no Gemini prices.
+- **Gemini CLI:** OpenTelemetry over HTTP (`telemetry.otlpProtocol: "http"` in `~/.gemini/settings.json`) and hooks on `AfterTool`, `BeforeAgent`, `AfterAgent`, `Notification`, `SessionStart` and `SessionEnd`. Geared maps the documented event names, but it has no capture of real Gemini CLI data yet. Gemini CLI sends no cost, so Geared estimates it from the tokens and the Gemini prices in `config :geared, :model_prices`.
 - **Cursor:** hooks in `~/.cursor/hooks.json` on `afterShellExecution`, `postToolUse`, `postToolUseFailure`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop`, `sessionStart` and `sessionEnd`. They give commits, pull requests, turns, interrupts, session ends and the person. Cursor sends OpenTelemetry only on the Enterprise plan, and its Admin API gives daily totals for each person without sessions, so Geared does not use them yet. Cursor sessions show without tokens or cost.
 - **OpenCode:** a plugin, `priv/opencode/geared.ts`, that sends the prompts of a person, shell commands, turn ends and the tokens and cost of each step to the Geared client. The prompt goes through the client as a `UserPromptSubmit` event, so only its length and fixed features leave the machine, and OpenCode sessions get turns and human hours. OpenCode 1.x sends the prompt from the `chat.message` hook, and 2.x from the session `prompt` hook. The current OpenCode documentation does not list the 1.x hook, so it is not verified. The 2.x documentation lists no turn end, so a 2.x turn ends at the last event before the next prompt when the event stream has no `session.idle`. OpenCode has no OpenTelemetry metrics. The plugin follows the OpenCode documentation and is not tested with a real OpenCode yet.
 
@@ -295,7 +295,7 @@ The Geared client is a small Rust program in [geared-team/geared-cli](https://gi
    - For a Codex `exec` call (code mode), it also sends `mcp_tools`: the MCP tools that the code calls (`tools.mcp__<server>__<tool>`), with the number of references to each. At most 50 names. The code never leaves the machine.
    - For a prompt, it sends only the length, the origin and the features in the table below. Only the client sees the text.
    - For any other event, it sends only the fields in the table below. The last assistant message, the notification text, the tool input of a permission request, the transcript paths and the working folder never leave the machine. An unknown field is never sent.
-   - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders. Only the hashes leave the machine. Geared groups sessions by these hashes on the practices page.
+   - At `SessionStart`, it adds hashes (FNV-1a) of `CLAUDE.md` and `AGENTS.md` in the project and in the user folders. Only the hashes leave the machine.
    - At `SessionStart`, it also adds the names of the installed skills (see "Skills").
    - At `SessionStart` in Claude Code, it also adds the toolset: the names of the MCP servers (`.mcp.json` in the project, and `mcpServers` of `~/.claude.json` for the person and for the project), the plugins that `enabledPlugins` turns on in the settings files, and the number of allow and deny rules in these settings files. It sends only names and counts. The commands, the arguments, the environment values and the rules never leave the machine. Each list has at most 100 names. Other agents keep their MCP servers and rules in other files, so they send no toolset.
    - At `Stop` and `SessionEnd` in Claude Code and Codex, it adds the context sizes of the session, as `geared_context`. It reads them from the transcript of the agent (Claude Code) or the rollout file (Codex): for each MCP server, the number of tools that the agent lists and loads and their sizes in bytes, and for each skill, the size of its line in the skill list. It sends only names, counts and byte lengths. Each send has the totals of the session so far. The client sends no `geared_context` when it finds no line that it reads. See `docs/spikes/mcp-context-cost.md` for the rules.
@@ -765,35 +765,19 @@ The spend page shows the spend of the current calendar month against the budget 
 - Next month and next quarter: a least squares line through the last 8 to 12 weekly totals. The band adds the 10th and the 90th percentile of the distances of the weeks from the line, once for each week of the period. The next quarter is the calendar quarter after the current one. With fewer than 8 full weeks, the card says how many more weeks it needs.
 - A day is far above normal when its spend is more than twice the median of the 14 days before it, and more than that median plus 3 times the median absolute deviation of those days. A day after 14 days with a median of zero is not marked. An orange dot marks such a day.
 
-## Parallel sessions and practice drivers
+## Practices
 
-### Parallel sessions
+The practices page (`/practices`) shows which ways of working go with more delivered changes or a lower cost. Only admins and leads can open it. The unit is a session, not a team week, so one team or a new install gets an answer (`Geared.Analytics.SessionDrivers`).
 
-Parallel sessions are one practice of the team-week view on the practices page: the average number of sessions that run at the same time while a person is active, for each team week.
+- **Comparisons:** each practice, each skill that a session ran and each MCP server that a session used. A comparison puts the sessions with it against the sessions without it.
+- **Practices:** plan mode, subagents, a skill, an MCP server, parallel sessions, and three bands of the median prompt length of the session: short (under 100 characters), medium (100 to 499) and long (500 or more). A band compares its sessions with the sessions of the other two bands.
+- **Parallel sessions:** an engaged span of the session overlaps an engaged span of another main session of the same person (`Geared.Analytics.Practices`).
+- **Missing signal:** a session without the signal of a practice is on neither side, so a missing signal is not "without". For an MCP server, the sessions without it are the sessions that have the server in a list and did not use it.
+- **Work type:** the sessions without the practice count with the work type mix of the sessions with it, because some practices go with some tasks, for example plan mode with code.
+- **Metrics:** the delivery rate, the cost per delivered change and the human time per delivery.
+- **Gate and interval:** values and counts always show. An effect needs 30 sessions and 10 delivered changes on each side. The interval is 95%.
 
-- **Run time:** a session runs during its human segments: from the first human action of a turn to its end, for at most 15 minutes after the last human action, and through the wait after the turn when the wait is 15 minutes or less (`Geared.Analytics.Timing`).
-- **Active time:** a person is active while at least one of their sessions runs.
-- **Parallel sessions of a team week:** the run time of all sessions of its people divided by their active time. It is 1 when each person works in one session at a time, and 2 when each person always has two sessions that run.
-- **Trend:** a local linear smoother with tricube weights over 75% of the points, and a band from 200 bootstrap samples of the team weeks.
-- **Dots:** a team week without a delivery has no Leverage, so it has no dot.
-
-Limit: a session stops running 15 minutes after the last human action in it, also when its turn goes on. So a person with long turns in the background shows fewer parallel sessions than they run. On the demo data, the cap cuts 13% of the turn time, and on the scale data 35%, because almost all synthetic turns are longer than 15 minutes. The share on real data is not measured.
-
-The supervision load counts a different number: the daily peak of sessions in a turn at the same time. The internal thread of the Codex terminal UI is a session without a marker, so it adds a little run time.
-
-### Practice drivers
-
-The team-week view of the practices page (`/practices`) shows which practices go with better outcomes. Only admins and leads can open it.
-
-Each cell is the Spearman rank correlation of one practice and one outcome over the team weeks of the period (4, 13 or 26 weeks, the default is 13), with a 95% interval from the Fisher transform with the variance 1.06 / (n - 3). Click a cell to see the team weeks behind it. The page says "Correlation, not proof".
-
-- **Outcomes:** Leverage and Cost of each team week, with the rules of the overview.
-- **Practices:** the share of human turns in plan mode, the MCP servers that each session used (tool names `mcp__<server>__…`), the share of tool approvals by a rule, the relay share of the steering and relay turns (see "Turn classes"), the median own length of the prompts (as the bucket of the client) and the parallel sessions. The plan mode, relay and prompt length need 50 human turns in the team week.
-- **CLAUDE.md size:** not collected. The client sends only a hash of `CLAUDE.md`, so the row says "Not collected".
-- **Color:** blue for a positive correlation, magenta for a negative one, three steps each by the size of rho. A positive correlation is not good or bad: a higher Cost is worse, a higher Leverage is better.
-- **Blank cell:** fewer than 30 team weeks with both values, no variation, or an interval that includes 0. The cell shows n.
-
-Limits: the weeks of one team are not independent, so the interval is too narrow. A third factor, such as the kind of work or the size of the team, can drive both values. Data from OpenTelemetry alone has no turn features, so its plan mode, relay and prompt length rows stay blank. The demo data has 4 teams and 28 days, so the page shows "Not enough data".
+People choose a practice for some tasks and not for others, and the work type catches only part of that. So a difference is a correlation, not a cause.
 
 ## Changes: before and after
 
@@ -909,13 +893,11 @@ The roles decide what each person sees (see "Roles"):
 Some numbers need a minimum sample, because a ratio or a correlation from few data points changes too much to be useful. These minimums count turns, labels, sessions, deliveries, hours or team weeks, never people. Below a minimum, a value still shows with a low confidence label. Only a verdict waits: the color of a change, an effect, a quadrant or a correlation.
 
 - Turn classes and the attention flow: 50 human turns (`config :geared, :min_turns`), for the low confidence label. The labels use the same number of labels.
-- Turn practices of a team week (plan share, relay share, prompt length): 50 human turns.
-- Skill impact: 30 sessions and 10 deliveries on each side.
+- Practices: 30 sessions and 10 delivered changes on each side of a comparison (a practice, a skill or an MCP server).
 - Person numbers and the answers: a low confidence label marks a ratio from fewer than 10 deliveries, or for Leverage fewer than 10 human hours (`config :geared, :low_confidence`).
 - Cost and quality chart: 10 deliveries for a full dot and its quadrant. A unit with fewer is a hollow dot.
 - Changes: the verdict of Leverage and Cost comes from the effect by week, which needs 3 team weeks before and after the change. The other rows have no verdict.
 - Change impact: 3 team weeks in each group and 2 comparison teams, else 3 calendar weeks before and after the change.
-- Practice drivers: 30 team weeks for a cell, and 20 team weeks for a trend. The parallel sessions chart also needs 20 team weeks for a trend.
 
 ## What Geared stores
 
@@ -982,7 +964,7 @@ On the scale data (see "Scale"), a limit of 90 days deleted 6.6 M events and 160
 
 ## Pages
 
-Every page opens on the last 30 days. The practices and labels pages open on the last 90 days, because their statistics need team weeks or labels. The range row at the top of each page changes the window.
+Every page opens on the last 30 days. The practices and labels pages open on the last 90 days, because their statistics need many sessions or labels. The range row at the top of each page changes the window.
 
 Each page in the navigation has the same order: the question as the title, one answer sentence with a freshness line, at most 3 charts, the findings of its area and one table. A test checks the answer line and the freshness line of each page (`test/geared_web/page_anatomy_test.exs`).
 
@@ -1006,7 +988,7 @@ Cost:
 
 Improve:
 
-- **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice, a skill or an MCP server, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
+- **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice, a skill or an MCP server, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. Only admins and leads open the page.
 - **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers, skills and subagents, each with the most failures or the most use, the highest cost and one table (see "Skills", "MCP servers" and "Subagents").
 - **Permissions (`/permissions`):** which tool calls wait for an approval by hand? The tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Changes (`/changes`):** did our change help? The changes that people marked, the numbers before and after the selected change, and its impact by week (see "Changes: before and after").
