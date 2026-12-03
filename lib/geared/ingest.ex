@@ -43,7 +43,7 @@ defmodule Geared.Ingest do
         nil
 
       :retry ->
-        raise DBConnection.ConnectionError, "The database does not answer."
+        raise DBConnection.ConnectionError, "The database did not store the payload. Try again."
     end
   end
 
@@ -60,9 +60,14 @@ defmodule Geared.Ingest do
 
   defp enqueue(item) do
     cond do
-      Process.whereis(Buffer) -> Buffer.push(item)
-      store([item]) == [] -> :ok
-      true -> raise DBConnection.ConnectionError, "The database does not answer."
+      Process.whereis(Buffer) ->
+        Buffer.push(item)
+
+      store([item]) == [] ->
+        :ok
+
+      true ->
+        raise DBConnection.ConnectionError, "The database did not store the payload. Try again."
     end
   end
 
@@ -90,8 +95,8 @@ defmodule Geared.Ingest do
   for the database, so the caller can try them again: `[]` when all are
   stored.
 
-  When the batch fails for another reason than the connection, each item
-  is stored on its own (`store_item/1`), so one bad item does not lose or
+  When the batch fails with an error that is not transient (`transient?/1`),
+  each item is stored on its own (`store_item/1`), so one bad item does not lose or
   block the others. Each item is stored in one step, so an item is never
   stored twice.
   """
@@ -109,15 +114,16 @@ defmodule Geared.Ingest do
     []
   rescue
     # The transaction stored nothing.
-    DBConnection.ConnectionError ->
-      items
-
     e ->
-      Logger.warning(
-        "Could not store a batch of #{length(items)} payloads: #{Exception.message(e)}"
-      )
+      if transient?(e) do
+        items
+      else
+        Logger.warning(
+          "Could not store a batch of #{length(items)} payloads: #{Exception.message(e)}"
+        )
 
-      store_each(items)
+        store_each(items)
+      end
   end
 
   # Stops at the first item that waits for the database, and returns it with
@@ -209,8 +215,8 @@ defmodule Geared.Ingest do
   # An item with its rows, else its payload alone, so `derive/1` can run
   # again later, else nothing: an item that does not store at all (such as a
   # string that Postgres refuses) is dropped, so it cannot block the buffer.
-  # Returns `{:ok, payload}`, `:dropped`, or `:retry` when the database does
-  # not answer.
+  # Returns `{:ok, payload}`, `:dropped`, or `:retry` after a transient error
+  # (`transient?/1`), so the same item is stored again later with its rows.
   defp store_item(%{signal: "hook"} = item) do
     case attempt(fn -> Repo.transaction(fn -> insert_hooks([item]) end) end) do
       {:error, e} ->
@@ -256,9 +262,21 @@ defmodule Geared.Ingest do
   defp attempt(fun) do
     {:ok, fun.()}
   rescue
-    DBConnection.ConnectionError -> :retry
-    e -> {:error, e}
+    e -> if transient?(e), do: :retry, else: {:error, e}
   end
+
+  @transient ~w(deadlock_detected serialization_failure lock_not_available query_canceled)a
+
+  @doc """
+  True when `error` says that the database stored nothing now but can store
+  the same item later: the database does not answer, or Postgres ended the
+  statement for a deadlock, a serialization failure, a lock wait or a cancel.
+  Such an item waits for the next try with its rows. Any other error is a
+  fault of the item.
+  """
+  def transient?(%DBConnection.ConnectionError{}), do: true
+  def transient?(%Postgrex.Error{postgres: %{code: code}}), do: code in @transient
+  def transient?(_error), do: false
 
   @doc """
   Stores the facts from an agent hook call. The hook JSON itself is not
