@@ -186,8 +186,8 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert GearedWeb.ToolsetLive.skill_answer([skill.("deploy", 2, 0, 0)]) ==
              "No skill ran in this period. 1 installed skill did not run."
 
-    server = fn name, calls, failures, installed, sessions ->
-      %{server: name, calls: calls, failures: failures, installed: installed, sessions: sessions}
+    server = fn name, calls, failures, installed, people ->
+      %{server: name, calls: calls, failures: failures, installed: installed, people: people}
     end
 
     assert GearedWeb.ToolsetLive.mcp_answer([

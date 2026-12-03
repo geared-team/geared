@@ -96,7 +96,7 @@ defmodule Geared.Analytics.Trim do
       model_choice: model_choice(savings.model),
       skills: skills(savings.skills),
       large_outputs: large_outputs(savings.outputs),
-      unused_toolset: data.unused
+      unused_toolset: data.unused && data.unused.usd >= 1 && data.unused
     ]
     |> Enum.flat_map(fn {kind, found} ->
       for f <- List.wrap(found), is_map(f), do: Map.put(f, :kind, kind)
@@ -390,11 +390,13 @@ defmodule Geared.Analytics.Trim do
     (`Geared.Analytics.Skills.overhead/1`): the description of each skill in
     every request. A skill without a description length has no cost, and
     the finding says when no skill has one.
-  - MCP servers: the installed servers that no session used
+  - MCP servers: the installed servers that no person used
     (`Geared.Analytics.Mcp.unused/1`). Geared does not measure the size of
     their tool definitions yet, so they have no cost.
 
-  `usd` is the cost of the skills, 0 when it is not known.
+  `usd` is the cost of the skills, 0 when it is not known. The toolset
+  page always shows the finding. `findings/4` (Home and the digest) keeps
+  it only at $1 or more, the floor of the other cost findings.
   """
   def unused_toolset(filters) do
     %{skills: %{skills: rows}, overhead: overhead, servers: servers} =

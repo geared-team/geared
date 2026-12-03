@@ -219,7 +219,7 @@ defmodule GearedWeb.ToolsetLive do
   that nobody used.
   """
   def mcp_answer(servers) do
-    case Enum.count(servers, &(&1.installed > 0 and &1.sessions == 0)) do
+    case Enum.count(servers, &(&1.installed > 0 and &1.people == 0)) do
       0 -> failures_answer(servers)
       1 -> "#{failures_answer(servers)} 1 installed MCP server was not used."
       n -> "#{failures_answer(servers)} #{Table.count(n)} installed MCP servers were not used."
@@ -842,7 +842,7 @@ defmodule GearedWeb.ToolsetLive do
               <td class="py-2.5 pr-4 text-right tabular-nums">
                 {Table.count(row.people)}
                 <span
-                  :if={row.installed > 0 and row.sessions == 0}
+                  :if={row.installed > 0 and row.people == 0}
                   id={"#{@id}-#{dom(row)}-unused"}
                   class="ml-1 rounded bg-warning/15 px-1.5 py-0.5 text-warning"
                 >

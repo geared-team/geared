@@ -218,6 +218,9 @@ defmodule Geared.Analytics.TrimTest do
     assert_in_delta usd, 0.05, 1.0e-9
     assert link == "/toolset?range=all&kind=skill"
 
+    # Below $1, Home and the digest leave the finding out.
+    refute "unused-toolset" in Enum.map(Analytics.findings(filters.(["web"])), & &1.id)
+
     assert %{usd: +0.0, link: "/toolset?range=all&kind=mcp", detail: mcp_only} =
              Trim.unused_toolset(filters.(["api"]))
 

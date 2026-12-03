@@ -212,12 +212,16 @@ defmodule Geared.Analytics.Mcp do
 
   @doc """
   The names of the installed MCP servers of the window (`installed/1`)
-  that no session of the window used, in name order.
+  that no person used in the window, in name order: the servers with 0
+  people who used them on the page, as for skills.
   """
   def unused(filters) do
     used =
       "session_hour_tools"
-      |> Rollups.all(filters, @tool_rows <> "SELECT DISTINCT server FROM t WHERE used")
+      |> Rollups.all(
+        filters,
+        @tool_rows <> "SELECT DISTINCT server FROM t WHERE used AND person IS NOT NULL"
+      )
       |> MapSet.new(& &1.server)
 
     for(%{server: s} <- installed(filters), s, s not in used, uniq: true, do: s) |> Enum.sort()
