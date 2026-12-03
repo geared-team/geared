@@ -158,6 +158,10 @@ defmodule GearedWeb.PracticesLive do
   end
 
   defp sessions_of(%{kind: :skill, label: label}), do: "Sessions that ran the skill “#{label}”"
+
+  defp sessions_of(%{kind: :mcp, label: label}),
+    do: "Sessions that used the MCP server “#{label}”"
+
   defp sessions_of(%{key: :plan}), do: "Sessions in plan mode"
   defp sessions_of(%{key: :parallel}), do: "Sessions in parallel with other sessions"
   defp sessions_of(%{key: :mcp}), do: "Sessions that called an MCP server"
@@ -221,6 +225,7 @@ defmodule GearedWeb.PracticesLive do
   def export(_range, _access, _params), do: :error
 
   defp kind(%{kind: :skill}), do: "skill"
+  defp kind(%{kind: :mcp}), do: "MCP server"
   defp kind(_row), do: "practice"
 
   ## Render
@@ -356,7 +361,7 @@ defmodule GearedWeb.PracticesLive do
     %{rows: rows, metric: metric} = assigns
     sign = if Metrics.get(metric).direction == :down, do: -1, else: 1
     {shown, waiting} = Enum.split_with(rows, &(&1.effects[metric] != nil))
-    {waiting_skills, waiting} = Enum.split_with(waiting, &(&1.kind == :skill))
+    {waiting_skills, waiting} = Enum.split_with(waiting, &(&1.kind in [:skill, :mcp]))
     shown = Enum.sort_by(shown, &(-sign * &1.effects[metric].difference))
 
     reach =
@@ -423,7 +428,7 @@ defmodule GearedWeb.PracticesLive do
       </div>
       <div :if={@waiting_skills != []} id="waiting-skills" class="border-t border-border py-2">
         <.how
-          summary={"#{count(length(@waiting_skills), "skill")} without enough data"}
+          summary={"#{waiting_summary(@waiting_skills)} without enough data"}
           class=""
         >
           <p :for={row <- @waiting_skills} id={"difference-#{row.key}"}>
@@ -433,6 +438,13 @@ defmodule GearedWeb.PracticesLive do
       </div>
     </div>
     """
+  end
+
+  defp waiting_summary(rows) do
+    [skill: "skill", mcp: "MCP server"]
+    |> Enum.map(fn {kind, unit} -> {Enum.count(rows, &(&1.kind == kind)), unit} end)
+    |> Enum.reject(&(elem(&1, 0) == 0))
+    |> Enum.map_join(" and ", fn {n, unit} -> count(n, unit) end)
   end
 
   defp waiting_text(%{known: 0}), do: "Not collected: no session in this range sends this signal."
@@ -513,7 +525,7 @@ defmodule GearedWeb.PracticesLive do
               <div class="font-medium">{row.label}</div>
               <div class="text-muted-foreground">{detail(row)}</div>
               <.link
-                :if={row.kind == :skill}
+                :if={row.kind in [:skill, :mcp]}
                 id={"sessions-#{row.key}"}
                 navigate={Filters.path(@range, @access, "/sessions", sessions_dims(row))}
                 class="text-accent-ink hover:underline"
@@ -600,9 +612,14 @@ defmodule GearedWeb.PracticesLive do
 
   # The sessions list of a skill comparison.
   defp sessions_dims(%{kind: :skill, label: label}), do: [skill: label]
+  defp sessions_dims(%{kind: :mcp, label: label}), do: [mcp_server: label]
   defp sessions_dims(_row), do: nil
 
   defp detail(%{kind: :skill}), do: "Sessions that ran this skill"
+
+  defp detail(%{kind: :mcp}),
+    do:
+      "MCP server: sessions that used it, against sessions that have it installed and did not use it"
 
   defp detail(%{key: :short_prompts}), do: "Median prompt under 100 characters"
   defp detail(%{key: :medium_prompts}), do: "Median prompt of 100 to 499 characters"

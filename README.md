@@ -485,6 +485,7 @@ The toolset page (`/toolset?kind=mcp`) shows which MCP servers people have insta
 - **Names:** Claude Code changes each character of a server name that is not a letter, a digit, `_` or `-` to `_` in the tool names. Geared does the same to the names of the lists, so `claude.ai Granola` in a list is the server `claude_ai_Granola` of the calls.
 - **Not used:** a server that people installed and nobody used. **Not in a list:** a server that people used and no list names, for example a server of a plugin.
 - **Last used:** the last hour with a call or a hook size, from the 13 weeks before the end of the period. The tools table (`/toolset`) has the same column with the same rule.
+- **Practices:** the practices page compares the sessions that used each MCP server with the sessions that have the server in a list and did not use it. It shows the delivery rate, the cost per change and the human time per delivery, with the same gate as the other rows: 30 sessions and 10 delivered changes on each side. A session without the server in a list is on neither side.
 - **Not used finding:** the toolset page and the home findings say how many installed skills and MCP servers ran 0 times in the period, and what the skills cost in context: the description of each skill in every request (see "Skills"). Geared does not measure the size of the tool definitions of an MCP server yet, so the finding gives no cost for MCP servers.
 
 ## Subagents
@@ -998,7 +999,7 @@ Cost:
 
 Improve:
 
-- **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice or a skill, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
+- **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice, a skill or an MCP server, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. The weeks of each team, or of the org without teams. Only admins and leads open the page.
 - **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers, skills and subagents, each with the most failures or the most use, the highest cost and one table (see "Skills", "MCP servers" and "Subagents").
 - **Permissions (`/permissions`):** which tool calls wait for an approval by hand? The tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Changes (`/changes`):** did our change help? The changes that people marked, the numbers before and after the selected change, and its impact by week (see "Changes: before and after").

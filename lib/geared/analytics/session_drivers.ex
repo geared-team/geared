@@ -5,7 +5,7 @@ defmodule Geared.Analytics.SessionDrivers do
   against the sessions without it. The unit is a
   session, not a team week, so one team or a new install gets an answer.
 
-  A comparison (`practice/1`, `skill/1`) is a map with `key`,
+  A comparison (`practice/1`, `skill/1`, `mcp/1`) is a map with `key`,
   `label`, `kind` and `flag`: a function of a session that returns true
   (with), false (without) or nil (no signal). Every comparison gets the
   same gate, the same interval and the same metrics, so a new kind, for
@@ -20,6 +20,12 @@ defmodule Geared.Analytics.SessionDrivers do
     ran (`Geared.Analytics.Skills.by_root/1`): the sessions that ran the
     skill against the other sessions. The signal is the same as for the
     practice "A skill": a tool call in the session.
+  - MCP servers: one comparison for each MCP server that a session of the
+    window used (`Geared.Analytics.Mcp.by_root/1`): the sessions that used
+    the server against the sessions that have it in a list of MCP servers
+    (`Geared.Analytics.Mcp.configured/1`) and did not use it. A session
+    without the server in a list is on neither side, so the baseline is
+    the sessions that could use the server.
   - Practices: plan mode, subagents, a skill, an MCP server (a call of a
     tool named `mcp__<server>__<tool>`) and parallel sessions, and
     three bands of the median prompt length of the session: short (under
@@ -50,7 +56,7 @@ defmodule Geared.Analytics.SessionDrivers do
   """
 
   alias Geared.Rollups
-  alias Geared.Analytics.{Attention, Practices, Skills, Stats}
+  alias Geared.Analytics.{Attention, Mcp, Practices, Skills, Stats}
 
   @min_sessions 30
   @min_deliveries 10
@@ -78,20 +84,24 @@ defmodule Geared.Analytics.SessionDrivers do
   def min_deliveries, do: @min_deliveries
 
   @doc """
-  The comparisons (`compare/2`) of each practice and of each skill that a
-  session ran (the most sessions first), over the sessions of the filters.
+  The comparisons (`compare/2`) of each practice, of each skill that a
+  session ran and of each MCP server that a session used (the most
+  sessions first), over the sessions of the filters.
   """
   def table(filters) do
     sessions = sessions(filters)
 
-    skills =
+    by_use = fn key, comparison ->
       sessions
-      |> Enum.flat_map(&MapSet.to_list(&1.skills))
+      |> Enum.flat_map(&MapSet.to_list(Map.fetch!(&1, key)))
       |> Enum.frequencies()
       |> Enum.sort_by(fn {name, n} -> {-n, name} end)
-      |> Enum.map(&skill(elem(&1, 0)))
+      |> Enum.map(&comparison.(elem(&1, 0)))
+    end
 
-    rows = Enum.map(@practices, &practice(elem(&1, 0))) ++ skills
+    rows =
+      Enum.map(@practices, &practice(elem(&1, 0))) ++
+        by_use.(:skills, &skill/1) ++ by_use.(:mcp, &mcp/1)
 
     for row <- rows, do: compare(sessions, row)
   end
@@ -116,18 +126,40 @@ defmodule Geared.Analytics.SessionDrivers do
   end
 
   @doc """
+  The comparison of one MCP server: the sessions that used it against the
+  sessions that have it in a list and did not use it.
+  """
+  def mcp(server) do
+    %{
+      key: "mcp-" <> String.replace(server, ~r/[^\w-]/, "-"),
+      label: server,
+      kind: :mcp,
+      flag: fn s ->
+        cond do
+          MapSet.member?(s.mcp, server) -> true
+          MapSet.member?(s.mcp_configured, server) -> false
+          true -> nil
+        end
+      end
+    }
+  end
+
+  @doc """
   The sessions of the module doc, each with `root`, `type` (the work type),
   `cost`, `hours` (human hours), `deliveries`, `delivered` (1 with a
-  delivery, else 0), `signals` (`Practices.signals/1`) and `skills`
-  (the names of the skills that the session ran, `Skills.by_root/1`).
+  delivery, else 0), `signals` (`Practices.signals/1`), `skills`
+  (the names of the skills that the session ran, `Skills.by_root/1`),
+  `mcp` (the MCP servers that it used, `Mcp.by_root/1`) and
+  `mcp_configured` (the MCP servers of its lists, `Mcp.configured/1`).
   """
   def sessions(filters) do
-    [base, signals, deliveries, skills] =
-      [&base/1, &Practices.signals/1, &Skills.deliveries/1, &Skills.by_root/1]
+    [base, signals, deliveries, skills, mcp] =
+      [&base/1, &Practices.signals/1, &Skills.deliveries/1, &Skills.by_root/1, &Mcp.by_root/1]
       |> Task.async_stream(& &1.(filters), timeout: :infinity)
       |> Enum.map(fn {:ok, result} -> result end)
 
     by_session = Enum.group_by(deliveries, & &1.session_id)
+    configured = base |> Enum.map(& &1.root) |> Mcp.configured()
 
     for r <- base do
       ds = Map.get(by_session, r.root, [])
@@ -141,7 +173,9 @@ defmodule Geared.Analytics.SessionDrivers do
         deliveries: length(ds),
         delivered: if(ds == [], do: 0, else: 1),
         signals: signals,
-        skills: Map.get(skills, r.root, MapSet.new())
+        skills: Map.get(skills, r.root, MapSet.new()),
+        mcp: Map.get(mcp, r.root, MapSet.new()),
+        mcp_configured: Map.get(configured, r.root, MapSet.new())
       }
     end
   end

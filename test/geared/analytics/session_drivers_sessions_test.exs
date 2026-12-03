@@ -124,6 +124,38 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     assert {:sessions, _, _} = review.gate
   end
 
+  defp mcp_list(id, hours_ago, servers) do
+    at = DateTime.add(DateTime.utc_now(), -hours_ago * 3600)
+
+    Ingest.hook(
+      %{
+        "session_id" => id,
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{
+          "mcp_servers" => Enum.map(servers, &%{"name" => &1, "scope" => "user"})
+        }
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+  end
+
+  test "table/2: an MCP server compares the sessions that used it with the sessions that have it and did not" do
+    # m1 has github and calls it. m2 has github and does not. m3 calls
+    # sentry and has no list, so it is on no side of github.
+    session("m1", "ana@acme.dev", 3, ["mcp__github__get_issue", "Edit"])
+    mcp_list("m1", 3, ["github"])
+    session("m2", "bo@acme.dev", 4, ["Edit"])
+    mcp_list("m2", 4, ["github", "sentry"])
+    session("m3", "cy@acme.dev", 5, ["mcp__sentry__issues", "Edit"])
+
+    rows = Map.new(SessionDrivers.table(filters()), &{&1.key, &1})
+
+    assert %{kind: :mcp, label: "github", known: 2} = rows["mcp-github"]
+    assert %{with: %{sessions: 1}, without: %{sessions: 1}} = rows["mcp-github"]
+    # m3 used sentry, m2 has it and did not use it.
+    assert %{known: 2, with: %{sessions: 1}, without: %{sessions: 1}} = rows["mcp-sentry"]
+  end
+
   test "sessions/1: the work type, the signals, the deliveries and the human time of each session" do
     # a1 and a2 of ana run at the same time. a1 edits a file and merges a
     # pull request. a3 only reads, alone, a day later.

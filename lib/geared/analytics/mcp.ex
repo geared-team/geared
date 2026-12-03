@@ -223,6 +223,40 @@ defmodule Geared.Analytics.Mcp do
     for(%{server: s} <- installed(filters), s, s not in used, uniq: true, do: s) |> Enum.sort()
   end
 
+  @doc """
+  The MCP servers that each main session (`root`) used in the window, as
+  a map from the root to a set of server names.
+  """
+  def by_root(filters) do
+    "session_hour_tools"
+    |> Rollups.all(
+      filters,
+      @tool_rows <>
+        "SELECT root, array_agg(DISTINCT server) AS servers FROM t WHERE used AND server <> '' GROUP BY root"
+    )
+    |> Map.new(&{&1.root, MapSet.new(&1.servers)})
+  end
+
+  @doc """
+  The MCP servers in the lists of the session starts of each session in
+  `ids`, as a map from the session to a set of server names
+  (`server_name/1`). A session without a list is not in the map.
+  """
+  def configured([]), do: %{}
+
+  def configured(ids) do
+    Repo.query!(
+      """
+      SELECT DISTINCT e.session_id, s->>'name' FROM events e
+      LEFT JOIN LATERAL jsonb_array_elements(e.data->'mcp_servers') s ON true
+      WHERE e.kind = 'session_config' AND e.session_id = ANY($1) AND e.data ? 'mcp_servers'
+      """,
+      [Enum.uniq(ids)]
+    ).rows
+    |> Enum.group_by(&hd/1, fn [_, name] -> name && server_name(name) end)
+    |> Map.new(fn {id, names} -> {id, names |> Enum.reject(&is_nil/1) |> MapSet.new()} end)
+  end
+
   defp stats(filters) do
     Rollups.all(
       "session_hour_tools",
