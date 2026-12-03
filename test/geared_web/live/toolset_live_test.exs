@@ -343,6 +343,30 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert has_element?(view, "#mcp-gap")
   end
 
+  test "a Codex server used only from exec calls has calls, so the answer counts them and no gap shows",
+       %{conn: conn} do
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "x1",
+        "user_email" => "ana@acme.com",
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "call_1",
+        "tool_name" => "exec",
+        "tool_result_bytes" => 6,
+        "mcp_tools" => %{"mcp__docs__search" => 2}
+      },
+      %{
+        "x-geared-agent" => "codex",
+        "x-geared-team" => "web",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3600))}"
+      }
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=mcp")
+    assert has_element?(view, "#answer-text", "No MCP call failed in this period: 0 of 1 call.")
+    refute has_element?(view, "#mcp-gap")
+  end
+
   test "the MCP servers and tools link each count to its rows", %{conn: conn} do
     tool_session("m1", "ana@acme.com", [
       {"mcp__github__get_issue", true, nil},

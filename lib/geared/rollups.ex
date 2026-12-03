@@ -117,7 +117,7 @@ defmodule Geared.Rollups do
   def columns("session_hour_tools"),
     do:
       @session ++
-        ~w(hour hooked tool skill calls failures result_calls result_bytes size_calls size_bytes)
+        ~w(hour hooked tool skill calls failures result_calls result_bytes size_calls size_bytes exec_calls)
 
   def columns("session_hour_decisions"),
     do:
@@ -260,7 +260,9 @@ defmodule Geared.Rollups do
 
   # A skill run (`skill`, from Claude Code `skill_activated`) is a row of the
   # tool `Skill` with 0 calls, so it marks the use of the skill without a
-  # change of the call counts.
+  # change of the call counts. The MCP rows of a Codex exec call have no
+  # sizes, so they count in `exec_calls`, not in `size_calls`
+  # (`Geared.Ingest.Hook`).
   def build("session_hour_tools", filter) do
     """
     WITH #{events(filter, ["tool_result", "tool_size", "skill"])},
@@ -272,8 +274,9 @@ defmodule Geared.Rollups do
       count(*) FILTER (WHERE kind = 'tool_result' AND (e.data->>'success')::boolean = false),
       count(*) FILTER (WHERE kind = 'tool_result' AND e.data->>'result_bytes' IS NOT NULL),
       coalesce(sum((e.data->>'result_bytes')::bigint) FILTER (WHERE kind = 'tool_result'), 0),
-      count(*) FILTER (WHERE kind = 'tool_size'),
-      coalesce(sum((e.data->>'result_bytes')::bigint) FILTER (WHERE kind = 'tool_size'), 0)
+      count(*) FILTER (WHERE kind = 'tool_size' AND NOT e.data ? 'exec_call'),
+      coalesce(sum((e.data->>'result_bytes')::bigint) FILTER (WHERE kind = 'tool_size'), 0),
+      count(*) FILTER (WHERE kind = 'tool_size' AND e.data ? 'exec_call')
     FROM e #{facts_join("e")}
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
     """

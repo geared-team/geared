@@ -166,7 +166,7 @@ defmodule Geared.Analytics.McpTest do
     at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
 
     # Ana calls github with the tool details. Her Granola call has no
-    # details, so only the hook names the server.
+    # details, so only the hook names the server, and the hook call counts.
     session("i1", "web", "ana@acme.com", at, [{"github", "get_issue", true, 400}, :unnamed])
 
     hooks("i1", "web", "ana@acme.com", at, ["github", "claude.ai Granola", "linear"], [
@@ -181,7 +181,7 @@ defmodule Geared.Analytics.McpTest do
     servers = Map.new(page.servers, &{&1.server, &1})
 
     assert %{installed: 1, people: 1, calls: 1, sessions: 1} = servers["github"]
-    assert %{installed: 1, people: 1, calls: 0, sessions: 1} = servers["claude_ai_Granola"]
+    assert %{installed: 1, people: 1, calls: 1, sessions: 1} = servers["claude_ai_Granola"]
     assert %{installed: 2, people: 0, calls: 0, sessions: 0, last_used: nil} = servers["linear"]
     assert %{installed: 0, people: 1} = servers["sentry"]
     assert %DateTime{} = servers["claude_ai_Granola"].last_used
@@ -251,7 +251,10 @@ defmodule Geared.Analytics.McpTest do
     })
 
     page = Mcp.page(filters())
-    assert [%{server: "docs", people: 1, sessions: 1, calls: 0}] = page.servers
+    # Codex sends no MCP tool name in OpenTelemetry, so the exec call is
+    # the call.
+    assert [%{server: "docs", people: 1, sessions: 1, calls: 1, trend: trend}] = page.servers
+    assert Enum.sum(trend) == 1
 
     assert [%{name: "mcp__docs__search", tool: "search", people: 1}] =
              Enum.filter(page.tools, &(&1.server == "docs"))
@@ -259,10 +262,11 @@ defmodule Geared.Analytics.McpTest do
     assert Mcp.session_ids(filters(), "docs") == ["c-s1"]
     assert Mcp.by_root(filters())["c-s1"] == MapSet.new(["docs"])
 
-    # The sizes stay on the exec row, so the bytes count once.
+    # The sizes stay on the exec row, so the bytes count once. The context
+    # page counts only calls with a size, so the MCP tool has no row there.
     sizes = Map.new(Geared.Analytics.Context.context_by_tool(filters()), &{&1.tool, &1})
     assert %{calls: 1, bytes: 6} = sizes["exec"]
-    assert %{calls: 1, bytes: 0} = sizes["mcp__docs__search"]
+    refute Map.has_key?(sizes, "mcp__docs__search")
   end
 
   test "a - in a server name matches the _ of the Codex tool names, so the agents share one server" do

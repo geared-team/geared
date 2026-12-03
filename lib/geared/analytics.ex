@@ -18,6 +18,7 @@ defmodule Geared.Analytics do
     Context,
     CostFlow,
     Delivery,
+    Mcp,
     Outcomes,
     Overview,
     People,
@@ -463,14 +464,14 @@ defmodule Geared.Analytics do
   end
 
   @doc """
-  The main sessions that used `tool`: a call or a hook size, as the
+  The main sessions that used `tool`: a call or a hook call, as the
   sessions of a tool row of `Geared.Analytics.Mcp.page/1`.
   """
   def tool_sessions(filters, tool) do
     Rollups.all(
       "session_hour_tools",
       filters,
-      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND (calls > 0 OR size_calls > 0)",
+      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND #{Mcp.calls_sql()} > 0",
       [tool]
     )
     |> Enum.map(& &1.id)

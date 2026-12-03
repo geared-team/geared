@@ -106,6 +106,15 @@ defmodule Geared.Analytics.Mcp do
   end
 
   @doc """
+  SQL for the calls of a row of `session_hour_tools`: the larger of the
+  OpenTelemetry calls and the hook calls (`size_calls` and `exec_calls`).
+  Codex sends no MCP tool name in OpenTelemetry, so its hook calls are
+  its calls. Claude Code sends one hook row for each call, so the two
+  counts of a call do not add up. A row with calls is a use.
+  """
+  def calls_sql, do: "greatest(calls, size_calls + exec_calls)"
+
+  @doc """
   The server names (`server_name/1`) in the lists of MCP servers
   (`lists_sql/1`) of all people in the window, at most #{13} weeks back
   from its end (`scan/1`), for `server_sql/2`.
@@ -293,7 +302,7 @@ defmodule Geared.Analytics.Mcp do
     Rollups.all(
       "session_hour_tools",
       filters,
-      "SELECT DISTINCT root AS id FROM rows WHERE (calls > 0 OR size_calls > 0) AND #{server_sql("tool", 10)} = $9",
+      "SELECT DISTINCT root AS id FROM rows WHERE #{calls_sql()} > 0 AND #{server_sql("tool", 10)} = $9",
       [server, names(filters)]
     )
     |> Enum.map(& &1.id)
@@ -327,14 +336,15 @@ defmodule Geared.Analytics.Mcp do
   end
 
   # The tool rows of the window, with the server of each MCP tool
-  # (`server_sql/2`, the names in parameter `n`). The server rows of the
-  # null server are not a server, so `stats/2` drops them.
+  # (`server_sql/2`, the names in parameter `n`) and the calls of
+  # `calls_sql/0`. The server rows of the null server are not a server, so
+  # `stats/2` drops them.
   defp tool_rows(n) do
     """
     , t AS (
       SELECT tool, #{server_sql("tool", n)} AS server,
-        root, person, hour, calls, failures, result_calls, result_bytes,
-        calls > 0 OR size_calls > 0 AS used
+        root, person, hour, #{calls_sql()} AS calls, failures, result_calls, result_bytes,
+        #{calls_sql()} > 0 AS used
       FROM rows WHERE tool IS NOT NULL
     )
     """
