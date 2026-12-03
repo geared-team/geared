@@ -84,4 +84,20 @@ defmodule Geared.Analytics.SubagentsTest do
 
     assert Enum.map(rows, & &1.agent_type) == ["Explore", "custom"]
   end
+
+  test "a run takes the type of the requests of its subagent, so a custom agent has one row" do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+
+    # OpenTelemetry sends the custom agent as "custom". The hook sends its
+    # real name.
+    requests("c1", "ana@acme.com", at, [{nil, 1.0}, {{"x9", "agent:custom"}, 2.0}])
+    start("c1", at, "x9", "code-reviewer")
+
+    until = DateTime.utc_now()
+
+    assert [%{agent_type: "custom", runs: 1, per_run: per_run}] =
+             Subagents.rows(%{since: DateTime.add(until, -7200), until: until, teams: :all})
+
+    assert_in_delta per_run, 2.0, 1.0e-9
+  end
 end

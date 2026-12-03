@@ -13,8 +13,11 @@ defmodule Geared.Analytics.Subagents do
     spend (all threads) of the main sessions with a request of the type.
   - Cache read ratio: cache read tokens divided by all input tokens (input,
     cache read and cache write).
-  - Runs: the distinct `agent_id` of the `SubagentStart` hook rows of the
-    type. Only the hook sends them.
+  - Runs: the distinct `agent_id` of the `SubagentStart` hook rows. Only
+    the hook sends them. The type of a run is the type of a request with
+    the same `agent_id`, so a run and its spend land on one row: the hook
+    sends the real name of a custom agent, and OpenTelemetry sends
+    `custom`. A run without such a request keeps the type of the hook.
   - Cost per run: the spend of the type in the main sessions with a
     `SubagentStart` row, divided by the runs. A session without the hook
     has spend and no runs, so it stays out of the cost per run. Nil without
@@ -106,8 +109,9 @@ defmodule Geared.Analytics.Subagents do
     %{types: types, sessions: Enum.map(sessions, &%{root: &1.root, cost: &1.whole})}
   end
 
-  # The `SubagentStart` rows of the window inside the filters: the type, the
-  # main session and the subagent ID of each.
+  # The `SubagentStart` rows of the window inside the filters: the type
+  # (of a request of the same subagent, else of the hook), the main session
+  # and the subagent ID of each.
   defp runs(filters) do
     Repo.query!(
       """
@@ -117,7 +121,12 @@ defmodule Geared.Analytics.Subagents do
         WHERE kind = 'subagent_start' AND time >= $1 AND time < $2 AND data ? 'agent_id'
           AND session_id IS NOT NULL
       ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM s")})
-      SELECT s.agent_type, coalesce(f.root, s.session_id), s.agent_id
+      SELECT coalesce(
+          (SELECT r.data->>'agent_type' FROM events r
+            WHERE r.kind = 'request' AND r.session_id = s.session_id
+              AND r.data->>'agent_id' = s.agent_id AND r.data ? 'agent_type' LIMIT 1),
+          s.agent_type),
+        coalesce(f.root, s.session_id), s.agent_id
       FROM s JOIN f USING (session_id)
       WHERE ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
         AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
