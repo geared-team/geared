@@ -126,6 +126,13 @@ defmodule Geared.Analytics.PluginsTest do
     assert %{installed: 1, used: 0, seen: false} = plugins["hooky@market"]
 
     assert Enum.filter(rows, &Plugins.unused?/1) |> Enum.map(& &1.name) == ["docs@market"]
+
+    # The Trim finding names the unused plugin next to its unused skill,
+    # and hooky, which Geared cannot see used, stays out.
+    assert %{title: "Installed, but not used: 1 installed skill and 1 plugin", detail: detail} =
+             Geared.Analytics.Trim.unused_toolset(filters())
+
+    assert detail =~ "1 installed skill and 1 plugin ran 0 times."
   end
 
   test "the longest plugin name owns a skill and a server" do

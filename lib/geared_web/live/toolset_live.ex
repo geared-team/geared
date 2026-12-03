@@ -400,12 +400,12 @@ defmodule GearedWeb.ToolsetLive do
         now: fn -> Analytics.tool_results(filters) end,
         before: fn -> previous && Analytics.tool_results(previous) end,
         api_errors: fn -> kind == "tool" && Analytics.api_errors(filters) end,
-        unused: fn -> kind in ["tool", "plugin", "subagent"] && Trim.unused_toolset(filters) end,
+        unused: fn -> kind in ["tool", "subagent"] && Trim.unused_toolset(filters) end,
         kind: fn -> rows(kind, filters) end
       })
 
     unused =
-      if kind in ["skill", "mcp"],
+      if kind in ["skill", "mcp", "plugin"],
         do: Trim.unused_toolset(filters, loaded(kind, data.kind)),
         else: data.unused
 
@@ -449,6 +449,8 @@ defmodule GearedWeb.ToolsetLive do
       server_costs: Map.new(page.servers, &{&1.server, &1.context_cost})
     }
   end
+
+  defp loaded("plugin", %{plugins: page}), do: %{plugins: page.rows}
 
   # The answer follows the tab. It reads all rows of the kind, not the page of the table.
   defp kind_answer("skill", data), do: skill_answer(data.kind.rows)

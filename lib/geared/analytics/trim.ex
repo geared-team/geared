@@ -54,7 +54,7 @@ defmodule Geared.Analytics.Trim do
   """
 
   alias Geared.{Analytics, Rollups}
-  alias Geared.Analytics.{Mcp, Permissions, Savings, Skills}
+  alias Geared.Analytics.{Mcp, Permissions, Plugins, Savings, Skills}
   alias GearedWeb.Format
 
   @focus 3
@@ -382,8 +382,9 @@ defmodule Geared.Analytics.Trim do
   end
 
   @doc """
-  The finding of the installed skills and MCP servers that did not run in
-  the window, or nil when there are none. The toolset page shows it too.
+  The finding of the installed skills, MCP servers and plugins that did not
+  run in the window, or nil when there are none. The toolset page shows it
+  too.
 
   - Skills: the skills that people installed and nobody ran
     (`Geared.Analytics.Skills.list/1`). Their cost is the installed overhead
@@ -395,39 +396,64 @@ defmodule Geared.Analytics.Trim do
     (`Geared.Analytics.Mcp.context/1`): the size of their tools in every
     request. A server without context sizes has no cost, and the finding
     says when no server has one.
+  - Plugins: the installed plugins that no person used, when Geared can see
+    a use (`Geared.Analytics.Plugins.unused?/1`). A plugin has no cost of
+    its own: its skills and MCP servers are in the lists above.
 
   `usd` is the cost of the skills and the servers, 0 when it is not known.
   `loaded` takes the parts that a page has already: `skills` (the skill
   rows of `Geared.Analytics.Skills.list/1`), `overhead`
-  (`Skills.overhead/1`), `servers` (`Geared.Analytics.Mcp.unused/1`) and
-  `server_costs` (the `cost` of `Mcp.context/1`). The toolset page always
+  (`Skills.overhead/1`), `servers` (`Geared.Analytics.Mcp.unused/1`),
+  `server_costs` (the `cost` of `Mcp.context/1`) and `plugins` (the rows
+  of `Plugins.page/1`). The toolset page always
   shows the finding. `findings/4` (Home and the digest) keeps it only at
   $1 or more, the floor of the other cost findings.
   """
   def unused_toolset(filters, loaded \\ %{}) do
-    %{skills: rows, overhead: overhead, servers: servers, server_costs: server_costs} =
+    %{
+      skills: rows,
+      overhead: overhead,
+      servers: servers,
+      server_costs: server_costs,
+      plugins: plugin_rows
+    } =
       Analytics.concurrently(%{
         skills: fn -> loaded[:skills] || Skills.list(filters).skills end,
         overhead: fn -> loaded[:overhead] || Skills.overhead(filters) end,
         servers: fn -> loaded[:servers] || Mcp.unused(filters) end,
-        server_costs: fn -> loaded[:server_costs] || Mcp.context(filters).cost end
+        server_costs: fn -> loaded[:server_costs] || Mcp.context(filters).cost end,
+        plugins: fn -> loaded[:plugins] || Plugins.page(filters).rows end
       })
 
     skills = for s <- rows, s.installed > 0 and s.used == 0, do: s.name
+    plugins = for p <- plugin_rows, Plugins.unused?(p), do: p.name
     skill_usd = sum_known(for name <- skills, do: overhead[name])
     server_usd = sum_known(for name <- servers, do: server_costs[name])
 
-    if skills != [] or servers != [] do
+    unused =
+      Enum.reject(
+        [
+          {"skill", skills, "skill"},
+          {"mcp", servers, "MCP server"},
+          {"plugin", plugins, "plugin"}
+        ],
+        &(elem(&1, 1) == [])
+      )
+
+    if unused != [] do
+      names = unused_names(unused)
+      [{kind, _, _} | _] = unused
+
       finding(
         "unused-toolset",
-        "Installed, but not used: #{unused_names(length(skills), length(servers))}",
-        "#{upcase_first(unused_names(length(skills), length(servers)))} ran 0 times. " <>
-          Enum.join(
+        "Installed, but not used: #{names}",
+        Enum.join(
+          ["#{upcase_first(names)} ran 0 times."] ++
             unused_cost(skills, skill_usd, "skills", "description length") ++
-              unused_cost(servers, server_usd, "MCP servers", "context size"),
-            " "
-          ),
-        view("/toolset", filters, kind: if(skills != [], do: "skill", else: "mcp"))
+            unused_cost(servers, server_usd, "MCP servers", "context size"),
+          " "
+        ),
+        view("/toolset", filters, kind: kind)
       )
       |> cost((skill_usd || 0.0) + (server_usd || 0.0))
     end
@@ -441,11 +467,18 @@ defmodule Geared.Analytics.Trim do
     end
   end
 
-  defp unused_names(skills, 0), do: count(skills, "installed skill")
-  defp unused_names(0, servers), do: count(servers, "installed MCP server")
+  # "1 installed skill", "2 installed skills and 1 MCP server", "1
+  # installed skill, 1 MCP server and 2 plugins".
+  defp unused_names([{_, first, noun} | rest]) do
+    parts =
+      [count(length(first), "installed " <> noun)] ++
+        for {_, names, noun} <- rest, do: count(length(names), noun)
 
-  defp unused_names(skills, servers),
-    do: "#{count(skills, "installed skill")} and #{count(servers, "MCP server")}"
+    case Enum.split(parts, -1) do
+      {[], [one]} -> one
+      {head, [last]} -> Enum.join(head, ", ") <> " and " <> last
+    end
+  end
 
   defp count(1, noun), do: "1 #{noun}"
   defp count(n, noun), do: "#{n} #{noun}s"
