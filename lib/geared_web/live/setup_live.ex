@@ -212,7 +212,10 @@ defmodule GearedWeb.SetupLive do
         </.form>
         <p class="text-sm text-muted-foreground">
           <%= if @tokens? do %>
-            This server has tokens, so it refuses data without a valid token. Paste a token to put it into the commands. An admin makes more tokens on the admin page.
+            This server has tokens, so it refuses data without a valid token. Paste a token to put it into the commands.
+            <span :if={@current_scope.role == "admin"}>
+              Make org tokens and team tokens for many laptops on the admin page.
+            </span>
           <% else %>
             This server has no tokens yet, so it accepts data without a token.
           <% end %>
