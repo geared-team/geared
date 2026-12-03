@@ -1109,7 +1109,7 @@ defmodule GearedWeb.ToolsetLive do
     ~H"""
     <GearedWeb.HealthLive.gap id="mcp-gap" signal={:tool_details} gap={@gap} />
     <p :if={@kind == "mcp"} id="mcp-reporting" class="mt-3 text-xs text-muted-foreground">
-      {count(@reporting, "person", "people")} sent a list of installed MCP servers in this period. Only the Geared client for Claude Code sends this list, and only people with a list count as installed.
+      {count(@reporting, "person", "people")} sent a list of installed MCP servers in this period. The Geared client for Claude Code sends this list at each session start. For Codex, the list is the servers in the context sizes that the client sends at each turn end. Only people with a list count as installed.
     </p>
     <p :if={@unnamed.calls > 0} id="mcp-unnamed" class="mt-3 text-xs text-muted-foreground">
       {count(@unnamed.calls, "MCP call")} in {count(@unnamed.sessions, "session")} {if @unnamed.calls ==

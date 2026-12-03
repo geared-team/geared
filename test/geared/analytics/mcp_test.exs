@@ -216,7 +216,7 @@ defmodule Geared.Analytics.McpTest do
     assert Mcp.by_root(filters())["p1"] == MapSet.new(["Linear__prod_"])
   end
 
-  test "only Claude Code people count as installed, so another agent or no person has no unused server" do
+  test "only people with a list count as installed, so another agent or no person has no unused server" do
     at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
     hooks("g1", "web", "ana@acme.com", at, ["github"], [])
 
@@ -231,8 +231,8 @@ defmodule Geared.Analytics.McpTest do
     )
 
     assert Mcp.unused(filters()) == ["github"]
-    assert Mcp.unused(Map.put(filters(), :agent, "codex")) == []
-    assert Mcp.page(Map.put(filters(), :agent, "codex")).servers == []
+    assert Mcp.unused(Map.put(filters(), :agent, "cursor")) == []
+    assert Mcp.page(Map.put(filters(), :agent, "cursor")).servers == []
 
     servers = Map.new(Mcp.page(filters()).servers, &{&1.server, &1})
     assert %{installed: 0} = servers["sentry"]
@@ -296,6 +296,56 @@ defmodule Geared.Analytics.McpTest do
 
     assert Enum.sort(Mcp.session_ids(filters(), "my_notes")) == ["d1", "d2"]
     assert Mcp.unused(filters()) == []
+  end
+
+  # The body that geared-cli queues for the session end of its
+  # tests/fixtures/codex_rollout.jsonl (`geared::queue_event`).
+  @codex_end ~S({"session_id":"s1","hook_event_name":"SessionEnd","geared_context":{"mcp_servers":[{"name":"docs","listed_tools":0,"loaded_tools":1,"listed_bytes":46,"loaded_bytes":147,"deferred":true},{"name":"acme__wiki","listed_tools":0,"loaded_tools":1,"listed_bytes":32,"loaded_bytes":78,"deferred":true},{"name":"plain","listed_tools":0,"loaded_tools":0,"listed_bytes":15,"loaded_bytes":0,"deferred":true}],"skills":[{"name":"team:review","listed_bytes":85},{"name":"alpha","listed_bytes":81}]}})
+
+  test "the servers in the context sizes of a Codex session count as installed for Codex" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+    codex = %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+
+    end_body =
+      @codex_end
+      |> Jason.decode!()
+      |> Map.merge(%{"session_id" => "x1", "user_email" => "ana@acme.com"})
+
+    Ingest.hook(end_body, codex)
+
+    # The code of an exec call uses a tool of acme__wiki, whose name holds
+    # __: the list decides the server.
+    Ingest.hook(
+      %{
+        "session_id" => "x1",
+        "user_email" => "ana@acme.com",
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "call_1",
+        "tool_name" => "exec",
+        "tool_result_bytes" => 6,
+        "mcp_tools" => %{"mcp__acme__wiki__search" => 1}
+      },
+      codex
+    )
+
+    page = Mcp.page(filters())
+    servers = Map.new(page.servers, &{&1.server, &1})
+    assert %{installed: 1, people: 1} = servers["acme__wiki"]
+    assert %{installed: 1, people: 0} = servers["docs"]
+    assert page.reporting == 1
+    assert Mcp.unused(filters()) == ["docs", "plain"]
+    assert Mcp.unused(Map.put(filters(), :agent, "codex")) == ["docs", "plain"]
+    assert Mcp.unused(Map.put(filters(), :agent, "claude_code")) == []
+    assert Mcp.configured(["x1"]) == %{"x1" => MapSet.new(["docs", "acme__wiki", "plain"])}
+
+    # The context sizes of a Claude Code session are not a list: its
+    # session start sends one.
+    Ingest.hook(
+      Map.put(end_body, "session_id", "x2"),
+      Map.put(codex, "x-geared-agent", "claude_code")
+    )
+
+    assert Mcp.configured(["x2"]) == %{}
   end
 
   test "the last use comes from the weeks before the window" do

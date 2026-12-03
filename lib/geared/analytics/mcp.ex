@@ -104,22 +104,36 @@ defmodule Geared.Analytics.Mcp do
   end
 
   @doc """
-  The server names (`server_name/1`) in the lists of MCP servers of all
-  people in the window, at most #{13} weeks back from its end
-  (`scan/1`), for `server_sql/2`.
+  The server names (`server_name/1`) in the lists of MCP servers
+  (`lists_sql/1`) of all people in the window, at most #{13} weeks back
+  from its end (`scan/1`), for `server_sql/2`.
   """
   def names(filters) do
     %{since: since, until: until} = scan(filters)
 
     Repo.query!(
       """
-      SELECT DISTINCT s->>'name' FROM events e, jsonb_array_elements(e.data->'mcp_servers') s
-      WHERE e.kind = 'session_config' AND e.time >= $1 AND e.time < $2 AND e.data ? 'mcp_servers'
+      SELECT DISTINCT s->>'name' FROM (#{lists_sql("time >= $1 AND time < $2")}) c,
+        jsonb_array_elements(c.list) s
       """,
       [since, until]
     ).rows
     |> Enum.map(fn [name] -> server_name(name) end)
     |> Enum.uniq()
+  end
+
+  # The lists of MCP servers, one row for each session and list: the
+  # session starts of Claude Code (`session_config`) and the context sizes
+  # of Codex (`session_contexts`). Codex has no list at the session start,
+  # and its context sizes name each server that it lists to the model.
+  # `where` filters both on `session_id` and `time`.
+  defp lists_sql(where) do
+    """
+    SELECT session_id, data->'mcp_servers' AS list FROM events
+    WHERE kind = 'session_config' AND agent = 'claude_code' AND data ? 'mcp_servers' AND #{where}
+    UNION ALL
+    SELECT session_id, mcp_servers FROM session_contexts WHERE agent = 'codex' AND #{where}
+    """
   end
 
   # The lists of MCP servers are read from at most #{@last_weeks} weeks
@@ -227,22 +241,21 @@ defmodule Geared.Analytics.Mcp do
   @doc """
   The installed MCP servers of the window, at most #{13} weeks back from
   its end: one row for each person and server name (`server_name/1`) that
-  a Claude Code session start with a list of MCP servers named. A person
-  whose lists were empty has a row with a nil server. Only Claude Code
-  sends the lists, so an agent filter of another agent gives no row.
+  a list of MCP servers named (`lists_sql/1`): a Claude Code session
+  start, or the context sizes of a Codex session. A person whose lists
+  were empty has a row with a nil server. Only Claude Code and Codex send
+  the lists, so an agent filter of another agent gives no row.
   """
   def installed(filters) do
     filters = scan(filters)
 
     Repo.query!(
       """
-      WITH c AS MATERIALIZED (
-        SELECT session_id, data->'mcp_servers' AS list FROM events
-        WHERE kind = 'session_config' AND time >= $1 AND time < $2 AND data ? 'mcp_servers'
-      ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")})
+      WITH c AS MATERIALIZED (#{lists_sql("time >= $1 AND time < $2")}),
+      f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")})
       SELECT DISTINCT coalesce(f.otel_person, f.person), s->>'name'
       FROM c JOIN f USING (session_id) LEFT JOIN LATERAL jsonb_array_elements(c.list) s ON true
-      WHERE f.agent = 'claude_code' AND ($5::text IS NULL OR f.agent = $5)
+      WHERE ($5::text IS NULL OR f.agent = $5)
         AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
         AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
       """,
@@ -303,18 +316,17 @@ defmodule Geared.Analytics.Mcp do
   end
 
   @doc """
-  The MCP servers in the lists of the session starts of each session in
-  `ids`, as a map from the session to a set of server names
-  (`server_name/1`). A session without a list is not in the map.
+  The MCP servers in the lists (`lists_sql/1`) of each session in `ids`,
+  as a map from the session to a set of server names (`server_name/1`). A
+  session without a list is not in the map.
   """
   def configured([]), do: %{}
 
   def configured(ids) do
     Repo.query!(
       """
-      SELECT DISTINCT e.session_id, s->>'name' FROM events e
-      LEFT JOIN LATERAL jsonb_array_elements(e.data->'mcp_servers') s ON true
-      WHERE e.kind = 'session_config' AND e.session_id = ANY($1) AND e.data ? 'mcp_servers'
+      SELECT DISTINCT c.session_id, s->>'name' FROM (#{lists_sql("session_id = ANY($1)")}) c
+      LEFT JOIN LATERAL jsonb_array_elements(c.list) s ON true
       """,
       [Enum.uniq(ids)]
     ).rows
