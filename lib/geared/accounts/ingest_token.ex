@@ -17,6 +17,9 @@ defmodule Geared.Accounts.IngestToken do
     field :token_hash, :binary, redact: true
     field :revoked_at, :utc_datetime
     field :last_used_at, :utc_datetime
+    # `org`, `team` or `person`. It stays when the database clears the
+    # user of a removed person.
+    field :kind, :string, default: "org"
     belongs_to :team, Team
     belongs_to :user, User
 
@@ -43,8 +46,8 @@ defmodule Geared.Accounts.IngestToken do
   end
 
   defp owned_by(token, nil), do: token
-  defp owned_by(token, %Team{id: id}), do: %{token | team_id: id}
-  defp owned_by(token, %User{id: id}), do: %{token | user_id: id}
+  defp owned_by(token, %Team{id: id}), do: %{token | team_id: id, kind: "team"}
+  defp owned_by(token, %User{id: id}), do: %{token | user_id: id, kind: "person"}
 
   def hash(token), do: :crypto.hash(:sha256, token)
 end

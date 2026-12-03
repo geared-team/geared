@@ -64,4 +64,18 @@ defmodule GearedWeb.AdminLiveTest do
     refute has_element?(lv, "#new-token")
     assert Accounts.ingest_stamp(token) == :error
   end
+
+  test "the token of a removed person keeps its kind, not the org label", %{conn: conn} do
+    ana = user_fixture(email: "ana@example.com")
+    {:ok, _token, ana_token} = Accounts.create_ingest_token(ana, %{name: "work laptop"})
+    {:ok, _token, org_token} = Accounts.create_ingest_token(nil, %{name: "laptops"})
+    {:ok, _} = Accounts.delete_user(ana)
+
+    conn = log_in_user(conn, user_fixture(role: "admin"))
+    {:ok, lv, _html} = live(conn, ~p"/admin")
+
+    assert has_element?(lv, "#token-#{ana_token.id}", "Removed person")
+    refute has_element?(lv, "#token-#{ana_token.id}", "Whole org")
+    assert has_element?(lv, "#token-#{org_token.id}", "Whole org")
+  end
 end

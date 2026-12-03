@@ -33,6 +33,7 @@ defmodule GearedWeb.AdminLive do
   end
 
   defp owner(%{user: %{email: email}}), do: email
+  defp owner(%{kind: "person"}), do: "Removed person"
   defp owner(%{team: %{name: name}}), do: "Team #{name}"
   defp owner(_token), do: "Whole org"
 
