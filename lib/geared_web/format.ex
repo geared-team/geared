@@ -25,6 +25,10 @@ defmodule GearedWeb.Format do
   def agent_color("cursor"), do: "var(--chart-4)"
   def agent_color(_agent), do: "var(--muted-foreground)"
 
+  @doc "When an ingest token sent its last request, to the nearest 5 minutes."
+  def last_used(%{last_used_at: nil}), do: "Never"
+  def last_used(%{last_used_at: at}), do: Calendar.strftime(at, "%Y-%m-%d %H:%M UTC")
+
   def int(nil), do: "0"
   def int(n), do: n |> round() |> Integer.to_string()
 

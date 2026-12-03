@@ -20,8 +20,9 @@ defmodule GearedWeb.SetupLive do
 
     {:ok,
      socket
-     |> assign(form: to_form(%{"token" => ""}), new_token: nil)
+     |> assign(form: to_form(%{"token" => ""}), new_token: nil, own_form: own_form())
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
+     |> load_own_tokens()
      |> assign(client?: ClientController.latest() != nil)
      |> load_seen()}
   end
@@ -44,27 +45,55 @@ defmodule GearedWeb.SetupLive do
      assign(socket, cfg: %{socket.assigns.cfg | token: token}, form: to_form(%{"token" => token}))}
   end
 
-  # The token of the org, without a team.
-  def handle_event("make_token", _params, socket) do
-    if socket.assigns.current_scope.role == "admin" do
-      {:ok, token, _record} = Accounts.create_ingest_token(nil, %{name: "setup"})
+  # A person makes their own token. An install without people makes the
+  # token of the org.
+  def handle_event("make_token", params, socket) do
+    scope = socket.assigns.current_scope
 
-      {:noreply,
-       assign(socket,
-         new_token: token,
-         tokens?: true,
-         cfg: %{socket.assigns.cfg | token: token},
-         form: to_form(%{"token" => token})
-       )}
-    else
-      {:noreply, put_flash(socket, :error, "Only an admin can make a token.")}
+    result =
+      case Accounts.create_own_ingest_token(scope, params["own_token"] || %{}) do
+        {:error, :no_user} when scope.role == "admin" ->
+          Accounts.create_ingest_token(nil, %{name: "setup"})
+
+        result ->
+          result
+      end
+
+    case result do
+      {:ok, token, _record} ->
+        {:noreply,
+         socket
+         |> assign(
+           new_token: token,
+           tokens?: true,
+           own_form: own_form(),
+           cfg: %{socket.assigns.cfg | token: token},
+           form: to_form(%{"token" => token})
+         )
+         |> load_own_tokens()}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, own_form: to_form(changeset, as: :own_token))}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "An admin must make the first token.")}
     end
+  end
+
+  def handle_event("revoke_own", %{"id" => id}, socket) do
+    Accounts.revoke_own_ingest_token(socket.assigns.current_scope, id)
+    {:noreply, load_own_tokens(socket)}
   end
 
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load_seen(socket)}
 
   defp load_seen(socket), do: assign(socket, seen: Activity.last_seen())
+
+  defp load_own_tokens(socket),
+    do: assign(socket, own_tokens: Accounts.list_own_ingest_tokens(socket.assigns.current_scope))
+
+  defp own_form, do: to_form(%{"name" => "My token"}, as: :own_token)
 
   @impl true
   def render(assigns) do
@@ -84,8 +113,11 @@ defmodule GearedWeb.SetupLive do
           if @client?, do: "1. Make a token and install the client", else: "1. Make an ingest token"
         }
       >
-        <p class="text-sm text-muted-foreground">
+        <p :if={!@current_scope.user} class="text-sm text-muted-foreground">
           One token for the whole org is enough. After the first token, Geared refuses data without a valid token. Make one before other people can reach Geared. A single developer on one machine can skip this step.
+        </p>
+        <p :if={@current_scope.user} class="text-sm text-muted-foreground">
+          Make your own token. Geared puts your email on every row that comes with your token, also when the agent sends another email. You can make one token for each laptop and revoke a token when you lose the laptop.
         </p>
 
         <div
@@ -100,7 +132,7 @@ defmodule GearedWeb.SetupLive do
         </div>
 
         <.button
-          :if={!@new_token and @current_scope.role == "admin"}
+          :if={!@new_token and !@current_scope.user}
           id="make-token"
           variant="primary"
           phx-click="make_token"
@@ -108,6 +140,66 @@ defmodule GearedWeb.SetupLive do
         >
           Make a token
         </.button>
+
+        <%= if @current_scope.user do %>
+          <.form
+            :if={@tokens? or @current_scope.user.role == "admin"}
+            for={@own_form}
+            id="own-token-form"
+            phx-submit="make_token"
+            class="mt-3 flex flex-wrap items-end gap-2"
+          >
+            <div class="w-64">
+              <.input field={@own_form[:name]} label="Token name" placeholder="work laptop" />
+            </div>
+            <.button id="make-own-token" variant="primary" class="mb-2">Make my token</.button>
+          </.form>
+          <p
+            :if={!@tokens? and @current_scope.user.role != "admin"}
+            id="tokens-off"
+            class="mt-3 text-sm"
+          >
+            This server has no tokens yet. An admin makes the first token. Then you can make your own token here.
+          </p>
+
+          <div :if={@own_tokens != []} id="own-tokens" class="mt-4 overflow-x-auto">
+            <h3 class="text-sm font-semibold">Your tokens</h3>
+            <table class="mt-2 w-full text-sm">
+              <thead>
+                <tr>
+                  <.th>Name</.th>
+                  <.th>Made</.th>
+                  <.th>Last used</.th>
+                  <.th>Status</.th>
+                  <.th></.th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={t <- @own_tokens} id={"own-token-#{t.id}"} class="border-t border-border">
+                  <td class="py-2.5 pr-4">{t.name}</td>
+                  <td class="py-2.5 pr-4 text-xs text-muted-foreground">
+                    {Calendar.strftime(t.inserted_at, "%Y-%m-%d")}
+                  </td>
+                  <td class="py-2.5 pr-4 text-xs text-muted-foreground">{last_used(t)}</td>
+                  <td class="py-2.5 pr-4 text-xs">
+                    {if t.revoked_at, do: "revoked", else: "active"}
+                  </td>
+                  <td class="py-2 text-right">
+                    <.button
+                      :if={is_nil(t.revoked_at)}
+                      variant="ghost"
+                      phx-click="revoke_own"
+                      phx-value-id={t.id}
+                      data-confirm={"Revoke #{t.name}? Agents that use it stop sending data."}
+                    >
+                      Revoke
+                    </.button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        <% end %>
 
         <.form for={@form} id="token-paste-form" phx-change="change" class="mt-3 max-w-md">
           <.input

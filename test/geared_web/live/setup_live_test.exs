@@ -4,7 +4,8 @@ defmodule GearedWeb.SetupLiveTest do
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
 
-  alias Geared.Repo
+  alias Geared.{Accounts, Repo}
+  alias Geared.Accounts.Scope
   alias Geared.Activity.Event
 
   test "puts the ingest token into every agent configuration", %{conn: conn} do
@@ -73,20 +74,71 @@ defmodule GearedWeb.SetupLiveTest do
     assert post_logs(nil).status == 401
     assert post_logs(token).status == 200
     assert [%Event{}] = Repo.all(Event)
-    assert Geared.Accounts.list_teams() == []
+    assert Accounts.list_teams() == []
     refute has_element?(lv, "#claude-session", "team.name")
 
     send(lv.pid, {:ingested, "otel"})
     assert has_element?(lv, "#received")
   end
 
-  test "only an admin can make a token", %{conn: conn} do
-    conn = log_in_user(conn, user_fixture(%{role: "member"}))
-    {:ok, lv, _html} = live(conn, ~p"/setup")
+  test "a member cannot make the first token, and an admin can", %{conn: conn} do
+    {:ok, lv, _html} = live(log_in_user(conn, user_fixture(role: "member")), ~p"/setup")
     refute has_element?(lv, "#make-token")
+    refute has_element?(lv, "#own-token-form")
+    assert has_element?(lv, "#tokens-off")
 
     render_click(lv, "make_token", %{})
-    refute Geared.Accounts.ingest_tokens?()
+    refute Accounts.ingest_tokens?()
+
+    admin = user_fixture(role: "admin")
+    {:ok, lv, _html} = live(log_in_user(build_conn(), admin), ~p"/setup")
+    lv |> form("#own-token-form", own_token: %{name: "work laptop"}) |> render_submit()
+    assert [%{user_id: user_id, name: "work laptop"}] = Accounts.list_ingest_tokens()
+    assert user_id == admin.id
+  end
+
+  test "a member makes their own token, sees it once, and the commands have it", %{conn: conn} do
+    {:ok, _, _} = Accounts.create_ingest_token(nil, %{name: "org"})
+    ana = user_fixture(role: "member", email: "ana@acme.com")
+    {:ok, lv, _html} = live(log_in_user(conn, ana), ~p"/setup")
+    refute has_element?(lv, "#make-token")
+
+    lv |> form("#own-token-form") |> render_submit()
+    [_, token] = Regex.run(~r/Bearer (gt_[A-Za-z0-9_-]+)/, render(element(lv, "#claude-session")))
+    assert has_element?(lv, "#new-token", token)
+    assert has_element?(lv, "#claude-hooks", "--token #{token}")
+    assert Accounts.ingest_stamp(token) == {:ok, %{"user.email" => "ana@acme.com"}}
+
+    {:ok, lv, _html} = live(log_in_user(build_conn(), ana), ~p"/setup")
+    refute has_element?(lv, "#new-token")
+    assert has_element?(lv, "#own-tokens", "My token")
+  end
+
+  test "a person revokes their own token, and not the token of another person", %{conn: conn} do
+    {:ok, bo_token, bo_record} =
+      Accounts.create_ingest_token(user_fixture(role: "member"), %{name: "bo"})
+
+    ana = user_fixture(role: "member")
+    {:ok, lv, _html} = live(log_in_user(conn, ana), ~p"/setup")
+
+    tokens =
+      for name <- ["work laptop", "home laptop"] do
+        html = lv |> form("#own-token-form", own_token: %{name: name}) |> render_submit()
+        [token] = Regex.run(~r/gt_[A-Za-z0-9_-]{20,}/, html)
+        token
+      end
+
+    [home, work] = Accounts.list_own_ingest_tokens(Scope.for_user(ana))
+    assert has_element?(lv, "#own-token-#{work.id}", "Never")
+    assert has_element?(lv, "#own-token-#{home.id}", "active")
+
+    lv |> element("#own-token-#{work.id} button", "Revoke") |> render_click()
+    assert has_element?(lv, "#own-token-#{work.id}", "revoked")
+    assert post_logs(hd(tokens)).status == 401
+    assert post_logs(List.last(tokens)).status == 200
+
+    render_click(lv, "revoke_own", %{"id" => to_string(bo_record.id)})
+    assert post_logs(bo_token).status == 200
   end
 
   defp snippet_json(lv, id) do
