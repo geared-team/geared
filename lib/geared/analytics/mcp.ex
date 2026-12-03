@@ -295,17 +295,18 @@ defmodule Geared.Analytics.Mcp do
         """
         , r AS (
           SELECT session_id, model, sum(requests) AS requests FROM rows
-          WHERE thread <> 'overhead' GROUP BY 1, 2
-        ), x AS (
-          SELECT session_id, mcp_servers FROM session_contexts
-          WHERE session_id IN (SELECT session_id FROM r)
+          WHERE thread <> 'overhead' AND session_id IN (SELECT session_id FROM session_contexts)
+          GROUP BY 1, 2
+        ), q AS (
+          SELECT c.mcp_servers, r.model, sum(r.requests) AS requests
+          FROM r JOIN session_contexts c USING (session_id) GROUP BY 1, 2
         )
-        SELECT s->>'name' AS name, r.model,
-          sum(r.requests * ((s->>'listed_bytes')::bigint + (s->>'loaded_bytes')::bigint))::bigint AS bytes
-        FROM r JOIN x USING (session_id) CROSS JOIN LATERAL jsonb_array_elements(x.mcp_servers) s
+        SELECT s->>'name' AS name, q.model,
+          sum(q.requests * ((s->>'listed_bytes')::bigint + (s->>'loaded_bytes')::bigint))::bigint AS bytes
+        FROM q CROSS JOIN LATERAL jsonb_array_elements(q.mcp_servers) s
         GROUP BY 1, 2
         UNION ALL
-        SELECT NULL, NULL, count(*) FROM x
+        SELECT NULL, NULL, count(DISTINCT session_id) FROM r
         """
       )
 

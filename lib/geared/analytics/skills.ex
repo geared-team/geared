@@ -552,11 +552,12 @@ defmodule Geared.Analytics.Skills do
 
   @doc """
   The installed overhead of each skill with a size, in USD, as in
-  `cost/3`. The requests add up for each session, or each list, and model
-  first, so each list opens once. The agent can list a skill under its
-  folder name, so `aliases` map each name to the skill name of the lists,
-  as for runs. `overhead/1` reads the aliases of the installed skills of
-  the last weeks, as `page/1`.
+  `cost/3`. The query reads only the sessions with a skill list or context
+  sizes. The requests add up for each list, or each list of context sizes,
+  and model first, so each list opens once. The agent can list a skill
+  under its folder name, so `aliases` map each name to the skill name of
+  the lists, as for runs. `overhead/1` reads the aliases of the installed
+  skills of the last weeks, as `page/1`.
   """
   def overhead(filters), do: overhead(filters, aliases(installed(long(filters))))
 
@@ -567,7 +568,9 @@ defmodule Geared.Analytics.Skills do
       """
       , r AS (
         SELECT session_id, agent, model, sum(requests) AS requests FROM rows
-        WHERE thread <> 'overhead' GROUP BY 1, 2, 3
+        WHERE thread <> 'overhead'
+          AND session_id IN (SELECT session_id FROM session_contexts UNION ALL SELECT session_id FROM session_skills)
+        GROUP BY 1, 2, 3
       ), x AS (
         SELECT session_id, skills FROM session_contexts
         WHERE session_id IN (SELECT session_id FROM r) AND jsonb_array_length(skills) > 0
@@ -578,15 +581,18 @@ defmodule Geared.Analytics.Skills do
       ), q AS (
         SELECT l.list, r.model, r.agent = 'claude_code' AS cut, sum(r.requests) AS requests
         FROM r JOIN l USING (session_id) GROUP BY 1, 2, 3
-      ), k AS (SELECT DISTINCT ON (list) list, skills FROM l)
+      ), k AS (SELECT DISTINCT ON (list) list, skills FROM l),
+      y AS (
+        SELECT x.skills, r.model, sum(r.requests) AS requests FROM r JOIN x USING (session_id) GROUP BY 1, 2
+      )
       SELECT s->>'name' AS name, q.model,
         sum(q.requests * least((s->>'description_bytes')::bigint, CASE WHEN q.cut THEN $9::bigint END)) AS bytes
       FROM q JOIN k USING (list) CROSS JOIN LATERAL jsonb_array_elements(k.skills) s
       WHERE s ? 'description_bytes'
       GROUP BY 1, 2
       UNION ALL
-      SELECT s->>'name', r.model, sum(r.requests * (s->>'listed_bytes')::bigint)
-      FROM r JOIN x USING (session_id) CROSS JOIN LATERAL jsonb_array_elements(x.skills) s
+      SELECT s->>'name', y.model, sum(y.requests * (s->>'listed_bytes')::bigint)
+      FROM y CROSS JOIN LATERAL jsonb_array_elements(y.skills) s
       GROUP BY 1, 2
       """,
       [@listed_description]
