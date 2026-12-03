@@ -133,8 +133,8 @@ defmodule Geared.Analytics.ToolFailures do
         SELECT session_id, data->>'error_type' AS error_type FROM events
         WHERE kind = 'tool_result' AND time >= $1 AND time < $2
           AND (data->>'success')::boolean = false AND session_id IS NOT NULL
-          AND ($3::text IS NULL OR #{Mcp.tool_sql("data->>'tool'", 8)} = #{Mcp.tool_sql("$3::text", 8)})
-          AND ($4::text IS NULL OR #{Mcp.server_sql("data->>'tool'", 8)} = $4)
+          AND ($3::text IS NULL OR #{Mcp.same_tool_sql("data->>'tool'", 3, 8)})
+          AND ($4::text IS NULL OR #{Mcp.same_server_sql("data->>'tool'", 4, 8)})
       ), f AS (#{SessionFacts.merged_sql("SELECT DISTINCT session_id FROM e")})
       SELECT coalesce(f.root, e.session_id), coalesce(f.otel_person, f.person), e.error_type, count(*)
       FROM e LEFT JOIN f USING (session_id)
@@ -164,8 +164,8 @@ defmodule Geared.Analytics.ToolFailures do
         filters,
         """
         SELECT coalesce(sum(failures), 0)::bigint AS n FROM rows
-        WHERE ($9::text IS NULL OR #{Mcp.tool_sql("tool", 11)} = #{Mcp.tool_sql("$9::text", 11)})
-          AND ($10::text IS NULL OR #{Mcp.server_sql("tool", 11)} = $10)
+        WHERE ($9::text IS NULL OR #{Mcp.same_tool_sql("tool", 9, 11)})
+          AND ($10::text IS NULL OR #{Mcp.same_server_sql("tool", 10, 11)})
         """,
         [scope[:tool], server, (scope[:tool] || server) && Mcp.names(filters)]
       )

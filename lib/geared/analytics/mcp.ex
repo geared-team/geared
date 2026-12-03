@@ -105,20 +105,9 @@ defmodule Geared.Analytics.Mcp do
     """
   end
 
-  @doc """
-  SQL for the tool name in `column` that Geared groups and compares, with
-  the names of `server_sql/2` in parameter `n`: the server part of an MCP
-  tool name becomes its server (`server_sql/2`), so
-  `mcp__chrome-devtools__click` of Claude Code and
-  `mcp__chrome_devtools__click` of Codex are one tool. Other names stay.
-  A drill compares this SQL on both sides, so a link with either form
-  finds the tool.
-  """
-  def tool_sql(column, n),
-    do: "(SELECT #{canonical_sql(column, "s")} FROM (SELECT #{server_sql(column, n)} AS s) z)"
-
-  # The tool name in `column` with its server part as `server`. The server
-  # has the characters of its part of the name, with `-` as `_`.
+  # The tool name in `column` with its server part as `server`
+  # (`server_sql/2`), which has the characters of its part of the name
+  # with `-` as `_`.
   defp canonical_sql(column, server) do
     "CASE WHEN coalesce(#{server}, '') = '' THEN #{column} " <>
       "ELSE 'mcp__' || #{server} || substr(#{column}, length(#{server}) + 6) END"
@@ -324,7 +313,7 @@ defmodule Geared.Analytics.Mcp do
     Rollups.all(
       "session_hour_tools",
       filters,
-      "SELECT DISTINCT root AS id FROM rows WHERE #{calls_sql()} > 0 AND #{server_sql("tool", 10)} = $9",
+      "SELECT DISTINCT root AS id FROM rows WHERE #{calls_sql()} > 0 AND #{same_server_sql("tool", 9, 10)}",
       [server_name(server), names(filters)]
     )
     |> Enum.map(& &1.id)
@@ -357,19 +346,58 @@ defmodule Geared.Analytics.Mcp do
     |> Enum.uniq()
   end
 
-  # The tool rows of the window, with the server of each MCP tool
-  # (`server_sql/2`, the names in parameter `n`), the tool name of
-  # `tool_sql/2` and the calls of `calls_sql/0`. The server rows of the
-  # null server are not a server, so `stats/2` drops them.
-  defp tool_rows(n) do
+  # SQL for `t`, the tool rows of the window for the reader that follows:
+  # one row for each tool name and each value of the columns `keys` of
+  # `rows`, with the server of the tool, the calls of `calls_sql/0`,
+  # `failures`, `result_calls`, `result_bytes` and `used` (a call). The
+  # tool name has the server of `server_sql/2` (the names in parameter `n`)
+  # as its server part, so `mcp__chrome-devtools__click` of Claude Code
+  # and `mcp__chrome_devtools__click` of Codex are one tool. The rows add
+  # up for each raw tool name first, so the matcher runs once for each raw
+  # name, not for each row. The server rows of the null server are not a
+  # server, so `stats/2` drops them.
+  defp tool_rows(n, keys) do
+    k = Enum.map_join(keys, &", #{&1}")
+
     """
-    , t0 AS (SELECT r.*, #{server_sql("tool", n)} AS server FROM rows r WHERE tool IS NOT NULL),
-    t AS (
-      SELECT #{canonical_sql("tool", "server")} AS tool, server, root, person, hour,
-        #{calls_sql()} AS calls, failures, result_calls, result_bytes, #{calls_sql()} > 0 AS used
-      FROM t0
-    )
+    , a AS (
+      SELECT tool AS raw#{k}, sum(#{calls_sql()}) AS calls, sum(failures) AS failures,
+        sum(result_calls) AS result_calls, sum(result_bytes) AS result_bytes,
+        bool_or(#{calls_sql()} > 0) AS used
+      FROM rows WHERE tool IS NOT NULL GROUP BY raw#{k}
+    ), n AS (
+      SELECT raw, server, #{canonical_sql("raw", "server")} AS tool
+      FROM (SELECT raw, #{server_sql("raw", n)} AS server FROM (SELECT DISTINCT raw FROM a) d) s
+    ), t AS (SELECT n.tool, n.server, a.* FROM a JOIN n USING (raw))
     """
+  end
+
+  @doc """
+  SQL that is true when the tool in `column` has the same tool name as
+  the tool in parameter `p`, with the server part of each name from
+  `server_sql/2` (the names in parameter `n`), as the tool rows of
+  `page/1`. Two names are the same when they are equal with `-` as
+  `_`, start with the same 5 characters, and are equal after the server
+  part. The matcher runs once, for `p`, so each row needs only text
+  compares. The equal name comes first, so the planner sees its count.
+  """
+  def same_tool_sql(column, p, n) do
+    tail = "(SELECT coalesce(length(nullif(#{server_sql("$#{p}::text", n)}, '')) + 6, 1))"
+
+    "(#{column} = $#{p}::text OR (octet_length(#{column}) = octet_length($#{p}::text) " <>
+      "AND replace(#{column}, '-', '_') = replace($#{p}::text, '-', '_') " <>
+      "AND left(#{column}, 5) = left($#{p}::text, 5) AND substr(#{column}, #{tail}) = substr($#{p}::text, #{tail})))"
+  end
+
+  @doc """
+  SQL that is true when the tool in `column` belongs to the server in
+  parameter `p` (`server_sql/2`, the names in parameter `n`). A cheap
+  `LIKE` on the name (`mcp__<server>__`, with each `-` and `_` as any one
+  character) comes first, so the matcher runs only for these rows.
+  """
+  def same_server_sql(column, p, n) do
+    pattern = "translate(replace(replace($#{p}::text, '\\', '\\\\'), '%', '\\%'), '-', '_')"
+    "(#{column} LIKE 'mcp__' || #{pattern} || '__%' AND #{server_sql(column, n)} = $#{p}::text)"
   end
 
   @doc """
@@ -384,7 +412,8 @@ defmodule Geared.Analytics.Mcp do
       "session_hour_tools"
       |> Rollups.all(
         filters,
-        tool_rows(9) <> "SELECT DISTINCT server FROM t WHERE used AND person IS NOT NULL",
+        tool_rows(9, ["person"]) <>
+          "SELECT DISTINCT server FROM t WHERE used AND person IS NOT NULL",
         [names(filters)]
       )
       |> MapSet.new(& &1.server)
@@ -401,7 +430,7 @@ defmodule Geared.Analytics.Mcp do
     "session_hour_tools"
     |> Rollups.all(
       filters,
-      tool_rows(9) <>
+      tool_rows(9, ["root"]) <>
         "SELECT root, array_agg(DISTINCT server) AS servers FROM t WHERE used AND server <> '' GROUP BY root",
       [names(filters)]
     )
@@ -431,7 +460,7 @@ defmodule Geared.Analytics.Mcp do
     Rollups.all(
       "session_hour_tools",
       filters,
-      tool_rows(9) <>
+      tool_rows(9, ["root", "person"]) <>
         """
         SELECT server, CASE WHEN grouping(tool) = 0 THEN tool END AS tool,
           sum(calls)::bigint AS calls, sum(failures)::bigint AS failures,
@@ -455,7 +484,7 @@ defmodule Geared.Analytics.Mcp do
     Rollups.all(
       "session_hour_tools",
       long,
-      tool_rows(9) <>
+      tool_rows(9, ["hour"]) <>
         """
         SELECT server, CASE WHEN grouping(tool) = 0 THEN tool END AS tool, max(hour) AS last
         FROM t WHERE used GROUP BY GROUPING SETS ((server, tool), (server))
@@ -474,7 +503,7 @@ defmodule Geared.Analytics.Mcp do
     Rollups.all(
       "session_hour_tools",
       filters,
-      tool_rows(11) <>
+      tool_rows(11, ["hour"]) <>
         """
         , b AS (
           SELECT *, least(greatest(floor(extract(epoch FROM hour - $1::timestamp) / $9)::int, 0), $10 - 1) AS bucket
@@ -496,7 +525,7 @@ defmodule Geared.Analytics.Mcp do
     Rollups.all(
       "session_hour_tools",
       filters,
-      tool_rows(9) <>
+      tool_rows(9, ["root"]) <>
         """
         , m AS (
           SELECT DISTINCT ON (root) root, model FROM (

@@ -352,6 +352,43 @@ defmodule Geared.Analytics.McpTest do
     end
   end
 
+  test "a drill takes the server part from the lists and compares the tool part as it is" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    # The server "a (b-c)" is a__b-c_ in Claude Code and a__b_c_ in Codex.
+    # The tool parts get-issue and get_issue are two tools.
+    hooks("d1", "web", "ana@acme.com", at, ["a (b-c)"], ["mcp__a__b-c___search"])
+    hooks("d3", "web", "cy@acme.com", at, [], ["mcp__a__b-c___get-issue"])
+
+    exec = fn id, email, tool ->
+      Ingest.hook(
+        %{
+          "session_id" => id,
+          "user_email" => email,
+          "hook_event_name" => "PostToolUse",
+          "tool_use_id" => "call_1",
+          "tool_name" => "exec",
+          "tool_result_bytes" => 6,
+          "mcp_tools" => %{tool => 1}
+        },
+        %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+      )
+    end
+
+    exec.("d2", "bo@acme.com", "mcp__a__b_c___search")
+    exec.("d4", "di@acme.com", "mcp__a__b_c___get_issue")
+
+    assert [%{server: "a__b_c_", tools: 3, people: 4}] = Mcp.page(filters()).servers
+
+    for name <- ["mcp__a__b_c___search", "mcp__a__b-c___search"] do
+      assert Enum.sort(Geared.Analytics.tool_sessions(filters(), name)) == ["d1", "d2"]
+    end
+
+    assert Geared.Analytics.tool_sessions(filters(), "mcp__a__b-c___get-issue") == ["d3"]
+    assert Geared.Analytics.tool_sessions(filters(), "mcp__a__b_c___get_issue") == ["d4"]
+    assert Enum.sort(Mcp.session_ids(filters(), "a__b-c_")) == ["d1", "d2", "d3", "d4"]
+  end
+
   test "a tool name without a tool part after the server is not an MCP tool" do
     at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
 
