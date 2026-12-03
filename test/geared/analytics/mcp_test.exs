@@ -327,7 +327,7 @@ defmodule Geared.Analytics.McpTest do
   # tests/fixtures/codex_rollout.jsonl (`geared::queue_event`).
   @codex_end ~S({"session_id":"s1","hook_event_name":"SessionEnd","geared_context":{"mcp_servers":[{"name":"docs","listed_tools":0,"loaded_tools":1,"listed_bytes":46,"loaded_bytes":147,"deferred":true},{"name":"acme__wiki","listed_tools":0,"loaded_tools":1,"listed_bytes":32,"loaded_bytes":78,"deferred":true},{"name":"plain","listed_tools":0,"loaded_tools":0,"listed_bytes":15,"loaded_bytes":0,"deferred":true}],"skills":[{"name":"team:review","listed_bytes":85},{"name":"alpha","listed_bytes":81}]}})
 
-  test "the servers in the context sizes of a Codex session count as installed for Codex" do
+  test "the servers in the context sizes of a session count as installed" do
     at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
     codex = %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at)}"}
 
@@ -363,14 +363,81 @@ defmodule Geared.Analytics.McpTest do
     assert Mcp.unused(Map.put(filters(), :agent, "claude_code")) == []
     assert Mcp.configured(["x1"]) == %{"x1" => MapSet.new(["docs", "acme__wiki", "plain"])}
 
-    # The context sizes of a Claude Code session are not a list: its
-    # session start sends one.
+    # The context sizes of a Claude Code session are a list too.
     Ingest.hook(
       Map.put(end_body, "session_id", "x2"),
       Map.put(codex, "x-geared-agent", "claude_code")
     )
 
-    assert Mcp.configured(["x2"]) == %{}
+    assert Mcp.configured(["x2"]) == %{"x2" => MapSet.new(["docs", "acme__wiki", "plain"])}
+  end
+
+  test "a server that only the context sizes name counts as installed, and its cost enters the unused finding" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    # Ana uses github from her list. Her context sizes also name the
+    # plugin server notion, which no list names and nobody calls.
+    session("p1", "web", "ana@acme.com", at, [{"github", "get_issue", true, 400}])
+    hooks("p1", "web", "ana@acme.com", at, ["github"], [])
+
+    # A request on a model with a list price.
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "web")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => nanos(DateTime.add(at, 30)),
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr("session.id", "p1"),
+                    attr("user.email", "ana@acme.com"),
+                    attr("request_id", "r-p1-priced"),
+                    attr("model", "claude-sonnet-5-5")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    server = fn name, bytes ->
+      %{
+        "name" => name,
+        "listed_tools" => 2,
+        "loaded_tools" => 0,
+        "listed_bytes" => bytes,
+        "loaded_bytes" => 0,
+        "deferred" => false
+      }
+    end
+
+    Ingest.hook(
+      %{
+        "session_id" => "p1",
+        "hook_event_name" => "Stop",
+        "geared_context" => %{
+          "mcp_servers" => [server.("github", 4_000), server.("notion", 40_000)],
+          "skills" => []
+        }
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(at) + 60}"}
+    )
+
+    servers = Map.new(Mcp.page(filters()).servers, &{&1.server, &1})
+    # 40,000 bytes are 10,000 tokens, in the priced request at $0.10 per
+    # million cache read tokens.
+    assert %{installed: 1, people: 0, context_cost: cost} = servers["notion"]
+    assert_in_delta cost, 0.001, 1.0e-12
+    assert Mcp.unused(filters()) == ["notion"]
+
+    assert %{detail: detail, usd: usd} = Geared.Analytics.Trim.unused_toolset(filters())
+    assert detail =~ "1 installed MCP server ran 0 times."
+    assert_in_delta usd, cost, 1.0e-12
   end
 
   test "the last use comes from the weeks before the window" do

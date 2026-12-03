@@ -126,15 +126,16 @@ defmodule Geared.Analytics.Mcp do
 
   # The lists of MCP servers, one row for each session and list: the
   # session starts of Claude Code (`session_config`) and the context sizes
-  # of Codex (`session_contexts`). Codex has no list at the session start,
-  # and its context sizes name each server that it lists to the model.
+  # of Claude Code and Codex (`session_contexts`). The context sizes name
+  # each server that the agent lists to the model, also a server of a
+  # plugin, and Codex has no list at the session start.
   # `where` filters both on `session_id` and `time`.
   defp lists_sql(where) do
     """
     SELECT session_id, data->'mcp_servers' AS list FROM events
     WHERE kind = 'session_config' AND agent = 'claude_code' AND data ? 'mcp_servers' AND #{where}
     UNION ALL
-    SELECT session_id, mcp_servers FROM session_contexts WHERE agent = 'codex' AND #{where}
+    SELECT session_id, mcp_servers FROM session_contexts WHERE #{where}
     """
   end
 
@@ -302,7 +303,7 @@ defmodule Geared.Analytics.Mcp do
   The installed MCP servers of the window, at most #{13} weeks back from
   its end: one row for each person and server name (`server_name/1`) that
   a list of MCP servers named (`lists_sql/1`): a Claude Code session
-  start, or the context sizes of a Codex session. A person whose lists
+  start, or the context sizes of a Claude Code or Codex session. A person whose lists
   were empty has a row with a nil server. Only Claude Code and Codex send
   the lists, so an agent filter of another agent gives no row.
   """
