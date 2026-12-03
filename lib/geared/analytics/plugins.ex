@@ -41,11 +41,12 @@ defmodule Geared.Analytics.Plugins do
   """
   def page(filters) do
     names = names(filters)
+    listed = listed_skills(filters)
     installed = installed(filters)
-    used = used(filters, names)
+    used = used(filters, names, listed)
 
     %{
-      rows: rows(names, installed, used, seen(filters, names), filters),
+      rows: rows(names, installed, used, seen(filters, names, listed), filters),
       reporting: reporting(installed)
     }
   end
@@ -128,15 +129,18 @@ defmodule Geared.Analytics.Plugins do
   end
 
   # The uses of the plugins in `names`: one row for each plugin, person and
-  # skill run or MCP tool, with the last hour of the use.
-  defp used(_filters, []), do: []
+  # skill run or MCP tool, with the last hour of the use. A slash command
+  # counts only when a skill list has its name (`listed`), as for skills,
+  # because a command of `.claude/commands/<folder>` is also `folder:name`.
+  defp used(_filters, [], _listed), do: []
 
-  defp used(filters, names) do
+  defp used(filters, names, listed) do
     weeks = DateTime.add(filters.until, -@weeks * 7 * @day)
     long = %{filters | since: Enum.min([filters.since, weeks], DateTime)}
 
     skills =
       for %{skill: skill} = r when is_binary(skill) <- Skills.used(long),
+          r.via == "tool" or MapSet.member?(listed, skill),
           plugin <- owners(names, skill, &skill_prefix/1),
           do: %{plugin: plugin, person: r.person, last: r.last}
 
@@ -171,23 +175,26 @@ defmodule Geared.Analytics.Plugins do
   defp skill_prefix(key), do: plugin(key) <> ":"
   defp server_prefix(key), do: "plugin_" <> Mcp.server_name(plugin(key)) <> "_"
 
-  # The plugins with a skill in a skill list or an MCP server in a list of
-  # MCP servers.
-  defp seen(filters, names) do
+  # The names of the plugin skills in the skill lists of the window.
+  defp listed_skills(filters) do
     %{since: since, until: until} = scan(filters)
 
-    skills =
-      Repo.query!(
-        """
-        SELECT DISTINCT s->>'name'
-        FROM (SELECT DISTINCT ON (list) skills FROM session_skills WHERE time >= $1 AND time < $2) l,
-          jsonb_array_elements(l.skills) s
-        WHERE s->>'scope' = 'plugin'
-        """,
-        [since, until]
-      ).rows
-      |> Enum.flat_map(fn [skill] -> owners(names, skill, &skill_prefix/1) end)
+    Repo.query!(
+      """
+      SELECT DISTINCT s->>'name'
+      FROM (SELECT DISTINCT ON (list) skills FROM session_skills WHERE time >= $1 AND time < $2) l,
+        jsonb_array_elements(l.skills) s
+      WHERE s->>'scope' = 'plugin'
+      """,
+      [since, until]
+    ).rows
+    |> MapSet.new(&hd/1)
+  end
 
+  # The plugins with a skill in a skill list or an MCP server in a list of
+  # MCP servers.
+  defp seen(filters, names, listed) do
+    skills = for s <- listed, n <- owners(names, s, &skill_prefix/1), do: n
     servers = for s <- Mcp.names(filters), n <- owners(names, s, &server_prefix/1), do: n
 
     MapSet.new(skills ++ servers)

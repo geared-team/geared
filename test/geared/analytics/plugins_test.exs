@@ -56,6 +56,33 @@ defmodule Geared.Analytics.PluginsTest do
     })
   end
 
+  defp command(id, email, at, name) do
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "web")]},
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{DateTime.to_unix(DateTime.add(at, 5), :nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.user_prompt"},
+                  "attributes" => [
+                    attr("session.id", id),
+                    attr("user.email", email),
+                    attr("prompt_length", 7),
+                    attr("command_name", name),
+                    attr("command_source", "custom")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+  end
+
   defp tool_call(id, email, at, tool) do
     Ingest.hook(
       %{
@@ -112,5 +139,18 @@ defmodule Geared.Analytics.PluginsTest do
 
     assert %{used: 1} = plugins["kit-pro@market"]
     assert %{used: 0} = plugins["kit@market"]
+  end
+
+  test "a slash command counts for a plugin only when a skill list has its name" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    # kit:review is a skill of kit. kit:notes is a command of a project
+    # folder named kit, so no list names it.
+    start("d1", "di@acme.com", at, ["kit@market"], ["kit:review"])
+    command("d1", "di@acme.com", at, "kit:notes")
+    start("e1", "ed@acme.com", at, ["kit@market"], ["kit:review"])
+    command("e1", "ed@acme.com", at, "kit:review")
+
+    assert [%{name: "kit@market", installed: 2, used: 1}] = Plugins.page(filters()).rows
   end
 end
