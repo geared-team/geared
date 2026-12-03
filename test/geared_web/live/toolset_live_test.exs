@@ -227,6 +227,44 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert has_element?(view, "#finding-unused-toolset", "1 installed MCP server ran 0 times.")
   end
 
+  test "the subagents kind shows the spend of each subagent type and opens its sessions", %{
+    conn: conn
+  } do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+    common = [attr("session.id", "sa1"), attr("user.email", "ana@acme.com")]
+
+    ingest(
+      "web",
+      for {source, i} <- Enum.with_index([nil, "agent:builtin:Explore"]) do
+        %{
+          "timeUnixNano" => "#{DateTime.to_unix(DateTime.add(at, i), :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.api_request"},
+          "attributes" =>
+            common ++
+              [attr("request_id", "sa1-#{i}"), attr("cost_usd", "1")] ++
+              if(source, do: [attr("query_source", source)], else: [])
+        }
+      end
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=subagent")
+
+    assert has_element?(view, "#kind-subagent[aria-current=page]")
+
+    assert has_element?(
+             view,
+             "#answer-text",
+             "Explore had the most spend: $1.00 in 1 session, 50% of the spend of these sessions."
+           )
+
+    assert has_element?(view, "#toolset-table-Explore")
+    assert has_element?(view, "#subagents-how", "custom")
+
+    view |> element("#cost-bars-Explore a") |> render_click()
+    {path, _flash} = assert_redirect(view)
+    assert path =~ "subagent=Explore"
+  end
+
   test "the kind switch changes the charts and the table in place", %{conn: conn} do
     tool_session("k1", "ana@acme.com", [{"Bash", false, nil}])
     skill_session("k2", "wren@acme.com", ["review"], ["review"])

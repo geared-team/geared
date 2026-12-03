@@ -26,6 +26,7 @@ defmodule GearedWeb.Filters do
     "error_kind" => "Error kind",
     "tool" => "Tool",
     "mcp_server" => "MCP server",
+    "subagent" => "Subagent",
     "model" => "Model",
     "repo" => "Repository",
     "mode" => "Mode",

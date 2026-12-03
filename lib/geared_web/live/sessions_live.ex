@@ -21,7 +21,17 @@ defmodule GearedWeb.SessionsLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{Delivery, Mcp, Permissions, SessionList, Skills, ToolFailures}
+
+  alias Geared.Analytics.{
+    Delivery,
+    Mcp,
+    Permissions,
+    SessionList,
+    Skills,
+    Subagents,
+    ToolFailures
+  }
+
   alias GearedWeb.Table
 
   @modes [{"Interactive", "interactive"}, {"Autonomous", "autonomous"}]
@@ -31,7 +41,7 @@ defmodule GearedWeb.SessionsLive do
     {"No commit", "no_commit"}
   ]
   @filters ~w(agent mode outcome)
-  @dims ~w(skill approval tool_error error_kind tool mcp_server model repo mode outcome)
+  @dims ~w(skill approval tool_error error_kind tool mcp_server subagent model repo mode outcome)
   @failure_dims ~w(approval tool_error error_kind)
 
   @doc "The columns of the table and of its CSV export."
@@ -88,6 +98,7 @@ defmodule GearedWeb.SessionsLive do
       {"tool_error", &Analytics.tool_error_sessions(filters, &1)},
       {"tool", &Analytics.tool_sessions(filters, &1)},
       {"mcp_server", &Mcp.session_ids(filters, &1)},
+      {"subagent", &Subagents.session_ids(filters, &1)},
       {"error_kind",
        &ToolFailures.session_ids(
          filters,

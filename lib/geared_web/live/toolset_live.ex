@@ -12,8 +12,9 @@ defmodule GearedWeb.ToolsetLive do
      installed servers that nobody used. Skills
      (`skill_answer/1`): the skill with the most runs and the installed
      skills that did not run. One freshness line.
-  3. A kind switch (`kind`: `tool`, `mcp` or `skill`) and the charts of
-     the kind: the most failures and the highest cost, or for skills the
+  3. A kind switch (`kind`: `tool`, `mcp`, `skill` or `subagent`) and the
+     charts of the kind: the most failures and the highest cost, for
+     subagents the most spend (`Geared.Analytics.Subagents`), or for skills the
      people who installed and ran each skill and the highest cost. For
      tools, the most failures card starts with the tool errors: the failed
      calls of all tools and the API errors, as the spend page showed them.
@@ -39,10 +40,15 @@ defmodule GearedWeb.ToolsetLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Mcp, Skills, Trim}
+  alias Geared.Analytics.{Mcp, Skills, Subagents, Trim}
   alias GearedWeb.{Leverage, Metrics, PeopleViz, Table}
 
-  @kinds [{"tool", "Tools"}, {"mcp", "MCP servers"}, {"skill", "Skills"}]
+  @kinds [
+    {"tool", "Tools"},
+    {"mcp", "MCP servers"},
+    {"skill", "Skills"},
+    {"subagent", "Subagents"}
+  ]
   @chart_rows 8
 
   @impl true
@@ -51,8 +57,9 @@ defmodule GearedWeb.ToolsetLive do
     {:ok, socket}
   end
 
-  @doc "The kind of the URL: `tool` (the default), `mcp` or `skill`."
-  def kind(params), do: if(params["kind"] in ["mcp", "skill"], do: params["kind"], else: "tool")
+  @doc "The kind of the URL: `tool` (the default), `mcp`, `skill` or `subagent`."
+  def kind(params),
+    do: if(params["kind"] in ["mcp", "skill", "subagent"], do: params["kind"], else: "tool")
 
   @doc "The columns of the table of `kind` and of its CSV export."
   def columns("skill") do
@@ -65,6 +72,21 @@ defmodule GearedWeb.ToolsetLive do
       %{key: "cost", label: "#{Metrics.name(:skill_cost)}, USD", numeric: true, csv: & &1.cost},
       %{key: "per_run", label: "Cost per run, USD", numeric: true, csv: & &1.per_run},
       %{key: "last_used", label: "Last run", numeric: true, csv: & &1.last_used}
+    ]
+  end
+
+  def columns("subagent") do
+    [
+      %{key: "agent_type", label: "Subagent", numeric: false, csv: &subagent_name/1},
+      %{key: "sessions", label: "Sessions", numeric: true, csv: & &1.sessions},
+      %{key: "people", label: "People", numeric: true, csv: & &1.people},
+      %{key: "runs", label: "Runs", numeric: true, csv: & &1.runs},
+      %{key: "requests", label: "Requests", numeric: true, csv: & &1.requests},
+      %{key: "cost", label: "Spend, USD", numeric: true, csv: & &1.cost},
+      %{key: "share", label: "Share of session spend", numeric: true, csv: & &1.share},
+      %{key: "per_run", label: "Cost per run, USD", numeric: true, csv: & &1.per_run},
+      %{key: "tokens", label: "Tokens", numeric: true, csv: & &1.tokens},
+      %{key: "cache_read", label: "Cache read share", numeric: true, csv: & &1.cache_read}
     ]
   end
 
@@ -117,6 +139,10 @@ defmodule GearedWeb.ToolsetLive do
   end
 
   defp table("skill", params), do: Table.params(params, columns("skill"), {"used", "desc"})
+
+  defp table("subagent", params),
+    do: Table.params(params, columns("subagent"), {"cost", "desc"})
+
   defp table(kind, params), do: Table.params(params, columns(kind), {"calls", "desc"})
 
   # The rows of a kind, and the report that they come from.
@@ -144,6 +170,8 @@ defmodule GearedWeb.ToolsetLive do
 
     %{rows: rows, skills: page, loads: loads}
   end
+
+  defp rows("subagent", filters), do: %{rows: Subagents.rows(filters)}
 
   defp rows(kind, filters) do
     page = Mcp.page(filters)
@@ -231,6 +259,28 @@ defmodule GearedWeb.ToolsetLive do
     end
   end
 
+  @doc """
+  The answer of the subagents tab, from the rows of
+  `Geared.Analytics.Subagents.rows/1`: the type with the most spend, its
+  share of the spend of its sessions, and its sessions.
+  """
+  def subagent_answer(rows) do
+    case Enum.max_by(rows, &(&1.cost || 0.0), fn -> nil end) do
+      %{cost: cost} = top when is_number(cost) and cost > 0 ->
+        "#{subagent_name(top)} had the most spend: #{usd(cost)} in #{count(top.sessions, "session")}, #{percent(top.share)} of the spend of these sessions."
+
+      _ ->
+        "No subagent request with a cost in this period."
+    end
+  end
+
+  @doc "The name of a subagent type in a sentence or a table."
+  def subagent_name(%{agent_type: nil}), do: "Subagents without a type"
+  def subagent_name(%{agent_type: type}), do: type
+
+  defp percent(nil), do: "an unknown share"
+  defp percent(share), do: "#{round(share * 100)}%"
+
   defp before(nil), do: ""
 
   defp before(rows) do
@@ -306,6 +356,7 @@ defmodule GearedWeb.ToolsetLive do
   # The answer follows the tab. It reads all rows of the kind, not the page of the table.
   defp kind_answer("skill", data), do: skill_answer(data.kind.rows)
   defp kind_answer("mcp", data), do: mcp_answer(data.kind.rows)
+  defp kind_answer("subagent", data), do: subagent_answer(data.kind.rows)
   defp kind_answer(_kind, data), do: answer(data.now, data.before)
 
   defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, filters) do
@@ -332,6 +383,23 @@ defmodule GearedWeb.ToolsetLive do
               Filters.path(socket.assigns.range, socket.assigns.access, "/sessions",
                 skill: r.name
               )
+          }
+        end
+    )
+  end
+
+  defp assign_kind(socket, "subagent", %{rows: rows}, _filters) do
+    %{range: range, access: access} = socket.assigns
+
+    assign(socket,
+      cost_bars:
+        for r <- rows |> Enum.filter(&(&1.cost && &1.cost > 0)) |> Enum.take(@chart_rows) do
+          %{
+            key: dom(r.agent_type || "none"),
+            label: subagent_name(r),
+            value: r.cost,
+            text: usd(r.cost),
+            link: Filters.path(range, access, "/sessions", subagent_dims(r))
           }
         end
     )
@@ -434,7 +502,7 @@ defmodule GearedWeb.ToolsetLive do
         <.card :if={@kind == "skill"} id="skills-installed" title="Installed and run">
           <.installed skills={@installed} link={sessions_link(@range, @access)} />
         </.card>
-        <.card :if={@kind != "skill"} id="most-failures" title="Most failures">
+        <.card :if={@kind in ["tool", "mcp"]} id="most-failures" title="Most failures">
           <p :if={@kind == "tool"} id="tool-errors" class="mb-3 text-sm text-muted-foreground">
             {Table.count(@tool_errors.failures)} failed of {calls(@tool_errors.calls)} ({Metrics.format(
               :tool_failure_rate,
@@ -446,18 +514,13 @@ defmodule GearedWeb.ToolsetLive do
             The failed calls of each {if @kind == "mcp", do: "MCP server", else: "tool"}, of all its calls. A bar opens the error kinds of the failures.
           </p>
         </.card>
-        <.card id="highest-cost" title="Highest cost">
-          <.bars
-            id="cost-bars"
-            bars={@cost_bars}
-            empty={
-              if @kind == "skill",
-                do: "No skill with a known cost in this period.",
-                else: "No tool with a known result size in this period."
-            }
-          />
+        <.card
+          id="highest-cost"
+          title={if @kind == "subagent", do: "Most spend", else: "Highest cost"}
+        >
+          <.bars id="cost-bars" bars={@cost_bars} empty={cost_empty(@kind)} />
           <p class="mt-3 text-xs text-muted-foreground">A bar opens the sessions.</p>
-          <.how id="highest-cost-how">
+          <.how :if={@kind != "subagent"} id="highest-cost-how">
             <p>
               {if @kind == "skill",
                 do: Metrics.label(:skill_cost),
@@ -477,7 +540,7 @@ defmodule GearedWeb.ToolsetLive do
           <Table.tools for="toolset-table" export="toolset" range={@range} total={@table.total} />
         </div>
         <.tool_table
-          :if={@rows != [] and @kind != "skill"}
+          :if={@rows != [] and @kind in ["tool", "mcp"]}
           id="toolset-table"
           kind={@kind}
           rows={@rows}
@@ -496,10 +559,19 @@ defmodule GearedWeb.ToolsetLive do
           table={@table}
           columns={@columns}
         />
+        <.subagent_table
+          :if={@rows != [] and @kind == "subagent"}
+          id="toolset-table"
+          rows={@rows}
+          range={@range}
+          access={@access}
+          table={@table}
+          columns={@columns}
+        />
         <Table.pager :if={@rows != []} id="toolset-pager" table={@table} range={@range} />
         <.empty :if={@rows == []}>{empty_text(@kind)}</.empty>
         <.tool_notes
-          :if={@kind != "skill"}
+          :if={@kind in ["tool", "mcp"]}
           kind={@kind}
           unnamed={@unnamed}
           reporting={@reporting}
@@ -507,12 +579,20 @@ defmodule GearedWeb.ToolsetLive do
           bucket={@bucket}
         />
         <.skill_notes :if={@kind == "skill"} a={@a} coverage={@coverage} />
+        <.how :if={@kind == "subagent"} id="subagents-how">
+          <p>
+            A row is one type of subagent, from the requests of the subagents. Claude Code sends the name of a custom agent as "custom", so all custom agents share one row. Share of session spend: the spend of the subagent, divided by the whole spend of the sessions that used it. A run is one start of a subagent, from the SubagentStart hook. Cost per run uses only the sessions that sent this hook. Cache read share: the cache reads of all input tokens.
+          </p>
+        </.how>
       </.card>
     </Layouts.app>
     """
   end
 
   defp table_title("skill", n), do: "#{Table.count(n)} #{if n == 1, do: "skill", else: "skills"}"
+
+  defp table_title("subagent", n),
+    do: "#{Table.count(n)} #{if n == 1, do: "subagent type", else: "subagent types"}"
 
   defp table_title("mcp", n),
     do: "#{Table.count(n)} MCP #{if n == 1, do: "server", else: "servers"}"
@@ -521,7 +601,16 @@ defmodule GearedWeb.ToolsetLive do
 
   defp empty_text("skill"), do: "No installed skill and no skill run in this period."
   defp empty_text("mcp"), do: "No MCP call with a server name in this period."
+  defp empty_text("subagent"), do: "No subagent request in this period."
   defp empty_text(_kind), do: "No tool call in this period."
+
+  defp cost_empty("skill"), do: "No skill with a known cost in this period."
+  defp cost_empty("subagent"), do: "No subagent request with a cost in this period."
+  defp cost_empty(_kind), do: "No tool with a known result size in this period."
+
+  # The sessions drill of a subagent type. A row without a type opens all sessions.
+  defp subagent_dims(%{agent_type: nil}), do: []
+  defp subagent_dims(%{agent_type: type}), do: [subagent: type]
 
   # The link of a skill to its sessions.
   defp sessions_link(range, access), do: &Filters.path(range, access, "/sessions", skill: &1)
@@ -927,6 +1016,64 @@ defmodule GearedWeb.ToolsetLive do
     </div>
     """
   end
+
+  attr :id, :string, required: true
+  attr :rows, :list, required: true
+  attr :range, :map, required: true
+  attr :access, :map, required: true
+  attr :table, Table, required: true
+  attr :columns, :list, required: true
+
+  defp subagent_table(assigns) do
+    ~H"""
+    <div class="overflow-x-auto">
+      <table id={@id} class="w-full min-w-[860px] text-sm">
+        <thead>
+          <tr>
+            <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
+          </tr>
+        </thead>
+        <tbody class="text-xs">
+          <tr
+            :for={row <- @rows}
+            id={"#{@id}-#{dom(row.agent_type || "none")}"}
+            class="border-t border-border transition-colors hover:bg-muted"
+          >
+            <td class="py-2.5 pr-4 font-medium">{subagent_name(row)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">
+              <.link
+                :if={row.sessions > 0 and row.agent_type}
+                navigate={Filters.path(@range, @access, "/sessions", subagent_dims(row))}
+                class="underline decoration-border underline-offset-2 hover:text-accent-ink"
+              >
+                {Table.count(row.sessions)}
+              </.link>
+              <span :if={row.sessions == 0 or !row.agent_type}>{Table.count(row.sessions)}</span>
+            </td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.people)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.runs)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.requests)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">
+              {usd_cell(row.cost)}
+            </td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{percent_cell(row.share)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">
+              {usd_cell(row.per_run)}
+            </td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{compact(row.tokens)}</td>
+            <td class="py-2.5 text-right tabular-nums">{percent_cell(row.cache_read)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    """
+  end
+
+  defp usd_cell(nil), do: "–"
+  defp usd_cell(value), do: usd(value)
+
+  defp percent_cell(nil), do: "–"
+  defp percent_cell(share), do: "#{Float.round(share * 100, 1)}%"
 
   attr :kind, :string, required: true
   attr :unnamed, :map, required: true
