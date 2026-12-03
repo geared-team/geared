@@ -614,4 +614,92 @@ defmodule Geared.Ingest.HookTest do
     assert Hook.github_repo("ssh://git@github.com/acme/shop") == "acme/shop"
     assert Hook.github_repo("https://gitlab.com/acme/shop.git") == nil
   end
+
+  # The bodies that geared-cli queues for the turn end of
+  # tests/fixtures/claude_code_transcript.jsonl and the session end of
+  # tests/fixtures/codex_rollout.jsonl, from `geared::queue_event`.
+  @claude_context ~S({"session_id":"s1","hook_event_name":"Stop","geared_context":{"mcp_servers":[{"name":"docs","listed_tools":2,"loaded_tools":1,"listed_bytes":35,"loaded_bytes":173,"deferred":true},{"name":"notes","listed_tools":1,"loaded_tools":0,"listed_bytes":200,"loaded_bytes":0,"deferred":false},{"name":"acme__wiki","listed_tools":1,"loaded_tools":0,"listed_bytes":24,"loaded_bytes":0,"deferred":true}],"skills":[{"name":"gamma","listed_bytes":1547},{"name":"beta","listed_bytes":72},{"name":"epsilon","listed_bytes":45},{"name":"delta","listed_bytes":32},{"name":"alpha","listed_bytes":28}]}})
+  @codex_context ~S({"session_id":"s1","hook_event_name":"SessionEnd","geared_context":{"mcp_servers":[{"name":"docs","listed_tools":0,"loaded_tools":1,"listed_bytes":46,"loaded_bytes":147,"deferred":true},{"name":"acme__wiki","listed_tools":0,"loaded_tools":1,"listed_bytes":32,"loaded_bytes":78,"deferred":true},{"name":"plain","listed_tools":0,"loaded_tools":0,"listed_bytes":15,"loaded_bytes":0,"deferred":true}],"skills":[{"name":"team:review","listed_bytes":85},{"name":"alpha","listed_bytes":81}]}})
+
+  defp contexts do
+    Repo.all(
+      from c in "session_contexts",
+        select: {c.session_id, c.agent, c.mcp_servers, c.skills},
+        order_by: c.session_id
+    )
+  end
+
+  test "turn ends and session ends store the context sizes of the session, and the latest send wins" do
+    base = DateTime.to_unix(DateTime.utc_now()) - 3600
+    at = fn s -> Map.put(@headers, "x-geared-time", "#{base + s}") end
+    claude = Jason.decode!(@claude_context)
+
+    assert Ingest.hook(claude, at.(100)) == 1
+    [{"s1", "claude_code", servers, skills}] = contexts()
+    assert Enum.map(servers, & &1["name"]) == ["docs", "notes", "acme__wiki"]
+    assert hd(servers) == hd(claude["geared_context"]["mcp_servers"])
+    assert hd(skills) == %{"name" => "gamma", "listed_bytes" => 1547}
+
+    # The event keeps no copy.
+    assert [%{kind: "turn_end", data: data}] = Repo.all(Event)
+    refute Map.has_key?(data, "geared_context")
+
+    # A later send replaces the row. An older send that arrives late does not.
+    later =
+      put_in(claude, ["geared_context", "skills"], [%{"name" => "gamma", "listed_bytes" => 9}])
+
+    older =
+      put_in(claude, ["geared_context", "skills"], [%{"name" => "old", "listed_bytes" => 1}])
+
+    Ingest.hook(later, at.(200))
+    Ingest.hook(older, at.(150))
+    assert [{"s1", _, _, [%{"name" => "gamma", "listed_bytes" => 9}]}] = contexts()
+
+    # Two sends of one session in one batch: the latest wins.
+    codex = Jason.decode!(@codex_context) |> Map.put("session_id", "c1")
+    headers = Map.put(@headers, "x-geared-agent", "codex")
+    first = Ingest.prepare_hook(codex, Map.put(headers, "x-geared-time", "#{base + 300}"), nil)
+
+    second =
+      codex
+      |> put_in(["geared_context", "skills"], [])
+      |> Ingest.prepare_hook(Map.put(headers, "x-geared-time", "#{base + 400}"), nil)
+
+    assert Ingest.store([second, first]) == []
+    assert [{"c1", "codex", [%{"name" => "docs"} | _], []}, _] = contexts()
+  end
+
+  test "context sizes with one invalid part are dropped whole" do
+    good = Jason.decode!(@claude_context)["geared_context"]
+    server = hd(good["mcp_servers"])
+    with_server = fn s -> %{good | "mcp_servers" => [s]} end
+
+    assert Hook.context(good) == good
+    assert Hook.context(Map.put(good, "extra", 1)) == good
+    assert Hook.context(with_server.(Map.put(server, "path", "/home"))) == with_server.(server)
+
+    # The boundaries: 50 servers, 200 skills, names of 1 to 64 characters,
+    # counts from 0.
+    servers = fn n -> for i <- 1..n, do: %{server | "name" => "s#{i}"} end
+    skills = fn n -> for i <- 1..n, do: %{"name" => "k#{i}", "listed_bytes" => 0} end
+    assert Hook.context(%{good | "mcp_servers" => servers.(50)})
+    refute Hook.context(%{good | "mcp_servers" => servers.(51)})
+    assert Hook.context(%{good | "skills" => skills.(200)})
+    refute Hook.context(%{good | "skills" => skills.(201)})
+    assert Hook.context(with_server.(%{server | "name" => String.duplicate("é", 64)}))
+    refute Hook.context(with_server.(%{server | "name" => String.duplicate("é", 65)}))
+    refute Hook.context(with_server.(%{server | "name" => ""}))
+    assert Hook.context(with_server.(%{server | "listed_bytes" => 0}))
+    refute Hook.context(with_server.(%{server | "listed_bytes" => -1}))
+    refute Hook.context(with_server.(%{server | "loaded_tools" => 1.5}))
+    refute Hook.context(with_server.(%{server | "deferred" => "true"}))
+    refute Hook.context(with_server.(Map.delete(server, "loaded_bytes")))
+    refute Hook.context(%{good | "skills" => [%{"name" => "x", "listed_bytes" => "9"}]})
+    refute Hook.context(Map.delete(good, "skills"))
+
+    # The turn end still stores, without the sizes.
+    bad = put_in(Jason.decode!(@claude_context), ["geared_context", "skills"], "x")
+    assert Ingest.hook(bad, @headers) == 1
+    assert contexts() == []
+  end
 end

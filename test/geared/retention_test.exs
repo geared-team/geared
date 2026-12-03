@@ -63,7 +63,7 @@ defmodule Geared.RetentionTest do
   end
 
   defp hook(body, at) do
-    Ingest.hook(Map.put(body, "session_id", @session), %{
+    Ingest.hook(Map.put_new(body, "session_id", @session), %{
       "x-geared-agent" => "claude_code",
       "x-geared-repo" => "git@github.com:acme/api.git",
       "x-geared-time" => "#{DateTime.to_unix(at)}"
@@ -163,6 +163,15 @@ defmodule Geared.RetentionTest do
 
       hook(
         %{
+          "session_id" => "context-#{DateTime.to_unix(at)}",
+          "hook_event_name" => "SessionEnd",
+          "geared_context" => %{"mcp_servers" => [], "skills" => []}
+        },
+        at
+      )
+
+      hook(
+        %{
           "hook_event_name" => "SessionStart",
           "geared_config" => %{
             "skills" => [%{"name" => "review-#{DateTime.to_unix(at)}", "scope" => "project"}]
@@ -192,7 +201,13 @@ defmodule Geared.RetentionTest do
 
     payloads = Repo.aggregate("otlp_payloads", :count)
 
-    assert %{events: 3, metric_points: 1, session_skills: 1, otlp_payloads: 0} =
+    assert %{
+             events: 4,
+             metric_points: 1,
+             session_skills: 1,
+             session_contexts: 1,
+             otlp_payloads: 0
+           } =
              Retention.run(now)
 
     kinds =
@@ -205,11 +220,13 @@ defmodule Geared.RetentionTest do
                {"pull_request", outside},
                {"request", inside},
                {"session_config", inside},
+               {"session_end", inside},
                {"turn_end", inside}
              ])
 
     assert times(Geared.Activity.MetricPoint) == [inside]
     assert times("session_skills") == [DateTime.to_naive(inside)]
+    assert times("session_contexts") == [DateTime.to_naive(inside)]
 
     # The payloads were received now, so they are not old yet. A payload
     # that is old and has no rows left goes.

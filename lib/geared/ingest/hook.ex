@@ -43,6 +43,12 @@ defmodule Geared.Ingest.Hook do
     names of the MCP servers and plugins and the rule counts of Claude Code
     (`toolset/1`).
 
+  `Stop` and `SessionEnd` of Claude Code and Codex can carry
+  `geared_context`: the context sizes of the session so far, which the
+  client reads from the transcript (`context/1`). The turn end or session
+  end row keeps them in `data`, and `Geared.Ingest` moves them to
+  `session_contexts`.
+
   Other lifecycle events are signal rows (`Geared.Activity.Event.signals/0`):
   `notification`, `permission_request`, `tool_failure`, `session_end`,
   `interrupt` and `agent_response`. They do not change the times of turns,
@@ -167,7 +173,7 @@ defmodule Geared.Ingest.Hook do
             base,
             "turn_end",
             "#{agent}:turn_end:#{session}:#{at}",
-            response(body)
+            body |> response() |> put_context(body["geared_context"])
           )
         ]
 
@@ -213,7 +219,14 @@ defmodule Geared.Ingest.Hook do
         [row(base, "tool_failure", "#{agent}:tool_failure:#{call}", data)]
 
       event in @session_ends ->
-        [row(base, "session_end", "#{agent}:session_end:#{session}:#{at}", %{})]
+        [
+          row(
+            base,
+            "session_end",
+            "#{agent}:session_end:#{session}:#{at}",
+            put_context(%{}, body["geared_context"])
+          )
+        ]
 
       event == "Interrupt" ->
         [row(base, "interrupt", "#{agent}:interrupt:#{session}:#{at}", %{})]
@@ -238,6 +251,58 @@ defmodule Geared.Ingest.Hook do
   end
 
   def rows(_body, _headers), do: []
+
+  defp put_context(data, context) do
+    case context(context) do
+      nil -> data
+      valid -> Map.put(data, "geared_context", valid)
+    end
+  end
+
+  @max_context_servers 50
+  @max_context_skills 200
+  @max_context_name 64
+  @max_context_value 1_000_000_000
+  @server_counts ~w(listed_tools loaded_tools listed_bytes loaded_bytes)
+
+  @doc """
+  The context sizes of a turn end or a session end, from `geared_context`
+  of the client: `mcp_servers`, a list of at most #{@max_context_servers}
+  maps with `name`, the counts #{Enum.join(@server_counts, ", ")} and the
+  flag `deferred`, and `skills`, a list of at most #{@max_context_skills}
+  maps with `name` and `listed_bytes`. A name has 1 to #{@max_context_name}
+  characters. A count or a size is an integer from 0 to
+  #{@max_context_value}. Other keys are dropped. Nil when one part is not
+  valid, so Geared keeps all of a send or none of it.
+  """
+  def context(%{"mcp_servers" => servers, "skills" => skills})
+      when is_list(servers) and is_list(skills) and length(servers) <= @max_context_servers and
+             length(skills) <= @max_context_skills do
+    if Enum.all?(servers, &context_server?/1) and Enum.all?(skills, &context_skill?/1) do
+      %{
+        "mcp_servers" => Enum.map(servers, &Map.take(&1, ["name", "deferred" | @server_counts])),
+        "skills" => Enum.map(skills, &Map.take(&1, ["name", "listed_bytes"]))
+      }
+    end
+  end
+
+  def context(_context), do: nil
+
+  defp context_server?(%{"name" => name, "deferred" => deferred} = server)
+       when is_boolean(deferred),
+       do: context_name?(name) and Enum.all?(@server_counts, &context_value?(server[&1]))
+
+  defp context_server?(_server), do: false
+
+  defp context_skill?(%{"name" => name, "listed_bytes" => bytes}),
+    do: context_name?(name) and context_value?(bytes)
+
+  defp context_skill?(_skill), do: false
+
+  defp context_name?(name),
+    do: is_binary(name) and String.valid?(name) and String.length(name) in 1..@max_context_name
+
+  defp context_value?(n), do: is_integer(n) and n in 0..@max_context_value
 
   # OpenCode reports tokens and cost for each assistant message. The Geared
   # plugin sends them as a `Usage` event.

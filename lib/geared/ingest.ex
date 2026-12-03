@@ -23,6 +23,8 @@ defmodule Geared.Ingest do
   """
 
   require Logger
+  import Ecto.Query, only: [from: 2]
+
   alias Geared.{Activity, Repo}
   alias Geared.Activity.{Event, MetricPoint}
   alias Geared.Ingest.{Attributes, Buffer, Hook, Normalize, Otlp, Payload, Protobuf}
@@ -165,7 +167,39 @@ defmodule Geared.Ingest do
       conflict_target: [:session_id, :list]
     )
 
+    insert_contexts(Enum.flat_map(items, & &1.contexts))
     count
+  end
+
+  # Each send has the totals of the session so far, so the latest send of
+  # a session wins. The client queues events with their time, so an older
+  # send that arrives late does not replace a newer one. One insert cannot
+  # touch a row twice, so a batch keeps the latest send of each session.
+  defp insert_contexts([]), do: :ok
+
+  defp insert_contexts(contexts) do
+    latest =
+      contexts
+      |> Enum.group_by(& &1.session_id)
+      |> Enum.map(fn {_, sends} -> Enum.max_by(sends, & &1.time, DateTime) end)
+
+    update =
+      from(c in "session_contexts",
+        where: c.time <= fragment("EXCLUDED.time"),
+        update: [
+          set: [
+            agent: fragment("EXCLUDED.agent"),
+            time: fragment("EXCLUDED.time"),
+            mcp_servers: fragment("EXCLUDED.mcp_servers"),
+            skills: fragment("EXCLUDED.skills")
+          ]
+        ]
+      )
+
+    Repo.insert_all("session_contexts", latest,
+      on_conflict: update,
+      conflict_target: [:session_id]
+    )
   end
 
   defp broadcast(items) do
@@ -243,7 +277,7 @@ defmodule Geared.Ingest do
   """
   def accept_hook(body, headers, team \\ nil) do
     case prepare_hook(body, headers, team) do
-      %{rows: [], skills: []} -> :ok
+      %{rows: [], skills: [], contexts: []} -> :ok
       item -> enqueue(item)
     end
   end
@@ -254,14 +288,42 @@ defmodule Geared.Ingest do
   (`store/1`).
   """
   def prepare_hook(body, headers, team) do
-    {rows, skills} =
+    {rows, {skills, contexts}} =
       body
       |> Hook.rows(headers)
       |> Enum.map(&put_team(&1, team))
-      |> Enum.map_reduce([], &take_skills/2)
+      |> Enum.map_reduce({[], []}, fn row, {skills, contexts} ->
+        {row, skills} = take_skills(row, skills)
+        {row, contexts} = take_context(row, contexts)
+        {row, {skills, contexts}}
+      end)
 
-    %{signal: "hook", body: nil, team: team, schema: Event, rows: rows, skills: skills}
+    %{
+      signal: "hook",
+      body: nil,
+      team: team,
+      schema: Event,
+      rows: rows,
+      skills: skills,
+      contexts: contexts
+    }
   end
+
+  # The context sizes of a turn end or a session end go to
+  # `session_contexts` (`insert_contexts/1`). The event does not keep them.
+  defp take_context(%{data: %{"geared_context" => context} = data} = row, contexts) do
+    entry = %{
+      session_id: row.session_id,
+      agent: row.agent,
+      time: row.time,
+      mcp_servers: context["mcp_servers"],
+      skills: context["skills"]
+    }
+
+    {%{row | data: Map.delete(data, "geared_context")}, [entry | contexts]}
+  end
+
+  defp take_context(row, contexts), do: {row, contexts}
 
   # The installed skills of a session start go to `session_skills`, one row
   # for each session and list, so the skills page reads a narrow table
