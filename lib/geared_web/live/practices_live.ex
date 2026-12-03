@@ -12,7 +12,7 @@ defmodule GearedWeb.PracticesLive do
   4. Findings: the differences whose interval excludes 0.
   5. Rows: one table of the comparisons with all metrics.
 
-  A comparison is a practice or a skill that sessions ran
+  A comparison is a practice, a skill or an MCP server that sessions used
   (`Geared.Analytics.SessionDrivers`). All comparisons share one gate
   (#{30} sessions and #{10} deliveries on each side) and one interval
   (95%).
@@ -88,10 +88,10 @@ defmodule GearedWeb.PracticesLive do
       [] ->
         case Enum.count(rows, &(&1.gate == :ok)) do
           0 ->
-            "No practice or skill has enough sessions for an answer yet."
+            "No practice, skill or MCP server has enough sessions for an answer yet."
 
           n ->
-            "No practice or skill makes a clear difference yet. " <>
+            "No practice, skill or MCP server makes a clear difference yet. " <>
               "#{n} of #{length(rows)} #{if n == 1, do: "has", else: "have"} enough sessions."
         end
     end
@@ -310,7 +310,7 @@ defmodule GearedWeb.PracticesLive do
           gap={@mode_gap.result}
         />
         <p class="mt-3 text-xs text-muted-foreground">
-          Each row compares the sessions with a practice or a skill against the other sessions.
+          Each row compares the sessions with a practice or a skill against the other sessions. An MCP server row compares the sessions that used the server against the sessions that have it installed and did not use it.
         </p>
         <.how id="work-type-rule">
           <p>
@@ -510,7 +510,7 @@ defmodule GearedWeb.PracticesLive do
       <table id="session-comparison" class="w-full min-w-[880px] text-xs">
         <thead>
           <tr>
-            <.th>Practice or skill</.th>
+            <.th>Practice, skill or MCP server</.th>
             <.th :for={metric <- @metrics}>
               {Metrics.name(metric)}
               <span class="block font-normal normal-case tracking-normal">

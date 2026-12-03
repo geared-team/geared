@@ -462,12 +462,15 @@ defmodule Geared.Analytics do
     |> Enum.map(& &1.id)
   end
 
-  @doc "The main sessions with a call of `tool`, as in `tool_results/1`."
+  @doc """
+  The main sessions that used `tool`: a call or a hook size, as the
+  sessions of a tool row of `Geared.Analytics.Mcp.page/1`.
+  """
   def tool_sessions(filters, tool) do
     Rollups.all(
       "session_hour_tools",
       filters,
-      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND calls > 0",
+      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND (calls > 0 OR size_calls > 0)",
       [tool]
     )
     |> Enum.map(& &1.id)

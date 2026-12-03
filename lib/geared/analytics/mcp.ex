@@ -275,9 +275,11 @@ defmodule Geared.Analytics.Mcp do
   end
 
   # The last hour with a use of each tool and each server, from the
-  # #{@last_weeks} weeks before the end of the window.
+  # #{@last_weeks} weeks before the end of the window, or from the start of
+  # a longer window.
   defp last_used(filters) do
-    long = %{filters | since: DateTime.add(filters.until, -@last_weeks * 7 * @day)}
+    weeks = DateTime.add(filters.until, -@last_weeks * 7 * @day)
+    long = %{filters | since: Enum.min([filters.since, weeks], DateTime)}
 
     Rollups.all(
       "session_hour_tools",

@@ -66,7 +66,7 @@ defmodule GearedWeb.PracticesLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "No practice or skill has enough"
+             "No practice, skill or MCP server has enough"
            )
 
     assert has_element?(view, "#how-sure", "30 sessions and 10 delivered changes on each side")
@@ -183,7 +183,7 @@ defmodule GearedWeb.PracticesLiveTest do
     noise = %{row | effects: %{cost_per_change: %{difference: 0.1, low: -0.2, high: 0.4}}}
 
     assert GearedWeb.PracticesLive.answer([noise]) ==
-             "No practice or skill makes a clear difference yet. 1 of 1 has enough sessions."
+             "No practice, skill or MCP server makes a clear difference yet. 1 of 1 has enough sessions."
   end
 
   test "a member cannot open the page or export its rows, and has no link to it", %{conn: conn} do

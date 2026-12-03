@@ -188,6 +188,10 @@ defmodule Geared.Analytics.McpTest do
     assert page.reporting == 2
 
     assert Mcp.session_ids(filters(), "claude_ai_Granola") == ["i1"]
+
+    assert Geared.Analytics.tool_sessions(filters(), "mcp__claude_ai_Granola__list_meetings") ==
+             ["i1"]
+
     assert Mcp.page(filters(["api"])).servers == []
   end
 
@@ -206,6 +210,14 @@ defmodule Geared.Analytics.McpTest do
     assert %{sessions: 0, installed: 1} = servers["linear"]
     assert DateTime.diff(now, servers["linear"].last_used, :day) in 19..20
     assert [%{tool: "pr", last_used: %DateTime{}}] = page.tools
+
+    # A window longer than 13 weeks reads its last uses from its start.
+    session("l3", "web", "ana@acme.com", DateTime.add(now, -100 * 86_400), [
+      {"grafana", "q", true, 9}
+    ])
+
+    long = Mcp.page(%{since: DateTime.add(now, -120 * 86_400), until: now, teams: :all})
+    assert %{last_used: %DateTime{}} = Enum.find(long.servers, &(&1.server == "grafana"))
   end
 
   test "a window longer than a month has weekly buckets, and a long window has fewer bars" do
