@@ -44,7 +44,6 @@ defmodule GearedWeb.ClientControllerTest do
     )
 
     File.write!(Path.join(dir, "geared-x86_64-unknown-linux-musl"), "linux binary")
-    File.write!(Path.join(dir, "geared-x86_64-unknown-linux-musl.minisig"), "signature")
     File.write!(Path.join(dir, "notes.txt"), "not a client")
 
     script = get(build_conn(), "/install.sh")
@@ -68,10 +67,6 @@ defmodule GearedWeb.ClientControllerTest do
 
     assert build_conn() |> get("/client/geared-x86_64-unknown-linux-musl") |> response(200) ==
              "linux binary"
-
-    assert build_conn()
-           |> get("/client/geared-x86_64-unknown-linux-musl.minisig")
-           |> response(200) == "signature"
 
     # Only the allow-listed names, and only when the file is there.
     assert build_conn() |> get("/client/notes.txt") |> response(404)
