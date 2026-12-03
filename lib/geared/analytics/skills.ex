@@ -40,6 +40,7 @@ defmodule Geared.Analytics.Skills do
 
   @weeks 13
   @week 7 * 86_400
+  @listed_description 1536
   @result_text_bytes 1_000
 
   def weeks, do: @weeks
@@ -336,11 +337,18 @@ defmodule Geared.Analytics.Skills do
     hour rollups do not keep.
     The carry counts every later request, and the whole hour of the first
     run, so it is an upper bound: the agent can compact the context before.
-  - Installed overhead: Claude Code puts the description of each installed
-    skill in every request. For each session in the window, the description
-    tokens of its latest list times its requests that are not overhead
-    requests, at the cache read price of each model. It is nil when no
-    session with the skill sent `description_bytes`.
+  - Installed overhead: the agent puts a line for each installed skill in
+    every request. For each session in the window, the size of the line
+    times the requests of the session that are not overhead requests, at
+    the cache read price of each model. The size is `listed_bytes` of the
+    skill in the context sizes of the session (`session_contexts`), the
+    exact line. A session without context sizes, or whose context sizes
+    list no skill, uses `description_bytes` of its latest list instead.
+    Claude Code cuts a description at #{@listed_description} characters, so
+    the description of a Claude Code session counts at most
+    #{@listed_description} bytes. Codex cuts at other sizes, so its
+    description counts whole. It is nil when no session with the skill
+    sent a size.
 
   Tokens are bytes divided by #{Context.bytes_per_token()}. `spend` (load
   and carry) is nil when the skill has runs and none of them has a size. `sized` is the
@@ -541,27 +549,40 @@ defmodule Geared.Analytics.Skills do
   end
 
   @doc """
-  The installed overhead of each skill with a description length, in USD,
-  as in `cost/3`. The requests add up for each list and model first, so
-  each list opens once.
+  The installed overhead of each skill with a size, in USD, as in
+  `cost/3`. The requests add up for each session, or each list, and model
+  first, so each list opens once.
   """
   def overhead(filters) do
     Rollups.all(
       "session_hour_models",
       filters,
       """
-      , l AS (
+      , r AS (
+        SELECT session_id, agent, model, sum(requests) AS requests FROM rows
+        WHERE thread <> 'overhead' GROUP BY 1, 2, 3
+      ), x AS (
+        SELECT session_id, skills FROM session_contexts
+        WHERE session_id IN (SELECT session_id FROM r) AND jsonb_array_length(skills) > 0
+      ), l AS (
         SELECT DISTINCT ON (session_id) session_id, list, skills FROM session_skills
-        WHERE session_id IN (SELECT session_id FROM rows) ORDER BY session_id, time DESC
+        WHERE session_id IN (SELECT session_id FROM r) AND session_id NOT IN (SELECT session_id FROM x)
+        ORDER BY session_id, time DESC
       ), q AS (
-        SELECT l.list, r.model, sum(r.requests) AS requests
-        FROM rows r JOIN l USING (session_id) WHERE r.thread <> 'overhead' GROUP BY 1, 2
+        SELECT l.list, r.model, r.agent = 'claude_code' AS cut, sum(r.requests) AS requests
+        FROM r JOIN l USING (session_id) GROUP BY 1, 2, 3
       ), k AS (SELECT DISTINCT ON (list) list, skills FROM l)
-      SELECT s->>'name' AS name, q.model, sum(q.requests * (s->>'description_bytes')::bigint) AS bytes
+      SELECT s->>'name' AS name, q.model,
+        sum(q.requests * least((s->>'description_bytes')::bigint, CASE WHEN q.cut THEN $9::bigint END)) AS bytes
       FROM q JOIN k USING (list) CROSS JOIN LATERAL jsonb_array_elements(k.skills) s
       WHERE s ? 'description_bytes'
       GROUP BY 1, 2
-      """
+      UNION ALL
+      SELECT s->>'name', r.model, sum(r.requests * (s->>'listed_bytes')::bigint)
+      FROM r JOIN x USING (session_id) CROSS JOIN LATERAL jsonb_array_elements(x.skills) s
+      GROUP BY 1, 2
+      """,
+      [@listed_description]
     )
     |> Enum.group_by(& &1.name)
     |> Map.new(fn {name, models} ->

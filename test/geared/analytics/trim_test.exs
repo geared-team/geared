@@ -205,17 +205,17 @@ defmodule Geared.Analytics.TrimTest do
       }
     end
 
-    # deploy: 100,000 bytes / 4 = 25,000 tokens in each of 20 requests, at
-    # $0.10 per million cache read tokens: $0.05.
+    # deploy: Claude Code cuts the description to 1,536 bytes, 384 tokens
+    # in each of 20 requests, at $0.10 per million cache read tokens.
     assert %{title: title, detail: detail, usd: usd, link: link} =
              Trim.unused_toolset(filters.(["web"]))
 
     assert title == "Installed, but not used: 1 installed skill and 1 MCP server"
 
     assert detail ==
-             "1 installed skill and 1 MCP server ran 0 times. The skills cost $0.05 in context. Geared does not measure the context cost of MCP servers yet."
+             "1 installed skill and 1 MCP server ran 0 times. The skills cost <$0.01 in context. Geared does not measure the context cost of MCP servers yet."
 
-    assert_in_delta usd, 0.05, 1.0e-9
+    assert_in_delta usd, 384 * 20 * 1.0e-7, 1.0e-12
     assert link == "/toolset?range=all&kind=skill"
 
     # Below $1, Home and the digest leave the finding out.

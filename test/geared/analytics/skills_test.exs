@@ -362,5 +362,35 @@ defmodule Geared.Analytics.SkillsTest do
       # No session with deploy sent a description length.
       assert %{overhead: nil} = cost("deploy")
     end
+
+    test "installed overhead: the listed bytes of the context sizes, else the description cut as Claude Code cuts it" do
+      t0 = ago(5)
+      skills = [%{"name" => "gamma", "scope" => "project", "description_bytes" => 6_000}]
+
+      # o1 sent context sizes: the line of gamma has 1,547 bytes. o2 did
+      # not, and o3 sent context sizes without a skill line: Claude Code
+      # cuts the description to 1,536 characters.
+      for id <- ["o1", "o2", "o3"] do
+        installed(id, t0, skills)
+        request(id, DateTime.add(t0, 10))
+      end
+
+      context = fn id, skills ->
+        Ingest.hook(
+          %{
+            "session_id" => id,
+            "hook_event_name" => "Stop",
+            "geared_context" => %{"mcp_servers" => [], "skills" => skills}
+          },
+          %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(t0) + 20}"}
+        )
+      end
+
+      context.("o1", [%{"name" => "gamma", "listed_bytes" => 1_547}])
+      context.("o3", [])
+
+      # (1,547 + 1,536 + 1,536) bytes / 4 x $0.10 / 1M.
+      assert_in_delta cost("gamma").overhead, 4_619 / 4 * 1.0e-7, 1.0e-12
+    end
   end
 end
