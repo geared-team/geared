@@ -184,7 +184,7 @@ Agents send an ingest token in `Authorization: Bearer <token>` to `/v1/logs`, `/
 
 A token belongs to a person, to a team or to the whole org. Geared shows a token only once and keeps only a SHA-256 hash.
 
-- **Person token:** each signed-in person makes their own tokens on `/setup`, for example one for each laptop. The page shows when each token sent its last request, to the nearest 5 minutes, and the person can revoke each token. A person token puts the email of its person in `user.email` on every row. Geared replaces the `user.email` that the agent sends, and the `user_email` of the hook. A member can make a token only after an admin made the first token.
+- **Person token:** each signed-in person makes their own tokens on `/setup`, for example one for each laptop. A person token is only for the machines of its person. Do not use it in managed settings or in a team export, such as the Cursor OpenTelemetry export. The page shows when each token sent its last request, to the nearest 5 minutes, and the person can revoke each token. A person token puts the email of its person in `user.email` on every row. Geared replaces the `user.email` that the agent sends, and the `user_email` of the hook. A member can make a token only after an admin made the first token.
 - **Org token and team token:** an admin makes them on `/admin`, for a rollout to many laptops, for example with MDM. An org token keeps the `user.email` and the `team.name` that the agent sends. A team token decides the team of the data: Geared replaces the `team.name` that the agent sends, and the `x-geared-team` header of the hook, with the team of the token.
 
 To use a token from `/admin`, open `/setup` and paste the token. The setup page puts it into each configuration.
@@ -218,7 +218,7 @@ OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>" \
 claude
 ```
 
-To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`. To link pull requests to sessions, run the install command from the setup page. It installs the Geared client and adds the hooks (see "Install and update the client"). For every machine in a company, put both blocks in `managed-settings.json`.
+To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`. To link pull requests to sessions, run the install command from the setup page. It installs the Geared client and adds the hooks (see "Install and update the client"). For every machine in a company, put both blocks in `managed-settings.json`, with an org token or a team token from `/admin`. A person token puts the email of its person on the data of every machine.
 
 Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OTEL_METRIC_EXPORT_INTERVAL=10000` to get metrics every 10 seconds.
 

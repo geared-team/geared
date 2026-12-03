@@ -60,13 +60,13 @@ defmodule GearedWeb.SetupLive do
       end
 
     case result do
-      {:ok, token, _record} ->
+      {:ok, token, record} ->
         {:noreply,
          socket
          |> assign(
            new_token: token,
            tokens?: true,
-           own_form: own_form(),
+           own_form: own_form("own_token_#{record.id}"),
            cfg: %{socket.assigns.cfg | token: token},
            form: to_form(%{"token" => token})
          )
@@ -93,7 +93,9 @@ defmodule GearedWeb.SetupLive do
   defp load_own_tokens(socket),
     do: assign(socket, own_tokens: Accounts.list_own_ingest_tokens(socket.assigns.current_scope))
 
-  defp own_form, do: to_form(%{"name" => "My token"}, as: :own_token)
+  # A new id after each token, so the page shows the default name again.
+  defp own_form(id \\ "own_token"),
+    do: to_form(%{"name" => "My token"}, as: :own_token, id: id)
 
   @impl true
   def render(assigns) do
@@ -313,7 +315,7 @@ defmodule GearedWeb.SetupLive do
           <code>/Library/Application Support/ClaudeCode/</code>
           on macOS, <code>/etc/claude-code/</code>
           on Linux, <code>C:\Program Files\ClaudeCode\</code>
-          on Windows. A user cannot override managed settings from their own settings files. The hooks need the Geared client on each machine (see below).
+          on Windows. A user cannot override managed settings from their own settings files. The hooks need the Geared client on each machine (see below). Use an org token or a team token from the admin page here. A person token puts the email of its person on the data of every machine.
         </:help>
       </.snippet>
 
@@ -404,7 +406,7 @@ defmodule GearedWeb.SetupLive do
 
       <.snippet id="cursor" title="Cursor" code={cursor_hooks(@cfg)}>
         <:help>
-          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. On the Enterprise plan, a Cursor admin can also turn on the OpenTelemetry export in the Cursor team settings: point it at this Geared address with an ingest token as the bearer header. Then Geared reads the tokens of each request and estimates the cost from the list prices. Without the export, Geared shows Cursor sessions without tokens or cost.
+          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. On the Enterprise plan, a Cursor admin can also turn on the OpenTelemetry export in the Cursor team settings: point it at this Geared address with an org token or a team token from the admin page as the bearer header. Do not use a person token for this export: Geared puts the email of its person on the rows of every Cursor user. A person token is only for the laptop of its person. Then Geared reads the tokens of each request and estimates the cost from the list prices. Without the export, Geared shows Cursor sessions without tokens or cost.
         </:help>
       </.snippet>
 
