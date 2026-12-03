@@ -1,7 +1,9 @@
 defmodule GearedWeb.ClientController do
   @moduledoc """
   Serves the Geared client that the release image holds: `/install.sh`,
-  `/client/latest.json` and the binaries. CI puts them in `priv/client`.
+  `/client/latest.json`, the binaries and their minisign signatures
+  (`.minisig`). CI puts them in `priv/client`. `geared update` checks the
+  signature before it replaces the binary.
   These routes need no login: the binaries hold no secret, and the token
   stays with the person. Without `latest.json` (a dev server, or an image
   built without the client) every route answers 404 and the Setup page
@@ -17,7 +19,7 @@ defmodule GearedWeb.ClientController do
               aarch64-unknown-linux-musl)
 
   # The only file names that `/client/:file` serves.
-  @files Enum.map(@targets, &"geared-#{&1}")
+  @files Enum.flat_map(@targets, &["geared-#{&1}", "geared-#{&1}.minisig"])
 
   # The URL goes into the script, so only a plain address passes.
   @plain_url ~r"\Ahttps?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?\z"
