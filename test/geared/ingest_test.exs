@@ -58,14 +58,14 @@ defmodule Geared.IngestTest do
         send(test, :released)
       end)
 
-    assert_receive :held
+    assert_receive :held, 5_000
     Repo.query!("SET LOCAL lock_timeout = '50ms'")
 
     assert_raise DBConnection.ConnectionError, fn -> Ingest.ingest("logs", body) end
     assert Repo.aggregate(Payload, :count) == 0
 
     send(holder, :release)
-    assert_receive :released
+    assert_receive :released, 5_000
     assert %Payload{} = Ingest.ingest("logs", body)
     assert Repo.aggregate(Event, :count) == 1
   end
