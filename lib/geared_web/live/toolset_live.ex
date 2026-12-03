@@ -8,8 +8,9 @@ defmodule GearedWeb.ToolsetLive do
   2. The answer follows the kind. Tools (`answer/2`): the tool with the
      most failures and its base, and the failure rate of all tools against
      the period before, from `Geared.Analytics.tool_results/1`. MCP servers
-     (`mcp_answer/1`): the server with the most failures, and the
-     installed servers that nobody used. Skills
+     (`mcp_answer/1`): the server with the most failures, the server
+     with the most failed connections, and the installed servers that
+     nobody used. Skills
      (`skill_answer/1`): the skill with the most runs and the installed
      skills that did not run. One freshness line.
   3. A kind switch (`kind`: `tool`, `mcp`, `skill` or `subagent`) and the
@@ -95,7 +96,13 @@ defmodule GearedWeb.ToolsetLive do
       %{key: "server", label: "MCP server", numeric: false, csv: & &1.server},
       %{key: "tools", label: "Tools", numeric: true, csv: & &1.tools},
       %{key: "installed", label: "People who installed it", numeric: true, csv: & &1.installed},
-      %{key: "people", label: "People who used it", numeric: true, csv: & &1.people}
+      %{key: "people", label: "People who used it", numeric: true, csv: & &1.people},
+      %{
+        key: "connect_failures",
+        label: "Failed to connect",
+        numeric: true,
+        csv: & &1.connect_failures
+      }
     ] ++
       call_columns() ++
       [
@@ -216,14 +223,26 @@ defmodule GearedWeb.ToolsetLive do
   @doc """
   The answer of the MCP servers tab, from the server rows of
   `Geared.Analytics.Mcp.page/1`: the server with the most failures with
-  its base, the failures of all MCP servers, and the installed servers
-  that nobody used.
+  its base, the failures of all MCP servers, the server with the most
+  failed connections, and the installed servers that nobody used.
   """
   def mcp_answer(servers) do
+    text = "#{failures_answer(servers)}#{connect_answer(servers)}"
+
     case Enum.count(servers, &Mcp.unused?/1) do
-      0 -> failures_answer(servers)
-      1 -> "#{failures_answer(servers)} 1 installed MCP server was not used."
-      n -> "#{failures_answer(servers)} #{Table.count(n)} installed MCP servers were not used."
+      0 -> text
+      1 -> "#{text} 1 installed MCP server was not used."
+      n -> "#{text} #{Table.count(n)} installed MCP servers were not used."
+    end
+  end
+
+  defp connect_answer(servers) do
+    case Enum.max_by(servers, &{&1.connect_failures, &1.connect_people}, fn -> nil end) do
+      %{connect_failures: n} = top when n > 0 ->
+        " The MCP server #{top.server} failed to connect #{count(n, "time")} for #{count(top.connect_people, "person", "people")}."
+
+      _ ->
+        ""
     end
   end
 
@@ -452,6 +471,7 @@ defmodule GearedWeb.ToolsetLive do
 
     assign(socket,
       unnamed: page.unnamed,
+      unnamed_connect_failures: page.unnamed_connect_failures,
       reporting: page.reporting,
       context_sessions: page.context_sessions,
       bucket: page.bucket,
@@ -604,6 +624,7 @@ defmodule GearedWeb.ToolsetLive do
           :if={@kind in ["tool", "mcp"]}
           kind={@kind}
           unnamed={@unnamed}
+          unnamed_connect_failures={@unnamed_connect_failures}
           reporting={@reporting}
           context_sessions={@context_sessions}
           gap={@gap}
@@ -873,6 +894,23 @@ defmodule GearedWeb.ToolsetLive do
                   Not used
                 </span>
               </td>
+              <td class="py-2.5 pr-4 text-right tabular-nums">
+                <span
+                  :if={row.connect_failures > 0}
+                  id={"#{@id}-#{dom(row)}-connect-failures"}
+                  class="rounded bg-destructive/15 px-1.5 py-0.5 text-destructive"
+                >
+                  {Table.count(row.connect_failures)}
+                </span>
+                <span
+                  :if={row.connect_failures > 0}
+                  id={"#{@id}-#{dom(row)}-connect-people"}
+                  class="mt-0.5 block text-muted-foreground"
+                >
+                  {count(row.connect_people, "person", "people")}
+                </span>
+                <span :if={row.connect_failures == 0}>0</span>
+              </td>
             <% else %>
               <td class="py-2.5 pr-4 font-medium">{row.tool}</td>
               <td class="py-2.5 pr-4 text-muted-foreground">{row.server || "–"}</td>
@@ -1117,6 +1155,7 @@ defmodule GearedWeb.ToolsetLive do
 
   attr :kind, :string, required: true
   attr :unnamed, :map, required: true
+  attr :unnamed_connect_failures, :integer, required: true
   attr :gap, :any, required: true
   attr :bucket, :integer, required: true
   attr :reporting, :integer, required: true
@@ -1144,6 +1183,15 @@ defmodule GearedWeb.ToolsetLive do
         Data health shows who does not send the tool details.
       </.link>
     </p>
+    <p
+      :if={@kind == "mcp" and @unnamed_connect_failures > 0}
+      id="mcp-unnamed-connect"
+      class="mt-3 text-xs text-muted-foreground"
+    >
+      {count(@unnamed_connect_failures, "failed connection")} {if @unnamed_connect_failures == 1,
+        do: "has",
+        else: "have"} no server name, because Claude Code sends the server name only with OTEL_LOG_TOOL_DETAILS=1.
+    </p>
     <.how id="toolset-how">
       <p>
         {Metrics.label(:tool_failure_rate)}. A rate from fewer than {Metrics.low_confidence_events()} calls has the low confidence label. {Metrics.label(
@@ -1153,7 +1201,7 @@ defmodule GearedWeb.ToolsetLive do
         )} of the range, oldest first.
       </p>
       <p :if={@kind == "mcp"}>
-        Context cost: the size of the tools of the server in the context, in every request of each session that sent context sizes, at the cache read price. A tool that the agent lists by name only counts its name. A tool that the agent loads counts its full definition in every request, also before it loads, so this part is an upper bound. A person used a server when the server has a call in a session of the person. The calls of a tool in a session are the larger of the OpenTelemetry calls and the hook calls, so a Codex call from an exec call counts too. The failures come from OpenTelemetry only. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin.
+        Context cost: the size of the tools of the server in the context, in every request of each session that sent context sizes, at the cache read price. A tool that the agent lists by name only counts its name. A tool that the agent loads counts its full definition in every request, also before it loads, so this part is an upper bound. A person used a server when the server has a call in a session of the person. The calls of a tool in a session are the larger of the OpenTelemetry calls and the hook calls, so a Codex call from an exec call counts too. The failures come from OpenTelemetry only. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin. Failed to connect: the times that Claude Code could not start or reach the server in the period, and the people of these sessions, from the mcp_server_connection event of OpenTelemetry. Only Claude Code sends this event. A server that never connects has no calls, so it can show here with 0 calls.
       </p>
       <p>
         Last used: the last hour with a call, from the {Mcp.last_weeks()} weeks before the end of the range.

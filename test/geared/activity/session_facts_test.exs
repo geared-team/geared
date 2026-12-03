@@ -27,7 +27,7 @@ defmodule Geared.Activity.SessionFactsTest do
             ),
             e.source == "otel"
           ),
-        first_at: filter(min(e.time), not is_nil(e.kind)),
+        first_at: filter(min(e.time), e.kind not in ^Geared.Activity.Event.signals()),
         headless:
           filter(
             fragment(

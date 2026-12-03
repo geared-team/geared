@@ -6,7 +6,7 @@ defmodule Geared.Activity.Event do
 
   use Ecto.Schema
 
-  @signals ~w(permission_mode notification permission_request tool_failure session_end interrupt agent_response)
+  @signals ~w(permission_mode notification permission_request tool_failure session_end interrupt agent_response mcp_connection)
 
   @doc """
   The kinds of signal rows. A signal row says something about a session (a
@@ -14,7 +14,9 @@ defmodule Geared.Activity.Event do
   it is not agent work. Signal rows do not move the end of a turn, the
   first and last time of a session or the session counts. Only the turn
   rows read them, for the features of a turn
-  (`Geared.Analytics.TurnClasses`).
+  (`Geared.Analytics.TurnClasses`). The connections of MCP servers are
+  signal rows too: the toolset page reads their failures
+  (`Geared.Analytics.Mcp.connection_failures/1`).
   """
   def signals, do: @signals
 

@@ -23,6 +23,9 @@ defmodule Geared.Analytics.Mcp do
     session start of the window lists it. Only people whose client sends
     the list count, so an older client does not make a server look unused.
     The names become the names of the tool calls (`server_name/1`).
+  - Connection failures: Claude Code logs `mcp_server_connection` when a
+    server connects, disconnects or fails to connect. A row with the
+    status `failed` is a failed connection (`connection_failures/1`).
   - Last used: the last hour with a use, from the #{13} weeks before the
     end of the window.
   - Result tokens: the result size that Claude Code sends
@@ -191,7 +194,11 @@ defmodule Geared.Analytics.Mcp do
   use, `installed`, the people who have it installed, and
   `context_cost`, its cost in the context (`context/1`), nil when it is not
   known. A server that people installed and nobody used, or that is only
-  in the context sizes, has a row with 0 calls. `reporting` is the number
+  in the context sizes, has a row with 0 calls. A server row also has
+  `connect_failures` and `connect_people`, its failed connections in the
+  window and their people (`connection_failures/1`), and a server that
+  only failed to connect has a row too. `unnamed_connect_failures` counts
+  the failed connections without a server name. `reporting` is the number
   of people whose client sent the list of MCP servers, and
   `context_sessions` the number of sessions that sent context sizes.
   """
@@ -205,7 +212,8 @@ defmodule Geared.Analytics.Mcp do
       cost: cost,
       last: last,
       installed: installed,
-      context: context
+      context: context,
+      connections: connections
     } =
       Analytics.concurrently(%{
         stats: fn -> stats(filters, names) end,
@@ -213,7 +221,8 @@ defmodule Geared.Analytics.Mcp do
         cost: fn -> cost(filters, names) end,
         last: fn -> last_used(filters, names) end,
         installed: fn -> installed(filters) end,
-        context: fn -> context(filters) end
+        context: fn -> context(filters) end,
+        connections: fn -> connection_failures(filters) end
       })
 
     rows = Enum.map(stats, &row(&1, trend, cost, last, n))
@@ -222,10 +231,12 @@ defmodule Geared.Analytics.Mcp do
     counts = Enum.frequencies_by(tools, & &1.server)
     installers = installed |> Enum.filter(& &1.server) |> Enum.group_by(& &1.server, & &1.person)
     used = Map.new(servers, &{&1.server, &1})
+    {unnamed_connections, connections} = Map.pop(connections, nil, %{failures: 0})
 
     %{
       servers:
-        (Map.keys(used) ++ Map.keys(installers) ++ Map.keys(context.cost))
+        (Map.keys(used) ++
+           Map.keys(installers) ++ Map.keys(context.cost) ++ Map.keys(connections))
         |> Enum.uniq()
         |> Enum.map(fn server ->
           used
@@ -233,12 +244,15 @@ defmodule Geared.Analytics.Mcp do
           |> Map.merge(%{
             tools: Map.get(counts, server, 0),
             installed: installers |> Map.get(server, []) |> people(),
-            context_cost: context.cost[server]
+            context_cost: context.cost[server],
+            connect_failures: get_in(connections, [server, :failures]) || 0,
+            connect_people: get_in(connections, [server, :people]) || 0
           })
         end)
-        |> Enum.sort_by(&{-&1.calls, -&1.people, -&1.installed, &1.server}),
+        |> Enum.sort_by(&{-&1.calls, -&1.people, -&1.installed, -&1.connect_failures, &1.server}),
       tools: Enum.sort_by(tools, &{-&1.calls, &1.name}),
       unnamed: Enum.find(unnamed, &is_nil(&1.tool)) || empty(),
+      unnamed_connect_failures: unnamed_connections.failures,
       reporting: installed |> Enum.map(& &1.person) |> people(),
       context_sessions: context.sessions,
       bucket: days
@@ -344,6 +358,37 @@ defmodule Geared.Analytics.Mcp do
     ).rows
     |> Enum.map(fn [person, name] -> %{person: person, server: name && server_name(name)} end)
     |> Enum.uniq()
+  end
+
+  @doc """
+  The failed connections of each MCP server in the window, from the
+  `mcp_connection` rows of Claude Code (`status` is `failed`), as a map
+  from the server name (`server_name/1`, in SQL) to `%{failures, people}`. Claude
+  Code names the server only with OTEL_LOG_TOOL_DETAILS=1, so the failures
+  without a name have the key nil. `people` counts the people of the
+  sessions. Claude Code can log a failure before the person signs in, and
+  such a row has no person.
+  """
+  def connection_failures(filters) do
+    Repo.query!(
+      """
+      WITH c AS MATERIALIZED (
+        SELECT session_id, regexp_replace(data->>'server', '[^A-Za-z0-9_]', '_', 'g') AS server FROM events
+        WHERE kind = 'mcp_connection' AND data->>'status' = 'failed'
+          AND time >= $1 AND time < $2 AND session_id IS NOT NULL
+      ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")})
+      SELECT c.server, count(*), count(DISTINCT coalesce(f.otel_person, f.person))
+      FROM c JOIN f USING (session_id)
+      WHERE ($5::text IS NULL OR f.agent = $5)
+        AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
+        AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
+      GROUP BY 1
+      """,
+      [filters.since, filters.until, Query.team_keys(filters), filters[:person], filters[:agent]]
+    ).rows
+    |> Map.new(fn [server, failures, people] ->
+      {server, %{failures: failures, people: people}}
+    end)
   end
 
   # SQL for `t`, the tool rows of the window for the reader that follows:

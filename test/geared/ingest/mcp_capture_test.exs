@@ -81,6 +81,97 @@ defmodule Geared.Ingest.McpCaptureTest do
     assert page.context_sessions == 1
   end
 
+  test "a connect and a disconnect of a server are not failures" do
+    ingest_capture()
+
+    rows =
+      from(e in Event,
+        where: e.kind == "mcp_connection",
+        order_by: e.time,
+        select: {fragment("?->>'status'", e.data), fragment("?->>'server'", e.data)}
+      )
+      |> Repo.all()
+
+    assert rows == [{"connected", "spike"}, {"disconnected", "spike"}]
+
+    assert [%{server: "spike", connect_failures: 0, connect_people: 0}] =
+             Mcp.page(filters()).servers
+
+    assert Mcp.connection_failures(filters()) == %{}
+  end
+
+  # The resource and the connect record of the capture, with the status
+  # `failed`, another session and `changes` to the attributes.
+  defp failed_connection(session, changes) do
+    [body | _] = @capture["logs"]
+    [resource] = body["resourceLogs"]
+
+    record =
+      for %{"scopeLogs" => scopes} <- [resource],
+          %{"logRecords" => records} <- scopes,
+          r <- records,
+          r["body"]["stringValue"] == "claude_code.mcp_server_connection",
+          do: r
+
+    record = hd(record)
+
+    changes = Map.merge(%{"status" => "failed", "session.id" => session}, changes)
+
+    attributes =
+      record["attributes"]
+      |> Enum.reject(&Map.has_key?(changes, &1["key"]))
+      |> Kernel.++(for {k, v} <- changes, v, do: %{"key" => k, "value" => %{"stringValue" => v}})
+
+    nanos = to_string(System.os_time(:nanosecond) - 60_000_000_000)
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        put_in(resource, ["scopeLogs"], [
+          %{
+            "scope" => hd(resource["scopeLogs"])["scope"],
+            "logRecords" => [
+              %{record | "attributes" => attributes, "timeUnixNano" => nanos}
+            ]
+          }
+        ])
+      ]
+    })
+  end
+
+  test "a failed connection counts for its server, also for a server without calls" do
+    ingest_capture()
+
+    failed_connection("fail-1", %{})
+    failed_connection("fail-2", %{"server_name" => "my-notes", "error_code" => "ENOENT"})
+    failed_connection("fail-3", %{"server_name" => "my-notes"})
+    # Without OTEL_LOG_TOOL_DETAILS=1 the event has no server name.
+    failed_connection("fail-4", %{"server_name" => nil})
+
+    page = Mcp.page(filters())
+    servers = Map.new(page.servers, &{&1.server, &1})
+
+    assert %{calls: 2, connect_failures: 1, connect_people: 1} = servers["spike"]
+    # The server part of a tool name changes `-` to `_`, so the failures
+    # of `my-notes` belong to the server `my_notes`.
+    assert %{calls: 0, installed: 0, connect_failures: 2, connect_people: 1} =
+             servers["my_notes"]
+
+    assert page.unnamed_connect_failures == 1
+
+    assert Repo.one(
+             from e in Event,
+               where: e.session_id == "fail-2",
+               select: e.data
+           ) == %{
+             "status" => "failed",
+             "server" => "my-notes",
+             "duration_ms" => 59,
+             "error_code" => "ENOENT"
+           }
+
+    assert Mcp.page(%{filters() | teams: ["nobody"]}).servers == []
+  end
+
   test "a custom agent keeps its name in OpenTelemetry and in the hooks" do
     ingest_capture()
 

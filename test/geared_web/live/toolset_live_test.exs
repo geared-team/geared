@@ -187,15 +187,30 @@ defmodule GearedWeb.ToolsetLiveTest do
              "No skill ran in this period. 1 installed skill did not run."
 
     server = fn name, calls, failures, installed, people ->
-      %{server: name, calls: calls, failures: failures, installed: installed, people: people}
+      %{
+        server: name,
+        calls: calls,
+        failures: failures,
+        installed: installed,
+        people: people,
+        connect_failures: 0,
+        connect_people: 0
+      }
     end
 
-    assert GearedWeb.ToolsetLive.mcp_answer([
-             server.("github", 10, 1, 2, 2),
-             server.("linear", 4, 2, 0, 1),
-             server.("sentry", 0, 0, 3, 0)
-           ]) ==
+    servers = [
+      server.("github", 10, 1, 2, 2),
+      server.("linear", 4, 2, 0, 1),
+      server.("sentry", 0, 0, 3, 0)
+    ]
+
+    assert GearedWeb.ToolsetLive.mcp_answer(servers) ==
              "The MCP server linear had the most failures: 2 of 4 calls (50.0%). All MCP servers: 3 of 14 calls failed (21.4%). 1 installed MCP server was not used."
+
+    broken = %{server.("notes", 0, 0, 0, 0) | connect_failures: 3, connect_people: 2}
+
+    assert GearedWeb.ToolsetLive.mcp_answer([broken | servers]) ==
+             "The MCP server linear had the most failures: 2 of 4 calls (50.0%). All MCP servers: 3 of 14 calls failed (21.4%). The MCP server notes failed to connect 3 times for 2 people. 1 installed MCP server was not used."
   end
 
   test "an installed MCP server without a use shows Not used", %{conn: conn} do
