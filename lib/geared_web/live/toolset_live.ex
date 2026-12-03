@@ -1126,7 +1126,7 @@ defmodule GearedWeb.ToolsetLive do
     ~H"""
     <GearedWeb.HealthLive.gap id="mcp-gap" signal={:tool_details} gap={@gap} />
     <p :if={@kind == "mcp"} id="mcp-reporting" class="mt-3 text-xs text-muted-foreground">
-      {count(@reporting, "person", "people")} sent a list of installed MCP servers in this period. The Geared client for Claude Code sends this list at each session start. For Codex, the list is the servers in the context sizes that the client sends at each turn end. Only people with a list count as installed.
+      {count(@reporting, "person", "people")} sent a list of installed MCP servers in this period. The Geared client for Claude Code sends this list at each session start. The servers in the context sizes that the client sends at each turn end of Claude Code and Codex are a list too. Only people with a list count as installed.
     </p>
     <p
       :if={@kind == "mcp" and @context_sessions == 0}
@@ -1153,10 +1153,10 @@ defmodule GearedWeb.ToolsetLive do
         )} of the range, oldest first.
       </p>
       <p :if={@kind == "mcp"}>
-        Context cost: the size of the tools of the server in the context, in every request of each session that sent context sizes, at the cache read price. A tool that the agent lists by name only counts its name. A tool that the agent loads counts its full definition in every request, also before it loads, so this part is an upper bound. A person used a server when the server has a call or a hook size in a session of the person. The hooks send the server name also without OTEL_LOG_TOOL_DETAILS=1, so a server can have people who used it and 0 calls. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin.
+        Context cost: the size of the tools of the server in the context, in every request of each session that sent context sizes, at the cache read price. A tool that the agent lists by name only counts its name. A tool that the agent loads counts its full definition in every request, also before it loads, so this part is an upper bound. A person used a server when the server has a call in a session of the person. The calls of a tool in a session are the larger of the OpenTelemetry calls and the hook calls, so a Codex call from an exec call counts too. The failures come from OpenTelemetry only. "Not in a list": nobody who used the server has it in a list, for example a server of a plugin.
       </p>
       <p>
-        Last used: the last hour with a call or a hook size, from the {Mcp.last_weeks()} weeks before the end of the range.
+        Last used: the last hour with a call, from the {Mcp.last_weeks()} weeks before the end of the range.
       </p>
     </.how>
     """
