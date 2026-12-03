@@ -32,6 +32,10 @@ defmodule GearedWeb.AdminLive do
     )
   end
 
+  defp owner(%{user: %{email: email}}), do: email
+  defp owner(%{team: %{name: name}}), do: "Team #{name}"
+  defp owner(_token), do: "Whole org"
+
   defp token_form, do: to_form(%{"team_id" => "", "name" => ""}, as: :token)
 
   # Names in quotes, so a space at the end shows.
@@ -255,7 +259,9 @@ defmodule GearedWeb.AdminLive do
 
       <.card id="tokens" title="Ingest tokens">
         <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
-          Agents send a token in <code>Authorization: Bearer &lt;token&gt;</code>. One token for the org is enough. After the first token, Geared refuses data without a valid token, also when you revoke all tokens.
+          Agents send a token in <code>Authorization: Bearer &lt;token&gt;</code>. After the first token, Geared refuses data without a valid token, also when you revoke all tokens. Make an org token here for a rollout to many laptops. Each person can make their own token on the setup page: a person token puts the email of its person on every row, whatever
+          <code>user.email</code>
+          the agent sends. An org token keeps the email that the agent sends.
           <span :if={@teams != []}>
             A token with a team puts its data in that team, whatever <code>team.name</code>
             the agent sends.
@@ -299,8 +305,9 @@ defmodule GearedWeb.AdminLive do
             <thead>
               <tr>
                 <.th>Name</.th>
-                <.th>Team</.th>
+                <.th>For</.th>
                 <.th>Made</.th>
+                <.th>Last used</.th>
                 <.th>Status</.th>
                 <.th></.th>
               </tr>
@@ -308,10 +315,11 @@ defmodule GearedWeb.AdminLive do
             <tbody>
               <tr :for={t <- @tokens} id={"token-#{t.id}"} class="border-t border-border">
                 <td class="py-2.5 pr-4">{t.name}</td>
-                <td class="py-2.5 pr-4 text-xs">{if t.team, do: t.team.name, else: "–"}</td>
+                <td class="py-2.5 pr-4 text-xs">{owner(t)}</td>
                 <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                   {Calendar.strftime(t.inserted_at, "%Y-%m-%d")}
                 </td>
+                <td class="py-2.5 pr-4 text-xs text-muted-foreground">{last_used(t)}</td>
                 <td class="py-2.5 pr-4 text-xs">
                   {if t.revoked_at, do: "revoked", else: "active"}
                 </td>
