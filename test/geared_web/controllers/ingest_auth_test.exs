@@ -1,8 +1,11 @@
 defmodule GearedWeb.IngestAuthTest do
   use GearedWeb.ConnCase, async: true
 
+  import Ecto.Query
   import Geared.AccountsFixtures
+  import Geared.Fixtures, only: [otlp: 1]
   alias Geared.{Accounts, Ingest, Repo}
+  alias Geared.Accounts.IngestToken
   alias Geared.Activity.Event
   alias Geared.Ingest.Payload
 
@@ -60,6 +63,7 @@ defmodule GearedWeb.IngestAuthTest do
   end
 
   defp teams, do: Event |> Repo.all() |> Enum.map(& &1.attributes["team.name"])
+  defp emails, do: Event |> Repo.all() |> Enum.map(& &1.attributes["user.email"]) |> Enum.uniq()
 
   test "without any token, data needs no token and keeps its team.name" do
     assert post_logs(nil, logs("web")).status == 200
@@ -89,5 +93,80 @@ defmodule GearedWeb.IngestAuthTest do
     assert post_logs(token, logs("web")).status == 401
     assert post_logs(nil, logs("web")).status == 401
     assert teams() == []
+  end
+
+  test "a person token names its person on every row, over the user.email of the client" do
+    ana = user_fixture(email: "ana@acme.com")
+    {:ok, token, _} = Accounts.create_ingest_token(ana, %{name: "work laptop"})
+
+    # The fixture sends user.email "redacted-user.email".
+    assert post_logs(token, otlp("claude_logs")).status == 200
+
+    hook =
+      build_conn()
+      |> put_req_header("content-type", "application/json")
+      |> put_req_header("authorization", "Bearer #{token}")
+      |> put_req_header("x-geared-agent", "claude_code")
+      |> post(
+        ~p"/v1/hooks",
+        Jason.encode!(%{
+          "session_id" => "s2",
+          "hook_event_name" => "Stop",
+          "user_email" => "bo@acme.com"
+        })
+      )
+
+    assert hook.status == 200
+    assert Repo.exists?(from e in Event, where: e.session_id == "s2")
+    assert emails() == ["ana@acme.com"]
+
+    # A new derive gives the person of the token again, for the payload of
+    # the endpoint and for a payload that `Ingest.ingest/3` stores.
+    {:ok, ana_stamp} = Accounts.ingest_stamp(token)
+    Ingest.ingest("logs", otlp("claude_logs"), ana_stamp)
+    Repo.delete_all(Event)
+
+    for payload <- Repo.all(Payload) do
+      assert payload.stamp == %{"user.email" => "ana@acme.com"}
+      Ingest.derive(payload)
+    end
+
+    assert emails() == ["ana@acme.com"]
+  end
+
+  test "a revoked person token and the token of a removed person get a 401" do
+    ana = user_fixture()
+    {:ok, revoked, record} = Accounts.create_ingest_token(ana, %{name: "old laptop"})
+    {:ok, token, _} = Accounts.create_ingest_token(ana, %{name: "work laptop"})
+
+    Accounts.revoke_ingest_token(record.id)
+    assert post_logs(revoked, logs("web")).status == 401
+    assert post_logs(token, logs("web")).status == 200
+
+    # The database removes the person from the token. The token stays
+    # revoked, so it does not become a token of the org.
+    {:ok, _} = Accounts.delete_user(ana)
+    assert post_logs(token, logs("web")).status == 401
+    assert post_logs(nil, logs("web")).status == 401
+  end
+
+  test "a request sets last_used_at of its token at most once in 5 minutes" do
+    {:ok, token, record} = Accounts.create_ingest_token(nil, %{name: "org"})
+    last_used = fn -> Repo.get!(IngestToken, record.id).last_used_at end
+
+    assert last_used.() == nil
+    assert post_logs(token, logs("web")).status == 200
+    first = last_used.()
+    assert first
+
+    old = DateTime.add(first, -240)
+    Repo.update_all(IngestToken, set: [last_used_at: old])
+    assert post_logs(token, logs("web")).status == 200
+    assert last_used.() == old
+
+    older = DateTime.add(first, -360)
+    Repo.update_all(IngestToken, set: [last_used_at: older])
+    assert post_logs(token, logs("web")).status == 200
+    assert DateTime.compare(last_used.(), older) == :gt
   end
 end
