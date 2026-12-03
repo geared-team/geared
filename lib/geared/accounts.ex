@@ -517,11 +517,18 @@ defmodule Geared.Accounts do
     end
   end
 
+  # The WHERE repeats the check, so two requests at the same time write once.
   defp touch(id, last_used_at) do
     now = DateTime.utc_now(:second)
+    stale = DateTime.add(now, -300)
 
-    if is_nil(last_used_at) or DateTime.diff(now, last_used_at) >= 300 do
-      Repo.update_all(from(t in IngestToken, where: t.id == ^id), set: [last_used_at: now])
+    if is_nil(last_used_at) or DateTime.compare(last_used_at, stale) != :gt do
+      Repo.update_all(
+        from(t in IngestToken,
+          where: t.id == ^id and (is_nil(t.last_used_at) or t.last_used_at <= ^stale)
+        ),
+        set: [last_used_at: now]
+      )
     end
   end
 
