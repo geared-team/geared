@@ -128,7 +128,7 @@ defmodule Geared.Analytics.Skills do
   # The installed skills and the named and unnamed runs of the last weeks
   # before the end of the window.
   defp runs(filters) do
-    long = %{filters | since: DateTime.add(filters.until, -@weeks * @week)}
+    long = long(filters)
     installed = installed(long)
     aliases = aliases(installed)
     listed = for i <- installed, i.name, into: MapSet.new(), do: i.name
@@ -198,6 +198,8 @@ defmodule Geared.Analytics.Skills do
       }
     end)
   end
+
+  defp long(filters), do: %{filters | since: DateTime.add(filters.until, -@weeks * @week)}
 
   defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
   defp utc(%DateTime{} = t), do: t
@@ -405,7 +407,7 @@ defmodule Geared.Analytics.Skills do
       end)
       |> Enum.group_by(& &1.skill)
 
-    overhead = overhead(filters)
+    overhead = overhead(filters, aliases)
 
     rows
     |> Enum.map(fn row ->
@@ -551,9 +553,14 @@ defmodule Geared.Analytics.Skills do
   @doc """
   The installed overhead of each skill with a size, in USD, as in
   `cost/3`. The requests add up for each session, or each list, and model
-  first, so each list opens once.
+  first, so each list opens once. The agent can list a skill under its
+  folder name, so `aliases` map each name to the skill name of the lists,
+  as for runs. `overhead/1` reads the aliases of the installed skills of
+  the last weeks, as `page/1`.
   """
-  def overhead(filters) do
+  def overhead(filters), do: overhead(filters, aliases(installed(long(filters))))
+
+  def overhead(filters, aliases) do
     Rollups.all(
       "session_hour_models",
       filters,
@@ -584,7 +591,7 @@ defmodule Geared.Analytics.Skills do
       """,
       [@listed_description]
     )
-    |> Enum.group_by(& &1.name)
+    |> Enum.group_by(&Map.get(aliases, &1.name, &1.name))
     |> Map.new(fn {name, models} ->
       {name, Enum.sum_by(models, &price(&1.model, "cache_read_tokens", &1.bytes))}
     end)

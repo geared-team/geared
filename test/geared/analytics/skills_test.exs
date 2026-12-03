@@ -392,5 +392,27 @@ defmodule Geared.Analytics.SkillsTest do
       # (1,547 + 1,536 + 1,536) bytes / 4 x $0.10 / 1M.
       assert_in_delta cost("gamma").overhead, 4_619 / 4 * 1.0e-7, 1.0e-12
     end
+
+    test "installed overhead: a skill that the context sizes list under its folder name keeps its skill name" do
+      t0 = ago(5)
+      installed("f1", t0, [%{"name" => "gamma", "scope" => "project", "folder" => "gamma-dir"}])
+      request("f1", DateTime.add(t0, 10))
+
+      Ingest.hook(
+        %{
+          "session_id" => "f1",
+          "hook_event_name" => "Stop",
+          "geared_context" => %{
+            "mcp_servers" => [],
+            "skills" => [%{"name" => "gamma-dir", "listed_bytes" => 1_600}]
+          }
+        },
+        %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(t0) + 20}"}
+      )
+
+      # 1,600 bytes / 4 x $0.10 / 1M.
+      assert_in_delta cost("gamma").overhead, 400 * 1.0e-7, 1.0e-12
+      assert_in_delta Skills.overhead(filters())["gamma"], 400 * 1.0e-7, 1.0e-12
+    end
   end
 end

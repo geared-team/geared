@@ -450,7 +450,7 @@ At each `SessionStart`, the Geared client sends the names of the installed skill
 - **personal:** each folder with a `SKILL.md` in `~/.claude/skills`.
 - **plugin:** the skills in the `skills` folder of each enabled Claude Code plugin, from the install folder in `~/.claude/plugins/installed_plugins.json`. Their name is `plugin:skill`, the name that Claude Code reports when the skill runs. A plugin skill has no folder name.
 
-The name of a skill is the `name` in the front matter of its `SKILL.md`, else the folder name. This is the rule of the Claude Code skills documentation. Claude Code reports a slash command with the folder name and a Skill tool call with the front matter name. So the client also sends the folder name when it is different, and Geared counts both names as one skill.
+The name of a skill is the `name` in the front matter of its `SKILL.md`, else the folder name. This is the rule of the Claude Code skills documentation. Claude Code reports a slash command with the folder name and a Skill tool call with the front matter name. So the client also sends the folder name when it is different, and Geared counts both names as one skill. The same rule maps a skill name in the context sizes (`geared_context`) to the skill, so its context cost belongs to the skill also when the agent lists the skill under its folder name.
 
 The rules:
 
