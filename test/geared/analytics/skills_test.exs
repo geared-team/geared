@@ -161,6 +161,9 @@ defmodule Geared.Analytics.SkillsTest do
     assert %{installed: 1, used: 2, sessions: 2, scopes: ["project"]} = skill(page, "review")
     assert %{installed: 1, used: 0} = skill(page, "deploy")
     assert %{installed: 1, used: 1} = skill(page, "hello")
+
+    # Only Claude Code sends skill lists, so a filter on Codex has none.
+    assert Skills.installed(Map.put(filters(), :agent, "codex")) == []
     refute skill(page, "hello-dir")
     refute skill(page, "standup")
     assert page.aggregates.unnamed == 1
