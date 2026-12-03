@@ -150,7 +150,7 @@ Without `SMTP_HOST`, production writes each email to the log, with the link. A p
 
 Open http://localhost:4000/setup. The page has three steps:
 
-1. Make an ingest token. Click "Make a token". Geared makes one token for the org and shows it once. The commands on the page contain it. A single developer on one machine can skip this step.
+1. Make an ingest token. Before the first person exists, click "Make a token": Geared makes one token for the org. A signed-in person clicks "Make my token": Geared makes a token for that person. Geared shows the token once, and the commands on the page contain it. A single developer on one machine can skip this step.
 2. Copy the command for Claude Code or Codex into a terminal. The command sets the variables only for that process, so it changes no file.
 3. Give the agent a prompt. The page shows "waiting" until the first event arrives, then links to the overview. The overview shows the numbers also for a team of one person.
 
@@ -182,14 +182,16 @@ The client is a Rust program. Its source is in the public repository [geared-tea
 
 Agents send an ingest token in `Authorization: Bearer <token>` to `/v1/logs`, `/v1/metrics` and `/v1/hooks`.
 
-An admin makes the first token on `/setup` (see "Connect an agent"). One token for the org is enough. To make more tokens:
+A token belongs to a person, to a team or to the whole org. Geared shows a token only once and keeps only a SHA-256 hash.
 
-1. Open `/admin` as an admin.
-2. Make a token. When the org uses teams, you can give the token a team.
-3. Copy the token: Geared shows it only once and keeps only a SHA-256 hash.
-4. Open `/setup` and paste the token. The setup page puts it into each configuration.
+- **Person token:** each signed-in person makes their own tokens on `/setup`, for example one for each laptop. The page shows when each token sent its last request, to the nearest 5 minutes, and the person can revoke each token. A person token puts the email of its person in `user.email` on every row. Geared replaces the `user.email` that the agent sends, and the `user_email` of the hook. A member can make a token only after an admin made the first token.
+- **Org token and team token:** an admin makes them on `/admin`, for a rollout to many laptops, for example with MDM. An org token keeps the `user.email` and the `team.name` that the agent sends. A team token decides the team of the data: Geared replaces the `team.name` that the agent sends, and the `x-geared-team` header of the hook, with the team of the token.
 
-A token without a team keeps the `team.name` that the agent sends. A token with a team decides the team of the data: Geared replaces the `team.name` that the agent sends, and the `x-geared-team` header of the hook, with the team of the token.
+To use a token from `/admin`, open `/setup` and paste the token. The setup page puts it into each configuration.
+
+Use the same token for OpenTelemetry and for the hooks. When OpenTelemetry sends with an org token and the hooks with a person token, the session takes the person from OpenTelemetry. `geared install` puts its token into both. For Codex, put the token into the `[otel]` block of step 2 again after you make a new token.
+
+When an admin removes a person, Geared revokes the tokens of that person.
 
 Until the first token exists, Geared accepts data without a token and keeps the `team.name` that the agent sends, so a single developer needs no token. After the first token exists, Geared refuses data without a valid token with status 401. This rule stays when you revoke all tokens.
 
@@ -246,7 +248,7 @@ The setup page shows the configuration for each one.
 
 ### Variables that Geared uses
 
-- An ingest token sets the team. On a server without tokens, `team.name` in `OTEL_RESOURCE_ATTRIBUTES` sets the team.
+- A team token sets the team, and a person token sets the person. With an org token or on a server without tokens, `team.name` in `OTEL_RESOURCE_ATTRIBUTES` sets the team.
 - Geared sums delta metrics only. Delta is the default of both agents. Do not set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative`.
 - Geared does not need prompt text. Keep `OTEL_LOG_USER_PROMPTS` unset.
 
@@ -1005,7 +1007,7 @@ Improve:
 
 Workspace:
 
-- **Setup (`/setup`):** the first token, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
+- **Setup (`/setup`):** the first token, the tokens of the person, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
 - **Data health (`/data-health`):** can we trust the numbers? The people who send OpenTelemetry and the hook, the hook coverage, and the signals of each person. Every empty card links here.
 - **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.

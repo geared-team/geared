@@ -319,7 +319,9 @@ defmodule GearedWeb.SetupLive do
         title="Codex: every run on this machine"
         code={codex_toml(@cfg)}
       >
-        <:help>Add this block to <code>~/.codex/config.toml</code>.</:help>
+        <:help>
+          Add this block to <code>~/.codex/config.toml</code>. After you make a new token, put the new token into this block. Use the same token as the hooks, so OpenTelemetry and the hooks name the same person.
+        </:help>
       </.snippet>
 
       <h2 class="mt-4 text-base font-semibold">
