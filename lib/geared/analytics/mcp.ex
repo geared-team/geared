@@ -70,15 +70,18 @@ defmodule Geared.Analytics.Mcp do
   def parse(_tool), do: nil
 
   @doc """
-  The server name of a configured MCP server as the tool names have it:
-  letters, digits, `_` and `-` stay, and the other characters become `_`
-  (`Geared.Ingest.Normalize.tool_name/1`).
+  The server name that Geared compares: letters, digits and `_` stay, and
+  the other characters become `_`. Claude Code keeps `-` in the server
+  part of a tool name and Codex changes it to `_`, so `my-notes` and
+  `my_notes` are one server. The tool names keep their characters, and
+  `server_sql/2` compares them with `-` as `_`.
   """
-  def server_name(name), do: String.replace(name, ~r/[^A-Za-z0-9_-]/, "_")
+  def server_name(name), do: String.replace(name, ~r/[^A-Za-z0-9_]/, "_")
 
   @doc """
   SQL for the MCP server of the tool name in `column`, with the server
-  names of the lists (`names/1`) in parameter `n`. A server name can hold
+  names of the lists (`names/1`) in parameter `n`. The tool name is
+  compared with `-` as `_`, as `server_name/1`. A server name can hold
   `__` after `server_name/1` ("Linear (prod)" is `Linear__prod_`), so the
   longest listed name that the tool name starts with (`mcp__<name>__`) is
   the server. Without one, the server is the part before the next `__`.
@@ -87,13 +90,15 @@ defmodule Geared.Analytics.Mcp do
   `Geared.Analytics.ToolFailures` takes the server from here.
   """
   def server_sql(column, n) do
+    tool = "replace(#{column}, '-', '_')"
+
     """
     CASE
       WHEN #{column} = '#{@placeholder}' THEN ''
       WHEN starts_with(#{column}, 'mcp__') THEN coalesce(
-        (SELECT k FROM unnest($#{n}::text[]) k WHERE starts_with(#{column}, 'mcp__' || k || '__')
+        (SELECT k FROM unnest($#{n}::text[]) k WHERE starts_with(#{tool}, 'mcp__' || k || '__')
           ORDER BY length(k) DESC LIMIT 1),
-        nullif(split_part(#{column}, '__', 2), ''))
+        nullif(split_part(#{tool}, '__', 2), ''))
     END
     """
   end
@@ -427,12 +432,15 @@ defmodule Geared.Analytics.Mcp do
     }
   end
 
-  # The tool name without its MCP server.
+  # The tool name without its MCP server. The server has the bytes of its
+  # part of the tool name, with `-` as `_` (`server_sql/2`).
   defp short(%{server: server, tool: tool}) when server in [nil, ""], do: tool
   defp short(%{tool: nil}), do: nil
 
-  defp short(%{server: server, tool: tool}),
-    do: String.replace_prefix(tool, "mcp__#{server}__", "")
+  defp short(%{server: server, tool: tool}) do
+    n = byte_size("mcp__#{server}__")
+    binary_part(tool, n, byte_size(tool) - n)
+  end
 
   # The cache write price of the result tokens. Nil when no model of the
   # sized calls has a price, so an unpriced cost is never $0.

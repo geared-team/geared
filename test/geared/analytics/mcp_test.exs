@@ -265,6 +265,39 @@ defmodule Geared.Analytics.McpTest do
     assert %{calls: 1, bytes: 0} = sizes["mcp__docs__search"]
   end
 
+  test "a - in a server name matches the _ of the Codex tool names, so the agents share one server" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    # Claude Code keeps the - of my-notes in its tool names. Codex
+    # changes it to _.
+    hooks("d1", "web", "ana@acme.com", at, ["my-notes"], ["mcp__my-notes__list"])
+
+    Ingest.hook(
+      %{
+        "session_id" => "d2",
+        "user_email" => "bruno@acme.com",
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "call_1",
+        "tool_name" => "exec",
+        "tool_result_bytes" => 6,
+        "mcp_tools" => %{"mcp__my_notes__search" => 1}
+      },
+      %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+
+    page = Mcp.page(filters())
+    assert [%{server: "my_notes", installed: 1, people: 2, tools: 2}] = page.servers
+
+    assert page.tools
+           |> Enum.filter(&(&1.server == "my_notes"))
+           |> Enum.map(& &1.tool)
+           |> Enum.sort() ==
+             ["list", "search"]
+
+    assert Enum.sort(Mcp.session_ids(filters(), "my_notes")) == ["d1", "d2"]
+    assert Mcp.unused(filters()) == []
+  end
+
   test "the last use comes from the weeks before the window" do
     now = DateTime.utc_now()
     old = DateTime.add(now, -20 * 86_400)
