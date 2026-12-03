@@ -21,8 +21,20 @@ Date: 2026-12-03. Claude Code 2.1.332 and 2.1.335, model Sonnet 5.5, `claude -p`
 - Skills: the listed bytes are the `skill_listing` line of the skill, with the 1,536-character cut. `Skills.overhead/1` today uses `description_bytes` from the SKILL.md front matter, so it must cap the description at 1,536 characters.
 - The client reads only names and byte lengths from the transcript. It sends no description, schema or other text.
 
+## Codex
+
+Codex CLI 0.171.0, `codex exec --ignore-user-config --disable hooks`, with the test server from `-c mcp_servers.spike.*` flags. The same skills were in `.agents/skills`. Two runs: 3 tools and 83 tools.
+
+1. Codex does not list MCP tools. It lists each MCP server once, in the `<tools>` block of the first developer message: `- mcp__<server>: <server instructions>`. The rollout line of type `world_state` has the same data in `payload.state.tools`, a map from `mcp__<server>` to the instructions text. With 3 tools and with 83 tools, the developer message had the same size (27,002 bytes).
+2. The model finds tools with code. It runs the `exec` tool (a `custom_tool_call` with JavaScript) that filters `ALL_TOOLS`. The definitions that match come back in the `custom_tool_call_output` as JSON text with `name` and `description`, and from then on they are in the context. A direct call such as `tools.mcp__spike__gamma({x: 1})` without a search loads no definition.
+3. An MCP call in this mode is part of an `exec` call. The rollout and the hooks show the tool name `exec`, not `mcp__<server>__<tool>`. Geared does not see Codex MCP calls by name today.
+4. Skills: one line `- <name>: <description> (file: <path>)` for each skill in the developer message and in `world_state.payload.state.host_skills.body`. Codex cuts long descriptions: each line of the 1,500-, 3,000- and 6,000-character skills was 1,019 bytes.
+5. Codex hooks send `transcript_path` on `Stop` and `SessionEnd`, the same as Claude Code. The path is the rollout file in `~/.codex/sessions/`.
+
+Rule for Codex: listed bytes of a server = the byte length of its line `- mcp__<server>: <instructions>`, from the latest `world_state`. Listed tools = 0 (Codex does not list them). Loaded bytes = the byte length of each `{"name":"mcp__<server>__<tool>", ...}` object in `exec` outputs. Skills: the byte length of each skill line.
+
 ## Not checked
 
-- Codex. The spike did not run Codex, because its MCP and telemetry settings are in `~/.codex/config.toml`.
-- The exact tool search threshold. It is between 3 small tools and 83 tools of 2,000 characters.
+- The exact tool search threshold of Claude Code.
+- Codex MCP calls that succeed: the test call needed an approval that `codex exec` could not give. The listing and the search do not depend on it. It is between 3 small tools and 83 tools of 2,000 characters.
 - Plugin-provided MCP servers and servers that fail to connect (`failedMcpServers`, `pendingMcpServers` in the delta).
