@@ -128,4 +128,102 @@ defmodule Geared.Analytics.TrimTest do
     assert "permission-Write" in Enum.map(findings, & &1.id)
     assert "tool-Task" in Enum.map(findings, & &1.id)
   end
+
+  # A Claude Code session of team `team` with `requests` priced requests
+  # that lists `skills` (`{name, description_bytes}`) and `servers`, and
+  # runs the skills of `ran`.
+  defp toolset_session(id, team, requests, skills, servers, ran) do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+    common = [attr("session.id", id), attr("user.email", "#{id}@acme.dev")]
+
+    records =
+      for(
+        i <- 1..requests//1,
+        do: %{
+          "timeUnixNano" => "#{DateTime.to_unix(DateTime.add(at, i), :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.api_request"},
+          "attributes" =>
+            common ++
+              [
+                attr("request_id", "#{id}-#{i}"),
+                attr("model", "claude-sonnet-5-5"),
+                attr("cache_read_tokens", "1000")
+              ]
+        }
+      ) ++
+        for name <- ran do
+          %{
+            "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+            "body" => %{"stringValue" => "claude_code.skill_activated"},
+            "attributes" => common ++ [attr("skill.name", name)]
+          }
+        end
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [%{"logRecords" => records}]
+        }
+      ]
+    })
+
+    Ingest.hook(
+      %{
+        "session_id" => id,
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{
+          "skills" =>
+            for(
+              {name, bytes} <- skills,
+              do: %{"name" => name, "scope" => "project", "description_bytes" => bytes}
+            ),
+          "mcp_servers" => for(name <- servers, do: %{"name" => name, "scope" => "user"})
+        }
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-team" => team,
+        "x-geared-time" => "#{DateTime.to_unix(at)}"
+      }
+    )
+  end
+
+  test "the unused toolset finding counts the installed skills and MCP servers that did not run" do
+    toolset_session("u1", "web", 20, [{"pr-review", 100_000}, {"deploy", 100_000}], ["linear"], [
+      "pr-review"
+    ])
+
+    toolset_session("u2", "api", 1, [], ["sentry"], [])
+
+    filters = fn teams ->
+      %{
+        since: DateTime.add(DateTime.utc_now(), -2 * 3600),
+        until: DateTime.utc_now(),
+        teams: teams,
+        agent: nil
+      }
+    end
+
+    # deploy: 100,000 bytes / 4 = 25,000 tokens in each of 20 requests, at
+    # $0.10 per million cache read tokens: $0.05.
+    assert %{title: title, detail: detail, usd: usd, link: link} =
+             Trim.unused_toolset(filters.(["web"]))
+
+    assert title == "Installed, but not used: 1 installed skill and 1 MCP server"
+
+    assert detail ==
+             "1 installed skill and 1 MCP server ran 0 times. The skills cost $0.05 in context. Geared does not measure the context cost of MCP servers yet."
+
+    assert_in_delta usd, 0.05, 1.0e-9
+    assert link == "/toolset?range=all&kind=skill"
+
+    assert %{usd: +0.0, link: "/toolset?range=all&kind=mcp", detail: mcp_only} =
+             Trim.unused_toolset(filters.(["api"]))
+
+    assert mcp_only ==
+             "1 installed MCP server ran 0 times. Geared does not measure the context cost of MCP servers yet."
+
+    assert Trim.unused_toolset(filters.(["ops"])) == nil
+  end
 end

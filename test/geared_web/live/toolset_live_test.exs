@@ -186,8 +186,8 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert GearedWeb.ToolsetLive.skill_answer([skill.("deploy", 2, 0, 0)]) ==
              "No skill ran in this period. 1 installed skill did not run."
 
-    server = fn name, calls, failures, installed, people ->
-      %{server: name, calls: calls, failures: failures, installed: installed, people: people}
+    server = fn name, calls, failures, installed, sessions ->
+      %{server: name, calls: calls, failures: failures, installed: installed, sessions: sessions}
     end
 
     assert GearedWeb.ToolsetLive.mcp_answer([
@@ -224,6 +224,7 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert has_element?(view, "#toolset-table-linear-unused", "Not used")
     refute has_element?(view, "#toolset-table-github-unused")
     assert has_element?(view, "#answer-text", "1 installed MCP server was not used.")
+    assert has_element?(view, "#finding-unused-toolset", "1 installed MCP server ran 0 times.")
   end
 
   test "the kind switch changes the charts and the table in place", %{conn: conn} do

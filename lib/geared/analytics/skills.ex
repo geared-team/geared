@@ -539,10 +539,12 @@ defmodule Geared.Analytics.Skills do
       else: div(Enum.at(sorted, mid - 1) + Enum.at(sorted, mid), 2)
   end
 
-  # The installed overhead of each skill with a description length, in
-  # USD. The requests add up for each list and model first, so each list
-  # opens once.
-  defp overhead(filters) do
+  @doc """
+  The installed overhead of each skill with a description length, in USD,
+  as in `cost/3`. The requests add up for each list and model first, so
+  each list opens once.
+  """
+  def overhead(filters) do
     Rollups.all(
       "session_hour_models",
       filters,
