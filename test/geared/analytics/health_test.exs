@@ -15,6 +15,11 @@ defmodule Geared.Analytics.HealthTest do
 
   defp row(rows, person), do: Enum.find(rows, &(&1.person == person))
 
+  # A person on the roster, on a team that no other test module uses. A
+  # team name is unique in the database, so an async module that writes the
+  # same name after it ingests the same captures can deadlock with this one.
+  defp roster_person(email), do: user_fixture(email: email, teams: ["health-roster"])
+
   defp states(row), do: Map.new(row.signals, fn {k, s} -> {k, s.state} end)
 
   defp hook(session, event, body, agent \\ "claude_code") do
@@ -140,7 +145,7 @@ defmodule Geared.Analytics.HealthTest do
   end
 
   test "a person on the roster without data misses OpenTelemetry and the hook" do
-    user_fixture(email: "rita@example.com", teams: ["platform"])
+    roster_person("rita@example.com")
 
     rita = today() |> Health.rows() |> row("rita@example.com")
 
@@ -152,7 +157,7 @@ defmodule Geared.Analytics.HealthTest do
   end
 
   test "the summary counts people who send a signal against people for whom it applies" do
-    user_fixture(email: "rita@example.com", teams: ["platform"])
+    roster_person("rita@example.com")
 
     hook(
       "c1",
@@ -175,7 +180,7 @@ defmodule Geared.Analytics.HealthTest do
   end
 
   test "the gap of each signal reads only its rows and agrees with the summary" do
-    user_fixture(email: "rita@example.com", teams: ["platform"])
+    roster_person("rita@example.com")
     # Tool results and OpenTelemetry prompts of real captures, in their own window.
     Ingest.ingest("logs", otlp("claude_logs"))
     Ingest.ingest("logs", otlp("claude_skill_logs"))
