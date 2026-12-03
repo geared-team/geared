@@ -106,6 +106,25 @@ defmodule Geared.Analytics.Mcp do
   end
 
   @doc """
+  SQL for the tool name in `column` that Geared groups and compares, with
+  the names of `server_sql/2` in parameter `n`: the server part of an MCP
+  tool name becomes its server (`server_sql/2`), so
+  `mcp__chrome-devtools__click` of Claude Code and
+  `mcp__chrome_devtools__click` of Codex are one tool. Other names stay.
+  A drill compares this SQL on both sides, so a link with either form
+  finds the tool.
+  """
+  def tool_sql(column, n),
+    do: "(SELECT #{canonical_sql(column, "s")} FROM (SELECT #{server_sql(column, n)} AS s) z)"
+
+  # The tool name in `column` with its server part as `server`. The server
+  # has the characters of its part of the name, with `-` as `_`.
+  defp canonical_sql(column, server) do
+    "CASE WHEN coalesce(#{server}, '') = '' THEN #{column} " <>
+      "ELSE 'mcp__' || #{server} || substr(#{column}, length(#{server}) + 6) END"
+  end
+
+  @doc """
   SQL for the calls of a row of `session_hour_tools`: the larger of the
   OpenTelemetry calls and the hook calls (`size_calls` and `exec_calls`).
   Codex sends no MCP tool name in OpenTelemetry, so its hook calls are
@@ -297,13 +316,16 @@ defmodule Geared.Analytics.Mcp do
     %{cost: cost, sessions: sessions}
   end
 
-  @doc "The main sessions that used a tool of `server`."
+  @doc """
+  The main sessions that used a tool of `server`. The server goes through
+  `server_name/1`, so a link with `-` finds the server too.
+  """
   def session_ids(filters, server) do
     Rollups.all(
       "session_hour_tools",
       filters,
       "SELECT DISTINCT root AS id FROM rows WHERE #{calls_sql()} > 0 AND #{server_sql("tool", 10)} = $9",
-      [server, names(filters)]
+      [server_name(server), names(filters)]
     )
     |> Enum.map(& &1.id)
   end
@@ -336,16 +358,16 @@ defmodule Geared.Analytics.Mcp do
   end
 
   # The tool rows of the window, with the server of each MCP tool
-  # (`server_sql/2`, the names in parameter `n`) and the calls of
-  # `calls_sql/0`. The server rows of the null server are not a server, so
-  # `stats/2` drops them.
+  # (`server_sql/2`, the names in parameter `n`), the tool name of
+  # `tool_sql/2` and the calls of `calls_sql/0`. The server rows of the
+  # null server are not a server, so `stats/2` drops them.
   defp tool_rows(n) do
     """
-    , t AS (
-      SELECT tool, #{server_sql("tool", n)} AS server,
-        root, person, hour, #{calls_sql()} AS calls, failures, result_calls, result_bytes,
-        #{calls_sql()} > 0 AS used
-      FROM rows WHERE tool IS NOT NULL
+    , t0 AS (SELECT r.*, #{server_sql("tool", n)} AS server FROM rows r WHERE tool IS NOT NULL),
+    t AS (
+      SELECT #{canonical_sql("tool", "server")} AS tool, server, root, person, hour,
+        #{calls_sql()} AS calls, failures, result_calls, result_bytes, #{calls_sql()} > 0 AS used
+      FROM t0
     )
     """
   end

@@ -302,6 +302,56 @@ defmodule Geared.Analytics.McpTest do
     assert Mcp.unused(filters()) == []
   end
 
+  test "tool names that differ only in - and _ are one tool in the rows, the drills and the last use" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    # Claude Code names the tool mcp__chrome-devtools__click in its hooks
+    # and in OpenTelemetry. A Codex exec call names it
+    # mcp__chrome_devtools__click.
+    hooks("t1", "web", "ana@acme.com", at, ["chrome-devtools"], ["mcp__chrome-devtools__click"])
+    session("t3", "web", "cy@acme.com", at, [{"chrome-devtools", "click", false, 100}])
+
+    Ingest.hook(
+      %{
+        "session_id" => "t2",
+        "user_email" => "bo@acme.com",
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "call_1",
+        "tool_name" => "exec",
+        "tool_result_bytes" => 6,
+        "mcp_tools" => %{"mcp__chrome_devtools__click" => 1}
+      },
+      %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+
+    page = Mcp.page(filters())
+
+    assert [%{server: "chrome_devtools", tools: 1, people: 3, calls: 3, failures: 1}] =
+             page.servers
+
+    assert [
+             %{
+               name: "mcp__chrome_devtools__click",
+               tool: "click",
+               people: 3,
+               last_used: %DateTime{}
+             }
+           ] =
+             Enum.filter(page.tools, &(&1.server == "chrome_devtools"))
+
+    for name <- ["mcp__chrome_devtools__click", "mcp__chrome-devtools__click"] do
+      assert Enum.sort(Geared.Analytics.tool_sessions(filters(), name)) == ["t1", "t2", "t3"]
+      assert Geared.Analytics.tool_error_sessions(filters(), name) == ["t3"]
+      assert %{total: 1} = Geared.Analytics.ToolFailures.kinds(filters(), tool: name)
+    end
+
+    # A link with - in the server name finds the server too.
+    for server <- ["chrome_devtools", "chrome-devtools"] do
+      assert Enum.sort(Mcp.session_ids(filters(), server)) == ["t1", "t2", "t3"]
+      assert %{total: 1} = Geared.Analytics.ToolFailures.kinds(filters(), mcp_server: server)
+    end
+  end
+
   test "a tool name without a tool part after the server is not an MCP tool" do
     at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
 

@@ -465,25 +465,24 @@ defmodule Geared.Analytics do
 
   @doc """
   The main sessions that used `tool`: a call or a hook call, as the
-  sessions of a tool row of `Geared.Analytics.Mcp.page/1`.
+  sessions of a tool row of `Geared.Analytics.Mcp.page/1`. Both sides go
+  through `Geared.Analytics.Mcp.tool_sql/2`.
   """
-  def tool_sessions(filters, tool) do
-    Rollups.all(
-      "session_hour_tools",
-      filters,
-      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND #{Mcp.calls_sql()} > 0",
-      [tool]
-    )
-    |> Enum.map(& &1.id)
-  end
+  def tool_sessions(filters, tool),
+    do: tool_root_ids(filters, tool, "#{Mcp.calls_sql()} > 0")
 
   @doc "The main sessions with a failed call of `tool`, as in `tool_results/1`."
-  def tool_error_sessions(filters, tool) do
+  def tool_error_sessions(filters, tool), do: tool_root_ids(filters, tool, "failures > 0")
+
+  defp tool_root_ids(filters, tool, condition) do
     Rollups.all(
       "session_hour_tools",
       filters,
-      "SELECT DISTINCT root AS id FROM rows WHERE tool = $9 AND failures > 0",
-      [tool]
+      """
+      SELECT DISTINCT root AS id FROM rows
+      WHERE #{Mcp.tool_sql("tool", 10)} = #{Mcp.tool_sql("$9::text", 10)} AND #{condition}
+      """,
+      [tool, Mcp.names(filters)]
     )
     |> Enum.map(& &1.id)
   end

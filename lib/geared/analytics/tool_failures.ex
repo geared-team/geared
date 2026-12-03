@@ -124,7 +124,7 @@ defmodule Geared.Analytics.ToolFailures do
 
   # One row for each main session, person and error type.
   defp failures(filters, scope) do
-    {tool, server} = {scope[:tool], scope[:mcp_server]}
+    {tool, server} = {scope[:tool], server(scope)}
     teams = Query.team_keys(filters)
 
     Repo.query!(
@@ -133,7 +133,7 @@ defmodule Geared.Analytics.ToolFailures do
         SELECT session_id, data->>'error_type' AS error_type FROM events
         WHERE kind = 'tool_result' AND time >= $1 AND time < $2
           AND (data->>'success')::boolean = false AND session_id IS NOT NULL
-          AND ($3::text IS NULL OR data->>'tool' = $3)
+          AND ($3::text IS NULL OR #{Mcp.tool_sql("data->>'tool'", 8)} = #{Mcp.tool_sql("$3::text", 8)})
           AND ($4::text IS NULL OR #{Mcp.server_sql("data->>'tool'", 8)} = $4)
       ), f AS (#{SessionFacts.merged_sql("SELECT DISTINCT session_id FROM e")})
       SELECT coalesce(f.root, e.session_id), coalesce(f.otel_person, f.person), e.error_type, count(*)
@@ -144,24 +144,30 @@ defmodule Geared.Analytics.ToolFailures do
       GROUP BY 1, 2, 3
       """,
       [filters.since, filters.until, tool, server, teams, filters[:person], filters[:agent]] ++
-        [server && Mcp.names(filters)]
+        [(tool || server) && Mcp.names(filters)]
     ).rows
     |> Enum.map(fn [root, person, error_type, n] ->
       %{root: root, person: person, error_type: error_type, failures: n}
     end)
   end
 
+  # The server of the scope goes through `Mcp.server_name/1`, so a link
+  # with `-` finds the server too.
+  defp server(scope), do: scope[:mcp_server] && Mcp.server_name(scope[:mcp_server])
+
   defp rollup_failures(filters, scope) do
+    server = server(scope)
+
     [%{n: n}] =
       Rollups.all(
         "session_hour_tools",
         filters,
         """
         SELECT coalesce(sum(failures), 0)::bigint AS n FROM rows
-        WHERE ($9::text IS NULL OR tool = $9)
+        WHERE ($9::text IS NULL OR #{Mcp.tool_sql("tool", 11)} = #{Mcp.tool_sql("$9::text", 11)})
           AND ($10::text IS NULL OR #{Mcp.server_sql("tool", 11)} = $10)
         """,
-        [scope[:tool], scope[:mcp_server], scope[:mcp_server] && Mcp.names(filters)]
+        [scope[:tool], server, (scope[:tool] || server) && Mcp.names(filters)]
       )
 
     n
