@@ -133,7 +133,7 @@ defmodule GearedWeb.SetupLive do
           <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg)}</code></pre>
           <p class="mt-2 text-sm text-muted-foreground">
             Restart Claude Code after the command. Run <code>geared update</code>
-            to get the newest client from this server.
+            to get the newest client from GitHub.
           </p>
         </div>
       </.card>

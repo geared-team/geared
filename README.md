@@ -374,12 +374,12 @@ curl -fsSL https://app.geared.team/install.sh | sh -s -- gt_...
 
 For Claude Code, the command also sets the telemetry variables in the `env` block of `~/.claude/settings.json` (metrics and logs over OTLP to the server, with the token as a bearer header), so cost and tokens arrive with no other step. It keeps the other `env` keys. Codex reads its telemetry from `~/.codex/config.toml`, which the command does not change, so Codex telemetry still needs step 2 of the setup page.
 
-`geared update` reads `<server>/client/latest.json`. When the version differs from its own, it downloads the file for this OS and CPU, checks the SHA-256 and renames the file over the binary. A Homebrew binary does not change: the command tells you to run `brew upgrade geared-cli`. `geared version` prints the Cargo version and the git commit of the build.
+`geared update` reads `latest.json` from the latest GitHub release of geared-team/geared-cli. When that release is newer than its own, it downloads the file for this OS and CPU from that release, checks the SHA-256 and renames the file over the binary. It refuses an older release. It needs access to github.com: a machine without it runs the install command of its Geared server again. Clients before 0.3.0 update from `<server>/client/latest.json`. A Homebrew binary does not change: the command tells you to run `brew upgrade geared-cli`. `geared version` prints the Cargo version and the git commit of the build.
 
 The server serves `/install.sh`, `/client/latest.json` and `/client/geared-<target>` without a login. The binaries hold no secret, and the token stays with the person. The server serves only the four names below, never a path from the URL:
 
 - `geared-aarch64-apple-darwin` and `geared-x86_64-apple-darwin`, built on a macOS runner.
-- `geared-x86_64-unknown-linux-musl` and `geared-aarch64-unknown-linux-musl`, static Linux binaries built with `cross`.
+- `geared-x86_64-unknown-linux-musl` and `geared-aarch64-unknown-linux-musl`, static Linux binaries built with `cargo-zigbuild`.
 
 On each version tag, the release workflow of [geared-team/geared-cli](https://github.com/geared-team/geared-cli) builds the four binaries and `latest.json` and puts them in a GitHub Release. The deploy job of Geared on a push to main and the "Image" workflow both run `.github/scripts/download-client.sh`. The script downloads them from the newest release, checks each SHA-256 and puts them in `priv/client` of the image. So a new client reaches the server with the next deploy. When the download or a check fails, the deploy goes on with no client, and the "Image" workflow stops. An image without them (a local `fly deploy`, a local `docker build` or a dev server) answers 404 on these routes, and the setup page shows the manual steps. To build the client from the source, run `cargo install --path .` in a clone of geared-team/geared-cli, then `geared install --server <url> --token <token>`.
 
