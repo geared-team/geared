@@ -238,6 +238,33 @@ defmodule Geared.Analytics.McpTest do
     assert %{installed: 0} = servers["sentry"]
   end
 
+  # The body that geared-cli queues for a Codex exec call whose code calls
+  # tools.mcp__docs__search two times (`geared::keep`).
+  @exec ~S({"session_id":"c-s1","hook_event_name":"PostToolUse","tool_use_id":"call_1","tool_name":"exec","tool_input_bytes":150,"tool_result_bytes":6,"mcp_tools":{"mcp__docs__search":2}})
+
+  test "the MCP tools of a Codex exec call count as uses of their server, and the exec call keeps the sizes" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    Ingest.hook(Map.put(Jason.decode!(@exec), "user_email", "ana@acme.com"), %{
+      "x-geared-agent" => "codex",
+      "x-geared-time" => "#{DateTime.to_unix(at)}"
+    })
+
+    page = Mcp.page(filters())
+    assert [%{server: "docs", people: 1, sessions: 1, calls: 0}] = page.servers
+
+    assert [%{name: "mcp__docs__search", tool: "search", people: 1}] =
+             Enum.filter(page.tools, &(&1.server == "docs"))
+
+    assert Mcp.session_ids(filters(), "docs") == ["c-s1"]
+    assert Mcp.by_root(filters())["c-s1"] == MapSet.new(["docs"])
+
+    # The sizes stay on the exec row, so the bytes count once.
+    sizes = Map.new(Geared.Analytics.Context.context_by_tool(filters()), &{&1.tool, &1})
+    assert %{calls: 1, bytes: 6} = sizes["exec"]
+    assert %{calls: 1, bytes: 0} = sizes["mcp__docs__search"]
+  end
+
   test "the last use comes from the weeks before the window" do
     now = DateTime.utc_now()
     old = DateTime.add(now, -20 * 86_400)

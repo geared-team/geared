@@ -702,4 +702,53 @@ defmodule Geared.Ingest.HookTest do
     assert Ingest.hook(bad, @headers) == 1
     assert contexts() == []
   end
+
+  test "a Codex exec call with MCP tools gives one row for each tool, next to the exec row" do
+    exec = %{
+      "session_id" => "c-s1",
+      "hook_event_name" => "PostToolUse",
+      "tool_use_id" => "call_1",
+      "tool_name" => "exec",
+      "tool_input_bytes" => 150,
+      "tool_result_bytes" => 6,
+      "mcp_tools" => %{"mcp__docs__search" => 2}
+    }
+
+    headers = Map.put(@headers, "x-geared-agent", "codex")
+
+    assert [
+             %{
+               source_key: "codex:tool_size:call_1",
+               data: %{"tool" => "exec", "result_bytes" => 6}
+             },
+             %{source_key: "codex:tool_size:call_1:mcp__docs__search", data: data}
+           ] = Hook.rows(exec, headers)
+
+    assert %{"tool" => "mcp__docs__search", "references" => 2, "exec_call" => "call_1"} = data
+    refute Map.has_key?(data, "result_bytes")
+
+    # Only an exec call.
+    assert [_] = Hook.rows(%{exec | "tool_name" => "Bash"}, headers)
+
+    # The boundaries: 50 names, 200 bytes, the name rule, positive counts.
+    names = fn n -> Map.new(1..n, &{"mcp__s__t#{&1}", 1}) end
+    assert map_size(Hook.exec_tools(names.(50))) == 50
+    assert Hook.exec_tools(names.(51)) == %{}
+    long = "mcp__" <> String.duplicate("a", 195)
+    assert Hook.exec_tools(%{long => 1}) == %{long => 1}
+    assert Hook.exec_tools(%{(long <> "a") => 1}) == %{}
+
+    for bad <- [
+          %{"mcp__my-notes__list" => 1},
+          %{"docs__search" => 1},
+          %{"mcp__" => 1},
+          %{"mcp__docs__search\n" => 1},
+          %{"mcp__docs__search" => 0},
+          %{"mcp__docs__search" => 1.0},
+          %{"mcp__docs__search" => 1, "mcp__x y" => 1},
+          ["mcp__docs__search"]
+        ] do
+      assert Hook.exec_tools(bad) == %{}, inspect(bad)
+    end
+  end
 end

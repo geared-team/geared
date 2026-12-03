@@ -239,6 +239,7 @@ defmodule Geared.Ingest.Hook do
             "input_bytes" => body["tool_input_bytes"],
             "result_bytes" => body["tool_result_bytes"]
           })
+          | exec_rows(base, call, body)
         ]
 
       event == "Usage" ->
@@ -251,6 +252,44 @@ defmodule Geared.Ingest.Hook do
   end
 
   def rows(_body, _headers), do: []
+
+  # A Codex `exec` call runs code that calls MCP tools, so the hooks name
+  # the tool `exec`. The client sends the MCP tools of the code in
+  # `mcp_tools` (`exec_tools/1`). Each one is a `tool_size` row of its own
+  # name, so it counts as a use of its MCP server the same as a Claude Code
+  # hook row. The row has no sizes: the sizes belong to the `exec` row.
+  defp exec_rows(base, call, %{"tool_name" => "exec", "mcp_tools" => tools}) do
+    for {name, n} <- exec_tools(tools) do
+      row(base, "tool_size", "#{base.agent}:tool_size:#{call}:#{name}", %{
+        "tool" => name,
+        "references" => n,
+        "exec_call" => call
+      })
+    end
+  end
+
+  defp exec_rows(_base, _call, _body), do: []
+
+  @max_exec_tools 50
+
+  @doc """
+  The MCP tools of a Codex `exec` call, from `mcp_tools` of the client: a
+  map from a tool name to the number of references to it in the code. A
+  name matches `mcp__` and letters, digits and `_`, with at most 200 bytes,
+  and a count is a positive integer. At most #{@max_exec_tools} names. An
+  empty map when one entry is not valid, so Geared keeps all of a call or
+  none of it.
+  """
+  def exec_tools(tools) when is_map(tools) and map_size(tools) <= @max_exec_tools do
+    if Enum.all?(tools, &exec_tool?/1), do: tools, else: %{}
+  end
+
+  def exec_tools(_tools), do: %{}
+
+  defp exec_tool?({name, n}),
+    do:
+      is_binary(name) and byte_size(name) <= 200 and name =~ ~r/\Amcp__[A-Za-z0-9_]+\z/ and
+        is_integer(n) and n > 0
 
   defp put_context(data, context) do
     case context(context) do

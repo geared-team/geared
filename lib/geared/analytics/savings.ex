@@ -264,10 +264,13 @@ defmodule Geared.Analytics.Savings do
       )
       |> Repo.all()
 
+    # The MCP rows of a Codex `exec` call are not calls of their own: the
+    # `exec` row counts the call (`Geared.Ingest.Hook`).
     calls =
       from(e in Event,
         where:
-          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and e.time >= ^from,
+          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and e.time >= ^from and
+            is_nil(fragment("?->>'exec_call'", e.data)),
         group_by: [e.session_id, e.kind],
         select: {e.session_id, e.kind, count()}
       )

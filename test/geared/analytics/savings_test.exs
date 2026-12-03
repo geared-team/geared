@@ -82,6 +82,25 @@ defmodule Geared.Analytics.SavingsTest do
     }
   end
 
+  test "the MCP rows of a Codex exec call are not tool calls of their own", %{t0: t0, filters: f} do
+    request("c1", t0, [])
+
+    Ingest.hook(
+      %{
+        "session_id" => "c1",
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "call_1",
+        "tool_name" => "exec",
+        "tool_input_bytes" => 150,
+        "tool_result_bytes" => 6,
+        "mcp_tools" => %{"mcp__docs__search" => 2, "mcp__docs__fetch" => 1}
+      },
+      %{"x-geared-agent" => "codex", "x-geared-time" => "#{DateTime.to_unix(t0)}"}
+    )
+
+    assert [%{id: "c1", tool_calls: 1}] = Savings.sessions(f)
+  end
+
   describe "model choice" do
     test "prices small sessions on an expensive model at the cheaper model", %{t0: t0, filters: f} do
       small = [
