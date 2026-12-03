@@ -195,6 +195,49 @@ defmodule Geared.Analytics.McpTest do
     assert Mcp.page(filters(["api"])).servers == []
   end
 
+  test "a server name with __ after the character rule matches its tools in every reader" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+
+    # "Linear (prod)" becomes Linear__prod_, so the tool names hold a __
+    # inside the server name. "Linear" is also listed, and is not used.
+    hooks("p1", "web", "ana@acme.com", at, ["Linear (prod)", "Linear"], [
+      "mcp__Linear__prod___list_issues"
+    ])
+
+    page = Mcp.page(filters())
+    servers = Map.new(page.servers, &{&1.server, &1})
+
+    assert %{installed: 1, people: 1} = servers["Linear__prod_"]
+    assert %{installed: 1, people: 0} = servers["Linear"]
+    assert [%{server: "Linear__prod_", tool: "list_issues"}] = page.tools
+    assert Mcp.session_ids(filters(), "Linear__prod_") == ["p1"]
+    assert Mcp.session_ids(filters(), "Linear") == []
+    assert Mcp.unused(filters()) == ["Linear"]
+    assert Mcp.by_root(filters())["p1"] == MapSet.new(["Linear__prod_"])
+  end
+
+  test "only Claude Code people count as installed, so another agent or no person has no unused server" do
+    at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
+    hooks("g1", "web", "ana@acme.com", at, ["github"], [])
+
+    # A session start without a person lists sentry.
+    Ingest.hook(
+      %{
+        "session_id" => "g2",
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{"mcp_servers" => [%{"name" => "sentry", "scope" => "user"}]}
+      },
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(at)}"}
+    )
+
+    assert Mcp.unused(filters()) == ["github"]
+    assert Mcp.unused(Map.put(filters(), :agent, "codex")) == []
+    assert Mcp.page(Map.put(filters(), :agent, "codex")).servers == []
+
+    servers = Map.new(Mcp.page(filters()).servers, &{&1.server, &1})
+    assert %{installed: 0} = servers["sentry"]
+  end
+
   test "the last use comes from the weeks before the window" do
     now = DateTime.utc_now()
     old = DateTime.add(now, -20 * 86_400)

@@ -219,7 +219,7 @@ defmodule GearedWeb.ToolsetLive do
   that nobody used.
   """
   def mcp_answer(servers) do
-    case Enum.count(servers, &(&1.installed > 0 and &1.people == 0)) do
+    case Enum.count(servers, &Mcp.unused?/1) do
       0 -> failures_answer(servers)
       1 -> "#{failures_answer(servers)} 1 installed MCP server was not used."
       n -> "#{failures_answer(servers)} #{Table.count(n)} installed MCP servers were not used."
@@ -331,9 +331,14 @@ defmodule GearedWeb.ToolsetLive do
         now: fn -> Analytics.tool_results(filters) end,
         before: fn -> previous && Analytics.tool_results(previous) end,
         api_errors: fn -> kind == "tool" && Analytics.api_errors(filters) end,
-        unused: fn -> Trim.unused_toolset(filters) end,
+        unused: fn -> kind in ["tool", "subagent"] && Trim.unused_toolset(filters) end,
         kind: fn -> rows(kind, filters) end
       })
+
+    unused =
+      if kind in ["skill", "mcp"],
+        do: Trim.unused_toolset(filters, loaded(kind, data.kind)),
+        else: data.unused
 
     t = table(kind, params)
     {rows, t} = data.kind.rows |> Table.sort(t, columns(kind)) |> Table.slice(t)
@@ -351,7 +356,7 @@ defmodule GearedWeb.ToolsetLive do
       findings:
         data.now
         |> Trim.tool_failures(filters)
-        |> Kernel.++(List.wrap(data.unused))
+        |> Kernel.++(List.wrap(unused))
         |> Enum.map(&Leverage.with_range(&1, DateRange.query(range))),
       rows: rows,
       table: t,
@@ -359,6 +364,18 @@ defmodule GearedWeb.ToolsetLive do
     )
     |> assign_kind(kind, data.kind, filters)
   end
+
+  # The parts of the unused finding (`Trim.unused_toolset/2`) that the
+  # rows of the kind hold already.
+  defp loaded("skill", %{skills: page}) do
+    %{
+      skills: page.aggregates.skills,
+      overhead: for(c <- page.aggregates.cost, c.overhead, into: %{}, do: {c.skill, c.overhead})
+    }
+  end
+
+  defp loaded("mcp", %{tools: page}),
+    do: %{servers: for(s <- page.servers, Mcp.unused?(s), do: s.server)}
 
   # The answer follows the tab. It reads all rows of the kind, not the page of the table.
   defp kind_answer("skill", data), do: skill_answer(data.kind.rows)
@@ -842,7 +859,7 @@ defmodule GearedWeb.ToolsetLive do
               <td class="py-2.5 pr-4 text-right tabular-nums">
                 {Table.count(row.people)}
                 <span
-                  :if={row.installed > 0 and row.people == 0}
+                  :if={Mcp.unused?(row)}
                   id={"#{@id}-#{dom(row)}-unused"}
                   class="ml-1 rounded bg-warning/15 px-1.5 py-0.5 text-warning"
                 >

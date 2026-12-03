@@ -76,6 +76,60 @@ defmodule Geared.Analytics.Mcp do
   """
   def server_name(name), do: String.replace(name, ~r/[^A-Za-z0-9_-]/, "_")
 
+  @doc """
+  SQL for the MCP server of the tool name in `column`, with the server
+  names of the lists (`names/1`) in parameter `n`. A server name can hold
+  `__` after `server_name/1` ("Linear (prod)" is `Linear__prod_`), so the
+  longest listed name that the tool name starts with (`mcp__<name>__`) is
+  the server. Without one, the server is the part before the next `__`.
+  The server is empty for the placeholder of Claude Code and null for a
+  tool that is not an MCP tool. Every reader of this module and
+  `Geared.Analytics.ToolFailures` takes the server from here.
+  """
+  def server_sql(column, n) do
+    """
+    CASE
+      WHEN #{column} = '#{@placeholder}' THEN ''
+      WHEN starts_with(#{column}, 'mcp__') THEN coalesce(
+        (SELECT k FROM unnest($#{n}::text[]) k WHERE starts_with(#{column}, 'mcp__' || k || '__')
+          ORDER BY length(k) DESC LIMIT 1),
+        nullif(split_part(#{column}, '__', 2), ''))
+    END
+    """
+  end
+
+  @doc """
+  The server names (`server_name/1`) in the lists of MCP servers of all
+  people in the window, at most #{13} weeks back from its end
+  (`scan/1`), for `server_sql/2`.
+  """
+  def names(filters) do
+    %{since: since, until: until} = scan(filters)
+
+    Repo.query!(
+      """
+      SELECT DISTINCT s->>'name' FROM events e, jsonb_array_elements(e.data->'mcp_servers') s
+      WHERE e.kind = 'session_config' AND e.time >= $1 AND e.time < $2 AND e.data ? 'mcp_servers'
+      """,
+      [since, until]
+    ).rows
+    |> Enum.map(fn [name] -> server_name(name) end)
+    |> Enum.uniq()
+  end
+
+  # The lists of MCP servers are read from at most #{@last_weeks} weeks
+  # before the end of the window, as the skill lists (`Geared.Analytics.Skills`).
+  defp scan(filters) do
+    weeks = DateTime.add(filters.until, -@last_weeks * 7 * @day)
+    %{filters | since: Enum.max([filters.since, weeks], DateTime)}
+  end
+
+  @doc """
+  Whether people installed the server of a server row of `page/1` and no
+  person used it, the rule of the skills.
+  """
+  def unused?(row), do: row.installed > 0 and row.people == 0
+
   @doc "The trend buckets of the filters: `{days in a bucket, count}`."
   def buckets(%{since: since, until: until}) do
     days = DateTime.diff(until, since) / @day
@@ -101,13 +155,14 @@ defmodule Geared.Analytics.Mcp do
   """
   def page(filters) do
     {days, n} = buckets(filters)
+    names = names(filters)
 
     %{stats: stats, trend: trend, cost: cost, last: last, installed: installed} =
       Analytics.concurrently(%{
-        stats: fn -> stats(filters) end,
-        trend: fn -> trend(filters, days * @day, n) end,
-        cost: fn -> cost(filters) end,
-        last: fn -> last_used(filters) end,
+        stats: fn -> stats(filters, names) end,
+        trend: fn -> trend(filters, names, days * @day, n) end,
+        cost: fn -> cost(filters, names) end,
+        last: fn -> last_used(filters, names) end,
         installed: fn -> installed(filters) end
       })
 
@@ -158,23 +213,22 @@ defmodule Geared.Analytics.Mcp do
     Rollups.all(
       "session_hour_tools",
       filters,
-      """
-      SELECT DISTINCT root AS id FROM rows
-      WHERE (calls > 0 OR size_calls > 0) AND starts_with(tool, 'mcp__')
-        AND split_part(tool, '__', 2) = $9
-      """,
-      [server]
+      "SELECT DISTINCT root AS id FROM rows WHERE (calls > 0 OR size_calls > 0) AND #{server_sql("tool", 10)} = $9",
+      [server, names(filters)]
     )
     |> Enum.map(& &1.id)
   end
 
   @doc """
-  The installed MCP servers of the window: one row for each person and
-  server name (`server_name/1`) that a Claude Code session start with a
-  list of MCP servers named. A person whose lists were empty has a row
-  with a nil server.
+  The installed MCP servers of the window, at most #{13} weeks back from
+  its end: one row for each person and server name (`server_name/1`) that
+  a Claude Code session start with a list of MCP servers named. A person
+  whose lists were empty has a row with a nil server. Only Claude Code
+  sends the lists, so an agent filter of another agent gives no row.
   """
   def installed(filters) do
+    filters = scan(filters)
+
     Repo.query!(
       """
       WITH c AS MATERIALIZED (
@@ -183,48 +237,49 @@ defmodule Geared.Analytics.Mcp do
       ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")})
       SELECT DISTINCT coalesce(f.otel_person, f.person), s->>'name'
       FROM c JOIN f USING (session_id) LEFT JOIN LATERAL jsonb_array_elements(c.list) s ON true
-      WHERE f.agent = 'claude_code'
+      WHERE f.agent = 'claude_code' AND ($5::text IS NULL OR f.agent = $5)
         AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
         AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
       """,
-      [filters.since, filters.until, Query.team_keys(filters), filters[:person]]
+      [filters.since, filters.until, Query.team_keys(filters), filters[:person], filters[:agent]]
     ).rows
     |> Enum.map(fn [person, name] -> %{person: person, server: name && server_name(name)} end)
     |> Enum.uniq()
   end
 
-  # The tool rows of the window, with the server of each MCP tool. `server`
-  # is empty for the placeholder and null for a tool that is not an MCP
-  # tool. The server rows of the null server are not a server, so `stats/1`
-  # drops them.
-  @tool_rows """
-  , t AS (
-    SELECT tool,
-      CASE
-        WHEN tool = '#{@placeholder}' THEN ''
-        WHEN starts_with(tool, 'mcp__') AND split_part(tool, '__', 2) <> '' THEN split_part(tool, '__', 2)
-      END AS server,
-      root, person, hour, calls, failures, result_calls, result_bytes,
-      calls > 0 OR size_calls > 0 AS used
-    FROM rows WHERE tool IS NOT NULL
-  )
-  """
+  # The tool rows of the window, with the server of each MCP tool
+  # (`server_sql/2`, the names in parameter `n`). The server rows of the
+  # null server are not a server, so `stats/2` drops them.
+  defp tool_rows(n) do
+    """
+    , t AS (
+      SELECT tool, #{server_sql("tool", n)} AS server,
+        root, person, hour, calls, failures, result_calls, result_bytes,
+        calls > 0 OR size_calls > 0 AS used
+      FROM rows WHERE tool IS NOT NULL
+    )
+    """
+  end
 
   @doc """
   The names of the installed MCP servers of the window (`installed/1`)
-  that no person used in the window, in name order: the servers with 0
-  people who used them on the page, as for skills.
+  that no person used in the window, in name order: the rule of
+  `unused?/1`, so only people count on both sides.
   """
   def unused(filters) do
+    installed = installed(filters)
+
     used =
       "session_hour_tools"
       |> Rollups.all(
         filters,
-        @tool_rows <> "SELECT DISTINCT server FROM t WHERE used AND person IS NOT NULL"
+        tool_rows(9) <> "SELECT DISTINCT server FROM t WHERE used AND person IS NOT NULL",
+        [names(filters)]
       )
       |> MapSet.new(& &1.server)
 
-    for(%{server: s} <- installed(filters), s, s not in used, uniq: true, do: s) |> Enum.sort()
+    for(%{server: s, person: p} <- installed, s, p, s not in used, uniq: true, do: s)
+    |> Enum.sort()
   end
 
   @doc """
@@ -235,8 +290,9 @@ defmodule Geared.Analytics.Mcp do
     "session_hour_tools"
     |> Rollups.all(
       filters,
-      @tool_rows <>
-        "SELECT root, array_agg(DISTINCT server) AS servers FROM t WHERE used AND server <> '' GROUP BY root"
+      tool_rows(9) <>
+        "SELECT root, array_agg(DISTINCT server) AS servers FROM t WHERE used AND server <> '' GROUP BY root",
+      [names(filters)]
     )
     |> Map.new(&{&1.root, MapSet.new(&1.servers)})
   end
@@ -261,11 +317,11 @@ defmodule Geared.Analytics.Mcp do
     |> Map.new(fn {id, names} -> {id, names |> Enum.reject(&is_nil/1) |> MapSet.new()} end)
   end
 
-  defp stats(filters) do
+  defp stats(filters, names) do
     Rollups.all(
       "session_hour_tools",
       filters,
-      @tool_rows <>
+      tool_rows(9) <>
         """
         SELECT server, CASE WHEN grouping(tool) = 0 THEN tool END AS tool,
           sum(calls)::bigint AS calls, sum(failures)::bigint AS failures,
@@ -274,25 +330,27 @@ defmodule Geared.Analytics.Mcp do
           sum(result_calls)::bigint AS sized
         FROM t GROUP BY GROUPING SETS ((server, tool), (server))
         HAVING bool_or(used) AND (grouping(tool) = 0 OR server IS NOT NULL)
-        """
+        """,
+      [names]
     )
   end
 
   # The last hour with a use of each tool and each server, from the
   # #{@last_weeks} weeks before the end of the window, or from the start of
   # a longer window.
-  defp last_used(filters) do
+  defp last_used(filters, names) do
     weeks = DateTime.add(filters.until, -@last_weeks * 7 * @day)
     long = %{filters | since: Enum.min([filters.since, weeks], DateTime)}
 
     Rollups.all(
       "session_hour_tools",
       long,
-      @tool_rows <>
+      tool_rows(9) <>
         """
         SELECT server, CASE WHEN grouping(tool) = 0 THEN tool END AS tool, max(hour) AS last
         FROM t WHERE used GROUP BY GROUPING SETS ((server, tool), (server))
-        """
+        """,
+      [names]
     )
     |> Map.new(&{{&1.server, &1.tool}, utc(&1.last)})
   end
@@ -302,11 +360,11 @@ defmodule Geared.Analytics.Mcp do
 
   # Calls per bucket, for each tool and each server. A partial first hour
   # starts before the window, so it belongs to the first bucket.
-  defp trend(filters, size, n) do
+  defp trend(filters, names, size, n) do
     Rollups.all(
       "session_hour_tools",
       filters,
-      @tool_rows <>
+      tool_rows(11) <>
         """
         , b AS (
           SELECT *, least(greatest(floor(extract(epoch FROM hour - $1::timestamp) / $9)::int, 0), $10 - 1) AS bucket
@@ -316,7 +374,7 @@ defmodule Geared.Analytics.Mcp do
           sum(calls)::bigint AS calls
         FROM b GROUP BY GROUPING SETS ((server, tool, bucket), (server, bucket))
         """,
-      [size, n]
+      [size, n, names]
     )
     |> Enum.group_by(&{&1.server, &1.tool}, &{&1.bucket, &1.calls})
     |> Map.new(fn {key, pairs} -> {key, Map.new(pairs)} end)
@@ -324,11 +382,11 @@ defmodule Geared.Analytics.Mcp do
 
   # The result bytes of each tool and server for each model, the model
   # with the most requests of the session.
-  defp cost(filters) do
+  defp cost(filters, names) do
     Rollups.all(
       "session_hour_tools",
       filters,
-      @tool_rows <>
+      tool_rows(9) <>
         """
         , m AS (
           SELECT DISTINCT ON (root) root, model FROM (
@@ -341,7 +399,7 @@ defmodule Geared.Analytics.Mcp do
         FROM t LEFT JOIN m USING (root) WHERE t.result_calls > 0
         GROUP BY GROUPING SETS ((t.server, t.tool, m.model), (t.server, m.model))
         """,
-      [],
+      [names],
       also: [models: "session_hour_models"]
     )
     |> Enum.group_by(&{&1.server, &1.tool}, &{&1.model, &1.bytes})
@@ -372,7 +430,9 @@ defmodule Geared.Analytics.Mcp do
   # The tool name without its MCP server.
   defp short(%{server: server, tool: tool}) when server in [nil, ""], do: tool
   defp short(%{tool: nil}), do: nil
-  defp short(%{tool: tool}), do: tool |> parse() |> elem(1)
+
+  defp short(%{server: server, tool: tool}),
+    do: String.replace_prefix(tool, "mcp__#{server}__", "")
 
   # The cache write price of the result tokens. Nil when no model of the
   # sized calls has a price, so an unpriced cost is never $0.

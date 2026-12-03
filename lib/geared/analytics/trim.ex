@@ -394,16 +394,18 @@ defmodule Geared.Analytics.Trim do
     (`Geared.Analytics.Mcp.unused/1`). Geared does not measure the size of
     their tool definitions yet, so they have no cost.
 
-  `usd` is the cost of the skills, 0 when it is not known. The toolset
-  page always shows the finding. `findings/4` (Home and the digest) keeps
+  `usd` is the cost of the skills, 0 when it is not known. `loaded` takes
+  the parts that a page has already: `skills` (the skill rows of
+  `Geared.Analytics.Skills.list/1`), `overhead` (`Skills.overhead/1`) and
+  `servers` (`Geared.Analytics.Mcp.unused/1`). The toolset page always shows the finding. `findings/4` (Home and the digest) keeps
   it only at $1 or more, the floor of the other cost findings.
   """
-  def unused_toolset(filters) do
-    %{skills: %{skills: rows}, overhead: overhead, servers: servers} =
+  def unused_toolset(filters, loaded \\ %{}) do
+    %{skills: rows, overhead: overhead, servers: servers} =
       Analytics.concurrently(%{
-        skills: fn -> Skills.list(filters) end,
-        overhead: fn -> Skills.overhead(filters) end,
-        servers: fn -> Mcp.unused(filters) end
+        skills: fn -> loaded[:skills] || Skills.list(filters).skills end,
+        overhead: fn -> loaded[:overhead] || Skills.overhead(filters) end,
+        servers: fn -> loaded[:servers] || Mcp.unused(filters) end
       })
 
     skills = for s <- rows, s.installed > 0 and s.used == 0, do: s.name

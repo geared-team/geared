@@ -19,7 +19,7 @@ defmodule Geared.Analytics.ToolFailures do
   """
 
   alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.Query
+  alias Geared.Analytics.{Mcp, Query}
   alias Geared.{Repo, Rollups}
 
   @none "No error type"
@@ -134,7 +134,7 @@ defmodule Geared.Analytics.ToolFailures do
         WHERE kind = 'tool_result' AND time >= $1 AND time < $2
           AND (data->>'success')::boolean = false AND session_id IS NOT NULL
           AND ($3::text IS NULL OR data->>'tool' = $3)
-          AND ($4::text IS NULL OR (starts_with(data->>'tool', 'mcp__') AND split_part(data->>'tool', '__', 2) = $4))
+          AND ($4::text IS NULL OR #{Mcp.server_sql("data->>'tool'", 8)} = $4)
       ), f AS (#{SessionFacts.merged_sql("SELECT DISTINCT session_id FROM e")})
       SELECT coalesce(f.root, e.session_id), coalesce(f.otel_person, f.person), e.error_type, count(*)
       FROM e LEFT JOIN f USING (session_id)
@@ -143,7 +143,8 @@ defmodule Geared.Analytics.ToolFailures do
         AND ($7::text IS NULL OR f.agent = $7)
       GROUP BY 1, 2, 3
       """,
-      [filters.since, filters.until, tool, server, teams, filters[:person], filters[:agent]]
+      [filters.since, filters.until, tool, server, teams, filters[:person], filters[:agent]] ++
+        [server && Mcp.names(filters)]
     ).rows
     |> Enum.map(fn [root, person, error_type, n] ->
       %{root: root, person: person, error_type: error_type, failures: n}
@@ -158,9 +159,9 @@ defmodule Geared.Analytics.ToolFailures do
         """
         SELECT coalesce(sum(failures), 0)::bigint AS n FROM rows
         WHERE ($9::text IS NULL OR tool = $9)
-          AND ($10::text IS NULL OR (starts_with(tool, 'mcp__') AND split_part(tool, '__', 2) = $10))
+          AND ($10::text IS NULL OR #{Mcp.server_sql("tool", 11)} = $10)
         """,
-        [scope[:tool], scope[:mcp_server]]
+        [scope[:tool], scope[:mcp_server], scope[:mcp_server] && Mcp.names(filters)]
       )
 
     n
