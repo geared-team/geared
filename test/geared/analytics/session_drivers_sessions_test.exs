@@ -156,6 +156,51 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     assert %{known: 2, with: %{sessions: 1}, without: %{sessions: 1}} = rows["mcp-sentry"]
   end
 
+  test "sessions/1: the MCP tools of a Codex exec call are uses, and its context sizes are its list" do
+    session("x1", "ana@acme.dev", 3, ["Edit"])
+    at = "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3 * 3600 + 60))}"
+    codex = %{"x-geared-agent" => "codex", "x-geared-time" => at}
+
+    Ingest.hook(
+      %{
+        "session_id" => "x1",
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "call_1",
+        "tool_name" => "exec",
+        "tool_result_bytes" => 6,
+        "mcp_tools" => %{"mcp__docs__search" => 2}
+      },
+      codex
+    )
+
+    server = fn name ->
+      %{
+        "name" => name,
+        "listed_tools" => 0,
+        "loaded_tools" => 0,
+        "listed_bytes" => 40,
+        "loaded_bytes" => 0,
+        "deferred" => true
+      }
+    end
+
+    Ingest.hook(
+      %{
+        "session_id" => "x1",
+        "hook_event_name" => "Stop",
+        "geared_context" => %{
+          "mcp_servers" => [server.("docs"), server.("plain")],
+          "skills" => []
+        }
+      },
+      codex
+    )
+
+    assert [%{mcp: used, mcp_configured: listed}] = SessionDrivers.sessions(filters())
+    assert used == MapSet.new(["docs"])
+    assert listed == MapSet.new(["docs", "plain"])
+  end
+
   test "sessions/1: the work type, the signals, the deliveries and the human time of each session" do
     # a1 and a2 of ana run at the same time. a1 edits a file and merges a
     # pull request. a3 only reads, alone, a day later.
