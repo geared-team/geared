@@ -459,6 +459,65 @@ defmodule GearedWeb.ToolsetLiveTest do
     refute has_element?(context, "#skills")
   end
 
+  test "a server that fails to connect shows its failures on the MCP tab", %{conn: conn} do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+
+    for {id, email} <- [{"c1", "ana@acme.com"}, {"c2", "ana@acme.com"}, {"c3", "bo@acme.com"}] do
+      ingest("web", [
+        %{
+          "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.mcp_server_connection"},
+          "attributes" => [
+            attr("session.id", id),
+            attr("user.email", email),
+            attr("status", "failed"),
+            attr("server_name", "notes"),
+            attr("transport_type", "stdio")
+          ]
+        }
+      ])
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=mcp")
+
+    assert has_element?(view, "#toolset-table-notes-connect-failures", "3")
+    assert has_element?(view, "#toolset-table-notes-connect-people", "2 people")
+
+    assert has_element?(
+             view,
+             "#answer-text",
+             "The MCP server notes failed to connect 3 times for 2 people."
+           )
+  end
+
+  test "the plugins tab shows Not used only for a plugin whose use Geared can see",
+       %{conn: conn} do
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "p1",
+        "user_email" => "ana@acme.com",
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{
+          "plugins" => ["docs@market", "hooky@market"],
+          "skills" => [%{"name" => "docs:write", "scope" => "plugin"}]
+        }
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-team" => "web",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3600))}"
+      }
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?kind=plugin")
+
+    assert has_element?(view, "#toolset-table-docs-market-unused", "Not used")
+    refute has_element?(view, "#toolset-table-hooky-market-unused")
+    assert has_element?(view, "#toolset-table-hooky-market-unseen", "Not seen")
+    assert has_element?(view, "#answer-text", "1 installed plugin was not used.")
+    assert has_element?(view, "#plugins-reporting", "1 person sent a list of plugins")
+  end
+
   describe "skills" do
     setup do
       skill_session("w1", "wren@acme.com", ["review", "deploy"], ["review"])

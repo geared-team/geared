@@ -495,6 +495,15 @@ The toolset page (`/toolset?kind=mcp`) shows which MCP servers people have insta
 - **Context cost:** the tools of a server take space in every request. For each session with context sizes (`geared_context`), Geared counts `listed_bytes` and `loaded_bytes` of the server in each request of the period that is not an overhead request, at the cache read price of the model of the request. A tool that the agent lists by name only (`deferred`) counts its name. A loaded definition counts in every request, also in the requests before it loaded, because the context sizes do not say when it entered. So the loaded part is an upper bound. The column shows "–" for a server without context sizes. When no session of the period sent context sizes, the page says so.
 - **Not used finding:** the toolset page says how many installed skills and MCP servers ran 0 times in the period, and what they cost in context: the line of each skill in every request (see "Skills") and the context cost of each server. When no unused skill or server has a size, the finding says that the cost is not known. The home findings and the digest show it only when the skills and the servers cost $1 or more together, as the other cost findings. "Not used" means that nobody used the server, the same rule as for skills.
 
+## Plugins
+
+The toolset page (`/toolset?kind=plugin`) shows which Claude Code plugins people have installed and which plugins they use.
+
+- **Installed:** at each `SessionStart`, the Geared client for Claude Code sends the plugins that `enabledPlugins` turns on, as `name@marketplace` (see "The Geared client"). A person has a plugin installed when a list of the period, at most 13 weeks back from its end, names it. Only Claude Code sends this list. Codex, Gemini CLI, Cursor and OpenCode send no plugin list. Only people whose client sent the list count, and the page says how many people did.
+- **Used:** the data does not name the plugin of a skill run or a tool call, so Geared links them by name. A person used a plugin when a skill of the plugin ran, which Claude Code names `plugin:skill`, or when a tool of an MCP server of the plugin had a call, which Claude Code names `mcp__plugin_<plugin>_<server>__<tool>`. The plugin name is the part of the plugin key before `@`. When two plugin names match, the longest name wins. A plugin whose own name differs from its key does not match. The skill names need `OTEL_LOG_TOOL_DETAILS=1` (see "Skill runs").
+- **Not used:** a plugin that people installed and no person used. The badge shows only for a plugin that Geared can see: a plugin with a skill in a skill list, an MCP server in a list of MCP servers, or a use in the last 13 weeks. **Not seen:** a plugin with none of these. A plugin with only commands, agents or hooks is always "Not seen", because the data does not link these to the plugin.
+- **Last used:** the last hour with a use, from the 13 weeks before the end of the period.
+
 ## Subagents
 
 The toolset page (`/toolset?kind=subagent`) shows the spend of each type of subagent.
@@ -990,7 +999,7 @@ Cost:
 Improve:
 
 - **Practices (`/practices`):** which ways of working go with more delivered changes or a lower cost? Sessions with and without a practice, a skill or an MCP server, with one gate (30 sessions and 10 delivered changes on each side) and one 95% interval. Only admins and leads open the page.
-- **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers, skills and subagents, each with the most failures or the most use, the highest cost and one table (see "Skills", "MCP servers" and "Subagents").
+- **Toolset (`/toolset`):** which skills, MCP servers and tools help, fail or cost too much? A kind switch for tools, MCP servers, skills, plugins and subagents. Each kind has one table, and all kinds except plugins have charts of the most failures or the most use and the highest cost (see "Skills", "MCP servers", "Plugins" and "Subagents").
 - **Permissions (`/permissions`):** which tool calls wait for an approval by hand? The tools that people approve by hand, and allow rules that would remove those prompts. Each decision counts once: approved by hand, rejected by hand, rejected by a rule or allowed by a rule. A rule is the configuration or a hook. Stopping a tool call at the prompt (`user_abort`) is a reject by hand. Geared never suggests a rule for all Bash commands.
 - **Changes (`/changes`):** did our change help? The changes that people marked, the numbers before and after the selected change, and its impact by week (see "Changes: before and after").
 

@@ -12,8 +12,11 @@ defmodule GearedWeb.ToolsetLive do
      with the most failed connections, and the installed servers that
      nobody used. Skills
      (`skill_answer/1`): the skill with the most runs and the installed
-     skills that did not run. One freshness line.
-  3. A kind switch (`kind`: `tool`, `mcp`, `skill` or `subagent`) and the
+     skills that did not run. Plugins (`plugin_answer/1`): the plugin
+     with the most people who used it and the installed plugins that
+     nobody used. One freshness line.
+  3. A kind switch (`kind`: `tool`, `mcp`, `skill`, `plugin` or
+     `subagent`) and the
      charts of the kind: the most failures and the highest cost, for
      subagents the most spend (`Geared.Analytics.Subagents`), or for skills the
      people who installed and ran each skill and the highest cost. For
@@ -21,6 +24,7 @@ defmodule GearedWeb.ToolsetLive do
      calls of all tools and the API errors, as the spend page showed them.
      For skills, a third card has the Skill tool loads and the size of
      each skill text in the context, as the context page showed them.
+     Plugins have no charts.
   4. The tool failure findings (`Geared.Analytics.Trim.tool_failures/2`)
      and the installed skills and MCP servers that did not run
      (`Geared.Analytics.Trim.unused_toolset/1`), on every kind.
@@ -32,7 +36,7 @@ defmodule GearedWeb.ToolsetLive do
   practices page (`GearedWeb.PracticesLive`).
 
   Tools and MCP servers come from `Geared.Analytics.Mcp`, skills from
-  `Geared.Analytics.Skills`. `/mcp` and `/skills` redirect here
+  `Geared.Analytics.Skills`, plugins from `Geared.Analytics.Plugins`. `/mcp` and `/skills` redirect here
   (`GearedWeb.ToolsetController`).
   """
 
@@ -41,13 +45,14 @@ defmodule GearedWeb.ToolsetLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Mcp, Skills, Subagents, Trim}
+  alias Geared.Analytics.{Mcp, Plugins, Skills, Subagents, Trim}
   alias GearedWeb.{Leverage, Metrics, PeopleViz, Table}
 
   @kinds [
     {"tool", "Tools"},
     {"mcp", "MCP servers"},
     {"skill", "Skills"},
+    {"plugin", "Plugins"},
     {"subagent", "Subagents"}
   ]
   @chart_rows 8
@@ -58,9 +63,13 @@ defmodule GearedWeb.ToolsetLive do
     {:ok, socket}
   end
 
-  @doc "The kind of the URL: `tool` (the default), `mcp`, `skill` or `subagent`."
+  @doc "The kind of the URL: `tool` (the default), `mcp`, `skill`, `plugin` or `subagent`."
   def kind(params),
-    do: if(params["kind"] in ["mcp", "skill", "subagent"], do: params["kind"], else: "tool")
+    do:
+      if(params["kind"] in ["mcp", "skill", "plugin", "subagent"],
+        do: params["kind"],
+        else: "tool"
+      )
 
   @doc "The columns of the table of `kind` and of its CSV export."
   def columns("skill") do
@@ -73,6 +82,15 @@ defmodule GearedWeb.ToolsetLive do
       %{key: "cost", label: "#{Metrics.name(:skill_cost)}, USD", numeric: true, csv: & &1.cost},
       %{key: "per_run", label: "Cost per run, USD", numeric: true, csv: & &1.per_run},
       %{key: "last_used", label: "Last run", numeric: true, csv: & &1.last_used}
+    ]
+  end
+
+  def columns("plugin") do
+    [
+      %{key: "plugin", label: "Plugin", numeric: false, csv: & &1.name},
+      %{key: "installed", label: "People who installed it", numeric: true, csv: & &1.installed},
+      %{key: "used", label: "People who used it", numeric: true, csv: & &1.used},
+      last_used_column()
     ]
   end
 
@@ -153,7 +171,8 @@ defmodule GearedWeb.ToolsetLive do
     {:ok, "toolset-#{kind}", columns(kind), Table.sort(rows, table(kind, params), columns(kind))}
   end
 
-  defp table("skill", params), do: Table.params(params, columns("skill"), {"used", "desc"})
+  defp table(kind, params) when kind in ["skill", "plugin"],
+    do: Table.params(params, columns(kind), {"used", "desc"})
 
   defp table("subagent", params),
     do: Table.params(params, columns("subagent"), {"cost", "desc"})
@@ -187,6 +206,11 @@ defmodule GearedWeb.ToolsetLive do
   end
 
   defp rows("subagent", filters), do: %{rows: Subagents.rows(filters)}
+
+  defp rows("plugin", filters) do
+    page = Plugins.page(filters)
+    %{rows: page.rows, plugins: page}
+  end
 
   defp rows(kind, filters) do
     page = Mcp.page(filters)
@@ -287,6 +311,31 @@ defmodule GearedWeb.ToolsetLive do
   end
 
   @doc """
+  The answer of the plugins tab, from the rows of
+  `Geared.Analytics.Plugins.page/1`: the plugin with the most people who
+  used it, and the installed plugins that nobody used.
+  """
+  def plugin_answer(rows) do
+    top =
+      rows |> Enum.filter(&(&1.used > 0)) |> Enum.max_by(&{&1.used, &1.installed}, fn -> nil end)
+
+    unused = Enum.count(rows, &Plugins.unused?/1)
+
+    used =
+      if top,
+        do:
+          "#{top.name} has the most people who used it: #{count(top.used, "person", "people")}.",
+        else: "No plugin use in this period."
+
+    cond do
+      rows == [] -> "No installed plugin and no plugin use in this period."
+      unused == 0 -> used
+      unused == 1 -> "#{used} 1 installed plugin was not used."
+      true -> "#{used} #{Table.count(unused)} installed plugins were not used."
+    end
+  end
+
+  @doc """
   The answer of the subagents tab, from the rows of
   `Geared.Analytics.Subagents.rows/1`: the type with the most spend, its
   share of the spend of its sessions, and its sessions.
@@ -351,7 +400,7 @@ defmodule GearedWeb.ToolsetLive do
         now: fn -> Analytics.tool_results(filters) end,
         before: fn -> previous && Analytics.tool_results(previous) end,
         api_errors: fn -> kind == "tool" && Analytics.api_errors(filters) end,
-        unused: fn -> kind in ["tool", "subagent"] && Trim.unused_toolset(filters) end,
+        unused: fn -> kind in ["tool", "plugin", "subagent"] && Trim.unused_toolset(filters) end,
         kind: fn -> rows(kind, filters) end
       })
 
@@ -404,6 +453,7 @@ defmodule GearedWeb.ToolsetLive do
   # The answer follows the tab. It reads all rows of the kind, not the page of the table.
   defp kind_answer("skill", data), do: skill_answer(data.kind.rows)
   defp kind_answer("mcp", data), do: mcp_answer(data.kind.rows)
+  defp kind_answer("plugin", data), do: plugin_answer(data.kind.rows)
   defp kind_answer("subagent", data), do: subagent_answer(data.kind.rows)
   defp kind_answer(_kind, data), do: answer(data.now, data.before)
 
@@ -435,6 +485,9 @@ defmodule GearedWeb.ToolsetLive do
         end
     )
   end
+
+  defp assign_kind(socket, "plugin", %{plugins: page}, _filters),
+    do: assign(socket, reporting: page.reporting)
 
   defp assign_kind(socket, "subagent", %{rows: rows}, _filters) do
     %{range: range, access: access} = socket.assigns
@@ -548,7 +601,7 @@ defmodule GearedWeb.ToolsetLive do
         </.pill_group>
       </nav>
 
-      <div class="grid gap-3 lg:grid-cols-2">
+      <div :if={@kind != "plugin"} class="grid gap-3 lg:grid-cols-2">
         <.card :if={@kind == "skill"} id="skills-installed" title="Installed and run">
           <.installed skills={@installed} link={sessions_link(@range, @access)} />
         </.card>
@@ -609,6 +662,14 @@ defmodule GearedWeb.ToolsetLive do
           table={@table}
           columns={@columns}
         />
+        <.plugin_table
+          :if={@rows != [] and @kind == "plugin"}
+          id="toolset-table"
+          rows={@rows}
+          range={@range}
+          table={@table}
+          columns={@columns}
+        />
         <.subagent_table
           :if={@rows != [] and @kind == "subagent"}
           id="toolset-table"
@@ -631,6 +692,7 @@ defmodule GearedWeb.ToolsetLive do
           bucket={@bucket}
         />
         <.skill_notes :if={@kind == "skill"} a={@a} coverage={@coverage} />
+        <.plugin_notes :if={@kind == "plugin"} reporting={@reporting} />
         <.how :if={@kind == "subagent"} id="subagents-how">
           <p>
             A row is one type of subagent, from the requests of the subagents. A custom agent has its own row when Claude Code sends its name. Requests that say only "custom" share the row "custom". Share of session spend: the spend of the subagent, divided by the whole spend of the sessions that used it. A run is one start of a subagent, from the SubagentStart hook. Cost per run uses only the sessions that sent this hook. Cache read share: the cache reads of all input tokens.
@@ -643,6 +705,9 @@ defmodule GearedWeb.ToolsetLive do
 
   defp table_title("skill", n), do: "#{Table.count(n)} #{if n == 1, do: "skill", else: "skills"}"
 
+  defp table_title("plugin", n),
+    do: "#{Table.count(n)} #{if n == 1, do: "plugin", else: "plugins"}"
+
   defp table_title("subagent", n),
     do: "#{Table.count(n)} #{if n == 1, do: "subagent type", else: "subagent types"}"
 
@@ -653,6 +718,7 @@ defmodule GearedWeb.ToolsetLive do
 
   defp empty_text("skill"), do: "No installed skill and no skill run in this period."
   defp empty_text("mcp"), do: "No MCP call with a server name in this period."
+  defp empty_text("plugin"), do: "No installed plugin and no plugin use in this period."
   defp empty_text("subagent"), do: "No subagent request in this period."
   defp empty_text(_kind), do: "No tool call in this period."
 
@@ -1092,6 +1158,75 @@ defmodule GearedWeb.ToolsetLive do
         </tbody>
       </table>
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :rows, :list, required: true
+  attr :range, :map, required: true
+  attr :table, Table, required: true
+  attr :columns, :list, required: true
+
+  defp plugin_table(assigns) do
+    ~H"""
+    <div class="overflow-x-auto">
+      <table id={@id} class="w-full text-sm">
+        <thead>
+          <tr>
+            <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
+          </tr>
+        </thead>
+        <tbody class="text-xs">
+          <tr
+            :for={row <- @rows}
+            id={"#{@id}-#{dom(row.name)}"}
+            class="border-t border-border transition-colors hover:bg-muted"
+          >
+            <td class="py-2.5 pr-4 font-medium">{row.name}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.installed)}</td>
+            <td class="py-2.5 pr-4 text-right tabular-nums">
+              {Table.count(row.used)}
+              <span
+                :if={Plugins.unused?(row)}
+                id={"#{@id}-#{dom(row.name)}-unused"}
+                class="ml-1 rounded bg-warning/15 px-1.5 py-0.5 text-warning"
+              >
+                Not used
+              </span>
+              <span
+                :if={not row.seen}
+                id={"#{@id}-#{dom(row.name)}-unseen"}
+                class="ml-1 text-muted-foreground"
+                title="No skill and no MCP server of this plugin is in a list, so Geared cannot see a use."
+              >
+                Not seen
+              </span>
+            </td>
+            <td class="py-2.5 text-right text-muted-foreground">
+              {if row.last_used, do: ago(row.last_used), else: "never"}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    """
+  end
+
+  attr :reporting, :integer, required: true
+
+  defp plugin_notes(assigns) do
+    ~H"""
+    <p id="plugins-reporting" class="mt-3 text-xs text-muted-foreground">
+      {count(@reporting, "person", "people")} sent a list of plugins in this period. Only Claude Code sends this list: the Geared client sends the plugins that enabledPlugins turns on at each session start. Codex, Gemini CLI, Cursor and OpenCode send no plugin list. Only people with a list count as installed.
+    </p>
+    <.how id="plugins-how">
+      <p>
+        The data does not name the plugin of a skill run or a tool call, so Geared links them by name. A person used a plugin when a skill of the plugin ran (Claude Code names it plugin:skill) or a tool of an MCP server of the plugin had a call (Claude Code names it mcp__plugin_&lt;plugin&gt;_&lt;server&gt;__&lt;tool&gt;). The plugin name is the part of the plugin key before "@". A plugin whose own name differs from its key does not match. The skill names need OTEL_LOG_TOOL_DETAILS=1, so without it a plugin can show "Not used" while people run its skills.
+      </p>
+      <p>
+        "Not seen": no skill and no MCP server of the plugin is in a list, and nobody used one. A plugin with only commands, agents or hooks is always "Not seen", because the data does not link these to the plugin. "Not used" shows only for a plugin that Geared can see. Last used: the last hour with a use, from the 13 weeks before the end of the range.
+      </p>
+    </.how>
     """
   end
 
