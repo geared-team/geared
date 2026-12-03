@@ -287,6 +287,7 @@ defmodule GearedWeb.SessionLive do
   defp label(%{kind: "skill"}), do: "Skill run"
   defp label(%{kind: "tool_size"}), do: "Tool result"
   defp label(%{kind: "session_config"}), do: "Configuration"
+  defp label(%{kind: "mcp_connection"}), do: "MCP connection"
 
   defp label(%{kind: kind}),
     do: kind |> to_string() |> String.replace("_", " ") |> String.capitalize()
@@ -353,6 +354,9 @@ defmodule GearedWeb.SessionLive do
 
   defp details(%{kind: "session_config", data: d}),
     do: d |> Map.get("parts", %{}) |> Map.keys() |> Enum.sort() |> Enum.join(", ")
+
+  defp details(%{kind: "mcp_connection", data: d}),
+    do: "#{d["server"] || "a server without a name"}: #{d["status"]}"
 
   defp details(%{data: d}),
     do:
