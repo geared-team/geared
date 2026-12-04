@@ -5,7 +5,6 @@ defmodule GearedWeb.SetupLiveTest do
   import Geared.AccountsFixtures
 
   alias Geared.{Accounts, Repo}
-  alias Geared.Accounts.Scope
   alias Geared.Activity.Event
 
   test "puts the ingest token into every agent configuration", %{conn: conn} do
@@ -37,7 +36,18 @@ defmodule GearedWeb.SetupLiveTest do
 
     assert has_element?(lv, "#claude-session", "OTEL_LOG_TOOL_DETAILS=1")
     assert has_element?(lv, "#claude-settings", ~s("OTEL_LOG_TOOL_DETAILS": "1"))
-    assert has_element?(lv, "#claude-managed", ~s("OTEL_LOG_TOOL_DETAILS": "1"))
+  end
+
+  test "a member sees only the steps for their own laptop", %{conn: conn} do
+    {:ok, _, _} = Accounts.create_ingest_token(nil, %{name: "org"})
+    conn = log_in_user(conn, user_fixture(role: "member"))
+    {:ok, lv, _html} = live(conn, ~p"/setup")
+
+    assert has_element?(lv, "#own-token-form")
+    refute has_element?(lv, "#claude-managed")
+    refute has_element?(lv, "#github")
+    refute has_element?(lv, "#cursor", "bearer header")
+    refute has_element?(lv, ~s(a[href="/admin#rollout"]))
   end
 
   test "each agent gets the hooks that its documentation lists, with a timeout of 3 s",
@@ -52,8 +62,6 @@ defmodule GearedWeb.SetupLiveTest do
     codex = snippet_json(lv, "#codex-hooks")["hooks"]
     assert Enum.sort(Map.keys(codex)) == Enum.sort(shared ++ ~w(Interrupt))
     assert [%{"hooks" => [%{"timeout" => 3}]}] = codex["Interrupt"]
-
-    assert snippet_json(lv, "#claude-managed")["hooks"] == claude
 
     assert Enum.sort(Map.keys(snippet_json(lv, "#gemini")["hooks"])) ==
              ~w(AfterAgent AfterTool BeforeAgent Notification SessionEnd SessionStart)
@@ -111,34 +119,8 @@ defmodule GearedWeb.SetupLiveTest do
 
     {:ok, lv, _html} = live(log_in_user(build_conn(), ana), ~p"/setup")
     refute has_element?(lv, "#new-token")
-    assert has_element?(lv, "#own-tokens", "My token")
-  end
-
-  test "a person revokes their own token, and not the token of another person", %{conn: conn} do
-    {:ok, bo_token, bo_record} =
-      Accounts.create_ingest_token(user_fixture(role: "member"), %{name: "bo"})
-
-    ana = user_fixture(role: "member")
-    {:ok, lv, _html} = live(log_in_user(conn, ana), ~p"/setup")
-
-    tokens =
-      for name <- ["work laptop", "home laptop"] do
-        html = lv |> form("#own-token-form", own_token: %{name: name}) |> render_submit()
-        [token] = Regex.run(~r/gt_[A-Za-z0-9_-]{20,}/, html)
-        token
-      end
-
-    [home, work] = Accounts.list_own_ingest_tokens(Scope.for_user(ana))
-    assert has_element?(lv, "#own-token-#{work.id}", "Never")
-    assert has_element?(lv, "#own-token-#{home.id}", "active")
-
-    lv |> element("#own-token-#{work.id} button", "Revoke") |> render_click()
-    assert has_element?(lv, "#own-token-#{work.id}", "revoked")
-    assert post_logs(hd(tokens)).status == 401
-    assert post_logs(List.last(tokens)).status == 200
-
-    render_click(lv, "revoke_own", %{"id" => to_string(bo_record.id)})
-    assert post_logs(bo_token).status == 200
+    assert has_element?(lv, ~s(#own-tokens-link a[href="/account"]), "See or revoke them")
+    assert has_element?(lv, "#own-tokens-link", "1 active token.")
   end
 
   defp snippet_json(lv, id) do

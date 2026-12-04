@@ -65,6 +65,29 @@ defmodule GearedWeb.AdminLiveTest do
     assert Accounts.ingest_stamp(token) == :error
   end
 
+  test "the rollout has the hooks of the setup page and the token that the admin made last",
+       %{conn: conn} do
+    conn = log_in_user(conn, user_fixture(role: "admin"))
+    {:ok, setup, _html} = live(conn, ~p"/setup")
+    {:ok, lv, _html} = live(conn, ~p"/admin")
+
+    managed = snippet_json(lv, "#claude-managed")
+    assert managed["env"]["OTEL_LOG_TOOL_DETAILS"] == "1"
+
+    assert managed["env"]["OTEL_EXPORTER_OTLP_HEADERS"] ==
+             "Authorization=Bearer <org or team token>"
+
+    assert Map.keys(managed["hooks"]) == Map.keys(snippet_json(setup, "#claude-hooks pre")["hooks"])
+
+    html = lv |> form("#token-form", token: %{name: "laptops"}) |> render_submit()
+    [token] = Regex.run(~r/gt_[A-Za-z0-9_-]+/, html)
+    managed = snippet_json(lv, "#claude-managed")
+    assert managed["env"]["OTEL_EXPORTER_OTLP_HEADERS"] == "Authorization=Bearer #{token}"
+
+    assert managed["hooks"]["Stop"] |> hd() |> get_in(["hooks", Access.at(0), "command"]) =~
+             "--token #{token}"
+  end
+
   test "the token of a removed person keeps its kind, not the org label", %{conn: conn} do
     ana = user_fixture(email: "ana@example.com")
     {:ok, _token, ana_token} = Accounts.create_ingest_token(ana, %{name: "work laptop"})
@@ -77,5 +100,14 @@ defmodule GearedWeb.AdminLiveTest do
     assert has_element?(lv, "#token-#{ana_token.id}", "Removed person")
     refute has_element?(lv, "#token-#{ana_token.id}", "Whole org")
     assert has_element?(lv, "#token-#{org_token.id}", "Whole org")
+  end
+
+  defp snippet_json(lv, selector) do
+    lv
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> Jason.decode!()
   end
 end

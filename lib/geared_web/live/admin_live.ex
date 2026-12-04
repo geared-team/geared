@@ -1,13 +1,14 @@
 defmodule GearedWeb.AdminLive do
   @moduledoc """
-  Admins invite people and set their roles, make ingest tokens, and manage
-  the optional teams. People come first: one token for the org is enough,
+  Admins invite people and set their roles, make ingest tokens, roll the
+  agent configuration out to many laptops, and manage the optional teams. People come first: one token for the org is enough,
   and teams are an option on top (`Geared.Accounts.teams?/0`).
   """
 
   use GearedWeb, :live_view
 
   alias Geared.Accounts
+  alias GearedWeb.{AgentConfig, ClientController}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -18,6 +19,16 @@ defmodule GearedWeb.AdminLive do
      |> assign(token_form: token_form(), new_token: nil)
      |> load()}
   end
+
+  # The address that agents send to, as on the setup page.
+  @impl true
+  def handle_params(_params, uri, socket),
+    do: {:noreply, assign(socket, url: uri |> URI.parse() |> ClientController.server_url())}
+
+  # The rollout configuration has the token that the admin made last, else
+  # a placeholder for it.
+  defp rollout(url, {_record, token}), do: %{url: url, token: token}
+  defp rollout(url, nil), do: %{url: url, token: "<org or team token>"}
 
   defp load(socket) do
     users = Accounts.list_users()
@@ -260,7 +271,7 @@ defmodule GearedWeb.AdminLive do
 
       <.card id="tokens" title="Ingest tokens">
         <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
-          Agents send a token in <code>Authorization: Bearer &lt;token&gt;</code>. After the first token, Geared refuses data without a valid token, also when you revoke all tokens. Make an org token here for a rollout to many laptops. Each person can make their own token on the setup page: a person token puts the email of its person on every row, whatever
+          Agents send a token in <code>Authorization: Bearer &lt;token&gt;</code>. After the first token, Geared refuses data without a valid token, also when you revoke all tokens. Make an org token here for a rollout to many laptops (see below). Each person can make their own token on the setup page: a person token puts the email of its person on every row, whatever
           <code>user.email</code>
           the agent sends. An org token keeps the email that the agent sends.
           <span :if={@teams != []}>
@@ -339,6 +350,41 @@ defmodule GearedWeb.AdminLive do
             </tbody>
           </table>
         </div>
+      </.card>
+
+      <.card id="rollout" title="Roll out to many laptops">
+        <p class="max-w-3xl text-sm text-muted-foreground">
+          Use an org token or a team token here, never a person token: a person token puts the email of its person on the data of every machine. Each person connects their own laptop on the setup page.
+        </p>
+
+        <h3 class="mt-4 text-sm font-semibold">Claude Code: managed settings</h3>
+        <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
+          IT deploys the <code>env</code>
+          and <code>hooks</code>
+          blocks in <code>managed-settings.json</code>:
+          <code>/Library/Application Support/ClaudeCode/</code>
+          on macOS, <code>/etc/claude-code/</code>
+          on Linux, <code>C:\Program Files\ClaudeCode\</code>
+          on Windows. A user cannot override managed settings from their own settings files. The hooks need the Geared client on each machine.
+        </p>
+        <pre
+          id="claude-managed"
+          class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
+        ><code>{AgentConfig.claude_managed(rollout(@url, @new_token))}</code></pre>
+
+        <h3 class="mt-4 text-sm font-semibold">Cursor: team export</h3>
+        <p id="cursor-export" class="mt-1 max-w-3xl text-sm text-muted-foreground">
+          On the Enterprise plan, a Cursor admin can turn on the OpenTelemetry export in the Cursor team settings. Point it at
+          <code>{@url}</code>
+          with an org token or a team token as the bearer header. Then Geared reads the tokens of each request and estimates the cost from the list prices. Without the export, Geared shows Cursor sessions without tokens or cost.
+        </p>
+      </.card>
+
+      <.card id="github" title="Link pull requests">
+        <p class="max-w-3xl text-sm text-muted-foreground">
+          Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Set the variable before <code>docker compose up -d</code>, which starts Geared again with it.
+        </p>
+        <pre class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>GEARED_GITHUB_TOKEN=&lt;a token that can read pull requests&gt;</code></pre>
       </.card>
 
       <.card :if={@data_teams != []} id="data-teams" title="Team names in your data">

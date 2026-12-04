@@ -253,13 +253,15 @@ defmodule GearedWeb.Layouts do
 
         <div class="flex items-center gap-1 border-t border-border p-3 collapsed:flex-col collapsed:px-0">
           <div id="sidebar-account" class="min-w-0 flex-1 space-y-2 collapsed:hidden">
-            <p
+            <.link
               :if={@current_scope.user}
               id="current-user"
-              class="truncate px-1 text-xs text-muted-foreground"
+              navigate={~p"/account"}
+              title="Your account and tokens"
+              class="block truncate rounded-lg px-1 py-0.5 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground"
             >
               {@current_scope.user.email}
-            </p>
+            </.link>
             <div class="flex items-center gap-1">
               <.theme_toggle id="theme-toggle" />
               <.link

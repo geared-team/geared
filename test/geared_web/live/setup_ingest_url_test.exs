@@ -15,6 +15,20 @@ defmodule GearedWeb.SetupIngestUrlTest do
              "#claude-session",
              "OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.example.com"
            )
+
+    {:ok, admin, _html} =
+      live(
+        log_in_user(build_conn(), Geared.AccountsFixtures.user_fixture(role: "admin")),
+        ~p"/admin"
+      )
+
+    assert has_element?(
+             admin,
+             "#claude-managed",
+             ~s("OTEL_EXPORTER_OTLP_ENDPOINT": "https://ingest.example.com")
+           )
+
+    assert has_element?(admin, "#cursor-export", "https://ingest.example.com")
   end
 
   test "the agent commands use 127.0.0.1 when the browser opened localhost" do

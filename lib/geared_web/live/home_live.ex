@@ -215,8 +215,8 @@ defmodule GearedWeb.HomeLive do
 
       <.card :if={@no_data?} id="connect-first" title="No agent data yet">
         <p class="text-sm">
-          Connect an agent to see its first session here. It takes one command.
-          <.link navigate={~p"/setup"} class="font-medium underline">Open the setup page</.link>
+          Connect your laptop to see its first agent session here. It takes a token and one command.
+          <.link navigate={~p"/setup"} class="font-medium underline">Connect this laptop</.link>
         </p>
       </.card>
 

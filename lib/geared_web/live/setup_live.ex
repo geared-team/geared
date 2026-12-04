@@ -1,14 +1,17 @@
 defmodule GearedWeb.SetupLive do
   @moduledoc """
-  Leads a person from nothing to the first agent session: an ingest token,
-  one command, and the first event. Then it shows the configuration that
-  keeps telemetry on, links pull requests and connects the other agents.
+  Connects the laptop of the signed-in person: their own ingest token, one
+  command, and the first event. Then it shows the configuration that keeps
+  telemetry on and connects the other agents. The person lists and revokes
+  their tokens on the account page (`GearedWeb.AccountLive`). The rollout
+  to many laptops (org and team tokens, managed settings, the Cursor team
+  export) and the GitHub access are on the admin page.
   """
 
   use GearedWeb, :live_view
 
   alias Geared.{Accounts, Activity}
-  alias GearedWeb.ClientController
+  alias GearedWeb.{AgentConfig, ClientController}
 
   @plugin_path Path.expand("../../../priv/opencode/geared.ts", __DIR__)
   @external_resource @plugin_path
@@ -80,18 +83,15 @@ defmodule GearedWeb.SetupLive do
     end
   end
 
-  def handle_event("revoke_own", %{"id" => id}, socket) do
-    Accounts.revoke_own_ingest_token(socket.assigns.current_scope, id)
-    {:noreply, load_own_tokens(socket)}
-  end
-
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load_seen(socket)}
 
   defp load_seen(socket), do: assign(socket, seen: Activity.last_seen())
 
-  defp load_own_tokens(socket),
-    do: assign(socket, own_tokens: Accounts.list_own_ingest_tokens(socket.assigns.current_scope))
+  defp load_own_tokens(socket) do
+    tokens = Accounts.list_own_ingest_tokens(socket.assigns.current_scope)
+    assign(socket, active_tokens: Enum.count(tokens, &is_nil(&1.revoked_at)))
+  end
 
   # A new id after each token, so the page shows the default name again.
   defp own_form(id \\ "own_token"),
@@ -103,7 +103,7 @@ defmodule GearedWeb.SetupLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/setup"}>
       <.page_header>
         Setup
-        <:line>Connect an agent</:line>
+        <:line>Connect this laptop</:line>
         <:subtitle>
           Three steps: make a token, run one command, see the first event. The agents send nothing until you turn telemetry on.
         </:subtitle>
@@ -164,43 +164,10 @@ defmodule GearedWeb.SetupLive do
             This server has no tokens yet. An admin makes the first token. Then you can make your own token here.
           </p>
 
-          <div :if={@own_tokens != []} id="own-tokens" class="mt-4 overflow-x-auto">
-            <h3 class="text-sm font-semibold">Your tokens</h3>
-            <table class="mt-2 w-full text-sm">
-              <thead>
-                <tr>
-                  <.th>Name</.th>
-                  <.th>Made</.th>
-                  <.th>Last used</.th>
-                  <.th>Status</.th>
-                  <.th></.th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr :for={t <- @own_tokens} id={"own-token-#{t.id}"} class="border-t border-border">
-                  <td class="py-2.5 pr-4">{t.name}</td>
-                  <td class="py-2.5 pr-4 text-xs text-muted-foreground">
-                    {Calendar.strftime(t.inserted_at, "%Y-%m-%d")}
-                  </td>
-                  <td class="py-2.5 pr-4 text-xs text-muted-foreground">{last_used(t)}</td>
-                  <td class="py-2.5 pr-4 text-xs">
-                    {if t.revoked_at, do: "revoked", else: "active"}
-                  </td>
-                  <td class="py-2 text-right">
-                    <.button
-                      :if={is_nil(t.revoked_at)}
-                      variant="ghost"
-                      phx-click="revoke_own"
-                      phx-value-id={t.id}
-                      data-confirm={"Revoke #{t.name}? Agents that use it stop sending data."}
-                    >
-                      Revoke
-                    </.button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <p :if={@active_tokens > 0} id="own-tokens-link" class="mt-3 text-sm">
+            You have {@active_tokens} active {if @active_tokens == 1, do: "token", else: "tokens"}.
+            <.link navigate={~p"/account"} class="font-medium underline">See or revoke them</.link>
+          </p>
         <% end %>
 
         <.form for={@form} id="token-paste-form" phx-change="change" class="mt-3 max-w-md">
@@ -216,7 +183,10 @@ defmodule GearedWeb.SetupLive do
           <%= if @tokens? do %>
             This server has tokens, so it refuses data without a valid token. Paste a token to put it into the commands.
             <span :if={@current_scope.role == "admin"}>
-              Make org tokens and team tokens for many laptops on the admin page.
+              For a rollout to many laptops, use an org token or a team token on the <.link
+                navigate={~p"/admin#rollout"}
+                class="underline"
+              >admin page</.link>.
             </span>
           <% else %>
             This server has no tokens yet, so it accepts data without a token.
@@ -304,38 +274,12 @@ defmodule GearedWeb.SetupLive do
       </.snippet>
 
       <.snippet
-        id="claude-managed"
-        title="Claude Code: every machine in a company"
-        code={claude_managed(@cfg)}
-      >
-        <:help>
-          IT deploys the <code>env</code>
-          and <code>hooks</code>
-          blocks in <code>managed-settings.json</code>:
-          <code>/Library/Application Support/ClaudeCode/</code>
-          on macOS, <code>/etc/claude-code/</code>
-          on Linux, <code>C:\Program Files\ClaudeCode\</code>
-          on Windows. A user cannot override managed settings from their own settings files. The hooks need the Geared client on each machine (see below). Use an org token or a team token from the admin page here. A person token puts the email of its person on the data of every machine.
-        </:help>
-      </.snippet>
-
-      <.snippet
         id="codex-config"
         title="Codex: every run on this machine"
         code={codex_toml(@cfg)}
       >
         <:help>
           Add this block to <code>~/.codex/config.toml</code>. After you make a new token, put the new token into this block. Use the same token as the hooks, so OpenTelemetry and the hooks name the same person.
-        </:help>
-      </.snippet>
-
-      <h2 class="mt-4 text-base font-semibold">
-        Link pull requests
-      </h2>
-
-      <.snippet id="github" title="GitHub access" code={github_env()}>
-        <:help>
-          Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Set the variable before <code>docker compose up -d</code>, which starts Geared again with it.
         </:help>
       </.snippet>
 
@@ -406,7 +350,7 @@ defmodule GearedWeb.SetupLive do
 
       <.snippet id="cursor" title="Cursor" code={cursor_hooks(@cfg)}>
         <:help>
-          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. On the Enterprise plan, a Cursor admin can also turn on the OpenTelemetry export in the Cursor team settings: point it at this Geared address with an org token or a team token from the admin page as the bearer header. Do not use a person token for this export: Geared puts the email of its person on the rows of every Cursor user. A person token is only for the laptop of its person. Then Geared reads the tokens of each request and estimates the cost from the list prices. Without the export, Geared shows Cursor sessions without tokens or cost.
+          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. The hooks send no tokens or cost. On the Enterprise plan, a Geared admin can turn on the Cursor team export on the admin page, which adds them.
         </:help>
       </.snippet>
 
@@ -465,7 +409,7 @@ defmodule GearedWeb.SetupLive do
   end
 
   defp gemini_settings(c) do
-    handler = [%{"type" => "command", "command" => hook_command("gemini_cli", c)}]
+    handler = [%{"type" => "command", "command" => AgentConfig.hook_command("gemini_cli", c)}]
 
     Jason.encode!(
       %{
@@ -488,7 +432,7 @@ defmodule GearedWeb.SetupLive do
   end
 
   defp cursor_hooks(c) do
-    handler = [%{"command" => hook_command("cursor", c)}]
+    handler = [%{"command" => AgentConfig.hook_command("cursor", c)}]
 
     Jason.encode!(
       %{
@@ -504,82 +448,20 @@ defmodule GearedWeb.SetupLive do
     )
   end
 
-  defp github_env do
-    """
-    GEARED_GITHUB_TOKEN=<a token that can read pull requests>\
-    """
-  end
-
   defp claude_env(c) do
-    vars = Enum.map(claude_vars(c), fn {k, v} -> "#{k}=#{shell(v)} \\" end)
+    vars = Enum.map(AgentConfig.claude_vars(c), fn {k, v} -> "#{k}=#{shell(v)} \\" end)
     Enum.join(vars ++ ["claude"], "\n")
   end
 
   defp claude_settings(c),
-    do: Jason.encode!(%{"env" => Jason.OrderedObject.new(claude_vars(c))}, pretty: true)
+    do:
+      Jason.encode!(%{"env" => Jason.OrderedObject.new(AgentConfig.claude_vars(c))}, pretty: true)
 
-  defp claude_hooks(c), do: Jason.encode!(%{"hooks" => hooks("claude_code", c)}, pretty: true)
-
-  defp claude_managed(c) do
-    Jason.encode!(
-      Jason.OrderedObject.new([
-        {"env", Jason.OrderedObject.new(claude_vars(c))},
-        {"hooks", hooks("claude_code", c)}
-      ]),
-      pretty: true
-    )
-  end
+  defp claude_hooks(c),
+    do: Jason.encode!(%{"hooks" => AgentConfig.hooks("claude_code", c)}, pretty: true)
 
   defp codex_hooks(c),
-    do: Jason.encode!(%{"hooks" => hooks("codex", c)}, pretty: true)
-
-  # Claude Code and Codex use the same hooks shape. Each agent gets the
-  # events that its documentation lists:
-  # - PostToolUse: commits, pull requests and the size of every tool result.
-  # - UserPromptSubmit and Stop: the start and end of each turn, for human
-  #   time, with the prompt features and `ended_with_question`.
-  # - SessionStart and SessionEnd: the configuration fingerprint and the end.
-  # - SubagentStart and SubagentStop: the start and end of each subagent.
-  # - PermissionRequest: the time when a permission prompt opens.
-  # - Claude Code Notification: `idle_prompt` and `permission_prompt`.
-  # - Claude Code PostToolUseFailure: `is_interrupt`.
-  # - Codex Interrupt: an interrupted turn. Its timeout is at most 3 s.
-  @shared_hooks ~w(PostToolUse UserPromptSubmit Stop SessionStart SessionEnd SubagentStart
-                   SubagentStop PermissionRequest)
-  @agent_hooks %{
-    "claude_code" => ~w(Notification PostToolUseFailure),
-    "codex" => ~w(Interrupt)
-  }
-
-  defp hooks(agent, c) do
-    handler = [
-      %{"type" => "command", "command" => hook_command(agent, c), "timeout" => 3}
-    ]
-
-    Map.new(@shared_hooks ++ @agent_hooks[agent], &{&1, [%{"hooks" => handler}]})
-  end
-
-  # The hook command for both agents. The Geared client queues the event on
-  # the machine and sends it in the background, with retries. It always
-  # exits 0, so it never fails the tool call.
-  @doc false
-  def hook_command(agent, c) do
-    token_flag = if c.token == "", do: "", else: " --token #{c.token}"
-    "geared hook --agent #{agent} --server #{c.url}#{token_flag}"
-  end
-
-  defp claude_vars(c) do
-    [
-      {"CLAUDE_CODE_ENABLE_TELEMETRY", "1"},
-      {"OTEL_METRICS_EXPORTER", "otlp"},
-      {"OTEL_LOGS_EXPORTER", "otlp"},
-      {"OTEL_LOG_TOOL_DETAILS", "1"},
-      {"OTEL_EXPORTER_OTLP_ENDPOINT", c.url}
-    ] ++ token_var(c.token)
-  end
-
-  defp token_var(""), do: []
-  defp token_var(token), do: [{"OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer #{token}"}]
+    do: Jason.encode!(%{"hooks" => AgentConfig.hooks("codex", c)}, pretty: true)
 
   defp auth_header(c), do: %{"Authorization" => "Bearer #{c.token}"}
 
