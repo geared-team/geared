@@ -275,16 +275,15 @@ defmodule GearedWeb.Layouts do
               </.link>
             </div>
           </div>
-          <button
+          <.link
             id="nav-account-button"
-            type="button"
-            data-sidebar-expand="#theme-toggle button"
+            navigate={~p"/account"}
             aria-label="Account"
             class="group/toggle relative hidden size-10 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground collapsed:grid"
           >
             <.icon name="hero-user-circle" class="size-5" />
             <.rail_tip>Account</.rail_tip>
-          </button>
+          </.link>
           <button
             id="nav-collapse"
             type="button"

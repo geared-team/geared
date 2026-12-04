@@ -37,10 +37,11 @@ defmodule GearedWeb.AccountLiveTest do
     assert {:ok, _stamp} = Accounts.ingest_stamp(bo_token)
   end
 
-  test "the sidebar email opens the account page", %{conn: conn} do
+  test "the sidebar email and the account icon open the account page", %{conn: conn} do
     conn = log_in_user(conn, user_fixture(email: "ana@example.com"))
     {:ok, lv, _html} = live(conn, ~p"/setup")
     assert has_element?(lv, ~s(#current-user[href="/account"]), "ana@example.com")
+    assert has_element?(lv, ~s(#nav-account-button[href="/account"]))
   end
 
   test "a server without people has no person tokens and points to the org token", %{conn: conn} do
