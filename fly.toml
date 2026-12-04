@@ -13,8 +13,11 @@ kill_timeout = 60
 
 [build]
 
+# A concurrent index build scans all of events, which can take longer than
+# the default limit of 5 minutes for the release command.
 [deploy]
   release_command = "/app/bin/migrate"
+  release_command_timeout = "20m"
 
 [env]
   PHX_HOST = "app.geared.team"
