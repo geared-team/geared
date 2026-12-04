@@ -77,7 +77,8 @@ defmodule GearedWeb.AdminLiveTest do
     assert managed["env"]["OTEL_EXPORTER_OTLP_HEADERS"] ==
              "Authorization=Bearer <org or team token>"
 
-    assert Map.keys(managed["hooks"]) == Map.keys(snippet_json(setup, "#claude-hooks pre")["hooks"])
+    assert Map.keys(managed["hooks"]) ==
+             Map.keys(snippet_json(setup, "#claude-hooks pre")["hooks"])
 
     html = lv |> form("#token-form", token: %{name: "laptops"}) |> render_submit()
     [token] = Regex.run(~r/gt_[A-Za-z0-9_-]+/, html)
