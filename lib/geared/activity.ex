@@ -69,8 +69,8 @@ defmodule Geared.Activity do
   @doc """
   Inserts rows into `schema` and returns the number of inserted rows.
   Only the attributes on the allowlist stay (`Geared.Ingest.Attributes`).
-  A row with a known `source_key` is
-  skipped, so a second insert of the same rows inserts nothing. The facts
+  A row with a known `source_key` or `record_hash` is skipped, so a second
+  insert of the same rows inserts nothing. The facts
   of the sessions of the rows (`Geared.Activity.SessionFacts`) follow, and
   the sessions go to the rollup queue (`Geared.Rollups`), in the same
   transaction.
@@ -79,7 +79,8 @@ defmodule Geared.Activity do
     {:ok, count} =
       Repo.transaction(fn ->
         count =
-          rows
+          schema
+          |> new_rows(rows)
           |> Enum.map(fn row ->
             Map.update!(row, :attributes, &Geared.Ingest.Attributes.take/1)
           end)
@@ -100,6 +101,29 @@ defmodule Geared.Activity do
       end)
 
     count
+  end
+
+  # The rows without a stored `record_hash` (`Geared.Ingest.put_hashes/1`),
+  # each hash once. The hash has a plain index, not a unique one: an
+  # exporter sends a batch again seconds after the first one, when its rows
+  # are stored, and a unique index would make concurrent inserts of the
+  # same rows wait for each other.
+  defp new_rows(schema, rows) do
+    {hashed, other} = Enum.split_with(rows, &is_integer(&1[:record_hash]))
+    hashes = Enum.map(hashed, & &1.record_hash)
+
+    stored =
+      if hashes == [],
+        do: MapSet.new(),
+        else:
+          from(r in schema, where: r.record_hash in ^hashes, select: r.record_hash)
+          |> Repo.all()
+          |> MapSet.new()
+
+    hashed
+    |> Enum.reject(&MapSet.member?(stored, &1.record_hash))
+    |> Enum.uniq_by(& &1.record_hash)
+    |> Enum.concat(other)
   end
 
   # A link row of a Codex subagent thread changes the main session of the

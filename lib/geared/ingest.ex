@@ -420,7 +420,41 @@ defmodule Geared.Ingest do
         "logs" -> body |> Otlp.events() |> Enum.map(&Normalize.event/1)
       end
 
-    {schema(signal), Enum.map(rows, &stamp(&1, stamp))}
+    {schema(signal), rows |> Enum.map(&stamp(&1, stamp)) |> put_hashes()}
+  end
+
+  @stored ~w(name instrument temporality session_id start_time time value count attributes)a
+
+  @doc """
+  Gives each OTLP row a `record_hash`, so a payload that arrives twice adds
+  its rows once (`Geared.Activity.insert/2`). An exporter sends a batch
+  again after a timeout or a network error, also when Geared stored the
+  first one. The second batch has the same records.
+
+  The hash reads the name, the session, the times, the value and all
+  attributes as they arrived, after the stamp. The attributes that Geared
+  drops, such as `event.sequence`, keep two records apart that have the
+  same stored fields. Two equal records in one payload get different
+  hashes from their place in the payload, so both stay. `derive/1` reads
+  the stored payload without the dropped attributes, so it gives other
+  hashes: run it only for a payload without rows.
+  """
+  def put_hashes(rows) do
+    {rows, _seen} =
+      Enum.map_reduce(rows, %{}, fn row, seen ->
+        fields = Map.take(row, @stored)
+        n = Map.get(seen, fields, 0)
+        {Map.put(row, :record_hash, record_hash({fields, n})), Map.put(seen, fields, n + 1)}
+      end)
+
+    rows
+  end
+
+  defp record_hash(term) do
+    <<hash::signed-64, _::binary>> =
+      :crypto.hash(:sha256, :erlang.term_to_binary(term, [:deterministic]))
+
+    hash
   end
 
   defp schema("metrics"), do: MetricPoint

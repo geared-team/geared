@@ -3,11 +3,11 @@ defmodule Geared.IngestTest do
   @moduletag :capture_log
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias Geared.Activity.Event
+  alias Geared.Activity.{Event, MetricPoint}
   alias Geared.Ingest
   alias Geared.Ingest.Payload
 
-  import Geared.Fixtures, only: [request_log: 1]
+  import Geared.Fixtures, only: [otlp: 1, request_log: 1]
 
   # The error as Postgrex makes it from the SQLSTATE of the server.
   defp postgres_error(sqlstate),
@@ -51,5 +51,97 @@ defmodule Geared.IngestTest do
     assert_receive :released, 5_000
     assert %Payload{} = Ingest.ingest("logs", body)
     assert Repo.aggregate(Event, :count) == 1
+  end
+
+  test "a payload that arrives twice adds its rows once" do
+    for {signal, fixture, schema} <- [
+          {"logs", "claude_logs", Event},
+          {"metrics", "claude_metrics", MetricPoint},
+          {"logs", "codex_logs", Event},
+          {"metrics", "codex_metrics", MetricPoint}
+        ] do
+      body = otlp(fixture)
+      Ingest.ingest(signal, body)
+      count = Repo.aggregate(schema, :count)
+      assert count > 0
+
+      Ingest.ingest(signal, body)
+      assert Repo.aggregate(schema, :count) == count, fixture
+    end
+  end
+
+  test "rows that differ only in an attribute that Geared drops stay apart" do
+    point = fn language ->
+      %{
+        "attributes" => [
+          %{"key" => "decision", "value" => %{"stringValue" => "accept"}},
+          %{"key" => "language", "value" => %{"stringValue" => language}}
+        ],
+        "timeUnixNano" => "1764000000000000000",
+        "asInt" => "1"
+      }
+    end
+
+    body = %{
+      "resourceMetrics" => [
+        %{
+          "resource" => %{
+            "attributes" => [%{"key" => "session.id", "value" => %{"stringValue" => "s1"}}]
+          },
+          "scopeMetrics" => [
+            %{
+              "metrics" => [
+                %{
+                  "name" => "claude_code.code_edit_tool.decision",
+                  "sum" => %{
+                    "aggregationTemporality" => 1,
+                    "dataPoints" => [point.("Elixir"), point.("Rust")]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+
+    Ingest.ingest("metrics", body)
+    Ingest.ingest("metrics", body)
+    assert Repo.aggregate(MetricPoint, :count) == 2
+
+    # The same record in another payload, with another dropped attribute.
+    [rm] = body["resourceMetrics"]
+
+    other =
+      put_in(
+        body["resourceMetrics"],
+        [
+          update_in(
+            rm,
+            ["scopeMetrics", Access.at(0), "metrics", Access.at(0), "sum", "dataPoints"],
+            fn _ -> [point.("Go")] end
+          )
+        ]
+      )
+
+    Ingest.ingest("metrics", other)
+    assert Repo.aggregate(MetricPoint, :count) == 3
+
+    # Two equal records in one payload both stay.
+    twice =
+      put_in(
+        body["resourceMetrics"],
+        [
+          update_in(
+            rm,
+            ["scopeMetrics", Access.at(0), "metrics", Access.at(0), "sum", "dataPoints"],
+            fn _ -> [point.("Zig"), point.("Zig")] end
+          )
+        ]
+      )
+
+    Ingest.ingest("metrics", twice)
+    Ingest.ingest("metrics", twice)
+    assert Repo.aggregate(MetricPoint, :count) == 5
   end
 end

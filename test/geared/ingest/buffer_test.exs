@@ -59,7 +59,10 @@ defmodule Geared.Ingest.BufferTest do
     stuck =
       Ingest.prepare("logs", request_log("stuck-#{System.unique_integer([:positive])}"), %{})
 
-    good = item()
+    # The good body has its own request ID: other async tests hold the
+    # request rows of the fixtures, and the lock timeout below would end
+    # its wait too.
+    good = Ingest.prepare("logs", request_log("good-#{System.unique_integer([:positive])}"), %{})
 
     # Another transaction holds the request row of the stuck body, so its
     # insert waits and Postgres ends the wait with lock_not_available.

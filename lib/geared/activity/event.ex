@@ -24,6 +24,7 @@ defmodule Geared.Activity.Event do
     field :payload_id, :id
     field :source, :string, default: "otel"
     field :source_key, :string
+    field :record_hash, :integer
     field :agent, :string
     field :name, :string
     field :kind, :string
