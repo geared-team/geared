@@ -83,7 +83,8 @@ defmodule GearedWeb.HomeLive do
           period: fn -> Analytics.period(filters) end,
           extras: fn -> Review.extras(filters) end,
           synced: fn -> GearedWeb.Freshness.pull_requests() end,
-          no_data?: fn -> is_nil(Analytics.first_time()) end
+          no_data?: fn -> is_nil(Analytics.first_time()) end,
+          me_seen?: fn -> me_seen?(socket.assigns.current_scope) end
         })
       )
 
@@ -100,6 +101,7 @@ defmodule GearedWeb.HomeLive do
     |> assign(Map.take(first, [:alerts]))
     |> assign(
       no_data?: first.no_data?,
+      connect_me?: not first.no_data? and not first.me_seen?,
       synced: first.synced,
       review: review,
       overall: Answers.overall(overview.total, review.answers),
@@ -216,6 +218,13 @@ defmodule GearedWeb.HomeLive do
       <.card :if={@no_data?} id="connect-first" title="No agent data yet">
         <p class="text-sm">
           Connect your laptop to see its first agent session here. It takes a token and one command.
+          <.link navigate={~p"/setup"} class="font-medium underline">Connect this laptop</.link>
+        </p>
+      </.card>
+
+      <.card :if={@connect_me?} id="connect-me" title="Connect your laptop">
+        <p class="text-sm">
+          Geared has no agent session from you yet. Connect your laptop to see your own sessions next to the others. It takes a token and one command.
           <.link navigate={~p"/setup"} class="font-medium underline">Connect this laptop</.link>
         </p>
       </.card>
@@ -551,4 +560,8 @@ defmodule GearedWeb.HomeLive do
 
   defp signal_color(:better), do: "text-success"
   defp signal_color(_tone), do: "text-destructive"
+
+  # A server without people has no person to connect.
+  defp me_seen?(%{user: %{email: email}}), do: Activity.person_seen?(email)
+  defp me_seen?(_scope), do: true
 end

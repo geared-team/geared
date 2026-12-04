@@ -335,6 +335,17 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, ~s(#connect-first a[href="/setup"]))
   end
 
+  test "a person without agent sessions is asked to connect their laptop", %{conn: conn} do
+    bo = Geared.AccountsFixtures.user_fixture(role: "member", email: "bo@acme.dev")
+    {:ok, view, _html} = live(log_in_user(conn, bo), ~p"/")
+    assert has_element?(view, ~s(#connect-me a[href="/setup"]))
+    refute has_element?(view, "#connect-first")
+
+    ana = Geared.AccountsFixtures.user_fixture(role: "member", email: "ana@acme.dev")
+    {:ok, view, _html} = live(log_in_user(build_conn(), ana), ~p"/")
+    refute has_element?(view, "#connect-me")
+  end
+
   test "people link to a page for each person with their coaching summary", %{conn: conn} do
     {:ok, people, _html} = live(conn, ~p"/adoption")
     assert has_element?(people, ~s(a[href^="/people/ana"]))
