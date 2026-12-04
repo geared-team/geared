@@ -450,6 +450,32 @@ defmodule Geared.RollupsTest do
     assert_same(late, windows(base))
   end
 
+  test "a newer version of the definitions starts a new build of the history once" do
+    Repo.query!("UPDATE rollup_state SET backfill_before = NULL WHERE id = 1")
+
+    # Without raw rows, the version changes but no build starts.
+    Repo.query!("UPDATE rollup_state SET version = $1 WHERE id = 1", [Rollups.version() - 1])
+    assert Rollups.upgrade()
+    assert Rollups.backfilled?()
+
+    Ingest.ingest("logs", Geared.Fixtures.otlp("claude_logs"))
+    refute Rollups.upgrade()
+    assert Rollups.backfilled?()
+
+    Repo.query!("UPDATE rollup_state SET version = $1 WHERE id = 1", [Rollups.version() - 1])
+    assert Rollups.upgrade()
+    assert DateTime.compare(Rollups.backfill_before(), DateTime.utc_now()) == :gt
+    refute Rollups.upgrade()
+
+    # A release with an older version does not start a build.
+    Repo.query!("UPDATE rollup_state SET backfill_before = NULL, version = $1 WHERE id = 1", [
+      Rollups.version() + 1
+    ])
+
+    refute Rollups.upgrade()
+    assert Rollups.backfilled?()
+  end
+
   test "pages read whole UTC days from session_days, and queued sessions from raw rows" do
     day =
       DateTime.utc_now() |> DateTime.add(-4 * 86_400) |> Rollups.floor_hour() |> Map.put(:hour, 0)

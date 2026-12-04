@@ -767,6 +767,43 @@ defmodule Geared.Rollups do
     end)
   end
 
+  @version 1
+
+  @doc """
+  The version of the rollup definitions: the builders, the tool categories,
+  the timing limits and the savings rules. Increase it in the change that
+  changes the stored rows.
+  """
+  def version, do: @version
+
+  @doc """
+  Starts a new build of the history when the stored rows come from an older
+  version of the definitions (`version/0`): it sets `backfill_before` to the
+  next hour and stores the version, under the rollup lock. Only a release
+  with a greater version starts a build. So during a rolling deploy, a node
+  of the older release does not start one, and it does not build days with
+  its old definitions. Returns true when it started a build, or nil when
+  another process holds the lock.
+  """
+  def upgrade do
+    locked(fn ->
+      %{num_rows: rows} =
+        Repo.query!(
+          """
+          UPDATE rollup_state SET version = $1,
+            backfill_before = CASE
+              WHEN EXISTS (SELECT 1 FROM events) OR EXISTS (SELECT 1 FROM metric_points)
+              THEN date_trunc('hour', now() AT TIME ZONE 'UTC') + interval '1 hour'
+              ELSE backfill_before END
+          WHERE id = 1 AND version < $1
+          """,
+          [@version]
+        )
+
+      rows == 1
+    end)
+  end
+
   # Runs `fun` in a transaction that holds the rollup lock, so only one
   # process writes rollup rows, also with more than one node. Returns nil
   # when another process holds the lock.

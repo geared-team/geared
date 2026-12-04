@@ -1,7 +1,9 @@
 defmodule Geared.Rollups.Worker do
   @moduledoc """
   The one process that writes rollup rows (`Geared.Rollups`). Each tick
-  builds the rows with estimated costs again after a price change
+  starts a new build of the history after a change of the definitions
+  (`Geared.Rollups.upgrade/0`), builds the rows with estimated costs again
+  after a price change
   (`Geared.Rollups.reprice/0`), refreshes the queued sessions, then builds
   one day of history while the backfill is not done.
 
@@ -43,6 +45,7 @@ defmodule Geared.Rollups.Worker do
 
     next =
       try do
+        Rollups.upgrade()
         Rollups.reprice()
         Rollups.run()
         next_tick(Rollups.backfill(), System.monotonic_time(:millisecond) - started, interval)

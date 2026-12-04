@@ -31,6 +31,7 @@ Geared is an open source, self-hosted Phoenix app. It measures AI coding agents 
 - Write the README and the docs in ASD-STE100. Change the README in the same commit as the behavior that it describes.
 - Do not use stubs, fakes or mocks in tests. Keep the logic in pure functions, and test them with real data and recorded fixtures. Test against real services only in tests tagged `:external`. Run them with `mix test --include external`.
 - Test only where a bug matters: branches, parsing, transformations and business rules.
+- When a change alters the stored rollup rows, increase `Geared.Rollups.version/0` in the same commit. Do not write a migration that sets `rollup_state.backfill_before` (see `docs/rollups.md`, section 9).
 
 # Phoenix and Elixir guidelines
 
