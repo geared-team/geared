@@ -146,7 +146,7 @@ defmodule GearedWeb.AdminLive do
         Admin
         <:line>People</:line>
         <:subtitle>
-          Invite people by email. Admins and leads see every person. A member sees the org totals and their own person page.
+          Admins and leads see every person. A member sees the org totals and their own page.
         </:subtitle>
       </.page_header>
 
@@ -271,13 +271,7 @@ defmodule GearedWeb.AdminLive do
 
       <.card id="tokens" title="Ingest tokens">
         <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
-          Agents send a token in <code>Authorization: Bearer &lt;token&gt;</code>. After the first token, Geared refuses data without a valid token, also when you revoke all tokens. Make an org token here for a rollout to many laptops (see below). Each person can make their own token on the setup page: a person token puts the email of its person on every row, whatever
-          <code>user.email</code>
-          the agent sends. An org token keeps the email that the agent sends.
-          <span :if={@teams != []}>
-            A token with a team puts its data in that team, whatever <code>team.name</code>
-            the agent sends.
-          </span>
+          Org and team tokens are for a rollout to many laptops. People make their own tokens on the setup page. After the first token, Geared refuses data without one.
         </p>
 
         <div
@@ -354,18 +348,15 @@ defmodule GearedWeb.AdminLive do
 
       <.card id="rollout" title="Roll out to many laptops">
         <p class="max-w-3xl text-sm text-muted-foreground">
-          Use an org token or a team token here, never a person token: a person token puts the email of its person on the data of every machine. Each person connects their own laptop on the setup page.
+          Use an org or team token here, never a person token.
         </p>
 
-        <h3 class="mt-4 text-sm font-semibold">Claude Code: managed settings</h3>
+        <h3 class="mt-4 text-sm font-semibold">Claude Code: managed-settings.json</h3>
         <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-          IT deploys the <code>env</code>
-          and <code>hooks</code>
-          blocks in <code>managed-settings.json</code>:
-          <code>/Library/Application Support/ClaudeCode/</code>
-          on macOS, <code>/etc/claude-code/</code>
-          on Linux, <code>C:\Program Files\ClaudeCode\</code>
-          on Windows. A user cannot override managed settings from their own settings files. The hooks need the Geared client on each machine.
+          In <code>/Library/Application Support/ClaudeCode/</code>
+          (macOS), <code>/etc/claude-code/</code>
+          (Linux) or <code>C:\Program Files\ClaudeCode\</code>
+          (Windows). Each machine also needs the Geared client.
         </p>
         <pre
           id="claude-managed"
@@ -374,29 +365,23 @@ defmodule GearedWeb.AdminLive do
 
         <h3 class="mt-4 text-sm font-semibold">Cursor: team export</h3>
         <p id="cursor-export" class="mt-1 max-w-3xl text-sm text-muted-foreground">
-          On the Enterprise plan, a Cursor admin can turn on the OpenTelemetry export in the Cursor team settings. Point it at
+          Enterprise plan: in the Cursor team settings, point the OpenTelemetry export at
           <code>{@url}</code>
-          with an org token or a team token as the bearer header. Then Geared reads the tokens of each request and estimates the cost from the list prices. Without the export, Geared shows Cursor sessions without tokens or cost.
+          with an org or team token as the bearer header. It adds tokens and cost.
         </p>
       </.card>
 
       <.card id="github" title="Link pull requests">
         <p class="max-w-3xl text-sm text-muted-foreground">
-          Geared reads the linked pull requests from GitHub, read-only. Give it a token that can read pull requests and contents. Set the variable before <code>docker compose up -d</code>, which starts Geared again with it.
+          Set this variable on the server and start Geared again. The token needs read access to pull requests and contents.
         </p>
         <pre class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>GEARED_GITHUB_TOKEN=&lt;a token that can read pull requests&gt;</code></pre>
       </.card>
 
       <.card :if={@data_teams != []} id="data-teams" title="Team names in your data">
         <p class="mb-3 text-sm text-muted-foreground">
-          Teams are off, so the pages show the whole org. Create these teams to turn on the team filter and the team breakdowns.
+          Create these teams to turn on the team filter and breakdowns. A team gets every session that carries its name.
         </p>
-        <details class="mb-4 text-sm text-muted-foreground">
-          <summary class="cursor-pointer">How a team gets its data</summary>
-          <p class="mt-2 max-w-3xl">
-            A team gets every session that carries its name, from the agent or from the ingest token. You do not need to add people to the team. Add a person to a team only to show them in its roster before they send data.
-          </p>
-        </details>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
@@ -448,7 +433,7 @@ defmodule GearedWeb.AdminLive do
 
       <.card id="teams" title="Teams (optional)" class="max-w-3xl">
         <p class="mb-3 text-sm text-muted-foreground">
-          Teams add a team filter and team breakdowns to the pages. They show after you add a team here or put a person in a team.
+          Teams add a team filter and breakdowns to the pages.
         </p>
         <.form for={@team_form} id="team-form" phx-submit="create_team" class="flex items-end gap-2">
           <div class="flex-1">
