@@ -9,6 +9,9 @@ defmodule Geared.Ingest.Buffer do
     It runs in a task, so the buffer takes new bodies while it stores.
   - A flush that fails keeps its bodies, and the next flush tries them
     again. The bodies wait in memory while the database is slow or down.
+    A body that Postgres refuses with a transient error gets
+    `max_tries` tries (`Geared.Ingest.store/2`), so it cannot block the
+    bodies behind it.
   - The buffer holds at most 50,000 rows. When it is full, `push/2` returns
     `{:error, :full}` and the endpoint answers 503 with `Retry-After`, so
     the agent sends the data again later.
@@ -130,6 +133,9 @@ defmodule Geared.Ingest.Buffer do
 
   defp rows(item), do: max(length(item.rows), 1)
 
+  # `max_tries` (`Geared.Ingest.store/2`) when the options set it.
+  defp store_opts(state), do: state.opts |> Map.take([:max_tries]) |> Map.to_list()
+
   defp pending(state), do: state.rows - Enum.sum_by(state.inflight, &rows/1)
 
   # One flush at a time, of at most `batch_rows` rows (and at least one
@@ -137,7 +143,11 @@ defmodule Geared.Ingest.Buffer do
   # oldest first.
   defp start_flush(%{task: nil, items: [_ | _]} = state) do
     {batch, rest} = take_batch(state)
-    task = Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn -> Ingest.store(batch) end)
+    opts = store_opts(state)
+
+    task =
+      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn -> Ingest.store(batch, opts) end)
+
     %{state | task: task, inflight: batch, items: rest}
   end
 
@@ -199,7 +209,7 @@ defmodule Geared.Ingest.Buffer do
 
   defp flush_now(state) do
     {batch, rest} = take_batch(state)
-    state = done(%{state | inflight: batch, items: rest}, Ingest.store(batch))
+    state = done(%{state | inflight: batch, items: rest}, Ingest.store(batch, store_opts(state)))
 
     if state.items == rest,
       do: flush_now(state),

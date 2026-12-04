@@ -7,6 +7,8 @@ defmodule Geared.IngestTest do
   alias Geared.Ingest
   alias Geared.Ingest.Payload
 
+  import Geared.Fixtures, only: [request_log: 1]
+
   # The error as Postgrex makes it from the SQLSTATE of the server.
   defp postgres_error(sqlstate),
     do: Postgrex.Error.exception(postgres: %{code: sqlstate, severity: "ERROR", message: "x"})
@@ -24,26 +26,7 @@ defmodule Geared.IngestTest do
   end
 
   test "a payload whose rows meet a transient error keeps its rows for the next try" do
-    request = "lock-#{System.unique_integer([:positive])}"
-    attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
-
-    body = %{
-      "resourceLogs" => [
-        %{
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
-                  "body" => %{"stringValue" => "claude_code.api_request"},
-                  "attributes" => [attr.("session.id", request), attr.("request_id", request)]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    }
+    body = request_log("lock-#{System.unique_integer([:positive])}")
 
     # Another transaction holds the request row, so the insert waits for it
     # and Postgres ends the wait with lock_not_available.

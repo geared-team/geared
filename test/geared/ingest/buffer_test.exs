@@ -41,7 +41,8 @@ defmodule Geared.Ingest.BufferTest do
   end
 
   test "a flush that waits for the database keeps the bodies, and the next flush stores them" do
-    buffer = start_buffer([])
+    # A database that does not answer does not use up the tries.
+    buffer = start_buffer(max_tries: 1)
     Buffer.push(buffer, item())
 
     # The test holds the shared connection, so the store of the buffer waits
@@ -51,6 +52,48 @@ defmodule Geared.Ingest.BufferTest do
 
     assert :ok = Buffer.flush(buffer)
     assert Repo.aggregate(Payload, :count) == 1
+    assert Repo.aggregate(Event, :count) == length(item().rows)
+  end
+
+  test "a body that Postgres keeps refusing does not block the bodies behind it" do
+    stuck =
+      Ingest.prepare("logs", request_log("stuck-#{System.unique_integer([:positive])}"), %{})
+
+    good = item()
+
+    # Another transaction holds the request row of the stuck body, so its
+    # insert waits and Postgres ends the wait with lock_not_available.
+    test = self()
+
+    holder =
+      spawn_link(fn ->
+        owner = Sandbox.start_owner!(Repo)
+        Ingest.store([stuck])
+        send(test, :held)
+        receive do: (:release -> Sandbox.stop_owner(owner))
+        send(test, :released)
+      end)
+
+    assert_receive :held, 5_000
+    Repo.query!("SET LOCAL lock_timeout = '50ms'")
+    buffer = start_buffer(max_tries: 3)
+    Buffer.push(buffer, stuck)
+    Buffer.push(buffer, good)
+
+    assert {:error, :unavailable} = Buffer.flush(buffer)
+    assert Repo.aggregate(Payload, :count) == 1
+    assert Repo.aggregate(Event, :count) == length(good.rows)
+
+    assert {:error, :unavailable} = Buffer.flush(buffer)
+    assert Repo.aggregate(Payload, :count) == 1
+
+    # The third try is the last: the stuck body keeps its payload without rows.
+    assert :ok = Buffer.flush(buffer)
+    assert Repo.aggregate(Payload, :count) == 2
+    assert Repo.aggregate(Event, :count) == length(good.rows)
+
+    send(holder, :release)
+    assert_receive :released, 5_000
   end
 
   test "a stop stores what the buffer holds, batch after batch" do

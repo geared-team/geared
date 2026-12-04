@@ -41,7 +41,7 @@ Date: 2026-12-03. Claude Code 2.1.335 and geared-cli 0.2.0, `claude -p` in a scr
 2. OpenTelemetry: `tool_result` and `tool_decision` have the tool name `mcp_tool`. With `OTEL_LOG_TOOL_DETAILS=1`, `tool_parameters` has `mcp_server_name` and `mcp_tool_name`. Geared makes the same name from the hook and from OpenTelemetry.
 3. Custom agent: the hooks send `agent_type: "notes-checker"`. The requests of the subagent have `query_source: "agent:custom"` and `agent.name: "notes-checker"`, so the toolset page shows the real name.
 4. `geared_context` at the end of each turn: server `spike`, 83 listed tools, 1 loaded tool, 1,333 listed bytes, 6,215 loaded bytes, deferred.
-5. OpenTelemetry also sends `mcp_server_connection` with `status` (`connected`, `disconnected`), `transport_type`, `server_name` and `duration_ms`. Geared drops this event today.
+5. OpenTelemetry also sends `mcp_server_connection` with `status` (`connected`, `disconnected`), `transport_type`, `server_name` and `duration_ms`. Geared stores it as the event kind `mcp_connection` (6ee8707), and the toolset page shows the failed connections of each server.
 
 Codex 0.171.0, `codex exec` without hooks:
 

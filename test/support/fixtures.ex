@@ -6,6 +6,7 @@ defmodule Geared.Fixtures do
   the official OpenTelemetry protobuf library, and `name.pb.json` is that
   library's decode of `name.pb`.
 
+  `request_log/1` is a logs body with one model request.
   `pull_request!/1` stores a pull request as the GitHub sync does.
   `week_of_work/4` stores one team week for the change impact.
   """
@@ -15,6 +16,29 @@ defmodule Geared.Fixtures do
   def otlp(name), do: "#{@dir}/#{name}.json" |> File.read!() |> Jason.decode!()
   def protobuf(name), do: File.read!("#{@dir}/#{name}.pb")
   def protobuf_reference(name), do: "#{@dir}/#{name}.pb.json" |> File.read!() |> Jason.decode!()
+
+  @doc "An OTLP/JSON logs body with one Claude Code model request, for the request id."
+  def request_log(request) do
+    attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
+
+    %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [attr.("session.id", request), attr.("request_id", request)]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  end
 
   @doc "Stores a pull request through `Geared.Outcomes.upsert/1` and returns it."
   def pull_request!(attrs) do

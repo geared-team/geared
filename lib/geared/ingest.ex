@@ -31,12 +31,14 @@ defmodule Geared.Ingest do
   alias Geared.Activity.{Event, MetricPoint}
   alias Geared.Ingest.{Attributes, Buffer, Hook, Normalize, Otlp, Payload, Protobuf}
 
+  @max_tries 10
+
   @doc """
   Stores an OTLP body in the OTLP/JSON shape and derives its rows, in the
   request. Returns the payload. The OTLP endpoints use `accept/3`.
   """
   def ingest(signal, body, stamp \\ %{}) when signal in ["metrics", "logs"] and is_map(stamp) do
-    case signal |> prepare(body, stamp) |> store_item() do
+    case signal |> prepare(body, stamp) |> store_item(@max_tries) do
       {:ok, payload} ->
         Activity.broadcast(signal)
         payload
@@ -44,7 +46,7 @@ defmodule Geared.Ingest do
       :dropped ->
         nil
 
-      :retry ->
+      _waits ->
         raise DBConnection.ConnectionError, "The database did not store the payload. Try again."
     end
   end
@@ -87,7 +89,14 @@ defmodule Geared.Ingest do
           {schema(signal), []}
       end
 
-    %{signal: signal, body: scrub(signal, body), stamp: stamp, schema: schema, rows: rows}
+    %{
+      signal: signal,
+      body: scrub(signal, body),
+      stamp: stamp,
+      schema: schema,
+      rows: rows,
+      tries: 0
+    }
   end
 
   @doc """
@@ -97,14 +106,21 @@ defmodule Geared.Ingest do
   for the database, so the caller can try them again: `[]` when all are
   stored.
 
-  When the batch fails with an error that is not transient (`transient?/1`),
-  each item is stored on its own (`store_item/1`), so one bad item does not lose or
-  block the others. Each item is stored in one step, so an item is never
-  stored twice.
-  """
-  def store([]), do: []
+  When the database does not answer, all items wait. When the batch fails
+  with any other error, each item is stored on its own (`store_item/2`), so
+  one bad item does not lose or block the others. Each item is stored in one
+  step, so an item is never stored twice.
 
-  def store(items) do
+  An item that Postgres refuses with a transient error (`transient?/1`)
+  waits for the next try. After `max_tries` such tries (default
+  #{@max_tries}), the item is a fault: it keeps its payload without rows,
+  else it is dropped. A database that does not answer does not count as a
+  try, so an outage never drops an item.
+  """
+  def store(items, opts \\ [])
+  def store([], _opts), do: []
+
+  def store(items, opts) do
     {hooks, otlp} = Enum.split_with(items, &(&1.signal == "hook"))
 
     Repo.transaction(fn ->
@@ -116,32 +132,34 @@ defmodule Geared.Ingest do
     []
   rescue
     # The transaction stored nothing.
-    e ->
-      if transient?(e) do
-        items
-      else
-        Logger.warning(
-          "Could not store a batch of #{length(items)} payloads: #{Exception.message(e)}"
-        )
+    DBConnection.ConnectionError ->
+      items
 
-        store_each(items)
-      end
+    e ->
+      Logger.warning(
+        "Could not store a batch of #{length(items)} payloads: #{Exception.message(e)}"
+      )
+
+      store_each(items, Keyword.get(opts, :max_tries, @max_tries))
   end
 
-  # Stops at the first item that waits for the database, and returns it with
-  # the items after it.
-  defp store_each(items) do
-    {waiting, stored} =
+  # Stores the items one by one. An item that Postgres refuses with a
+  # transient error waits with one more try, and the items after it go on.
+  # When the database does not answer, the rest waits without a try.
+  defp store_each(items, max_tries) do
+    {retry, stored, rest} =
       items
       |> Enum.with_index()
-      |> Enum.reduce_while({[], []}, fn {item, i}, {[], stored} ->
-        if store_item(item) == :retry,
-          do: {:halt, {Enum.drop(items, i), stored}},
-          else: {:cont, {[], [item | stored]}}
+      |> Enum.reduce_while({[], [], []}, fn {item, i}, {retry, stored, []} ->
+        case store_item(item, max_tries) do
+          :wait -> {:halt, {retry, stored, Enum.drop(items, i)}}
+          :retry -> {:cont, {[%{item | tries: item.tries + 1} | retry], stored, []}}
+          _stored_or_dropped -> {:cont, {retry, [item | stored], []}}
+        end
       end)
 
     broadcast(stored)
-    waiting
+    Enum.reverse(retry, rest)
   end
 
   defp insert_otlp([]), do: :ok
@@ -217,10 +235,12 @@ defmodule Geared.Ingest do
   # An item with its rows, else its payload alone, so `derive/1` can run
   # again later, else nothing: an item that does not store at all (such as a
   # string that Postgres refuses) is dropped, so it cannot block the buffer.
-  # Returns `{:ok, payload}`, `:dropped`, or `:retry` after a transient error
-  # (`transient?/1`), so the same item is stored again later with its rows.
-  defp store_item(%{signal: "hook"} = item) do
-    case attempt(fn -> Repo.transaction(fn -> insert_hooks([item]) end) end) do
+  # Returns `{:ok, payload}` or `:dropped`. After a transient error
+  # (`transient?/1`) it returns `:wait` when the database does not answer,
+  # and `:retry` when Postgres refused the item and the item has tries left,
+  # so the same item is stored again later with its rows.
+  defp store_item(%{signal: "hook"} = item, max_tries) do
+    case attempt(fn -> Repo.transaction(fn -> insert_hooks([item]) end) end, item, max_tries) do
       {:error, e} ->
         Logger.error("Dropped hook rows that do not store: #{Exception.message(e)}")
         :dropped
@@ -230,9 +250,9 @@ defmodule Geared.Ingest do
     end
   end
 
-  defp store_item(item) do
-    with {:error, e} <- attempt(fn -> insert_item(item, item.rows) end) do
-      case attempt(fn -> insert_item(item, []) end) do
+  defp store_item(item, max_tries) do
+    with {:error, e} <- attempt(fn -> insert_item(item, item.rows) end, item, max_tries) do
+      case attempt(fn -> insert_item(item, []) end, item, max_tries) do
         {:ok, payload} ->
           Logger.error("Could not derive payload #{payload.id}: #{Exception.message(e)}")
           {:ok, payload}
@@ -244,8 +264,8 @@ defmodule Geared.Ingest do
 
           :dropped
 
-        :retry ->
-          :retry
+        waits ->
+          waits
       end
     end
   end
@@ -261,10 +281,14 @@ defmodule Geared.Ingest do
     payload
   end
 
-  defp attempt(fun) do
+  defp attempt(fun, item, max_tries) do
     {:ok, fun.()}
   rescue
-    e -> if transient?(e), do: :retry, else: {:error, e}
+    DBConnection.ConnectionError ->
+      :wait
+
+    e ->
+      if transient?(e) and item.tries + 1 < max_tries, do: :retry, else: {:error, e}
   end
 
   @transient ~w(deadlock_detected serialization_failure lock_not_available query_canceled)a
@@ -325,7 +349,8 @@ defmodule Geared.Ingest do
       schema: Event,
       rows: rows,
       skills: skills,
-      contexts: contexts
+      contexts: contexts,
+      tries: 0
     }
   end
 
