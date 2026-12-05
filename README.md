@@ -146,6 +146,22 @@ Geared compares the email of a member with `user.email` in the data. The two mus
 
 Without `SMTP_HOST`, production writes each email to the log, with the link. A person who can read the log can log in as the receiver of the email, so set `SMTP_HOST` on a shared server.
 
+The two emails are the invitation and the login email:
+
+- Each email has an HTML part and a plain text part with the same content. The HTML uses tables, inline styles and a system font, so Gmail, Apple Mail and classic Outlook show it correctly. It stays readable in dark mode.
+- The logo comes from `/icon-192.png` on the Geared server. A reader who cannot open the server, for example outside your VPN, sees the email without the logo.
+- The invitation names the admin who sent it. Replies go to that admin.
+- Replies to a login email go to `GEARED_ADMIN_EMAIL`, when it is set.
+- The subject of a login email has the time of the request in `GEARED_TIMEZONE`, for example "Log in to Geared (14:32 UTC)". Gmail then does not put two login emails in one thread, where a person can click an expired link.
+- A magic link opens a page with a "Log in" button. A mail scanner that opens the link does not use it.
+
+To make sure that the emails arrive:
+
+1. Use a `GEARED_MAIL_FROM` address on a domain that you control.
+2. Add SPF and DKIM records for your SMTP server on that domain. Gmail refuses mail that fails both.
+3. Add a DMARC record.
+4. Turn off click tracking and link rewriting on the SMTP server. They change the login links.
+
 ## Connect an agent
 
 Open http://localhost:4000/setup. The page has three steps:

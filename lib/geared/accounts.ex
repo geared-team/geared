@@ -105,11 +105,11 @@ defmodule Geared.Accounts do
 
   @doc """
   Adds a person and sends them a magic link. `url_fun` makes the link URL
-  from the token.
+  from the token. The invitation names `inviter`, the email of the admin.
   """
-  def invite_user(attrs, url_fun) when is_function(url_fun, 1) do
+  def invite_user(attrs, url_fun, inviter \\ nil) when is_function(url_fun, 1) do
     with {:ok, user} <- %User{} |> User.invite_changeset(attrs) |> Repo.insert() do
-      deliver_login_instructions(user, url_fun)
+      deliver_login_instructions(user, url_fun, inviter)
       {:ok, Repo.preload(user, :teams)}
     end
   end
@@ -591,11 +591,11 @@ defmodule Geared.Accounts do
   end
 
   @doc "Delivers the magic link login instructions to the given user."
-  def deliver_login_instructions(%User{} = user, magic_link_url_fun)
+  def deliver_login_instructions(%User{} = user, magic_link_url_fun, inviter \\ nil)
       when is_function(magic_link_url_fun, 1) do
     {encoded_token, user_token} = UserToken.build_email_token(user, "login")
     Repo.insert!(user_token)
-    UserNotifier.deliver_login_instructions(user, magic_link_url_fun.(encoded_token))
+    UserNotifier.deliver_login_instructions(user, magic_link_url_fun.(encoded_token), inviter)
   end
 
   @doc "Deletes the signed token with the given context."

@@ -55,7 +55,9 @@ defmodule GearedWeb.AdminLive do
 
   @impl true
   def handle_event("invite", %{"invite" => params}, socket) do
-    case Accounts.invite_user(params, &url(~p"/users/log-in/#{&1}")) do
+    inviter = socket.assigns.current_scope.user.email
+
+    case Accounts.invite_user(params, &url(~p"/users/log-in/#{&1}"), inviter) do
       {:ok, user} ->
         {:noreply,
          socket
