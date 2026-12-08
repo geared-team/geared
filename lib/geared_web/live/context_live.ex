@@ -154,7 +154,14 @@ defmodule GearedWeb.ContextLive do
           </.card>
         </:loading>
         <Leverage.trim findings={findings} title="What to change">
-          <.savings savings={@savings} thresholds={@thresholds} />
+          <:detail :let={f}>
+            <.saving :if={f[:savings]} rule={f.savings} thresholds={@thresholds} />
+          </:detail>
+          <.savings
+            savings={@savings}
+            thresholds={@thresholds}
+            shown={for f <- findings, f[:savings], do: f.savings.id}
+          />
         </Leverage.trim>
       </.async_result>
 
@@ -201,45 +208,64 @@ defmodule GearedWeb.ContextLive do
     """
   end
 
+  attr :rule, :map, required: true, doc: "a rule of `Geared.Analytics.Savings.estimates/1`"
+  attr :thresholds, :map, required: true, doc: "`Geared.Analytics.Savings.thresholds/0`"
+  attr :title, :boolean, default: false
+
+  # The saving of one rule, with its assumptions and top sessions. A
+  # savings link of another page opens it (`#savings-<rule>`).
+  defp saving(assigns) do
+    ~H"""
+    <div id={"savings-#{@rule.id}"} class="scroll-mt-24 target:bg-muted">
+      <div class="flex items-baseline justify-between gap-3">
+        <span :if={@title} class="text-sm">{rule_title(@rule.id)}</span>
+        <span class="text-sm font-medium tabular-nums text-accent-ink">
+          About {usd(@rule.usd)} in this period, an estimate at list prices
+        </span>
+      </div>
+      <p class="text-xs text-muted-foreground">{sessions_text(@rule.sessions)}</p>
+      <.how id={"savings-#{@rule.id}-how"} summary="Assumptions and sessions">
+        <p>{assumptions(@rule.id, @thresholds)}</p>
+        <ul :if={@rule.top != []} class="mt-2 space-y-1">
+          <li :for={{session, usd} <- @rule.top} class="flex items-center gap-2">
+            <.link
+              navigate={~p"/sessions/#{session}"}
+              class="min-w-0 flex-1 truncate font-mono hover:text-accent-ink"
+            >
+              {session}
+            </.link>
+            <span class="tabular-nums">{usd(usd)}</span>
+          </li>
+        </ul>
+      </.how>
+    </div>
+    """
+  end
+
   attr :savings, :map, required: true, doc: "`Geared.Analytics.Savings.estimates/1`"
   attr :thresholds, :map, required: true, doc: "`Geared.Analytics.Savings.thresholds/0`"
+  attr :shown, :list, default: [], doc: "the rules that a finding above shows already"
 
-  # The savings estimates, one row for each rule. A savings finding links
-  # to the row of its rule (`#savings-<rule>`).
+  # The savings of the rules without a finding, and the total of all rules.
   defp savings(assigns) do
+    assigns =
+      assign(assigns, :others, Enum.reject(assigns.savings.rules, &(&1.id in assigns.shown)))
+
     ~H"""
     <div id="savings" class="mt-4 border-t border-border pt-4">
-      <h3 class="text-sm font-medium">Savings: an estimate at list prices</h3>
-      <p class="text-xs text-muted-foreground">
-        What four changes would have saved in this period. Read the assumptions before you change how people work.
-      </p>
-      <ul class="mt-2 divide-y divide-border">
-        <li
-          :for={rule <- @savings.rules}
-          id={"savings-#{rule.id}"}
-          class="scroll-mt-24 py-2.5 target:bg-muted"
-        >
-          <div class="flex items-baseline justify-between gap-3">
-            <span class="text-sm">{rule_title(rule.id)}</span>
-            <span class="font-semibold tabular-nums">{usd(rule.usd)}</span>
-          </div>
-          <p class="text-xs text-muted-foreground">{sessions_text(rule.sessions)}</p>
-          <.how id={"savings-#{rule.id}-how"} summary="Assumptions and sessions">
-            <p>{assumptions(rule.id, @thresholds)}</p>
-            <ul :if={rule.top != []} class="mt-2 space-y-1">
-              <li :for={{session, usd} <- rule.top} class="flex items-center gap-2">
-                <.link
-                  navigate={~p"/sessions/#{session}"}
-                  class="min-w-0 flex-1 truncate font-mono hover:text-accent-ink"
-                >
-                  {session}
-                </.link>
-                <span class="tabular-nums">{usd(usd)}</span>
-              </li>
-            </ul>
-          </.how>
-        </li>
-      </ul>
+      <div :if={@others != []}>
+        <h3 class="text-sm font-medium">
+          {if @shown == [], do: "Savings", else: "Other savings"}: an estimate at list prices
+        </h3>
+        <p class="text-xs text-muted-foreground">
+          Read the assumptions before you change how people work.
+        </p>
+        <ul class="mt-2 divide-y divide-border">
+          <li :for={rule <- @others} class="py-2.5">
+            <.saving rule={rule} thresholds={@thresholds} title />
+          </li>
+        </ul>
+      </div>
       <p id="savings-combined" class="mt-2 text-sm">
         Together: about <span class="font-medium tabular-nums">{usd(@savings.combined)}</span>.
       </p>

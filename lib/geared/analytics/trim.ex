@@ -405,11 +405,14 @@ defmodule Geared.Analytics.Trim do
   rows of `Geared.Analytics.Skills.list/1`), `overhead`
   (`Skills.overhead/1`), `servers` (`Geared.Analytics.Mcp.unused/1`),
   `server_costs` (the `cost` of `Mcp.context/1`) and `plugins` (the rows
-  of `Plugins.page/1`). The toolset page always
-  shows the finding. `findings/4` (Home and the digest) keeps it only at
+  of `Plugins.page/1`). `kinds` limits the finding to some of "skill",
+  "mcp" and "plugin": each toolset tab names only its own kind. The
+  toolset page always shows the finding. `findings/4` (Home and the digest) keeps it only at
   $1 or more, the floor of the other cost findings.
   """
-  def unused_toolset(filters, loaded \\ %{}) do
+  def unused_toolset(filters, loaded \\ %{}, kinds \\ ~w(skill mcp plugin)) do
+    on? = &(&1 in kinds)
+
     %{
       skills: rows,
       overhead: overhead,
@@ -418,11 +421,19 @@ defmodule Geared.Analytics.Trim do
       plugins: plugin_rows
     } =
       Analytics.concurrently(%{
-        skills: fn -> loaded[:skills] || Skills.list(filters).skills end,
-        overhead: fn -> loaded[:overhead] || Skills.overhead(filters) end,
-        servers: fn -> loaded[:servers] || Mcp.unused(filters) end,
-        server_costs: fn -> loaded[:server_costs] || Mcp.context(filters).cost end,
-        plugins: fn -> loaded[:plugins] || Plugins.page(filters).rows end
+        skills: fn ->
+          if on?.("skill"), do: loaded[:skills] || Skills.list(filters).skills, else: []
+        end,
+        overhead: fn ->
+          if on?.("skill"), do: loaded[:overhead] || Skills.overhead(filters), else: %{}
+        end,
+        servers: fn -> if on?.("mcp"), do: loaded[:servers] || Mcp.unused(filters), else: [] end,
+        server_costs: fn ->
+          if on?.("mcp"), do: loaded[:server_costs] || Mcp.context(filters).cost, else: %{}
+        end,
+        plugins: fn ->
+          if on?.("plugin"), do: loaded[:plugins] || Plugins.page(filters).rows, else: []
+        end
       })
 
     skills = for s <- rows, s.installed > 0 and s.used == 0, do: s.name

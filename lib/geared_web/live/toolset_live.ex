@@ -25,9 +25,12 @@ defmodule GearedWeb.ToolsetLive do
      For skills, a third card has the Skill tool loads and the size of
      each skill text in the context, as the context page showed them.
      Plugins have no charts.
-  4. The tool failure findings (`Geared.Analytics.Trim.tool_failures/2`)
-     and the installed skills and MCP servers that did not run
-     (`Geared.Analytics.Trim.unused_toolset/1`), on every kind.
+  4. The findings of the kind only: the tool failures
+     (`Geared.Analytics.Trim.tool_failures/2`) of the built-in tools on
+     tools and of the MCP tools on MCP servers, and the installed skills,
+     MCP servers or plugins that did not run
+     (`Geared.Analytics.Trim.unused_toolset/3`) on their own tab. Home
+     and the person page show the top findings of all pages.
   5. One `GearedWeb.Table` of the kind, with export and drill links. A
      call count opens its sessions, and a failure count opens
      `/tool-failures` with the same filters.
@@ -400,14 +403,12 @@ defmodule GearedWeb.ToolsetLive do
         now: fn -> Analytics.tool_results(filters) end,
         before: fn -> previous && Analytics.tool_results(previous) end,
         api_errors: fn -> kind == "tool" && Analytics.api_errors(filters) end,
-        unused: fn -> kind in ["tool", "subagent"] && Trim.unused_toolset(filters) end,
         kind: fn -> rows(kind, filters) end
       })
 
     unused =
       if kind in ["skill", "mcp", "plugin"],
-        do: Trim.unused_toolset(filters, loaded(kind, data.kind)),
-        else: data.unused
+        do: Trim.unused_toolset(filters, loaded(kind, data.kind), [kind])
 
     t = table(kind, params)
     {rows, t} = data.kind.rows |> Table.sort(t, columns(kind)) |> Table.slice(t)
@@ -424,6 +425,7 @@ defmodule GearedWeb.ToolsetLive do
       },
       findings:
         data.now
+        |> tab_tools(kind)
         |> Trim.tool_failures(filters)
         |> Kernel.++(List.wrap(unused))
         |> Enum.map(&Leverage.with_range(&1, DateRange.query(range))),
@@ -434,7 +436,15 @@ defmodule GearedWeb.ToolsetLive do
     |> assign_kind(kind, data.kind, filters)
   end
 
-  # The parts of the unused finding (`Trim.unused_toolset/2`) that the
+  # The tool results of a tab: the built-in tools on tools, the MCP tools
+  # (`mcp__<server>__<tool>`) on MCP servers, none on the other tabs.
+  defp tab_tools(rows, "tool"), do: Enum.reject(rows, &mcp_tool?/1)
+  defp tab_tools(rows, "mcp"), do: Enum.filter(rows, &mcp_tool?/1)
+  defp tab_tools(_rows, _kind), do: []
+
+  defp mcp_tool?(%{tool: tool}), do: is_binary(tool) and String.starts_with?(tool, "mcp__")
+
+  # The parts of the unused finding (`Trim.unused_toolset/3`) that the
   # rows of the kind hold already.
   defp loaded("skill", %{skills: page}) do
     %{

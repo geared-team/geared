@@ -213,6 +213,44 @@ defmodule GearedWeb.ToolsetLiveTest do
              "The MCP server linear had the most failures: 2 of 4 calls (50.0%). All MCP servers: 3 of 14 calls failed (21.4%). The MCP server notes failed to connect 3 times for 2 people. 1 installed MCP server was not used."
   end
 
+  test "each tab shows only the findings of its kind", %{conn: conn} do
+    calls = for i <- 1..20, do: {"Bash", i > 5, if(i <= 5, do: "ShellError")}
+    tool_session("f1", "ana@acme.com", calls ++ [{"mcp__github__get_issue", true, nil}])
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "f1",
+        "hook_event_name" => "SessionStart",
+        "geared_config" => %{
+          "mcp_servers" => [
+            %{"name" => "github", "scope" => "user"},
+            %{"name" => "linear", "scope" => "project"}
+          ]
+        }
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-time" => "#{DateTime.to_unix(DateTime.add(DateTime.utc_now(), -3600))}"
+      }
+    )
+
+    {:ok, tools, _html} = live(conn, ~p"/toolset")
+    assert has_element?(tools, "#finding-tool-Bash")
+    refute has_element?(tools, "#finding-unused-toolset")
+
+    {:ok, mcp, _html} = live(conn, ~p"/toolset?kind=mcp")
+    refute has_element?(mcp, "#finding-tool-Bash")
+    assert has_element?(mcp, "#finding-unused-toolset", "1 installed MCP server ran 0 times.")
+
+    {:ok, subagents, _html} = live(conn, ~p"/toolset?kind=subagent")
+    refute has_element?(subagents, "#finding-tool-Bash")
+    refute has_element?(subagents, "#finding-unused-toolset")
+
+    # Home still shows the finding of all kinds.
+    {:ok, home, _html} = live(conn, ~p"/?findings=all")
+    assert has_element?(home, "#finding-tool-Bash")
+  end
+
   test "an installed MCP server without a use shows Not used", %{conn: conn} do
     tool_session("n1", "ana@acme.com", [{"mcp__github__get_issue", true, nil}])
 

@@ -16,7 +16,10 @@ defmodule GearedWeb.PersonLive do
      When it is on, the changes per human hour and the cost per change
      show next to the median of everyone, and the practices next to the
      same median (`Geared.Analytics.Practices`).
-  4. What to change: the findings for the person.
+  4. What to change: the top findings for the person, at most one of each
+     kind, as on the home page (`Geared.Analytics.Trim.focus/1`), with a
+     link to all of them. Each finding also shows on the page that its link
+     opens.
   5. One line with the count of the changes for the person
      (`Geared.Annotations.for_person/2`) and a link to the newest one on
      the Changes page.
@@ -52,7 +55,7 @@ defmodule GearedWeb.PersonLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Accounts, Activity, Analytics, Annotations}
-  alias Geared.Analytics.{People, Practices, SessionList, Skills, Stages, Timeline}
+  alias Geared.Analytics.{People, Practices, SessionList, Skills, Stages, Timeline, Trim}
 
   alias GearedWeb.{
     Charts,
@@ -80,7 +83,7 @@ defmodule GearedWeb.PersonLive do
   def handle_params(%{"person" => person} = params, _uri, socket) do
     authorize(socket, params, :person, fn socket ->
       socket
-      |> assign(outcomes: params["outcomes"] == "1")
+      |> assign(outcomes: params["outcomes"] == "1", all_findings?: params["findings"] == "all")
       |> assign_person(person)
       |> log_view()
       |> load()
@@ -579,7 +582,22 @@ defmodule GearedWeb.PersonLive do
         </div>
       </section>
 
-      <Leverage.trim findings={@findings} title="What to change" synced={@synced} />
+      <Leverage.trim
+        findings={if(@all_findings?, do: @findings, else: Trim.focus(@findings))}
+        title="What to change"
+        synced={@synced}
+      >
+        <.link
+          :if={length(@findings) > length(Trim.focus(@findings))}
+          id="all-findings"
+          patch={Table.with_query(@range, findings: if(!@all_findings?, do: "all"))}
+          class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
+        >
+          {if @all_findings?,
+            do: "Show the top #{length(Trim.focus(@findings))}",
+            else: "See all #{length(@findings)} findings"}
+        </.link>
+      </Leverage.trim>
 
       <p :if={@changes != []} id="person-changes" class="text-sm">
         {changes_for(length(@changes), @who)}. The newest:

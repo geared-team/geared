@@ -38,9 +38,13 @@ defmodule GearedWeb.ContextLiveTest do
     assert has_element?(person, "#finding-savings-model-how", "the saving is an upper bound")
     refute has_element?(person, "#finding-savings-model > div > p", "upper bound")
 
+    # On the context page the saving shows once, under its finding.
     {:ok, context, _html} = live(conn, link)
-    assert has_element?(context, "#savings-model", "$1.25")
+    render_async(context)
+    assert has_element?(context, "#finding-savings-model #savings-model", "$1.25")
     assert has_element?(context, ~s(#savings-model a[href="/sessions/m1"]))
+    refute has_element?(context, "#finding-savings-model-savings")
+    refute has_element?(context, "#savings li #savings-model")
     assert has_element?(context, "#savings-combined", "$1.25")
   end
 

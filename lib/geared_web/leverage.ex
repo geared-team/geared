@@ -54,6 +54,10 @@ defmodule GearedWeb.Leverage do
   attr :synced, :map, default: nil, doc: "the long sessions finding reads merged pull requests"
   slot :inner_block, doc: "content under the findings"
 
+  slot :detail,
+    doc:
+      "content under each finding, in place of the savings link, for the page that holds the savings"
+
   def trim(assigns) do
     ~H"""
     <.card id="trim" title={@title} synced={@synced}>
@@ -66,8 +70,9 @@ defmodule GearedWeb.Leverage do
             <.how :if={f[:more]} id={"finding-#{f.id}-how"} class="mt-1">
               <p>{f.more}</p>
             </.how>
+            {render_slot(@detail, f)}
             <.link
-              :if={f[:savings]}
+              :if={f[:savings] && @detail == []}
               id={"finding-#{f.id}-savings"}
               navigate={f.savings.link}
               class="mt-1 inline-block text-sm font-medium tabular-nums text-accent-ink hover:underline"
