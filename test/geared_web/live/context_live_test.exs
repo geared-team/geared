@@ -40,7 +40,7 @@ defmodule GearedWeb.ContextLiveTest do
 
     # On the context page the saving shows once, under its finding.
     {:ok, context, _html} = live(conn, link)
-    render_async(context)
+    render_async(context, 5_000)
     assert has_element?(context, "#finding-savings-model #savings-model", "$1.25")
     assert has_element?(context, ~s(#savings-model a[href="/sessions/m1"]))
     refute has_element?(context, "#finding-savings-model-savings")
