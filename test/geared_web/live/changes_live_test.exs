@@ -16,6 +16,9 @@ defmodule GearedWeb.ChangesLiveTest do
     ])
 
     {:ok, view, _} = live(conn, ~p"/changes")
+    # The form opens from its button, so the page starts with the changes.
+    refute has_element?(view, "#annotation-form")
+    view |> element("#new-change") |> render_click()
     view |> form("#annotation-form", annotation: %{rollout_kind: "model"}) |> render_change()
     assert has_element?(view, "#rollout-values option[value='claude-sonnet-5-5']")
 
@@ -296,7 +299,7 @@ defmodule GearedWeb.ChangesLiveTest do
 
     test "compares only the data of that person and has no verdict",
          %{conn: conn, anchor: anchor} do
-      {:ok, view, _} = live(conn, ~p"/changes")
+      {:ok, view, _} = live(conn, ~p"/changes?form=new")
       assert has_element?(view, "#person-values option[value='platform@acme.com']")
 
       local = anchor |> DateTime.to_naive() |> NaiveDateTime.to_iso8601()
@@ -347,7 +350,10 @@ defmodule GearedWeb.ChangesLiveTest do
 
       org = Geared.Repo.insert!(%Geared.Annotations.Annotation{at: anchor, title: "New CI"})
       member = Geared.AccountsFixtures.user_fixture(email: "web@acme.com", role: "member")
-      {:ok, view, _} = live(log_in_user(build_conn(), member), ~p"/changes")
+      {:ok, view, _} = live(log_in_user(build_conn(), member), ~p"/changes?form=new")
+      # A member cannot add a change, so the form does not open.
+      refute has_element?(view, "#new-change")
+      refute has_element?(view, "#annotation-form")
 
       assert has_element?(view, "#change-#{org.id}")
       assert has_element?(view, "#changes li", "New CI")
@@ -365,7 +371,7 @@ defmodule GearedWeb.ChangesLiveTest do
   end
 
   test "shows the errors of a change without a title", %{conn: conn} do
-    {:ok, view, _} = live(conn, ~p"/changes")
+    {:ok, view, _} = live(conn, ~p"/changes?form=new")
 
     html =
       view

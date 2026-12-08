@@ -5,6 +5,10 @@ defmodule GearedWeb.ChangesLive do
   `Geared.Annotations.Comparison` has the window rules and
   `Geared.Annotations.Reach` the reach and its gate.
 
+  The page answers one question, so the form to add or edit a change
+  opens only from its button or from Edit (`form=new`, `form=edit`), for
+  the people who manage changes. Saving or Cancel closes it.
+
   The result opens with one status line (`Geared.Annotations.status/4`).
   Below the reach gate, the values and counts show, but the table has no
   color and the weekly impact has no effect.
@@ -46,6 +50,7 @@ defmodule GearedWeb.ChangesLive do
      assign(socket,
        form: to_form(Annotations.change()),
        editing: nil,
+       form_open?: false,
        known: nil,
        timezone: Analytics.timezone()
      )}
@@ -56,7 +61,30 @@ defmodule GearedWeb.ChangesLive do
     days =
       Enum.find(Comparison.days(), 14, &(Integer.to_string(&1) == params["days"]))
 
-    authorize(socket, Map.take(params, ["team"]), :team, &load(&1, params["id"], days))
+    authorize(socket, Map.take(params, ["team"]), :team, fn socket ->
+      socket |> load(params["id"], days) |> open_form(params["form"])
+    end)
+  end
+
+  # The form opens only when asked: "new" for a new change, "edit" for the
+  # selected one. A person who cannot manage changes never sees it.
+  defp open_form(%{assigns: %{manage?: true}} = socket, "new"),
+    do: assign(socket, form_open?: true, editing: nil, form: to_form(Annotations.change()))
+
+  defp open_form(%{assigns: %{manage?: true, selected: %Annotation{} = a}} = socket, "edit"),
+    do: assign(socket, form_open?: true, editing: a, form: to_form(Annotations.change(a)))
+
+  defp open_form(socket, _form),
+    do: assign(socket, form_open?: false, editing: nil, form: to_form(Annotations.change()))
+
+  # The URL of the page for the selected change, without the form.
+  defp page_path(selected, days, changes \\ %{}) do
+    query =
+      %{id: selected && selected.id, days: days}
+      |> Map.merge(changes)
+      |> Map.reject(fn {_k, v} -> is_nil(v) end)
+
+    ~p"/changes?#{query}"
   end
 
   defp load(socket, id, days) do
@@ -186,7 +214,6 @@ defmodule GearedWeb.ChangesLive do
            :info,
            if(socket.assigns.editing, do: "Change saved.", else: "Change added.")
          )
-         |> assign(form: to_form(Annotations.change()), editing: nil)
          |> push_patch(to: ~p"/changes?#{%{id: annotation.id, days: socket.assigns.days}}")}
 
       {:error, changeset} ->
@@ -195,17 +222,18 @@ defmodule GearedWeb.ChangesLive do
   end
 
   def handle_event("edit", _params, socket) do
-    selected = socket.assigns.selected
-
-    if selected && socket.assigns.manage?,
+    if socket.assigns.selected && socket.assigns.manage?,
       do:
-        {:noreply, assign(socket, editing: selected, form: to_form(Annotations.change(selected)))},
+        {:noreply,
+         push_patch(socket,
+           to: page_path(socket.assigns.selected, socket.assigns.days, %{form: "edit"})
+         )},
       else: {:noreply, put_flash(socket, :error, "You cannot change this change.")}
   end
 
-  def handle_event("cancel-edit", _params, socket) do
-    {:noreply, assign(socket, editing: nil, form: to_form(Annotations.change()))}
-  end
+  def handle_event("cancel-edit", _params, socket),
+    do:
+      {:noreply, push_patch(socket, to: page_path(socket.assigns.selected, socket.assigns.days))}
 
   def handle_event("delete", %{"id" => id}, socket) do
     with %{} = annotation <-
@@ -239,8 +267,16 @@ defmodule GearedWeb.ChangesLive do
 
       <div class="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
         <div class="space-y-3">
+          <.button
+            :if={@manage? && !@form_open?}
+            id="new-change"
+            patch={page_path(@selected, @days, %{form: "new"})}
+            variant="primary"
+          >
+            <.icon name="hero-plus-micro" class="size-4" /> Add a change
+          </.button>
           <.card
-            :if={@manage?}
+            :if={@form_open?}
             id="add-change"
             title={if(@editing, do: "Edit the change", else: "Add a change")}
           >
@@ -295,7 +331,6 @@ defmodule GearedWeb.ChangesLive do
                   {if(@editing, do: "Save change", else: "Add change")}
                 </.button>
                 <.button
-                  :if={@editing}
                   id="cancel-edit"
                   type="button"
                   variant="ghost"
