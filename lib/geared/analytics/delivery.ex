@@ -163,7 +163,11 @@ defmodule Geared.Analytics.Delivery do
     first_commit =
       commits |> Enum.group_by(& &1.session_id) |> Map.new(fn {s, cs} -> {s, min_time(cs)} end)
 
-    commit_time = Map.new(commits, &{&1.sha, &1.time})
+    # The same commit can come from two sessions: it counts from its first time.
+    commit_time =
+      Enum.reduce(commits, %{}, fn c, acc ->
+        Map.update(acc, c.sha, c.time, &Enum.min([&1, c.time], DateTime))
+      end)
 
     to_commit =
       for {id, t} <- first_commit, s = sessions[id], do: hours(s.started, t)
