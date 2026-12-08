@@ -187,7 +187,7 @@ defmodule GearedWeb.DashboardLive do
   - `total`: the spend that the shares divide, or nil without shares.
 
   Person, model and team split the spend of the answer (`Analytics.headline/1`). Repository and
-  agent split the whole cost of the sessions with an event in the range
+  agent split the same spend, by the sessions with an event in the range
   (`Geared.Analytics.Delivery.cost_split/1`), and issue the cost of the
   sessions of the agent pull requests (`Outcomes.spend_by_issue/1`). These
   two read data older than the raw rows, as the delivery page does, so all

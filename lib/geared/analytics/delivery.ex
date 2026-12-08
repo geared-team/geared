@@ -16,11 +16,12 @@ defmodule Geared.Analytics.Delivery do
     GitHub repositories.
   - The cost split (`cost_split/1`) by repository and by agent ends with
     the Unassigned spend (`Geared.Analytics.Allocation`): the cost of the
-    sessions without a repository or an agent. The cost of a session is its
-    whole cost, also of the requests before the window, and it is split
-    evenly across the repositories that it worked in
+    sessions without a repository or an agent. The cost of a session is the
+    cost of its requests in the window, as on every other page, and it is
+    split evenly across the repositories that it worked in
     (`Geared.Analytics.Query.split_cost/2`). The rows and Unassigned add up
-    to the cost of all sessions of the window.
+    to the cost of all sessions of the window, and the funnel starts with
+    the same cost, so both match the spend of the answer.
   - A session without hook rows can be a session without the hook. Hook
     coverage compares the sessions with an OpenTelemetry commit count with
     the sessions that also have a hook commit.
@@ -38,7 +39,7 @@ defmodule Geared.Analytics.Delivery do
   def delivery(filters) do
     sessions = sessions(filters)
     ids = Map.keys(sessions)
-    costs = session_costs(ids)
+    costs = costs(sessions, :cost)
     commits = commits(ids)
     links = links(ids)
     prs = prs(Enum.map(links, & &1.url))
@@ -73,8 +74,8 @@ defmodule Geared.Analytics.Delivery do
   def cost_split(filters) do
     sessions = sessions(filters)
     ids = Map.keys(sessions)
-    costs = session_costs(ids)
-    estimates = Geared.Rollups.session_costs(ids, "estimated_cost")
+    costs = costs(sessions, :cost)
+    estimates = costs(sessions, :estimated)
     total = stage(:all, "Sessions", ids, costs).cost || 0.0
     {work, start} = session_repos(commits(ids), links(ids), starts(ids))
     pairs = work ++ start
@@ -221,16 +222,33 @@ defmodule Geared.Analytics.Delivery do
 
   # The sessions with a row in the window. A subagent thread is part of its
   # main session.
+  # The sessions with an event in the window, with the cost of their
+  # requests in the window, the same rows as `Geared.Analytics.headline/1`.
   defp sessions(filters) do
     Rollups.all(
       "session_hours",
       filters,
-      "SELECT root, max(agent) AS agent, min(first) AS started FROM rows WHERE events > 0 GROUP BY root"
+      """
+      SELECT root, max(agent) FILTER (WHERE events > 0) AS agent,
+        min(first) FILTER (WHERE events > 0) AS started,
+        sum(cost) AS cost, sum(estimated_cost) AS estimated
+      FROM rows GROUP BY root HAVING bool_or(events > 0)
+      """
     )
     |> Map.new(
-      &{&1.root, %{agent: &1.agent, started: DateTime.from_naive!(&1.started, "Etc/UTC")}}
+      &{&1.root,
+       %{
+         agent: &1.agent,
+         started: DateTime.from_naive!(&1.started, "Etc/UTC"),
+         cost: &1.cost,
+         estimated: &1.estimated
+       }}
     )
   end
+
+  # The priced sessions and their cost or its estimated part.
+  defp costs(sessions, key),
+    do: for({id, %{^key => c}} <- sessions, c != nil, into: %{}, do: {id, c})
 
   defp commits(ids) do
     from(e in Event,

@@ -194,7 +194,7 @@ defmodule Geared.Analytics.DeliveryTest do
     assert Enum.map(split.repos.rows, & &1.name) == ["acme/web", "acme/api"]
   end
 
-  test "counts the whole cost of a session, also the requests before the window" do
+  test "counts the cost of the requests in the window, the same spend as the answer" do
     now = DateTime.utc_now()
     request("s1", "r1", 2.0, DateTime.add(now, -3 * 86_400), "platform", "ana@acme.dev")
     request("s1", "r2", 1.0, DateTime.add(now, -3600), "platform", "ana@acme.dev")
@@ -202,11 +202,18 @@ defmodule Geared.Analytics.DeliveryTest do
 
     window = %{@all | since: DateTime.add(now, -86_400), until: now}
 
+    # s1 also had a request of 2.0 three days ago, before the window. The
+    # funnel and the split count only the 1.0 in the window, as the answer.
     for filters <- [%{window | teams: ["platform"]}, Map.put(window, :person, "ana@acme.dev")] do
-      assert [%{sessions: 1, cost: 3.0} | _] = Analytics.delivery(filters).funnel
+      assert [%{sessions: 1, cost: 1.0} | _] = Analytics.delivery(filters).funnel
 
-      assert %{total: 3.0, agents: %{rows: [%{cost: 3.0}]}} =
+      assert %{total: 1.0, agents: %{rows: [%{cost: 1.0}]}} =
                Analytics.Delivery.cost_split(filters)
+
+      assert Analytics.headline(filters).cost == 1.0
     end
+
+    assert [%{sessions: 2, cost: 5.0} | _] = Analytics.delivery(window).funnel
+    assert Analytics.headline(window).cost == 5.0
   end
 end
