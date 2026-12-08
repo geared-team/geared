@@ -25,6 +25,8 @@ defmodule GearedWeb.SetupLiveTest do
              ~s(OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer gt_abc")
            )
 
+    # The More tab is the same LiveView, so its commands keep the token.
+    lv |> element("#setup-tab-more") |> render_click()
     assert has_element?(lv, "#claude-hooks", "--token gt_abc")
     assert has_element?(lv, "#codex-config", ~s(headers = { "Authorization" = "Bearer gt_abc" }))
     assert has_element?(lv, "#gemini", "otlpHeaders")
@@ -35,6 +37,7 @@ defmodule GearedWeb.SetupLiveTest do
     {:ok, lv, _html} = live(conn, ~p"/setup")
 
     assert has_element?(lv, "#claude-session", "OTEL_LOG_TOOL_DETAILS=1")
+    lv |> element("#setup-tab-more") |> render_click()
     assert has_element?(lv, "#claude-settings", ~s("OTEL_LOG_TOOL_DETAILS": "1"))
   end
 
@@ -46,13 +49,12 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#own-token-form")
     refute has_element?(lv, "#claude-managed")
     refute has_element?(lv, "#github")
-    refute has_element?(lv, "#cursor", "bearer header")
-    refute has_element?(lv, ~s(a[href="/admin#rollout"]))
+    refute has_element?(lv, ~s(a[href="/admin/rollout"]))
   end
 
   test "each agent gets the hooks that its documentation lists, with a timeout of 3 s",
        %{conn: conn} do
-    {:ok, lv, _html} = live(conn, ~p"/setup")
+    {:ok, lv, _html} = live(conn, ~p"/setup/more")
     shared = ~w(PermissionRequest PostToolUse SessionEnd SessionStart Stop SubagentStart
                 SubagentStop UserPromptSubmit)
 
@@ -114,6 +116,7 @@ defmodule GearedWeb.SetupLiveTest do
     lv |> form("#own-token-form") |> render_submit()
     [_, token] = Regex.run(~r/Bearer (gt_[A-Za-z0-9_-]+)/, render(element(lv, "#claude-session")))
     assert has_element?(lv, "#new-token", token)
+    lv |> element("#setup-tab-more") |> render_click()
     assert has_element?(lv, "#claude-hooks", "--token #{token}")
     assert Accounts.ingest_stamp(token) == {:ok, %{"user.email" => "ana@acme.com"}}
 

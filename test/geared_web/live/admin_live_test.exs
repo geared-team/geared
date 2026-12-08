@@ -38,7 +38,7 @@ defmodule GearedWeb.AdminLiveTest do
 
   test "an admin makes a token without a team while the org has no teams", %{conn: conn} do
     conn = log_in_user(conn, user_fixture(role: "admin"))
-    {:ok, lv, _html} = live(conn, ~p"/admin")
+    {:ok, lv, _html} = live(conn, ~p"/admin/rollout")
     refute has_element?(lv, "#token_team_id")
 
     html = lv |> form("#token-form", token: %{name: "org"}) |> render_submit()
@@ -51,7 +51,7 @@ defmodule GearedWeb.AdminLiveTest do
   test "an admin makes a token, sees it once and revokes it", %{conn: conn} do
     team = team_fixture("platform")
     conn = log_in_user(conn, user_fixture(role: "admin"))
-    {:ok, lv, _html} = live(conn, ~p"/admin")
+    {:ok, lv, _html} = live(conn, ~p"/admin/rollout")
 
     html =
       lv |> form("#token-form", token: %{team_id: team.id, name: "laptops"}) |> render_submit()
@@ -68,8 +68,8 @@ defmodule GearedWeb.AdminLiveTest do
   test "the rollout has the hooks of the setup page and the token that the admin made last",
        %{conn: conn} do
     conn = log_in_user(conn, user_fixture(role: "admin"))
-    {:ok, setup, _html} = live(conn, ~p"/setup")
-    {:ok, lv, _html} = live(conn, ~p"/admin")
+    {:ok, setup, _html} = live(conn, ~p"/setup/more")
+    {:ok, lv, _html} = live(conn, ~p"/admin/rollout")
 
     managed = snippet_json(lv, "#claude-managed")
     assert managed["env"]["OTEL_LOG_TOOL_DETAILS"] == "1"
@@ -96,7 +96,7 @@ defmodule GearedWeb.AdminLiveTest do
     {:ok, _} = Accounts.delete_user(ana)
 
     conn = log_in_user(conn, user_fixture(role: "admin"))
-    {:ok, lv, _html} = live(conn, ~p"/admin")
+    {:ok, lv, _html} = live(conn, ~p"/admin/rollout")
 
     assert has_element?(lv, "#token-#{ana_token.id}", "Removed person")
     refute has_element?(lv, "#token-#{ana_token.id}", "Whole org")

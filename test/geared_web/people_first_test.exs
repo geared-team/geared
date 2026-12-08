@@ -264,6 +264,7 @@ defmodule GearedWeb.PeopleFirstTest do
 
       admin |> element("#team-#{ctx.team.id} button", "Remove") |> render_click()
       assert Accounts.list_teams() == []
+      admin |> element("#admin-tab-rollout") |> render_click()
       assert has_element?(admin, "#token-#{hd(Accounts.list_ingest_tokens()).id}", "active")
 
       assert post_logs(ctx.token, logs("s2", "george@acme.com", nil)).status == 200

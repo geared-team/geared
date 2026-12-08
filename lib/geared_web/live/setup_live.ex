@@ -1,11 +1,15 @@
 defmodule GearedWeb.SetupLive do
   @moduledoc """
-  Connects the laptop of the signed-in person: their own ingest token, one
-  command, and the first event. Then it shows the configuration that keeps
-  telemetry on and connects the other agents. The person lists and revokes
+  Connects the laptop of the signed-in person on two tabs. This laptop
+  (`/setup`): their own ingest token, one command, and the first event.
+  More (`/setup/more`): the configuration that keeps telemetry on, the
+  client and the hooks by hand, and the other agents. The tabs are one
+  LiveView, so the token that the person made or pasted stays in every
+  command. The person lists and revokes
   their tokens on the account page (`GearedWeb.AccountLive`). The rollout
   to many laptops (org and team tokens, managed settings, the Cursor team
-  export) and the GitHub access are on the admin page.
+  export) and the GitHub access are on the Rollout tab of the admin page
+  (`/admin/rollout`).
   """
 
   use GearedWeb, :live_view
@@ -103,265 +107,292 @@ defmodule GearedWeb.SetupLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/setup"}>
       <.page_header>
         Setup
-        <:line>Connect this laptop</:line>
-        <:subtitle>
+        <:line>
+          {if @live_action == :more,
+            do: "Other agents and setup by hand",
+            else: "Connect this laptop"}
+        </:line>
+        <:subtitle :if={@live_action == :laptop}>
           Three steps: make a token, run one command, see the first event. The agents send nothing until you turn telemetry on.
         </:subtitle>
       </.page_header>
 
-      <.card
-        id="step-token"
-        title={
-          if @client?, do: "1. Make a token and install the client", else: "1. Make an ingest token"
-        }
-      >
-        <p :if={!@current_scope.user} class="text-sm text-muted-foreground">
-          One token for the whole org is enough. After the first token, Geared refuses data without a valid token. Make one before other people can reach Geared. A single developer on one machine can skip this step.
-        </p>
-        <p :if={@current_scope.user} class="text-sm text-muted-foreground">
-          Make your own token. Geared puts your email on every row that comes with your token, also when the agent sends another email. You can make one token for each laptop and revoke a token when you lose the laptop.
-        </p>
-
-        <div
-          :if={@new_token}
-          id="new-token"
-          class="mt-3 rounded-xl border border-primary/40 bg-primary/5 p-4 text-sm"
-        >
-          <p>
-            The new token. The commands below contain it. Copy it now: Geared shows it only once.
-          </p>
-          <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{@new_token}</code></pre>
-        </div>
-
-        <.button
-          :if={!@new_token and !@current_scope.user}
-          id="make-token"
-          variant="primary"
-          phx-click="make_token"
-          class="mt-3"
-        >
-          Make a token
-        </.button>
-
-        <%= if @current_scope.user do %>
-          <.form
-            :if={@tokens? or @current_scope.user.role == "admin"}
-            for={@own_form}
-            id="own-token-form"
-            phx-submit="make_token"
-            class="mt-3 flex flex-wrap items-end gap-2"
+      <nav id="setup-tabs" aria-label="Setup">
+        <.pill_group>
+          <.link
+            :for={
+              {action, label, path} <- [
+                {:laptop, "This laptop", ~p"/setup"},
+                {:more, "Other agents and by hand", ~p"/setup/more"}
+              ]
+            }
+            id={"setup-tab-#{action}"}
+            patch={path}
+            aria-current={action == @live_action && "page"}
+            class="rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:shadow-primary"
           >
-            <div class="w-64">
-              <.input field={@own_form[:name]} label="Token name" placeholder="work laptop" />
-            </div>
-            <.button id="make-own-token" variant="primary" class="mb-2">Make my token</.button>
-          </.form>
-          <p
-            :if={!@tokens? and @current_scope.user.role != "admin"}
-            id="tokens-off"
-            class="mt-3 text-sm"
+            {label}
+          </.link>
+        </.pill_group>
+      </nav>
+
+      <%= if @live_action == :laptop do %>
+        <.card
+          id="step-token"
+          title={
+            if @client?, do: "1. Make a token and install the client", else: "1. Make an ingest token"
+          }
+        >
+          <p :if={!@current_scope.user} class="text-sm text-muted-foreground">
+            One token for the whole org is enough. After the first token, Geared refuses data without a valid token. Make one before other people can reach Geared. A single developer on one machine can skip this step.
+          </p>
+          <p :if={@current_scope.user} class="text-sm text-muted-foreground">
+            Make your own token. Geared puts your email on every row that comes with your token, also when the agent sends another email. You can make one token for each laptop and revoke a token when you lose the laptop.
+          </p>
+
+          <div
+            :if={@new_token}
+            id="new-token"
+            class="mt-3 rounded-xl border border-primary/40 bg-primary/5 p-4 text-sm"
           >
-            This server has no tokens yet. An admin makes the first token. Then you can make your own token here.
-          </p>
+            <p>
+              The new token. The commands below contain it. Copy it now: Geared shows it only once.
+            </p>
+            <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{@new_token}</code></pre>
+          </div>
 
-          <p :if={@active_tokens > 0} id="own-tokens-link" class="mt-3 text-sm">
-            You have {@active_tokens} active {if @active_tokens == 1, do: "token", else: "tokens"}.
-            <.link navigate={~p"/account"} class="font-medium underline">See or revoke them</.link>
-          </p>
-        <% end %>
+          <.button
+            :if={!@new_token and !@current_scope.user}
+            id="make-token"
+            variant="primary"
+            phx-click="make_token"
+            class="mt-3"
+          >
+            Make a token
+          </.button>
 
-        <.form for={@form} id="token-paste-form" phx-change="change" class="mt-3 max-w-md">
-          <.input
-            field={@form[:token]}
-            label={if @tokens?, do: "Paste a token (required)", else: "Or paste a token (optional)"}
-            placeholder="gt_..."
-            autocomplete="off"
-            phx-debounce="200"
-          />
-        </.form>
-        <p class="text-sm text-muted-foreground">
-          <%= if @tokens? do %>
-            This server has tokens, so it refuses data without a valid token. Paste a token to put it into the commands.
-            <span :if={@current_scope.role == "admin"}>
-              For a rollout to many laptops, use an org token or a team token on the <.link
-                navigate={~p"/admin#rollout"}
-                class="underline"
-              >admin page</.link>.
-            </span>
-          <% else %>
-            This server has no tokens yet, so it accepts data without a token.
-          <% end %>
-        </p>
-
-        <div :if={@client?} id="install-client" class="mt-4">
-          <p class="text-sm">
-            Then run this command on each laptop. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry, so cost and tokens arrive too. Codex telemetry still needs step 2.
-          </p>
-          <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg)}</code></pre>
-          <p class="mt-2 text-sm text-muted-foreground">
-            Restart Claude Code after the command. Run <code>geared update</code>
-            to get the newest client from GitHub.
-          </p>
-        </div>
-      </.card>
-
-      <.snippet
-        id="claude-session"
-        title="2. Start Claude Code with telemetry"
-        code={claude_env(@cfg)}
-      >
-        <:help>
-          Paste this into a terminal and give Claude Code a prompt. The command changes no file, and only this session sends data. The agent sends to {@url}.
-        </:help>
-      </.snippet>
-
-      <.snippet id="codex-session" title="Or start Codex with telemetry" code={codex_flags(@cfg)}>
-        <:help>Codex reads the configuration from flags, so only this run sends data.</:help>
-      </.snippet>
-
-      <.card id="first-event" title="3. See the first event">
-        <%= if @seen == %{} do %>
-          <p id="waiting" class="flex items-center gap-2 text-sm">
-            <span class="inline-block size-2 animate-pulse rounded-full bg-primary" />
-            Waiting for the first event. Claude Code sends events about 5 seconds after each prompt.
-          </p>
-          <p class="mt-2 text-sm text-muted-foreground">
-            Nothing after a minute? Make sure that the machine of the agent can open {@url}. When this server has tokens, make sure that the command has the token.
-          </p>
-        <% else %>
-          <p id="received" class="flex items-center gap-2 text-sm">
-            <span class="inline-block size-2 rounded-full bg-success glow" /> Geared received data.
-            <.link navigate={~p"/"} class="font-medium underline">Open the home page</.link>
-            to see the session.
-          </p>
-        <% end %>
-
-        <table class="mt-3 w-full text-sm">
-          <thead>
-            <tr>
-              <.th>Agent</.th>
-              <.th>OpenTelemetry</.th>
-              <.th>Hook</.th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              :for={agent <- ~w(claude_code codex gemini_cli cursor opencode)}
-              class="border-t border-border"
+          <%= if @current_scope.user do %>
+            <.form
+              :if={@tokens? or @current_scope.user.role == "admin"}
+              for={@own_form}
+              id="own-token-form"
+              phx-submit="make_token"
+              class="mt-3 flex flex-wrap items-end gap-2"
             >
-              <td class="py-2 pr-4 font-medium">{agent_label(agent)}</td>
-              <td class="py-2 pr-4"><.seen at={@seen[{agent, "otel"}]} /></td>
-              <td class="py-2"><.seen at={@seen[{agent, "hook"}]} /></td>
-            </tr>
-          </tbody>
-        </table>
-      </.card>
+              <div class="w-64">
+                <.input field={@own_form[:name]} label="Token name" placeholder="work laptop" />
+              </div>
+              <.button id="make-own-token" variant="primary" class="mb-2">Make my token</.button>
+            </.form>
+            <p
+              :if={!@tokens? and @current_scope.user.role != "admin"}
+              id="tokens-off"
+              class="mt-3 text-sm"
+            >
+              This server has no tokens yet. An admin makes the first token. Then you can make your own token here.
+            </p>
 
-      <h2 class="mt-4 text-base font-semibold">
-        Keep telemetry on
-      </h2>
+            <p :if={@active_tokens > 0} id="own-tokens-link" class="mt-3 text-sm">
+              You have {@active_tokens} active {if @active_tokens == 1, do: "token", else: "tokens"}.
+              <.link navigate={~p"/account"} class="font-medium underline">See or revoke them</.link>
+            </p>
+          <% end %>
 
-      <.snippet
-        id="claude-settings"
-        title="Claude Code: every session on this machine"
-        code={claude_settings(@cfg)}
-      >
-        <:help>
-          Add the <code>env</code>
-          block to <code>~/.claude/settings.json</code>. Merge it with an <code>env</code>
-          block that the file already has. This change applies to every new session.
-        </:help>
-      </.snippet>
+          <.form for={@form} id="token-paste-form" phx-change="change" class="mt-3 max-w-md">
+            <.input
+              field={@form[:token]}
+              label={if @tokens?, do: "Paste a token (required)", else: "Or paste a token (optional)"}
+              placeholder="gt_..."
+              autocomplete="off"
+              phx-debounce="200"
+            />
+          </.form>
+          <p class="text-sm text-muted-foreground">
+            <%= if @tokens? do %>
+              This server has tokens, so it refuses data without a valid token. Paste a token to put it into the commands.
+              <span :if={@current_scope.role == "admin"}>
+                For a rollout to many laptops, use an org token or a team token on the <.link
+                  navigate={~p"/admin/rollout"}
+                  class="underline"
+                >Rollout tab of the admin page</.link>.
+              </span>
+            <% else %>
+              This server has no tokens yet, so it accepts data without a token.
+            <% end %>
+          </p>
 
-      <.snippet
-        id="codex-config"
-        title="Codex: every run on this machine"
-        code={codex_toml(@cfg)}
-      >
-        <:help>
-          Add this block to <code>~/.codex/config.toml</code>. After you make a new token, put the new token into this block. Use the same token as the hooks, so OpenTelemetry and the hooks name the same person.
-        </:help>
-      </.snippet>
+          <div :if={@client?} id="install-client" class="mt-4">
+            <p class="text-sm">
+              Then run this command on each laptop. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry, so cost and tokens arrive too. Codex telemetry still needs step 2.
+            </p>
+            <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg)}</code></pre>
+            <p class="mt-2 text-sm text-muted-foreground">
+              Restart Claude Code after the command. Run <code>geared update</code>
+              to get the newest client from GitHub.
+            </p>
+          </div>
+        </.card>
 
-      <%!-- The page updates on each new event. ignore_attributes keeps the toggle as the person left it. --%>
-      <details
-        id="manual-client"
-        open={!@client?}
-        phx-mounted={JS.ignore_attributes(["open"])}
-        class="space-y-4"
-      >
-        <summary class="mt-4 cursor-pointer text-base font-semibold">
-          Install the client and the hooks by hand
-        </summary>
-        <.snippet id="client" title="The Geared client" code={client_install()}>
+        <.snippet
+          id="claude-session"
+          title="2. Start Claude Code with telemetry"
+          code={claude_env(@cfg)}
+        >
           <:help>
-            The agent hooks call the <code>geared</code>
-            client. It queues each event on the machine and sends it to Geared in the background. When Geared is down, the events wait in
-            <code>~/.geared/queue</code>
-            and go out with the next sync, so nothing is lost. It sends no command text and no tool output. For
-            <code>git commit</code>
-            and <code>gh pr create</code>
-            it sends only the commit SHA and the pull request URL, and for other tool calls only sizes.
-          </:help>
-          <:help>
-            Install it with Homebrew on macOS or Linux, or download the binary for your system from the releases of
-            <a href="https://github.com/geared-team/geared-cli" class="underline">geared-team/geared-cli</a>
-            and put it on the PATH. The source is in the same repository. Run
-            <code>geared status</code>
-            to see the queue.
-          </:help>
-        </.snippet>
-
-        <.snippet id="claude-hooks" title="Claude Code: the hook" code={claude_hooks(@cfg)}>
-          <:help>
-            Add the <code>hooks</code>
-            block to <code>~/.claude/settings.json</code>
-            after you install the client. Merge it with the hooks that the file already has. The hooks send tool calls, turns, permission prompts, interrupts, notifications and session ends. Geared keeps only the pull request URL of
-            <code>gh pr create</code>
-            and the SHA of <code>git commit</code>. It drops the command output.
-          </:help>
-          <:help>
-            The client reads each prompt on the machine and sends only fixed values: the length, the share of pasted text, flags such as "has a stack trace", and acknowledgements such as "continue". The prompt text never leaves the machine.
+            Paste this into a terminal and give Claude Code a prompt. The command changes no file, and only this session sends data. The agent sends to {@url}.
           </:help>
         </.snippet>
 
-        <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@cfg)}>
+        <.snippet id="codex-session" title="Or start Codex with telemetry" code={codex_flags(@cfg)}>
+          <:help>Codex reads the configuration from flags, so only this run sends data.</:help>
+        </.snippet>
+
+        <.card id="first-event" title="3. See the first event">
+          <%= if @seen == %{} do %>
+            <p id="waiting" class="flex items-center gap-2 text-sm">
+              <span class="inline-block size-2 animate-pulse rounded-full bg-primary" />
+              Waiting for the first event. Claude Code sends events about 5 seconds after each prompt.
+            </p>
+            <p class="mt-2 text-sm text-muted-foreground">
+              Nothing after a minute? Make sure that the machine of the agent can open {@url}. When this server has tokens, make sure that the command has the token.
+            </p>
+          <% else %>
+            <p id="received" class="flex items-center gap-2 text-sm">
+              <span class="inline-block size-2 rounded-full bg-success glow" /> Geared received data.
+              <.link navigate={~p"/"} class="font-medium underline">Open the home page</.link>
+              to see the session.
+            </p>
+          <% end %>
+
+          <table class="mt-3 w-full text-sm">
+            <thead>
+              <tr>
+                <.th>Agent</.th>
+                <.th>OpenTelemetry</.th>
+                <.th>Hook</.th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={agent <- ~w(claude_code codex gemini_cli cursor opencode)}
+                class="border-t border-border"
+              >
+                <td class="py-2 pr-4 font-medium">{agent_label(agent)}</td>
+                <td class="py-2 pr-4"><.seen at={@seen[{agent, "otel"}]} /></td>
+                <td class="py-2"><.seen at={@seen[{agent, "hook"}]} /></td>
+              </tr>
+            </tbody>
+          </table>
+        </.card>
+      <% end %>
+
+      <%= if @live_action == :more do %>
+        <h2 class="mt-4 text-base font-semibold">
+          Keep telemetry on
+        </h2>
+
+        <.snippet
+          id="claude-settings"
+          title="Claude Code: every session on this machine"
+          code={claude_settings(@cfg)}
+        >
           <:help>
-            Add this block to <code>~/.codex/hooks.json</code>, or to
-            <code>/etc/codex/hooks.json</code>
-            for every user of a machine. Merge it with the hooks that the file already has.
-          </:help>
-          <:help>
-            Codex runs a new hook only after you trust it. Open <code>/hooks</code>
-            in Codex once and trust the Geared hook.
+            Add the <code>env</code>
+            block to <code>~/.claude/settings.json</code>. Merge it with an <code>env</code>
+            block that the file already has. This change applies to every new session.
           </:help>
         </.snippet>
-      </details>
 
-      <h2 class="mt-4 text-base font-semibold">
-        Other agents
-      </h2>
+        <.snippet
+          id="codex-config"
+          title="Codex: every run on this machine"
+          code={codex_toml(@cfg)}
+        >
+          <:help>
+            Add this block to <code>~/.codex/config.toml</code>. After you make a new token, put the new token into this block. Use the same token as the hooks, so OpenTelemetry and the hooks name the same person.
+          </:help>
+        </.snippet>
 
-      <.snippet id="gemini" title="Gemini CLI" code={gemini_settings(@cfg)}>
-        <:help>
-          Add these blocks to <code>~/.gemini/settings.json</code>. Gemini CLI sends OpenTelemetry over HTTP as JSON, and the hooks send commits, pull requests, turns, permission notifications, session ends and the configuration. Gemini CLI sends no cost, so Geared estimates it from the Google list prices.
-        </:help>
-      </.snippet>
+        <%!-- The page updates on each new event. ignore_attributes keeps the toggle as the person left it. --%>
+        <details
+          id="manual-client"
+          open={!@client?}
+          phx-mounted={JS.ignore_attributes(["open"])}
+          class="space-y-4"
+        >
+          <summary class="mt-4 cursor-pointer text-base font-semibold">
+            Install the client and the hooks by hand
+          </summary>
+          <.snippet id="client" title="The Geared client" code={client_install()}>
+            <:help>
+              The agent hooks call the <code>geared</code>
+              client. It queues each event on the machine and sends it to Geared in the background. When Geared is down, the events wait in
+              <code>~/.geared/queue</code>
+              and go out with the next sync, so nothing is lost. It sends no command text and no tool output. For
+              <code>git commit</code>
+              and <code>gh pr create</code>
+              it sends only the commit SHA and the pull request URL, and for other tool calls only sizes.
+            </:help>
+            <:help>
+              Install it with Homebrew on macOS or Linux, or download the binary for your system from the releases of
+              <a href="https://github.com/geared-team/geared-cli" class="underline">geared-team/geared-cli</a>
+              and put it on the PATH. The source is in the same repository. Run
+              <code>geared status</code>
+              to see the queue.
+            </:help>
+          </.snippet>
 
-      <.snippet id="cursor" title="Cursor" code={cursor_hooks(@cfg)}>
-        <:help>
-          Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. The hooks send no tokens or cost. On the Enterprise plan, a Geared admin can turn on the Cursor team export on the admin page, which adds them.
-        </:help>
-      </.snippet>
+          <.snippet id="claude-hooks" title="Claude Code: the hook" code={claude_hooks(@cfg)}>
+            <:help>
+              Add the <code>hooks</code>
+              block to <code>~/.claude/settings.json</code>
+              after you install the client. Merge it with the hooks that the file already has. The hooks send tool calls, turns, permission prompts, interrupts, notifications and session ends. Geared keeps only the pull request URL of
+              <code>gh pr create</code>
+              and the SHA of <code>git commit</code>. It drops the command output.
+            </:help>
+            <:help>
+              The client reads each prompt on the machine and sends only fixed values: the length, the share of pasted text, flags such as "has a stack trace", and acknowledgements such as "continue". The prompt text never leaves the machine.
+            </:help>
+          </.snippet>
 
-      <.snippet id="opencode" title="OpenCode" code={@opencode_plugin}>
-        <:help>
-          Save this as <code>~/.config/opencode/plugins/geared.ts</code>
-          and set <code>GEARED_SERVER</code>
-          to {@url}, and <code>GEARED_TOKEN</code>
-          to the ingest token. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. It also sends the prompts of a person, so OpenCode sessions get turns and human hours. The client keeps only the length and fixed features of a prompt. The plugin follows the OpenCode documentation and is not tested yet.
-        </:help>
-      </.snippet>
+          <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@cfg)}>
+            <:help>
+              Add this block to <code>~/.codex/hooks.json</code>, or to
+              <code>/etc/codex/hooks.json</code>
+              for every user of a machine. Merge it with the hooks that the file already has.
+            </:help>
+            <:help>
+              Codex runs a new hook only after you trust it. Open <code>/hooks</code>
+              in Codex once and trust the Geared hook.
+            </:help>
+          </.snippet>
+        </details>
+
+        <h2 class="mt-4 text-base font-semibold">
+          Other agents
+        </h2>
+
+        <.snippet id="gemini" title="Gemini CLI" code={gemini_settings(@cfg)}>
+          <:help>
+            Add these blocks to <code>~/.gemini/settings.json</code>. Gemini CLI sends OpenTelemetry over HTTP as JSON, and the hooks send commits, pull requests, turns, permission notifications, session ends and the configuration. Gemini CLI sends no cost, so Geared estimates it from the Google list prices.
+          </:help>
+        </.snippet>
+
+        <.snippet id="cursor" title="Cursor" code={cursor_hooks(@cfg)}>
+          <:help>
+            Save this as <code>~/.cursor/hooks.json</code>. Cursor hooks send commits, pull requests, turns, interrupts, session ends and the person. The hooks send no tokens or cost. On the Enterprise plan, a Geared admin can turn on the Cursor team export on the Rollout tab of the admin page, which adds them.
+          </:help>
+        </.snippet>
+
+        <.snippet id="opencode" title="OpenCode" code={@opencode_plugin}>
+          <:help>
+            Save this as <code>~/.config/opencode/plugins/geared.ts</code>
+            and set <code>GEARED_SERVER</code>
+            to {@url}, and <code>GEARED_TOKEN</code>
+            to the ingest token. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. It also sends the prompts of a person, so OpenCode sessions get turns and human hours. The client keeps only the length and fixed features of a prompt. The plugin follows the OpenCode documentation and is not tested yet.
+          </:help>
+        </.snippet>
+      <% end %>
 
       <p class="text-xs text-muted-foreground">
         Geared removes prompt text, model responses, tool arguments and tool output before it stores anything. Claude Code exports metrics every 60 seconds and events every 5 seconds.

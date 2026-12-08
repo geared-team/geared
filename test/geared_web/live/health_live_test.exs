@@ -83,7 +83,7 @@ defmodule GearedWeb.HealthLiveTest do
 
     assert has_element?(
              view,
-             ~s(#{row("pia@example.com")} td[data-signal="otel"][data-state="missing"] a[href="/setup#claude-settings"])
+             ~s(#{row("pia@example.com")} td[data-signal="otel"][data-state="missing"] a[href="/setup/more#claude-settings"])
            )
 
     assert has_element?(

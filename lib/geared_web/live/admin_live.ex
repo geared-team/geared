@@ -1,8 +1,12 @@
 defmodule GearedWeb.AdminLive do
   @moduledoc """
-  Admins invite people and set their roles, make ingest tokens, roll the
-  agent configuration out to many laptops, and manage the optional teams. People come first: one token for the org is enough,
-  and teams are an option on top (`Geared.Accounts.teams?/0`).
+  Admins manage the org on two tabs. People (`/admin`): invite people, set
+  their roles and manage the optional teams. People come first: one token
+  for the org is enough, and teams are an option on top
+  (`Geared.Accounts.teams?/0`). Rollout (`/admin/rollout`): org and team
+  ingest tokens, the agent configuration for many laptops and the GitHub
+  access. The tabs are one LiveView, so the token that the admin made last
+  stays in the rollout configuration.
   """
 
   use GearedWeb, :live_view
@@ -146,13 +150,32 @@ defmodule GearedWeb.AdminLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/admin"}>
       <.page_header>
         Admin
-        <:line>People</:line>
-        <:subtitle>
+        <:line>{if @live_action == :rollout, do: "Roll out to many laptops", else: "People"}</:line>
+        <:subtitle :if={@live_action == :people}>
           Admins and leads see every person. A member sees the org totals and their own page.
         </:subtitle>
       </.page_header>
 
-      <.card id="people" title="People">
+      <nav id="admin-tabs" aria-label="Admin">
+        <.pill_group>
+          <.link
+            :for={
+              {action, label, path} <- [
+                {:people, "People", ~p"/admin"},
+                {:rollout, "Rollout", ~p"/admin/rollout"}
+              ]
+            }
+            id={"admin-tab-#{action}"}
+            patch={path}
+            aria-current={action == @live_action && "page"}
+            class="rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:shadow-primary"
+          >
+            {label}
+          </.link>
+        </.pill_group>
+      </nav>
+
+      <.card :if={@live_action == :people} id="people" title="People">
         <.form
           for={@invite_form}
           id="invite-form"
@@ -271,7 +294,7 @@ defmodule GearedWeb.AdminLive do
         </div>
       </.card>
 
-      <.card id="tokens" title="Ingest tokens">
+      <.card :if={@live_action == :rollout} id="tokens" title="Ingest tokens">
         <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
           Org and team tokens are for a rollout to many laptops. People make their own tokens on the setup page. After the first token, Geared refuses data without one.
         </p>
@@ -348,7 +371,7 @@ defmodule GearedWeb.AdminLive do
         </div>
       </.card>
 
-      <.card id="rollout" title="Roll out to many laptops">
+      <.card :if={@live_action == :rollout} id="rollout" title="Agent configuration">
         <p class="max-w-3xl text-sm text-muted-foreground">
           Use an org or team token here, never a person token.
         </p>
@@ -373,14 +396,18 @@ defmodule GearedWeb.AdminLive do
         </p>
       </.card>
 
-      <.card id="github" title="Link pull requests">
+      <.card :if={@live_action == :rollout} id="github" title="Link pull requests">
         <p class="max-w-3xl text-sm text-muted-foreground">
           Set this variable on the server and start Geared again. The token needs read access to pull requests and contents.
         </p>
         <pre class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>GEARED_GITHUB_TOKEN=&lt;a token that can read pull requests&gt;</code></pre>
       </.card>
 
-      <.card :if={@data_teams != []} id="data-teams" title="Team names in your data">
+      <.card
+        :if={@live_action == :people && @data_teams != []}
+        id="data-teams"
+        title="Team names in your data"
+      >
         <p class="mb-3 text-sm text-muted-foreground">
           Create these teams to turn on the team filter and breakdowns. A team gets every session that carries its name.
         </p>
@@ -433,7 +460,7 @@ defmodule GearedWeb.AdminLive do
         </.button>
       </.card>
 
-      <.card id="teams" title="Teams (optional)" class="max-w-3xl">
+      <.card :if={@live_action == :people} id="teams" title="Teams (optional)" class="max-w-3xl">
         <p class="mb-3 text-sm text-muted-foreground">
           Teams add a team filter and breakdowns to the pages.
         </p>

@@ -17,7 +17,7 @@ defmodule GearedWeb.ClientControllerTest do
       assert response.resp_body =~ "manual steps"
     end
 
-    {:ok, lv, _html} = live(conn, ~p"/setup")
+    {:ok, lv, _html} = live(conn, ~p"/setup/more")
     refute has_element?(lv, "#install-client")
     assert has_element?(lv, "#manual-client[open] #claude-hooks")
   end
@@ -80,11 +80,12 @@ defmodule GearedWeb.ClientControllerTest do
              "curl -fsSL http://www.example.com/install.sh | sh"
            )
 
-    refute has_element?(lv, "#manual-client[open]")
-    assert has_element?(lv, "#manual-client #claude-hooks")
-
     lv |> form("#token-paste-form", %{"token" => "gt_abc"}) |> render_change()
     assert has_element?(lv, "#install-client", "install.sh | sh -s -- gt_abc")
+
+    lv |> element("#setup-tab-more") |> render_click()
+    refute has_element?(lv, "#manual-client[open]")
+    assert has_element?(lv, "#manual-client #claude-hooks")
   end
 
   @tag :tmp_dir

@@ -22,7 +22,8 @@ defmodule GearedWeb.Router do
       live "/spend", DashboardLive
       live "/adoption", PeopleLive
       live "/people/:person", PersonLive
-      live "/setup", SetupLive
+      live "/setup", SetupLive, :laptop
+      live "/setup/more", SetupLive, :more
       live "/account", AccountLive
       live "/sessions", SessionsLive
       live "/sessions/:id", SessionLive
@@ -43,7 +44,8 @@ defmodule GearedWeb.Router do
     end
 
     live_session :admin, on_mount: [{GearedWeb.UserAuth, :require_admin}] do
-      live "/admin", AdminLive
+      live "/admin", AdminLive, :people
+      live "/admin/rollout", AdminLive, :rollout
       live "/settings", SettingsLive
     end
 

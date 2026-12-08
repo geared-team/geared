@@ -120,7 +120,7 @@ defmodule GearedWeb.HealthLive do
               </p>
               <p :if={missing(@summary[key]) > 0} class="mt-1 text-xs text-muted-foreground">
                 {fix}
-                <.link navigate={"/setup##{section}"} class="underline hover:text-foreground">
+                <.link navigate={"/setup/more##{section}"} class="underline hover:text-foreground">
                   Open the setup
                 </.link>
               </p>
@@ -145,7 +145,7 @@ defmodule GearedWeb.HealthLive do
             class="mt-2 text-sm text-muted-foreground"
           >
             The delivery numbers miss the commits of the other sessions.
-            <.link navigate="/setup#claude-hooks" class="underline hover:text-foreground">
+            <.link navigate="/setup/more#claude-hooks" class="underline hover:text-foreground">
               Install the hook
             </.link>
           </p>
@@ -273,7 +273,7 @@ defmodule GearedWeb.HealthLive do
   defp state(%{signal: %{state: :missing}} = assigns) do
     ~H"""
     <.link
-      navigate={"/setup##{Health.section(@key, hd(@signal.missing))}"}
+      navigate={"/setup/more##{Health.section(@key, hd(@signal.missing))}"}
       title={@fix}
       class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-warning hover:underline"
     >

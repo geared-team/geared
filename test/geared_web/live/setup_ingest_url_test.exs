@@ -19,7 +19,7 @@ defmodule GearedWeb.SetupIngestUrlTest do
     {:ok, admin, _html} =
       live(
         log_in_user(build_conn(), Geared.AccountsFixtures.user_fixture(role: "admin")),
-        ~p"/admin"
+        ~p"/admin/rollout"
       )
 
     assert has_element?(
