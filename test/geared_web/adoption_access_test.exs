@@ -133,7 +133,7 @@ defmodule GearedWeb.AdoptionAccessTest do
     assert has_element?(view, "#stage-spark")
     # The prompts carry no permission mode.
     assert has_element?(view, "#practice-plan", "Not collected for you")
-    assert has_element?(view, "#coaching + #trim")
+    assert has_element?(view, "#coaching + div > #trim")
   end
 
   test "only the person changes the practices that they offer help with",

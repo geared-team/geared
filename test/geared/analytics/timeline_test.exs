@@ -94,6 +94,8 @@ defmodule Geared.Analytics.TimelineTest do
     assert Enum.map(t.rows, & &1.label) == ["acme/api", "acme/web", "No repository"]
     assert by_label(t.rows) == %{"acme/api" => 1, "acme/web" => 3, "No repository" => 1}
     assert Enum.map(t.rows, & &1.key) == ["acme/api", "acme/web", nil]
+    # s2 is a dot on two days but one session of one person.
+    assert Enum.map(t.rows, &{&1.sessions, &1.people}) == [{1, 1}, {2, 1}, {1, 1}]
 
     # Every bucket of a row is in the bucket list, so the chart draws it.
     for row <- t.rows, bucket <- Map.keys(row.counts), do: assert(bucket in t.buckets)

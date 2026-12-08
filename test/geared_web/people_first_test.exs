@@ -208,7 +208,7 @@ defmodule GearedWeb.PeopleFirstTest do
 
       {:ok, people, _} = live(conn, ~p"/adoption")
       assert has_element?(people, "#team-filter")
-      assert has_element?(people, "#by-team")
+      assert has_element?(people, "#teams-timeline")
     end
   end
 

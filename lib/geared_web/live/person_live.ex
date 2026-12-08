@@ -23,9 +23,10 @@ defmodule GearedWeb.PersonLive do
   5. One line with the count of the changes for the person
      (`Geared.Annotations.for_person/2`) and a link to the newest one on
      the Changes page.
-  6. The skills of the person, installed and run, with a "Not used" mark,
-     and where the person gets stuck (`Geared.Analytics.People.stuck/1`):
-     tool failures, approvals by hand, interrupts and long waits.
+  6. Under the findings, where the person gets stuck
+     (`Geared.Analytics.People.stuck/1`): tool failures, approvals by
+     hand, interrupts and long waits. Next to them, the skills of the
+     person, installed and run, with a "Not used" mark.
   7. Their sessions by repository over time (`Geared.Analytics.Timeline`),
      with the changes for the person as lines. Each repository links to
      its sessions.
@@ -582,38 +583,53 @@ defmodule GearedWeb.PersonLive do
         </div>
       </section>
 
-      <Leverage.trim
-        findings={if(@all_findings?, do: @findings, else: Trim.focus(@findings))}
-        title="What to change"
-        synced={@synced}
-      >
-        <.link
-          :if={length(@findings) > length(Trim.focus(@findings))}
-          id="all-findings"
-          patch={Table.with_query(@range, findings: if(!@all_findings?, do: "all"))}
-          class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
-        >
-          {if @all_findings?,
-            do: "Show the top #{length(Trim.focus(@findings))}",
-            else: "See all #{length(@findings)} findings"}
-        </.link>
-      </Leverage.trim>
-
-      <p :if={@changes != []} id="person-changes" class="text-sm">
-        {changes_for(length(@changes), @who)}. The newest:
-        <.link
-          id="person-change-newest"
-          navigate={~p"/changes?#{%{id: hd(@changes).id}}"}
-          class="font-medium text-accent-ink hover:underline"
-        >
-          {hd(@changes).title}
-        </.link>
-        <span class="text-xs text-muted-foreground">
-          ({Calendar.strftime(hd(@changes).local_at, "%b %-d, %Y")})
-        </span>
-      </p>
-
       <div class="grid items-start gap-3 lg:grid-cols-2">
+        <Leverage.trim
+          findings={if(@all_findings?, do: @findings, else: Trim.focus(@findings))}
+          title="What to change"
+          synced={@synced}
+        >
+          <.link
+            :if={length(@findings) > length(Trim.focus(@findings))}
+            id="all-findings"
+            patch={Table.with_query(@range, findings: if(!@all_findings?, do: "all"))}
+            class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
+          >
+            {if @all_findings?,
+              do: "Show the top #{length(Trim.focus(@findings))}",
+              else: "See all #{length(@findings)} findings"}
+          </.link>
+          <div id="stuck" class="mt-4 border-t border-border pt-4">
+            <h3 class="text-sm font-medium">{stuck_title(@who)}</h3>
+            <ul class="divide-y divide-border text-sm">
+              <li
+                :for={{line, i} <- Enum.with_index(stuck_lines(@stuck))}
+                id={"stuck-#{i}"}
+                class="py-2"
+              >
+                {line}
+              </li>
+            </ul>
+            <p :if={@stuck.tools != []} class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+              <.link
+                :for={t <- @stuck.tools}
+                id={"stuck-tool-#{t.tool}"}
+                navigate={
+                  ~p"/tool-failures?#{Map.merge(DateRange.query(@range), %{person: @person, tool: t.tool})}"
+                }
+                class="text-accent-ink hover:underline"
+              >
+                {t.tool} failures
+              </.link>
+            </p>
+            <p class="mt-3 text-xs text-muted-foreground">
+              An interrupt stops the agent during a turn, and only the hook sends it. A long wait is a turn that waited more than {div(
+                Geared.Analytics.Timing.away(),
+                60
+              )} minutes for the next prompt.
+            </p>
+          </div>
+        </Leverage.trim>
         <.card id="skills" title="Skills">
           <ul :if={@skills.skills != []} class="divide-y divide-border text-sm">
             <li
@@ -653,37 +669,21 @@ defmodule GearedWeb.PersonLive do
             <% end %>
           </p>
         </.card>
-
-        <.card id="stuck" title={stuck_title(@who)}>
-          <ul class="divide-y divide-border text-sm">
-            <li
-              :for={{line, i} <- Enum.with_index(stuck_lines(@stuck))}
-              id={"stuck-#{i}"}
-              class="py-2"
-            >
-              {line}
-            </li>
-          </ul>
-          <p :if={@stuck.tools != []} class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-            <.link
-              :for={t <- @stuck.tools}
-              id={"stuck-tool-#{t.tool}"}
-              navigate={
-                ~p"/tool-failures?#{Map.merge(DateRange.query(@range), %{person: @person, tool: t.tool})}"
-              }
-              class="text-accent-ink hover:underline"
-            >
-              {t.tool} failures
-            </.link>
-          </p>
-          <p class="mt-3 text-xs text-muted-foreground">
-            An interrupt stops the agent during a turn, and only the hook sends it. A long wait is a turn that waited more than {div(
-              Geared.Analytics.Timing.away(),
-              60
-            )} minutes for the next prompt.
-          </p>
-        </.card>
       </div>
+
+      <p :if={@changes != []} id="person-changes" class="text-sm">
+        {changes_for(length(@changes), @who)}. The newest:
+        <.link
+          id="person-change-newest"
+          navigate={~p"/changes?#{%{id: hd(@changes).id}}"}
+          class="font-medium text-accent-ink hover:underline"
+        >
+          {hd(@changes).title}
+        </.link>
+        <span class="text-xs text-muted-foreground">
+          ({Calendar.strftime(hd(@changes).local_at, "%b %-d, %Y")})
+        </span>
+      </p>
 
       <.card id="repos-timeline" title="Sessions by repository">
         <Charts.timeline

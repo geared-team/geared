@@ -20,8 +20,9 @@ defmodule Geared.Analytics.Timeline do
     a week after that, so that each bucket has room for one mark.
 
   Returns `%{bucket, buckets, rows}`. Each row has `key` (the repository or
-  team, nil for "Other" and for the row without one), `label` and `counts`,
-  the sessions by bucket.
+  team, nil for "Other" and for the row without one), `label`, `counts`,
+  the sessions by bucket, and `sessions` and `people`, the distinct
+  sessions and people of the row in the window.
   """
 
   alias Geared.{Analytics, Rollups}
@@ -50,14 +51,14 @@ defmodule Geared.Analytics.Timeline do
       |> Delivery.session_repo_pairs()
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-    pairs = for a <- active, repo <- Map.get(repos, a.root, [nil]), do: {repo, a.bucket}
-    result(filters, bucket, pairs, "No repository")
+    items = for a <- active, repo <- Map.get(repos, a.root, [nil]), do: Map.put(a, :key, repo)
+    result(filters, bucket, items, "No repository")
   end
 
   def teams(filters) do
     bucket = bucket(filters)
-    pairs = for a <- active(filters, bucket), do: {a.team, a.bucket}
-    result(filters, bucket, pairs, "No team")
+    items = for a <- active(filters, bucket), do: Map.put(a, :key, a.team)
+    result(filters, bucket, items, "No team")
   end
 
   # The sessions with an event in each bucket, with their team.
@@ -67,7 +68,7 @@ defmodule Geared.Analytics.Timeline do
       filters,
       """
       SELECT date_trunc($9, (hour AT TIME ZONE 'UTC') AT TIME ZONE $10) AS bucket, root,
-        max(team) AS team
+        max(team) AS team, max(person) AS person
       FROM rows WHERE events > 0 GROUP BY 1, 2
       """,
       [bucket, Analytics.timezone()],
@@ -75,8 +76,8 @@ defmodule Geared.Analytics.Timeline do
     )
   end
 
-  defp result(filters, bucket, pairs, none) do
-    counts = Enum.frequencies(pairs)
+  defp result(filters, bucket, items, none) do
+    counts = Enum.frequencies_by(items, &{&1.key, &1.bucket})
 
     first =
       Enum.reduce(counts, %{}, fn {{key, b}, _}, acc ->
@@ -93,22 +94,25 @@ defmodule Geared.Analytics.Timeline do
     rest = MapSet.new(rest)
 
     rows =
-      Enum.map(shown, fn key -> row(key, key, counts, &(&1 == key)) end) ++
+      Enum.map(shown, fn key -> row(key, key, items, &(&1 == key)) end) ++
         if(MapSet.size(rest) > 0,
-          do: [row(nil, "Other", counts, &MapSet.member?(rest, &1))],
+          do: [row(nil, "Other", items, &MapSet.member?(rest, &1))],
           else: []
         ) ++
-        if(Map.has_key?(first, nil), do: [row(nil, none, counts, &is_nil/1)], else: [])
+        if(Map.has_key?(first, nil), do: [row(nil, none, items, &is_nil/1)], else: [])
 
     %{bucket: bucket, buckets: Analytics.buckets(filters, bucket), rows: rows}
   end
 
-  defp row(key, label, counts, member?) do
-    counts =
-      for {{k, b}, n} <- counts, member?.(k), reduce: %{} do
-        acc -> Map.update(acc, b, n, &(&1 + n))
-      end
+  defp row(key, label, items, member?) do
+    items = Enum.filter(items, &member?.(&1.key))
 
-    %{key: key, label: label, counts: counts}
+    %{
+      key: key,
+      label: label,
+      counts: Enum.frequencies_by(items, & &1.bucket),
+      sessions: items |> Enum.uniq_by(& &1.root) |> length(),
+      people: items |> Enum.map(& &1.person) |> Enum.reject(&is_nil/1) |> Enum.uniq() |> length()
+    }
   end
 end

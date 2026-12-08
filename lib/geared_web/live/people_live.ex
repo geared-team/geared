@@ -7,11 +7,11 @@ defmodule GearedWeb.PeopleLive do
   2. The answer: the active people with their change, and the people in
      the regular or daily stage (`GearedWeb.Answers.adoption/5`). One
      freshness line.
-  3. Breakdown: the active people per week and the adoption stages, and
-     the numbers by team when the org uses teams. With teams, the sessions
-     of each team over time (`Geared.Analytics.Timeline`), with the changes
-     of the Changes page as lines, so a rollout shows next to the use
-     after it.
+  3. Breakdown: the active people per week and the adoption stages. With
+     teams, the sessions of each team over time (`Geared.Analytics.Timeline`),
+     with the people and the sessions per person of each team at the end of
+     its row, and the changes of the Changes page as lines, so a rollout
+     shows next to the use after it.
   4. Rows: each person with their adoption first (the stage, the active
      days, the weekly bars and the practices), then the totals with small
      bars, with pages and a CSV export. The outcome ratios show only with
@@ -184,7 +184,7 @@ defmodule GearedWeb.PeopleLive do
     numbers = Task.async(fn -> People.numbers(filters) end)
     previous = Task.async(fn -> PageAnswer.previous(filters, &Analytics.people(&1).active) end)
     practices = Task.async(fn -> Practices.by_person(filters) end)
-    timeline = Task.async(fn -> if teams?, do: team_timeline(filters, DateRange.query(range)) end)
+    timeline = Task.async(fn -> if teams?, do: Timeline.teams(filters) end)
     p = Analytics.people(filters)
     adoption = Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team}))
     filter = people_filter(socket.assigns.params, filters, adoption)
@@ -222,7 +222,7 @@ defmodule GearedWeb.PeopleLive do
       # Without teams, the by team tables have one row for everyone.
       habit_rows: if(teams?, do: adoption.teams, else: [adoption.everyone]),
       helpers: if(Accounts.users?(), do: Accounts.helpers(filters.teams)),
-      timeline: Task.await(timeline, :infinity),
+      timeline: timeline |> Task.await(:infinity) |> team_rows(filters, DateRange.query(range)),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
       person_teams: if(teams?, do: Map.new(p.people, &{&1.person, &1.team})),
@@ -234,22 +234,27 @@ defmodule GearedWeb.PeopleLive do
     )
   end
 
-  # The sessions of each team over time, each team linked to its sessions
-  # with the filters of the page, and the changes in the same buckets.
-  defp team_timeline(filters, range_query) do
-    timeline = Timeline.teams(filters)
+  # Each team row links to its sessions with the filters of the page and
+  # ends with the people of its sessions and their sessions per person. The
+  # changes mark the same buckets.
+  defp team_rows(nil, _filters, _range_query), do: nil
 
+  defp team_rows(timeline, filters, range_query) do
     rows =
       for row <- timeline.rows do
-        Map.put(
-          row,
-          :href,
-          row.key && Filters.path(range_query, filters, "/sessions", team: row.key)
-        )
+        Map.merge(row, %{
+          href: row.key && Filters.path(range_query, filters, "/sessions", team: row.key),
+          note:
+            row.people > 0 &&
+              "#{people(row.people)} · #{Float.round(row.sessions / row.people, 1)} per person"
+        })
       end
 
     Map.merge(timeline, %{rows: rows, markers: Annotations.markers(filters, timeline.bucket)})
   end
+
+  defp people(1), do: "1 person"
+  defp people(n), do: "#{n} people"
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
@@ -379,36 +384,6 @@ defmodule GearedWeb.PeopleLive do
         </.card>
       </div>
 
-      <.card :if={@teams?} id="by-team" title="By team">
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Team</.th>
-                <.th numeric>People</.th>
-                <.th numeric>Sessions</.th>
-                <.th numeric>Sessions per person</.th>
-              </tr>
-            </thead>
-            <tbody class="text-xs">
-              <tr
-                :for={t <- @p.teams}
-                id={"by-team-#{t.team || "none"}"}
-                class="border-t border-border"
-              >
-                <td class="py-2.5 pr-4 text-sm">{team_label(t.team)}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{t.people}</td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">{t.sessions}</td>
-                <td class="py-2.5 text-right tabular-nums">
-                  {Float.round(t.sessions / t.people, 1)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <.empty :if={@p.teams == []} />
-        </div>
-      </.card>
-
       <.card :if={@timeline} id="teams-timeline" title="Sessions by team">
         <Charts.timeline
           :if={@timeline.rows != []}
@@ -425,7 +400,7 @@ defmodule GearedWeb.PeopleLive do
           id="teams-timeline-how"
           class="mt-2 text-xs text-muted-foreground"
         >
-          A dot is the sessions of one {@timeline.bucket} in one team. A larger dot is more sessions. The columns on top add up the rows.
+          A dot is the sessions of one {@timeline.bucket} in one team. A larger dot is more sessions. The columns on top add up the rows. Each row ends with the people of the team and their sessions per person in the range.
           <span :if={@timeline.markers != []}>The lines are changes from the Changes page.</span>
         </p>
       </.card>

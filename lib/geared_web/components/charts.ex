@@ -141,7 +141,8 @@ defmodule GearedWeb.Charts do
   on top are the sum of the rows.
 
   `rows` is a list of `%{label, counts, href}`: `counts` maps a bucket to a
-  number, and `href` (or nil) links the label. `markers` is a list of
+  number, and `href` (or nil) links the label. A row can have a `note`, a
+  short text at the right end of the row. `markers` is a list of
   `{bucket, title}`, drawn as lines across the columns and the rows.
   """
   attr :id, :string, required: true
@@ -158,7 +159,8 @@ defmodule GearedWeb.Charts do
     row_h = 18
     rows_top = @top + sum_h + 12
     width = assigns.width
-    plot_w = width - gutter - @right
+    right = if Enum.any?(assigns.rows, &Map.get(&1, :note)), do: 150, else: @right
+    plot_w = width - gutter - right
     n = max(length(assigns.buckets), 1)
     slot = plot_w / n
     bar = min(24, slot * 0.7)
@@ -204,7 +206,8 @@ defmodule GearedWeb.Charts do
         height: rows_bottom + @bottom,
         top: @top,
         gutter: gutter,
-        plot_right: width - @right,
+        plot_right: width - right,
+        width: width,
         sum_base: @top + sum_h,
         rows_bottom: rows_bottom,
         slot: slot,
@@ -294,6 +297,16 @@ defmodule GearedWeb.Charts do
             font-size="10"
           >
             <title>{row.label}</title>{row.short}
+          </text>
+          <text
+            :if={row[:note]}
+            x={@width - 4}
+            y={row.cy + 3.5}
+            text-anchor="end"
+            class="fill-muted-foreground"
+            font-size="10"
+          >
+            {row.note}
           </text>
           <circle
             :for={dot <- row.dots}
