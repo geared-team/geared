@@ -23,12 +23,16 @@ defmodule GearedWeb.PersonLive do
   6. The skills of the person, installed and run, with a "Not used" mark,
      and where the person gets stuck (`Geared.Analytics.People.stuck/1`):
      tool failures, approvals by hand, interrupts and long waits.
-  7. Rows: their recent sessions.
+  7. Their sessions by repository over time (`Geared.Analytics.Timeline`),
+     with the changes for the person as lines. Each repository links to
+     its sessions.
+  8. Rows: their recent sessions.
 
   "Copy as text" copies the page as Markdown (`markdown/1`), with the
   ratios only when the switch is on.
 
-  The page has 1 chart, the active days, and 2 with the switch on. It
+  The page has 2 charts, the active days and the sessions by repository,
+  and 3 with the switch on. It
   ranks nobody: a median shows with its count of people, never with the
   values of other people.
 
@@ -48,9 +52,11 @@ defmodule GearedWeb.PersonLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Accounts, Activity, Analytics, Annotations}
-  alias Geared.Analytics.{People, Practices, SessionList, Skills, Stages}
+  alias Geared.Analytics.{People, Practices, SessionList, Skills, Stages, Timeline}
 
   alias GearedWeb.{
+    Charts,
+    Filters,
     Freshness,
     Leverage,
     Metrics,
@@ -176,6 +182,10 @@ defmodule GearedWeb.PersonLive do
         skills: fn -> Skills.list(filters) end,
         stuck: fn -> People.stuck(filters) end,
         sessions: fn -> SessionList.list(filters, limit: 10) end,
+        timeline: fn -> Timeline.repos(filters) end,
+        markers: fn ->
+          Annotations.markers(team_filters(filters, team), Timeline.bucket(filters))
+        end,
         changes: fn -> Annotations.for_person(socket.assigns.access, person) end
       })
 
@@ -184,6 +194,7 @@ defmodule GearedWeb.PersonLive do
 
     socket
     |> assign(Map.drop(data, [:extras]))
+    |> assign(timeline: repo_links(data.timeline, range_query, filters, person))
     |> assign(
       team: team,
       cells: hd(review.columns).cells,
@@ -376,6 +387,25 @@ defmodule GearedWeb.PersonLive do
   defp missing("subagents"), do: "the sessions send no model requests."
   defp missing(key) when key in ~w(skill mcp), do: "the sessions send no tool calls."
   defp missing("parallel"), do: "the sessions have no human turns."
+
+  # Each repository row links to the sessions of the person in it, with
+  # the filters of the page.
+  defp repo_links(timeline, range_query, filters, person) do
+    rows =
+      for row <- timeline.rows do
+        href = Filters.path(range_query, filters, "/sessions", person: person, repo: row.key)
+        Map.put(row, :href, row.key && href)
+      end
+
+    %{timeline | rows: rows}
+  end
+
+  # Without a team filter, the changes of the team of the person mark the
+  # chart, not those of the other teams.
+  defp team_filters(%{teams: :all} = filters, team) when is_binary(team),
+    do: %{filters | teams: [team]}
+
+  defp team_filters(filters, _team), do: filters
 
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
@@ -636,6 +666,29 @@ defmodule GearedWeb.PersonLive do
           </p>
         </.card>
       </div>
+
+      <.card id="repos-timeline" title="Sessions by repository">
+        <Charts.timeline
+          :if={@timeline.rows != []}
+          id="repos-chart"
+          buckets={@timeline.buckets}
+          rows={@timeline.rows}
+          noun="sessions"
+          markers={@markers}
+          bucket_label={&Charts.bucket_label(&1, @timeline.bucket)}
+        />
+        <p :if={@timeline.rows == []} class="text-sm text-muted-foreground">
+          No sessions in this period.
+        </p>
+        <p
+          :if={@timeline.rows != []}
+          id="repos-timeline-how"
+          class="mt-2 text-xs text-muted-foreground"
+        >
+          A dot is the sessions of one {@timeline.bucket} in one repository. A larger dot is more sessions. A session in two repositories counts in both rows. The columns on top add up the rows.
+          <span :if={@markers != []}>The lines are changes from the Changes page.</span>
+        </p>
+      </.card>
 
       <.card id="recent" title="Recent sessions">
         <GearedWeb.SessionsLive.sessions_table

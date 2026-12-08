@@ -100,6 +100,52 @@ defmodule GearedWeb.PersonPageTest do
     assert markdown =~ "Tool failures: 1 of 2 calls"
   end
 
+  test "the sessions by repository link each repository to its sessions and show the changes of the person",
+       %{conn: conn} do
+    at = DateTime.utc_now() |> DateTime.add(-3000) |> DateTime.truncate(:second)
+
+    Ingest.hook(
+      %{
+        "session_id" => "s1",
+        "tool_use_id" => "toolu_commit",
+        "tool_input" => %{"command" => "git commit -m x"},
+        "tool_response" => %{"stdout" => "[main a07bb86] x"}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "git@github.com:acme/web.git",
+        "x-geared-head" => "a07bb86e93222e276ea5f7b40607a5ed925b2f96",
+        "x-geared-time" => "#{DateTime.to_unix(at, :millisecond)}"
+      }
+    )
+
+    Geared.Repo.insert!(%Geared.Annotations.Annotation{
+      at: DateTime.add(at, -86_400),
+      title: "Pair with bo",
+      person: "ana@acme.dev"
+    })
+
+    Geared.Repo.insert!(%Geared.Annotations.Annotation{
+      at: DateTime.add(at, -86_400),
+      title: "Coach eli",
+      person: "eli@acme.dev"
+    })
+
+    {:ok, view, _} = live(conn, ~p"/people/ana@acme.dev?agent=claude_code")
+
+    # The link keeps the filters of the page, so the list matches the dots.
+    assert has_element?(
+             view,
+             ~s(#repos-chart a[href*="repo=acme%2Fweb"][href*="person=ana%40acme.dev"][href*="agent=claude_code"]),
+             "acme/web"
+           )
+
+    refute has_element?(view, "#repos-chart", "No repository")
+    assert has_element?(view, "#repos-chart .marker")
+    assert render(view) =~ "Change: Pair with bo"
+    refute render(view) =~ "Coach eli"
+  end
+
   test "the ratios next to the median and their lines in Copy as text show only with the switch",
        %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/people/ana@acme.dev?range=7d")

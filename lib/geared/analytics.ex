@@ -567,9 +567,12 @@ defmodule Geared.Analytics do
     )
   end
 
-  # Postgres makes the bucket list in the configured time zone, so Geared
-  # needs no time zone database.
-  defp buckets(%{since: since, until: until}, bucket) do
+  @doc """
+  The buckets of the window of `filters`, as naive times in the dashboard
+  time zone. Postgres makes the list, so Geared needs no time zone
+  database.
+  """
+  def buckets(%{since: since, until: until}, bucket) do
     Repo.query!(
       "SELECT generate_series(date_trunc($1, $2::timestamptz AT TIME ZONE $4), date_trunc($1, $3::timestamptz AT TIME ZONE $4), ('1 ' || $1)::interval)",
       [bucket, since, until, timezone()]

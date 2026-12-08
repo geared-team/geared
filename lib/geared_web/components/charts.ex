@@ -134,6 +134,211 @@ defmodule GearedWeb.Charts do
     """
   end
 
+  @doc """
+  Dot rows under a column chart, on one time axis. Each row gets one dot
+  for each bucket with a count. The area of the dot follows the count, so
+  sparse rows read as single dots and dense rows as a band. The columns
+  on top are the sum of the rows.
+
+  `rows` is a list of `%{label, counts, href}`: `counts` maps a bucket to a
+  number, and `href` (or nil) links the label. `markers` is a list of
+  `{bucket, title}`, drawn as lines across the columns and the rows.
+  """
+  attr :id, :string, required: true
+  attr :buckets, :list, required: true
+  attr :rows, :list, required: true
+  attr :noun, :string, required: true, doc: "plural, for the tooltips: \"sessions\""
+  attr :bucket_label, :any, required: true
+  attr :markers, :list, default: []
+  attr :width, :integer, default: 720
+
+  def timeline(assigns) do
+    gutter = 150
+    sum_h = 56
+    row_h = 18
+    rows_top = @top + sum_h + 12
+    width = assigns.width
+    plot_w = width - gutter - @right
+    n = max(length(assigns.buckets), 1)
+    slot = plot_w / n
+    bar = min(24, slot * 0.7)
+    max_r = max(min(slot / 2 - 0.5, row_h / 2 - 1), 1.5)
+    rows_bottom = rows_top + length(assigns.rows) * row_h
+
+    totals =
+      Map.new(assigns.buckets, fn b ->
+        {b, assigns.rows |> Enum.map(&Map.get(&1.counts, b, 0)) |> Enum.sum()}
+      end)
+
+    {max_total, ticks} = scale(Enum.max([0 | Map.values(totals)]), true)
+    peak = assigns.rows |> Enum.flat_map(&Map.values(&1.counts)) |> Enum.max(fn -> 1 end)
+
+    columns =
+      assigns.buckets
+      |> Enum.with_index()
+      |> Enum.map(fn {b, i} ->
+        x = gutter + i * slot
+        marks = for {^b, title} <- assigns.markers, do: title
+        h = totals[b] / max_total * sum_h
+        %{bucket: b, i: i, x: x, cx: x + slot / 2, total: totals[b], h: h, marks: marks}
+      end)
+
+    rows =
+      assigns.rows
+      |> Enum.with_index()
+      |> Enum.map(fn {row, i} ->
+        dots =
+          for col <- columns, c = Map.get(row.counts, col.bucket, 0), c > 0 do
+            %{cx: col.cx, r: max(1.5, max_r * :math.sqrt(c / peak)), count: c, bucket: col.bucket}
+          end
+
+        Map.merge(row, %{
+          cy: rows_top + i * row_h + row_h / 2,
+          dots: dots,
+          short: shorten(row.label, 24)
+        })
+      end)
+
+    assigns =
+      assign(assigns,
+        height: rows_bottom + @bottom,
+        top: @top,
+        gutter: gutter,
+        plot_right: width - @right,
+        sum_base: @top + sum_h,
+        rows_bottom: rows_bottom,
+        slot: slot,
+        bar: bar,
+        columns: columns,
+        laid_rows: rows,
+        label_every: max(1, ceil(n / 6)),
+        ticks: Enum.map(ticks, &{&1, @top + sum_h - &1 / max_total * sum_h})
+      )
+
+    ~H"""
+    <div id={@id}>
+      <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
+        <g :for={{value, ty} <- @ticks}>
+          <line
+            x1={@gutter}
+            x2={@plot_right}
+            y1={ty}
+            y2={ty}
+            class="stroke-border"
+            stroke-width="1"
+          />
+          <text
+            x={@gutter - 6}
+            y={ty + 3}
+            text-anchor="end"
+            class="fill-muted-foreground"
+            font-size="9"
+          >
+            {round(value)}
+          </text>
+        </g>
+        <g :for={col <- @columns}>
+          <rect
+            x={col.x}
+            y="0"
+            width={@slot}
+            height={@rows_bottom}
+            class="fill-transparent hover:fill-foreground/5"
+          >
+            <title>{timeline_tooltip(col, @rows, @noun, @bucket_label)}</title>
+          </rect>
+          <path
+            :if={col.total > 0}
+            d={bar_path(col.cx - @bar / 2, @sum_base - max(col.h, 1), @bar, max(col.h, 1), true)}
+            style="fill: var(--chart-2)"
+            pointer-events="none"
+          />
+          <text
+            :if={rem(col.i, @label_every) == 0}
+            x={col.cx}
+            y={@rows_bottom + 15}
+            text-anchor="middle"
+            class="fill-muted-foreground"
+            font-size="9"
+          >
+            {@bucket_label.(col.bucket)}
+          </text>
+        </g>
+        <g :for={row <- @laid_rows}>
+          <line
+            x1={@gutter}
+            x2={@plot_right}
+            y1={row.cy}
+            y2={row.cy}
+            class="stroke-border"
+            stroke-width="1"
+            pointer-events="none"
+          />
+          <a :if={row.href} href={row.href}>
+            <text
+              x={@gutter - 8}
+              y={row.cy + 3.5}
+              text-anchor="end"
+              class="fill-foreground hover:underline"
+              font-size="10"
+            >
+              <title>{row.label}</title>{row.short}
+            </text>
+          </a>
+          <text
+            :if={!row.href}
+            x={@gutter - 8}
+            y={row.cy + 3.5}
+            text-anchor="end"
+            class="fill-muted-foreground"
+            font-size="10"
+          >
+            <title>{row.label}</title>{row.short}
+          </text>
+          <circle
+            :for={dot <- row.dots}
+            cx={dot.cx}
+            cy={row.cy}
+            r={dot.r}
+            style="fill: var(--chart-2)"
+            class="stroke-card"
+            stroke-width="1"
+          >
+            <title>{row.label} · {@bucket_label.(dot.bucket)}: {dot.count} {@noun}</title>
+          </circle>
+        </g>
+        <g :for={col <- @columns} :if={col.marks != []} class="marker" pointer-events="none">
+          <line
+            x1={col.x}
+            x2={col.x}
+            y1={@top}
+            y2={@rows_bottom}
+            class="stroke-muted-foreground"
+            stroke-width="1"
+          />
+          <circle cx={col.x} cy={@top} r="2.5" class="fill-foreground" />
+        </g>
+      </svg>
+    </div>
+    """
+  end
+
+  @doc "The axis label of a bucket: the hour for hour buckets, else the date."
+  def bucket_label(%NaiveDateTime{} = t, "hour"), do: "#{t.hour}h"
+  def bucket_label(%NaiveDateTime{} = t, _bucket), do: Calendar.strftime(t, "%b %-d")
+
+  defp shorten(label, max) do
+    if String.length(label) > max, do: String.slice(label, 0, max - 1) <> "…", else: label
+  end
+
+  defp timeline_tooltip(col, rows, noun, bucket_label) do
+    lines =
+      for row <- rows, c = Map.get(row.counts, col.bucket, 0), c > 0, do: "#{row.label}: #{c}"
+
+    marks = for title <- col.marks, do: "Change: #{title}"
+    Enum.join(["#{bucket_label.(col.bucket)}: #{col.total} #{noun}" | lines] ++ marks, "\n")
+  end
+
   defp total(values, bucket, series),
     do: Enum.reduce(series, 0, fn {key, _, _}, acc -> acc + (values[{bucket, key}] || 0) end)
 

@@ -48,6 +48,7 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(view, "#answer-text", "1 person used the agents in the last 30 days.")
     assert has_element?(view, "#chart-weekly")
     refute has_element?(view, "#by-team")
+    refute has_element?(view, "#teams-timeline")
     assert has_element?(view, "#habit-none")
     refute has_element?(view, "#habit-none", "Fewer than")
     assert has_element?(view, "#person-numbers-table a", "redacted-user.email")
@@ -57,6 +58,11 @@ defmodule GearedWeb.PeopleLiveTest do
 
     {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#by-team-probe", "1")
+    # The claude -p session is of team probe and links to its sessions. The
+    # interactive session has no team, so its row has no link.
+    assert has_element?(view, ~s(#teams-chart a[href*="team=probe"]), "probe")
+    assert has_element?(view, "#teams-chart text", "No team")
+    refute has_element?(view, ~s(#teams-chart a), "No team")
   end
 
   test "the human time of a person shows as a small bar in the person table", %{conn: conn} do

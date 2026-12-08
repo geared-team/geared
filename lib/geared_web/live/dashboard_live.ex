@@ -542,7 +542,7 @@ defmodule GearedWeb.DashboardLive do
             series={@agent_series}
             values={@cost_by}
             format={&usd_short/1}
-            bucket_label={&bucket_label(&1, @bucket)}
+            bucket_label={&Charts.bucket_label(&1, @bucket)}
             markers={@markers}
           />
           <p :if={@markers != []} id="markers-note" class="mt-3 text-xs text-muted-foreground">
@@ -945,7 +945,4 @@ defmodule GearedWeb.DashboardLive do
 
   defp blank(v) when v in [nil, ""], do: nil
   defp blank(v), do: v
-
-  defp bucket_label(%NaiveDateTime{} = t, "hour"), do: "#{t.hour}h"
-  defp bucket_label(%NaiveDateTime{} = t, _), do: Calendar.strftime(t, "%b %-d")
 end
