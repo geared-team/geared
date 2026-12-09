@@ -9,6 +9,20 @@ defmodule GearedWeb.FiltersTest do
 
   defp query(path), do: path |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
 
+  test "a link opens the same page only with the same path and page filters alone" do
+    assert Filters.same_page?("/permissions?range=30d&team=web", "/permissions")
+    assert Filters.same_page?("/permissions", "/permissions")
+    refute Filters.same_page?("/toolset?range=30d&kind=skill", "/toolset")
+    refute Filters.same_page?("/context?range=30d#savings-model", "/context")
+    refute Filters.same_page?("/waste?range=30d", "/spend")
+  end
+
+  test "a menu link keeps the page filters of the URL and drops the rest" do
+    query = %{"range" => "7d", "team" => "web", "model" => "opus", "sort" => "cost"}
+    assert Filters.nav_path("/spend", query) == "/spend?range=7d&team=web"
+    assert Filters.nav_path("/spend", %{"split" => "model"}) == "/spend"
+  end
+
   test "a drill link carries the page filters and adds the clicked dimension" do
     range = %DateRange{key: "7d"}
     access = access(chosen_teams: ["web", "api"], person: "ana@acme.com", agent: "codex")

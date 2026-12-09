@@ -51,6 +51,18 @@ defmodule GearedWeb.Filters do
   end
 
   @doc """
+  Whether `link` opens the page at `path` as it is: the same path, and
+  only page filters in the query. A link with a dimension, a tab or an
+  anchor shows something more.
+  """
+  def same_page?(link, path) do
+    uri = URI.parse(link)
+
+    uri.path == path and uri.fragment == nil and
+      Map.keys(URI.decode_query(uri.query || "")) -- @page_filters == []
+  end
+
+  @doc """
   The URL of `target` with the page filters that `access` applied on the
   current page, the range of `range`, and the `dims` of the clicked thing.
   `range` is a `GearedWeb.DateRange` or its query (`DateRange.query/1`),

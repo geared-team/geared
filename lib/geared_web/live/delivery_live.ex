@@ -300,7 +300,7 @@ defmodule GearedWeb.DeliveryLive do
         <CostViz.priced id="funnel-priced" priced={@priced} class="mt-1" />
       </.card>
 
-      <Leverage.trim :if={@findings != []} findings={@findings} title="What to do" />
+      <Leverage.trim :if={@findings != []} here={@range.path} findings={@findings} title="What to do" />
 
       <.card id="baseline" title="Agent and human pull requests">
         <.compare

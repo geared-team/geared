@@ -557,7 +557,7 @@ defmodule GearedWeb.DashboardLive do
             <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
           </.card>
         </:loading>
-        <Leverage.trim findings={findings} title="What to change" />
+        <Leverage.trim here={@range.path} findings={findings} title="What to change" />
       </.async_result>
 
       <.card

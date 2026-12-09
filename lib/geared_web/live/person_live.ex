@@ -585,6 +585,7 @@ defmodule GearedWeb.PersonLive do
 
       <div class="grid items-start gap-3 lg:grid-cols-2">
         <Leverage.trim
+          here={@range.path}
           findings={if(@all_findings?, do: @findings, else: Trim.focus(@findings))}
           title="What to change"
           synced={@synced}

@@ -153,7 +153,7 @@ defmodule GearedWeb.ContextLive do
             <.savings savings={@savings} thresholds={@thresholds} />
           </.card>
         </:loading>
-        <Leverage.trim findings={findings} title="What to change">
+        <Leverage.trim here={@range.path} findings={findings} title="What to change">
           <:detail :let={f}>
             <.saving :if={f[:savings]} rule={f.savings} thresholds={@thresholds} />
           </:detail>

@@ -664,7 +664,12 @@ defmodule GearedWeb.ToolsetLive do
         </.card>
       </div>
 
-      <Leverage.trim :if={@findings != []} findings={@findings} title="What to change" />
+      <Leverage.trim
+        :if={@findings != []}
+        here={@range.path}
+        findings={@findings}
+        title="What to change"
+      />
 
       <.card id="toolset" title={table_title(@kind, @table.total)}>
         <div :if={@rows != []} class="mb-3">

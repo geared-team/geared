@@ -52,6 +52,11 @@ defmodule GearedWeb.Leverage do
   attr :findings, :list, required: true
   attr :title, :string, default: "What to change"
   attr :synced, :map, default: nil, doc: "the long sessions finding reads merged pull requests"
+
+  attr :here, :string,
+    required: true,
+    doc: "the path of the page, so a finding has no link back to the page that shows it"
+
   slot :inner_block, doc: "content under the findings"
 
   slot :detail,
@@ -81,6 +86,7 @@ defmodule GearedWeb.Leverage do
             </.link>
           </div>
           <.link
+            :if={!Filters.same_page?(f.link, @here)}
             navigate={f.link}
             class="shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
           >

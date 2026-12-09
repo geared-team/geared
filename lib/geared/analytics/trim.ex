@@ -20,8 +20,9 @@ defmodule Geared.Analytics.Trim do
   `docs/vision.md`).
 
   Every link to data opens the period, the team and the person of the
-  filters (`view/2`). Only the context page filters by person, so for a
-  person the other links open the person page.
+  filters (`view/3`). A page that does not filter by person opens without
+  the person: there the reader sees the whole team, where a rule or a
+  setting applies to everyone.
 
   ## Ranking
 
@@ -59,7 +60,7 @@ defmodule Geared.Analytics.Trim do
 
   @focus 3
   @long_session_hours 4
-  @person_pages ["/context", "/tool-failures", "/waste"]
+  @person_pages ["/context", "/tool-failures", "/waste", "/sessions"]
 
   @doc """
   The findings for the filters. `overview` is `Geared.Analytics.overview/1`
@@ -169,23 +170,18 @@ defmodule Geared.Analytics.Trim do
   defp cost(finding, usd), do: Map.put(finding, :usd, usd)
 
   # The link to a page of data for the period, team and person of the
-  # filters. A page that does not filter by person becomes the person page.
+  # filters. The person goes only to a page that filters by person.
   defp view(path, filters, dims \\ []) do
     days = round(DateTime.diff(filters.until, filters.since) / 86_400)
-    person = filters[:person]
-    person_page? = person != nil and path not in @person_pages
 
     query =
       [
         range: if(days in [7, 14, 30], do: "#{days}d", else: "all"),
         team: filters[:chosen_teams] && Enum.join(filters.chosen_teams, ","),
-        person: if(not person_page?, do: person)
+        person: if(path in @person_pages, do: filters[:person])
       ]
       |> Kernel.++(dims)
       |> Enum.reject(fn {_, v} -> is_nil(v) end)
-
-    path =
-      if person_page?, do: "/people/" <> URI.encode(person, &URI.char_unreserved?/1), else: path
 
     "#{path}?#{URI.encode_query(query)}"
   end

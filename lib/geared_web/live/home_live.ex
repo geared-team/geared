@@ -299,6 +299,7 @@ defmodule GearedWeb.HomeLive do
         </.card>
 
         <Leverage.trim
+          here={@range.path}
           findings={if(@all_findings?, do: @findings, else: @top)}
           title="Focus: what to change"
         >
