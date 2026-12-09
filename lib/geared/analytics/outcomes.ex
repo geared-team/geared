@@ -67,22 +67,43 @@ defmodule Geared.Analytics.Outcomes do
     |> then(&agent_links(filters, &1))
   end
 
+  # The cost of a session splits across all of its pull requests, also the
+  # ones outside `urls`, so a window never gets the share of another one.
   defp agent_links(_filters, urls) do
+    urls = Enum.uniq(urls)
     in_window = MapSet.new(urls)
-
-    links = Enum.filter(links(), &MapSet.member?(in_window, &1.url))
+    session_links = links_of(urls)
+    links = Enum.filter(session_links, &MapSet.member?(in_window, &1.url))
 
     prs =
-      from(p in PullRequest, where: p.url in ^MapSet.to_list(in_window))
+      from(p in PullRequest, where: p.url in ^urls)
       |> Repo.all()
       |> Map.new(&{&1.url, &1})
 
     %{
       links: links,
-      pairs: Enum.map(links, &{&1.session_id, &1.url}),
+      pairs: Enum.map(session_links, &{&1.session_id, &1.url}),
       costs: session_costs(Enum.map(links, & &1.session_id)),
       prs: prs
     }
+  end
+
+  @doc """
+  The agent pull requests merged in the window, as Delivered counts them
+  (`Geared.Analytics.Overview.delivery_rows/1`), for the charts of each
+  merged change. Each change has the fields of a delivery row, `cost`
+  (the split cost of its sessions, nil without a priced session) and
+  `local`, the merge time in the dashboard time zone.
+  """
+  def merged(filters) do
+    rows = Geared.Analytics.Overview.delivery_rows(filters)
+    %{pairs: pairs, costs: costs} = agent_links(filters, Enum.map(rows, & &1.url))
+    cost = split_cost(pairs, costs)
+    local = rows |> Enum.map(& &1.at) |> Geared.Analytics.local_times()
+
+    for {row, at} <- Enum.zip(rows, local) do
+      Map.merge(row, %{cost: cost[row.url], local: at})
+    end
   end
 
   @doc """
@@ -207,10 +228,17 @@ defmodule Geared.Analytics.Outcomes do
   defp keys(%PullRequest{issue_keys: [_ | _] = keys}), do: keys
   defp keys(_pr), do: []
 
-  # Every link, one for each session and pull request.
-  defp links do
+  # The links of the sessions linked to `urls`, one for each session and
+  # pull request.
+  defp links_of(urls) do
+    sessions =
+      from(e in Event,
+        where: e.kind == "pull_request" and fragment("?->>'url'", e.data) in ^urls,
+        select: e.session_id
+      )
+
     from(e in Event,
-      where: e.kind == "pull_request",
+      where: e.kind == "pull_request" and e.session_id in subquery(sessions),
       group_by: [e.session_id, fragment("?->>'url'", e.data)],
       select: %{
         session_id: e.session_id,

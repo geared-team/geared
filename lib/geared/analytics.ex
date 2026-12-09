@@ -473,6 +473,19 @@ defmodule Geared.Analytics do
 
   def timezone, do: Application.get_env(:geared, :timezone, "Etc/UTC")
 
+  @doc """
+  The UTC times `times` as naive times in the dashboard time zone, in the
+  same order. Postgres converts them, because Elixir has no time zone
+  database here.
+  """
+  def local_times(times) do
+    Repo.query!(
+      "SELECT (t AT TIME ZONE $2)::timestamp FROM unnest($1::timestamptz[]) WITH ORDINALITY AS u(t, i) ORDER BY i",
+      [times, timezone()]
+    ).rows
+    |> Enum.map(fn [t] -> t end)
+  end
+
   @doc "The API errors that the agents reported in the filters."
   def api_errors(filters) do
     [%{value: value}] =

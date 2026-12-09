@@ -17,6 +17,45 @@ defmodule GearedWeb.DeliveryLiveTest do
     )
   end
 
+  test "each merged change shows as a dot on the adoption page and on the cost chart", %{
+    conn: conn
+  } do
+    pull_request("c1", "claude_code", "acme/api", 1)
+    merged_at = DateTime.add(DateTime.utc_now(:second), -3600)
+
+    Geared.Fixtures.pull_request!(%{
+      url: "https://github.com/acme/api/pull/1",
+      repo: "acme/api",
+      number: 1,
+      state: "merged",
+      opened_at: DateTime.add(merged_at, -3600),
+      merged_at: merged_at,
+      closed_at: merged_at,
+      synced_at: merged_at
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/adoption")
+    assert has_element?(view, "#merged-lanes-headline", "1 change merged")
+    lanes = view |> render() |> LazyHTML.from_fragment()
+
+    assert lanes
+           |> LazyHTML.query("#chart-merged-lanes circle[stroke-width='0.8']")
+           |> Enum.count() == 1
+
+    assert has_element?(view, "#chart-merged-lanes-table td", "No person")
+
+    # The session has no priced request, so the cost chart has no dot and says so.
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+
+    assert has_element?(
+             view,
+             "#chart-change-costs-unpriced",
+             "1 merged change has no priced session"
+           )
+
+    refute has_element?(view, "#change-costs-headline")
+  end
+
   test "an old link to /outcomes opens /delivery with the same query", %{conn: conn} do
     conn = get(conn, "/outcomes?range=7d&slip=merged&repo=acme%2Fapi")
     assert redirected_to(conn) == "/delivery?range=7d&slip=merged&repo=acme%2Fapi"

@@ -33,8 +33,8 @@ defmodule GearedWeb.PeopleLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Accounts, Activity, Analytics, Annotations}
-  alias Geared.Analytics.{People, Practices, Skills, Stages, Timeline}
-  alias GearedWeb.{Answers, Charts, Filters, PageAnswer, PeopleSections, Table}
+  alias Geared.Analytics.{Outcomes, People, Practices, Skills, Stages, Timeline}
+  alias GearedWeb.{Answers, Charts, DeliveryViz, Filters, PageAnswer, PeopleSections, Table}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -185,13 +185,15 @@ defmodule GearedWeb.PeopleLive do
     previous = Task.async(fn -> PageAnswer.previous(filters, &Analytics.people(&1).active) end)
     practices = Task.async(fn -> Practices.by_person(filters) end)
     timeline = Task.async(fn -> if teams?, do: Timeline.teams(filters) end)
+    merged = Task.async(fn -> merged_lanes(filters) end)
     p = Analytics.people(filters)
     adoption = Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team}))
     filter = people_filter(socket.assigns.params, filters, adoption)
 
+    all_numbers = Task.await(numbers, :infinity)
+
     numbers =
-      numbers
-      |> Task.await(:infinity)
+      all_numbers
       |> only(filter)
       |> PeopleSections.with_adoption(adoption.persons, Task.await(practices, :infinity))
 
@@ -226,6 +228,11 @@ defmodule GearedWeb.PeopleLive do
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
       person_teams: if(teams?, do: Map.new(p.people, &{&1.person, &1.team})),
+      merged:
+        merged
+        |> Task.await(:infinity)
+        |> laid(all_numbers, if(teams?, do: Map.new(p.people, &{&1.person, &1.team}))),
+      team_colors: team_colors(socket.assigns.known_teams),
       max: %{
         "deliveries" => numbers |> Enum.map(& &1.deliveries) |> Enum.max(fn -> 0 end),
         "hours" => numbers |> Enum.map(& &1.human_hours) |> Enum.max(fn -> 0 end)
@@ -233,6 +240,58 @@ defmodule GearedWeb.PeopleLive do
       numbers: numbers
     )
   end
+
+  # The merged changes of the window, with the spend and the merges of
+  # each bucket of the frame (`GearedWeb.DeliveryViz.frame/2`).
+  defp merged_lanes(filters) do
+    changes = Outcomes.merged(filters)
+    frame = DeliveryViz.frame(filters, changes)
+    series = Analytics.series(filters, frame.bucket)
+    buckets = Enum.map(series.buckets, &NaiveDateTime.truncate(&1, :second))
+
+    spend =
+      Enum.reduce(series.rows, %{}, fn r, acc ->
+        Map.update(
+          acc,
+          NaiveDateTime.truncate(r.bucket, :second),
+          r.cost || 0,
+          &(&1 + (r.cost || 0))
+        )
+      end)
+
+    merges = Enum.frequencies_by(changes, &DeliveryViz.bucket_of(&1.local, frame.bucket))
+    Map.merge(frame, %{changes: changes, buckets: buckets, spend: spend, merges: merges})
+  end
+
+  defp laid(merged, numbers, team_of) do
+    laid = DeliveryViz.lanes(numbers, merged.changes, team_of)
+
+    text =
+      DeliveryViz.lanes_text(
+        laid,
+        merged.changes,
+        merged.buckets,
+        merged.spend,
+        merged.merges,
+        merged.bucket
+      )
+
+    Map.merge(merged, %{laid: laid, text: text})
+  end
+
+  # The four chart colors follow the order of the known teams, so a team
+  # keeps its color under any filter. Later teams are gray.
+  defp team_colors(teams) do
+    teams
+    |> Enum.with_index(1)
+    |> Map.new(fn {team, i} ->
+      {team, if(i <= 4, do: "var(--chart-#{i})", else: "var(--muted-foreground)")}
+    end)
+  end
+
+  defp lane_href(%{key: nil}, _kind, _range), do: nil
+  defp lane_href(lane, :teams, range), do: Table.with_query(range, team: lane.key, page: nil)
+  defp lane_href(lane, :people, range), do: ~p"/people/#{lane.key}?#{DateRange.query(range)}"
 
   # Each team row links to its sessions with the filters of the page and
   # ends with the people of its sessions and their sessions per person. The
@@ -277,6 +336,47 @@ defmodule GearedWeb.PeopleLive do
       <PageAnswer.answer range={@range} compared={@compared} synced={@synced}>
         {@answer}
       </PageAnswer.answer>
+
+      <.card
+        id="merged-lanes"
+        title={"Merged changes by #{if @merged.laid.kind == :teams, do: "team", else: "person"}"}
+      >
+        <.empty :if={@merged.changes == []} range={@range}>
+          No agent change merged in this range.
+        </.empty>
+        <div :if={@merged.changes != []}>
+          <p id="merged-lanes-headline" class="mb-1 max-w-4xl text-base font-medium text-balance">
+            {@merged.text.headline}
+          </p>
+          <p class="mb-2 text-xs text-muted-foreground">
+            Each dot is one agent pull request, at the time it merged. The lines are spend and merged changes, each as a share of its own busiest {@merged.bucket}.
+          </p>
+          <DeliveryViz.lanes
+            id="chart-merged-lanes"
+            laid={@merged.laid}
+            since={@merged.since}
+            until={@merged.until}
+            bucket={@merged.bucket}
+            buckets={@merged.buckets}
+            spend={@merged.spend}
+            merges={@merged.merges}
+            markers={@merged.markers}
+            colors={@team_colors}
+            href={&lane_href(&1, @merged.laid.kind, @range)}
+          />
+          <p id="merged-lanes-takeaway" class="mt-2 text-sm">
+            {@merged.text.takeaway}
+            <span :if={@merged.laid.more > 0}>
+              {@merged.laid.more} more people are in the Each person table.
+            </span>
+          </p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Spend per merged change is all the spend of a person divided by the changes they merged.
+            <span :if={@merged.laid.kind == :teams}>A click on a team shows its people.</span>
+            <span :if={@merged.markers != []}>The dashed lines are changes from the Changes page.</span>
+          </p>
+        </div>
+      </.card>
 
       <div class="grid items-start gap-3 lg:grid-cols-2">
         <.card id="weekly" title="Active people per week">

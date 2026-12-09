@@ -195,6 +195,8 @@ defmodule Geared.Analytics.Overview do
         select: %{
           url: p.url,
           repo: p.repo,
+          number: p.number,
+          title: p.title,
           at: p.merged_at,
           state: p.state,
           additions: p.additions,
@@ -230,13 +232,22 @@ defmodule Geared.Analytics.Overview do
   `:interactive`, only the deliveries that it counts as interactive, the
   base of the leverage ratio.
   """
-  def delivered_urls(filters, which) do
-    delivered = linked_prs(filters, :merged_at)
-    owners = session_teams(Enum.map(delivered, & &1.session_id), filters)
+  def delivered_urls(filters, :all), do: filters |> delivery_rows() |> Enum.map(& &1.url)
 
-    for d <- deliveries(delivered, filters, owners),
-        which == :all or d.mode != :autonomous,
-        do: d.url
+  def delivered_urls(filters, :interactive) do
+    rows = delivery_rows(filters)
+    modes = Geared.Analytics.Modes.of(Enum.map(rows, & &1.session_id))
+    for d <- rows, modes[d.session_id] != :autonomous, do: d.url
+  end
+
+  @doc """
+  The deliveries of `overview/1`, one row for each pull request: `url`,
+  `repo`, `number`, `title`, `at` (the merge time), `session_id` and
+  `agent` of its first link, and the `team` and `person` of that session.
+  """
+  def delivery_rows(filters) do
+    delivered = linked_prs(filters, :merged_at)
+    with_team(delivered, filters, session_teams(Enum.map(delivered, & &1.session_id), filters))
   end
 
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."

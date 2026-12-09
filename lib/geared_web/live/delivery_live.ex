@@ -39,8 +39,8 @@ defmodule GearedWeb.DeliveryLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{SlipFlow, Trim}
-  alias GearedWeb.{Answers, CostViz, Freshness, Leverage, Metrics, Table}
+  alias Geared.Analytics.{Outcomes, SlipFlow, Trim}
+  alias GearedWeb.{Answers, CostViz, DeliveryViz, Freshness, Leverage, Metrics, Table}
 
   @dims ~w(slip repo delivered)
   @delivered %{"1" => :all, "interactive" => :interactive}
@@ -167,7 +167,8 @@ defmodule GearedWeb.DeliveryLive do
         table_rows: fn -> table_rows(range, access, socket.assigns.drill) end,
         priced: fn -> Analytics.priced(filters) end,
         agents: fn -> Analytics.agents() end,
-        synced: fn -> Freshness.pull_requests() end
+        synced: fn -> Freshness.pull_requests() end,
+        merged: fn -> merged(home_filters) end
       })
 
     %{period: period, outcomes: o} = data
@@ -197,8 +198,15 @@ defmodule GearedWeb.DeliveryLive do
       rows: rows,
       table: table,
       columns: columns(),
-      synced: data.synced
+      synced: data.synced,
+      merged: data.merged
     )
+  end
+
+  # The merged changes of the Delivered number, in the frame of the charts.
+  defp merged(filters) do
+    changes = Outcomes.merged(filters)
+    filters |> DeliveryViz.frame(changes) |> Map.put(:changes, changes)
   end
 
   @impl true
@@ -254,6 +262,37 @@ defmodule GearedWeb.DeliveryLive do
           )} s. {capped(@sync_result.capped)} {sync_errors(@sync_result.errors)}
         </p>
       </section>
+
+      <.card id="change-costs" title="Cost of each merged change, by agent">
+        <.empty :if={@merged.changes == []} range={@range}>
+          No agent change merged in this range.
+        </.empty>
+        <div :if={@merged.changes != []}>
+          <p
+            :if={DeliveryViz.cost_text(@merged.changes)}
+            id="change-costs-headline"
+            class="mb-1 max-w-4xl text-base font-medium text-balance"
+          >
+            {DeliveryViz.cost_text(@merged.changes)}
+          </p>
+          <p class="mb-2 text-xs text-muted-foreground">
+            Each dot is one merged agent pull request, at the cost of its sessions. Each line joins the average of each {@merged.bucket}. A hollow point has fewer than 5 changes.
+          </p>
+          <DeliveryViz.cost_dots
+            id="chart-change-costs"
+            changes={@merged.changes}
+            since={@merged.since}
+            until={@merged.until}
+            bucket={@merged.bucket}
+            markers={@merged.markers}
+          />
+          <p class="mt-1 text-xs text-muted-foreground">
+            The cost of a change is the cost of the sessions that made it, split across all the pull requests of each session. The scale is logarithmic, so a $1 change and a $100 change both show.
+            <span :if={@priced.estimated > 0}>Part of the cost is an estimate from tokens and list prices.</span>
+            <span :if={@merged.markers != []}>The dashed lines are changes from the Changes page.</span>
+          </p>
+        </div>
+      </.card>
 
       <.card id="funnel" title="From session to merge">
         <div class="space-y-3">
