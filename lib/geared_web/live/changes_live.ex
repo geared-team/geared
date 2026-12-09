@@ -101,10 +101,12 @@ defmodule GearedWeb.ChangesLive do
     selected =
       Enum.find(annotations, &(Integer.to_string(&1.id) == id)) || List.first(annotations)
 
-    # The windows end at the data end, as the windows of the other pages
-    # (`GearedWeb.DateRange`), so missing days do not count as zero.
-    events = GearedWeb.Freshness.events()
-    now = DateRange.data_end(events, DateTime.utc_now())
+    # The windows end at the data end of the org, as the windows of the
+    # other pages (`GearedWeb.DateRange`), so missing days do not count as
+    # zero. The freshness line follows the filters of the page.
+    clock = DateTime.utc_now()
+    now = DateRange.data_end(GearedWeb.Freshness.events(clock), clock)
+    events = GearedWeb.Freshness.events(clock, socket.assigns.access)
 
     comparison = selected && Annotations.compare(scope, selected, days, now)
     overlaps = if comparison, do: Comparison.overlaps(selected, annotations, comparison.windows)

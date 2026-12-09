@@ -209,6 +209,19 @@ defmodule GearedWeb.ChangesLiveTest do
     assert [_label, "$24.00", "$24.00" | _] = cells
   end
 
+  test "the freshness line follows the team filter", %{conn: conn} do
+    for team <- ~w(web api), do: {:ok, _} = Geared.Accounts.create_team(%{name: team})
+    now = DateTime.utc_now(:second)
+    log("w1", "web", DateTime.add(now, -3600), "api_request", [{"request_id", "r-w1"}])
+    log("a1", "api", DateTime.add(now, -6 * 86_400), "api_request", [{"request_id", "r-a1"}])
+
+    {:ok, org, _} = live(conn, ~p"/changes")
+    refute has_element?(org, "#no-data-since")
+
+    {:ok, api, _} = live(conn, ~p"/changes?team=api")
+    assert has_element?(api, "#no-data-since")
+  end
+
   test "a team without comparison teams and with too few weeks shows not enough data",
        %{conn: conn} do
     # The change was 2 weeks and 2 hours ago: 3 weeks before, 2 after.
