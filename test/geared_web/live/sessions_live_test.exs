@@ -177,4 +177,39 @@ defmodule GearedWeb.SessionsLiveTest do
     model = Enum.find(columns, &(&1.key == "model"))
     assert Enum.map(rows, model.csv) == ["claude-opus-5-5", "claude-sonnet-5-5"]
   end
+
+  test "the answer of a drill says what its sessions have in common", %{conn: conn} do
+    records =
+      for {session, id, success} <- [
+            {"s1", "t1", "false"},
+            {"s1", "t2", "true"},
+            {"s2", "t3", "true"}
+          ] do
+        %{
+          "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
+          "body" => %{"stringValue" => "claude_code.tool_result"},
+          "attributes" => [
+            attr("session.id", session),
+            attr("tool_name", "WebFetch"),
+            attr("tool_use_id", id),
+            attr("success", success)
+          ]
+        }
+      end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/sessions?tool=WebFetch")
+    assert has_element?(view, "#answer-text", "2 sessions that called WebFetch ran")
+
+    {:ok, view, _html} = live(conn, ~p"/sessions?tool=WebFetch&tool_error=WebFetch")
+
+    assert has_element?(
+             view,
+             "#answer-text",
+             "1 session with a failed WebFetch call and that called WebFetch ran"
+           )
+  end
 end
