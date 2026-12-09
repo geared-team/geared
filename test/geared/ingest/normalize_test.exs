@@ -52,7 +52,7 @@ defmodule Geared.Ingest.NormalizeTest do
       Normalize.event(%{name: name, attributes: attrs}).data["tool"]
     end
 
-    params = &Jason.encode!(%{"mcp_server_name" => &1, "mcp_tool_name" => &2})
+    params = &JSON.encode!(%{"mcp_server_name" => &1, "mcp_tool_name" => &2})
 
     # Claude Code with OTEL_LOG_TOOL_DETAILS=1, in a result and a decision.
     for name <- ["claude_code.tool_result", "claude_code.tool_decision"] do
@@ -268,7 +268,7 @@ defmodule Geared.Ingest.NormalizeTest do
 
   test "keeps only a command and its subcommand from tool arguments" do
     prefix = fn cmd ->
-      Normalize.command_prefix(%{"arguments" => Jason.encode!(%{"cmd" => cmd})})
+      Normalize.command_prefix(%{"arguments" => JSON.encode!(%{"cmd" => cmd})})
     end
 
     assert prefix.("git status --short") == "git status"
@@ -290,7 +290,7 @@ defmodule Geared.Ingest.NormalizeTest do
 
     claude = %{
       "tool_parameters" =>
-        Jason.encode!(%{"bash_command" => "mix", "full_command" => "mix test --failed"})
+        JSON.encode!(%{"bash_command" => "mix", "full_command" => "mix test --failed"})
     }
 
     assert Normalize.command_prefix(claude) == "mix test"

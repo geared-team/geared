@@ -121,7 +121,7 @@ defmodule GearedWeb.PracticesLiveTest do
                     attr("tool_use_id", "skill-#{email}"),
                     attr("tool_name", "Skill"),
                     attr("success", "true"),
-                    attr("tool_parameters", Jason.encode!(%{"skill_name" => skill}))
+                    attr("tool_parameters", JSON.encode!(%{"skill_name" => skill}))
                   ]
                 }
               ]

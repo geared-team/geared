@@ -22,7 +22,7 @@ defmodule Geared.OutcomesTest do
     agent: nil
   }
 
-  defp fixture(name), do: "#{@fixtures}/#{name}" |> File.read!() |> Jason.decode!()
+  defp fixture(name), do: "#{@fixtures}/#{name}" |> File.read!() |> JSON.decode!()
 
   defp listed(number), do: Enum.find(fixture("nx_pulls.json"), &(&1["number"] == number))
 

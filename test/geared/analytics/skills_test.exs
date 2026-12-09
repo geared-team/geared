@@ -40,7 +40,7 @@ defmodule Geared.Analytics.SkillsTest do
                     attr("tool_name", "Skill"),
                     attr("tool_use_id", "#{id}-#{i}"),
                     attr("success", "true"),
-                    attr("tool_parameters", Jason.encode!(%{"skill_name" => name}))
+                    attr("tool_parameters", JSON.encode!(%{"skill_name" => name}))
                   ]
             }
 
@@ -267,7 +267,7 @@ defmodule Geared.Analytics.SkillsTest do
         tool_use_id: "#{session}-#{skill}-#{DateTime.to_unix(at)}",
         success: true,
         tool_result_size_bytes: bytes,
-        tool_parameters: Jason.encode!(%{"skill_name" => skill})
+        tool_parameters: JSON.encode!(%{"skill_name" => skill})
       )
     end
 

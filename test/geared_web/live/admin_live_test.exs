@@ -109,6 +109,6 @@ defmodule GearedWeb.AdminLiveTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
-    |> Jason.decode!()
+    |> JSON.decode!()
   end
 end

@@ -323,7 +323,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                   attr.("tool_use_id", "#{id}-t#{i}"),
                   attr.("success", not failed),
                   attr.("tool_result_size_bytes", bytes),
-                  attr.("tool_parameters", Jason.encode!(%{"full_command" => command}))
+                  attr.("tool_parameters", JSON.encode!(%{"full_command" => command}))
                 ] ++ if(error_type, do: [attr.("error_type", error_type)], else: [])
           }
         end
@@ -391,7 +391,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                   attr.("tool_use_id", "#{id}-skill-#{name}"),
                   attr.("success", true),
                   attr.("tool_result_size_bytes", trunc(byte_size("Launching skill: #{name}") * uniform.(0.9, 1.1))),
-                  attr.("tool_parameters", Jason.encode!(%{"skill_name" => name}))
+                  attr.("tool_parameters", JSON.encode!(%{"skill_name" => name}))
                 ]
           }
         end
@@ -403,7 +403,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
         for skill <- skills ++ for({s, odds} <- project_skills.(team, start), agent == "claude_code", :erlang.phash2({id, s}, 100) < odds, do: s) do
           {name, trigger} =
             case skill do
-              %{"attributes" => attrs} -> {Enum.find_value(attrs, &(&1["key"] == "tool_parameters" && Jason.decode!(&1["value"]["stringValue"])["skill_name"])), "claude-proactive"}
+              %{"attributes" => attrs} -> {Enum.find_value(attrs, &(&1["key"] == "tool_parameters" && JSON.decode!(&1["value"]["stringValue"])["skill_name"])), "claude-proactive"}
               name -> {name, if(:erlang.phash2({id, name, :slash}, 2) == 0, do: "user-slash", else: "claude-proactive")}
             end
 
@@ -808,7 +808,7 @@ savings_session = fn {team, person}, id, start, n, minutes, opts ->
               attr.("tool_use_id", "#{id}-t#{i}"),
               attr.("success", true),
               attr.("tool_result_size_bytes", bytes),
-              attr.("tool_parameters", Jason.encode!(params))
+              attr.("tool_parameters", JSON.encode!(params))
             ]
       }
     end

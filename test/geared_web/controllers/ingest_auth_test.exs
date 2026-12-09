@@ -41,7 +41,7 @@ defmodule GearedWeb.IngestAuthTest do
   defp post_logs(token, body) do
     conn = put_req_header(build_conn(), "content-type", "application/json")
     conn = if token, do: put_req_header(conn, "authorization", "Bearer #{token}"), else: conn
-    post(conn, ~p"/v1/logs", Jason.encode!(body))
+    post(conn, ~p"/v1/logs", JSON.encode!(body))
   end
 
   defp post_hook(token, team_header) do
@@ -53,7 +53,7 @@ defmodule GearedWeb.IngestAuthTest do
     |> put_req_header("x-geared-repo", "https://github.com/acme/shop.git")
     |> post(
       ~p"/v1/hooks",
-      Jason.encode!(%{
+      JSON.encode!(%{
         "session_id" => "s2",
         "tool_use_id" => "t1",
         "tool_input" => %{"command" => "git commit -m x"},
@@ -109,7 +109,7 @@ defmodule GearedWeb.IngestAuthTest do
       |> put_req_header("x-geared-agent", "claude_code")
       |> post(
         ~p"/v1/hooks",
-        Jason.encode!(%{
+        JSON.encode!(%{
           "session_id" => "s2",
           "hook_event_name" => "Stop",
           "user_email" => "bo@acme.com"

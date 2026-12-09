@@ -27,7 +27,7 @@ defmodule Geared.Analytics.McpTest do
                 attr("tool_result_size_bytes", bytes),
                 attr(
                   "tool_parameters",
-                  Jason.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => tool})
+                  JSON.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => tool})
                 )
               ]
           end
@@ -245,7 +245,7 @@ defmodule Geared.Analytics.McpTest do
   test "the MCP tools of a Codex exec call count as uses of their server, and the exec call keeps the sizes" do
     at = DateTime.add(DateTime.utc_now(), -2 * 86_400)
 
-    Ingest.hook(Map.put(Jason.decode!(@exec), "user_email", "ana@acme.com"), %{
+    Ingest.hook(Map.put(JSON.decode!(@exec), "user_email", "ana@acme.com"), %{
       "x-geared-agent" => "codex",
       "x-geared-time" => "#{DateTime.to_unix(at)}"
     })
@@ -424,7 +424,7 @@ defmodule Geared.Analytics.McpTest do
 
     end_body =
       @codex_end
-      |> Jason.decode!()
+      |> JSON.decode!()
       |> Map.merge(%{"session_id" => "x1", "user_email" => "ana@acme.com"})
 
     Ingest.hook(end_body, codex)

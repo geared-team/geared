@@ -374,7 +374,7 @@ defmodule Geared.Ingest do
   # for each session and list, so the skills page reads a narrow table
   # (`Geared.Analytics.Skills`). The event keeps the hashes.
   defp take_skills(%{kind: "session_config", data: %{"skills" => skills} = data} = row, lists) do
-    list = :crypto.hash(:sha256, Jason.encode!(skills)) |> Base.encode16(case: :lower)
+    list = :crypto.hash(:sha256, JSON.encode!(skills)) |> Base.encode16(case: :lower)
 
     skill_list = %{
       session_id: row.session_id,

@@ -13,7 +13,7 @@ defmodule Geared.Activity.Command do
   @doc "The prefix of the command in a JSON object of tool parameters, or nil."
   def from_json(json) do
     with json when is_binary(json) <- json,
-         {:ok, %{} = params} <- Jason.decode(json),
+         {:ok, %{} = params} <- JSON.decode(json),
          cmd when is_binary(cmd) <- params["cmd"] || params["command"] || params["full_command"] do
       prefix(cmd)
     else

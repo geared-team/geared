@@ -49,7 +49,7 @@ defmodule GearedWeb.PeopleFirstTest do
     build_conn()
     |> put_req_header("authorization", "Bearer #{token}")
     |> put_req_header("content-type", "application/json")
-    |> post(~p"/v1/logs", Jason.encode!(body))
+    |> post(~p"/v1/logs", JSON.encode!(body))
   end
 
   # A merged pull request of `session`, linked through the hook.
@@ -65,7 +65,7 @@ defmodule GearedWeb.PeopleFirstTest do
     |> put_req_header("authorization", "Bearer #{token}")
     |> put_req_header("content-type", "application/json")
     |> put_req_header("x-geared-agent", "claude_code")
-    |> post(~p"/v1/hooks", Jason.encode!(hook))
+    |> post(~p"/v1/hooks", JSON.encode!(hook))
     |> json_response(200)
 
     now = DateTime.utc_now(:second)

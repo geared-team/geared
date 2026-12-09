@@ -17,7 +17,7 @@ defmodule GearedWeb.HookControllerTest do
       |> put_req_header("content-type", "application/json")
       |> put_req_header("x-geared-agent", "claude_code")
       |> put_req_header("x-geared-repo", "https://github.com/acme/shop.git")
-      |> post(~p"/v1/hooks", Jason.encode!(body))
+      |> post(~p"/v1/hooks", JSON.encode!(body))
 
     assert json_response(conn, 200) == %{}
     assert [%{data: %{"sha" => "a07bb86", "repo" => "acme/shop"}}] = Repo.all(Event)

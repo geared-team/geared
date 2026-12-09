@@ -145,7 +145,7 @@ defmodule Geared.RollupsTest do
             tool_use_id: "#{id}-t#{i}",
             success: i != 2,
             tool_result_size_bytes: 45_000 * i,
-            tool_parameters: Jason.encode!(%{"full_command" => "mix test"})
+            tool_parameters: JSON.encode!(%{"full_command" => "mix test"})
           ]
       )
 
@@ -173,7 +173,7 @@ defmodule Geared.RollupsTest do
           tool_use_id: "#{id}-skill",
           success: true,
           tool_result_size_bytes: 12_000,
-          tool_parameters: Jason.encode!(%{"skill_name" => "phoenix"})
+          tool_parameters: JSON.encode!(%{"skill_name" => "phoenix"})
         ]
     )
 

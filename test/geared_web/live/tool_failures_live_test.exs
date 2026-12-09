@@ -20,7 +20,7 @@ defmodule GearedWeb.ToolFailuresLiveTest do
                 attr("tool_name", "mcp_tool"),
                 attr(
                   "tool_parameters",
-                  Jason.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => name})
+                  JSON.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => name})
                 )
               ]
 

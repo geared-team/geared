@@ -132,7 +132,7 @@ defmodule GearedWeb.SetupLiveTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
-    |> Jason.decode!()
+    |> JSON.decode!()
   end
 
   defp post_logs(token) do
@@ -142,7 +142,7 @@ defmodule GearedWeb.SetupLiveTest do
     post(
       conn,
       ~p"/v1/logs",
-      Jason.encode!(%{
+      JSON.encode!(%{
         "resourceLogs" => [
           %{
             "scopeLogs" => [

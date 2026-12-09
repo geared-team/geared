@@ -8,7 +8,7 @@ defmodule GearedWeb.OtlpControllerTest do
   alias Geared.Ingest.Payload
 
   defp post_json(conn, path, body) do
-    conn |> put_req_header("content-type", "application/json") |> post(path, Jason.encode!(body))
+    conn |> put_req_header("content-type", "application/json") |> post(path, JSON.encode!(body))
   end
 
   defp post_protobuf(conn, path, body) do
@@ -52,7 +52,7 @@ defmodule GearedWeb.OtlpControllerTest do
     conn
     |> put_req_header("content-type", "application/json")
     |> put_req_header("content-encoding", "gzip")
-    |> post("/v1/logs", :zlib.gzip(Jason.encode!(otlp("claude_logs"))))
+    |> post("/v1/logs", :zlib.gzip(JSON.encode!(otlp("claude_logs"))))
     |> json_response(200)
 
     assert Repo.aggregate(Event, :count) == 12
@@ -61,7 +61,7 @@ defmodule GearedWeb.OtlpControllerTest do
   test "stores only the attributes on the allowlist", %{conn: conn} do
     post_json(conn, "/v1/logs", otlp("codex_logs"))
 
-    stored = Repo.one!(Payload).body |> Jason.encode!()
+    stored = Repo.one!(Payload).body |> JSON.encode!()
     refute stored =~ ~s("arguments")
     refute stored =~ ~s("output")
     refute stored =~ "redacted-output"

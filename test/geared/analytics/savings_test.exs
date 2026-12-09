@@ -200,7 +200,7 @@ defmodule Geared.Analytics.SavingsTest do
         tool_use_id: "s1-skill",
         success: true,
         tool_result_size_bytes: 40_000,
-        tool_parameters: Jason.encode!(%{"skill_name" => "phoenix"})
+        tool_parameters: JSON.encode!(%{"skill_name" => "phoenix"})
       )
 
       # The first request after the load reads the skill as new context.
@@ -257,7 +257,7 @@ defmodule Geared.Analytics.SavingsTest do
           tool_use_id: "#{id}-skill",
           success: true,
           tool_result_size_bytes: 120,
-          tool_parameters: Jason.encode!(%{"skill_name" => "phoenix"})
+          tool_parameters: JSON.encode!(%{"skill_name" => "phoenix"})
         )
 
         for i <- [20, 30, 40], do: request(id, at.(i), cache_read_tokens: 50_000)

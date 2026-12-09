@@ -57,13 +57,22 @@ defmodule GearedWeb.AgentConfig do
   defp token_var(token), do: [{"OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer #{token}"}]
 
   @doc "The `env` and `hooks` blocks of `managed-settings.json`."
-  def claude_managed(c) do
-    Jason.encode!(
-      Jason.OrderedObject.new([
-        {"env", Jason.OrderedObject.new(claude_vars(c))},
-        {"hooks", hooks("claude_code", c)}
-      ]),
-      pretty: true
-    )
+  def claude_managed(c),
+    do: pretty_json([{"env", claude_vars(c)}, {"hooks", hooks("claude_code", c)}])
+
+  @doc """
+  `term` as indented JSON. A list of `{key, value}` pairs is an object with
+  the keys in list order, so the variables show in the order of the docs.
+  """
+  def pretty_json(term) do
+    term
+    |> :json.format(&pretty_value/3, %{indent: 2})
+    |> IO.iodata_to_binary()
+    |> String.trim_trailing()
   end
+
+  defp pretty_value([{_, _} | _] = pairs, encode, state),
+    do: :json.format_key_value_list(pairs, encode, state)
+
+  defp pretty_value(value, encode, state), do: :json.format_value(value, encode, state)
 end

@@ -443,7 +443,7 @@ defmodule Geared.Ingest.HookTest do
 
     assert Ingest.hook(body, @headers) == 1
     [row] = Repo.all(Event)
-    refute Jason.encode!(Map.take(row, [:attributes, :data])) =~ "secret-word"
+    refute JSON.encode!(Map.take(row, [:attributes, :data])) =~ "secret-word"
   end
 
   test "a turn end keeps the number of background tasks, also from the list of old clients" do
@@ -632,7 +632,7 @@ defmodule Geared.Ingest.HookTest do
   test "turn ends and session ends store the context sizes of the session, and the latest send wins" do
     base = DateTime.to_unix(DateTime.utc_now()) - 3600
     at = fn s -> Map.put(@headers, "x-geared-time", "#{base + s}") end
-    claude = Jason.decode!(@claude_context)
+    claude = JSON.decode!(@claude_context)
 
     assert Ingest.hook(claude, at.(100)) == 1
     [{"s1", "claude_code", servers, skills}] = contexts()
@@ -656,7 +656,7 @@ defmodule Geared.Ingest.HookTest do
     assert [{"s1", _, _, [%{"name" => "gamma", "listed_bytes" => 9}]}] = contexts()
 
     # Two sends of one session in one batch: the latest wins.
-    codex = Jason.decode!(@codex_context) |> Map.put("session_id", "c1")
+    codex = JSON.decode!(@codex_context) |> Map.put("session_id", "c1")
     headers = Map.put(@headers, "x-geared-agent", "codex")
     first = Ingest.prepare_hook(codex, Map.put(headers, "x-geared-time", "#{base + 300}"), %{})
 
@@ -670,7 +670,7 @@ defmodule Geared.Ingest.HookTest do
   end
 
   test "context sizes with one invalid part are dropped whole" do
-    good = Jason.decode!(@claude_context)["geared_context"]
+    good = JSON.decode!(@claude_context)["geared_context"]
     server = hd(good["mcp_servers"])
     with_server = fn s -> %{good | "mcp_servers" => [s]} end
 
@@ -698,7 +698,7 @@ defmodule Geared.Ingest.HookTest do
     refute Hook.context(Map.delete(good, "skills"))
 
     # The turn end still stores, without the sizes.
-    bad = put_in(Jason.decode!(@claude_context), ["geared_context", "skills"], "x")
+    bad = put_in(JSON.decode!(@claude_context), ["geared_context", "skills"], "x")
     assert Ingest.hook(bad, @headers) == 1
     assert contexts() == []
   end

@@ -156,7 +156,7 @@ defmodule Geared.Analytics.ContextTest do
         tool_use_id: "k#{i}",
         success: true,
         tool_result_size_bytes: 120,
-        tool_parameters: Jason.encode!(%{"skill_name" => skill})
+        tool_parameters: JSON.encode!(%{"skill_name" => skill})
       )
     end
 

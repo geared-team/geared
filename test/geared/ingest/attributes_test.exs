@@ -54,7 +54,7 @@ defmodule Geared.Ingest.AttributesTest do
       assert keys != []
       assert keys -- Attributes.keys() == [], "#{name}: #{inspect(keys -- Attributes.keys())}"
 
-      stored = Jason.encode!(payload.body)
+      stored = JSON.encode!(payload.body)
       for key <- @dropped, do: refute(stored =~ ~s("key":"#{key}"), "#{name} kept #{key}")
     end
 
@@ -109,7 +109,7 @@ defmodule Geared.Ingest.AttributesTest do
     body = %{"resourceLogs" => [rl | rest], "debug" => %{"prompt" => "secret-word"}}
     payload = Ingest.ingest("logs", body)
 
-    stored = Jason.encode!(Repo.get!(Geared.Ingest.Payload, payload.id).body)
+    stored = JSON.encode!(Repo.get!(Geared.Ingest.Payload, payload.id).body)
     refute stored =~ "secret-word"
     refute stored =~ ~s("debug")
     refute stored =~ ~s("unknownField")
@@ -117,7 +117,7 @@ defmodule Geared.Ingest.AttributesTest do
 
     rows = Repo.all(Event)
     assert length(rows) == length(Otlp.events(body))
-    refute Jason.encode!(Enum.map(rows, &Map.take(&1, [:attributes, :data]))) =~ "secret-word"
+    refute JSON.encode!(Enum.map(rows, &Map.take(&1, [:attributes, :data]))) =~ "secret-word"
 
     [row] = Enum.filter(rows, &is_map(&1.attributes["trigger"]))
     assert row.attributes["trigger"] == %{"user.email" => "ana@acme.com"}
@@ -129,9 +129,9 @@ defmodule Geared.Ingest.AttributesTest do
 
   test "drops a log body that is free text" do
     body = otlp("codex_logs")
-    assert Jason.encode!(body) =~ "credential storage file fallback completed"
+    assert JSON.encode!(body) =~ "credential storage file fallback completed"
 
-    refute Jason.encode!(Ingest.ingest("logs", body).body) =~ "credential storage"
+    refute JSON.encode!(Ingest.ingest("logs", body).body) =~ "credential storage"
   end
 
   test "keeps the status code of an API error and never the message" do
@@ -150,7 +150,7 @@ defmodule Geared.Ingest.AttributesTest do
     body = %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => [record]}]}]}
     payload = Ingest.ingest("logs", body)
 
-    refute Jason.encode!(payload.body) =~ "secret-project"
+    refute JSON.encode!(payload.body) =~ "secret-project"
     [event] = Repo.all(Event)
     assert event.kind == "api_error"
     assert event.data == %{"status_code" => "529"}

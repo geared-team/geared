@@ -32,7 +32,7 @@ defmodule GearedWeb.ToolsetLiveTest do
                 attr("tool_name", "mcp_tool"),
                 attr(
                   "tool_parameters",
-                  Jason.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => name})
+                  JSON.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => name})
                 )
               ]
 
@@ -479,7 +479,7 @@ defmodule GearedWeb.ToolsetLiveTest do
             attr("tool_use_id", "#{id}-#{i}"),
             attr("tool_name", "Skill"),
             attr("success", "true"),
-            attr("tool_parameters", Jason.encode!(%{"skill_name" => "review"})),
+            attr("tool_parameters", JSON.encode!(%{"skill_name" => "review"})),
             attr("tool_result_size_bytes", "8000")
           ]
         }

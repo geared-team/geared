@@ -31,7 +31,7 @@ defmodule GearedWeb.ClientControllerTest do
 
     File.write!(
       Path.join(dir, "latest.json"),
-      Jason.encode!(%{
+      JSON.encode!(%{
         "version" => "0.1.0+abc",
         "targets" => %{
           "x86_64-unknown-linux-musl" => %{

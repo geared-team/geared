@@ -389,7 +389,7 @@ defmodule Geared.Ingest.Normalize do
   """
   def tool_name(a) do
     with json when is_binary(json) <- a["tool_parameters"],
-         {:ok, %{"mcp_server_name" => server, "mcp_tool_name" => tool}} <- Jason.decode(json),
+         {:ok, %{"mcp_server_name" => server, "mcp_tool_name" => tool}} <- JSON.decode(json),
          true <- present?(server) and present?(tool) do
       mcp_name(server, tool)
     else
@@ -416,7 +416,7 @@ defmodule Geared.Ingest.Normalize do
   # (test/support/fixtures/claude_skill_logs.json).
   defp skill(%{"tool_name" => "Skill"} = a) do
     with json when is_binary(json) <- a["tool_parameters"],
-         {:ok, %{"skill_name" => name}} <- Jason.decode(json) do
+         {:ok, %{"skill_name" => name}} <- JSON.decode(json) do
       skill_name(name)
     else
       _ -> nil

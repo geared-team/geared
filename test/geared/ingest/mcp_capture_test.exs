@@ -14,7 +14,7 @@ defmodule Geared.Ingest.McpCaptureTest do
   # agent `notes-checker`, which called the tool again. The fixture keeps
   # the OpenTelemetry logs of the MCP calls, the requests and the subagent,
   # and every hook body that the client sent. The account fields are fake.
-  @capture "test/support/fixtures/claude_mcp_capture.json" |> File.read!() |> Jason.decode!()
+  @capture "test/support/fixtures/claude_mcp_capture.json" |> File.read!() |> JSON.decode!()
 
   defp filters do
     until = DateTime.utc_now()

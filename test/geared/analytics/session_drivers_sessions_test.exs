@@ -29,7 +29,7 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
           skill =
             case tool do
               "Skill:" <> name ->
-                [attr("tool_parameters", Jason.encode!(%{"skill_name" => name}))]
+                [attr("tool_parameters", JSON.encode!(%{"skill_name" => name}))]
 
               _ ->
                 []

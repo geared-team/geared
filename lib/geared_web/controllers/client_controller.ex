@@ -31,7 +31,7 @@ defmodule GearedWeb.ClientController do
   def latest do
     with {:ok, text} <- File.read(Path.join(dir(), "latest.json")),
          {:ok, %{"version" => version, "targets" => %{}} = latest} when is_binary(version) <-
-           Jason.decode(text) do
+           JSON.decode(text) do
       latest
     else
       _ -> nil

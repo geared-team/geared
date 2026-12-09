@@ -43,7 +43,7 @@ defmodule Geared.Annotations.ReachTest do
               attr("decision", "accept"),
               attr("source", source),
               attr("tool_use_id", "#{id}-t"),
-              attr("tool_parameters", Jason.encode!(%{"full_command" => command}))
+              attr("tool_parameters", JSON.encode!(%{"full_command" => command}))
             ])
           ]
 

@@ -115,8 +115,8 @@ config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id]
 
-# Use Jason for JSON parsing in Phoenix
-config :phoenix, :json_library, Jason
+# Use the built-in JSON module for JSON parsing in Phoenix
+config :phoenix, :json_library, JSON
 
 # List prices in USD per million tokens, {input, cached input, output}, for
 # agents that send tokens but no cost (Codex, Gemini CLI, Cursor). OpenAI

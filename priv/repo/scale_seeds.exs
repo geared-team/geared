@@ -255,7 +255,7 @@ session = fn person, team, repos, date, day ->
               attr.("tool_use_id", "#{id}-t#{i}"),
               attr.("success", :rand.uniform() > fail),
               attr.("tool_result_size_bytes", bytes),
-              attr.("tool_parameters", Jason.encode!(%{"full_command" => command}))
+              attr.("tool_parameters", JSON.encode!(%{"full_command" => command}))
             ]
       }
     end
@@ -276,7 +276,7 @@ session = fn person, team, repos, date, day ->
               attr.("tool_use_id", "#{id}-skill-#{name}"),
               attr.("success", true),
               attr.("tool_result_size_bytes", trunc(size * uniform.(0.9, 1.1))),
-              attr.("tool_parameters", Jason.encode!(%{"skill_name" => name}))
+              attr.("tool_parameters", JSON.encode!(%{"skill_name" => name}))
             ]
       }
     end

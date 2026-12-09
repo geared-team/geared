@@ -13,9 +13,9 @@ defmodule Geared.Fixtures do
 
   @dir "test/support/fixtures"
 
-  def otlp(name), do: "#{@dir}/#{name}.json" |> File.read!() |> Jason.decode!()
+  def otlp(name), do: "#{@dir}/#{name}.json" |> File.read!() |> JSON.decode!()
   def protobuf(name), do: File.read!("#{@dir}/#{name}.pb")
-  def protobuf_reference(name), do: "#{@dir}/#{name}.pb.json" |> File.read!() |> Jason.decode!()
+  def protobuf_reference(name), do: "#{@dir}/#{name}.pb.json" |> File.read!() |> JSON.decode!()
 
   @doc "An OTLP/JSON logs body with one Claude Code model request, for the request id."
   def request_log(request) do

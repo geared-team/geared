@@ -212,7 +212,7 @@ defmodule GearedWeb.SessionLiveTest do
         {"tool_name", "Bash"},
         {"success", "true"},
         {"tool_use_id", "b1"},
-        {"tool_parameters", Jason.encode!(%{"command" => "git status --short"})}
+        {"tool_parameters", JSON.encode!(%{"command" => "git status --short"})}
       ]),
       record.(5, "claude_code.tool_decision", [
         {"tool_name", "Edit"},

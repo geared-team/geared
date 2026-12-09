@@ -442,41 +442,35 @@ defmodule GearedWeb.SetupLive do
   defp gemini_settings(c) do
     handler = [%{"type" => "command", "command" => AgentConfig.hook_command("gemini_cli", c)}]
 
-    Jason.encode!(
-      %{
-        "telemetry" =>
-          %{
-            "enabled" => true,
-            "target" => "local",
-            "otlpEndpoint" => c.url,
-            "otlpProtocol" => "http"
-          }
-          |> Map.merge(if c.token == "", do: %{}, else: %{"otlpHeaders" => auth_header(c)}),
-        "hooks" =>
-          Map.new(
-            ~w(AfterTool BeforeAgent AfterAgent SessionStart SessionEnd Notification),
-            &{&1, [%{"hooks" => handler}]}
-          )
-      },
-      pretty: true
-    )
+    AgentConfig.pretty_json(%{
+      "telemetry" =>
+        %{
+          "enabled" => true,
+          "target" => "local",
+          "otlpEndpoint" => c.url,
+          "otlpProtocol" => "http"
+        }
+        |> Map.merge(if c.token == "", do: %{}, else: %{"otlpHeaders" => auth_header(c)}),
+      "hooks" =>
+        Map.new(
+          ~w(AfterTool BeforeAgent AfterAgent SessionStart SessionEnd Notification),
+          &{&1, [%{"hooks" => handler}]}
+        )
+    })
   end
 
   defp cursor_hooks(c) do
     handler = [%{"command" => AgentConfig.hook_command("cursor", c)}]
 
-    Jason.encode!(
-      %{
-        "version" => 1,
-        "hooks" =>
-          Map.new(
-            ~w(afterShellExecution postToolUse postToolUseFailure beforeSubmitPrompt
-               afterAgentResponse stop sessionStart sessionEnd),
-            &{&1, handler}
-          )
-      },
-      pretty: true
-    )
+    AgentConfig.pretty_json(%{
+      "version" => 1,
+      "hooks" =>
+        Map.new(
+          ~w(afterShellExecution postToolUse postToolUseFailure beforeSubmitPrompt
+             afterAgentResponse stop sessionStart sessionEnd),
+          &{&1, handler}
+        )
+    })
   end
 
   defp claude_env(c) do
@@ -484,15 +478,12 @@ defmodule GearedWeb.SetupLive do
     Enum.join(vars ++ ["claude"], "\n")
   end
 
-  defp claude_settings(c),
-    do:
-      Jason.encode!(%{"env" => Jason.OrderedObject.new(AgentConfig.claude_vars(c))}, pretty: true)
+  defp claude_settings(c), do: AgentConfig.pretty_json(%{"env" => AgentConfig.claude_vars(c)})
 
   defp claude_hooks(c),
-    do: Jason.encode!(%{"hooks" => AgentConfig.hooks("claude_code", c)}, pretty: true)
+    do: AgentConfig.pretty_json(%{"hooks" => AgentConfig.hooks("claude_code", c)})
 
-  defp codex_hooks(c),
-    do: Jason.encode!(%{"hooks" => AgentConfig.hooks("codex", c)}, pretty: true)
+  defp codex_hooks(c), do: AgentConfig.pretty_json(%{"hooks" => AgentConfig.hooks("codex", c)})
 
   defp auth_header(c), do: %{"Authorization" => "Bearer #{c.token}"}
 

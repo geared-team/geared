@@ -177,7 +177,7 @@ defmodule GearedWeb.DeliveryLiveTest do
     conn: conn
   } do
     fixtures = "test/support/fixtures/github"
-    read = &(Path.join(fixtures, &1) |> File.read!() |> Jason.decode!())
+    read = &(Path.join(fixtures, &1) |> File.read!() |> JSON.decode!())
     pulls = read.("nx_pulls.json")
 
     Geared.Ingest.hook(
