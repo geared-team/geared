@@ -178,7 +178,7 @@ defmodule Geared.Analytics do
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate total_spend(filters), to: Overview
-  defdelegate delivered_urls(filters, which \\ :all), to: Overview
+  defdelegate delivered_urls(filters, which), to: Overview
 
   @doc """
   The spend that never reached main of the window
@@ -214,7 +214,7 @@ defmodule Geared.Analytics do
   nil, but the data covers the window before it, so the days stay.
   """
   def period(filters) do
-    window = previous_window(Map.delete(filters, :view_until))
+    window = prior_window(filters)
     windows = [filters | if(window, do: [window], else: [])]
     days = Map.new(windows, &{&1, day_windows(&1)})
 
@@ -350,16 +350,27 @@ defmodule Geared.Analytics do
   dashboard time zone: the whole month before for `:month`, the same days
   of the month before for `:month_to_date`. A day that the month before
   does not have, such as Mar 31, becomes its last day.
+
+  A view that stopped (`view_stopped?/1`) has no whole window, so it has no
+  previous window either. `prior_window/1` gives the window without this
+  rule.
   """
   def previous_window(filters) do
+    if not view_stopped?(filters), do: prior_window(filters)
+  end
+
+  @doc """
+  The window before the window of `filters`, as `previous_window/1`, when
+  the data covers it, also for a view that stopped: for the weeks of a
+  chart and for the stage that a person left.
+  """
+  def prior_window(filters) do
     first = first_time()
     {since, until} = previous_bounds(filters)
 
-    if first && DateTime.compare(first, since) != :gt && whole_end?(filters),
+    if first && DateTime.compare(first, since) != :gt,
       do: %{filters | since: since, until: until}
   end
-
-  defp whole_end?(filters), do: not view_stopped?(filters)
 
   @doc """
   True when the data of the view stops before the end of the window of

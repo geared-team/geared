@@ -39,7 +39,7 @@ defmodule Geared.Notify.Digest do
     range =
       %{"range" => "7d"}
       |> DateRange.parse("7d", now)
-      |> DateRange.put_view(GearedWeb.Freshness.events(now, access), now)
+      |> DateRange.put_view(access, now)
 
     filters = DateRange.filters(range, access, now: now)
 

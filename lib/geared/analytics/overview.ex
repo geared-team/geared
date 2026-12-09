@@ -230,7 +230,7 @@ defmodule Geared.Analytics.Overview do
   `:interactive`, only the deliveries that it counts as interactive, the
   base of the leverage ratio.
   """
-  def delivered_urls(filters, which \\ :all) do
+  def delivered_urls(filters, which) do
     delivered = linked_prs(filters, :merged_at)
     owners = session_teams(Enum.map(delivered, & &1.session_id), filters)
 

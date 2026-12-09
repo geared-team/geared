@@ -138,7 +138,7 @@ defmodule GearedWeb.DateRange do
           update(socket, :range, fn range ->
             range
             |> put_data(Freshness.events(now), now)
-            |> put_view(Freshness.events(now, access), now)
+            |> put_view(access, now)
           end)}
 
        _message, socket ->
@@ -190,12 +190,27 @@ defmodule GearedWeb.DateRange do
   end
 
   @doc """
-  The range with the newest event `events` of its view at `now`
-  (`GearedWeb.Freshness.events/2` with the access of the page):
-  `view_until` and `stopped`. The window stays on the data end of the org.
+  The range with the newest event of its view at `now`
+  (`GearedWeb.Freshness.events/2` with `access`, the access of the page):
+  `view_until` and `stopped`. Without a view (`GearedWeb.Freshness.view?/1`)
+  the events of the org stay. The window stays on the data end of the org.
   """
-  def put_view(range, events, now),
-    do: %{range | view_until: events, stopped: Freshness.stopped(events, asked_until(range, now))}
+  def put_view(range, access, now) do
+    if Freshness.view?(access) do
+      events = Freshness.events(now, access)
+      %{range | view_until: events, stopped: Freshness.stopped(events, asked_until(range, now))}
+    else
+      %{range | view_until: nil}
+    end
+  end
+
+  @doc """
+  `filters` with `view_until`, the time of the newest event `events` of
+  the view (`Geared.Analytics.view_stopped?/1`). Without events, the
+  filters stay.
+  """
+  def put_view_until(filters, %{at: %DateTime{} = at}), do: Map.put(filters, :view_until, at)
+  def put_view_until(filters, _events), do: filters
 
   @doc "The newest event that the freshness line of the range shows: of its view when known."
   def events(%{view_until: %{at: %DateTime{}} = view}), do: view
@@ -252,13 +267,8 @@ defmodule GearedWeb.DateRange do
     filters
     |> Map.merge(%{since: since, until: until})
     |> Map.merge(step(range))
-    |> Map.merge(view(range))
+    |> put_view_until(range.view_until)
   end
-
-  # The newest event of the view, so a change compares only whole windows
-  # of the view (`Geared.Analytics.previous_window/1`).
-  defp view(%{view_until: %{at: %DateTime{} = at}}), do: %{view_until: at}
-  defp view(_range), do: %{}
 
   defp step(%{key: "this-month"}), do: %{step: :month_to_date}
   defp step(%{key: "last-month"}), do: %{step: :month}

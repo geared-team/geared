@@ -210,7 +210,7 @@ defmodule GearedWeb.ChangesLiveTest do
   end
 
   test "the freshness line follows the team filter", %{conn: conn} do
-    for team <- ~w(web api), do: {:ok, _} = Geared.Accounts.create_team(%{name: team})
+    for team <- ~w(web api), do: Geared.AccountsFixtures.team_fixture(team)
     now = DateTime.utc_now(:second)
     log("w1", "web", DateTime.add(now, -3600), "api_request", [{"request_id", "r-w1"}])
     log("a1", "api", DateTime.add(now, -6 * 86_400), "api_request", [{"request_id", "r-a1"}])
@@ -224,7 +224,7 @@ defmodule GearedWeb.ChangesLiveTest do
 
   test "a change for a team that stopped inside the time after it has no verdict",
        %{conn: conn} do
-    for team <- ~w(web api), do: {:ok, _} = Geared.Accounts.create_team(%{name: team})
+    for team <- ~w(web api), do: Geared.AccountsFixtures.team_fixture(team)
     now = DateTime.utc_now(:second)
 
     # Both teams work every day for 30 days. api stops 5 days ago.

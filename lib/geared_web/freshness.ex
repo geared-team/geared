@@ -44,7 +44,8 @@ defmodule GearedWeb.Freshness do
   is never late.
   """
   def events(now \\ DateTime.utc_now(), filters \\ %{}) do
-    %{at: at, local: local, today: today, active: active} = newest(now, filters)
+    %{at: at, local: local, today: today} = row = newest(now, filters)
+    active = row[:active] || false
 
     # The column has no time zone and holds UTC.
     at = at && DateTime.from_naive!(at, "Etc/UTC")
@@ -57,9 +58,19 @@ defmodule GearedWeb.Freshness do
   # the whole install is late: lateness checks the setup of the exporters,
   # and one person or a small team often pauses.
   defp newest(now, filters) do
-    view? = (filters[:teams] not in [nil, :all] or filters[:person]) || filters[:agent]
-    if view?, do: newest_in_view(now, filters), else: newest_raw(now)
+    if view?(filters), do: newest_in_view(now, filters), else: newest_raw(now)
   end
+
+  @doc "True when `filters` narrow the data to teams, a person or an agent."
+  def view?(filters),
+    do: filters[:teams] not in [nil, :all] or !!filters[:person] or !!filters[:agent]
+
+  @doc """
+  The newest event in `filters` (`events/2`). Without a view (`view?/1`),
+  it is `org`, the events of the whole install that the caller has read.
+  """
+  def view_events(now, filters, org),
+    do: if(view?(filters), do: events(now, filters), else: org)
 
   defp newest_raw(now) do
     %{rows: [[at, local, today, active]]} =
@@ -95,7 +106,7 @@ defmodule GearedWeb.Freshness do
         scope,
         """
         SELECT max(last) AS at, ((max(last) AT TIME ZONE 'UTC') AT TIME ZONE $9) AS local,
-          ($10::timestamptz AT TIME ZONE $9)::date AS today, false AS active
+          ($10::timestamptz AT TIME ZONE $9)::date AS today
         FROM rows
         """,
         [Geared.Analytics.timezone(), now]

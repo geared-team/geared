@@ -148,16 +148,16 @@ defmodule Geared.Annotations.Comparison do
       window = fn {since, until} -> Map.merge(filters, %{since: since, until: until}) end
       after_f = window.(w.after)
       before_f = window.(w.before)
-      period = Analytics.period(after_f)
 
       # The gate reads the after window, so its reach does not need the
       # before data.
       active_after = active(after_f)
       reach_after = Reach.window(annotation, after_f, active_after)
       result = %{result | reach: reach_after && %{before: nil, after: reach_after}}
+      period = if not Analytics.view_stopped?(after_f), do: Analytics.period(after_f)
 
       cond do
-        Analytics.view_stopped?(after_f) ->
+        is_nil(period) ->
           Map.put(result, :status, :stopped)
 
         is_nil(period.previous) ->

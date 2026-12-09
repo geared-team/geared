@@ -34,7 +34,7 @@ defmodule GearedWeb.ChangesLive do
 
   alias Geared.{Analytics, Annotations}
   alias Geared.Annotations.{Annotation, Comparison, Impact, Reach}
-  alias GearedWeb.{Metrics, StatViz}
+  alias GearedWeb.{Freshness, Metrics, StatViz}
 
   @known_days 90
 
@@ -105,10 +105,11 @@ defmodule GearedWeb.ChangesLive do
     # other pages (`GearedWeb.DateRange`), so missing days do not count as
     # zero. The freshness line follows the filters of the page.
     clock = DateTime.utc_now()
-    now = DateRange.data_end(GearedWeb.Freshness.events(clock), clock)
-    events = GearedWeb.Freshness.events(clock, socket.assigns.access)
+    org = Freshness.events(clock)
+    now = DateRange.data_end(org, clock)
+    events = Freshness.view_events(clock, socket.assigns.access, org)
 
-    comparison = selected && compare(scope, selected, days, now, clock)
+    comparison = selected && compare(scope, selected, days, now, clock, org)
     overlaps = if comparison, do: Comparison.overlaps(selected, annotations, comparison.windows)
     gate = Reach.gate(comparison && comparison.reach)
 
@@ -132,7 +133,7 @@ defmodule GearedWeb.ChangesLive do
       manage?: manage?,
       team_options: team_options(socket.assigns.teams?),
       known: known(socket, manage?),
-      synced: GearedWeb.Freshness.pull_requests(),
+      synced: Freshness.pull_requests(),
       events: events
     )
   end
@@ -141,16 +142,12 @@ defmodule GearedWeb.ChangesLive do
   # or nil when the viewer may not see its data. The newest event of those
   # filters (`view_until`) says whether the data stopped inside the after
   # window.
-  defp compare(scope, annotation, days, now, clock) do
+  defp compare(scope, annotation, days, now, clock, org) do
     case Annotations.filters(scope, annotation) do
       {:ok, filters} ->
-        filters =
-          case GearedWeb.Freshness.events(clock, filters) do
-            %{at: %DateTime{} = at} -> Map.put(filters, :view_until, at)
-            _no_events -> filters
-          end
-
-        Comparison.compare(annotation, filters, days, now)
+        filters
+        |> DateRange.put_view_until(Freshness.view_events(clock, filters, org))
+        |> then(&Comparison.compare(annotation, &1, days, now))
 
       :error ->
         nil

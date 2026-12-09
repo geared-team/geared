@@ -36,6 +36,15 @@ defmodule GearedWeb.ConnCase do
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 
+  @doc "The number of rows of the pull request table of the Delivery page."
+  def pull_request_rows(view) do
+    view
+    |> Phoenix.LiveViewTest.render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#pull-request-table tbody tr")
+    |> Enum.count()
+  end
+
   @doc """
   Setup helper that registers and logs in users.
 

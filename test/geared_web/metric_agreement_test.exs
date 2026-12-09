@@ -236,14 +236,7 @@ defmodule GearedWeb.MetricAgreementTest do
     # for each change that they count.
     for {which, count} <- [{"1", deliveries}, {"interactive", interactive}] do
       {:ok, list, _} = live(conn, "/delivery?range=30d&delivered=#{which}")
-
-      rows =
-        list
-        |> render()
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query("#pull-request-table tbody tr")
-
-      assert Enum.count(rows) == count
+      assert pull_request_rows(list) == count
     end
 
     # The metrics of the Copy as text of home show the same numbers.

@@ -5,14 +5,6 @@ defmodule GearedWeb.DeliveryLiveTest do
   alias Geared.Activity
   alias Geared.Activity.Event
 
-  defp rows(view) do
-    view
-    |> render()
-    |> LazyHTML.from_fragment()
-    |> LazyHTML.query("#pull-request-table tbody tr")
-    |> Enum.count()
-  end
-
   defp pull_request(session, agent, repo, number) do
     Geared.Ingest.hook(
       %{
@@ -38,16 +30,16 @@ defmodule GearedWeb.DeliveryLiveTest do
     pull_request("x1", "codex", "acme/api", 3)
 
     {:ok, view, _html} = live(conn, ~p"/delivery")
-    assert rows(view) == 3
+    assert pull_request_rows(view) == 3
 
     view |> element("#agent-codex") |> render_click()
     assert_patch(view, "/delivery?agent=codex")
-    assert rows(view) == 1
+    assert pull_request_rows(view) == 1
 
     view |> element("#agent-all") |> render_click()
     view |> element("#repo-switch") |> render_change(%{"repo" => "acme/api"})
     assert_patch(view, "/delivery?repo=acme%2Fapi")
-    assert rows(view) == 2
+    assert pull_request_rows(view) == 2
     assert has_element?(view, "#pull-request-table-export", "Export 2 rows as CSV")
 
     csv = conn |> get(~p"/export/pull-requests?repo=acme/api") |> response(200)
@@ -55,7 +47,7 @@ defmodule GearedWeb.DeliveryLiveTest do
 
     view |> element("#repo-switch") |> render_change(%{"repo" => ""})
     assert_patch(view, "/delivery")
-    assert rows(view) == 3
+    assert pull_request_rows(view) == 3
   end
 
   test "a member sees the pull requests without sessions", %{conn: conn} do
@@ -136,10 +128,10 @@ defmodule GearedWeb.DeliveryLiveTest do
     # A pull request without GitHub data is in the open step, not in the
     # merged step.
     {:ok, open, _html} = live(conn, ~p"/delivery?slip=open")
-    assert rows(open) == 1
+    assert pull_request_rows(open) == 1
     assert has_element?(open, "#pull-request-filters-chips", "Open or not synced")
     {:ok, merged, _html} = live(conn, ~p"/delivery?slip=merged")
-    assert rows(merged) == 0
+    assert pull_request_rows(merged) == 0
   end
 
   test "shows agent next to human pull requests, and the spend by issue on the spend page", %{

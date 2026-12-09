@@ -65,11 +65,8 @@ defmodule GearedWeb.Access do
   end
 
   # The newest event of the view of the page (`GearedWeb.DateRange.put_view/3`).
-  defp put_view(%{assigns: %{range: %GearedWeb.DateRange{} = range}} = socket, access) do
-    now = DateTime.utc_now()
-    events = GearedWeb.Freshness.events(now, access)
-    assign(socket, range: GearedWeb.DateRange.put_view(range, events, now))
-  end
+  defp put_view(%{assigns: %{range: %GearedWeb.DateRange{} = range}} = socket, access),
+    do: assign(socket, range: GearedWeb.DateRange.put_view(range, access, DateTime.utc_now()))
 
   defp put_view(socket, _access), do: socket
 

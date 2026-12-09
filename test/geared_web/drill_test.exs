@@ -90,9 +90,6 @@ defmodule GearedWeb.DrillTest do
   defp session_rows(view),
     do: view |> doc() |> LazyHTML.query("#sessions-table tbody tr") |> Enum.count()
 
-  defp pull_request_rows(view),
-    do: view |> doc() |> LazyHTML.query("#pull-request-table tbody tr") |> Enum.count()
-
   test "the approvals by hand open their sessions, and the link counts sessions, not approvals",
        %{conn: conn} do
     approve =
