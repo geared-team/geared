@@ -372,22 +372,32 @@ defmodule Geared.Analytics do
 
   @doc """
   True when the data stops before `until`: more than 48 hours of Monday to
-  Friday (UTC) pass from `at` to `until`. A weekend without work is not a
-  stop, so a person whose last event was on Friday evening has not
-  stopped on Monday morning.
+  Friday pass from `at` to `until`, with the days of the dashboard time
+  zone (`timezone/0`). A weekend without work is not a stop, so a person
+  whose last event was on Friday evening has not stopped on Monday
+  morning. A gap of 48 hours or less is never a stop, so it needs no
+  query.
   """
   def stopped?(at, until) do
-    DateTime.compare(at, until) == :lt and weekday_seconds(at, until) > 48 * 3600
+    DateTime.diff(until, at) > 48 * 3600 and weekday_seconds(at, until) > 48 * 3600
   end
 
+  # Each local day from `from` to `to` is a row. A local day starts and
+  # ends at local midnight, so a day with a change of clock has 23 or 25
+  # hours.
   defp weekday_seconds(from, to) do
-    Date.range(DateTime.to_date(from), DateTime.to_date(to))
-    |> Enum.reject(&(Date.day_of_week(&1) > 5))
-    |> Enum.sum_by(fn d ->
-      start = DateTime.new!(d, ~T[00:00:00])
-      stop = DateTime.add(start, 86_400)
-      max(DateTime.diff(Enum.min([stop, to], DateTime), Enum.max([start, from], DateTime)), 0)
-    end)
+    %{rows: [[seconds]]} =
+      Repo.query!(
+        """
+        SELECT coalesce(sum(extract(epoch FROM
+          least((d + interval '1 day') AT TIME ZONE $3, $2) - greatest(d AT TIME ZONE $3, $1))), 0)::float
+        FROM generate_series(date_trunc('day', $1 AT TIME ZONE $3), $2 AT TIME ZONE $3, interval '1 day') AS d
+        WHERE extract(isodow FROM d) < 6
+        """,
+        [from, to, timezone()]
+      )
+
+    seconds
   end
 
   defp previous_bounds(%{step: step} = filters) when step in [:month, :month_to_date] do

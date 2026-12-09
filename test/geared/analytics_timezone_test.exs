@@ -12,6 +12,13 @@ defmodule Geared.AnalyticsTimezoneTest do
     :ok
   end
 
+  test "a stop counts the weekdays of the local time zone" do
+    # From Sunday 20:00 to Tuesday 22:30 in Sao Paulo is 46.5 hours of
+    # weekdays. In UTC, Monday starts 3 hours earlier, so it is 49.5 hours.
+    refute Analytics.stopped?(~U[2026-11-22 23:00:00Z], ~U[2026-11-25 01:30:00Z])
+    assert Analytics.stopped?(~U[2026-11-22 23:00:00Z], ~U[2026-11-25 05:00:00Z])
+  end
+
   test "puts each row in the local bucket that the bucket list contains" do
     # The fixture events are at 2026-11-25 13:05 UTC, which is 10:05 in São Paulo.
     filters = %{
