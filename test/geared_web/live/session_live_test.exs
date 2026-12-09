@@ -205,7 +205,14 @@ defmodule GearedWeb.SessionLiveTest do
       record.(4, "claude_code.tool_decision", [
         {"tool_name", "Bash"},
         {"decision", "accept"},
-        {"source", "user_temporary"}
+        {"source", "user_temporary"},
+        {"tool_use_id", "b1"}
+      ]),
+      record.(4, "claude_code.tool_result", [
+        {"tool_name", "Bash"},
+        {"success", "true"},
+        {"tool_use_id", "b1"},
+        {"tool_parameters", Jason.encode!(%{"command" => "git status --short"})}
       ]),
       record.(5, "claude_code.tool_decision", [
         {"tool_name", "Edit"},
@@ -237,8 +244,9 @@ defmodule GearedWeb.SessionLiveTest do
     # the good call and the requests do not.
     assert [failed, approval] = details
     assert failed =~ "WebFetch"
-    assert approval =~ "Bash"
-    assert has_element?(view, "#only-count", "2 of 6 events")
+    # The approval names the command of its call, as the permissions page.
+    assert approval =~ "Bash · `git status`"
+    assert has_element?(view, "#only-count", "2 of 7 events")
 
     # The running cost still counts the requests before each row.
     assert has_element?(view, "#timeline td", "0.500")
