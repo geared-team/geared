@@ -61,6 +61,8 @@ defmodule GearedWeb.ChangesLive do
     days =
       Enum.find(Comparison.days(), 14, &(Integer.to_string(&1) == params["days"]))
 
+    socket = assign(socket, carry: Filters.page_query(params))
+
     authorize(socket, Map.take(params, ["team"]), :team, fn socket ->
       socket |> load(params["id"], days) |> open_form(params["form"])
     end)
@@ -77,11 +79,12 @@ defmodule GearedWeb.ChangesLive do
   defp open_form(socket, _form),
     do: assign(socket, form_open?: false, editing: nil, form: to_form(Annotations.change()))
 
-  # The URL of the page for the selected change, without the form.
-  defp page_path(selected, days, changes \\ %{}) do
+  # The URL of the page with `query` (the change, the days and the form)
+  # and the page filters of the URL (`carry`), so the menu keeps them.
+  defp page_path(carry, query) do
     query =
-      %{id: selected && selected.id, days: days}
-      |> Map.merge(changes)
+      carry
+      |> Map.merge(Map.new(query, fn {k, v} -> {to_string(k), v} end))
       |> Map.reject(fn {_k, v} -> is_nil(v) end)
 
     ~p"/changes?#{query}"
@@ -214,7 +217,9 @@ defmodule GearedWeb.ChangesLive do
            :info,
            if(socket.assigns.editing, do: "Change saved.", else: "Change added.")
          )
-         |> push_patch(to: ~p"/changes?#{%{id: annotation.id, days: socket.assigns.days}}")}
+         |> push_patch(
+           to: page_path(socket.assigns.carry, %{id: annotation.id, days: socket.assigns.days})
+         )}
 
       {:error, changeset} ->
         {:noreply, assign(socket, form: to_form(changeset, action: :insert))}
@@ -226,20 +231,35 @@ defmodule GearedWeb.ChangesLive do
       do:
         {:noreply,
          push_patch(socket,
-           to: page_path(socket.assigns.selected, socket.assigns.days, %{form: "edit"})
+           to:
+             page_path(socket.assigns.carry, %{
+               id: socket.assigns.selected.id,
+               days: socket.assigns.days,
+               form: "edit"
+             })
          )},
       else: {:noreply, put_flash(socket, :error, "You cannot change this change.")}
   end
 
   def handle_event("cancel-edit", _params, socket),
     do:
-      {:noreply, push_patch(socket, to: page_path(socket.assigns.selected, socket.assigns.days))}
+      {:noreply,
+       push_patch(socket,
+         to:
+           page_path(socket.assigns.carry, %{
+             id: socket.assigns.selected && socket.assigns.selected.id,
+             days: socket.assigns.days
+           })
+       )}
 
   def handle_event("delete", %{"id" => id}, socket) do
     with %{} = annotation <-
            Enum.find(socket.assigns.annotations, &(Integer.to_string(&1.id) == id)),
          {:ok, _} <- Annotations.delete(socket.assigns.current_scope, annotation) do
-      {:noreply, socket |> put_flash(:info, "Change removed.") |> push_patch(to: ~p"/changes")}
+      {:noreply,
+       socket
+       |> put_flash(:info, "Change removed.")
+       |> push_patch(to: page_path(socket.assigns.carry, %{}))}
     else
       _ -> {:noreply, put_flash(socket, :error, "You cannot remove this change.")}
     end
@@ -254,6 +274,7 @@ defmodule GearedWeb.ChangesLive do
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/changes"}
+      query={@carry}
       ignored_teams={@ignored_teams}
     >
       <.page_header>
@@ -270,7 +291,7 @@ defmodule GearedWeb.ChangesLive do
           <.button
             :if={@manage? && !@form_open?}
             id="new-change"
-            patch={page_path(@selected, @days, %{form: "new"})}
+            patch={page_path(@carry, %{id: @selected && @selected.id, days: @days, form: "new"})}
             variant="primary"
           >
             <.icon name="hero-plus-micro" class="size-4" /> Add a change
@@ -346,7 +367,7 @@ defmodule GearedWeb.ChangesLive do
             <ul class="divide-y divide-border">
               <li :for={a <- @annotations} id={"change-#{a.id}"} class="py-2">
                 <.link
-                  patch={~p"/changes?#{%{id: a.id, days: @days}}"}
+                  patch={page_path(@carry, %{id: a.id, days: @days})}
                   class={[
                     "block rounded-lg px-2 py-1.5 transition hover:bg-muted",
                     @selected && @selected.id == a.id && "bg-muted"
@@ -393,7 +414,7 @@ defmodule GearedWeb.ChangesLive do
                     :for={d <- Comparison.days()}
                     id={"days-#{d}"}
                     active={d == @days}
-                    patch={~p"/changes?#{%{id: @selected.id, days: d}}"}
+                    patch={page_path(@carry, %{id: @selected.id, days: d})}
                   >
                     {d} days
                   </.pill>

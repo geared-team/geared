@@ -53,6 +53,18 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(usage, "#markers-note")
   end
 
+  test "the links of the page and the menu keep the page filters of the URL", %{conn: conn} do
+    change =
+      Geared.Repo.insert!(%Geared.Annotations.Annotation{
+        at: DateTime.utc_now(:second),
+        title: "New CI runners"
+      })
+
+    {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&range=7d&agent=codex")
+    assert has_element?(view, ~s(#change-#{change.id} a[href*="agent=codex"][href*="range=7d"]))
+    assert has_element?(view, ~s(#nav-link-home[href="/?agent=codex&range=7d"]))
+  end
+
   test "a change for all teams uses the weeks before it and says so", %{conn: conn} do
     week = 7 * 86_400
     anchor = Geared.Analytics.TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -3 * week - 7200))
