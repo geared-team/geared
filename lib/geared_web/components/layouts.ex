@@ -590,7 +590,7 @@ defmodule GearedWeb.Layouts do
     ~H"""
     <div id="range-row" class="@container border-b border-border/70">
       <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 sm:px-6 lg:px-8">
-        <div class="flex min-w-0 items-center gap-1 max-md:overflow-x-auto max-md:[scrollbar-width:none]">
+        <div class="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           <.pill
             :for={{key, label, _} <- GearedWeb.DateRange.presets()}
             id={"range-#{key}"}
@@ -603,9 +603,9 @@ defmodule GearedWeb.Layouts do
           <.date_range range={@range} />
         </div>
         <div class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-          <p id="range-dates" class="hidden @5xl:block">
+          <p id="range-dates" class="hidden whitespace-nowrap @7xl:block">
             <span class="font-medium text-foreground">{GearedWeb.DateRange.label(@range)}</span>
-            <span class="hidden @6xl:inline">· {Geared.Analytics.timezone()}</span>
+            <span>· {Geared.Analytics.timezone()}</span>
             <span :if={@range.data_until && @range.data_until.at}>·</span>
           </p>
           <p
