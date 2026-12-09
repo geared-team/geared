@@ -606,13 +606,13 @@ defmodule GearedWeb.Layouts do
           <p id="range-dates" class="hidden whitespace-nowrap @7xl:block">
             <span class="font-medium text-foreground">{GearedWeb.DateRange.label(@range)}</span>
             <span>· {Geared.Analytics.timezone()}</span>
-            <span :if={@range.data_until && @range.data_until.at}>·</span>
+            <span :if={GearedWeb.DateRange.events(@range) && GearedWeb.DateRange.events(@range).at}>·</span>
           </p>
           <p
-            :if={@range.data_until && @range.data_until.at}
-            class={[!@range.data_until.late && "@max-4xl:hidden"]}
+            :if={GearedWeb.DateRange.events(@range) && GearedWeb.DateRange.events(@range).at}
+            class={[!GearedWeb.DateRange.events(@range).late && "@max-4xl:hidden"]}
           >
-            <GearedWeb.Freshness.events_line data={@range.data_until} />
+            <GearedWeb.Freshness.events_line data={GearedWeb.DateRange.events(@range)} />
           </p>
         </div>
       </div>

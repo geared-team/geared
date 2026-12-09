@@ -44,7 +44,7 @@ defmodule GearedWeb.HealthLive do
       summary: summary,
       by_agent: Health.by_agent(rows),
       coverage: coverage,
-      answer: answer(summary, socket.assigns.range.data_until)
+      answer: answer(summary, GearedWeb.DateRange.events(socket.assigns.range))
     )
   end
 
@@ -59,7 +59,7 @@ defmodule GearedWeb.HealthLive do
 
   @doc """
   The answer sentence: the people who send OpenTelemetry and the hook, and
-  the age of the newest event (`data_until` of `GearedWeb.Freshness.events/1`).
+  the age of the newest event (`data_until` of `GearedWeb.Freshness.events/2`).
   """
   def answer(summary, data_until),
     do: people_words(summary.otel, summary.hook) <> age_words(data_until) <> "."

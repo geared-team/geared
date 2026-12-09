@@ -136,6 +136,19 @@ defmodule GearedWeb.AdoptionAccessTest do
     assert has_element?(view, "#coaching + div > #trim")
   end
 
+  test "the page of a person who stopped says so and keeps the stage that they left",
+       %{admin: admin} do
+    # Data from 70 days ago, so the window before has data. Abe worked 40
+    # to 42 days ago and then stopped.
+    active("old@acme.com", "api", [70])
+    active("abe@acme.com", "api", [41, 42])
+
+    {:ok, view, _} = live(log_in_user(build_conn(), admin), ~p"/people/abe@acme.com?range=30d")
+    assert has_element?(view, "#answer-text", "No data since")
+    assert has_element?(view, "#stage-label", "Lapsed")
+    assert has_element?(view, "#stage-change")
+  end
+
   test "only the person changes the practices that they offer help with",
        %{admin: admin, lead: lead, wendy: wendy} do
     {:ok, own, _} = live(log_in_user(build_conn(), wendy), ~p"/people/wendy@acme.com?outcomes=1")

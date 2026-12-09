@@ -266,9 +266,9 @@ defmodule GearedWeb.PracticesLive do
         >
           <span>{DateRange.label(@range)}</span>
           <GearedWeb.Freshness.events_line
-            :if={@range.data_until}
+            :if={GearedWeb.DateRange.events(@range)}
             id="practices-data-until"
-            data={@range.data_until}
+            data={GearedWeb.DateRange.events(@range)}
           />
           <GearedWeb.Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
         </div>

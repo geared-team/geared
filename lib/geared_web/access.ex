@@ -44,6 +44,7 @@ defmodule GearedWeb.Access do
 
         socket =
           socket
+          |> put_view(access)
           |> assign(
             access: access,
             teams?: teams?,
@@ -62,6 +63,15 @@ defmodule GearedWeb.Access do
          |> push_navigate(to: "/")}
     end
   end
+
+  # The newest event of the view of the page (`GearedWeb.DateRange.put_view/3`).
+  defp put_view(%{assigns: %{range: %GearedWeb.DateRange{} = range}} = socket, access) do
+    now = DateTime.utc_now()
+    events = GearedWeb.Freshness.events(now, access)
+    assign(socket, range: GearedWeb.DateRange.put_view(range, events, now))
+  end
+
+  defp put_view(socket, _access), do: socket
 
   # Team names that differ only in case are one team. The chosen teams take
   # the spelling of the team list, so the pills show them as chosen. The

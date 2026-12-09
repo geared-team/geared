@@ -260,9 +260,9 @@ defmodule GearedWeb.HomeLive do
         >
           <span>{@review.window}</span>
           <GearedWeb.Freshness.events_line
-            :if={@range.data_until}
+            :if={GearedWeb.DateRange.events(@range)}
             id="home-data-until"
-            data={@range.data_until}
+            data={GearedWeb.DateRange.events(@range)}
           />
           <GearedWeb.Freshness.pull_requests_line id="answers-synced" data={@synced} />
         </div>

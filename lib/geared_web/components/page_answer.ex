@@ -43,6 +43,17 @@ defmodule GearedWeb.PageAnswer do
   defp day(date), do: Calendar.strftime(date, "%b %-d")
 
   @doc """
+  Why no change shows for the window of `filters`: the data of the view
+  stops before its end (`Geared.Analytics.view_stopped?/1`), or the data
+  does not cover `previous`, the period before.
+  """
+  def no_change_reason(filters, previous) do
+    if Geared.Analytics.view_stopped?(filters),
+      do: "The data of this view stops before the end of the window, so no change shows.",
+      else: "The data does not cover #{previous}, so no change shows."
+  end
+
+  @doc """
   The previous window of the filters in words: "the 30 days before", or
   for a month preset "the month before" and "the same days of the month
   before" (`Geared.Analytics.previous_window/1`).
@@ -84,7 +95,7 @@ defmodule GearedWeb.PageAnswer do
   "No data since Nov 26." at the start of an answer, when the data stops
   more than two days before the end of the window. `range` gives the day
   (`stopped` of `GearedWeb.DateRange`). A page without a range gives
-  `events` (`GearedWeb.Freshness.events/1`), and the end is now.
+  `events` (`GearedWeb.Freshness.events/2`), and the end is now.
   """
   attr :range, :map, default: nil
   attr :events, :map, default: nil
@@ -112,7 +123,7 @@ defmodule GearedWeb.PageAnswer do
 
   attr :events, :map,
     default: nil,
-    doc: "the result of `GearedWeb.Freshness.events/1` on a page without a range"
+    doc: "the result of `GearedWeb.Freshness.events/2` on a page without a range"
 
   attr :compared, :boolean,
     default: true,
@@ -123,7 +134,9 @@ defmodule GearedWeb.PageAnswer do
 
   def answer(assigns) do
     assigns =
-      assign(assigns, events: assigns.events || (assigns.range && assigns.range.data_until))
+      assign(assigns,
+        events: assigns.events || (assigns.range && GearedWeb.DateRange.events(assigns.range))
+      )
 
     ~H"""
     <section id="answer" class="space-y-2">
@@ -137,7 +150,7 @@ defmodule GearedWeb.PageAnswer do
       >
         <span :if={@range}>
           {DateRange.label(@range)}{if !@compared,
-            do: ". The data does not cover the period before, so no change shows."}
+            do: ". " <> no_change_reason(DateRange.filters(@range, %{}), "the period before")}
         </span>
         <Freshness.events_line :if={@events} id="answer-data-until" data={@events} />
         <Freshness.pull_requests_line :if={@synced} id="answer-synced" data={@synced} />

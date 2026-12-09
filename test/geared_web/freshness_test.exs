@@ -7,18 +7,18 @@ defmodule GearedWeb.FreshnessTest do
 
   @now ~U[2026-11-20 15:00:00.000000Z]
 
-  defp event(at) do
+  defp event(at, session \\ "fresh", attributes \\ %{}) do
     Activity.insert(Event, [
       %{
         source: "import",
-        source_key: "fresh:#{DateTime.to_unix(at)}",
+        source_key: "#{session}:#{DateTime.to_unix(at)}",
         agent: "claude_code",
         name: "test",
         kind: "request",
-        session_id: "fresh",
+        session_id: session,
         time: at,
         data: %{},
-        attributes: %{}
+        attributes: attributes
       }
     ])
   end
@@ -50,5 +50,30 @@ defmodule GearedWeb.FreshnessTest do
 
     event(DateTime.add(@now, -5 * 60))
     refute Freshness.events(@now).late
+  end
+
+  test "work in the morning and the evening before is no work at this time of day" do
+    # One session at 09:00 and 17:00 yesterday, and nothing at 15:00.
+    event(DateTime.add(@now, -30 * 3600))
+    event(DateTime.add(@now, -22 * 3600))
+    refute Freshness.events(@now).late
+    # A view is never late: one person or a small team often pauses.
+    event(DateTime.add(@now, -24 * 3600), "t", %{"team.name" => "api"})
+    assert Freshness.events(@now).late
+    refute Freshness.events(@now, %{teams: ["api"]}).late
+  end
+
+  test "the newest event follows the team filter" do
+    event(DateTime.add(@now, -3600), "w", %{"team.name" => "web"})
+    event(DateTime.add(@now, -5 * 86_400), "a", %{"team.name" => "api"})
+
+    assert Freshness.events(@now).at == DateTime.add(@now, -3600)
+    assert Freshness.events(@now, %{teams: ["api"]}).at == DateTime.add(@now, -5 * 86_400)
+  end
+
+  test "a weekend without work is not a stop" do
+    monday = ~U[2026-11-23 09:00:00Z]
+    refute Geared.Analytics.stopped?(~U[2026-11-20 18:00:00Z], monday)
+    assert Geared.Analytics.stopped?(~U[2026-11-18 18:00:00Z], monday)
   end
 end

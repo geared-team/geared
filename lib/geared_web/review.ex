@@ -100,7 +100,7 @@ defmodule GearedWeb.Review do
       window:
         if(before,
           do: "#{label}, compared with #{previous}.",
-          else: "#{label}. The data does not cover #{previous}, so no change shows."
+          else: "#{label}. #{GearedWeb.PageAnswer.no_change_reason(filters, previous)}"
         ),
       columns: [%{id: "period", label: label, cells: cells}],
       signals: metric_signals(cells)

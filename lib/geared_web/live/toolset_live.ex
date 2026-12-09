@@ -597,9 +597,9 @@ defmodule GearedWeb.ToolsetLive do
         >
           <span>{DateRange.label(@range)}</span>
           <GearedWeb.Freshness.events_line
-            :if={@range.data_until}
+            :if={GearedWeb.DateRange.events(@range)}
             id="toolset-data-until"
-            data={@range.data_until}
+            data={GearedWeb.DateRange.events(@range)}
           />
         </div>
       </section>

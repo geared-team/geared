@@ -37,15 +37,18 @@ defmodule GearedWeb.DateRange do
     calendar month earlier (`step` in the filters). "Last month" compares
     with the whole month before. "This month" to Nov 26 compares with Oct
     1 to Oct 26, the same days of the month before.
-  - When the newest event is more than two days older than the end that
-    the reader asked for (now, or the end of the custom days), `stopped`
-    holds its local day (`GearedWeb.Freshness.stopped/2`). Every answer
-    then starts with "No data since Nov 26." and the words of the window
-    name its last day ("30 days to Nov 26", `trailing/2`).
-  - The data end is the newest event of the whole org, not of the team or
-    person filter. One quiet team is the job of the silent source signal,
-    which still looks back from the end that the reader asked for
-    (`asked_until/2`).
+  - The data end is the newest event of the whole org, also with a team,
+    person or agent filter. So a row of a table and the page that it opens
+    have the same window, and a person who stopped shows as lapsed.
+  - The newest event of the view (`view_until`, `put_view/3`, from the
+    team, person and agent filters) gives the freshness line and
+    `stopped`. When it is more than 48 hours of weekdays older than the
+    end that the reader asked for (now, or the end of the custom days),
+    `stopped` holds its local day (`GearedWeb.Freshness.stopped/2`). Every
+    answer then starts with "No data since Nov 26.", the words of the
+    window name its last day ("30 days to Dec 3", `trailing/2`), and no
+    change shows, because the view has no whole window
+    (`Geared.Analytics.previous_window/1`).
   - A pull request merged after the newest event is outside a preset
     window until new data comes.
 
@@ -57,9 +60,10 @@ defmodule GearedWeb.DateRange do
   default preset. The hook assigns `:range` before each `handle_params`.
   In the browser, the range follows the tab to the next page (`app.js`).
 
-  The range holds `data_until`, the newest event
-  (`GearedWeb.Freshness.events/1`). The hook reads it again after each
-  ingest that the page receives. A page that has not loaded its data does
+  The range holds `data_until`, the newest event of the org
+  (`GearedWeb.Freshness.events/2`), and `view_until`, the newest event in
+  the filters of the page, which `GearedWeb.Access.authorize/4` sets. The
+  hook reads both again after each ingest that the page receives. A page that has not loaded its data does
   not get the ingest message. Without `data_until`, the window ends now.
 
   `ignored_teams` holds the teams of the URL that the page does not apply
@@ -86,6 +90,7 @@ defmodule GearedWeb.DateRange do
     :ends_at,
     :days,
     :data_until,
+    :view_until,
     :stopped,
     :ignored_teams,
     path: "/",
@@ -126,9 +131,15 @@ defmodule GearedWeb.DateRange do
        {:ingested, _}, %{assigns: %{loaded: false}} = socket ->
          {:halt, socket}
 
-       {:ingested, _}, %{assigns: %{range: %__MODULE__{}}} = socket ->
+       {:ingested, _}, %{assigns: %{range: %__MODULE__{}, access: access}} = socket ->
          now = DateTime.utc_now()
-         {:cont, update(socket, :range, &put_data(&1, Freshness.events(now), now))}
+
+         {:cont,
+          update(socket, :range, fn range ->
+            range
+            |> put_data(Freshness.events(now), now)
+            |> put_view(Freshness.events(now, access), now)
+          end)}
 
        _message, socket ->
          {:cont, socket}
@@ -164,7 +175,7 @@ defmodule GearedWeb.DateRange do
   end
 
   @doc """
-  The range with the newest event `events` (`GearedWeb.Freshness.events/1`)
+  The range with the newest event `events` (`GearedWeb.Freshness.events/2`)
   at `now`: `data_until`, `stopped`, and the days of a preset or of all
   time, which end on the local day of the data end.
   """
@@ -177,6 +188,18 @@ defmodule GearedWeb.DateRange do
     range = put_days(range, last)
     %{range | data_until: events, stopped: Freshness.stopped(events, asked_until(range, now))}
   end
+
+  @doc """
+  The range with the newest event `events` of its view at `now`
+  (`GearedWeb.Freshness.events/2` with the access of the page):
+  `view_until` and `stopped`. The window stays on the data end of the org.
+  """
+  def put_view(range, events, now),
+    do: %{range | view_until: events, stopped: Freshness.stopped(events, asked_until(range, now))}
+
+  @doc "The newest event that the freshness line of the range shows: of its view when known."
+  def events(%{view_until: %{at: %DateTime{}} = view}), do: view
+  def events(range), do: range.data_until
 
   # The first day of a rolling window is the day of its start.
   defp put_days(%{key: "custom"} = range, _last), do: range
@@ -229,7 +252,13 @@ defmodule GearedWeb.DateRange do
     filters
     |> Map.merge(%{since: since, until: until})
     |> Map.merge(step(range))
+    |> Map.merge(view(range))
   end
+
+  # The newest event of the view, so a change compares only whole windows
+  # of the view (`Geared.Analytics.previous_window/1`).
+  defp view(%{view_until: %{at: %DateTime{} = at}}), do: %{view_until: at}
+  defp view(_range), do: %{}
 
   defp step(%{key: "this-month"}), do: %{step: :month_to_date}
   defp step(%{key: "last-month"}), do: %{step: :month}
@@ -267,7 +296,7 @@ defmodule GearedWeb.DateRange do
 
   @doc """
   The data end at `now`: the whole second after the newest event of
-  `events` (`GearedWeb.Freshness.events/1`), so that the window counts it
+  `events` (`GearedWeb.Freshness.events/2`), so that the window counts it
   and the window lengths stay whole seconds, or now when there is no
   event or the newest event is not older.
   """

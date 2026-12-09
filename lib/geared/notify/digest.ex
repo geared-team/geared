@@ -28,20 +28,20 @@ defmodule Geared.Notify.Digest do
 
   @doc "The digest as plain data."
   def build(team, now) do
-    range = DateRange.parse(%{"range" => "7d"}, "7d", now)
+    access = %{
+      teams: if(team, do: [team], else: :all),
+      chosen_teams: if(team, do: [team]),
+      person: nil,
+      agent: nil,
+      visible: :all
+    }
 
-    filters =
-      DateRange.filters(
-        range,
-        %{
-          teams: if(team, do: [team], else: :all),
-          chosen_teams: if(team, do: [team]),
-          person: nil,
-          agent: nil,
-          visible: :all
-        },
-        now: now
-      )
+    range =
+      %{"range" => "7d"}
+      |> DateRange.parse("7d", now)
+      |> DateRange.put_view(GearedWeb.Freshness.events(now, access), now)
+
+    filters = DateRange.filters(range, access, now: now)
 
     range_query = DateRange.query(range)
     base = GearedWeb.Endpoint.url()

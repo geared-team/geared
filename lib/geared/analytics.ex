@@ -348,8 +348,39 @@ defmodule Geared.Analytics do
     first = first_time()
     {since, until} = previous_bounds(filters)
 
-    if first && DateTime.compare(first, since) != :gt,
+    if first && DateTime.compare(first, since) != :gt && whole_end?(filters),
       do: %{filters | since: since, until: until}
+  end
+
+  defp whole_end?(filters), do: not view_stopped?(filters)
+
+  @doc """
+  True when the data of the view stops before the end of the window of
+  `filters`: its newest event (`view_until`, from
+  `GearedWeb.DateRange.filters/3`) is older than the end (`stopped?/2`).
+  Then the view has no whole window, so no change shows.
+  """
+  def view_stopped?(%{view_until: at, until: until}), do: stopped?(at, until)
+  def view_stopped?(_filters), do: false
+
+  @doc """
+  True when the data stops before `until`: more than 48 hours of Monday to
+  Friday (UTC) pass from `at` to `until`. A weekend without work is not a
+  stop, so a person whose last event was on Friday evening has not
+  stopped on Monday morning.
+  """
+  def stopped?(at, until) do
+    DateTime.compare(at, until) == :lt and weekday_seconds(at, until) > 48 * 3600
+  end
+
+  defp weekday_seconds(from, to) do
+    Date.range(DateTime.to_date(from), DateTime.to_date(to))
+    |> Enum.reject(&(Date.day_of_week(&1) > 5))
+    |> Enum.sum_by(fn d ->
+      start = DateTime.new!(d, ~T[00:00:00])
+      stop = DateTime.add(start, 86_400)
+      max(DateTime.diff(Enum.min([stop, to], DateTime), Enum.max([start, from], DateTime)), 0)
+    end)
   end
 
   defp previous_bounds(%{step: step} = filters) when step in [:month, :month_to_date] do

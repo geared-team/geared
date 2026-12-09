@@ -177,8 +177,10 @@ defmodule GearedWeb.PersonLive do
         medians: fn -> if outcomes, do: People.medians(filters, team) end,
         practices: fn -> if outcomes, do: Practices.compare(filters, person, team) end,
         stage: fn -> stage_of(filters, person, team) end,
+        # Both stages are counted in windows of the org, so a person who
+        # stopped still shows the stage that they left.
         previous_stage: fn ->
-          case Analytics.previous_window(filters) do
+          case Analytics.previous_window(Map.delete(filters, :view_until)) do
             nil -> nil
             window -> stage_of(window, person, team).stage
           end

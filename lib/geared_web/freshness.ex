@@ -3,8 +3,10 @@ defmodule GearedWeb.Freshness do
   How fresh the data of a page is. The time comes from the newest source
   record, not from the time of the page:
 
-  - Events: "Data until 14:05", from the newest event. The range row of
-    every page shows it (`GearedWeb.DateRange` keeps it up to date). When
+  - Events: "Data until 14:05", from the newest event in the team, person
+    and agent filters of the page (`events/2`), so a team that stopped
+    sending has its own end. The range row of every page shows it
+    (`GearedWeb.DateRange` keeps it up to date). When
     the data stops more than two days before the end of the window
     (`stopped/2`), the answer of the page starts with "No data since Nov
     26." (`GearedWeb.PageAnswer.no_data_since/1`).
@@ -28,20 +30,44 @@ defmodule GearedWeb.Freshness do
 
   use GearedWeb, :html
 
-  alias Geared.Repo
+  alias Geared.{Repo, Rollups}
 
   @hour 3600
   @sync_interval @hour
 
   @doc """
-  The newest event at `now`: its time `at`, its local time and day
-  (`local`, `today`), and whether it is `late`. `at` is nil without events.
+  The newest event at `now` in the team, person and agent filters of
+  `filters` (the access of `GearedWeb.Access`, all data without them): its
+  time `at`, its local time and day (`local`, `today`), and whether it is
+  `late`. `at` is nil without events. A view with a filter reads the
+  session rollups (`Geared.Rollups.all/5`), which equal the raw rows, and
+  is never late.
   """
-  def events(now \\ DateTime.utc_now()) do
+  def events(now \\ DateTime.utc_now(), filters \\ %{}) do
+    %{at: at, local: local, today: today, active: active} = newest(now, filters)
+
+    # The column has no time zone and holds UTC.
+    at = at && DateTime.from_naive!(at, "Etc/UTC")
+    %{at: at, local: local, today: today, late: late_events?(at, active, now)}
+  end
+
+  # The whole install reads the time index of the raw rows, which is fast,
+  # and its end is the end of every window (`GearedWeb.DateRange`). A view
+  # reads the session rollups, which carry its team, person and agent. Only
+  # the whole install is late: lateness checks the setup of the exporters,
+  # and one person or a small team often pauses.
+  defp newest(now, filters) do
+    view? = (filters[:teams] not in [nil, :all] or filters[:person]) || filters[:agent]
+    if view?, do: newest_in_view(now, filters), else: newest_raw(now)
+  end
+
+  defp newest_raw(now) do
     %{rows: [[at, local, today, active]]} =
       Repo.query!(
         """
-        WITH n AS (SELECT time FROM events WHERE kind IS NOT NULL ORDER BY time DESC LIMIT 1)
+        WITH n AS (
+          SELECT time FROM events WHERE kind IS NOT NULL ORDER BY time DESC LIMIT 1
+        )
         SELECT (SELECT time FROM n), (((SELECT time FROM n) AT TIME ZONE 'UTC') AT TIME ZONE $1),
           ($2::timestamptz AT TIME ZONE $1)::date,
           EXISTS (SELECT 1 FROM events WHERE time >= $3 AND time < $4 AND kind IS NOT NULL)
@@ -54,9 +80,28 @@ defmodule GearedWeb.Freshness do
         ]
       )
 
-    # The column has no time zone and holds UTC.
-    at = at && DateTime.from_naive!(at, "Etc/UTC")
-    %{at: at, local: local, today: today, late: late_events?(at, active, now)}
+    %{at: at, local: local, today: today, active: active}
+  end
+
+  defp newest_in_view(now, filters) do
+    scope =
+      %{teams: :all, person: nil, agent: nil}
+      |> Map.merge(Map.take(filters, [:teams, :person, :agent, :team_names]))
+      |> Map.merge(%{since: ~U[1970-01-01 00:00:00Z], until: now})
+
+    [row] =
+      Rollups.all(
+        "session_hours",
+        scope,
+        """
+        SELECT max(last) AS at, ((max(last) AT TIME ZONE 'UTC') AT TIME ZONE $9) AS local,
+          ($10::timestamptz AT TIME ZONE $9)::date AS today, false AS active
+        FROM rows
+        """,
+        [Geared.Analytics.timezone(), now]
+      )
+
+    row
   end
 
   @doc """
@@ -67,13 +112,14 @@ defmodule GearedWeb.Freshness do
   def late_events?(at, active, now), do: active and DateTime.diff(now, at) > @hour
 
   @doc """
-  The local day of the newest event when the data stops more than two days
-  before `until`, the end of the window that the reader asked for. Nil
+  The local day of the newest event when the data stops before `until`,
+  the end of the window that the reader asked for
+  (`Geared.Analytics.stopped?/2`: more than 48 hours of weekdays). Nil
   when the data reaches that end, or without events. `events` is the
-  result of `events/1`.
+  result of `events/2`.
   """
   def stopped(%{at: %DateTime{} = at, local: local}, until) do
-    if DateTime.diff(until, at) > 48 * @hour, do: NaiveDateTime.to_date(local)
+    if Geared.Analytics.stopped?(at, until), do: NaiveDateTime.to_date(local)
   end
 
   def stopped(_events, _until), do: nil
@@ -90,7 +136,7 @@ defmodule GearedWeb.Freshness do
 
   @doc "\"Data until 14:05\", with the day when it is not today, and a warning when late."
   attr :id, :string, default: "data-until"
-  attr :data, :map, required: true, doc: "the result of `events/1`"
+  attr :data, :map, required: true, doc: "the result of `events/2`"
 
   def events_line(assigns) do
     ~H"""

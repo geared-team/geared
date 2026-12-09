@@ -11,12 +11,13 @@ defmodule GearedWeb.DrillTest do
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
-  # One priced request for each `{session, email}`, in one payload of `team`.
-  defp sessions(team, rows) do
+  # One priced request for each `{session, email}`, in one payload of
+  # `team`, `hours` before now.
+  defp sessions(team, rows, hours \\ 1) do
     records =
       for {id, email} <- rows do
         %{
-          "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
+          "timeUnixNano" => "#{System.os_time(:nanosecond) - hours * 3_600_000_000_000}",
           "body" => %{"stringValue" => "claude_code.api_request"},
           "attributes" => [
             attr("session.id", id),
@@ -248,6 +249,38 @@ defmodule GearedWeb.DrillTest do
     {:ok, table, _html} = live(conn, href)
     assert pull_request_rows(table) == 3
     assert has_element?(table, "#pull-request-filters-chips")
+  end
+
+  test "a team that stopped keeps the window of the org, says so, and shows no change",
+       %{conn: conn} do
+    team_fixture("web")
+    team_fixture("api")
+    day = 24
+    # Both teams worked 20 days ago, so the window before has data. api
+    # stops 6 days ago. Its session of 10 days ago is outside the 7 days.
+    sessions("web", [{"w0", "wes@acme.com"}], 20 * day)
+    sessions("api", [{"a0", "abe@acme.com"}], 20 * day)
+    sessions("api", [{"a3", "abe@acme.com"}], 10 * day)
+    sessions("api", [{"a1", "abe@acme.com"}, {"a2", "abe@acme.com"}], 6 * day)
+    sessions("web", [{"w1", "wes@acme.com"}])
+
+    # The row of api and the sessions that it opens have the same window.
+    {:ok, spend, _} = live(conn, ~p"/spend?range=7d&split=team")
+    render_async(spend, 5_000)
+    assert has_element?(spend, "#spend-api", "$2.00")
+
+    {:ok, list, _} = live(conn, ~p"/sessions?range=7d&team=api")
+    assert has_element?(list, "#answer-text", "No data since")
+    assert has_element?(list, "#answer-text", "2 sessions cost $2.00")
+
+    # The view of api has no whole window, so no change shows. web has one.
+    {:ok, api, _} = live(conn, ~p"/?range=7d&team=api")
+    assert has_element?(api, "#answer-text", "No data since")
+    assert has_element?(api, "#freshness", "The data of this view stops before the end")
+
+    {:ok, web, _} = live(conn, ~p"/?range=7d&team=web")
+    refute has_element?(web, "#answer-text", "No data since")
+    refute has_element?(web, "#freshness", "so no change shows")
   end
 
   test "the waste page without a kind shows all parts of the waste", %{conn: conn} do

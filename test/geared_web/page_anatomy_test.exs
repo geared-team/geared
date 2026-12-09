@@ -49,8 +49,15 @@ defmodule GearedWeb.PageAnatomyTest do
   end
 
   test "with data up to now, no answer starts with \"No data since\"", %{conn: conn, admin: admin} do
+    # The freshness of a view comes from its own newest event, so the
+    # person of the person page sends the fresh event.
+    person =
+      Geared.Repo.one(
+        from f in Geared.Activity.SessionFacts, where: not is_nil(f.person), select: max(f.person)
+      )
+
     Geared.Ingest.hook(
-      %{"session_id" => "fresh", "hook_event_name" => "Stop"},
+      %{"session_id" => "fresh", "hook_event_name" => "Stop", "user_email" => person},
       %{
         "x-geared-agent" => "claude_code",
         "x-geared-time" => "#{DateTime.to_unix(DateTime.utc_now())}"
