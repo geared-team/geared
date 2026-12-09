@@ -3,7 +3,7 @@ defmodule GearedWeb.PermissionsLive do
   Which tool calls wait for an approval by hand? The page follows the page anatomy of
   `docs/vision.md`: the approvals by hand with their change, the decisions
   by hand and by rule, the time that agents waited for the decisions
-  (`Geared.Analytics.Permissions.waits/1`), the edit decisions, the
+  (`Geared.Analytics.Permissions.waits/1`), the
   findings of the area (allow rules for frequent prompts, by the minutes
   they save), and the decisions by command with their wait and a
   suggested allow rule for each.
@@ -66,7 +66,6 @@ defmodule GearedWeb.PermissionsLive do
     approvals = Permissions.approvals_by_hand(filters)
     suggested = Enum.filter(rows, & &1.suggestion)
     previous = PageAnswer.previous(filters, &Permissions.approvals_by_hand/1)
-    measures = Analytics.measures(filters)
     {page, table} = Table.slice(rows, Table.params(params, columns(), {nil, "desc"}))
 
     socket
@@ -85,8 +84,6 @@ defmodule GearedWeb.PermissionsLive do
           filters
         ),
       waits: Permissions.waits(filters),
-      accepted: measures["edits_accepted"] || 0,
-      rejected: measures["edits_rejected"] || 0,
       claude_without_command?:
         Enum.any?(
           rows,
@@ -153,17 +150,6 @@ defmodule GearedWeb.PermissionsLive do
               {@waits.long} waits are longer than 15 minutes, so the person was likely away. They stay in the total.
             </p>
           </.how>
-        </.card>
-
-        <.card id="decisions" title="Edit decisions">
-          <.rows rows={[
-            {"Accepted", int(@accepted), nil, nil},
-            {"Rejected", int(@rejected), nil, nil},
-            {"Accept rate", share_label(@accepted, @accepted + @rejected), nil, nil}
-          ]} />
-          <p class="mt-3 text-xs text-muted-foreground">
-            The edits that a person accepted or rejected in Claude Code. A signal of tool quality, not of productivity. Claude Code telemetry only, not imported transcripts.
-          </p>
         </.card>
       </div>
 

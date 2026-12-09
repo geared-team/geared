@@ -139,12 +139,4 @@ defmodule GearedWeb.PermissionsLiveTest do
              "People approved 1 tool permission prompt by hand in the last 30 days."
            )
   end
-
-  test "the edit decisions of the telemetry show on the permissions page", %{conn: conn} do
-    Geared.Ingest.ingest("metrics", Geared.Fixtures.otlp("claude_metrics"))
-
-    {:ok, view, _html} = live(conn, ~p"/permissions?range=all")
-    # One accepted edit and no rejected edit.
-    assert has_element?(view, "#decisions", "100.0%")
-  end
 end

@@ -135,9 +135,11 @@ defmodule GearedWeb.AttentionLive do
         </div>
         <.how id="attention-how">
           <p id="attention-approvals">
-            Approving: {@attention.approvals} approvals by hand. The agents waited {hours(
-              @attention.permission_wait_hours
-            )} for permission decisions, measured for {@attention.permission_waits} of {@attention.permission_prompts} prompts. A prompt stops the agent inside a turn, so this time is in Agent running, not in the waits after a turn.
+            Approving: {@attention.approvals} approvals by hand. A permission prompt stops the agent inside a turn, so its wait is in Agent running, not in the waits after a turn. The
+            <.link navigate={~p"/permissions?#{DateRange.query(@range)}"} class="underline">
+              Permissions page
+            </.link>
+            shows the waits.
           </p>
 
           <p id="attention-band">
@@ -183,7 +185,7 @@ defmodule GearedWeb.AttentionLive do
           {Metrics.name(:approvals_by_hand), "#{@attention.approvals}",
            if(@attention.approvals_per_session,
              do: "#{Float.round(@attention.approvals_per_session, 1)} / session"
-           ), nil},
+           ), nil, ~p"/permissions?#{DateRange.query(@range)}"},
           {"Agent waiting for a reply",
            if(@attention.waits > 0,
              do: "#{Float.round(@attention.wait_hours, 1)} h",
@@ -191,22 +193,11 @@ defmodule GearedWeb.AttentionLive do
            ),
            if(@attention.median_wait_seconds,
              do: "median #{duration(@attention.median_wait_seconds)}"
-           ), nil},
-          {"Agent waiting for a permission decision",
-           if(@attention.permission_waits > 0,
-             do: "#{Float.round(@attention.permission_wait_hours, 1)} h",
-             else: "–"
-           ),
-           if(@attention.median_permission_wait_seconds,
-             do: "median #{duration(@attention.median_permission_wait_seconds)}"
            ), nil}
         ]} />
         <.how id="human-attention-how">
           <p>
             A short prompt such as "continue" is a push to an agent that stopped. Waiting for a reply is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
-          </p>
-          <p id="permission-wait-note">
-            Waiting for a permission decision is the time from a permission prompt to the decision by hand, inside a turn. It is not part of the wait for a reply. {@attention.permission_waits} of {@attention.permission_prompts} prompts have a wait time. The others miss the PermissionRequest hook or the OpenTelemetry decision.
           </p>
         </.how>
       </.card>

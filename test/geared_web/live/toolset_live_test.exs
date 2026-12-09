@@ -615,4 +615,19 @@ defmodule GearedWeb.ToolsetLiveTest do
       refute has_element?(view, "#skills-impact")
     end
   end
+
+  test "the tools tab shows the edit decisions of the telemetry", %{conn: conn} do
+    Geared.Ingest.ingest("metrics", Geared.Fixtures.otlp("claude_metrics"))
+
+    {:ok, view, _html} = live(conn, ~p"/toolset?range=all")
+    # One accepted edit and no rejected edit.
+    assert has_element?(
+             view,
+             "#edit-decisions",
+             "1 accepted and 0 rejected by a person (100.0% accepted)"
+           )
+
+    {:ok, mcp, _html} = live(conn, ~p"/toolset?kind=mcp&range=all")
+    refute has_element?(mcp, "#edit-decisions")
+  end
 end

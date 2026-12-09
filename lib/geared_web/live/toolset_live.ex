@@ -403,6 +403,7 @@ defmodule GearedWeb.ToolsetLive do
         now: fn -> Analytics.tool_results(filters) end,
         before: fn -> previous && Analytics.tool_results(previous) end,
         api_errors: fn -> kind == "tool" && Analytics.api_errors(filters) end,
+        measures: fn -> if kind == "tool", do: Analytics.measures(filters), else: %{} end,
         kind: fn -> rows(kind, filters) end
       })
 
@@ -422,6 +423,10 @@ defmodule GearedWeb.ToolsetLive do
         calls: Enum.sum_by(data.now, & &1.calls),
         failures: Enum.sum_by(data.now, & &1.failures),
         api_errors: data.api_errors
+      },
+      edits: %{
+        accepted: data.measures["edits_accepted"] || 0,
+        rejected: data.measures["edits_rejected"] || 0
       },
       findings:
         data.now
@@ -623,6 +628,12 @@ defmodule GearedWeb.ToolsetLive do
               :tool_failure_rate,
               if(@tool_errors.calls > 0, do: @tool_errors.failures / @tool_errors.calls)
             )}). {int(@tool_errors.api_errors)} API errors.
+          </p>
+          <p :if={@kind == "tool"} id="edit-decisions" class="mb-3 text-sm text-muted-foreground">
+            Edits: {int(@edits.accepted)} accepted and {int(@edits.rejected)} rejected by a person ({share_label(
+              @edits.accepted,
+              @edits.accepted + @edits.rejected
+            )} accepted). Claude Code telemetry only.
           </p>
           <.bars id="failure-bars" bars={@failure_bars} empty="No failed tool call in this period." />
           <p class="mt-3 text-xs text-muted-foreground">
