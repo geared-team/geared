@@ -162,17 +162,52 @@ defmodule GearedWeb.AttentionLive do
                                                                                                       do:
                                                                                                         " and #{hours(@flow.autonomous_hours)} of agent time in their turns"}. They use no human hours.
           </p>
-          <p>
-            Agent running: the time inside a turn, while the agent works, until 15 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. A person can leave the desk during a turn, so this value can still be too high. {AttentionFlow.activity_label(
-              "steering"
-            )}, {String.downcase(AttentionFlow.activity_label("relaying"))} and other: the wait after a turn, up to 15 minutes, goes to the human action that ends it. The wait includes the time that the person reads and checks the agent output. {AttentionFlow.activity_label(
-              "steering"
-            )} is a plan, a correction, an answer or an instruction. {AttentionFlow.activity_label(
-              "relaying"
-            )} is a prompt that only says continue, asks for a retry or pastes an error. Geared finds these prompts from the shape of the prompt, so it is a heuristic. Other is a session command such as /compact, a prompt that Geared cannot classify, or the end of the session. A wait at the end of the period goes to the type of its prompt after the period. A wait before a prompt that an agent started is not human time. When a person works in parallel sessions, each instant goes to the highest activity in the order {String.downcase(
-              AttentionFlow.activity_label("steering")
-            )}, {String.downcase(AttentionFlow.activity_label("relaying"))}, other, agent running, split evenly across the sessions with that activity. The even split is a guess. So no hour counts twice, and each column adds up to the human hours. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence.
-          </p>
+          <div id="attention-classes" class="space-y-2">
+            <p class="font-semibold text-foreground">How Geared finds the activity of a prompt</p>
+            <p>
+              Geared never reads the prompt text. The client sends only the shape of each prompt: the length of the text that the person typed, how much of it is a paste, a short acknowledgement such as "continue", "yes" or "retry", plan mode, and how the turn before ended. The first rule that matches gives the activity:
+            </p>
+            <ul class="list-disc space-y-1 pl-5">
+              <li>
+                {AttentionFlow.activity_label("steering")}: plan mode, a correction after an interrupt or a rejection, a short answer to a question of the agent, or 20 or more typed characters.
+              </li>
+              <li>
+                {AttentionFlow.activity_label("relaying")}: only "continue" or "yes" after a finished turn, a retry, or a pasted error with almost no typed text.
+              </li>
+              <li>
+                Other: a session command such as /compact or /clear, or a prompt that no rule matches. A turn with a missing value, for example from an older client, is always Other and never a wrong activity.
+              </li>
+              <li>
+                Started by an agent: a cron, a subagent or a prompt from another session. It is not human time.
+              </li>
+            </ul>
+            <p class="font-semibold text-foreground">How Geared gives the time to an activity</p>
+            <ul class="list-disc space-y-1 pl-5">
+              <li>
+                Agent running: the time inside a turn, while the agent works, until 15 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. After 15 minutes the person has probably left, but a person can also leave earlier, so this value can still be too high.
+              </li>
+              <li>
+                The wait after a turn, up to 15 minutes, goes to the activity of the next prompt. The wait includes the time that the person reads and checks the agent output. Example: a person reads for 4 minutes and then types "continue". These 4 minutes are {String.downcase(
+                  AttentionFlow.activity_label("relaying")
+                )}. With a new instruction, they are {String.downcase(
+                  AttentionFlow.activity_label("steering")
+                )}.
+              </li>
+              <li>
+                A wait that the end of the session closes is Other. A wait at the end of the period goes to the activity of its prompt after the period.
+              </li>
+              <li>
+                Parallel sessions: each instant goes to the highest activity in the order {String.downcase(
+                  AttentionFlow.activity_label("steering")
+                )}, {String.downcase(AttentionFlow.activity_label("relaying"))}, other, agent running. The sessions with that activity share the instant evenly. The even split is a guess. So no hour counts twice, and each column adds up to the human hours.
+              </li>
+            </ul>
+            <p>
+              The rules use the shape of the prompt, so they are a heuristic. No study validates them yet. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence. Geared applies the rules when the page loads, so a change of a rule also changes all the earlier data. You can label your own turns on the
+              <.link navigate={~p"/labels"} class="underline">Labels page</.link>
+              to check the rules.
+            </p>
+          </div>
         </.how>
       </.card>
 
