@@ -376,7 +376,11 @@ defmodule Geared.Analytics do
   True when the data of the view stops before the end of the window of
   `filters`: its newest event (`view_until`, from
   `GearedWeb.DateRange.filters/3`) is older than the end (`stopped?/2`).
-  Then the view has no whole window, so no change shows.
+  Then the view has no whole window, so no change shows. The end of the
+  window is the data end of the org, not now: when the whole org stopped,
+  both windows are still whole. "No data since"
+  (`GearedWeb.Freshness.stopped/2`) compares with now, so it shows
+  whenever this rule is true (see `GearedWeb.DateRange`).
   """
   def view_stopped?(%{view_until: at, until: until}), do: stopped?(at, until)
   def view_stopped?(_filters), do: false

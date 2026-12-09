@@ -282,6 +282,20 @@ defmodule GearedWeb.DrillTest do
     refute has_element?(web, "#freshness", "so no change shows")
   end
 
+  test "when the whole org stopped, the page says so and still compares the whole windows",
+       %{conn: conn} do
+    team_fixture("web")
+    sessions("web", [{"w0", "wes@acme.com"}], 25 * 24)
+    sessions("web", [{"w1", "wes@acme.com"}], 6 * 24)
+
+    # The team is the whole org, so it has the same rule as the org.
+    for path <- [~p"/?range=7d", ~p"/?range=7d&team=web"] do
+      {:ok, home, _} = live(conn, path)
+      assert has_element?(home, "#answer-text", "No data since")
+      assert has_element?(home, "#freshness", "compared with the 7 days before")
+    end
+  end
+
   test "the waste page without a kind shows all parts of the waste", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/waste?range=7d")
     assert has_element?(view, "h1", "Spend that never reached main")

@@ -45,10 +45,16 @@ defmodule GearedWeb.DateRange do
     `stopped`. When it is more than 48 hours of weekdays older than the
     end that the reader asked for (now, or the end of the custom days),
     `stopped` holds its local day (`GearedWeb.Freshness.stopped/2`). Every
-    answer then starts with "No data since Nov 26.", the words of the
-    window name its last day ("30 days to Dec 3", `trailing/2`), and no
-    change shows, because the view has no whole window
-    (`Geared.Analytics.previous_window/1`).
+    answer then starts with "No data since Nov 26.", and the words of the
+    window name its last day ("30 days to Dec 3", `trailing/2`).
+  - Two stop rules answer two questions. `stopped` asks if the data is
+    fresh, so it compares with the end that the reader asked for. No
+    change shows when the window has empty days: the view stops before
+    the end of the window, the data end of the org
+    (`Geared.Analytics.view_stopped?/1`). The window never ends after the
+    asked end, so a view without a change always says "No data since".
+    When the whole org stopped, the page says "No data since" and still
+    compares, because both windows end at the data end and are whole.
   - A pull request merged after the newest event is outside a preset
     window until new data comes.
 
