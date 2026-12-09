@@ -33,8 +33,8 @@ defmodule GearedWeb.Review do
 
   # The list behind each metric: the page and the clicked dimension.
   @targets %{
-    leverage: {"/delivery#pull-requests", delivered: "1"},
-    interactive_deliveries: {"/delivery#pull-requests", delivered: "1"},
+    leverage: {"/delivery#pull-requests", delivered: "interactive"},
+    interactive_deliveries: {"/delivery#pull-requests", delivered: "interactive"},
     deliveries: {"/delivery#pull-requests", delivered: "1"},
     human_hours: {"/attention", []},
     cost_per_change: {"/sessions", []},

@@ -178,7 +178,7 @@ defmodule Geared.Analytics do
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate total_spend(filters), to: Overview
-  defdelegate delivered_urls(filters), to: Overview
+  defdelegate delivered_urls(filters, which \\ :all), to: Overview
 
   @doc """
   The spend that never reached main of the window

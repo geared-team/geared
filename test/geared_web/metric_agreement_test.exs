@@ -230,6 +230,21 @@ defmodule GearedWeb.MetricAgreementTest do
 
     autonomous = number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered/)
     assert interactive + autonomous == deliveries
+    assert autonomous > 0
+
+    # The lists behind Delivered and the interactive changes have one row
+    # for each change that they count.
+    for {which, count} <- [{"1", deliveries}, {"interactive", interactive}] do
+      {:ok, list, _} = live(conn, "/delivery?range=30d&delivered=#{which}")
+
+      rows =
+        list
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#pull-request-table tbody tr")
+
+      assert Enum.count(rows) == count
+    end
 
     # The metrics of the Copy as text of home show the same numbers.
     assert number(copied(home, :approvals_by_hand), ~r/^([\d,]+)/) == approvals

@@ -226,12 +226,17 @@ defmodule Geared.Analytics.Overview do
 
   @doc """
   The URLs of the deliveries of `overview/1`: the pull requests that it
-  counts as Delivered, with the same team and person rules.
+  counts as Delivered, with the same team and person rules. With
+  `:interactive`, only the deliveries that it counts as interactive, the
+  base of the leverage ratio.
   """
-  def delivered_urls(filters) do
+  def delivered_urls(filters, which \\ :all) do
     delivered = linked_prs(filters, :merged_at)
-    teams = session_teams(Enum.map(delivered, & &1.session_id), filters)
-    delivered |> with_team(filters, teams) |> Enum.map(& &1.url)
+    owners = session_teams(Enum.map(delivered, & &1.session_id), filters)
+
+    for d <- deliveries(delivered, filters, owners),
+        which == :all or d.mode != :autonomous,
+        do: d.url
   end
 
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."

@@ -23,9 +23,11 @@ defmodule GearedWeb.DeliveryLive do
   the pull request table, and only the table: `slip` keeps the pull
   requests through one step of `Geared.Analytics.SlipFlow`, and `repo`
   one repository. `delivered` lists the pull requests of Delivered
-  (`Geared.Analytics.Overview.delivered_urls/1`) in place of the pull
+  (`Geared.Analytics.Overview.delivered_urls/2`) in place of the pull
   requests with a link in the range, so the table has a row for each
-  delivery, also one that a session linked before the range. The export
+  delivery, also one that a session linked before the range.
+  `delivered=interactive` keeps only the interactive deliveries, the base
+  of the leverage ratio. The export
   reads the same rows (`export/3`).
 
   A member sees the pull requests of the org without the sessions or the
@@ -41,6 +43,7 @@ defmodule GearedWeb.DeliveryLive do
   alias GearedWeb.{Answers, CostViz, Freshness, Leverage, Metrics, Table}
 
   @dims ~w(slip repo delivered)
+  @delivered %{"1" => :all, "interactive" => :interactive}
 
   @doc "The columns of the pull request table and of its CSV export."
   def columns do
@@ -88,8 +91,8 @@ defmodule GearedWeb.DeliveryLive do
 
   # The rows of the deliveries for the `delivered` dimension, or nil. The
   # deliveries have the window of the home page, as the answer.
-  defp table_rows(range, access, %{"delivered" => "1"}) do
-    urls = range |> DateRange.filters(access) |> Analytics.delivered_urls()
+  defp table_rows(range, access, %{"delivered" => which}) when is_map_key(@delivered, which) do
+    urls = range |> DateRange.filters(access) |> Analytics.delivered_urls(@delivered[which])
     Analytics.outcomes(filters(range, access), urls).rows
   end
 
@@ -575,7 +578,8 @@ defmodule GearedWeb.DeliveryLive do
 
     %{
       {"slip", slip} => if(slip in SlipFlow.node_keys(), do: SlipFlow.node_label(slip)),
-      {"delivered", "1"} => "Merged in this range"
+      {"delivered", "1"} => "Merged in this range",
+      {"delivered", "interactive"} => "Merged in this range from interactive sessions"
     }
   end
 
