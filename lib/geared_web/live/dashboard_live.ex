@@ -28,7 +28,7 @@ defmodule GearedWeb.DashboardLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Allocation, CostLines, Health, Outcomes, Overview}
+  alias Geared.Analytics.{Allocation, CostLines, Health, Overview}
   alias GearedWeb.{Answers, Charts, CostViz, Leverage, Metrics, PageAnswer, Table}
 
   @splits [
@@ -111,10 +111,11 @@ defmodule GearedWeb.DashboardLive do
       "issue" ->
         [
           name,
-          %{key: "prs", label: "Pull requests", numeric: true, csv: & &1.prs},
-          %{key: "merged", label: "Merged", numeric: true, csv: & &1.merged},
+          %{key: "prs", label: "Pull requests", numeric: true, csv: & &1[:prs]},
+          %{key: "merged", label: "Merged", numeric: true, csv: & &1[:merged]},
           spend,
-          estimated
+          estimated,
+          share
         ]
 
       split when split in ["repo", "agent"] ->
@@ -180,18 +181,16 @@ defmodule GearedWeb.DashboardLive do
   - `rows`: the rows with a person, model, repository, agent, issue key or
     team. Each row has a `name`, an `id` for the DOM, an `href` or nil, the
     `spend` and the values of the other columns of `columns/1`.
-  - `footer`: the rows that stay last: Unassigned, the pull requests
-    without an issue key, and the total of the sessions for the repository
-    and agent splits.
+  - `footer`: the rows that stay last: Unassigned, and the total of the
+    sessions for the repository, agent and issue splits.
   - `coverage`: the share of the spend in `rows`, or nil.
   - `total`: the spend that the shares divide, or nil without shares.
 
   Person, model and team split the spend of the answer (`Analytics.headline/1`). Repository and
-  agent split the same spend, by the sessions with an event in the range
-  (`Geared.Analytics.Delivery.cost_split/1`), and issue the cost of the
-  sessions of the agent pull requests (`Outcomes.spend_by_issue/1`). These
-  two read data older than the raw rows, as the delivery page does, so all
-  time starts at 1970.
+  agent and issue key split the same spend, by the sessions with an event
+  in the range (`Geared.Analytics.Delivery.cost_split/2`). These read data
+  older than the raw rows, as the delivery page does, so all time starts
+  at 1970.
   """
   def breakdown(split, range, access, now \\ DateTime.utc_now()) do
     filters = DateRange.filters(range, access, now: now)
@@ -253,21 +252,22 @@ defmodule GearedWeb.DashboardLive do
     }
   end
 
-  defp rows(split, _filters, pr_filters, range, access) when split in ["repo", "agent"] do
-    c = Analytics.Delivery.cost_split(pr_filters)
-    allocation = if split == "agent", do: c.agents, else: c.repos
+  defp rows(split, _filters, pr_filters, range, access)
+       when split in ["repo", "agent", "issue"] do
+    c = Analytics.Delivery.cost_split(pr_filters, split)
+    allocation = c.allocation
 
     rows =
       for r <- allocation.rows do
-        %{
+        r
+        |> Map.take([:prs, :merged, :sessions, :estimated])
+        |> Map.merge(%{
           name: if(split == "agent", do: agent_label(r.name), else: r.name),
           id: slug(r.name),
           href: if(split == "repo", do: Filters.path(range, access, "/sessions", repo: r.name)),
-          sessions: r.sessions,
           spend: r.cost,
-          estimated: r.estimated,
           share: r.cost && fraction(r.cost, c.total)
-        }
+        })
       end
 
     # A session takes its repository from its commits, its pull requests or
@@ -280,11 +280,7 @@ defmodule GearedWeb.DashboardLive do
         estimated:
           max((c.estimated || 0.0) - Enum.sum_by(allocation.rows, &(&1.estimated || 0.0)), 0.0),
         share: fraction(allocation.unassigned, c.total),
-        note:
-          if(split == "repo",
-            do:
-              "the sessions with no commit, pull request or start repository. It is not the spend that never reached main."
-          )
+        note: unassigned_note(split)
       })
 
     total = %{
@@ -297,24 +293,6 @@ defmodule GearedWeb.DashboardLive do
     }
 
     %{rows: rows, footer: [unassigned, total], coverage: allocation.coverage, total: c.total}
-  end
-
-  defp rows("issue", _filters, pr_filters, _range, _access) do
-    {keyed, none} = pr_filters |> Outcomes.spend_by_issue() |> Enum.split_with(& &1.key)
-
-    to_row = fn i ->
-      %{
-        name: i.key || "No issue key",
-        id: if(i.key, do: slug(i.key), else: "none"),
-        href: nil,
-        prs: i.prs,
-        merged: i.merged,
-        spend: i.cost,
-        estimated: i.estimated
-      }
-    end
-
-    %{rows: Enum.map(keyed, to_row), footer: Enum.map(none, to_row), coverage: nil, total: nil}
   end
 
   defp row("person", {person, spend}, total, range, _access),
@@ -354,6 +332,13 @@ defmodule GearedWeb.DashboardLive do
       spend: m.cost,
       estimated: m.estimated
     }
+
+  defp unassigned_note("repo"),
+    do:
+      "the sessions with no commit, pull request or start repository. It is not the spend that never reached main."
+
+  defp unassigned_note("issue"), do: "the sessions without a pull request with an issue key."
+  defp unassigned_note(_split), do: nil
 
   defp unassigned(spend), do: %{name: "Unassigned", id: "unassigned", href: nil, spend: spend}
 
@@ -822,6 +807,7 @@ defmodule GearedWeb.DashboardLive do
   defp coverage_noun("agent"), do: "Agents"
   defp coverage_noun("team"), do: "Teams"
   defp coverage_noun("plan"), do: "Plans"
+  defp coverage_noun("issue"), do: "Issue keys"
 
   defp note("person"),
     do: "The spend of each person at API list price. A person opens their page."
@@ -835,11 +821,13 @@ defmodule GearedWeb.DashboardLive do
 
   defp note("issue"),
     do:
-      "The spend of the sessions of the agent pull requests, by the issue key of each pull request."
+      "The spend above, by the issue keys of the agent pull requests of each session. A session without one is Unassigned."
 
-  defp note(_repo_or_agent),
+  defp note("agent"), do: "The spend above, by the agent of each session."
+
+  defp note("repo"),
     do:
-      "The whole cost of each session with an event in this range, so it can differ from the spend above."
+      "The spend above, by the repositories of each session. A session splits its cost evenly across its repositories."
 
   defp how_text("person"),
     do:

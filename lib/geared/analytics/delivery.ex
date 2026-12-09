@@ -14,12 +14,12 @@ defmodule Geared.Analytics.Delivery do
     repository where it started: the first session start or prompt hook
     row with a repository (`Geared.Ingest.Hook`). The hook keeps only
     GitHub repositories.
-  - The cost split (`cost_split/1`) by repository and by agent ends with
-    the Unassigned spend (`Geared.Analytics.Allocation`): the cost of the
-    sessions without a repository or an agent. The cost of a session is the
+  - The cost split (`cost_split/2`) by repository, agent or issue key ends
+    with the Unassigned spend (`Geared.Analytics.Allocation`): the cost of
+    the sessions without a repository, an agent or an issue key. The cost of a session is the
     cost of its requests in the window, as on every other page, and it is
-    split evenly across the repositories that it worked in
-    (`Geared.Analytics.Query.split_cost/2`). The rows and Unassigned add up
+    split evenly across the repositories that it worked in or the issue
+    keys of its pull requests (`Geared.Analytics.Query.split_cost/2`). The rows and Unassigned add up
     to the cost of all sessions of the window, and the funnel starts with
     the same cost, so both match the spend of the answer.
   - A session without hook rows can be a session without the hook. Hook
@@ -63,56 +63,66 @@ defmodule Geared.Analytics.Delivery do
   end
 
   @doc """
-  The cost of the sessions of the window by repository and by agent, the
-  spend page shows it. Returns `%{total, estimated, repos, agents}`:
-  `total` is the cost of all sessions, `estimated` the part of it that is
-  an estimate, and `repos` and `agents` are allocations
-  (`Geared.Analytics.Allocation.split/4`) of rows with `name`, `sessions`,
-  `cost` and `estimated`, the part of the cost that is an estimate. The
-  rows have the highest cost first.
+  The cost of the sessions of the window by `split`: "repo", "agent" or
+  "issue". The spend page shows it. Returns `%{total, estimated,
+  allocation}`: `total` is the cost of all sessions, `estimated` the part
+  of it that is an estimate, and `allocation`
+  (`Geared.Analytics.Allocation.split/4`) has rows with `name`,
+  `sessions`, `cost` and `estimated`, the highest cost first. An issue row
+  also has `prs` and `merged`, the agent pull requests of the key. The
+  issue key of a session comes from its pull requests
+  (`Geared.Analytics.Outcomes.session_issues/1`).
   """
-  def cost_split(filters) do
+  def cost_split(filters, split) do
     sessions = sessions(filters)
     ids = Map.keys(sessions)
     costs = costs(sessions, :cost)
     estimates = costs(sessions, :estimated)
-    total = stage(:all, "Sessions", ids, costs).cost || 0.0
-    {work, start} = session_repos(commits(ids), links(ids), starts(ids))
-    pairs = work ++ start
-    repo_cost = split_cost(pairs, costs)
-    repo_estimate = split_cost(pairs, estimates)
+    total = sum_cost(ids, costs) || 0.0
+    {pairs, extra} = split_pairs(split, sessions, ids)
+    cost = split_cost(pairs, costs)
+    estimate = split_cost(pairs, estimates)
 
-    repos =
-      for {repo, ps} <- Enum.group_by(pairs, &elem(&1, 1)),
-          do: %{
-            name: repo,
-            sessions: length(ps),
-            cost: repo_cost[repo],
-            estimated: repo_estimate[repo]
-          }
-
-    agents =
-      for {agent, ids} <- Enum.group_by(ids, &sessions[&1].agent) do
-        %{
-          name: agent,
-          sessions: length(ids),
-          cost: sum_cost(ids, costs),
-          estimated: sum_cost(ids, estimates)
-        }
+    rows =
+      for {name, ps} <- Enum.group_by(pairs, &elem(&1, 1)) do
+        Map.merge(Map.get(extra, name, %{}), %{
+          name: name,
+          sessions: length(ps),
+          cost: cost[name],
+          estimated: estimate[name]
+        })
       end
-
-    split = fn rows ->
-      rows
-      |> Enum.sort_by(&{-(&1.cost || 0), &1.name})
-      |> Allocation.split(total, & &1.name, & &1.cost)
-    end
 
     %{
       total: total,
       estimated: sum_cost(ids, estimates),
-      repos: split.(repos),
-      agents: split.(agents)
+      allocation:
+        rows
+        |> Enum.sort_by(&{-(&1.cost || 0), &1.name})
+        |> Allocation.split(total, & &1.name, & &1.cost)
     }
+  end
+
+  # The `{session_id, name}` pairs of a split, one for each session and
+  # name, and the extra columns of each name.
+  defp split_pairs("repo", _sessions, ids) do
+    {work, start} = session_repos(commits(ids), links(ids), starts(ids))
+    {work ++ start, %{}}
+  end
+
+  defp split_pairs("agent", sessions, ids),
+    do: {for(id <- ids, do: {id, sessions[id].agent}), %{}}
+
+  defp split_pairs("issue", _sessions, ids) do
+    issues = Geared.Analytics.Outcomes.session_issues(ids)
+
+    extra =
+      for {key, is} <- Enum.group_by(issues, & &1.key), into: %{} do
+        prs = Enum.uniq_by(is, & &1.url)
+        {key, %{prs: length(prs), merged: Enum.count(prs, & &1.merged?)}}
+      end
+
+    {Enum.uniq(for i <- issues, do: {i.session_id, i.key}), extra}
   end
 
   @doc """

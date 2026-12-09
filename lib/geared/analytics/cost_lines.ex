@@ -18,7 +18,7 @@ defmodule Geared.Analytics.CostLines do
     them, so the tokens of such a line can be a fraction, which the CSV
     rounds. A session without a repository has none.
   - The issue key of a session comes from its agent pull requests
-    (`Geared.Analytics.Outcomes.session_issue_pairs/1`), split in the same
+    (`Geared.Analytics.Outcomes.session_issues/1`), split in the same
     way. This is the cost of the requests in the window, not the whole
     cost of the sessions, as in the issue table of the spend page.
   - A line has the cost split to it, or no cost (nil), never zero: a
@@ -179,7 +179,7 @@ defmodule Geared.Analytics.CostLines do
     pairs =
       if dim == "repo",
         do: Delivery.session_repo_pairs(roots),
-        else: Outcomes.session_issue_pairs(roots)
+        else: for(i <- Outcomes.session_issues(roots), do: {i.session_id, i.key})
 
     Enum.uniq(pairs)
   end

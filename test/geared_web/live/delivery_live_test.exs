@@ -190,7 +190,12 @@ defmodule GearedWeb.DeliveryLiveTest do
     # The spend by issue moved to the spend page, with the same rows.
     {:ok, spend, _html} = live(conn, ~p"/spend?range=all&split=issue")
     render_async(spend, 5_000)
-    assert has_element?(spend, "#spend-none", "No issue key")
+
+    assert has_element?(
+             spend,
+             "#spend-unassigned-note",
+             "without a pull request with an issue key"
+           )
   end
 
   test "warns when a session reports a commit but sent no hook call", %{conn: conn} do

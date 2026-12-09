@@ -15,8 +15,8 @@ defmodule Geared.Analytics.Outcomes do
     A share without pull requests to count is nil.
   - Merge rate is merged pull requests divided by pull requests that are
     merged or closed. Open pull requests are not in the rate.
-  - The cost of a session is split evenly across the pull requests, or the
-    issue keys, that it is linked to (`Geared.Analytics.Query.split_cost/2`).
+  - The cost of a session is split evenly across the pull requests that
+    it is linked to (`Geared.Analytics.Query.split_cost/2`).
   """
 
   import Ecto.Query
@@ -55,16 +55,6 @@ defmodule Geared.Analytics.Outcomes do
       agent: metrics(agent_prs),
       human: metrics(humans)
     }
-  end
-
-  @doc """
-  The spend by issue key (`issues/4`) of the agent pull requests of the
-  window, by the rule of `outcomes/1`. The spend page shows it.
-  """
-  def spend_by_issue(filters) do
-    %{pairs: pairs, costs: costs, prs: prs} = agent_links(filters)
-    ids = pairs |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
-    issues(pairs, prs, costs, Geared.Rollups.session_costs(ids, "estimated_cost"))
   end
 
   # The agent pull requests with a link in the window: every link of them
@@ -185,46 +175,13 @@ defmodule Geared.Analytics.Outcomes do
   end
 
   @doc """
-  Spend and pull requests for each issue key. `pairs` are the
-  `{session_id, url}` links, `prs` maps a URL to its pull request, and
-  `session_costs` maps a session to its cost. The cost of a session is
-  split evenly across the issue keys of its pull requests. A pull request
-  without a key, or without GitHub data, counts under the key nil. So the
-  sum over all keys is the cost of the linked sessions, as for the cost of
-  each pull request. `estimates` maps a session to the part of its cost
-  that is an estimate, and splits the same way.
+  The issue keys of the agent pull requests of the sessions `ids`: one
+  `%{session_id, key, url, merged?}` for each session, pull request and
+  key. A session without a pull request with an issue key has none. The
+  cost lines (`Geared.Analytics.CostLines`) and the spend split by issue
+  (`Geared.Analytics.Delivery.cost_split/2`) read them.
   """
-  def issues(pairs, prs, session_costs, estimates \\ %{}) do
-    keyed =
-      for {session, url} <- Enum.uniq(pairs), key <- keys(prs[url]), do: {session, url, key}
-
-    key_pairs = Enum.map(keyed, fn {s, _url, key} -> {s, key} end)
-    cost = split_cost(key_pairs, session_costs)
-    estimated = split_cost(key_pairs, estimates)
-
-    keyed
-    |> Enum.group_by(&elem(&1, 2), &elem(&1, 1))
-    |> Enum.map(fn {key, urls} ->
-      urls = Enum.uniq(urls)
-
-      %{
-        key: key,
-        prs: length(urls),
-        merged: Enum.count(urls, &(prs[&1] && prs[&1].state == "merged")),
-        cost: cost[key],
-        estimated: estimated[key]
-      }
-    end)
-    |> Enum.sort_by(&{&1.key == nil, -(&1.cost || 0), &1.key})
-  end
-
-  @doc """
-  The issue keys of the agent pull requests of the sessions `ids`, as
-  `{session_id, key}` pairs. A session without a pull request with an
-  issue key has no pair. The cost lines read them
-  (`Geared.Analytics.CostLines`).
-  """
-  def session_issue_pairs(ids) do
+  def session_issues(ids) do
     links =
       from(e in Event,
         where: e.kind == "pull_request",
@@ -239,11 +196,13 @@ defmodule Geared.Analytics.Outcomes do
       |> Repo.all()
       |> Map.new(&{&1.url, &1})
 
-    for {session, url} <- links, key <- keys(prs[url]), key, uniq: true, do: {session, key}
+    for {session, url} <- links, key <- keys(prs[url]), uniq: true do
+      %{session_id: session, key: key, url: url, merged?: prs[url].state == "merged"}
+    end
   end
 
   defp keys(%PullRequest{issue_keys: [_ | _] = keys}), do: keys
-  defp keys(_pr), do: [nil]
+  defp keys(_pr), do: []
 
   # Every link, one for each session and pull request.
   defp links do

@@ -117,13 +117,14 @@ defmodule Geared.Analytics.DeliveryTest do
     # The cost split has the numbers of the old repository and agent
     # tables (commit 12eb10b): s2 has no repository, so its $1.00 is
     # Unassigned, and the repository covers $2.00 of the $3.00.
-    split = Analytics.Delivery.cost_split(@all)
-    assert split.total == 3.0
-    assert [%{name: "acme/api", sessions: 1, cost: 2.0}] = split.repos.rows
-    assert split.repos.unassigned == 1.0
-    assert_in_delta split.repos.coverage, 2 / 3, 1.0e-9
-    assert [%{name: "claude_code", sessions: 2, cost: 3.0}] = split.agents.rows
-    assert split.agents.unassigned == 0.0 and split.agents.coverage == 1.0
+    repos = Analytics.Delivery.cost_split(@all, "repo")
+    assert repos.total == 3.0
+    assert [%{name: "acme/api", sessions: 1, cost: 2.0}] = repos.allocation.rows
+    assert repos.allocation.unassigned == 1.0
+    assert_in_delta repos.allocation.coverage, 2 / 3, 1.0e-9
+    agents = Analytics.Delivery.cost_split(@all, "agent").allocation
+    assert [%{name: "claude_code", sessions: 2, cost: 3.0}] = agents.rows
+    assert agents.unassigned == 0.0 and agents.coverage == 1.0
   end
 
   # A model request of `session` with a team and a person.
@@ -185,13 +186,13 @@ defmodule Geared.Analytics.DeliveryTest do
     assert Analytics.Delivery.repo_session_ids(@all, "acme/web") == ["s1"]
     assert Analytics.Delivery.repo_session_ids(@all, "acme/api") == ["s2"]
 
-    split = Analytics.Delivery.cost_split(@all)
-    rows = Map.new(split.repos.rows, &{&1.name, &1})
+    split = Analytics.Delivery.cost_split(@all, "repo").allocation
+    rows = Map.new(split.rows, &{&1.name, &1})
     assert %{sessions: 1, cost: 2.0} = rows["acme/web"]
     assert %{sessions: 1, cost: 1.0} = rows["acme/api"]
-    assert split.repos.unassigned == 4.0
+    assert split.unassigned == 4.0
     # The rows have the highest cost first.
-    assert Enum.map(split.repos.rows, & &1.name) == ["acme/web", "acme/api"]
+    assert Enum.map(split.rows, & &1.name) == ["acme/web", "acme/api"]
   end
 
   test "counts the cost of the requests in the window, the same spend as the answer" do
@@ -207,13 +208,59 @@ defmodule Geared.Analytics.DeliveryTest do
     for filters <- [%{window | teams: ["platform"]}, Map.put(window, :person, "ana@acme.dev")] do
       assert [%{sessions: 1, cost: 1.0} | _] = Analytics.delivery(filters).funnel
 
-      assert %{total: 1.0, agents: %{rows: [%{cost: 1.0}]}} =
-               Analytics.Delivery.cost_split(filters)
+      assert %{total: 1.0, allocation: %{rows: [%{cost: 1.0}]}} =
+               Analytics.Delivery.cost_split(filters, "agent")
 
       assert Analytics.headline(filters).cost == 1.0
     end
 
     assert [%{sessions: 2, cost: 5.0} | _] = Analytics.delivery(window).funnel
     assert Analytics.headline(window).cost == 5.0
+  end
+
+  test "the issue split divides the spend in the window across the issue keys of each session" do
+    now = DateTime.utc_now()
+    pr = &"https://github.com/acme/api/pull/#{&1}"
+
+    # a has 2.0 before the window. In the window: a 3.0, b 1.0, c 0.5.
+    request("a", "r0", 2.0, DateTime.add(now, -3 * 86_400), "platform", "ana@acme.dev")
+    request("a", "r1", 3.0, DateTime.add(now, -3600), "platform", "ana@acme.dev")
+    request("b", "r2", 1.0, DateTime.add(now, -3600), "platform", "ana@acme.dev")
+    request("c", "r3", 0.5, DateTime.add(now, -3600), "platform", "ana@acme.dev")
+
+    # a opens pull request 1 (two keys, merged) and 2 (no key). b links 1.
+    # c opens nothing.
+    hook("a", "gh pr create --fill", pr.(1))
+    hook("a", "gh pr create --fill", pr.(2))
+    hook("b", "gh pr create --fill", pr.(1))
+
+    for {n, keys, state} <- [{1, ["ENG-1", "ENG-2"], "merged"}, {2, [], "closed"}] do
+      Repo.insert!(%PullRequest{
+        url: pr.(n),
+        repo: "acme/api",
+        number: n,
+        state: state,
+        issue_keys: keys,
+        synced_at: DateTime.utc_now(:second)
+      })
+    end
+
+    split =
+      Analytics.Delivery.cost_split(
+        %{@all | since: DateTime.add(now, -86_400), until: now},
+        "issue"
+      )
+
+    # a splits 3.0 across ENG-1 and ENG-2, b splits 1.0. Pull request 2 has
+    # no key, so it takes nothing. c is Unassigned. The rows and Unassigned
+    # add up to the 4.5 of the window.
+    assert split.total == 4.5
+
+    assert [
+             %{name: "ENG-1", sessions: 2, prs: 1, merged: 1, cost: 2.0},
+             %{name: "ENG-2", sessions: 2, prs: 1, merged: 1, cost: 2.0}
+           ] = split.allocation.rows
+
+    assert split.allocation.unassigned == 0.5
   end
 end

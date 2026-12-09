@@ -456,20 +456,6 @@ defmodule Geared.OutcomesTest do
       assert %{agent: %{merged: 1}, human: %{merged: 0}} = Analytics.baseline(late)
     end
 
-    test "spend by issue splits each session across the keys of its pull requests" do
-      issues = Geared.Analytics.Outcomes.spend_by_issue(@all)
-      by_key = Map.new(issues, &{&1.key, &1})
-
-      # Session a: nx#1904 (no key) and nx#1906 (two keys), so $1 for each
-      # key. Session b: nx#1906 and nx#1902 (no key), so $0.33 for each.
-      assert_in_delta by_key["elixir-nx/nx#1807"].cost, 4 / 3, 0.001
-      assert_in_delta by_key[nil].cost, 4 / 3, 0.001
-      assert %{prs: 1, merged: 1} = by_key["elixir-nx/nx#1889"]
-      assert %{prs: 2, merged: 1} = by_key[nil]
-      assert_in_delta Enum.sum_by(issues, & &1.cost), 4.0, 0.001
-      assert List.last(issues).key == nil
-    end
-
     test "a team sees the baseline of its own repositories, and agent pull requests of other teams are not human" do
       session("w", 2.0, %{"team.name" => "web"})
       session("k", 2.0, %{"team.name" => "api"})

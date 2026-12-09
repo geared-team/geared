@@ -175,10 +175,13 @@ defmodule GearedWeb.DashboardLiveTest do
              ["All sessions", "", "$4.50", ""]
            ]
 
+    # c1 splits its $3.00 across the two keys of its pull request.
     assert rows(conn, "&split=issue") == [
-             ["Issue", "Pull requests", "Merged", "Spend (USD)"],
-             ["ENG-7", "1", "1", "$1.50"],
-             ["ENG-8", "1", "1", "$1.50"]
+             ["Issue", "Pull requests", "Merged", "Spend (USD)", "Share of spend (%)"],
+             ["ENG-7", "1", "1", "$1.50", "33.3%"],
+             ["ENG-8", "1", "1", "$1.50", "33.3%"],
+             ["Unassigned", "–", "–", "$1.50", "33.3%"],
+             ["All sessions", "", "", "$4.50", ""]
            ]
 
     assert rows(conn, "&split=team") == [
@@ -198,7 +201,7 @@ defmodule GearedWeb.DashboardLiveTest do
     csv = conn |> get("/export/spend?range=7d&split=issue") |> response(200)
 
     assert csv =~
-             "Issue,Pull requests,Merged,Spend (USD),Estimated (USD)\r\nENG-7,1,1,1.50,0.00\r\nENG-8,1,1,1.50,0.00\r\n"
+             "Issue,Pull requests,Merged,Spend (USD),Estimated (USD),Share of spend (%)\r\nENG-7,1,1,1.50,0.00,33.3333\r\nENG-8,1,1,1.50,0.00,33.3333\r\n"
 
     csv = conn |> get("/export/spend?range=7d&split=repo&sort=spend&dir=asc") |> response(200)
     assert csv =~ "acme/api,1,3.00,0.00,66.6667"
