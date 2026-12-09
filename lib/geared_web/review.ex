@@ -57,7 +57,7 @@ defmodule GearedWeb.Review do
     previous = Analytics.previous_window(filters)
 
     Analytics.concurrently(%{
-      now: fn -> extra(filters) end,
+      now: fn -> Map.put(extra(filters), :priced, Analytics.priced(filters)) end,
       before: fn -> previous && extra(previous) end
     })
   end
@@ -92,6 +92,7 @@ defmodule GearedWeb.Review do
         a = @answers[m] && answers[@answers[m]]
         {m, if(a && a.value == "–", do: %{cell | raw: nil, value: "–"}, else: cell)}
       end)
+      |> Map.update!(:spend, &at_least(&1, extras.now[:priced]))
 
     previous = GearedWeb.PageAnswer.previous_words(filters)
 
@@ -106,6 +107,20 @@ defmodule GearedWeb.Review do
       signals: metric_signals(cells)
     }
   end
+
+  @doc """
+  The value of a cell of `period/5` in the short form of a total card
+  (`GearedWeb.Metrics.big/2`), with "≥ " when it is a lower bound.
+  """
+  def big(metric, cell),
+    do: "#{if cell[:at_least?], do: "≥ "}#{Metrics.big(metric, cell.raw)}"
+
+  # Some tokens have no price, so the spend is a lower bound: "≥ $12.40".
+  # The total cards, the Markdown and the digest read this cell.
+  defp at_least(%{raw: raw} = cell, %{at_least?: true}) when is_number(raw),
+    do: Map.merge(cell, %{value: "≥ " <> cell.value, at_least?: true})
+
+  defp at_least(cell, _priced), do: Map.put(cell, :at_least?, false)
 
   # The headline numbers, the approvals by hand and the tool calls of a
   # window, from the functions of the other pages.

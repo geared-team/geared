@@ -149,7 +149,7 @@ defmodule GearedWeb.ToolFailuresLive do
           </table>
         </div>
         <Table.pager :if={@rows != []} id="tool-failures-pager" table={@table} range={@range} />
-        <.empty :if={@rows == []}>No failed tool call in this period.</.empty>
+        <.empty :if={@rows == []} range={@range}>No failed tool call in this period.</.empty>
         <p class="mt-3 text-xs text-muted-foreground">
           No error type: the agent sent none. Codex sends no error type. {ToolFailures.not_recorded()}: failures from before the raw data expired, which keep only their count.
         </p>

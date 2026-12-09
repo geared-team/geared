@@ -445,7 +445,7 @@ defmodule GearedWeb.DeliveryLive do
             <.empty :if={@o.rows != [] and @rows == []}>
               No pull requests match these filters.
             </.empty>
-            <.empty :if={@o.rows == []}>
+            <.empty :if={@o.rows == []} range={@range}>
               No agent pull requests in this range. The agent hook on the setup page reports each
               <code>gh pr create</code>
               of an agent, and "Sync with GitHub" finds the pull requests of agent commits.

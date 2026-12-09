@@ -249,7 +249,7 @@ defmodule Geared.Analytics.People do
       |> Map.new(fn {week, people} -> {week, people |> Enum.uniq() |> length()} end)
 
     Repo.query!(
-      "SELECT generate_series(date_trunc('week', $1::timestamptz AT TIME ZONE $3), date_trunc('week', $2::timestamptz AT TIME ZONE $3), '1 week'::interval)",
+      "SELECT generate_series(date_trunc('week', $1::timestamptz AT TIME ZONE $3), date_trunc('week', ($2::timestamptz - interval '1 microsecond') AT TIME ZONE $3), '1 week'::interval)",
       [filters.since, filters.until, tz]
     ).rows
     |> Enum.map(fn [week] ->

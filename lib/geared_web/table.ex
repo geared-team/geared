@@ -115,6 +115,13 @@ defmodule GearedWeb.Table do
     )
   end
 
+  @doc """
+  The CSV text of one value, with the rules of `csv/2`: `places` decimals
+  for a float, ISO 8601 for a date and a time, and a text that starts with
+  `=`, `+`, `-` or `@` gets a `'` first.
+  """
+  def csv_text(value, places \\ 4), do: IO.iodata_to_binary(cell(value, places))
+
   defp line(values, places),
     do: [
       values |> Enum.zip(places) |> Enum.map_intersperse(",", fn {v, p} -> cell(v, p) end),
@@ -352,6 +359,43 @@ defmodule GearedWeb.Table do
           }
           if (navigator.clipboard) navigator.clipboard.writeText(markdown).then(done, select)
           else select()
+        }
+      }
+    </script>
+    """
+  end
+
+  @doc """
+  "Download CSV" for the table with the DOM ID `table`. Each cell of the
+  table carries its CSV text in `data-csv` (`GearedWeb.Charts.td/1`), so
+  the hook only joins the cells and the server keeps the rules of
+  `csv/2`.
+  """
+  attr :id, :string, required: true
+  attr :table, :string, required: true
+  attr :name, :string, required: true, doc: "the file name, without `.csv`"
+
+  def download(assigns) do
+    ~H"""
+    <span id={@id} phx-hook=".DownloadCsv" phx-update="ignore" data-table={@table} data-name={@name}>
+      <.button type="button">
+        <.icon name="hero-arrow-down-tray-micro" class="size-4" /> Download CSV
+      </.button>
+    </span>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".DownloadCsv">
+      export default {
+        mounted() {
+          this.el.querySelector("button").addEventListener("click", () => {
+            const table = document.getElementById(this.el.dataset.table)
+            const rows = [...table.querySelectorAll("tr")]
+              .map((tr) => [...tr.cells].map((cell) => cell.dataset.csv ?? "").join(","))
+            const blob = new Blob([rows.join("\r\n") + "\r\n"], {type: "text/csv"})
+            const link = document.createElement("a")
+            link.href = URL.createObjectURL(blob)
+            link.download = `${this.el.dataset.name}.csv`
+            link.click()
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+          })
         }
       }
     </script>

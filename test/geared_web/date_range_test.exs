@@ -288,4 +288,28 @@ defmodule GearedWeb.DateRangeTest do
                |> Enum.filter(&String.starts_with?(&1.id, "silent-"))
     end
   end
+
+  test "an empty card offers the newest days of its view, else a longer range" do
+    range = %{
+      parse(%{"range" => "7d"})
+      | path: "/people",
+        query: %{"range" => "7d", "team" => "web"}
+    }
+
+    # The team stopped on Nov 10, before the window: the 7 days to that day.
+    stopped = %{
+      range
+      | view_until: %{at: ~U[2026-11-10 20:00:00Z], local: ~N[2026-11-10 17:00:00]}
+    }
+
+    assert DateRange.next_step(stopped) ==
+             {"Show the 7 days to Nov 10", "/people?from=2026-11-04&team=web&to=2026-11-10"}
+
+    # The data reaches into the window: the next longer preset.
+    assert DateRange.next_step(range) == {"Show the last 14 days", "/people?range=14d&team=web"}
+
+    # All time has no longer window.
+    all = %{parse(%{"range" => "all"}) | path: "/people", query: %{"range" => "all"}}
+    assert DateRange.next_step(all) == nil
+  end
 end

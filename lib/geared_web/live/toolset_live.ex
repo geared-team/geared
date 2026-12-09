@@ -713,7 +713,7 @@ defmodule GearedWeb.ToolsetLive do
           columns={@columns}
         />
         <Table.pager :if={@rows != []} id="toolset-pager" table={@table} range={@range} />
-        <.empty :if={@rows == []}>{empty_text(@kind)}</.empty>
+        <.empty :if={@rows == []} range={@range}>{empty_text(@kind)}</.empty>
         <.tool_notes
           :if={@kind in ["tool", "mcp"]}
           kind={@kind}

@@ -171,7 +171,7 @@ defmodule GearedWeb.LabelsLive do
       <.card id="agreement" title="How often the rules agree with the labels">
         <%= cond do %>
           <% @agreement == [] -> %>
-            <.empty>No labels in this range yet.</.empty>
+            <.empty range={@range}>No labels in this range yet.</.empty>
           <% true -> %>
             <table class="w-full text-sm">
               <thead>

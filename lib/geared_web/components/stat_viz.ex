@@ -73,184 +73,207 @@ defmodule GearedWeb.StatViz do
       )
 
     ~H"""
-    <figure id={@id} class="max-w-4xl space-y-2">
-      <svg
-        viewBox={"0 0 #{@w} #{@h}"}
-        class="h-auto w-full"
-        role="img"
-        aria-label={"#{@metric.label} by week. The table view below has the values."}
-      >
-        <g :for={{v, y} <- @yticks}>
-          <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
-          <text x={@l - 6} y={y + 3} text-anchor="end" font-size="10" class="fill-muted-foreground">
-            {@tick.(v)}
-          </text>
-        </g>
-        <text
-          :for={wk <- @weeks}
-          x={wk.x}
-          y={@bottom + 14}
-          text-anchor="middle"
-          font-size="10"
-          class="fill-muted-foreground"
-        >
-          {wk.label}
-        </text>
-        <text
-          x={@right}
-          y={@bottom + 27}
-          text-anchor="end"
-          font-size="10"
-          class="fill-muted-foreground"
-        >
-          weeks from the change
-        </text>
-        <line
-          x1={@change_x}
-          x2={@change_x}
-          y1={@top}
-          y2={@bottom}
-          class="stroke-foreground"
-          stroke-width="1"
-        />
-        <text x={@change_x + 4} y={@top + 9} font-size="10" class="fill-foreground font-medium">
-          Change
-        </text>
-        <line
-          :for={m <- @levels}
-          id={"#{@id}-#{m.id}"}
-          x1={m.x1}
-          x2={m.x2}
-          y1={m.y}
-          y2={m.y}
-          stroke-width="2"
-          stroke-dasharray="6 4"
-          style="stroke: var(--muted-foreground)"
-        >
-          <title>{m.label}: {@format.(m.v)}</title>
-        </line>
-        <polyline
-          :if={length(@expected) > 1}
-          points={Enum.map_join(@expected, " ", &"#{&1.x},#{&1.y}")}
-          fill="none"
-          stroke-width="2"
-          stroke-linejoin="round"
-          stroke-linecap="round"
-          style="stroke: var(--muted-foreground)"
-        />
-        <polyline
-          :if={length(@treated) > 1}
-          points={Enum.map_join(@treated, " ", &"#{&1.x},#{&1.y}")}
-          fill="none"
-          stroke-width="2"
-          stroke-linejoin="round"
-          stroke-linecap="round"
-          style="stroke: var(--chart-1)"
-        />
-        <g :for={p <- @expected}>
-          <circle
-            cx={p.x}
-            cy={p.y}
-            r="4"
-            class="stroke-card"
-            stroke-width="2"
-            style="fill: var(--muted-foreground)"
-          />
-          <circle cx={p.x} cy={p.y} r="12" fill="transparent">
-            <title>
-              Comparison teams, moved to the same level before the change, week {week_label(p.week)}: {@format.(
-                p.v
-              )}
-            </title>
-          </circle>
-        </g>
-        <g :for={p <- @treated}>
-          <circle
-            cx={p.x}
-            cy={p.y}
-            r="4"
-            class="stroke-card"
-            stroke-width="2"
-            style="fill: var(--chart-1)"
-          />
-          <circle cx={p.x} cy={p.y} r="12" fill="transparent">
-            <title>Teams with the change, week {week_label(p.week)}: {@format.(p.v)}</title>
-          </circle>
-        </g>
-      </svg>
-      <svg
-        :if={@strip}
-        viewBox={"0 0 #{@w} 34"}
-        class="h-auto w-full"
-        role="img"
-        aria-label={"Estimated effect #{@effect_format.(@metric.effect)}, 95% band #{@effect_format.(@metric.low)} to #{@effect_format.(@metric.high)}"}
-      >
-        <line
-          x1={@strip.zero}
-          x2={@strip.zero}
-          y1="2"
-          y2="22"
-          class="stroke-foreground"
-          stroke-width="1"
-        />
-        <line x1={@l} x2={@right} y1="12" y2="12" class="stroke-border" stroke-width="1" />
-        <rect
-          x={@strip.low}
-          y="7"
-          width={max(@strip.high - @strip.low, 2)}
-          height="10"
-          rx="5"
-          style="fill: var(--chart-1); opacity: 0.25"
-        />
-        <circle
-          cx={@strip.effect}
-          cy="12"
-          r="4"
-          class="stroke-card"
-          stroke-width="2"
-          style="fill: var(--chart-1)"
-        />
-        <text x={@strip.zero} y="32" text-anchor="middle" font-size="10" class="fill-muted-foreground">
-          0
-        </text>
-        <text x={@l} y="32" font-size="10" class="fill-muted-foreground">
-          {@effect_format.(-@strip.max)}
-        </text>
-        <text x={@right} y="32" text-anchor="end" font-size="10" class="fill-muted-foreground">
-          {@effect_format.(@strip.max)}
-        </text>
-      </svg>
-      <details id={"#{@id}-table"} class="text-xs">
-        <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
-          Table view
-        </summary>
-        <table class="mt-2 w-full">
+    <figure id={@id} class="max-w-4xl">
+      <GearedWeb.Charts.switch id={@id} label={"#{@metric.label} by week"}>
+        <:chart>
+          <svg
+            viewBox={"0 0 #{@w} #{@h}"}
+            class="h-auto w-full"
+            role="img"
+            aria-label={"#{@metric.label} by week. The Table switch shows the values."}
+          >
+            <g :for={{v, y} <- @yticks}>
+              <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
+              <text
+                x={@l - 6}
+                y={y + 3}
+                text-anchor="end"
+                font-size="10"
+                class="fill-muted-foreground"
+              >
+                {@tick.(v)}
+              </text>
+            </g>
+            <text
+              :for={wk <- @weeks}
+              x={wk.x}
+              y={@bottom + 14}
+              text-anchor="middle"
+              font-size="10"
+              class="fill-muted-foreground"
+            >
+              {wk.label}
+            </text>
+            <text
+              x={@right}
+              y={@bottom + 27}
+              text-anchor="end"
+              font-size="10"
+              class="fill-muted-foreground"
+            >
+              weeks from the change
+            </text>
+            <line
+              x1={@change_x}
+              x2={@change_x}
+              y1={@top}
+              y2={@bottom}
+              class="stroke-foreground"
+              stroke-width="1"
+            />
+            <text x={@change_x + 4} y={@top + 9} font-size="10" class="fill-foreground font-medium">
+              Change
+            </text>
+            <line
+              :for={m <- @levels}
+              id={"#{@id}-#{m.id}"}
+              x1={m.x1}
+              x2={m.x2}
+              y1={m.y}
+              y2={m.y}
+              stroke-width="2"
+              stroke-dasharray="6 4"
+              style="stroke: var(--muted-foreground)"
+            >
+              <title>{m.label}: {@format.(m.v)}</title>
+            </line>
+            <polyline
+              :if={length(@expected) > 1}
+              points={Enum.map_join(@expected, " ", &"#{&1.x},#{&1.y}")}
+              fill="none"
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              style="stroke: var(--muted-foreground)"
+            />
+            <polyline
+              :if={length(@treated) > 1}
+              points={Enum.map_join(@treated, " ", &"#{&1.x},#{&1.y}")}
+              fill="none"
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              style="stroke: var(--chart-1)"
+            />
+            <g :for={p <- @expected}>
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r="4"
+                class="stroke-card"
+                stroke-width="2"
+                style="fill: var(--muted-foreground)"
+              />
+              <circle cx={p.x} cy={p.y} r="12" fill="transparent">
+                <title>
+                  Comparison teams, moved to the same level before the change, week {week_label(
+                    p.week
+                  )}: {@format.(p.v)}
+                </title>
+              </circle>
+            </g>
+            <g :for={p <- @treated}>
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r="4"
+                class="stroke-card"
+                stroke-width="2"
+                style="fill: var(--chart-1)"
+              />
+              <circle cx={p.x} cy={p.y} r="12" fill="transparent" data-step>
+                <title>Teams with the change, week {week_label(p.week)}: {@format.(p.v)}</title>
+              </circle>
+            </g>
+          </svg>
+          <svg
+            :if={@strip}
+            viewBox={"0 0 #{@w} 34"}
+            class="mt-2 h-auto w-full"
+            role="img"
+            aria-label={"Estimated effect #{@effect_format.(@metric.effect)}, 95% band #{@effect_format.(@metric.low)} to #{@effect_format.(@metric.high)}"}
+          >
+            <line
+              x1={@strip.zero}
+              x2={@strip.zero}
+              y1="2"
+              y2="22"
+              class="stroke-foreground"
+              stroke-width="1"
+            />
+            <line x1={@l} x2={@right} y1="12" y2="12" class="stroke-border" stroke-width="1" />
+            <rect
+              x={@strip.low}
+              y="7"
+              width={max(@strip.high - @strip.low, 2)}
+              height="10"
+              rx="5"
+              style="fill: var(--chart-1); opacity: 0.25"
+            />
+            <circle
+              cx={@strip.effect}
+              cy="12"
+              r="4"
+              class="stroke-card"
+              stroke-width="2"
+              style="fill: var(--chart-1)"
+            />
+            <text
+              x={@strip.zero}
+              y="32"
+              text-anchor="middle"
+              font-size="10"
+              class="fill-muted-foreground"
+            >
+              0
+            </text>
+            <text x={@l} y="32" font-size="10" class="fill-muted-foreground">
+              {@effect_format.(-@strip.max)}
+            </text>
+            <text x={@right} y="32" text-anchor="end" font-size="10" class="fill-muted-foreground">
+              {@effect_format.(@strip.max)}
+            </text>
+          </svg>
+        </:chart>
+        <:table>
           <thead>
-            <tr class="text-left text-muted-foreground">
-              <th class="py-1 pr-3 font-medium">Week</th>
-              <th class="py-1 pr-3 text-right font-medium">With the change</th>
-              <th :if={@own?} class="py-1 text-right font-medium">Mean of the period</th>
-              <th :if={!@own?} class="py-1 pr-3 text-right font-medium">Comparison</th>
-              <th :if={!@own?} class="py-1 text-right font-medium">Comparison, moved</th>
+            <tr>
+              <GearedWeb.Charts.th csv="Week">Week</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="With the change" right>With the change</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th :if={@own?} csv="Mean of the period" right>
+                Mean of the period
+              </GearedWeb.Charts.th>
+              <GearedWeb.Charts.th :if={!@own?} csv="Comparison" right>
+                Comparison
+              </GearedWeb.Charts.th>
+              <GearedWeb.Charts.th :if={!@own?} csv="Comparison, moved" right>
+                Comparison, moved
+              </GearedWeb.Charts.th>
             </tr>
           </thead>
           <tbody>
-            <tr :for={s <- @metric.series} class="border-t border-border tabular-nums">
-              <td class="py-1 pr-3">{week_label(s.week)}</td>
-              <td class="py-1 pr-3 text-right">{(s.treated && @format.(s.treated)) || "–"}</td>
-              <td :if={@own?} class="py-1 text-right">
+            <tr :for={s <- @metric.series}>
+              <GearedWeb.Charts.td csv={s.week}>{week_label(s.week)}</GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={s.treated} right>
+                {(s.treated && @format.(s.treated)) || "–"}
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td
+                :if={@own?}
+                csv={if(s.week < 0, do: @metric.mean_before, else: @metric.mean_after)}
+                right
+              >
                 {@format.(if(s.week < 0, do: @metric.mean_before, else: @metric.mean_after))}
-              </td>
-              <td :if={!@own?} class="py-1 pr-3 text-right">
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td :if={!@own?} csv={s.control} right>
                 {(s.control && @format.(s.control)) || "–"}
-              </td>
-              <td :if={!@own?} class="py-1 text-right">
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td :if={!@own?} csv={s.expected} right>
                 {(s.expected && @format.(s.expected)) || "–"}
-              </td>
+              </GearedWeb.Charts.td>
             </tr>
           </tbody>
-        </table>
-      </details>
+        </:table>
+      </GearedWeb.Charts.switch>
     </figure>
     """
   end

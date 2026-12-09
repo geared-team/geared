@@ -364,7 +364,8 @@ defmodule GearedWeb.DashboardLiveTest do
     render_async(view, 5_000)
 
     # $3.00 for platform and $1.00 Unassigned add up to the spend of $4.00.
-    assert has_element?(view, "#answer-text", "$4.00")
+    # The Codex tokens have no price, so the spend is at least that.
+    assert has_element?(view, "#answer-text", "Spend was at least $4.00")
     assert has_element?(view, "#spend-platform", "$3.00")
     assert has_element?(view, "#spend-unassigned", "$1.00")
     assert has_element?(view, "#spend-coverage", "75%")
@@ -376,6 +377,14 @@ defmodule GearedWeb.DashboardLiveTest do
 
     # 2,000 of the 4,000 tokens have a cost.
     assert has_element?(view, "#spend-priced-share", "50% of the tokens")
+
+    # The home total, its Markdown and the digest read the same cell.
+    {:ok, home, _html} = live(conn, ~p"/?range=7d")
+    render_async(home, 5_000)
+    assert has_element?(home, "#total-spend-value", "≥ $4.00")
+    assert has_element?(home, ~s(#total-spend-at-least a[href^="/spend?"][href*="range=7d"]))
+    assert has_element?(home, "#home-markdown", "≥ $4.00")
+    assert "platform" |> Geared.Notify.digest() |> Geared.Notify.Digest.text() =~ "Spend: ≥ $3.00"
     assert has_element?(view, "#spend-priced-codex", "Codex: 1 session without a cost")
     assert has_element?(view, "#spend-priced-cursor", "Cursor: 1 session without a cost")
     refute has_element?(view, "#spend-priced-claude_code")

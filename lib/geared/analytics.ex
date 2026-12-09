@@ -46,6 +46,9 @@ defmodule Geared.Analytics do
     adds its tokens in the share of its priced requests.
   - `cost` and `estimated`: the spend, and the part of it that Geared
     estimated from tokens and list prices (`Geared.Activity.Prices`).
+  - `at_least?`: some tokens have no price, so the spend is a lower
+    bound. A session that sends no tokens and no cost (Cursor without
+    OpenTelemetry) does not count: nothing says what it missed.
   """
   def priced(filters) do
     [t] =
@@ -85,8 +88,11 @@ defmodule Geared.Analytics do
 
     without = Enum.sum_by(unpriced, & &1.sessions)
 
+    share = if(t.tokens > 0, do: t.priced_tokens / t.tokens)
+
     Map.merge(t, %{
-      share: if(t.tokens > 0, do: t.priced_tokens / t.tokens),
+      share: share,
+      at_least?: share != nil and share < 1,
       session_share: if(t.sessions > 0, do: (t.sessions - without) / t.sessions),
       unpriced: unpriced
     })
@@ -642,8 +648,10 @@ defmodule Geared.Analytics do
   database.
   """
   def buckets(%{since: since, until: until}, bucket) do
+    # The window ends before `until`, so a window that ends at a local
+    # midnight has no empty bucket for the next day.
     Repo.query!(
-      "SELECT generate_series(date_trunc($1, $2::timestamptz AT TIME ZONE $4), date_trunc($1, $3::timestamptz AT TIME ZONE $4), ('1 ' || $1)::interval)",
+      "SELECT generate_series(date_trunc($1, $2::timestamptz AT TIME ZONE $4), date_trunc($1, ($3::timestamptz - interval '1 microsecond') AT TIME ZONE $4), ('1 ' || $1)::interval)",
       [bucket, since, until, timezone()]
     ).rows
     |> Enum.map(&hd/1)

@@ -131,7 +131,7 @@ defmodule GearedWeb.AttentionLive do
             label="Human hours by activity, session and delivery"
             format={&hours/1}
           />
-          <.empty :if={@flow.chart.total == 0}>No human hours in this period.</.empty>
+          <.empty :if={@flow.chart.total == 0} range={@range}>No human hours in this period.</.empty>
         </div>
         <.how id="attention-how">
           <p id="attention-approvals">
@@ -216,7 +216,7 @@ defmodule GearedWeb.AttentionLive do
           first={if @teams?, do: "Team and person", else: "Person"}
           rows={@load_rows}
         />
-        <.empty :if={@load_rows == []} />
+        <.empty :if={@load_rows == []} range={@range} />
         <.how id="supervision-how"><Supervision.note /></.how>
       </.card>
     </Layouts.app>

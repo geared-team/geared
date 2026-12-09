@@ -346,6 +346,62 @@ defmodule GearedWeb.DateRange do
     path <> "?" <> URI.encode_query(query |> Map.drop(@range_keys) |> Map.put("range", key))
   end
 
+  @doc """
+  The next step of a card without data in the window: `{label, path}`, or
+  nil.
+
+  1. The newest event of the view is before the window: the window of the
+     same length that ends on its day ("Show the 30 days to Nov 28").
+  2. Else the shortest longer preset ("Show the last 30 days").
+  3. All time has no longer window: nil.
+  """
+  def next_step(range) do
+    # A rolling window of 7 days touches 8 calendar days, so the length
+    # comes from the preset.
+    days = range.days || Date.diff(range.to, range.from) + 1
+
+    newest =
+      case events(range) do
+        %{at: %DateTime{}, local: local} -> NaiveDateTime.to_date(local)
+        _events -> nil
+      end
+
+    longer =
+      range.key != "all" &&
+        Enum.find_value(@presets, fn
+          {key, label, n} when is_integer(n) and n > days ->
+            {key, "Show the last #{String.downcase(label)}"}
+
+          {"all", _, _} when range.key != "all" ->
+            {"all", "Show all time"}
+
+          _preset ->
+            nil
+        end)
+
+    cond do
+      newest && Date.before?(newest, range.from) ->
+        from = Date.add(newest, 1 - days)
+
+        query =
+          range.query
+          |> Map.drop(@range_keys)
+          |> Map.merge(%{"from" => Date.to_iso8601(from), "to" => Date.to_iso8601(newest)})
+
+        words = if days == 1, do: "the day", else: "the #{days} days to"
+
+        {"Show #{words} #{Calendar.strftime(newest, "%b %-d")}",
+         range.path <> "?" <> URI.encode_query(query)}
+
+      longer ->
+        {key, label} = longer
+        {label, preset_path(range, key)}
+
+      true ->
+        nil
+    end
+  end
+
   @doc "The days of the window: \"Nov 3 – Nov 17\", with the year when it is not this year."
   def label(%{from: from, to: to, today: today}) do
     year? = from.year != today.year or to.year != today.year

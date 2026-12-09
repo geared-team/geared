@@ -391,19 +391,21 @@ defmodule GearedWeb.DashboardLive do
 
     previous = PageAnswer.previous(filters, &Analytics.headline/1)
     cost = Analytics.headline(filters).cost
+    priced = Analytics.priced(filters)
     series = Analytics.series(filters, bucket)
     agents = Analytics.agents()
 
     assign(socket,
       agents: agents,
-      answer: Answers.spend(cost, previous && previous.cost, range, filters),
+      answer: Answers.spend(cost, previous && previous.cost, range, filters, priced.at_least?),
       compared: previous != nil,
       bucket: bucket,
+      average: average(cost, filters, bucket),
       buckets: series.buckets,
       markers: Geared.Annotations.markers(filters, bucket),
       agent_series: Enum.map(agents, &{&1, agent_label(&1), agent_color(&1)}),
       cost_by: Map.new(series.rows, &{{&1.bucket, &1.agent}, &1[:cost] || 0}),
-      priced: Analytics.priced(filters),
+      priced: priced,
       splits: splits(socket.assigns.teams?),
       empty?: agents == []
     )
@@ -419,6 +421,10 @@ defmodule GearedWeb.DashboardLive do
       {:ok, %{breakdown: breakdown}}
     end)
     |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
+    |> assign_async(:spike, fn ->
+      spikes = Analytics.Burn.spike_days(filters, agent: :keep)
+      {:ok, %{spike: Enum.max_by(spikes, & &1.cost, fn -> nil end)}}
+    end)
     |> assign_async(:findings, fn ->
       {:ok, %{findings: Leverage.area_findings(filters, ["/spend", "/waste"], range_query)}}
     end)
@@ -428,6 +434,18 @@ defmodule GearedWeb.DashboardLive do
 
       {:ok, %{cursor_gap: if(cursor?, do: Health.gap(Map.put(filters, :agent, "cursor"), :otel))}}
     end)
+  end
+
+  @bucket_seconds %{"hour" => 3600, "day" => 86_400, "week" => 7 * 86_400}
+
+  # The spend of the window divided by its length in buckets, so the line
+  # matches the total of the answer and a partial last bucket does not
+  # pull it down.
+  defp average(cost, _filters, _bucket) when cost <= 0, do: nil
+
+  defp average(cost, filters, bucket) do
+    value = cost / (DateTime.diff(filters.until, filters.since) / @bucket_seconds[bucket])
+    %{value: value, label: "Average #{usd(value)} per #{bucket}"}
   end
 
   @month_rows 15
@@ -525,15 +543,41 @@ defmodule GearedWeb.DashboardLive do
 
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="trend-cost" title={"Spend by #{@bucket}, USD"}>
+          <.empty :if={!@average} range={@range}>No spend in this range.</.empty>
           <Charts.stacked_columns
+            :if={@average}
             id="chart-cost"
             buckets={@buckets}
             series={@agent_series}
             values={@cost_by}
             format={&usd_short/1}
+            table_format={&usd/1}
+            money
+            average={@average}
             bucket_label={&Charts.bucket_label(&1, @bucket)}
             markers={@markers}
           />
+          <.async_result :let={spike} assign={@spike}>
+            <p :if={spike} id="spend-spike" class="mt-3 text-sm">
+              Spend was far above normal on {Calendar.strftime(spike.day, "%b %-d")}: <span class="font-semibold tabular-nums">{usd(spike.cost)}</span>, {Float.round(
+                spike.cost / spike.median,
+                1
+              )} times the median day before it.
+              <.link
+                id="spend-spike-link"
+                navigate={
+                  GearedWeb.Filters.path(
+                    %{from: Date.to_iso8601(spike.day), to: Date.to_iso8601(spike.day)},
+                    @access,
+                    "/sessions"
+                  )
+                }
+                class="font-semibold text-accent-ink hover:underline"
+              >
+                See the sessions of that day →
+              </.link>
+            </p>
+          </.async_result>
           <p :if={@markers != []} id="markers-note" class="mt-3 text-xs text-muted-foreground">
             Vertical lines mark changes. Open
             <.link navigate={~p"/changes"} class="underline hover:text-foreground">Changes</.link>

@@ -270,9 +270,12 @@ defmodule GearedWeb.Answers do
   # when the data does not cover it), the `range` of the page and its
   # `filters`.
 
-  @doc "The answer of the spend page."
-  def spend(now, before, range, filters) do
-    "Spend was #{Metrics.format(:spend, now)} #{Metrics.short(:spend)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:spend, now, before, filters)}."
+  @doc """
+  The answer of the spend page. With `at_least?` (`Geared.Analytics.priced/1`),
+  some tokens have no price, so the spend is a lower bound.
+  """
+  def spend(now, before, range, filters, at_least? \\ false) do
+    "Spend was #{if at_least?, do: "at least "}#{Metrics.format(:spend, now)} #{Metrics.short(:spend)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:spend, now, before, filters)}."
   end
 
   @doc """

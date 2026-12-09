@@ -84,13 +84,13 @@ defmodule GearedWeb.CostViz do
         </span>
       </p>
       <details
-        :if={(@priced.share && @priced.share < 1) || @priced.unpriced != []}
+        :if={@priced.at_least? || @priced.unpriced != []}
         id={"#{@id}-details"}
         class="mt-1"
       >
         <summary class="cursor-pointer hover:text-foreground">What has no cost</summary>
         <p class="mt-1">
-          <span :if={@priced.share && @priced.share < 1} id={"#{@id}-share"}>
+          <span :if={@priced.at_least?} id={"#{@id}-share"}>
             {priced_share(@priced.share)} of the tokens have a cost.
           </span>
           <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
@@ -166,157 +166,170 @@ defmodule GearedWeb.CostViz do
       )
 
     ~H"""
-    <figure id={@id} class="space-y-3">
-      <div class="overflow-x-auto">
-        <svg
-          viewBox={"0 0 #{@w} #{@h}"}
-          class="h-auto w-full min-w-[600px]"
-          role="img"
-          aria-label="Spend of the month against the budget. The table view below has the values."
-        >
-          <g :for={{v, y} <- @yticks}>
-            <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
-            <text
-              x={@l - 8}
-              y={y + 3}
-              text-anchor="end"
-              font-size="10"
-              class="fill-muted-foreground tabular-nums"
+    <figure id={@id}>
+      <GearedWeb.Charts.switch id={@id} label="Spend of the month against the budget">
+        <:chart>
+          <div class="overflow-x-auto">
+            <svg
+              viewBox={"0 0 #{@w} #{@h}"}
+              class="h-auto w-full min-w-[600px]"
+              role="img"
+              aria-label="Spend of the month against the budget. The Table switch shows the values."
             >
-              ${v}
-            </text>
-          </g>
-          <text
-            :for={{d, x} <- @xticks}
-            x={x}
-            y={@bottom + 16}
-            text-anchor="middle"
-            font-size="10"
-            class="fill-muted-foreground tabular-nums"
-          >
-            {Calendar.strftime(Date.new!(@burn.today.year, @burn.today.month, d), "%b %-d")}
-          </text>
-          <polygon :if={@f} points={@band} style="fill: var(--chart-1); opacity: 0.12">
-            <title>
-              Forecast range for {Calendar.strftime(@burn.last_day, "%b %-d")}: {usd(@f.low)} to {usd(
-                @f.high
-              )}
-            </title>
-          </polygon>
-          <polygon points={@area} style="fill: var(--chart-1); opacity: 0.1" />
-          <line
-            :if={@f}
-            x1={elem(@now, 0)}
-            y1={elem(@now, 1)}
-            x2={elem(@forecast, 0)}
-            y2={elem(@forecast, 1)}
-            stroke-width="2"
-            stroke-dasharray="5 4"
-            stroke-linecap="round"
-            style="stroke: var(--chart-1)"
-          />
-          <polyline
-            points={@path}
-            fill="none"
-            stroke-width="2"
-            stroke-linejoin="round"
-            stroke-linecap="round"
-            style="stroke: var(--chart-1)"
-          />
-          <g :if={@budget_y}>
-            <line
-              x1={@l}
-              x2={@right}
-              y1={@budget_y}
-              y2={@budget_y}
-              class="stroke-foreground"
-              stroke-width="1"
-            />
-            <text x={@right + 6} y={@budget_y + 4} font-size="11" class="fill-foreground font-medium">
-              Budget {usd_short(@burn.budget)}
-            </text>
-          </g>
-          <text
-            :if={@f}
-            x={@right + 6}
-            y={@forecast_label_y}
-            font-size="11"
-            class="fill-muted-foreground"
-          >
-            Forecast {usd_short(@f.end)}
-          </text>
-          <rect
-            :for={d <- @hits}
-            x={d.x}
-            y={@top}
-            width={d.w}
-            height={@bottom - @top}
-            fill="transparent"
-            class="hover:fill-muted/40"
-          >
-            <title>
-              {Calendar.strftime(d.day, "%b %-d")}: {usd(d.cost)}, {usd(d.total)} this month{if d.spike,
-                do: ", #{Float.round(d.cost / d.spike, 1)} times the median day before it"}
-            </title>
-          </rect>
-          <circle
-            :for={s <- @spikes}
-            id={"#{@id}-spike-#{s.day}"}
-            cx={s.cx}
-            cy={s.cy}
-            r="5"
-            class="stroke-card pointer-events-none"
-            stroke-width="2"
-            style="fill: var(--warning)"
-          />
-        </svg>
-      </div>
-      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>
-          <span class="mr-1 inline-block h-0.5 w-4 align-middle bg-chart-1" />Spend this month
-        </span>
-        <span :if={@f}>
-          <span class="mr-1 inline-block w-4 border-t-2 border-dashed border-chart-1 align-middle" />Forecast
-        </span>
-        <span :if={@f}>
-          <span class="mr-1 inline-block h-2.5 w-4 rounded-sm align-middle bg-chart-1/20" />Forecast range
-        </span>
-        <span :if={@burn.budget}>
-          <span class="mr-1 inline-block h-px w-4 align-middle bg-foreground" />Budget
-        </span>
-        <span :if={@spikes != []}>
-          <span class="mr-1 inline-block size-2.5 rounded-full align-middle bg-warning" />Far above the 14-day median
-        </span>
-      </div>
-      <details id={"#{@id}-table"} class="text-xs">
-        <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
-          Table view
-        </summary>
-        <table class="mt-2 w-full">
+              <g :for={{v, y} <- @yticks}>
+                <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
+                <text
+                  x={@l - 8}
+                  y={y + 3}
+                  text-anchor="end"
+                  font-size="10"
+                  class="fill-muted-foreground tabular-nums"
+                >
+                  ${v}
+                </text>
+              </g>
+              <text
+                :for={{d, x} <- @xticks}
+                x={x}
+                y={@bottom + 16}
+                text-anchor="middle"
+                font-size="10"
+                class="fill-muted-foreground tabular-nums"
+              >
+                {Calendar.strftime(Date.new!(@burn.today.year, @burn.today.month, d), "%b %-d")}
+              </text>
+              <polygon :if={@f} points={@band} style="fill: var(--chart-1); opacity: 0.12">
+                <title>
+                  Forecast range for {Calendar.strftime(@burn.last_day, "%b %-d")}: {usd(@f.low)} to {usd(
+                    @f.high
+                  )}
+                </title>
+              </polygon>
+              <polygon points={@area} style="fill: var(--chart-1); opacity: 0.1" />
+              <line
+                :if={@f}
+                x1={elem(@now, 0)}
+                y1={elem(@now, 1)}
+                x2={elem(@forecast, 0)}
+                y2={elem(@forecast, 1)}
+                stroke-width="2"
+                stroke-dasharray="5 4"
+                stroke-linecap="round"
+                style="stroke: var(--chart-1)"
+              />
+              <polyline
+                points={@path}
+                fill="none"
+                stroke-width="2"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+                style="stroke: var(--chart-1)"
+              />
+              <g :if={@budget_y}>
+                <line
+                  x1={@l}
+                  x2={@right}
+                  y1={@budget_y}
+                  y2={@budget_y}
+                  class="stroke-foreground"
+                  stroke-width="1"
+                />
+                <text
+                  x={@right + 6}
+                  y={@budget_y + 4}
+                  font-size="11"
+                  class="fill-foreground font-medium"
+                >
+                  Budget {usd_short(@burn.budget)}
+                </text>
+              </g>
+              <text
+                :if={@f}
+                x={@right + 6}
+                y={@forecast_label_y}
+                font-size="11"
+                class="fill-muted-foreground"
+              >
+                Forecast {usd_short(@f.end)}
+              </text>
+              <rect
+                :for={d <- @hits}
+                x={d.x}
+                y={@top}
+                width={d.w}
+                height={@bottom - @top}
+                fill="transparent"
+                class="hover:fill-muted/40"
+                data-step
+              >
+                <title>
+                  {Calendar.strftime(d.day, "%b %-d")}: {usd(d.cost)}, {usd(d.total)} this month{if d.spike,
+                    do: ", #{Float.round(d.cost / d.spike, 1)} times the median day before it"}
+                </title>
+              </rect>
+              <circle
+                :for={s <- @spikes}
+                id={"#{@id}-spike-#{s.day}"}
+                cx={s.cx}
+                cy={s.cy}
+                r="5"
+                class="stroke-card pointer-events-none"
+                stroke-width="2"
+                style="fill: var(--warning)"
+              />
+            </svg>
+          </div>
+          <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>
+              <span class="mr-1 inline-block h-0.5 w-4 align-middle bg-chart-1" />Spend this month
+            </span>
+            <span :if={@f}>
+              <span class="mr-1 inline-block w-4 border-t-2 border-dashed border-chart-1 align-middle" />Forecast
+            </span>
+            <span :if={@f}>
+              <span class="mr-1 inline-block h-2.5 w-4 rounded-sm align-middle bg-chart-1/20" />Forecast range
+            </span>
+            <span :if={@burn.budget}>
+              <span class="mr-1 inline-block h-px w-4 align-middle bg-foreground" />Budget
+            </span>
+            <span :if={@spikes != []}>
+              <span class="mr-1 inline-block size-2.5 rounded-full align-middle bg-warning" />Far above the 14-day median
+            </span>
+          </div>
+        </:chart>
+        <:table>
           <thead>
-            <tr class="text-left text-muted-foreground">
-              <th class="py-1 pr-3 font-medium">Day</th>
-              <th class="py-1 pr-3 text-right font-medium">Spend</th>
-              <th class="py-1 pr-3 text-right font-medium">This month</th>
-              <th class="py-1 font-medium">Note</th>
+            <tr>
+              <GearedWeb.Charts.th csv="Day">Day</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Spend, USD" right>Spend</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="This month, USD" right>This month</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Note">Note</GearedWeb.Charts.th>
             </tr>
           </thead>
           <tbody>
-            <tr :for={d <- @burn.days} class="border-t border-border">
-              <td class="py-1 pr-3">{Calendar.strftime(d.day, "%a %b %-d")}</td>
-              <td class="py-1 pr-3 text-right tabular-nums">{usd(d.cost)}</td>
-              <td class="py-1 pr-3 text-right tabular-nums">{usd(d.total)}</td>
-              <td class="py-1">{if d.spike, do: "Far above normal"}</td>
+            <tr :for={d <- @burn.days}>
+              <GearedWeb.Charts.td csv={d.day}>
+                {Calendar.strftime(d.day, "%a %b %-d")}
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={d.cost} places={2} right>{usd(d.cost)}</GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={d.total} places={2} right>{usd(d.total)}</GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={if d.spike, do: "Far above normal"}>
+                {if d.spike, do: "Far above normal"}
+              </GearedWeb.Charts.td>
             </tr>
-            <tr :if={@f} class="border-t border-border text-muted-foreground">
-              <td class="py-1 pr-3">Forecast,{Calendar.strftime(@burn.last_day, "%b %-d")}</td>
-              <td />
-              <td class="py-1 pr-3 text-right tabular-nums">{usd(@f.end)}</td>
-              <td class="py-1">{usd(@f.low)} to {usd(@f.high)}</td>
+            <tr :if={@f} class="text-muted-foreground">
+              <GearedWeb.Charts.td csv={"Forecast, #{@burn.last_day}"}>
+                Forecast, {Calendar.strftime(@burn.last_day, "%b %-d")}
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={nil}></GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={@f.end} places={2} right>{usd(@f.end)}</GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={"#{usd(@f.low)} to #{usd(@f.high)}"}>
+                {usd(@f.low)} to {usd(@f.high)}
+              </GearedWeb.Charts.td>
             </tr>
           </tbody>
-        </table>
-      </details>
+        </:table>
+      </GearedWeb.Charts.switch>
     </figure>
     """
   end

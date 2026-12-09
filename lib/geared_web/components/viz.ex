@@ -63,81 +63,87 @@ defmodule GearedWeb.Viz do
       )
 
     ~H"""
-    <figure id={@id} class="space-y-3">
-      <svg
-        viewBox={"0 0 #{@w} #{@h}"}
-        class="h-auto w-full"
-        role="img"
-        aria-label={"#{@label}. The table view below has the values."}
-      >
-        <path
-          :for={band <- @bands}
-          d={band.path}
-          style="fill: var(--chart-1); opacity: 0.3"
-          class="transition-opacity hover:opacity-60"
-        >
-          <title>{band.from} to {band.to}: {@format.(band.value)}</title>
-        </path>
-        <rect
-          :for={n <- @nodes}
-          x={n.x}
-          y={n.y}
-          width={@node_w}
-          height={n.h}
-          rx="2"
-          style={"fill: #{node_color(n.tone)}"}
-        >
-          <title>{n.label}: {@format.(n.value)}, {round(n.share * 100)}%</title>
-        </rect>
-        <g :for={l <- @labels}>
-          <path
-            :if={abs(l.ly - l.anchor) > 3}
-            d={"M#{l.x + @node_w + 1},#{l.anchor} L#{l.x + @node_w + 5},#{l.ly}"}
-            class="stroke-border"
-            fill="none"
-          />
-          <a :if={l.href} href={l.href} class="group">
-            <.sankey_label l={l} node_w={@node_w} format={@format} />
-          </a>
-          <.sankey_label :if={!l.href} l={l} node_w={@node_w} format={@format} />
-        </g>
-      </svg>
-      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>
-          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Other
-        </span>
-        <span :if={Enum.any?(@nodes, &(&1.tone == :carry))}>
-          <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-border" />Goes on, for the columns to add up
-        </span>
-      </div>
-      <details id={"#{@id}-table"} class="text-xs">
-        <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
-          Table view
-        </summary>
-        <table class="mt-2 w-full">
+    <figure id={@id}>
+      <GearedWeb.Charts.switch id={@id} label={@label}>
+        <:chart>
+          <svg
+            viewBox={"0 0 #{@w} #{@h}"}
+            class="h-auto w-full"
+            role="img"
+            aria-label={"#{@label}. The Table switch shows the values."}
+          >
+            <path
+              :for={band <- @bands}
+              d={band.path}
+              style="fill: var(--chart-1); opacity: 0.3"
+              class="transition-opacity hover:opacity-60"
+            >
+              <title>{band.from} to {band.to}: {@format.(band.value)}</title>
+            </path>
+            <rect
+              :for={n <- @nodes}
+              x={n.x}
+              y={n.y}
+              width={@node_w}
+              height={n.h}
+              rx="2"
+              style={"fill: #{node_color(n.tone)}"}
+              data-step
+            >
+              <title>{n.label}: {@format.(n.value)}, {round(n.share * 100)}%</title>
+            </rect>
+            <g :for={l <- @labels}>
+              <path
+                :if={abs(l.ly - l.anchor) > 3}
+                d={"M#{l.x + @node_w + 1},#{l.anchor} L#{l.x + @node_w + 5},#{l.ly}"}
+                class="stroke-border"
+                fill="none"
+              />
+              <a :if={l.href} href={l.href} class="group">
+                <.sankey_label l={l} node_w={@node_w} format={@format} />
+              </a>
+              <.sankey_label :if={!l.href} l={l} node_w={@node_w} format={@format} />
+            </g>
+          </svg>
+          <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>
+              <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Other
+            </span>
+            <span :if={Enum.any?(@nodes, &(&1.tone == :carry))}>
+              <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-border" />Goes on, for the columns to add up
+            </span>
+          </div>
+        </:chart>
+        <:table>
           <thead>
-            <tr class="text-left text-muted-foreground">
-              <th class="py-1 pr-3 font-medium">Column</th>
-              <th class="py-1 pr-3 font-medium">Node</th>
-              <th class="py-1 pr-3 text-right font-medium">Value</th>
-              <th class="py-1 text-right font-medium">Share</th>
+            <tr>
+              <GearedWeb.Charts.th csv="Column">Column</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Node">Node</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Value" right>Value</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Share" right>Share</GearedWeb.Charts.th>
             </tr>
           </thead>
           <tbody>
-            <tr :for={r <- @rows} class="border-t border-border">
-              <td class="py-1 pr-3 text-muted-foreground">{r.column}</td>
-              <td class="py-1 pr-3">
+            <tr :for={r <- @rows}>
+              <GearedWeb.Charts.td csv={r.column} class="text-muted-foreground">
+                {r.column}
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={r.node.label}>
                 <a :if={r.node.href} href={r.node.href} class="underline hover:text-accent-ink">
                   {r.node.label}
                 </a>
                 <span :if={!r.node.href}>{r.node.label}</span>
-              </td>
-              <td class="py-1 pr-3 text-right tabular-nums">{@format.(r.node.value)}</td>
-              <td class="py-1 text-right tabular-nums">{round(r.node.share * 100)}%</td>
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={r.node.value * 1.0} right>
+                {@format.(r.node.value)}
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={r.node.share * 1.0} right>
+                {round(r.node.share * 100)}%
+              </GearedWeb.Charts.td>
             </tr>
           </tbody>
-        </table>
-      </details>
+        </:table>
+      </GearedWeb.Charts.switch>
     </figure>
     """
   end

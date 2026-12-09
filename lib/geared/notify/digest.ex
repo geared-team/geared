@@ -65,7 +65,7 @@ defmodule Geared.Notify.Digest do
       totals:
         for m <- @totals do
           c = cells[m]
-          Map.merge(c, %{name: Metrics.name(m), value: Metrics.big(m, c.raw)})
+          Map.merge(c, %{name: Metrics.name(m), value: Review.big(m, c)})
         end,
       ratios:
         for(m <- @ratios, cells[m].value != "–", do: Map.put(cells[m], :name, Metrics.name(m))),

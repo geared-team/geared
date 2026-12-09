@@ -252,6 +252,7 @@ defmodule GearedWeb.HomeLive do
             answer={answer && @review.answers[answer]}
             link={link}
             bands={bands(@band, hd(@review.columns).cells)}
+            priced_href={GearedWeb.Filters.path(@range, @access, "/spend") <> "#spend-priced"}
           />
         </div>
         <div
@@ -330,7 +331,7 @@ defmodule GearedWeb.HomeLive do
             />
           </div>
         </div>
-        <.empty :if={@weeks == []}>
+        <.empty :if={@weeks == []} range={@range}>
           The chart needs at least one whole week. Select a longer range.
         </.empty>
         <p class="mt-2 text-xs text-muted-foreground">
@@ -409,6 +410,7 @@ defmodule GearedWeb.HomeLive do
   attr :answer, :map, default: nil, doc: "an answer of `GearedWeb.Answers.answers/3`"
   attr :link, :string, required: true
   attr :bands, :map, default: %{}, doc: "the band of a metric, from `bands/2`"
+  attr :priced_href, :string, required: true, doc: "the spend page, at its priced line"
 
   # One of the three totals: the value and its change, the metric with its
   # base, then the ratios of the second line with their base counts, change
@@ -429,10 +431,16 @@ defmodule GearedWeb.HomeLive do
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span id={"#{@id}-value"} class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
-          {Metrics.big(@metric, @cell.raw)}
+          {Review.big(@metric, @cell)}
         </span>
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
       </div>
+      <p :if={@cell[:at_least?]} id={"#{@id}-at-least"} class="mt-2 text-xs text-muted-foreground">
+        Some requests have no price, so the spend is at least this.
+        <.link navigate={@priced_href} class="underline hover:text-foreground">
+          What has no price
+        </.link>
+      </p>
       <div :if={@bands[@metric]} class="mt-2">
         <.band id={"#{@id}-band"} metric={@metric} band={@bands[@metric]} />
       </div>

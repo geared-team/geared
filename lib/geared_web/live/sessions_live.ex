@@ -380,7 +380,7 @@ defmodule GearedWeb.SessionsLive do
           </tr>
         </tbody>
       </table>
-      <.empty :if={@rows == []} />
+      <.empty :if={@rows == []} range={@range} />
     </div>
     """
   end

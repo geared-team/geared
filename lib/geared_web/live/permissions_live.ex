@@ -226,7 +226,7 @@ defmodule GearedWeb.PermissionsLive do
               </tr>
             </tbody>
           </table>
-          <.empty :if={@rows == []}>No permission decisions in this range.</.empty>
+          <.empty :if={@rows == []} range={@range}>No permission decisions in this range.</.empty>
         </div>
         <Table.pager :if={@table.total > 0} id="permission-pager" table={@table} range={@range} />
         <div id="permission-notes" class="mt-3 space-y-2 text-xs text-muted-foreground">

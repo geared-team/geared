@@ -95,72 +95,101 @@ defmodule GearedWeb.Anatomy do
 
     ~H"""
     <figure id={@id} class="space-y-3">
-      <svg
-        viewBox={"0 0 #{@width} #{@height}"}
-        class="h-auto w-full"
-        role="img"
-        aria-label="The session on one time axis, with a lane for each kind of activity. The table view below has every mark."
-      >
-        <g :for={{tx, label} <- @ticks}>
-          <line x1={tx} x2={tx} y1={@axis_h - 4} y2={@height} style="stroke: var(--border)" />
-          <text
-            x={tx}
-            y="12"
-            text-anchor="middle"
-            class="text-[10px]"
-            style="fill: var(--muted-foreground)"
+      <GearedWeb.Charts.switch id={@id} label="The session on one time axis">
+        <:chart>
+          <svg
+            viewBox={"0 0 #{@width} #{@height}"}
+            class="h-auto w-full"
+            role="img"
+            aria-label="The session on one time axis, with a lane for each kind of activity. The Table switch shows every mark."
           >
-            {label}
-          </text>
-        </g>
-        <g :for={lane <- @lanes} id={"#{@id}-lane-#{lane.key}"}>
-          <text
-            :if={lane.name}
-            x="0"
-            y={lane.y + @lane_h / 2 + 4}
-            class="text-[11px]"
-            style="fill: var(--muted-foreground)"
-          >
-            <title>{lane.label}</title>
-            {lane.name}
-          </text>
-          <line
-            :if={lane.name}
-            x1={@label_w}
-            x2={@width - 8}
-            y1={lane.y + @lane_h / 2}
-            y2={lane.y + @lane_h / 2}
-            style="stroke: var(--border)"
-          />
-          <g :for={m <- lane.marks} class="transition-opacity hover:opacity-70">
-            <title>{m.title}</title>
-            <rect
-              x={m.x - 3}
-              y={lane.y}
-              width={m.w + 6}
-              height={@lane_h}
-              fill="transparent"
-            />
-            <rect
-              :if={lane.kind == :bars}
-              x={m.x}
-              y={lane.y + (@lane_h - @bar_h) / 2}
-              width={m.w}
-              height={@bar_h}
-              rx="2"
-              class={lane.key == "uncapped" && "fill-chart-4/30 dark:fill-chart-4/60"}
-              style={lane.key != "uncapped" && "fill: #{lane.color}; fill-opacity: #{lane.opacity}"}
-            />
-            <circle
-              :if={lane.kind == :markers}
-              cx={m.x}
-              cy={lane.y + @lane_h / 2}
-              r="4"
-              style={"fill: #{lane.color}; stroke: var(--card); stroke-width: 2"}
-            />
-          </g>
-        </g>
-      </svg>
+            <g :for={{tx, label} <- @ticks}>
+              <line x1={tx} x2={tx} y1={@axis_h - 4} y2={@height} style="stroke: var(--border)" />
+              <text
+                x={tx}
+                y="12"
+                text-anchor="middle"
+                class="text-[10px]"
+                style="fill: var(--muted-foreground)"
+              >
+                {label}
+              </text>
+            </g>
+            <g :for={lane <- @lanes} id={"#{@id}-lane-#{lane.key}"}>
+              <text
+                :if={lane.name}
+                x="0"
+                y={lane.y + @lane_h / 2 + 4}
+                class="text-[11px]"
+                style="fill: var(--muted-foreground)"
+              >
+                <title>{lane.label}</title>
+                {lane.name}
+              </text>
+              <line
+                :if={lane.name}
+                x1={@label_w}
+                x2={@width - 8}
+                y1={lane.y + @lane_h / 2}
+                y2={lane.y + @lane_h / 2}
+                style="stroke: var(--border)"
+              />
+              <g :for={m <- lane.marks} class="transition-opacity hover:opacity-70" data-step>
+                <title>{m.title}</title>
+                <rect
+                  x={m.x - 3}
+                  y={lane.y}
+                  width={m.w + 6}
+                  height={@lane_h}
+                  fill="transparent"
+                />
+                <rect
+                  :if={lane.kind == :bars}
+                  x={m.x}
+                  y={lane.y + (@lane_h - @bar_h) / 2}
+                  width={m.w}
+                  height={@bar_h}
+                  rx="2"
+                  class={lane.key == "uncapped" && "fill-chart-4/30 dark:fill-chart-4/60"}
+                  style={
+                    lane.key != "uncapped" && "fill: #{lane.color}; fill-opacity: #{lane.opacity}"
+                  }
+                />
+                <circle
+                  :if={lane.kind == :markers}
+                  cx={m.x}
+                  cy={lane.y + @lane_h / 2}
+                  r="4"
+                  style={"fill: #{lane.color}; stroke: var(--card); stroke-width: 2"}
+                />
+              </g>
+            </g>
+          </svg>
+        </:chart>
+        <:table>
+          <thead>
+            <tr>
+              <GearedWeb.Charts.th csv="Lane">Lane</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Start">Start</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Duration, seconds" right>Duration</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Details">Details</GearedWeb.Charts.th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={r <- @rows}>
+              <GearedWeb.Charts.td csv={r.lane} class="text-muted-foreground">
+                {r.lane}
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={r.item.s}>+{offset(r.item.s, @start)}</GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={DateTime.diff(r.item.f, r.item.s, :millisecond) / 1000} right>
+                {if r.item.f != r.item.s,
+                  do: SessionAnatomy.duration(DateTime.diff(r.item.f, r.item.s, :millisecond))}
+              </GearedWeb.Charts.td>
+              <GearedWeb.Charts.td csv={r.item.title}>{r.item.title}</GearedWeb.Charts.td>
+            </tr>
+          </tbody>
+        </:table>
+      </GearedWeb.Charts.switch>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>
           <span class="mr-1 inline-block h-2.5 w-4 rounded-sm align-middle bg-chart-4" />Agent running, counted
@@ -179,35 +208,9 @@ defmodule GearedWeb.Anatomy do
           After the session: {l.title}, {Calendar.strftime(l.at, "%Y-%m-%d %H:%M")} UTC
         </li>
       </ul>
-      <details id={"#{@id}-table"} class="text-xs">
-        <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
-          Table view
-        </summary>
-        <table class="mt-2 w-full">
-          <thead>
-            <tr class="text-left text-muted-foreground">
-              <th class="py-1 pr-3 font-medium">Lane</th>
-              <th class="py-1 pr-3 font-medium">Start</th>
-              <th class="py-1 pr-3 text-right font-medium">Duration</th>
-              <th class="py-1 font-medium">Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={r <- @rows} class="border-t border-border">
-              <td class="py-1 pr-3 text-muted-foreground">{r.lane}</td>
-              <td class="py-1 pr-3 tabular-nums">+{offset(r.item.s, @start)}</td>
-              <td class="py-1 pr-3 text-right tabular-nums">
-                {if r.item.f != r.item.s,
-                  do: SessionAnatomy.duration(DateTime.diff(r.item.f, r.item.s, :millisecond))}
-              </td>
-              <td class="py-1">{r.item.title}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p :if={@more > 0} class="mt-1 text-muted-foreground">
-          And {@more} more marks. The event table below has every row.
-        </p>
-      </details>
+      <p :if={@more > 0} class="text-xs text-muted-foreground">
+        The table has the first marks. And {@more} more marks: the event table below has every row.
+      </p>
     </figure>
     """
   end

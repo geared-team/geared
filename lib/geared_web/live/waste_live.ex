@@ -156,7 +156,7 @@ defmodule GearedWeb.WasteLive do
               </tr>
             </tbody>
           </table>
-          <.empty :if={@rows == []} />
+          <.empty :if={@rows == []} range={@range} />
         </div>
         <Table.pager id="waste-pager" table={@table} range={@range} />
       </.card>

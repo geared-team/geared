@@ -226,7 +226,7 @@ defmodule GearedWeb.HealthLive do
               </tr>
             </tbody>
           </table>
-          <.empty :if={@rows == []}>No person and no data in this period.</.empty>
+          <.empty :if={@rows == []} range={@range}>No person and no data in this period.</.empty>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
           Present: the signal arrived. Missing: it did not arrive, but it could.

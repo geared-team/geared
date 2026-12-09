@@ -304,14 +304,29 @@ defmodule GearedWeb.CoreComponents do
     """
   end
 
-  @doc "Renders the message for a card without data."
+  @doc """
+  Renders the message for a card without data. With the `range` of the
+  page, it links the next step: the window of the newest data of the
+  view, or a longer range (`GearedWeb.DateRange.next_step/1`).
+  """
+  attr :range, :map, default: nil
   slot :inner_block
 
   def empty(assigns) do
+    assigns =
+      assign(assigns, :step, assigns.range && GearedWeb.DateRange.next_step(assigns.range))
+
     ~H"""
-    <p class="py-2 text-sm text-muted-foreground">
-      {render_slot(@inner_block) || "No data in this range yet."}
-    </p>
+    <div class="py-2 text-sm text-muted-foreground">
+      <p>{render_slot(@inner_block) || "No data in this range yet."}</p>
+      <.link
+        :if={@step}
+        patch={elem(@step, 1)}
+        class="mt-2 inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+      >
+        {elem(@step, 0)} <.icon name="hero-arrow-right-micro" class="size-3.5" />
+      </.link>
+    </div>
     """
   end
 

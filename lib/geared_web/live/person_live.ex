@@ -660,7 +660,7 @@ defmodule GearedWeb.PersonLive do
               </span>
             </li>
           </ul>
-          <.empty :if={@skills.skills == []}>
+          <.empty :if={@skills.skills == []} range={@range}>
             No installed skill and no skill run in this period.
           </.empty>
           <p class="mt-3 text-xs text-muted-foreground">
@@ -777,7 +777,7 @@ defmodule GearedWeb.PersonLive do
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span id={"#{@id}-value"} class="text-4xl font-bold leading-none tracking-tight">
-          {Metrics.big(@metric, @cell.raw)}
+          {Review.big(@metric, @cell)}
         </span>
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
       </div>

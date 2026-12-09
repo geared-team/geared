@@ -280,7 +280,11 @@ defmodule GearedWeb.PeopleLive do
 
       <div class="grid items-start gap-3 lg:grid-cols-2">
         <.card id="weekly" title="Active people per week">
+          <.empty :if={Enum.all?(Map.values(@weekly), &(&1 == 0))} range={@range}>
+            Nobody was active in this range.
+          </.empty>
           <Charts.stacked_columns
+            :if={Enum.any?(Map.values(@weekly), &(&1 > 0))}
             id="chart-weekly"
             buckets={@weeks}
             series={[{"people", "People", "var(--chart-2)"}]}
@@ -336,7 +340,7 @@ defmodule GearedWeb.PeopleLive do
                 </tr>
               </tbody>
             </table>
-            <.empty :if={@habit_rows == []} />
+            <.empty :if={@habit_rows == []} range={@range} />
           </div>
           <div
             :for={
@@ -394,7 +398,7 @@ defmodule GearedWeb.PeopleLive do
           markers={@timeline.markers}
           bucket_label={&Charts.bucket_label(&1, @timeline.bucket)}
         />
-        <.empty :if={@timeline.rows == []} />
+        <.empty :if={@timeline.rows == []} range={@range} />
         <p
           :if={@timeline.rows != []}
           id="teams-timeline-how"
@@ -443,7 +447,7 @@ defmodule GearedWeb.PeopleLive do
           href={&path(Map.merge(Map.delete(@range.query, "page"), %{"sort" => &1, "dir" => &2}))}
           range_query={DateRange.query(@range)}
         />
-        <.empty :if={@numbers == []} />
+        <.empty :if={@numbers == []} range={@range} />
         <Table.pager
           :if={@numbers != []}
           id="person-numbers-pager"

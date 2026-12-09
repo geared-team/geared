@@ -61,57 +61,79 @@ defmodule GearedWeb.PeopleViz do
       )
 
     ~H"""
-    <svg id={@id} viewBox={"0 0 #{@w} #{@h}"} class="h-auto w-full" role="img" aria-label={@label}>
-      <g :for={{v, y} <- @yticks}>
-        <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
-        <text x={@l - 6} y={y + 3} text-anchor="end" font-size="10" class="fill-muted-foreground">
-          {(@axis_format || @format).(v)}
-        </text>
-      </g>
-      <text
-        :for={{label, x} <- @xlabels}
-        x={x}
-        y={@bottom + 16}
-        text-anchor="middle"
-        font-size="10"
-        class="fill-muted-foreground"
-      >
-        {label}
-      </text>
-      <polyline
-        :for={path <- @paths}
-        points={path}
-        fill="none"
-        stroke-width="2"
-        stroke-linejoin="round"
-        stroke-linecap="round"
-        style="stroke: var(--chart-1)"
-      />
-      <g :for={dot <- @dots}>
-        <title>
-          Week to {Calendar.strftime(dot.until, "%b %-d")}: {@format.(dot.value)}{if dot.small,
-            do: ", low confidence"}
-        </title>
-        <circle cx={dot.x} cy={dot.y} r="12" fill="transparent" />
-        <circle
-          cx={dot.x}
-          cy={dot.y}
-          r="4"
-          stroke-width="2"
-          class={if dot.small, do: "fill-card", else: "stroke-card"}
-          style={if dot.small, do: "stroke: var(--chart-1)", else: "fill: var(--chart-1)"}
-        />
-      </g>
-      <text
-        :if={@last}
-        x={@last.x + 8}
-        y={@last.y + 4}
-        font-size="11"
-        class="fill-foreground font-medium"
-      >
-        {@format.(@last.value)}
-      </text>
-    </svg>
+    <GearedWeb.Charts.switch id={@id} label={@label}>
+      <:chart>
+        <svg id={@id} viewBox={"0 0 #{@w} #{@h}"} class="h-auto w-full" role="img" aria-label={@label}>
+          <g :for={{v, y} <- @yticks}>
+            <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
+            <text x={@l - 6} y={y + 3} text-anchor="end" font-size="10" class="fill-muted-foreground">
+              {(@axis_format || @format).(v)}
+            </text>
+          </g>
+          <text
+            :for={{label, x} <- @xlabels}
+            x={x}
+            y={@bottom + 16}
+            text-anchor="middle"
+            font-size="10"
+            class="fill-muted-foreground"
+          >
+            {label}
+          </text>
+          <polyline
+            :for={path <- @paths}
+            points={path}
+            fill="none"
+            stroke-width="2"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+            style="stroke: var(--chart-1)"
+          />
+          <g :for={dot <- @dots} data-step>
+            <title>
+              Week to {Calendar.strftime(dot.until, "%b %-d")}: {@format.(dot.value)}{if dot.small,
+                do: ", low confidence"}
+            </title>
+            <circle cx={dot.x} cy={dot.y} r="12" fill="transparent" />
+            <circle
+              cx={dot.x}
+              cy={dot.y}
+              r="4"
+              stroke-width="2"
+              class={if dot.small, do: "fill-card", else: "stroke-card"}
+              style={if dot.small, do: "stroke: var(--chart-1)", else: "fill: var(--chart-1)"}
+            />
+          </g>
+          <text
+            :if={@last}
+            x={@last.x + 8}
+            y={@last.y + 4}
+            font-size="11"
+            class="fill-foreground font-medium"
+          >
+            {@format.(@last.value)}
+          </text>
+        </svg>
+      </:chart>
+      <:table>
+        <thead>
+          <tr>
+            <GearedWeb.Charts.th csv="Week to">Week to</GearedWeb.Charts.th>
+            <GearedWeb.Charts.th csv={@label} right>Value</GearedWeb.Charts.th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :for={{until, v, small} <- @points}>
+            <GearedWeb.Charts.td csv={until}>
+              {Calendar.strftime(until, "%b %-d")}
+            </GearedWeb.Charts.td>
+            <GearedWeb.Charts.td csv={v} right>
+              {if v, do: @format.(v), else: "–"}{if small, do: ", low confidence"}
+            </GearedWeb.Charts.td>
+          </tr>
+        </tbody>
+      </:table>
+    </GearedWeb.Charts.switch>
     """
   end
 

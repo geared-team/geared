@@ -313,23 +313,27 @@ defmodule Geared.Analytics.Burn do
   The local days of the window of `filters` whose spend is far above
   normal by the rule of the chart: `%{day, cost, median}`, the oldest
   first. The spend covers the teams of `filters` and all agents, as the
-  spike alert does.
+  spike alert does. With `agent: :keep`, it covers the agent of `filters`,
+  as the spend columns of the spend page do. The first day is the first
+  whole local day of the window, because the spend of a day counts the
+  whole day.
   """
-  def spike_days(filters) do
+  def spike_days(filters, opts \\ []) do
     since = DateTime.add(filters.since, -(@baseline + 1) * 86_400)
-    daily = daily(Map.merge(filters, %{since: since, agent: nil}))
+    agent = if opts[:agent] == :keep, do: filters[:agent]
+    daily = daily(Map.merge(filters, %{since: since, agent: agent}))
     spend = fn d -> Map.get(daily, d, 0.0) end
 
     %{rows: [[first, last]]} =
       Repo.query!(
         """
-        SELECT ($1::timestamptz AT TIME ZONE $3)::date,
+        SELECT (($1::timestamptz AT TIME ZONE $3) - interval '1 microsecond' + interval '1 day')::date,
           (($2::timestamptz - interval '1 microsecond') AT TIME ZONE $3)::date
         """,
         [filters.since, filters.until, Analytics.timezone()]
       )
 
-    for d <- Date.range(first, last),
+    for d <- Date.range(first, last, 1),
         median = day_spike(spend, d),
         do: %{day: d, cost: spend.(d), median: median}
   end

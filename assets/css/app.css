@@ -241,6 +241,37 @@ body {
 :where(p, li, dd) code { font-size: 0.8em; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
+/* The tooltip of the charts (the .Tip hook of GearedWeb.Charts.switch/1). */
+.chart-tip {
+  position: fixed;
+  z-index: 60;
+  max-width: 20rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 12px 32px -12px rgb(27 16 48 / 0.35);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 100ms linear;
+}
+.chart-tip[data-on] { opacity: 1; }
+[data-theme="dark"] .chart-tip { box-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.7); }
+.chart-tip-head { margin-bottom: 0.25rem; font-weight: 600; }
+.chart-tip-row { display: flex; justify-content: space-between; gap: 1rem; }
+.chart-tip-row > span:first-child { color: var(--muted-foreground); }
+.chart-tip-row > span:last-child { font-weight: 600; }
+.chart-tip-line { color: var(--muted-foreground); }
+@media (prefers-reduced-motion: reduce) { .chart-tip { transition: none; } }
+/* The mark of the tooltip: a tint on a slot, a ring on a point. */
+rect[data-tip-on] { fill: color-mix(in oklab, var(--foreground) 7%, transparent); }
+g[data-tip-on] > circle:last-of-type,
+circle[data-tip-on] { stroke: var(--foreground); stroke-width: 2; }
+path[data-tip-on] { opacity: 0.6; }
+
 /* The calendar of the custom date range (GearedWeb.DatePicker). */
 .dp-panel {
   position: absolute;
