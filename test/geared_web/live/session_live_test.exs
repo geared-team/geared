@@ -18,6 +18,45 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#anatomy-chart-table td", "Bash")
   end
 
+  test "gives the part of the session in the range when the range cuts it", %{conn: conn} do
+    request = fn id, days_ago, cost ->
+      %{
+        "timeUnixNano" => "#{System.os_time(:nanosecond) - days_ago * 86_400_000_000_000}",
+        "body" => %{"stringValue" => "claude_code.api_request"},
+        "attributes" =>
+          Enum.map(
+            [
+              {"session.id", "long"},
+              {"request_id", id},
+              {"model", "claude-opus-5-5"},
+              {"cost_usd", "#{cost}"}
+            ],
+            fn {k, v} -> %{"key" => k, "value" => %{"stringValue" => v}} end
+          )
+      }
+    end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{"scopeLogs" => [%{"logRecords" => [request.("r1", 10, 4.0), request.("r2", 2, 1.0)]}]}
+      ]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/long?range=7d")
+    assert has_element?(view, "#session-summary", "$5.00")
+    assert has_element?(view, "#session-in-range", "cost $1.00")
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/long?range=30d")
+    refute has_element?(view, "#session-in-range")
+
+    # The trailing ranges end at the newest event, so a custom range misses
+    # the session.
+    from = Date.utc_today() |> Date.add(-20) |> Date.to_iso8601()
+    to = Date.utc_today() |> Date.add(-15) |> Date.to_iso8601()
+    {:ok, view, _html} = live(conn, ~p"/sessions/long?#{%{from: from, to: to}}")
+    assert has_element?(view, "#session-in-range", "None of this session")
+  end
+
   test "shows the skill runs of a session", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_skill_logs"))
 

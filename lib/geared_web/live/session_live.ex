@@ -5,6 +5,11 @@ defmodule GearedWeb.SessionLive do
   `?only=failed` keeps only the failed calls and the approvals in the
   table, so a drill from a failure count opens them
   (`GearedWeb.SessionsLive`).
+
+  The page shows the whole session. The sessions list and the totals of a
+  range count only the part of a session in the range
+  (`Geared.Analytics.SessionList`), so when the range of the URL cuts the
+  session, a line gives that part, as the row of the list.
   """
 
   use GearedWeb, :live_view
@@ -12,6 +17,7 @@ defmodule GearedWeb.SessionLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
+  alias Geared.Analytics.SessionList
 
   @limit 500
 
@@ -54,11 +60,22 @@ defmodule GearedWeb.SessionLive do
               else: Geared.Analytics.SessionAnatomy.build(id)
             ),
           synced: GearedWeb.Freshness.pull_requests(),
+          in_range: in_range(socket.assigns.range, access, id),
           page: page,
           pages: pages,
           rows: session.list
         )
     end
+  end
+
+  # The row of the session in the sessions list of the range, nil when the
+  # session has no event in the range.
+  defp in_range(range, access, id) do
+    range
+    |> DateRange.filters(access)
+    |> SessionList.list(sessions: [id])
+    |> Map.fetch!(:rows)
+    |> List.first()
   end
 
   # A page number from the URL. Anything else gives page 1. The cap keeps the
@@ -140,6 +157,9 @@ defmodule GearedWeb.SessionLive do
         <div id="freshness" class="text-xs text-muted-foreground">
           Last event of the session: {last_event(@session)} ({Analytics.timezone()})
         </div>
+        <p :if={cut?(@session, @in_range)} id="session-in-range" class="max-w-4xl text-sm">
+          {in_range_text(@in_range, @range)}
+        </p>
       </section>
 
       <section id="session-summary" class="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
@@ -310,6 +330,24 @@ defmodule GearedWeb.SessionLive do
     "This session ran for #{duration(DateTime.diff(session.ended, session.started))}, " <>
       "made #{requests} and #{commits}, and #{cost}."
   end
+
+  # The range cuts the session when the list row has another start or cost.
+  defp cut?(_session, nil), do: true
+
+  defp cut?(session, row),
+    do:
+      usd(row.cost) != usd(session.cost) or
+        DateTime.truncate(row.started, :second) != DateTime.truncate(session.started, :second)
+
+  defp in_range_text(nil, range),
+    do:
+      "None of this session is in the range of this page (#{DateRange.label(range)}), so the totals of the range do not count it."
+
+  defp in_range_text(row, range),
+    do:
+      "In the range of this page (#{DateRange.label(range)}), the session started on " <>
+        "#{Calendar.strftime(row.started_local, "%b %-d, %H:%M")}, ran for #{duration(row.duration)} " <>
+        "and cost #{usd(row.cost)}. The sessions list and the totals of the range count only this part."
 
   defp last_event(session) do
     session.started_local
