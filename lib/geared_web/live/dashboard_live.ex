@@ -181,8 +181,8 @@ defmodule GearedWeb.DashboardLive do
   - `rows`: the rows with a person, model, repository, agent, issue key or
     team. Each row has a `name`, an `id` for the DOM, an `href` or nil, the
     `spend` and the values of the other columns of `columns/1`.
-  - `footer`: the rows that stay last: Unassigned, and the total of the
-    sessions for the repository, agent and issue splits.
+  - `footer`: the rows that stay last: Unassigned when it has spend, and
+    the total of the sessions for the repository, agent and issue splits.
   - `coverage`: the share of the spend in `rows`, or nil.
   - `total`: the spend that the shares divide, or nil without shares.
 
@@ -198,7 +198,11 @@ defmodule GearedWeb.DashboardLive do
     pr_filters =
       DateRange.filters(range, access, now: now, all_since: ~U[1970-01-01 00:00:00Z])
 
-    rows(split, filters, pr_filters, range, access)
+    split
+    |> rows(filters, pr_filters, range, access)
+    |> Map.update!(:footer, fn footer ->
+      Enum.reject(footer, &(!&1[:total] and (&1.spend || 0) == 0))
+    end)
   end
 
   defp rows(split, filters, _pr_filters, range, access)

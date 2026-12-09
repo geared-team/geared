@@ -191,11 +191,9 @@ defmodule GearedWeb.DeliveryLiveTest do
     {:ok, spend, _html} = live(conn, ~p"/spend?range=all&split=issue")
     render_async(spend, 5_000)
 
-    assert has_element?(
-             spend,
-             "#spend-unassigned-note",
-             "without a pull request with an issue key"
-           )
+    # Every session has a pull request with an issue key, so no spend is
+    # Unassigned.
+    refute has_element?(spend, "#spend-unassigned")
   end
 
   test "warns when a session reports a commit but sent no hook call", %{conn: conn} do

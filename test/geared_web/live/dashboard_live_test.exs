@@ -157,8 +157,7 @@ defmodule GearedWeb.DashboardLiveTest do
 
     assert rows(conn, "&split=model") == [
              ["Model", "Agent", "Tokens", "Spend (USD)"],
-             ["claude-sonnet-5-5", "Claude Code", "3.0k", "$4.50"],
-             ["Unassigned", "–", "–", "$0.00"]
+             ["claude-sonnet-5-5", "Claude Code", "3.0k", "$4.50"]
            ]
 
     assert rows(conn, "&split=repo") == [
@@ -171,7 +170,6 @@ defmodule GearedWeb.DashboardLiveTest do
     assert rows(conn, "&split=agent") == [
              ["Agent", "Sessions", "Spend (USD)", "Share of spend (%)"],
              ["Claude Code", "3", "$4.50", "100.0%"],
-             ["Unassigned", "–", "$0.00", "0.0%"],
              ["All sessions", "", "$4.50", ""]
            ]
 
@@ -188,6 +186,13 @@ defmodule GearedWeb.DashboardLiveTest do
     {:ok, spend, _html} = live(conn, ~p"/spend?range=7d&split=issue")
     render_async(spend, 5_000)
     assert has_element?(spend, ~s(a[href="/sessions?issue=ENG-7&range=7d"]))
+
+    assert has_element?(
+             spend,
+             "#spend-unassigned-note",
+             "without a pull request with an issue key"
+           )
+
     {:ok, sessions, _html} = live(conn, ~p"/sessions?range=7d&issue=ENG-7")
     assert has_element?(sessions, "#answer-text", "ENG-7 cost $1.50 in 1 session")
     {:ok, spend, _html} = live(conn, ~p"/spend?range=7d&split=agent")
@@ -240,8 +245,7 @@ defmodule GearedWeb.DashboardLiveTest do
     assert rows(conn, "") == [
              ["Person", "Spend (USD)", "Estimated (USD)", "Share of spend (%)"],
              ["ana@acme.dev", "$3.00", "–", "60.0%"],
-             ["bo@acme.dev", "$2.00", "$2.00", "40.0%"],
-             ["Unassigned", "$0.00", "–", "0.0%"]
+             ["bo@acme.dev", "$2.00", "$2.00", "40.0%"]
            ]
 
     assert ["gpt-5.6-terra", "Codex", "1.0M", "$2.00", "$2.00"] in rows(conn, "&split=model")
@@ -431,6 +435,9 @@ defmodule GearedWeb.DashboardLiveTest do
     assert_patch(view, "/spend?range=7d&split=agent")
     render_async(view, 5_000)
     assert has_element?(view, "#spend-claude_code", "$4.00")
-    assert has_element?(view, "#spend-unassigned", "$0.00")
+    # All the spend has an agent, so no Unassigned row and no rest.
+    refute has_element?(view, "#spend-unassigned")
+    assert has_element?(view, "#spend-coverage", "100%")
+    refute has_element?(view, "#spend-coverage", "Unassigned")
   end
 end

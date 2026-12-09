@@ -177,7 +177,7 @@ defmodule GearedWeb.MetricAgreementTest do
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
     assert money(text(delivery, "#delivery-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
 
-    # The spend of each person and the Unassigned row add up to the spend.
+    # The spend of each person adds up to the spend.
     person_spend =
       for td <-
             usage
@@ -187,7 +187,8 @@ defmodule GearedWeb.MetricAgreementTest do
         money(LazyHTML.text(td), ~r/\$([\d,]+\.\d\d)/)
       end
 
-    assert length(person_spend) == 3
+    # Both people have a person, so the table has no Unassigned row.
+    assert length(person_spend) == 2
     assert_in_delta Enum.sum(person_spend), spend, 0.01 * length(person_spend)
 
     {:ok, adoption, _} = live(conn, ~p"/adoption?range=30d")

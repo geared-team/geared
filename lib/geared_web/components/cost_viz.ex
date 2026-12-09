@@ -15,12 +15,17 @@ defmodule GearedWeb.CostViz do
   attr :noun, :string, required: true, doc: "the rows, for example \"Teams\""
   attr :coverage, :any, required: true, doc: "the `coverage` of `Allocation.split/4`"
 
-  @doc "The share of the spend that the rows of an allocation table cover."
+  @doc """
+  The share of the spend that the rows of an allocation table cover. The
+  share rounds down, so 100% means all of the spend, and only then the
+  table has no Unassigned row.
+  """
   def coverage(assigns) do
     ~H"""
     <p :if={@coverage} id={@id} class="mt-3 text-xs text-muted-foreground">
-      {@noun} cover <span class="font-semibold tabular-nums">{round(@coverage * 100)}%</span>
-      of the spend. The Unassigned row has the rest.
+      {@noun} cover
+      <span class="font-semibold tabular-nums">{trunc(Float.floor(@coverage * 100))}%</span>
+      of the spend.<span :if={@coverage < 1}> The Unassigned row has the rest.</span>
     </p>
     """
   end
