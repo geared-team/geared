@@ -1,5 +1,5 @@
 defmodule Geared.AccountsTest do
-  use Geared.DataCase
+  use Geared.DataCase, async: true
 
   import Geared.AccountsFixtures
   alias Geared.Accounts
@@ -110,14 +110,16 @@ defmodule Geared.AccountsTest do
     test "every role reads the whole org, and the team param counts only with teams", ctx do
       for scope <- [ctx.admin, ctx.lead, ctx.member] do
         assert {:ok, %{teams: :all, chosen_teams: nil}} =
-                 filters(scope, %{"team" => "ops"}, :team)
+                 filters(scope, %{"team" => "finance"}, :team)
       end
 
-      team_fixture("ops")
+      # A team name that no other async module adds, so no test waits on
+      # another in the unique index of the names.
+      team_fixture("finance")
 
       for scope <- [ctx.admin, ctx.lead, ctx.member] do
-        assert {:ok, %{teams: ["ops", "web"], chosen_teams: ["ops", "web"]}} =
-                 filters(scope, %{"team" => "ops,web,,ops"}, :team)
+        assert {:ok, %{teams: ["finance", "web"], chosen_teams: ["finance", "web"]}} =
+                 filters(scope, %{"team" => "finance,web,,finance"}, :team)
       end
 
       assert {:ok, %{teams: :all, agent: "codex"}} =

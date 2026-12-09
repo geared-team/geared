@@ -4,6 +4,7 @@ defmodule Geared.Outcomes.ExternalTest do
   requests an hour, and one run makes 8. Run with `mix test --only external`.
   """
 
+  # Not async: the tests change the GitHub config of the application.
   use ExUnit.Case, async: false
 
   alias Geared.Outcomes

@@ -1,5 +1,5 @@
 defmodule Geared.Analytics.SkillsTest do
-  use Geared.DataCase, async: false
+  use Geared.DataCase, async: true, group: :shared_keys
 
   alias Geared.{Ingest, Rollups}
   alias Geared.Analytics.Skills

@@ -1,5 +1,5 @@
 defmodule Geared.Analytics.TeamWeeksTest do
-  use Geared.DataCase, async: false
+  use Geared.DataCase, async: true, group: :shared_keys
 
   alias Geared.{Analytics, Ingest}
   alias Geared.Analytics.TeamWeeks

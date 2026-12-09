@@ -1,5 +1,5 @@
 defmodule GearedWeb.MetricAgreementTest do
-  use GearedWeb.ConnCase, async: false
+  use GearedWeb.ConnCase, async: true, group: :shared_keys
 
   import Phoenix.LiveViewTest
 
