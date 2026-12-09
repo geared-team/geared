@@ -82,7 +82,7 @@ defmodule Geared.Analytics.TrimTest do
   end
 
   # `n` approvals by hand of `tool`, each with its own call.
-  defp approvals(tool, n) do
+  defp approvals(tool, n, email \\ "s1@acme.dev") do
     records =
       for i <- 1..n do
         %{
@@ -90,6 +90,7 @@ defmodule Geared.Analytics.TrimTest do
           "body" => %{"stringValue" => "claude_code.tool_decision"},
           "attributes" => [
             attr("session.id", "s1"),
+            attr("user.email", email),
             attr("tool_name", tool),
             attr("decision", "accept"),
             attr("source", "user_temporary"),
@@ -99,6 +100,29 @@ defmodule Geared.Analytics.TrimTest do
       end
 
     Ingest.ingest("logs", %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]})
+  end
+
+  test "an allow rule opens the permissions page, and for a person the sessions of the approvals" do
+    approvals("Edit", 6, "ana@acme.dev")
+
+    filters = %{
+      since: DateTime.add(DateTime.utc_now(), -3600),
+      until: DateTime.utc_now(),
+      teams: :all,
+      agent: nil
+    }
+
+    link = fn filters ->
+      filters
+      |> Analytics.findings()
+      |> Enum.find(&(&1.id == "permission-Edit"))
+      |> Map.get(:link)
+    end
+
+    assert link.(filters) == "/permissions?range=all"
+
+    assert link.(Map.put(filters, :person, "ana@acme.dev")) ==
+             "/sessions?range=all&person=ana%40acme.dev&approval=Edit"
   end
 
   test "the focus takes the best finding of each kind, not three allow rules" do

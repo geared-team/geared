@@ -20,8 +20,10 @@ defmodule Geared.Analytics.Trim do
   `docs/vision.md`).
 
   Every link to data opens the period, the team and the person of the
-  filters (`view/3`). A page that does not filter by person opens without
-  the person: there the reader sees the whole team, where a rule or a
+  filters (`view/4`). For a person, a finding opens a page that filters by
+  person: the allow rules open the sessions of the person with those
+  approvals. A page that does not filter by person, and has no such page,
+  opens without the person: there the reader sees the whole team, where a
   setting applies to everyone.
 
   ## Ranking
@@ -170,9 +172,16 @@ defmodule Geared.Analytics.Trim do
   defp cost(finding, usd), do: Map.put(finding, :usd, usd)
 
   # The link to a page of data for the period, team and person of the
-  # filters. The person goes only to a page that filters by person.
-  defp view(path, filters, dims \\ []) do
+  # filters. The person goes only to a page that filters by person. For a
+  # person, `opts[:person]` can name such a page with its dimensions, for
+  # the rows of the person.
+  defp view(path, filters, dims \\ [], opts \\ []) do
     days = round(DateTime.diff(filters.until, filters.since) / 86_400)
+
+    {path, dims} =
+      if filters[:person] && path not in @person_pages,
+        do: Keyword.get(opts, :person, {path, dims}),
+        else: {path, dims}
 
     query =
       [
@@ -270,12 +279,16 @@ defmodule Geared.Analytics.Trim do
       finding(
         "permission-#{rule}",
         "Allow #{rule}",
-        "#{upcase_first(who)} approved #{row.tool}#{if row.command, do: " #{row.command}"} by hand #{row.by_user} times. #{wait_text(row)}",
-        view("/permissions", filters)
+        "#{upcase_first(who)} approved #{approval(row)} by hand #{row.by_user} times. #{wait_text(row)}",
+        view("/permissions", filters, [], person: {"/sessions", [approval: approval(row)]})
       )
       |> time(minutes, row.by_user)
     end)
   end
+
+  # The approval of a row as the drill of the sessions list names it:
+  # "Bash git status".
+  defp approval(row), do: "#{row.tool}#{if row.command, do: " #{row.command}"}"
 
   defp wait_text(%{approvals_waited: 0}),
     do: "Geared has no wait time for these prompts, so this rule ranks by count."
