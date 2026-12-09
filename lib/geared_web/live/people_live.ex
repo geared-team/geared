@@ -296,7 +296,7 @@ defmodule GearedWeb.PeopleLive do
 
         <.card
           id="habit"
-          title={"Adoption stages#{if @teams?, do: " by team"}: #{DateRange.trailing(@range, "#{Stages.window_days()} days")}"}
+          title={"Adoption stages#{if @teams?, do: " by team"}: #{DateRange.trailing(@range, Stages.window_text())}"}
         >
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
@@ -372,10 +372,10 @@ defmodule GearedWeb.PeopleLive do
           </p>
           <.how id="habit-how" summary="How are stages counted?">
             <p>
-              An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_days()} days to the end of the range: {Stages.cuts_text()}.
+              An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_text()} to the end of the range: {Stages.cuts_text()}.
             </p>
             <p>
-              Lapsed: active before, but not in these {Stages.window_days()} days. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_days()} days.
+              Lapsed: active before, but not in these {Stages.window_text()}. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_text()}.
             </p>
             <p>
               Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. Only admins and leads see the names. Stage rules version {Stages.version()}.
@@ -490,7 +490,7 @@ defmodule GearedWeb.PeopleLive do
 
   defp names_note("lapsed"),
     do:
-      "Stopped using agents in the last #{Stages.window_days()} days. A change of work, a tool Geared does not see or friction can cause this."
+      "Stopped using agents in the last #{Stages.window_text()}. A change of work, a tool Geared does not see or friction can cause this."
 
   defp names_note("not_started"),
     do: "No active day in the data. Access, setup or a tool Geared does not see can cause this."

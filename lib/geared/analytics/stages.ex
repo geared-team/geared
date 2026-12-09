@@ -40,6 +40,13 @@ defmodule Geared.Analytics.Stages do
   def version, do: @config[:version]
   def window_days, do: @window
 
+  @doc """
+  The window in words, in weeks when it is whole weeks ("4 weeks"), so it
+  does not read as a typo next to a range of 30 days.
+  """
+  def window_text,
+    do: if(rem(@window, 7) == 0, do: "#{div(@window, 7)} weeks", else: "#{@window} days")
+
   @doc "The fewest active days of each active stage, as `{stage, days}` from the fewest days."
   def cuts,
     do: @cuts |> Enum.map(fn {name, min} -> {Atom.to_string(name), min} end) |> Enum.reverse()

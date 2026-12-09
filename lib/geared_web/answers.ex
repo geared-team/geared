@@ -308,7 +308,7 @@ defmodule GearedWeb.Answers do
   """
   def adoption(now, before, regular, agent_only, range, filters) do
     {_, min} = List.keyfind(Geared.Analytics.Stages.cuts(), "regular", 0)
-    days = DateRange.trailing(range, "#{Geared.Analytics.Stages.window_days()} days")
+    days = DateRange.trailing(range, Geared.Analytics.Stages.window_text())
 
     "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} used them on #{min} or more days in the #{days}." <>
       agent_only_part(agent_only)

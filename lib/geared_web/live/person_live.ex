@@ -232,7 +232,7 @@ defmodule GearedWeb.PersonLive do
 
     change = stage_change(stage.stage, previous, filters)
 
-    "#{String.capitalize(who)} #{if who == "you", do: "are", else: "is"} in the #{String.downcase(Stages.label(stage.stage))} stage, with #{days} in the #{DateRange.trailing(range, "#{Stages.window_days()} days")}#{if change, do: ", " <> change}."
+    "#{String.capitalize(who)} #{if who == "you", do: "are", else: "is"} in the #{String.downcase(Stages.label(stage.stage))} stage, with #{days} in the #{DateRange.trailing(range, Stages.window_text())}#{if change, do: ", " <> change}."
   end
 
   # The stage against the stage at the end of the previous window, in
@@ -379,11 +379,11 @@ defmodule GearedWeb.PersonLive do
 
   defp stage_text(%{stage: stage, days: days}) when stage in ~w(tried occasional regular daily),
     do:
-      "#{days} active #{if days == 1, do: "day", else: "days"} in the #{Stages.window_days()} days to the end of the range."
+      "#{days} active #{if days == 1, do: "day", else: "days"} in the #{Stages.window_text()} to the end of the range."
 
   defp stage_text(%{stage: "lapsed"}),
     do:
-      "Stopped using agents in the last #{Stages.window_days()} days. A change of work, a tool Geared does not see or friction can cause this."
+      "Stopped using agents in the last #{Stages.window_text()}. A change of work, a tool Geared does not see or friction can cause this."
 
   defp stage_text(%{stage: "not_started"}), do: "No active day in the data."
 
@@ -447,7 +447,7 @@ defmodule GearedWeb.PersonLive do
         <div class="grid items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <.card
             id="stage"
-            title={"Adoption stage: #{DateRange.trailing(@range, "#{Stages.window_days()} days")}"}
+            title={"Adoption stage: #{DateRange.trailing(@range, Stages.window_text())}"}
           >
             <div class="flex items-center gap-3">
               <span id="stage-label" class="text-3xl font-bold tracking-tight">

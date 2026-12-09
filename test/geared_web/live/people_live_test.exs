@@ -107,12 +107,12 @@ defmodule GearedWeb.PeopleLiveTest do
     range = %{from: Date.to_iso8601(Date.add(to, -6)), to: Date.to_iso8601(to)}
 
     {:ok, view, _} = live(conn, ~p"/adoption?#{range}")
-    assert has_element?(view, "#habit", "28 days to #{Calendar.strftime(to, "%b %-d")}")
+    assert has_element?(view, "#habit", "4 weeks to #{Calendar.strftime(to, "%b %-d")}")
     assert has_element?(view, "#answer-text", "0 people used the agents")
     assert has_element?(view, ~s(#range-7d[href="/adoption?range=7d"]))
 
     {:ok, view, _} = live(conn, ~p"/adoption")
-    assert has_element?(view, "#habit", "last 28 days")
+    assert has_element?(view, "#habit", "last 4 weeks")
     assert has_element?(view, "#habit-line", "days on which each person worked")
     assert has_element?(view, "#habit-how summary", "How are stages counted?")
     assert has_element?(view, "#habit-how", "An active day has a human prompt")

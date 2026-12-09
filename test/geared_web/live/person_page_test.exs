@@ -82,7 +82,7 @@ defmodule GearedWeb.PersonPageTest do
            |> render()
            |> LazyHTML.from_fragment()
            |> LazyHTML.text() =~
-             ~r/^\s*Ana is in the tried stage, with 1 active day in the last 28 days\./
+             ~r/^\s*Ana is in the tried stage, with 1 active day in the last 4 weeks\./
 
     # deploy is installed and did not run. review ran.
     assert has_element?(view, "#skill-deploy-unused", "Not used")
@@ -183,7 +183,7 @@ defmodule GearedWeb.PersonPageTest do
     assert has_element?(
              view,
              "#answer-text",
-             "Bo is in the tried stage, with 1 active day in the 28 days to #{Calendar.strftime(to, "%b %-d")}."
+             "Bo is in the tried stage, with 1 active day in the 4 weeks to #{Calendar.strftime(to, "%b %-d")}."
            )
   end
 end
