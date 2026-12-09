@@ -162,6 +162,11 @@ defmodule GearedWeb.SessionsLiveTest do
     assert has_element?(view, "#session-small td", "claude-sonnet-5-5")
     refute has_element?(view, "#session-small span[title]")
 
+    # The answer starts with the cost of the model, as on its spend row,
+    # then gives the whole cost of its sessions.
+    assert has_element?(view, "#answer-text", "claude-sonnet-5-5 cost $1.50 in 2 sessions")
+    assert has_element?(view, "#answer-text", "These sessions cost $6.50 in all.")
+
     # The CSV has the same column.
     range = GearedWeb.DateRange.parse(%{}, "30d")
     access = %{teams: :all, chosen_teams: nil, person: nil, agent: nil, visible: :all}

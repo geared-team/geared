@@ -128,12 +128,18 @@ defmodule Geared.Analytics.Delivery do
   @doc """
   The sessions of a repository, for the sessions list: the sessions with
   a commit or a pull request link in `repo`, and the sessions without them
-  that started in `repo`.
+  that started in `repo`. Returns a map of each session to its part of the
+  cost of the repository, as in `cost_split/2`: its cost split evenly
+  across its repositories (nil without a cost).
   """
-  def repo_session_ids(filters, repo) do
-    ids = filters |> sessions() |> Map.keys()
+  def repo_session_costs(filters, repo) do
+    sessions = sessions(filters)
+    ids = Map.keys(sessions)
     {work, start} = session_repos(commits(ids), links(ids), starts(ids))
-    for {id, r} <- work ++ start, r == repo, uniq: true, do: id
+    pairs = Enum.uniq(work ++ start)
+    repos = Enum.frequencies_by(pairs, &elem(&1, 0))
+    costs = costs(sessions, :cost)
+    for {id, ^repo} <- pairs, into: %{}, do: {id, costs[id] && costs[id] / repos[id]}
   end
 
   @doc """

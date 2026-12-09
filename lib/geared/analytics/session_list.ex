@@ -14,7 +14,7 @@ defmodule Geared.Analytics.SessionList do
   - Model: the main model, the model of the session with the most cost in
     the window, or with the most requests when no request has a price.
     `other_models` are the other models of the session in the same order.
-    The sessions of a model filter (`Geared.Analytics.model_sessions/2`)
+    The sessions of a model filter (`Geared.Analytics.model_session_costs/2`)
     have a request on that model, so it can be one of the other models.
   - Mode: `interactive` or `autonomous` (`Geared.Analytics.Modes`).
   - Outcome: `pull_request` with a linked pull request, else `commit` with
@@ -23,6 +23,10 @@ defmodule Geared.Analytics.SessionList do
     module that made the count (a drill link, `GearedWeb.SessionsLive`).
     A main session is in the list when it or one of its subagent threads
     is in the list.
+  - `shares`: the part of the cost of each main session that a drill
+    link counts, when its dimension splits the cost of a session (a model
+    or a repository). `share` is the sum of the parts of the sessions in
+    the list, so it is the number of the link.
   """
 
   alias Geared.Rollups
@@ -37,17 +41,21 @@ defmodule Geared.Analytics.SessionList do
 
   - `mode` and `outcome`: nil for all.
   - `sessions`: a list of session IDs, or nil for all.
+  - `shares`: a map of main session IDs to costs, or nil.
   - `sort` (a column, default `started`) and `dir` (`asc` or `desc`). A
     session without a value sorts last, and the session ID breaks ties.
   - `limit` (nil for all rows) and `offset`.
 
-  Returns the `rows`, the `total` count of the sessions, their `cost` and
-  the part of it that is `estimated` from tokens and list prices. Each
-  row has its `cost` and `estimated` too.
+  Returns the `rows`, the `total` count of the sessions, their `cost`, the
+  part of it that is `estimated` from tokens and list prices, and the sum
+  of their `shares` as `share` (nil without one). Each row has its `cost`
+  and `estimated` too.
   """
   def list(filters, opts \\ []) do
     sort = if opts[:sort] in @sorts, do: opts[:sort], else: "started"
     dir = if opts[:dir] == "asc", do: "ASC", else: "DESC"
+
+    {share_ids, share_costs} = Enum.unzip(opts[:shares] || %{})
 
     rows =
       Rollups.all(
@@ -77,6 +85,8 @@ defmodule Geared.Analytics.SessionList do
         ), l AS MATERIALIZED (
           SELECT session_id, count(DISTINCT data->>'url') AS prs FROM events
           WHERE kind = 'pull_request' GROUP BY session_id
+        ), s AS (
+          SELECT * FROM unnest($15::text[], $16::float8[]) AS s(session_id, share)
         ), x AS (
           SELECT g.session_id, g.started,
             (g.started AT TIME ZONE 'UTC') AT TIME ZONE $13 AS started_local,
@@ -87,12 +97,12 @@ defmodule Geared.Analytics.SessionList do
             coalesce(h.human, 0) AS human, g.cost, g.estimated, g.commits,
             coalesce(l.prs, 0) AS pull_requests,
             CASE WHEN l.prs > 0 THEN 'pull_request' WHEN g.commits > 0 THEN 'commit'
-              ELSE 'no_commit' END AS outcome
+              ELSE 'no_commit' END AS outcome, s.share
           FROM g LEFT JOIN h USING (session_id) LEFT JOIN l USING (session_id)
-            LEFT JOIN m USING (session_id)
+            LEFT JOIN m USING (session_id) LEFT JOIN s USING (session_id)
         )
         SELECT *, count(*) OVER () AS total, sum(cost) OVER () AS total_cost,
-          sum(estimated) OVER () AS total_estimated FROM x
+          sum(estimated) OVER () AS total_estimated, sum(share) OVER () AS total_share FROM x
         WHERE ($9::text IS NULL OR mode = $9) AND ($10::text IS NULL OR outcome = $10)
         ORDER BY #{sort} #{dir} NULLS LAST, session_id
         LIMIT $11 OFFSET $12
@@ -103,23 +113,27 @@ defmodule Geared.Analytics.SessionList do
           opts[:limit],
           opts[:offset] || 0,
           Geared.Analytics.timezone(),
-          opts[:sessions]
+          opts[:sessions],
+          share_ids,
+          share_costs
         ],
         also: [spans: "session_spans", models: "session_hour_models"]
       )
 
-    first = List.first(rows, %{total: 0, total_cost: nil, total_estimated: nil})
+    first =
+      List.first(rows, %{total: 0, total_cost: nil, total_estimated: nil, total_share: nil})
 
     %{
       rows:
         Enum.map(rows, fn r ->
           r
-          |> Map.drop([:total, :total_cost, :total_estimated])
+          |> Map.drop([:total, :total_cost, :total_estimated, :total_share, :share])
           |> Map.update!(:started, &DateTime.from_naive!(&1, "Etc/UTC"))
         end),
       total: first.total,
       cost: first.total_cost,
-      estimated: first.total_estimated
+      estimated: first.total_estimated,
+      share: first.total_share
     }
   end
 end

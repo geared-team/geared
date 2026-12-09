@@ -14,6 +14,13 @@ defmodule GearedWeb.SessionsLive do
   rows of that count (`drilled/2`). A drill from failures or approvals
   opens each session with only its failed calls and approvals
   (`?only=failed` of `GearedWeb.SessionLive`).
+
+  A model or a repository splits the cost of a session, so the cost of
+  its sessions can be more than the cost on its spend row. A drill with one
+  of them gets the part of each session too, and the answer starts with
+  the cost on the row, then the whole cost of the sessions. With two of
+  them, the rollups do not have the cost of the pair, and the answer has
+  only the whole cost.
   """
 
   use GearedWeb, :live_view
@@ -82,15 +89,21 @@ defmodule GearedWeb.SessionsLive do
   defp table(params), do: Table.params(params, columns(), {"started", "desc"})
 
   defp options(filters, params) do
+    {sessions, shared} = drilled(filters, params)
+
     [
       mode: if(params["mode"] in SessionList.modes(), do: params["mode"]),
       outcome: if(params["outcome"] in SessionList.outcomes(), do: params["outcome"]),
-      sessions: drilled(filters, params)
+      sessions: sessions,
+      shares: shared && shared.costs,
+      shared: shared && shared.name
     ]
   end
 
-  # The sessions of the drill dimensions of `params`, or nil without one.
-  # Several dimensions give the sessions in all of them.
+  # The sessions of the drill dimensions of `params` (nil without one) and
+  # the split dimension: `%{name, costs}` with the part of the cost of each
+  # session, nil without exactly one. Several dimensions give the sessions
+  # in all of them. A split dimension gives a map of sessions to costs.
   defp drilled(filters, params) do
     sources = [
       {"skill", &Skills.session_ids(filters, &1)},
@@ -105,17 +118,26 @@ defmodule GearedWeb.SessionsLive do
          GearedWeb.ToolFailuresLive.scope(tool_scope(params)),
          &1
        )},
-      {"model", &Analytics.model_sessions(filters, &1)},
-      {"repo", &Delivery.repo_session_ids(filters, &1)}
+      {"model", &Analytics.model_session_costs(filters, &1)},
+      {"repo", &Delivery.repo_session_costs(filters, &1)}
     ]
 
-    sets = for {key, ids} <- sources, value = blank(params[key]), do: MapSet.new(ids.(value))
+    drills = for {key, f} <- sources, value = blank(params[key]), do: {value, f.(value)}
 
-    case sets do
-      [] -> nil
-      [first | rest] -> rest |> Enum.reduce(first, &MapSet.intersection/2) |> MapSet.to_list()
+    sessions =
+      case Enum.map(drills, fn {_, found} -> MapSet.new(ids(found)) end) do
+        [] -> nil
+        [first | rest] -> rest |> Enum.reduce(first, &MapSet.intersection/2) |> MapSet.to_list()
+      end
+
+    case for {name, costs} <- drills, is_map(costs), do: {name, costs} do
+      [{name, costs}] -> {sessions, %{name: name, costs: costs}}
+      _none_or_two -> {sessions, nil}
     end
   end
+
+  defp ids(costs) when is_map(costs), do: Map.keys(costs)
+  defp ids(ids), do: ids
 
   # The failures of an error kind are those of the tool or the MCP server
   # of the same link.
@@ -160,6 +182,7 @@ defmodule GearedWeb.SessionsLive do
       assign(socket,
         rows: page.rows,
         cost: page.cost,
+        share: page.share && %{name: opts[:shared], cost: page.share},
         estimated: page.estimated,
         table: table,
         form:
@@ -198,7 +221,7 @@ defmodule GearedWeb.SessionsLive do
       </.page_header>
 
       <GearedWeb.PageAnswer.answer range={@range}>
-        {answer(@table.total, @cost, @range)}
+        {answer(@table.total, @cost, @share, @range)}
       </GearedWeb.PageAnswer.answer>
 
       <.form
@@ -260,12 +283,23 @@ defmodule GearedWeb.SessionsLive do
     """
   end
 
-  # The answer: the count and the cost of the sessions of the filters.
-  defp answer(total, nil, range),
+  # The answer: the count and the cost of the sessions of the filters. A
+  # drill with a split dimension starts with its cost, and gives the whole
+  # cost of the sessions when it is more.
+  defp answer(total, nil, _share, range),
     do: "#{count(total)} ran #{GearedWeb.PageAnswer.window_words(range)}, with no known cost."
 
-  defp answer(total, cost, range),
+  defp answer(total, cost, nil, range),
     do: "#{count(total)} cost #{usd(cost)} #{GearedWeb.PageAnswer.window_words(range)}."
+
+  defp answer(total, cost, share, range) do
+    start =
+      "#{share.name} cost #{usd(share.cost)} in #{count(total)} #{GearedWeb.PageAnswer.window_words(range)}."
+
+    if usd(cost) == usd(share.cost),
+      do: start,
+      else: start <> " These sessions cost #{usd(cost)} in all."
+  end
 
   defp count(1), do: "1 session"
   defp count(n), do: "#{Table.count(n)} sessions"

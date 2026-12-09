@@ -183,8 +183,8 @@ defmodule Geared.Analytics.DeliveryTest do
     hook("s2", "git commit -m x", "[main a07bb86] x")
     start.("s3", "git@gitlab.com:acme/tools.git")
 
-    assert Analytics.Delivery.repo_session_ids(@all, "acme/web") == ["s1"]
-    assert Analytics.Delivery.repo_session_ids(@all, "acme/api") == ["s2"]
+    assert Analytics.Delivery.repo_session_costs(@all, "acme/web") == %{"s1" => 2.0}
+    assert Analytics.Delivery.repo_session_costs(@all, "acme/api") == %{"s2" => 1.0}
 
     split = Analytics.Delivery.cost_split(@all, "repo").allocation
     rows = Map.new(split.rows, &{&1.name, &1})

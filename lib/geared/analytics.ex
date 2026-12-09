@@ -452,15 +452,20 @@ defmodule Geared.Analytics do
     )
   end
 
-  @doc "The main sessions with requests of `model`, as in the rows of `models/1`."
-  def model_sessions(filters, model) do
+  @doc """
+  The main sessions with requests of `model`, as in the rows of `models/1`,
+  as a map of each session to the cost of its requests of `model` (nil
+  without a priced request). The costs add up to the cost of the rows of
+  the model.
+  """
+  def model_session_costs(filters, model) do
     Rollups.all(
       "session_hour_models",
       filters,
-      "SELECT DISTINCT root AS id FROM rows WHERE model = $9",
+      "SELECT root AS id, sum(cost) AS cost FROM rows WHERE model = $9 GROUP BY root",
       [model]
     )
-    |> Enum.map(& &1.id)
+    |> Map.new(&{&1.id, &1.cost})
   end
 
   @doc """
