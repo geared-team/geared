@@ -7,6 +7,7 @@ defmodule GearedWeb.PeopleViz do
   - `stacked_area/1`: the agent and model mix of a team over time.
   - `sparkline/1`: the active days of each of the last weeks.
   - `share_dots/1`: the share of a person next to the team median.
+  - `week_grid/1`: the active people of each weekday and hour.
   """
 
   use Phoenix.Component
@@ -375,4 +376,168 @@ defmodule GearedWeb.PeopleViz do
 
   defp pct(nil), do: "not known"
   defp pct(share), do: "#{round(share * 100)}%"
+
+  @days ~w(Monday Tuesday Wednesday Thursday Friday Saturday Sunday)
+
+  @doc """
+  The typical week of `hours` (`Geared.Analytics.People.active_hours/2`):
+  for each weekday and local hour, the number of active people on an
+  average day of that weekday in the window from `since` to `until`
+  (local times). Returns `%{cells, peak, weekend}`: `cells` maps `{day,
+  hour}` (Monday is 1) to the average, `peak` is the busiest `{day, hour,
+  average}` or nil, and `weekend` is the share of the active hours of the
+  people on Saturday and Sunday.
+  """
+  def week_grid(hours, since, until) do
+    person_hours =
+      hours
+      |> Enum.map(fn {_team, person, t} -> {person, NaiveDateTime.truncate(t, :second)} end)
+      |> Enum.uniq()
+
+    last = NaiveDateTime.add(until, -1)
+
+    days =
+      Date.range(NaiveDateTime.to_date(since), NaiveDateTime.to_date(last), 1)
+      |> Enum.frequencies_by(&Date.day_of_week/1)
+
+    counts = Enum.frequencies_by(person_hours, fn {_p, t} -> {Date.day_of_week(t), t.hour} end)
+    cells = Map.new(counts, fn {{day, _hour} = key, n} -> {key, n / Map.fetch!(days, day)} end)
+    total = length(person_hours)
+    weekend = for {{day, _}, n} <- counts, day >= 6, reduce: 0, do: (sum -> sum + n)
+
+    %{
+      cells: cells,
+      peak:
+        cells
+        |> Enum.max_by(fn {key, v} -> {v, key} end, fn -> nil end)
+        |> then(fn
+          nil -> nil
+          {{day, hour}, v} -> {day, hour, v}
+        end),
+      weekend: if(total > 0, do: weekend / total, else: 0.0)
+    }
+  end
+
+  @doc "The headline of `week_grid/1`."
+  def week_text(%{peak: nil}), do: nil
+
+  def week_text(%{peak: {day, hour, v}, weekend: weekend}) do
+    "The busiest hour is #{day_name(day)} at #{hour}h, with #{one(v)} active people on average. " <>
+      "Weekends have #{percent(weekend)} of the active hours."
+  end
+
+  defp percent(share) when share > 0 and share < 0.005, do: "less than 1%"
+  defp percent(share), do: "#{round(share * 100)}%"
+
+  defp day_name(day), do: Enum.at(@days, day - 1)
+  defp one(v), do: :erlang.float_to_binary(v * 1.0, decimals: 1)
+
+  @doc """
+  A grid of the typical week: a row for each weekday, a column for each
+  local hour. The darker the cell, the more people are active in that
+  hour on an average day.
+  """
+  attr :id, :string, required: true
+  attr :grid, :map, required: true, doc: "from `week_grid/3`"
+
+  def week_grid(assigns) do
+    {left, top, cell, gap} = {44, 18, 30, 2}
+
+    peak =
+      case assigns.grid.peak,
+        do: (
+          nil -> 1
+          {_, _, v} -> v
+        )
+
+    cells =
+      for day <- 1..7, hour <- 0..23 do
+        v = Map.get(assigns.grid.cells, {day, hour}, 0)
+
+        %{
+          x: left + hour * (cell + gap),
+          y: top + (day - 1) * (22 + gap),
+          v: v,
+          opacity: if(v > 0, do: Float.round(0.12 + 0.88 * v / peak, 2)),
+          title: "#{day_name(day)} #{hour}h: #{one(v)} active people on average"
+        }
+      end
+
+    assigns =
+      assign(assigns,
+        cells: cells,
+        cell: cell,
+        width: left + 24 * (cell + gap),
+        height: top + 7 * 24 + 4,
+        left: left,
+        top: top,
+        rows: Enum.map(1..7, &{&1, String.slice(day_name(&1), 0, 3), top + (&1 - 1) * 24 + 15}),
+        hours: for(h <- 0..23//3, do: {h, left + h * (cell + gap) + cell / 2})
+      )
+
+    ~H"""
+    <div id={@id}>
+      <GearedWeb.Charts.switch id={@id}>
+        <:chart>
+          <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
+            <text
+              :for={{h, hx} <- @hours}
+              x={hx}
+              y={@top - 6}
+              text-anchor="middle"
+              font-size="9"
+              class="fill-muted-foreground"
+            >
+              {h}h
+            </text>
+            <text
+              :for={{_day, label, ty} <- @rows}
+              x={@left - 8}
+              y={ty}
+              text-anchor="end"
+              font-size="10"
+              class="fill-muted-foreground"
+            >
+              {label}
+            </text>
+            <rect
+              :for={c <- @cells}
+              x={c.x}
+              y={c.y}
+              width={@cell}
+              height="22"
+              rx="3"
+              class={if c.opacity, do: "stroke-card", else: "fill-muted"}
+              style={c.opacity && "fill: var(--chart-2); fill-opacity: #{c.opacity}"}
+              data-step
+            >
+              <title>{c.title}</title>
+            </rect>
+          </svg>
+        </:chart>
+        <:table>
+          <thead>
+            <tr>
+              <GearedWeb.Charts.th csv="Weekday">Weekday</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th :for={h <- 0..23} csv={"#{h}h"} right>{h}h</GearedWeb.Charts.th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={day <- 1..7}>
+              <GearedWeb.Charts.td csv={day_name(day)}>{day_name(day)}</GearedWeb.Charts.td>
+              <GearedWeb.Charts.td
+                :for={h <- 0..23}
+                csv={Map.get(@grid.cells, {day, h}, 0)}
+                places={2}
+                right
+              >
+                {one(Map.get(@grid.cells, {day, h}, 0))}
+              </GearedWeb.Charts.td>
+            </tr>
+          </tbody>
+        </:table>
+      </GearedWeb.Charts.switch>
+    </div>
+    """
+  end
 end

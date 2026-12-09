@@ -88,8 +88,18 @@ defmodule Geared.Analytics.People do
   for each team, person and local date. A person who worked for two teams
   on one day has the day in both teams.
   """
-  def active_days(filters, tz) do
-    local = &"((#{&1} AT TIME ZONE 'UTC') AT TIME ZONE $9)::date"
+  def active_days(filters, tz), do: active(filters, tz, &"(#{&1})::date")
+
+  @doc """
+  The active hours in the filters, as `active_days/2` but with the start of
+  each local hour, a `NaiveDateTime`, in place of the date.
+  """
+  def active_hours(filters, tz), do: active(filters, tz, &"date_trunc('hour', #{&1})")
+
+  # A person is active at a time with a human prompt or an approval by
+  # hand. `at` turns the local time into the date or the hour.
+  defp active(filters, tz, at) do
+    local = &at.("((#{&1} AT TIME ZONE 'UTC') AT TIME ZONE $9)")
 
     prompts =
       Rollups.all(

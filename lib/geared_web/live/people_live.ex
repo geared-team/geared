@@ -34,7 +34,17 @@ defmodule GearedWeb.PeopleLive do
 
   alias Geared.{Accounts, Activity, Analytics, Annotations}
   alias Geared.Analytics.{Outcomes, People, Practices, Skills, Stages, Timeline}
-  alias GearedWeb.{Answers, Charts, DeliveryViz, Filters, PageAnswer, PeopleSections, Table}
+
+  alias GearedWeb.{
+    Answers,
+    Charts,
+    DeliveryViz,
+    Filters,
+    PageAnswer,
+    PeopleSections,
+    PeopleViz,
+    Table
+  }
 
   @impl true
   def mount(_params, _session, socket) do
@@ -186,6 +196,7 @@ defmodule GearedWeb.PeopleLive do
     practices = Task.async(fn -> Practices.by_person(filters) end)
     timeline = Task.async(fn -> if teams?, do: Timeline.teams(filters) end)
     merged = Task.async(fn -> merged_lanes(filters) end)
+    week = Task.async(fn -> week_grid(filters) end)
     p = Analytics.people(filters)
     adoption = Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team}))
     filter = people_filter(socket.assigns.params, filters, adoption)
@@ -233,6 +244,7 @@ defmodule GearedWeb.PeopleLive do
         |> Task.await(:infinity)
         |> laid(all_numbers, if(teams?, do: Map.new(p.people, &{&1.person, &1.team}))),
       team_colors: team_colors(socket.assigns.known_teams),
+      week: Task.await(week, :infinity),
       max: %{
         "deliveries" => numbers |> Enum.map(& &1.deliveries) |> Enum.max(fn -> 0 end),
         "hours" => numbers |> Enum.map(& &1.human_hours) |> Enum.max(fn -> 0 end)
@@ -261,6 +273,15 @@ defmodule GearedWeb.PeopleLive do
 
     merges = Enum.frequencies_by(changes, &DeliveryViz.bucket_of(&1.local, frame.bucket))
     Map.merge(frame, %{changes: changes, buckets: buckets, spend: spend, merges: merges})
+  end
+
+  # The typical week of the active hours of the people in the window.
+  defp week_grid(filters) do
+    [since, until] = Analytics.local_times([filters.since, filters.until])
+
+    filters
+    |> People.active_hours(Analytics.timezone())
+    |> PeopleViz.week_grid(since, until)
   end
 
   defp laid(merged, numbers, team_of) do
@@ -375,6 +396,19 @@ defmodule GearedWeb.PeopleLive do
             <span :if={@merged.laid.kind == :teams}>A click on a team shows its people.</span>
             <span :if={@merged.markers != []}>The dashed lines are changes from the Changes page.</span>
           </p>
+        </div>
+      </.card>
+
+      <.card id="busy-week" title="Busiest times of the week">
+        <.empty :if={!@week.peak} range={@range}>Nobody was active in this range.</.empty>
+        <div :if={@week.peak}>
+          <p id="busy-week-headline" class="mb-1 max-w-4xl text-base font-medium text-balance">
+            {PeopleViz.week_text(@week)}
+          </p>
+          <p class="mb-2 text-xs text-muted-foreground">
+            Each cell is the number of people with a human prompt or an approval by hand in that hour, on an average day of that weekday in this range. The times are in {Analytics.timezone()}.
+          </p>
+          <PeopleViz.week_grid id="chart-busy-week" grid={@week} />
         </div>
       </.card>
 

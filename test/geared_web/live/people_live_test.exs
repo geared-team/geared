@@ -43,6 +43,12 @@ defmodule GearedWeb.PeopleLiveTest do
     assert has_element?(adoption, "#habit-none", "No roster")
   end
 
+  test "the adoption page shows the busiest hour of the week", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/adoption")
+    assert has_element?(view, "#busy-week-headline", "The busiest hour is")
+    assert has_element?(view, "#chart-busy-week-table tbody tr", "Sunday")
+  end
+
   test "one person shows their numbers, with one row for everyone without teams", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#answer-text", "1 person used the agents in the last 30 days.")
