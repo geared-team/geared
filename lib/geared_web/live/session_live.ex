@@ -28,7 +28,14 @@ defmodule GearedWeb.SessionLive do
   def handle_params(%{"id" => id} = params, _uri, socket) do
     only = if params["only"] == "failed", do: :failed
     socket = assign(socket, only: only)
-    authorize(socket, params, :person, &load(&1, id, page_number(params["page"])))
+    # Who may see a session decides, not the team filter of the URL: the
+    # team only goes on to the menu (`GearedWeb.Layouts.app/1`).
+    authorize(
+      socket,
+      Map.delete(params, "team"),
+      :person,
+      &load(&1, id, page_number(params["page"]))
+    )
   end
 
   # The same message for a session that does not exist and for a session
@@ -87,7 +94,7 @@ defmodule GearedWeb.SessionLive do
     end
   end
 
-  defp person_path(person, range), do: ~p"/people/#{person}?#{DateRange.query(range)}"
+  defp person_path(person, range), do: ~p"/people/#{person}?#{Filters.page_query(range)}"
 
   defp short_name(person), do: person |> String.split("@") |> hd()
 
@@ -95,8 +102,8 @@ defmodule GearedWeb.SessionLive do
   defp page_path(id, range, only, page) do
     query =
       range
-      |> DateRange.query()
-      |> Map.merge(%{only: only && "failed", page: if(page > 1, do: page)})
+      |> Filters.page_query()
+      |> Map.merge(%{"only" => only && "failed", "page" => if(page > 1, do: page)})
       |> Enum.reject(fn {_k, v} -> is_nil(v) end)
 
     ~p"/sessions/#{id}?#{query}"
@@ -142,7 +149,7 @@ defmodule GearedWeb.SessionLive do
           <.button
             :if={!@session.person}
             id="session-back"
-            navigate={~p"/?#{DateRange.query(@range)}"}
+            navigate={Filters.nav_path("/", @range.query)}
             variant="ghost"
           >
             <.icon name="hero-arrow-left-micro" class="size-4" /> Home

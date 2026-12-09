@@ -90,8 +90,8 @@ defmodule GearedWeb.SessionsLiveTest do
     assert_patch(view, ~p"/sessions?outcome=no_commit&range=7d&team=web")
     assert row_ids(view) == ["session-w2"]
 
-    assert has_element?(view, ~s(#session-w2 a[href="/sessions/w2?range=7d"]))
-    assert has_element?(view, ~s(#session-w2 a[href="/people/bo%40acme.com?range=7d"]))
+    assert has_element?(view, ~s(#session-w2 a[href="/sessions/w2?range=7d&team=web"]))
+    assert has_element?(view, ~s(#session-w2 a[href="/people/bo%40acme.com?range=7d&team=web"]))
     assert has_element?(view, "#session-w2", "No commit")
 
     {:ok, view, _html} = live(conn, ~p"/sessions?outcome=commit")
@@ -176,6 +176,21 @@ defmodule GearedWeb.SessionsLiveTest do
 
     model = Enum.find(columns, &(&1.key == "model"))
     assert Enum.map(rows, model.csv) == ["claude-opus-5-5", "claude-sonnet-5-5"]
+  end
+
+  test "a session keeps the team of the list on its links, also for a session of another team",
+       %{conn: conn} do
+    team_fixture("web")
+    team_fixture("api")
+    sessions("web", [{"w1", "ana@acme.dev", 1.0}])
+
+    {:ok, list, _html} = live(conn, ~p"/sessions?range=7d&team=web")
+    assert has_element?(list, ~s(#session-w1 a[href="/sessions/w1?range=7d&team=web"]))
+
+    # The team of the URL does not hide a session of another team.
+    {:ok, view, _html} = live(conn, ~p"/sessions/w1?range=7d&team=api")
+    assert has_element?(view, "#answer-text", "cost $1.00")
+    assert has_element?(view, ~s(#nav-link-adoption[href="/adoption?range=7d&team=api"]))
   end
 
   test "the answer of a drill says what its sessions have in common", %{conn: conn} do

@@ -351,7 +351,8 @@ defmodule GearedWeb.SessionsLive do
   attr :session_query, :map, default: %{}, doc: "more params of the session links"
 
   def sessions_table(assigns) do
-    assigns = assign(assigns, columns: table_columns(), query: DateRange.query(assigns.range))
+    assigns =
+      assign(assigns, columns: table_columns(), query: Filters.page_query(assigns.range))
 
     ~H"""
     <div class="overflow-x-auto">

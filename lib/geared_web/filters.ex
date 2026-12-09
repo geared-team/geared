@@ -45,11 +45,25 @@ defmodule GearedWeb.Filters do
   dimensions, the sort and the tab of the current page do not go along.
   """
   def nav_path(path, query) do
-    case Map.take(query, @page_filters) do
+    case page_query(query) do
       carried when carried == %{} -> path
       carried -> path <> "?" <> URI.encode_query(carried)
     end
   end
+
+  @doc """
+  The page filters of a page with `range`, for its links: the window of
+  the range, also the default one, and the team, the person and the agent
+  of its URL.
+  """
+  def page_query(%DateRange{} = range) do
+    range.query
+    |> page_query()
+    |> Map.drop(~w(range from to))
+    |> Map.merge(Map.new(DateRange.query(range), fn {k, v} -> {to_string(k), v} end))
+  end
+
+  def page_query(query) when is_map(query), do: Map.take(query, @page_filters)
 
   @doc """
   Whether `link` opens the page at `path` as it is: the same path, and
