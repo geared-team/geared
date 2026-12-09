@@ -22,7 +22,11 @@ defmodule GearedWeb.DeliveryLive do
   page. The repository switch and the dimensions of a drill link narrow
   the pull request table, and only the table: `slip` keeps the pull
   requests through one step of `Geared.Analytics.SlipFlow`, and `repo`
-  one repository. The export reads the same rows (`export/3`).
+  one repository. `delivered` lists the pull requests of Delivered
+  (`Geared.Analytics.Overview.delivered_urls/1`) in place of the pull
+  requests with a link in the range, so the table has a row for each
+  delivery, also one that a session linked before the range. The export
+  reads the same rows (`export/3`).
 
   A member sees the pull requests of the org without the sessions or the
   name of a person. Admins and leads see everything.
@@ -36,7 +40,7 @@ defmodule GearedWeb.DeliveryLive do
   alias Geared.Analytics.{SlipFlow, Trim}
   alias GearedWeb.{Answers, CostViz, Freshness, Leverage, Metrics, Table}
 
-  @dims ~w(slip repo)
+  @dims ~w(slip repo delivered)
 
   @doc "The columns of the pull request table and of its CSV export."
   def columns do
@@ -65,7 +69,7 @@ defmodule GearedWeb.DeliveryLive do
 
   @doc "All pull requests of the page for `params`, for the CSV export."
   def export(range, access, params) do
-    rows = range |> filters(access) |> Analytics.outcomes() |> Map.fetch!(:rows)
+    rows = table_rows(range, access, params) || Analytics.outcomes(filters(range, access)).rows
     rows = drilled(rows, SlipFlow.flows(rows), params)
     {:ok, "pull-requests", columns(), Table.sort(rows, table(params), columns())}
   end
@@ -81,6 +85,15 @@ defmodule GearedWeb.DeliveryLive do
         is_nil(repo) or row.repo == repo,
         do: row
   end
+
+  # The rows of the deliveries for the `delivered` dimension, or nil. The
+  # deliveries have the window of the home page, as the answer.
+  defp table_rows(range, access, %{"delivered" => "1"}) do
+    urls = range |> DateRange.filters(access) |> Analytics.delivered_urls()
+    Analytics.outcomes(filters(range, access), urls).rows
+  end
+
+  defp table_rows(_range, _access, _params), do: nil
 
   defp table(params), do: Table.params(params, columns(), {"opened", "desc"})
 
@@ -148,6 +161,7 @@ defmodule GearedWeb.DeliveryLive do
         waste: fn -> Analytics.waste(home_filters) end,
         delivery: fn -> Analytics.delivery(filters) end,
         outcomes: fn -> Analytics.outcomes(filters) end,
+        table_rows: fn -> table_rows(range, access, socket.assigns.drill) end,
         priced: fn -> Analytics.priced(filters) end,
         agents: fn -> Analytics.agents() end,
         synced: fn -> Freshness.pull_requests() end
@@ -155,11 +169,11 @@ defmodule GearedWeb.DeliveryLive do
 
     %{period: period, outcomes: o} = data
     total = period.overview.total
-    flows = SlipFlow.flows(o.rows)
+    table_rows = data.table_rows || o.rows
 
     {rows, table} =
-      o.rows
-      |> drilled(flows, socket.assigns.drill)
+      table_rows
+      |> drilled(SlipFlow.flows(table_rows), socket.assigns.drill)
       |> Table.sort(socket.assigns.table, columns())
       |> Table.slice(socket.assigns.table)
 
@@ -555,10 +569,14 @@ defmodule GearedWeb.DeliveryLive do
   defp dims, do: @dims
 
   # The chip labels of the drill dimensions: the label of the step of
-  # `SlipFlow`.
+  # `SlipFlow`, and the deliveries.
   defp labels(query) do
     slip = query["slip"]
-    %{{"slip", slip} => if(slip in SlipFlow.node_keys(), do: SlipFlow.node_label(slip))}
+
+    %{
+      {"slip", slip} => if(slip in SlipFlow.node_keys(), do: SlipFlow.node_label(slip)),
+      {"delivered", "1"} => "Merged in this range"
+    }
   end
 
   # The sessions list has the rows of these funnel steps. The commits of

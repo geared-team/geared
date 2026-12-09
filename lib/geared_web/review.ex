@@ -33,9 +33,9 @@ defmodule GearedWeb.Review do
 
   # The list behind each metric: the page and the clicked dimension.
   @targets %{
-    leverage: {"/delivery#pull-requests", slip: "merged"},
-    interactive_deliveries: {"/delivery#pull-requests", slip: "merged"},
-    deliveries: {"/delivery#pull-requests", slip: "merged"},
+    leverage: {"/delivery#pull-requests", delivered: "1"},
+    interactive_deliveries: {"/delivery#pull-requests", delivered: "1"},
+    deliveries: {"/delivery#pull-requests", delivered: "1"},
     human_hours: {"/attention", []},
     cost_per_change: {"/sessions", []},
     spend: {"/sessions", []},
@@ -150,7 +150,7 @@ defmodule GearedWeb.Review do
   # The base counts next to a value: the data always shows.
   defp detail(:leverage, r),
     do:
-      "#{count(r.deliveries - r.autonomous_deliveries, "change", "changes")} in #{Metrics.hours(r.human_hours)}"
+      "#{count(r.deliveries - r.autonomous_deliveries, "interactive change", "interactive changes")} in #{Metrics.hours(r.human_hours)}"
 
   defp detail(:cost_per_change, r),
     do: "#{Format.usd(r.spend)} for #{count(r.deliveries, "change", "changes")}"

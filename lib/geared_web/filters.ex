@@ -25,6 +25,7 @@ defmodule GearedWeb.Filters do
     "skill" => "Skill",
     "approval" => "Approved by hand",
     "tool_error" => "Tool errors",
+    "delivered" => "Delivered",
     "error_kind" => "Error kind",
     "tool" => "Tool",
     "mcp_server" => "MCP server",

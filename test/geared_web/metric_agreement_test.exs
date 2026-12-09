@@ -225,7 +225,9 @@ defmodule GearedWeb.MetricAgreementTest do
 
     # The interactive changes of the ratio on home and the autonomous
     # changes of the attention flow add up to the delivered changes.
-    interactive = number(text(home, "#total-deliveries-leverage"), ~r/([\d,]+) changes? in/)
+    interactive =
+      number(text(home, "#total-deliveries-leverage"), ~r/([\d,]+) interactive changes? in/)
+
     autonomous = number(text(attention, "#attention-autonomous"), ~r/with ([\d,]+) delivered/)
     assert interactive + autonomous == deliveries
 
@@ -239,7 +241,7 @@ defmodule GearedWeb.MetricAgreementTest do
     # The ratios under the totals show the values and base counts of the
     # metrics.
     leverage = text(home, "#total-deliveries-leverage")
-    assert leverage =~ "#{interactive} changes"
+    assert leverage =~ "#{interactive} interactive changes"
     [value] = Regex.run(~r/[\d.]+ \/ h/, leverage)
     assert copied(home, :leverage) =~ value
     assert text(home, "#total-spend-cost_per_change") =~ "for #{deliveries} changes"

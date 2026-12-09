@@ -224,6 +224,16 @@ defmodule Geared.Analytics.Overview do
     |> Repo.all()
   end
 
+  @doc """
+  The URLs of the deliveries of `overview/1`: the pull requests that it
+  counts as Delivered, with the same team and person rules.
+  """
+  def delivered_urls(filters) do
+    delivered = linked_prs(filters, :merged_at)
+    teams = session_teams(Enum.map(delivered, & &1.session_id), filters)
+    delivered |> with_team(filters, teams) |> Enum.map(& &1.url)
+  end
+
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
   def total_spend(filters), do: filters |> spend() |> Map.values() |> Enum.sum()
 

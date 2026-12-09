@@ -25,8 +25,8 @@ defmodule Geared.Analytics.Outcomes do
   alias Geared.Activity.Event
   alias Geared.Outcomes.PullRequest
 
-  def outcomes(filters) do
-    %{links: links, pairs: pairs, costs: costs, prs: prs} = agent_links(filters)
+  def outcomes(filters, urls \\ nil) do
+    %{links: links, pairs: pairs, costs: costs, prs: prs} = agent_links(filters, urls)
     cost = split_cost(pairs, costs)
 
     rows =
@@ -57,15 +57,18 @@ defmodule Geared.Analytics.Outcomes do
     }
   end
 
-  # The agent pull requests with a link in the window: every link of them
-  # (`links`), the `{session, url}` pairs, the cost of each linked session
-  # and the synced pull requests by URL.
-  defp agent_links(filters) do
-    in_window =
-      from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
-      |> scope(filters)
-      |> Repo.all()
-      |> MapSet.new()
+  # The agent pull requests with a link in the window, or the pull requests
+  # of `urls`: every link of them (`links`), the `{session, url}` pairs, the
+  # cost of each linked session and the synced pull requests by URL.
+  defp agent_links(filters, nil) do
+    from(e in Event, where: e.kind == "pull_request", select: fragment("?->>'url'", e.data))
+    |> scope(filters)
+    |> Repo.all()
+    |> then(&agent_links(filters, &1))
+  end
+
+  defp agent_links(_filters, urls) do
+    in_window = MapSet.new(urls)
 
     links = Enum.filter(links(), &MapSet.member?(in_window, &1.url))
 

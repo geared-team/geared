@@ -131,13 +131,67 @@ defmodule GearedWeb.DrillTest do
     assert has_element?(kinds, "#tool-failures", "3 failures")
   end
 
+  # Agent pull request `n` of acme/web: a session links it at `linked`,
+  # and it merges at `merged` (nil: still open).
+  defp linked_pr(n, linked, merged) do
+    url = "https://github.com/acme/web/pull/#{n}"
+
+    Geared.Ingest.hook(
+      %{
+        "session_id" => "p#{n}",
+        "tool_use_id" => "t-p#{n}",
+        "tool_input" => %{"command" => "gh pr create --fill"},
+        "tool_response" => %{"stdout" => url}
+      },
+      %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-repo" => "git@github.com:acme/web.git",
+        "x-geared-time" => "#{DateTime.to_unix(linked, :millisecond)}"
+      }
+    )
+
+    Geared.Fixtures.pull_request!(%{
+      url: url,
+      repo: "acme/web",
+      number: n,
+      state: if(merged, do: "merged", else: "open"),
+      additions: 10,
+      opened_at: DateTime.add(linked, -7200),
+      merged_at: merged,
+      synced_at: DateTime.utc_now(:second)
+    })
+  end
+
+  test "the Delivered link of a past range lists the pull requests merged in it", %{conn: conn} do
+    now = DateTime.utc_now(:second)
+    day = 86_400
+    # Linked before the range and merged inside: a delivery of the range.
+    linked_pr(1, DateTime.add(now, -12 * day), DateTime.add(now, -6 * day))
+    # Linked inside the range and merged after it: not a delivery of it.
+    linked_pr(2, DateTime.add(now, -6 * day), DateTime.add(now, -day))
+
+    from = Date.to_iso8601(Date.add(Date.utc_today(), -8))
+    to = Date.to_iso8601(Date.add(Date.utc_today(), -3))
+
+    {:ok, home, _html} = live(conn, ~p"/?from=#{from}&to=#{to}")
+    assert has_element?(home, "#total-deliveries-value", "1")
+
+    [href] =
+      home |> doc() |> LazyHTML.query("#total-deliveries-link") |> LazyHTML.attribute("href")
+
+    {:ok, table, _html} = live(conn, href)
+    assert pull_request_rows(table) == 1
+    assert has_element?(table, "#pull-requests", "acme/web#1")
+    refute has_element?(table, "#pull-requests", "acme/web#2")
+  end
+
   test "the Delivered count of the home page counts merged pull requests, without direct pushes",
        %{conn: conn} do
     now = DateTime.utc_now(:second)
     before_window = DateTime.add(now, -10 * 86_400)
 
     # Pull request 4 has its link before the 7 days, and merged inside
-    # them: a delivery of the window, not a row of the pull request table.
+    # them: a delivery of the window, and a row of its drill.
     for {n, state, linked} <- [
           {1, "merged", now},
           {2, "merged", now},
@@ -186,13 +240,13 @@ defmodule GearedWeb.DrillTest do
     {:ok, home, _html} = live(conn, ~p"/?range=7d")
     assert has_element?(home, "#total-deliveries-value", "3")
 
-    # The link of Delivered on home opens the merged agent pull requests.
+    # The link of Delivered on home opens the same 3 pull requests.
     [href] =
       home |> doc() |> LazyHTML.query("#total-deliveries-link") |> LazyHTML.attribute("href")
 
-    assert href =~ "slip=merged"
+    assert href =~ "delivered=1"
     {:ok, table, _html} = live(conn, href)
-    assert pull_request_rows(table) == 2
+    assert pull_request_rows(table) == 3
     assert has_element?(table, "#pull-request-filters-chips")
   end
 

@@ -169,7 +169,7 @@ defmodule Geared.Analytics do
 
   defdelegate session(session_id, filters, limit \\ 500, offset \\ 0, only \\ nil), to: Sessions
   defdelegate permissions(filters), to: Permissions
-  defdelegate outcomes(filters), to: Outcomes
+  defdelegate outcomes(filters, urls \\ nil), to: Outcomes
   defdelegate baseline(filters), to: Outcomes
   defdelegate delivery(filters), to: Delivery
   defdelegate overview(filters, human \\ nil), to: Overview
@@ -178,6 +178,7 @@ defmodule Geared.Analytics do
   defdelegate supervision(filters, human \\ nil), to: Supervision, as: :load
   defdelegate supervision_teams(rows), to: Supervision, as: :teams
   defdelegate total_spend(filters), to: Overview
+  defdelegate delivered_urls(filters), to: Overview
 
   @doc """
   The spend that never reached main of the window
