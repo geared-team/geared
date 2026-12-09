@@ -20,7 +20,9 @@ defmodule Geared.Analytics.Burn do
     the last 8 full weeks (all full weeks when there are fewer). The
     last part of the month that is shorter than a week takes the matching
     days of one more drawn week. Today counts with the share of the day
-    that is left. The median is the forecast, and the 10th to the 90th
+    that is left from the start of the current hour, as the spend comes
+    in hours (`Geared.Rollups`), so the forecast changes once an hour and
+    not on each load. The median is the forecast, and the 10th to the 90th
     percentile is the band. The seed is fixed, so the same data gives the
     same forecast.
   - Public holidays (`Geared.Holidays`): a drawn day goes to a day of the
@@ -124,7 +126,8 @@ defmodule Geared.Analytics.Burn do
 
     history = history_days(daily, clock.today)
     weeks = weeks(spend, clock.today, min(div(history, 7), @line_max))
-    left = max(DateTime.diff(clock.month_end, now), 0) / 86_400
+    hour = %{DateTime.truncate(now, :second) | minute: 0, second: 0}
+    left = max(DateTime.diff(clock.month_end, hour), 0) / 86_400
 
     %{
       days: days,

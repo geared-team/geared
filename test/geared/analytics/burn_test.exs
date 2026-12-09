@@ -149,6 +149,13 @@ defmodule Geared.Analytics.BurnTest do
     burn = Burn.build(Map.put(daily, ~D[2026-11-06], 5.0), clock, ~U[2026-11-20 12:00:00Z])
     assert burn.history_days == 14
     assert burn.forecast.weeks == 2
+
+    # The rest of today counts from the start of the hour, so a reload in
+    # the same hour gives the same forecast, and the next hour less.
+    later = Burn.build(Map.put(daily, ~D[2026-11-06], 5.0), clock, ~U[2026-11-20 12:59:59Z])
+    assert later.forecast.end == burn.forecast.end
+    next = Burn.build(Map.put(daily, ~D[2026-11-06], 5.0), clock, ~U[2026-11-20 13:00:00Z])
+    assert next.forecast.end < burn.forecast.end
   end
 
   test "the line through the weekly totals gives the next periods" do
