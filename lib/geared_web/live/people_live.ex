@@ -375,7 +375,7 @@ defmodule GearedWeb.PeopleLive do
               An active day has a human prompt in an interactive session or a permission prompt answered by hand. Agent work alone does not count. The stages count the active days of each person in the {Stages.window_text()} to the end of the range: {Stages.cuts_text()}.
             </p>
             <p>
-              Lapsed: active before, but not in these {Stages.window_text()}. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_text()}.
+              Lapsed: active before, but not in these {Stages.window_text()}. Not started: no active day in the stored data. When a holiday region is set, a public holiday without activity does not count as one of the {Stages.window_days()} days.
             </p>
             <p>
               Coverage: the people on the team roster in the regular or daily stage, divided by the roster. An admin sets the roster on the admin page. Only admins and leads see the names. Stage rules version {Stages.version()}.
