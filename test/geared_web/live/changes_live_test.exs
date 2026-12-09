@@ -222,6 +222,30 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(api, "#no-data-since")
   end
 
+  test "a change for a team that stopped inside the time after it has no verdict",
+       %{conn: conn} do
+    for team <- ~w(web api), do: {:ok, _} = Geared.Accounts.create_team(%{name: team})
+    now = DateTime.utc_now(:second)
+
+    # Both teams work every day for 30 days. api stops 5 days ago.
+    for day <- 0..30, {team, last} <- [{"web", 0}, {"api", 5}], day >= last do
+      at = DateTime.add(now, -day * 86_400 - 3600)
+      log("#{team}-#{day}", team, at, "api_request", [{"request_id", "r-#{team}-#{day}"}])
+    end
+
+    for team <- ~w(api web) do
+      change =
+        Geared.Repo.insert!(%Geared.Annotations.Annotation{
+          at: DateTime.add(now, -8 * 86_400),
+          title: "New CI runners for #{team}",
+          team: team
+        })
+
+      {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
+      assert has_element?(view, "[data-status=stopped]") == (team == "api")
+    end
+  end
+
   test "a team without comparison teams and with too few weeks shows not enough data",
        %{conn: conn} do
     # The change was 2 weeks and 2 hours ago: 3 weeks before, 2 after.

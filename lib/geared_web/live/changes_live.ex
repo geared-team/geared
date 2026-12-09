@@ -108,7 +108,7 @@ defmodule GearedWeb.ChangesLive do
     now = DateRange.data_end(GearedWeb.Freshness.events(clock), clock)
     events = GearedWeb.Freshness.events(clock, socket.assigns.access)
 
-    comparison = selected && Annotations.compare(scope, selected, days, now)
+    comparison = selected && compare(scope, selected, days, now, clock)
     overlaps = if comparison, do: Comparison.overlaps(selected, annotations, comparison.windows)
     gate = Reach.gate(comparison && comparison.reach)
 
@@ -137,6 +137,26 @@ defmodule GearedWeb.ChangesLive do
     )
   end
 
+  # The comparison of the change in the filters of its team or person,
+  # or nil when the viewer may not see its data. The newest event of those
+  # filters (`view_until`) says whether the data stopped inside the after
+  # window.
+  defp compare(scope, annotation, days, now, clock) do
+    case Annotations.filters(scope, annotation) do
+      {:ok, filters} ->
+        filters =
+          case GearedWeb.Freshness.events(clock, filters) do
+            %{at: %DateTime{} = at} -> Map.put(filters, :view_until, at)
+            _no_events -> filters
+          end
+
+        Comparison.compare(annotation, filters, days, now)
+
+      :error ->
+        nil
+    end
+  end
+
   # The answer: the selected change and the state of its comparison, or
   # how to start without a change.
   defp answer(nil, _count, _days, _status),
@@ -151,6 +171,9 @@ defmodule GearedWeb.ChangesLive do
   defp status_words(nil), do: "."
   defp status_words(:not_started), do: ", but the change has not started yet."
   defp status_words(:no_before), do: ", but it has no data for the whole time before the change."
+
+  defp status_words(:stopped),
+    do: ", but the data of the change stops before the end of the time after it."
 
   defp status_words({:reach_below, reach}),
     do: ". The effect waits: #{reach.users} of #{reach.active} people use the change."
@@ -688,6 +711,8 @@ defmodule GearedWeb.ChangesLive do
         <%= case @status do %>
           <% :not_started -> %>
             Not started yet. Geared compares the numbers after the change.
+          <% :stopped -> %>
+            Data stopped. The data of the team or the person of this change stops before the end of the time after it, so the last days would count as zero and Geared shows no verdict.
           <% :no_before -> %>
             No before data. Geared has no data for the whole time before the change, and it compares only full windows.
           <% {:reach_below, reach} -> %>

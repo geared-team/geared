@@ -88,19 +88,6 @@ defmodule Geared.Annotations do
   end
 
   @doc """
-  The comparison of `annotation` for the viewer (`Comparison.compare/4`
-  with `filters/2`), or nil when the viewer may not see its data. `now` is
-  the data end (`GearedWeb.DateRange.data_end/2`), so the days after the
-  newest event do not count as zero.
-  """
-  def compare(%Scope{} = scope, annotation, days, now) do
-    case filters(scope, annotation) do
-      {:ok, filters} -> Geared.Annotations.Comparison.compare(annotation, filters, days, now)
-      :error -> nil
-    end
-  end
-
-  @doc """
   The annotation as the numbers read it. Without teams
   (`Geared.Accounts.teams?/0` false), every change is for the whole org,
   so the team is nil. The stored team does not change, so it comes back
@@ -158,19 +145,21 @@ defmodule Geared.Annotations do
   in order of severity.
 
   1. `:not_started`: the after window has no time yet.
-  2. `:no_before`: the data does not cover the before window of the table
+  2. `:stopped`: the data of the team or the person of the change stops
+     before the end of the after window, so its last days are empty.
+  3. `:no_before`: the data does not cover the before window of the table
      or a week before the change.
-  3. `{:reach_below, %{users, active}}`: reach in the after window is below
+  4. `{:reach_below, %{users, active}}`: reach in the after window is below
      the gate (`Geared.Annotations.Reach.gate/1`).
-  4. `{:overlaps, annotations}` for a change for one person, when other
+  5. `{:overlaps, annotations}` for a change for one person, when other
      changes for the same scope fall inside the windows of the table.
-  5. `:one_person`: a change for one person has no weekly impact
+  6. `:one_person`: a change for one person has no weekly impact
      (`Geared.Annotations.Impact`), so no row has a verdict.
-  6. `:few_weeks`: no complete week after the change, or no metric of the
+  7. `:few_weeks`: no complete week after the change, or no metric of the
      weekly impact has enough team weeks.
-  7. `{:overlaps, annotations}`: other changes for the same teams fall
+  8. `{:overlaps, annotations}`: other changes for the same teams fall
      inside the windows of the table or the weeks of the impact.
-  8. `{:verdict, metrics, gate}`: the metrics of the weekly impact, and
+  9. `{:verdict, metrics, gate}`: the metrics of the weekly impact, and
      the gate, `:open` or `:unknown` for a change without a reach.
 
   `comparison` comes from `Geared.Annotations.Comparison.compare/4`,
@@ -181,7 +170,7 @@ defmodule Geared.Annotations do
     overlaps = Enum.uniq_by(overlaps ++ Map.get(impact, :overlaps, []), & &1.id)
 
     cond do
-      comparison.status == :not_started -> :not_started
+      comparison.status in [:not_started, :stopped] -> comparison.status
       :no_before in [comparison.status, impact.status] -> :no_before
       gate == :waits -> {:reach_below, comparison.reach.after}
       impact.status == :one_person and overlaps != [] -> {:overlaps, overlaps}

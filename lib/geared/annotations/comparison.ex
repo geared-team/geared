@@ -130,7 +130,10 @@ defmodule Geared.Annotations.Comparison do
   the scope of the annotation (`teams`, `person`, `agent`).
 
   `status` is `:not_started` when the after window has no time yet,
-  `:no_before` when the data does not cover the before window, else `:ok`
+  `:stopped` when the data of the filters stops before the end of the
+  after window (`view_until` of `filters`,
+  `Geared.Analytics.view_stopped?/1`), `:no_before` when the data does
+  not cover the before window, else `:ok`
   with the metric rows and the reach of each window
   (`Geared.Annotations.Reach.window/3`, nil when the annotation rolls out
   nothing that Geared can see).
@@ -154,6 +157,9 @@ defmodule Geared.Annotations.Comparison do
       result = %{result | reach: reach_after && %{before: nil, after: reach_after}}
 
       cond do
+        Analytics.view_stopped?(after_f) ->
+          Map.put(result, :status, :stopped)
+
         is_nil(period.previous) ->
           Map.put(result, :status, :no_before)
 
