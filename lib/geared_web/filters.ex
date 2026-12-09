@@ -11,6 +11,8 @@ defmodule GearedWeb.Filters do
 
   `path/4` is the one builder of drill links: the target page with the
   page filters that the current page applied, plus the clicked dimension.
+  `nav_path/2` builds the links of the menu: the page with the page
+  filters of the current URL, and no dimension.
   `bar/1` shows the team filter and the applied filters as chips, each
   with a link that removes it, and "Clear all".
   """
@@ -33,6 +35,20 @@ defmodule GearedWeb.Filters do
     "outcome" => "Outcome",
     "slip" => "Step"
   }
+
+  @page_filters ~w(range from to team person agent)
+
+  @doc """
+  The URL of `path` with the page filters of the URL query `query` (string
+  keys, as `URI.decode_query/1` gives), for a link of the menu. The
+  dimensions, the sort and the tab of the current page do not go along.
+  """
+  def nav_path(path, query) do
+    case Map.take(query, @page_filters) do
+      carried when carried == %{} -> path
+      carried -> path <> "?" <> URI.encode_query(carried)
+    end
+  end
 
   @doc """
   The URL of `target` with the page filters that `access` applied on the

@@ -52,6 +52,11 @@ defmodule GearedWeb.Layouts do
     default: nil,
     doc: "the path of a page with no range, to mark its group in the navigation"
 
+  attr :query, :map,
+    default: nil,
+    doc:
+      "the URL query of a page with no range row, whose page filters the menu keeps (`GearedWeb.Filters.nav_path/2`)"
+
   attr :ignored_teams, :list,
     default: nil,
     doc: "the teams of the URL that a page with no range does not apply (`GearedWeb.Access`)"
@@ -80,6 +85,7 @@ defmodule GearedWeb.Layouts do
         drill: drill,
         top: @nav_top,
         groups: groups,
+        query: (assigns.range && assigns.range.query) || assigns.query || %{},
         ignored_teams: assigns.ignored_teams || (assigns.range && assigns.range.ignored_teams)
       )
 
@@ -100,7 +106,7 @@ defmodule GearedWeb.Layouts do
       >
         <div class="flex items-center justify-between gap-2 px-4 pb-3 pt-4 collapsed:justify-center collapsed:px-0">
           <a
-            href="/"
+            href={Filters.nav_path("/", @query)}
             id="home-logo"
             aria-label="Geared"
             class="flex shrink-0 items-center overflow-hidden rounded-md collapsed:w-7"
@@ -168,7 +174,7 @@ defmodule GearedWeb.Layouts do
             <li :for={{label, path, icon} <- @top} data-nav-label={String.downcase(label)}>
               <.link
                 id={"nav-link-#{slug(label)}"}
-                navigate={path}
+                navigate={Filters.nav_path(path, @query)}
                 aria-current={path == @current && "page"}
                 phx-click={close_drawer()}
                 class={[
@@ -224,7 +230,7 @@ defmodule GearedWeb.Layouts do
                 >
                   <.link
                     id={"nav-link-#{slug(label)}"}
-                    navigate={path}
+                    navigate={Filters.nav_path(path, @query)}
                     aria-current={path == @current && "page"}
                     phx-click={close_drawer()}
                     class={nav_link()}
@@ -235,7 +241,7 @@ defmodule GearedWeb.Layouts do
                     <li>
                       <.link
                         id="nav-drill"
-                        navigate={@current}
+                        navigate={Filters.nav_path(@current, @query)}
                         aria-current="page"
                         title={@drill}
                         phx-click={close_drawer()}
@@ -329,7 +335,7 @@ defmodule GearedWeb.Layouts do
             >
               <.icon name="hero-bars-3" class="size-5" />
             </button>
-            <a href="/" aria-label="Geared" class="flex items-center">
+            <a href={Filters.nav_path("/", @query)} aria-label="Geared" class="flex items-center">
               <.logo id="top-logo" class="h-6" />
             </a>
           </div>

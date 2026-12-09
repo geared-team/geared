@@ -14,6 +14,43 @@ defmodule GearedWeb.LayoutsTest do
 
   defp admin(conn), do: log_in_user(conn, user_fixture(role: "admin"))
 
+  test "the menu keeps the range and the page filters of the URL, not the dimensions", %{
+    conn: conn
+  } do
+    team_fixture("growth")
+    conn = admin(conn)
+
+    {:ok, view, _} = live(conn, ~p"/sessions?range=7d&team=growth&model=claude-opus-5-5")
+    assert has_element?(view, ~s(#nav-link-spend[href="/spend?range=7d&team=growth"]))
+    assert has_element?(view, ~s(#home-logo[href="/?range=7d&team=growth"]))
+
+    # The session page has no range row, but its menu keeps the range too.
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    %{"key" => "session.id", "value" => %{"stringValue" => "s1"}},
+                    %{"key" => "model", "value" => %{"stringValue" => "claude-opus-5-5"}},
+                    %{"key" => "cost_usd", "value" => %{"stringValue" => "1.0"}}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    {:ok, session, _} = live(conn, ~p"/sessions/s1?range=7d")
+    assert has_element?(session, ~s(#nav-link-adoption[href="/adoption?range=7d"]))
+  end
+
   test "an admin sees every branch with its pages, and the branch of the page is open", %{
     conn: conn
   } do

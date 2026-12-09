@@ -431,7 +431,7 @@ defmodule GearedWeb.PersonLive do
         </:subtitle>
         <:actions>
           <Table.copy id="person-copy" text="person-markdown" />
-          <.button navigate={~p"/adoption"} variant="ghost">
+          <.button navigate={Filters.nav_path(~p"/adoption", @range.query)} variant="ghost">
             <.icon name="hero-arrow-left-micro" class="size-4" /> Adoption
           </.button>
         </:actions>
