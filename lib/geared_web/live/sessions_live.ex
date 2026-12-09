@@ -15,7 +15,7 @@ defmodule GearedWeb.SessionsLive do
   opens each session with only its failed calls and approvals
   (`?only=failed` of `GearedWeb.SessionLive`).
 
-  A model or a repository splits the cost of a session, so the cost of
+  A model, a repository or an issue splits the cost of a session, so the cost of
   its sessions can be more than the cost on its spend row. A drill with one
   of them gets the part of each session too, and the answer starts with
   the cost on the row, then the whole cost of the sessions. With two of
@@ -48,7 +48,7 @@ defmodule GearedWeb.SessionsLive do
     {"No commit", "no_commit"}
   ]
   @filters ~w(agent mode outcome)
-  @dims ~w(skill approval tool_error error_kind tool mcp_server subagent model repo mode outcome)
+  @dims ~w(skill approval tool_error error_kind tool mcp_server subagent model repo issue mode outcome)
   @failure_dims ~w(approval tool_error error_kind)
 
   @doc "The columns of the table and of its CSV export."
@@ -126,7 +126,9 @@ defmodule GearedWeb.SessionsLive do
          &1
        ), &"with the error kind #{&1}"},
       {"model", &Analytics.model_session_costs(filters, &1), &"that used #{&1}"},
-      {"repo", &Delivery.repo_session_costs(filters, &1), &"that worked in #{&1}"}
+      {"repo", &Delivery.split_session_costs(filters, "repo", &1), &"that worked in #{&1}"},
+      {"issue", &Delivery.split_session_costs(filters, "issue", &1),
+       &"with a pull request for #{&1}"}
     ]
 
     drills =

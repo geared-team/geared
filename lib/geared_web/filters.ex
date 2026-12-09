@@ -31,6 +31,7 @@ defmodule GearedWeb.Filters do
     "subagent" => "Subagent",
     "model" => "Model",
     "repo" => "Repository",
+    "issue" => "Issue",
     "mode" => "Mode",
     "outcome" => "Outcome",
     "slip" => "Step"

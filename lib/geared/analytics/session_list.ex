@@ -24,8 +24,8 @@ defmodule Geared.Analytics.SessionList do
     A main session is in the list when it or one of its subagent threads
     is in the list.
   - `shares`: the part of the cost of each main session that a drill
-    link counts, when its dimension splits the cost of a session (a model
-    or a repository). `share` is the sum of the parts of the sessions in
+    link counts, when its dimension splits the cost of a session (a model,
+    a repository or an issue). `share` is the sum of the parts of the sessions in
     the list, so it is the number of the link.
   """
 

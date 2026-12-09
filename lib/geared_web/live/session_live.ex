@@ -378,8 +378,15 @@ defmodule GearedWeb.SessionLive do
     )
   end
 
-  defp details(%{kind: "tool_decision", data: d}),
-    do: "#{d["tool"]} · #{d["decision"]} by #{d["decided_by"]}"
+  defp details(%{kind: "tool_decision", data: d} = event),
+    do:
+      [
+        d["tool"],
+        event[:command] && "`#{event.command}`",
+        "#{d["decision"]} by #{d["decided_by"]}"
+      ]
+      |> Enum.filter(& &1)
+      |> Enum.join(" · ")
 
   defp details(%{kind: "prompt", data: d}), do: "#{d["prompt_length"]} characters"
   defp details(%{kind: "api_error", data: d}), do: "#{d["status_code"]}"

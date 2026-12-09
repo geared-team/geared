@@ -184,6 +184,16 @@ defmodule GearedWeb.DashboardLiveTest do
              ["All sessions", "", "", "$4.50", ""]
            ]
 
+    # A row opens its sessions, and the drill starts with the cost of the row.
+    {:ok, spend, _html} = live(conn, ~p"/spend?range=7d&split=issue")
+    render_async(spend, 5_000)
+    assert has_element?(spend, ~s(a[href="/sessions?issue=ENG-7&range=7d"]))
+    {:ok, sessions, _html} = live(conn, ~p"/sessions?range=7d&issue=ENG-7")
+    assert has_element?(sessions, "#answer-text", "ENG-7 cost $1.50 in 1 session")
+    {:ok, spend, _html} = live(conn, ~p"/spend?range=7d&split=agent")
+    render_async(spend, 5_000)
+    assert has_element?(spend, ~s(a[href="/sessions?agent=claude_code&range=7d"]))
+
     assert rows(conn, "&split=team") == [
              ["Team", "Spend (USD)", "Share of spend (%)"],
              ["platform", "$3.00", "66.7%"],

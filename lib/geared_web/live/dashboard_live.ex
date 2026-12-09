@@ -264,7 +264,7 @@ defmodule GearedWeb.DashboardLive do
         |> Map.merge(%{
           name: if(split == "agent", do: agent_label(r.name), else: r.name),
           id: slug(r.name),
-          href: if(split == "repo", do: Filters.path(range, access, "/sessions", repo: r.name)),
+          href: Filters.path(range, access, "/sessions", [{split, r.name}]),
           spend: r.cost,
           share: r.cost && fraction(r.cost, c.total)
         })

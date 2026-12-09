@@ -85,6 +85,26 @@ defmodule Geared.Analytics.Sessions do
     where(rows, ^dynamic(^team or ^person))
   end
 
+  # The command of a permission decision, as in the permissions page
+  # (`Geared.Rollups`): its own, else the command of the tool call with the
+  # same call ID. Other events have none.
+  defmacrop decision_command(e) do
+    quote do
+      fragment(
+        """
+        CASE WHEN ? = 'tool_decision' THEN coalesce(?->>'command', (
+          SELECT max(t.data->>'command') FROM events t
+          WHERE t.kind = 'tool_result' AND t.session_id = ? AND t.data->>'call_id' = ?->>'call_id'
+        )) END
+        """,
+        unquote(e).kind,
+        unquote(e).data,
+        unquote(e).session_id,
+        unquote(e).data
+      )
+    end
+  end
+
   defp timeline(session_id, ids, limit, offset, only) do
     tz = Analytics.timezone()
     # A configuration event with no parts says nothing, so the page, its
@@ -132,7 +152,8 @@ defmodule Geared.Analytics.Sessions do
           time: type(e.time, :utc_datetime_usec),
           kind: e.kind,
           data: e.data,
-          source: e.source
+          source: e.source,
+          command: decision_command(e)
         }
       )
       |> only(only)
