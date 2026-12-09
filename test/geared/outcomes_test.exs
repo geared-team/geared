@@ -5,7 +5,7 @@ defmodule Geared.OutcomesTest do
   here calls GitHub: see `Geared.Outcomes.ExternalTest` for that.
   """
 
-  use Geared.DataCase, async: true, group: :pull_requests
+  use Geared.DataCase, async: true, group: :shared_keys
 
   alias Geared.{Analytics, Ingest, Outcomes}
   alias Geared.Activity

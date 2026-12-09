@@ -1,5 +1,5 @@
 defmodule Geared.Ingest.HookTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :shared_keys
 
   alias Geared.{Ingest}
   alias Geared.Activity.Event

@@ -10,7 +10,7 @@ defmodule GearedWeb.PageAnatomyTest do
   in the test without a change here.
   """
 
-  use GearedWeb.ConnCase, async: true, group: :pull_requests
+  use GearedWeb.ConnCase, async: true, group: :shared_keys
 
   import Phoenix.LiveViewTest
   import Ecto.Query

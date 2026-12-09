@@ -1,5 +1,5 @@
 defmodule GearedWeb.DeliveryLiveTest do
-  use GearedWeb.ConnCase, async: true, group: :pull_requests
+  use GearedWeb.ConnCase, async: true, group: :shared_keys
 
   import Phoenix.LiveViewTest
   alias Geared.Activity

@@ -1,5 +1,5 @@
 defmodule Geared.Analytics.TrimTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :shared_keys
 
   alias Geared.{Analytics, Ingest}
   alias Geared.Analytics.Trim

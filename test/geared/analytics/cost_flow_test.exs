@@ -1,5 +1,5 @@
 defmodule Geared.Analytics.CostFlowTest do
-  use Geared.DataCase, async: true, group: :pull_requests
+  use Geared.DataCase, async: true, group: :shared_keys
 
   alias Geared.Ingest
   alias Geared.Analytics.CostFlow

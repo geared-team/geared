@@ -1,5 +1,5 @@
 defmodule GearedWeb.ToolsetLiveTest do
-  use GearedWeb.ConnCase, async: true
+  use GearedWeb.ConnCase, async: true, group: :shared_keys
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures

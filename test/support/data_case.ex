@@ -13,13 +13,16 @@ defmodule Geared.DataCase do
   by setting `use Geared.DataCase, async: true`, although
   this option is not recommended for other databases.
 
-  An async module that inserts pull requests sets
-  `group: :pull_requests`. Async tests share URLs, and a test transaction
-  never commits. Two tests that insert the same URL at the same time wait
-  on each other in the unique index until the end of a test, and two
-  tests that insert two URLs in opposite order end in a deadlock. ExUnit
-  runs the modules of one group one at a time, and next to the other
-  async modules, so no test waits on another.
+  An async module that inserts pull requests or session contexts (a hook
+  with `geared_context`) sets `group: :shared_keys`. Async tests share
+  pull request URLs and session ids, and a test transaction never
+  commits. Two tests that insert the same key at the same time wait on
+  each other in the unique index until the end of a test, and two tests
+  that insert two keys in opposite order end in a deadlock, for example a
+  session context and a hook row of the same session. ExUnit runs the
+  modules of one group one at a time, and next to the other async
+  modules, so no test waits on another. A module has one group, so both
+  kinds of key share it.
 
   An async module that calls `Geared.Rollups.run/0`, `reprice/0` or
   `backfill/0` sets `group: :rollup_lock`. They take one advisory lock for
