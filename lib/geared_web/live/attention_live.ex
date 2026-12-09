@@ -136,7 +136,7 @@ defmodule GearedWeb.AttentionLive do
         <.how id="attention-how">
           <p id="attention-approvals">
             Approving: {@attention.approvals} approvals by hand. A permission prompt stops the agent inside a turn, so its wait is in Agent running, not in the waits after a turn. The
-            <.link navigate={~p"/permissions?#{DateRange.query(@range)}"} class="underline">
+            <.link navigate={Filters.path(@range, @access, "/permissions")} class="underline">
               Permissions page
             </.link>
             shows the waits.
@@ -185,7 +185,7 @@ defmodule GearedWeb.AttentionLive do
           {Metrics.name(:approvals_by_hand), "#{@attention.approvals}",
            if(@attention.approvals_per_session,
              do: "#{Float.round(@attention.approvals_per_session, 1)} / session"
-           ), nil, ~p"/permissions?#{DateRange.query(@range)}"},
+           ), nil, Filters.path(@range, @access, "/permissions")},
           {"Agent waiting for a reply",
            if(@attention.waits > 0,
              do: "#{Float.round(@attention.wait_hours, 1)} h",

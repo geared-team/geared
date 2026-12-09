@@ -847,9 +847,13 @@ defmodule GearedWeb.DashboardLive do
     do:
       "Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests."
 
-  defp how_text(_repo_or_agent),
+  defp how_text("agent"),
     do:
-      "The cost of a session includes its requests before the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the cost of the sessions without a repository or an agent."
+      "Each session counts its requests in the range. The agent of a session is the agent that sent its requests. Unassigned is the spend of the sessions without an agent."
+
+  defp how_text("repo"),
+    do:
+      "Each session counts its requests in the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the spend of the sessions without a repository."
 
   attr :burn, :map, required: true
   attr :agent, :string, required: true

@@ -630,10 +630,15 @@ defmodule GearedWeb.ToolsetLive do
             )}). {int(@tool_errors.api_errors)} API errors.
           </p>
           <p :if={@kind == "tool"} id="edit-decisions" class="mb-3 text-sm text-muted-foreground">
-            Edits: {int(@edits.accepted)} accepted and {int(@edits.rejected)} rejected by a person ({share_label(
-              @edits.accepted,
-              @edits.accepted + @edits.rejected
-            )} accepted). Claude Code telemetry only.
+            <%= if @edits.accepted + @edits.rejected > 0 do %>
+              Edits: {int(@edits.accepted)} accepted and {int(@edits.rejected)} rejected by a person ({share_label(
+                @edits.accepted,
+                @edits.accepted + @edits.rejected
+              )} accepted).
+            <% else %>
+              No edit decisions in this period.
+            <% end %>
+            Only Claude Code telemetry sends them.
           </p>
           <.bars id="failure-bars" bars={@failure_bars} empty="No failed tool call in this period." />
           <p class="mt-3 text-xs text-muted-foreground">

@@ -54,6 +54,12 @@ defmodule GearedWeb.AttentionLiveTest do
     refute has_element?(view, "#attention-low-confidence")
   end
 
+  test "the approvals link keeps the team filter", %{conn: conn} do
+    Geared.AccountsFixtures.team_fixture("platform")
+    {:ok, view, _html} = live(conn, ~p"/attention?range=7d&team=platform")
+    assert has_element?(view, ~s(#attention-approvals a[href*="team=platform"]))
+  end
+
   test "the answer gives the human time, and a member sees no supervision row", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/attention")
 

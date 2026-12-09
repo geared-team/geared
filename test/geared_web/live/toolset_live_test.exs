@@ -617,6 +617,9 @@ defmodule GearedWeb.ToolsetLiveTest do
   end
 
   test "the tools tab shows the edit decisions of the telemetry", %{conn: conn} do
+    {:ok, empty, _html} = live(conn, ~p"/toolset?range=all")
+    assert has_element?(empty, "#edit-decisions", "No edit decisions in this period")
+
     Geared.Ingest.ingest("metrics", Geared.Fixtures.otlp("claude_metrics"))
 
     {:ok, view, _html} = live(conn, ~p"/toolset?range=all")
