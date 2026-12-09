@@ -106,7 +106,7 @@ defmodule GearedWeb.HomeLive do
       review: review,
       overall: Answers.overall(overview.total, review.answers),
       findings: Enum.map(findings, &Leverage.with_range(&1, range_query)),
-      weeks: weeks(overview.total.days, period.previous && period.previous.days),
+      weeks: weeks(overview.total.days, period.previous_days),
       teams: teams,
       # The team rows end with the row of the spend without a team.
       team_rows: teams.rows ++ [Enum.find(overview.teams, &is_nil(&1.team)) || unassigned(teams)]

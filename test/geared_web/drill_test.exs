@@ -277,6 +277,8 @@ defmodule GearedWeb.DrillTest do
     {:ok, api, _} = live(conn, ~p"/?range=7d&team=api")
     assert has_element?(api, "#answer-text", "No data since")
     assert has_element?(api, "#freshness", "The data of this view stops before the end")
+    # The data covers the week before, so the chart keeps it.
+    assert api |> doc() |> LazyHTML.query("#weeks-spend-chart circle[r='4']") |> Enum.count() == 2
 
     {:ok, web, _} = live(conn, ~p"/?range=7d&team=web")
     refute has_element?(web, "#answer-text", "No data since")

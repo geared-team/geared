@@ -208,9 +208,13 @@ defmodule Geared.Analytics do
   home page do not read the spans again. The same query reads the human
   seconds of each UTC day of both windows, for the interval of a change
   (`intervals/2`) and the week by week chart of the home page.
+
+  `previous_days` has the days of the previous window for that chart. A
+  view that stopped (`view_stopped?/1`) has no change, so `previous` is
+  nil, but the data covers the window before it, so the days stay.
   """
   def period(filters) do
-    window = previous_window(filters)
+    window = previous_window(Map.delete(filters, :view_until))
     windows = [filters | if(window, do: [window], else: [])]
     days = Map.new(windows, &{&1, day_windows(&1)})
 
@@ -237,15 +241,18 @@ defmodule Geared.Analytics do
       end
     end
 
-    %{overview: overview, previous: previous} =
+    %{overview: overview, before: before} =
       concurrently(%{
         overview: fn -> overview(filters, with_days.(filters)) end,
-        previous: fn -> if window, do: overview(window, with_days.(window)).total end
+        before: fn -> if window, do: overview(window, with_days.(window)).total end
       })
+
+    previous = if view_stopped?(filters), do: nil, else: before
 
     %{
       overview: overview,
       previous: previous,
+      previous_days: before && before.days,
       human: human,
       context: %{
         github: Geared.Outcomes.status(),
