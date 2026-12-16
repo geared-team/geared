@@ -386,7 +386,7 @@ Install the client with Homebrew on macOS or Linux:
 
 ```sh
 brew install geared-team/tap/geared-cli
-geared install --server https://app.geared.team --token gt_...
+geared install --server https://ingest.geared.team --token gt_...
 ```
 
 Run `brew upgrade geared-cli` to get a new version. For a Homebrew install, the hook command is `<prefix>/bin/geared` (for example `/opt/homebrew/bin/geared`), so the hooks still work after `brew upgrade`.
