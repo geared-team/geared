@@ -95,6 +95,7 @@ defmodule GearedWeb.Router do
     post "/metrics", OtlpController, :metrics
     post "/logs", OtlpController, :logs
     post "/hooks", HookController, :create
+    post "/hooks/batch", HookController, :batch
   end
 
   if Application.compile_env(:geared, :dev_routes) do

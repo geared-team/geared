@@ -304,6 +304,71 @@ defmodule Geared.Ingest do
   def transient?(%Postgrex.Error{postgres: %{code: code}}), do: code in @transient
   def transient?(_error), do: false
 
+  @doc "Returns the client IDs of hooks that committed, including replays."
+  def hook_batch(events, stamp) do
+    items = for event <- events, item = batch_item(event, stamp), do: item
+
+    with {:ok, accepted} <- write_hooks(items) do
+      if accepted != [], do: Activity.broadcast("hook")
+      {:ok, accepted}
+    end
+  end
+
+  defp batch_item(%{"id" => id, "headers" => headers, "body" => body}, stamp)
+       when is_map(headers) and is_map(body) do
+    with true <-
+           Enum.all?(headers, fn {key, value} ->
+             String.starts_with?(key, "x-geared-") and is_binary(value)
+           end),
+         time when is_binary(time) <- headers["x-geared-time"],
+         event_id = :crypto.hash(:sha256, id) |> Base.url_encode64(padding: false),
+         %{rows: [%{agent: agent, session_id: session, time: at} | _]} = item
+         when is_binary(agent) and session != "" <-
+           prepare_hook(body, Map.put(headers, :event_id, event_id), stamp),
+         # A fallback to the server clock would give a replay a different source key.
+         true <- Integer.to_string(DateTime.to_unix(at, :millisecond)) == time do
+      Map.put(item, :id, id)
+    else
+      _ -> nil
+    end
+  rescue
+    _ -> nil
+  end
+
+  defp batch_item(_, _), do: nil
+
+  defp write_hooks([]), do: {:ok, []}
+
+  defp write_hooks(items) do
+    case Repo.transaction(fn -> insert_hooks(items) end) do
+      {:ok, _} -> {:ok, Enum.map(items, & &1.id)}
+      {:error, _} -> :retry
+    end
+  rescue
+    error in [
+      Postgrex.Error,
+      DBConnection.ConnectionError,
+      DBConnection.EncodeError,
+      Ecto.ChangeError,
+      ArgumentError
+    ] ->
+      cond do
+        transient?(error) ->
+          :retry
+
+        match?([_], items) ->
+          {:ok, []}
+
+        true ->
+          {left, right} = Enum.split(items, div(length(items), 2))
+
+          with {:ok, first} <- write_hooks(left),
+               {:ok, last} <- write_hooks(right) do
+            {:ok, first ++ last}
+          end
+      end
+  end
+
   @doc """
   Stores the facts from an agent hook call. The hook JSON itself is not
   stored, because it has the command output. Returns the number of rows.

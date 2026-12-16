@@ -130,10 +130,14 @@ defmodule Geared.Ingest.Hook do
     thread = Normalize.thread(body)
     time = event_time(headers["x-geared-time"])
 
+    # A batch ID distinguishes two hooks in the same millisecond. Keep
+    # native call and prompt IDs when the agent supplies them.
+    at = headers[:event_id] || DateTime.to_unix(time, :millisecond)
+
     # Cursor sends no tool call ID, but a generation ID for each response.
     call =
       body["tool_use_id"] || body["generation_id"] ||
-        "#{session}:#{DateTime.to_unix(time, :millisecond)}"
+        "#{session}:#{at}"
 
     base = %{
       agent: agent,
@@ -144,7 +148,6 @@ defmodule Geared.Ingest.Hook do
     }
 
     event = body["hook_event_name"]
-    at = DateTime.to_unix(time, :millisecond)
 
     cond do
       event in @subagent_starts ->
@@ -162,7 +165,7 @@ defmodule Geared.Ingest.Hook do
           row(
             base,
             "subagent_stop",
-            "#{agent}:subagent_stop:#{thread["agent_id"]}:#{DateTime.to_unix(time, :millisecond)}",
+            "#{agent}:subagent_stop:#{thread["agent_id"]}:#{at}",
             own_session(agent)
           )
         ]

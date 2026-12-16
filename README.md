@@ -176,6 +176,14 @@ Below the three steps, the page shows the configuration that keeps telemetry on 
 
 Geared accepts OTLP over HTTP with protobuf or JSON, on `POST /v1/metrics` and `POST /v1/logs`. It also accepts bodies compressed with gzip. Agent hooks send JSON to `POST /v1/hooks`.
 
+To send 1 to 100 hooks, use `POST /v1/hooks/batch`. Send the bearer token only in the HTTP request. Give each event a unique, nonempty string ID. Use lowercase `x-geared-*` headers with string values. Set `x-geared-time` to the original Unix time in milliseconds.
+
+```json
+{"events":[{"id":"a","headers":{"x-geared-agent":"codex","x-geared-time":"1797440000123"},"body":{"session_id":"s1","hook_event_name":"Stop"}}]}
+```
+
+The server returns HTTP 200 with `{"accepted":["a"],"rejected":[]}` after the database commits the rows. Keep the original ID, data and time on retries. The server returns the ID again without adding duplicate rows. The server rejects events without rows or with times more than 30 days old or 5 minutes ahead. An invalid list or a missing, empty, or duplicate ID gives HTTP 400. Retry the same batch after HTTP 503.
+
 ### What the Geared client adds
 
 OpenTelemetry alone is enough to see a Claude Code session on the overview. A test from empty volumes with a captured Claude Code session (OpenTelemetry only, 3 prompts over 11 minutes) showed:
@@ -246,11 +254,17 @@ To test with one run:
 
 ```sh
 codex \
+  -c 'otel.log_user_prompt=false' \
+  -c 'otel.log_agent_responses=false' \
+  -c 'otel.log_guardian_assessments=false' \
+  -c 'otel.log_sse_deltas=false' \
+  -c 'otel.tool_result.max_bytes=0' \
+  -c 'otel.trace_exporter="none"' \
   -c 'otel.exporter={ otlp-http = { endpoint = "http://localhost:4000/v1/logs", protocol = "binary", headers = { "Authorization" = "Bearer <token>" } } }' \
   -c 'otel.metrics_exporter={ otlp-http = { endpoint = "http://localhost:4000/v1/metrics", protocol = "binary", headers = { "Authorization" = "Bearer <token>" } } }'
 ```
 
-To send data from every run, add an `[otel]` block to `~/.codex/config.toml`. Also add the hook from the setup page to `~/.codex/hooks.json`. Codex runs a new hook only after you trust it in `/hooks`.
+Check `~/.codex/config.toml` after you run `geared install`. If it has no `[otel]` block, add the block from the setup page. Codex runs a new hook only after you trust it in `/hooks`.
 
 Codex sends tokens but no cost. Geared estimates the cost from the tokens and the list prices in `config :geared, :model_prices`, and marks it as estimated. The estimate leaves out long context prices, cache write prices and fast mode, so it can be low. A model without a price has no cost.
 
@@ -274,7 +288,7 @@ The delivery page shows what happened to the pull requests that agents opened: m
 
 Geared links a session to a pull request in these ways:
 
-- An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex calls the Geared client (`geared hook`). The client sends the event to `POST /v1/hooks` with the repository, `HEAD` and the team in headers. The client sends only the pull request URL of `gh pr create` and the commit SHA of `git commit`. The command and its output stay on the machine. Geared keeps the URL, and the commit SHA with the repository. It drops the rest of the JSON. The setup page shows the hook next to the OpenTelemetry settings.
+- An agent hook. After each shell command, a PostToolUse hook in Claude Code or Codex calls the Geared client (`geared hook`). The client sends events to `POST /v1/hooks/batch`. Each event has its own repository, `HEAD` and team headers. The client sends only the pull request URL of `gh pr create` and the commit SHA of `git commit`. The command and its output stay on the machine. Geared keeps the URL, and the commit SHA with the repository. It drops the rest of the JSON. The setup page shows the hook next to the OpenTelemetry settings.
 - The sync asks GitHub which pull requests contain each agent commit. This finds pull requests that a person opened from agent commits, also after a squash merge.
 
 Geared writes nothing into commits or repositories. A commit that a person rewrites before the push, for example with a rebase, loses its link.
@@ -307,7 +321,7 @@ Geared reads issue keys from the title, the body and the head branch of each pul
 
 The Geared client is a small Rust program in [geared-team/geared-cli](https://github.com/geared-team/geared-cli). It works like the local agents of other tools: the hook writes, and a background process sends.
 
-1. `geared hook` reads the hook event on stdin. It keeps tool calls (the SHA of `git commit` and the URLs of `gh pr create`, the others as sizes), prompts (as lengths and features), and the IDs and fixed values of other events. It writes each one to a file in `~/.geared/queue`. It always exits 0.
+1. `geared hook` reads the hook event on stdin. It keeps tool calls (the SHA of `git commit` and the URLs of `gh pr create`, the others as sizes), prompts (as lengths and features), and the IDs and fixed values of other events. It saves the events in the SQLite database `~/.geared/events.db`. It always exits 0.
    - For `git commit`, it sends only the short SHA from the output, as `commit_sha`. For `gh pr create`, it sends only the pull request URLs from the output, as `pr_urls`. The client finds these commands and values with the same rules as the server. The command, the commit message and the rest of the output never leave the machine.
    - For a tool call that is not a commit or a pull request, it sends only the tool name and the sizes in bytes of the input and output. The content never leaves the machine.
    - For a Codex `exec` call (code mode), it also sends `mcp_tools`: the MCP tools that the code calls (`tools.mcp__<server>__<tool>`), with the number of references to each. At most 50 names. The code never leaves the machine.
@@ -319,11 +333,11 @@ The Geared client is a small Rust program in [geared-team/geared-cli](https://gi
    - At `Stop` and `SessionEnd` in Claude Code and Codex, it adds the context sizes of the session, as `geared_context`. It reads them from the transcript of the agent (Claude Code) or the rollout file (Codex): for each MCP server, the number of tools that the agent lists and loads and their sizes in bytes, and for each skill, the size of its line in the skill list. It sends only names, counts and byte lengths. Each send has the totals of the session so far. The client sends no `geared_context` when it finds no line that it reads. See `docs/spikes/mcp-context-cost.md` for the rules.
    - On every event, it sends the repository of the folder as `host/owner/name` in the `x-geared-repo` header, for example `github.com/acme/api`. A user name, a password or a token in the remote URL never leaves the machine, and a remote that is a folder on the machine sends nothing. Geared uses the GitHub repository where a session starts for the cost split by repository when the session has no commit or pull request.
 2. Then it starts `geared sync` in its own process group, so the agent does not wait for it.
-3. `geared sync` sends the queue in order. It removes a file only after Geared accepted the event. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops, and the next hook call starts a new sync.
-4. An event that Geared rejects (4xx) moves to `~/.geared/failed`, so it cannot block the queue.
+3. `geared sync` sends up to 100 events per request. It removes only the events that Geared acknowledges. After a network error or a 5xx, it waits 1 s, then twice as long each time, up to 60 s. After 5 minutes it stops. The next hook starts a new sync.
+4. The database keeps rejected events. Run `geared retry` after you fix the cause. The client imports old queue and failure files on the first sync or status check.
 5. Only one sync runs at a time. Geared ignores an event that it already has, so a second send is safe.
 
-The client puts the time of each event in the `x-geared-time` header, in Unix milliseconds, when it queues the event. So a hook time and an OpenTelemetry time keep their order also in the same second. Geared also accepts the Unix seconds of older clients: it reads a value under 10^11 as seconds. A time more than 30 days old or more than 5 minutes in the future is not trusted, and Geared uses the time of arrival.
+The client puts the time of each event in the `x-geared-time` header, in Unix milliseconds, when it queues the event. So a hook time and an OpenTelemetry time keep their order also in the same second. Geared also accepts the Unix seconds of older clients: it reads a value under 10^11 as seconds. For times more than 30 days old or 5 minutes ahead, the batch endpoint rejects the event. The single event endpoint uses the arrival time.
 
 Older clients sent the command and the output of `git commit` and `gh pr create`. Geared still accepts that shape, reads the SHA and the URL from it with the same rules, and stores nothing else.
 
@@ -364,7 +378,7 @@ The setup page installs these hooks:
 
 Each hook has a timeout of 3 s, the maximum for the Codex `Interrupt` hook.
 
-Run `geared status` to see the queued and failed events and the last error.
+Upgrade the server before you install the batch client. Run `geared status` to see the pending, delayed and failed counts and the last error.
 
 #### Install and update the client
 
@@ -390,7 +404,7 @@ curl -fsSL https://app.geared.team/install.sh | sh -s -- gt_...
 
 `geared install` keeps every other hook and key. It replaces only the hooks that run `geared hook`, so a second run gives the same file. The first run saves the old file as `settings.json.before-geared`. The hook command is the absolute path of the binary and `hook --agent <agent>`. It reads the server and the token from the config. The `--server` and `--token` flags of older installs still work.
 
-For Claude Code, the command also sets the telemetry variables in the `env` block of `~/.claude/settings.json` (metrics and logs over OTLP to the server, with the token as a bearer header), so cost and tokens arrive with no other step. It keeps the other `env` keys. Codex reads its telemetry from `~/.codex/config.toml`, which the command does not change, so Codex telemetry still needs step 2 of the setup page.
+For Claude Code, the command also sets the telemetry variables in the `env` block of `~/.claude/settings.json` (metrics and logs over OTLP to the server, with the token as a bearer header), so cost and tokens arrive with no other step. It keeps the other `env` keys. The new client also configures the Codex logs and metrics exporters in `~/.codex/config.toml`. Restart Codex to apply the settings. For older clients, follow step 2 on the setup page.
 
 `geared update` reads `latest.json` from the latest GitHub release of geared-team/geared-cli. When that release is newer than its own, it downloads the file for this OS and CPU from that release, checks the SHA-256 and renames the file over the binary. It refuses an older release. It needs access to github.com: a machine without it runs the install command of its Geared server again. Clients before 0.3.0 update from `<server>/client/latest.json`. A Homebrew binary does not change: the command tells you to run `brew upgrade geared-cli`. `geared version` prints the Cargo version and the git commit of the build.
 

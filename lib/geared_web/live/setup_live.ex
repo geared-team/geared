@@ -223,7 +223,7 @@ defmodule GearedWeb.SetupLive do
 
           <div :if={@client?} id="install-client" class="mt-4">
             <p class="text-sm">
-              Then run this command on each laptop. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry, so cost and tokens arrive too. Codex telemetry still needs step 2.
+              Then run this command on each laptop. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry. If the client did not add [otel] to ~/.codex/config.toml, use step 2 for Codex.
             </p>
             <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg)}</code></pre>
             <p class="mt-2 text-sm text-muted-foreground">
@@ -309,7 +309,8 @@ defmodule GearedWeb.SetupLive do
           code={codex_toml(@cfg)}
         >
           <:help>
-            Add this block to <code>~/.codex/config.toml</code>. After you make a new token, put the new token into this block. Use the same token as the hooks, so OpenTelemetry and the hooks name the same person.
+            Use one <code>[otel]</code>
+            block in <code>~/.codex/config.toml</code>. Restart Codex after you change the file. After you make a new token, put the new token into this block. Use the same token as the hooks, so OpenTelemetry and the hooks name the same person.
           </:help>
         </.snippet>
 
@@ -500,6 +501,12 @@ defmodule GearedWeb.SetupLive do
   defp codex_flags(c) do
     """
     codex \\
+      -c 'otel.log_user_prompt=false' \\
+      -c 'otel.log_agent_responses=false' \\
+      -c 'otel.log_guardian_assessments=false' \\
+      -c 'otel.log_sse_deltas=false' \\
+      -c 'otel.tool_result.max_bytes=0' \\
+      -c 'otel.trace_exporter="none"' \\
       -c 'otel.exporter=#{codex_exporter(c, "logs")}' \\
       -c 'otel.metrics_exporter=#{codex_exporter(c, "metrics")}'\
     """
@@ -509,6 +516,11 @@ defmodule GearedWeb.SetupLive do
     """
     [otel]
     log_user_prompt = false
+    log_agent_responses = false
+    log_guardian_assessments = false
+    log_sse_deltas = false
+    tool_result.max_bytes = 0
+    trace_exporter = "none"
     exporter = #{codex_exporter(c, "logs")}
     metrics_exporter = #{codex_exporter(c, "metrics")}\
     """
