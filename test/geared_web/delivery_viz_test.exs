@@ -158,6 +158,97 @@ defmodule GearedWeb.DeliveryVizTest do
     end
   end
 
+  describe "dot size" do
+    test "the size class of a change comes from its lines, and a change without a count is a ring" do
+      classes = for n <- [0, 49, 50, 199, 200, 999, 1000, 90_000], do: DeliveryViz.size_class(n)
+      assert classes == [0, 0, 1, 1, 2, 2, 3, 3]
+      assert DeliveryViz.size_class(nil) == :unknown
+
+      radii = Enum.map(0..3, &DeliveryViz.radius/1)
+      assert radii == Enum.sort(radii) and length(Enum.uniq(radii)) == 4
+
+      assert DeliveryViz.lines(%{additions: 30, deletions: 12}) == 42
+      assert DeliveryViz.lines(%{additions: nil, deletions: 12}) == nil
+    end
+
+    defp render_lanes(changes) do
+      laid = DeliveryViz.lanes([], changes, nil)
+
+      render_component(&DeliveryViz.lanes/1,
+        id: "lanes",
+        laid: laid,
+        since: ~N[2026-11-01 00:00:00],
+        until: ~N[2026-11-30 00:00:00],
+        bucket: "week",
+        buckets: [],
+        spend: %{},
+        merges: %{}
+      )
+      |> LazyHTML.from_fragment()
+    end
+
+    defp sized(n, lines) do
+      {added, deleted} = if lines, do: {lines, 0}, else: {nil, nil}
+      Map.merge(change(n, "ana@acme.dev"), %{additions: added, deletions: deleted})
+    end
+
+    defp num(node, attr), do: node |> LazyHTML.attribute(attr) |> hd() |> Float.parse() |> elem(0)
+
+    test "every dot stays inside its lane, at each size" do
+      sizes = [10, 100, 500, 5000, nil]
+      changes = for i <- 1..200, do: sized(i, Enum.at(sizes, rem(i, 5)))
+      html = render_lanes(changes)
+
+      [lane] = html |> LazyHTML.query("rect[class*='hover:fill-foreground']") |> Enum.to_list()
+      {top, bottom} = {num(lane, "y"), num(lane, "y") + num(lane, "height")}
+      dots = html |> LazyHTML.query("circle[style]") |> Enum.to_list()
+      assert length(dots) == 200
+
+      for dot <- dots do
+        {cy, r} = {num(dot, "cy"), num(dot, "r")}
+        assert cy - r >= top and cy + r <= bottom
+      end
+
+      assert dots |> Enum.map(&num(&1, "r")) |> Enum.uniq() |> length() == 5
+      assert html |> LazyHTML.query("#lanes-sizes") |> LazyHTML.text() =~ "no line count"
+    end
+
+    test "above 600 changes, the dots are paths by size, and the rings get an inner path" do
+      changes = for i <- 1..601, do: sized(i, if(rem(i, 2) == 0, do: 10, else: nil))
+      html = render_lanes(changes)
+
+      widths =
+        html
+        |> LazyHTML.query("path[stroke-linecap='round'][style]")
+        |> Enum.map(&num(&1, "stroke-width"))
+        |> Enum.uniq()
+        |> Enum.sort()
+
+      assert widths == Enum.sort([2 * DeliveryViz.radius(0), 2 * DeliveryViz.radius(:unknown)])
+      assert html |> LazyHTML.query("path.stroke-card") |> Enum.count() > 0
+      assert html |> LazyHTML.query("circle[style]") |> Enum.count() == 0
+    end
+  end
+
+  test "split_text/1 names the sessions with 4 or more pull requests" do
+    three = for n <- 1..3, do: Map.put(change(n, "a"), :sessions, [%{id: "s1", prs: 3}])
+    assert DeliveryViz.split_text(three) == nil
+
+    four =
+      for(n <- 4..7, do: Map.put(change(n, "a"), :sessions, [%{id: "s2", prs: 4}])) ++
+        three
+
+    assert DeliveryViz.split_text(four) ==
+             "1 session opened 4 or more pull requests each, and 4 of the 7 merged changes came from them. The cost of a session splits across all its pull requests, so each of these changes costs less."
+  end
+
+  test "the lanes headline gives the lines of the changes with a count" do
+    changes = [sized(1, 1200), sized(2, 34), sized(3, nil)]
+    laid = DeliveryViz.lanes([], changes, nil)
+    text = DeliveryViz.lanes_text(laid, changes, [], %{}, %{}, "week")
+    assert text.headline =~ "3 changes (1,234 lines) merged by 1 person."
+  end
+
   describe "cost_dots/1" do
     defp render_dots(n) do
       changes = for i <- 1..n, do: change(i, "a@acme.dev", "claude_code", 1.0 + rem(i, 7))

@@ -65,7 +65,7 @@ defmodule Geared.NotifyTest do
     end
   end
 
-  defp merged_pr(session, number, merged_at) do
+  defp merged_pr(session, number, merged_at, deletions \\ nil) do
     url = "https://github.com/acme/api/pull/#{number}"
 
     Ingest.hook(
@@ -88,6 +88,7 @@ defmodule Geared.NotifyTest do
       closed_at: DateTime.truncate(merged_at, :second),
       synced_at: DateTime.utc_now(:second),
       additions: 10,
+      deletions: deletions,
       commits_after_open: 0
     })
   end
@@ -314,6 +315,25 @@ defmodule Geared.NotifyTest do
              "#total-deliveries-leverage-low-confidence",
              "Low confidence: 1 change"
            )
+  end
+
+  test "the digest gives the lines merged and warns when the cost per change fell with smaller changes" do
+    now = DateTime.utc_now(:second)
+    session("old", "platform", 1.0, DateTime.add(now, -20 * 86_400))
+    session("before", "platform", 100.0, DateTime.add(now, -10 * 86_400))
+    session("now", "platform", 10.0, DateTime.add(now, -2 * 3600))
+
+    for n <- 1..10 do
+      merged_pr("before", n, DateTime.add(now, -10 * 86_400 + 3600), 190)
+      merged_pr("now", 100 + n, DateTime.add(now, -3600), 40)
+    end
+
+    text = "platform" |> Notify.digest() |> Notify.Digest.text()
+
+    assert text =~ "Lines merged: 500 lines (↓ 75%)"
+
+    assert text =~
+             "The median size fell by 75%, so part of the drop in cost per change can come from smaller changes."
   end
 
   test "without a delivery, the digest says why and has no ratio line" do

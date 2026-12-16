@@ -118,15 +118,16 @@ defmodule Geared.Analytics.OverviewTest do
 
   test "the median size counts the merged pull requests with line counts", %{filters: filters} do
     # The setup pull requests have no deletions yet, so no line counts.
-    assert %{median_size: nil, sized: 0} = Analytics.overview(filters).total
+    assert %{median_size: nil, sized: 0, lines: nil, sized_all: 0} =
+             Analytics.overview(filters).total
 
     Repo.update_all(from(p in PullRequest, where: p.number == 1), set: [deletions: 2])
     assert %{median_size: 12.0, sized: 1} = Analytics.overview(filters).total
 
     Repo.update_all(from(p in PullRequest, where: p.number == 2), set: [deletions: 30])
     o = Analytics.overview(filters)
-    assert %{median_size: 26.0, sized: 2} = o.total
-    assert %{median_size: nil, sized: 0} = Enum.find(o.teams, &(&1.team == "data"))
+    assert %{median_size: 26.0, sized: 2, lines: 52, sized_all: 2} = o.total
+    assert %{median_size: nil, sized: 0, lines: nil} = Enum.find(o.teams, &(&1.team == "data"))
   end
 
   test "a delivery of an autonomous session is not in the ratio", %{filters: filters} do
@@ -161,8 +162,10 @@ defmodule Geared.Analytics.OverviewTest do
 
     total = Analytics.overview(filters).total
 
-    # The median size counts the deliveries of Leverage only.
+    # The median size counts the deliveries of Leverage only. The lines and
+    # the median of all changes count every delivery.
     assert %{deliveries: 3, autonomous_deliveries: 1, sized: 0} = total
+    assert %{lines: 500, sized_all: 1, median_size_all: 500.0} = total
     assert_in_delta total.ratio, 4.0, 0.001
     assert total.spend_per_delivery == 15.0
   end

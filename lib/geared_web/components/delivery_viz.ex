@@ -25,6 +25,15 @@ defmodule GearedWeb.DeliveryViz do
   @circles 600
   @thin 5
   @width 900
+  @split 4
+
+  # The size classes of a dot: the lines of the change below each limit,
+  # and the radius. The area grows with the lines, so a split change shows
+  # as smaller dots.
+  @sizes [{50, 2.0, "under 50"}, {200, 3.0, "50 to 199"}, {1000, 4.5, "200 to 999"}]
+  @largest {6.0, "1,000 or more"}
+  # A change without a line count is a ring of this radius.
+  @unknown 2.5
 
   @doc "The bucket of the lines: hour up to 2 days, day up to 14 days, else week."
   def bucket(since, until) do
@@ -192,6 +201,48 @@ defmodule GearedWeb.DeliveryViz do
   end
 
   @doc """
+  The size class of a change with `lines` lines changed: 0 to 3, from the
+  smallest dot to the largest, or `:unknown` without a line count.
+  """
+  def size_class(nil), do: :unknown
+
+  def size_class(lines) do
+    Enum.find_index(@sizes, fn {limit, _r, _label} -> lines < limit end) || length(@sizes)
+  end
+
+  @doc "The radius of the dots of a size class of `size_class/1`."
+  def radius(:unknown), do: @unknown
+  def radius(class) when class < length(@sizes), do: @sizes |> Enum.at(class) |> elem(1)
+  def radius(_largest), do: elem(@largest, 0)
+
+  @doc "The lines added plus deleted of a change, nil without a line count."
+  def lines(%{additions: a, deletions: d}) when is_integer(a) and is_integer(d), do: a + d
+  def lines(_change), do: nil
+
+  # The size classes with their radius and label, for the legend.
+  defp size_legend do
+    for({_limit, r, label} <- @sizes, do: {r, label}) ++ [@largest]
+  end
+
+  @doc """
+  The sentence about the sessions with #{@split} or more pull requests, nil
+  without one. The cost of a session splits across all of its pull
+  requests (`sessions` of `Geared.Analytics.Outcomes.merged/1`), so each
+  of their changes costs less. A stack of small pull requests is good
+  practice, so the sentence does not judge it.
+  """
+  def split_text(changes) do
+    split = fn change -> for s <- Map.get(change, :sessions, []), s.prs >= @split, do: s.id end
+    from_split = Enum.filter(changes, &(split.(&1) != []))
+
+    if from_split != [] do
+      sessions = from_split |> Enum.flat_map(split) |> Enum.uniq() |> length()
+
+      "#{count(sessions, "session")} opened #{@split} or more pull requests each, and #{length(from_split)} of the #{count(length(changes), "merged change")} came from them. The cost of a session splits across all its pull requests, so each of these changes costs less."
+    end
+  end
+
+  @doc """
   The headline and the takeaway of `lanes/1`. `buckets` is the list of
   buckets, `spend` and `merges` map a bucket to a number.
   """
@@ -218,8 +269,14 @@ defmodule GearedWeb.DeliveryViz do
 
     by = if people > 0, do: " by #{count(people, "person", "people")}", else: ""
 
+    lines =
+      case Enum.reject(Enum.map(changes, &lines/1), &is_nil/1) do
+        [] -> ""
+        known -> " (#{count(Enum.sum(known), "line")})"
+      end
+
     %{
-      headline: "#{count(length(changes), "change")} merged#{by}#{teams}.#{peaks}",
+      headline: "#{count(length(changes), "change")}#{lines} merged#{by}#{teams}.#{peaks}",
       takeaway:
         if(top && top.merged > 0,
           do: "#{short(top.label)} merged the most changes (#{top.merged}).#{idle}",
@@ -342,6 +399,8 @@ defmodule GearedWeb.DeliveryViz do
         bottom: bottom,
         rows: laid_lanes,
         circles?: circles?,
+        size_legend: size_legend(),
+        unknown_r: @unknown,
         spend_line: spend_line,
         merge_line: merge_line,
         line_labels: line_labels(spend_line, merge_line),
@@ -500,24 +559,34 @@ defmodule GearedWeb.DeliveryViz do
                     :for={dot <- lane.dots}
                     cx={dot.x}
                     cy={dot.y}
-                    r="3.5"
-                    style={"fill: #{Map.get(@colors, lane.team, "var(--chart-2)")}"}
-                    class="stroke-card"
-                    stroke-width="0.8"
+                    r={dot.r}
+                    style={dot_style(dot.class, Map.get(@colors, lane.team, "var(--chart-2)"))}
+                    class={if dot.class != :unknown, do: "stroke-card"}
+                    stroke-width={if dot.class == :unknown, do: "1.2", else: "0.8"}
                     data-step
                   >
                     <title>{dot.title}</title>
                   </circle>
-                  <path
-                    :for={d <- lane.paths}
-                    d={d}
-                    fill="none"
-                    style={"stroke: #{Map.get(@colors, lane.team, "var(--chart-2)")}"}
-                    stroke-width="5"
-                    stroke-linecap="round"
-                    stroke-opacity="0.75"
-                    pointer-events="none"
-                  />
+                  <%= for {r, unknown?, d} <- lane.paths do %>
+                    <path
+                      d={d}
+                      fill="none"
+                      style={"stroke: #{Map.get(@colors, lane.team, "var(--chart-2)")}"}
+                      stroke-width={2 * r}
+                      stroke-linecap="round"
+                      stroke-opacity="0.75"
+                      pointer-events="none"
+                    />
+                    <path
+                      :if={unknown?}
+                      d={d}
+                      fill="none"
+                      class="stroke-card"
+                      stroke-width={2 * r - 2.4}
+                      stroke-linecap="round"
+                      pointer-events="none"
+                    />
+                  <% end %>
               <% end %>
             </g>
             <g :for={{mx, title} <- @marks}>
@@ -544,6 +613,30 @@ defmodule GearedWeb.DeliveryViz do
               {label}
             </text>
           </svg>
+          <div
+            id={"#{@id}-sizes"}
+            class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
+          >
+            <span>Dot size, lines changed:</span>
+            <span :for={{r, label} <- @size_legend} class="inline-flex items-center gap-1.5">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <circle cx="7" cy="7" r={r} class="fill-muted-foreground" />
+              </svg>
+              {label}
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <circle
+                  cx="7"
+                  cy="7"
+                  r={@unknown_r}
+                  class="fill-card stroke-muted-foreground"
+                  stroke-width="1.2"
+                />
+              </svg>
+              no line count
+            </span>
+          </div>
         </:chart>
         <:table>
           <thead>
@@ -578,26 +671,34 @@ defmodule GearedWeb.DeliveryViz do
     """
   end
 
+  # The jitter of a dot keeps the whole dot inside its lane, so the spread
+  # shrinks as the dot grows.
   defp place_lane(lane, y, h, x, circles?) do
     cy = y + h / 2
-    spread = h / 2 - 4
 
     points =
       for c <- lane.changes do
+        lines = lines(c)
+        class = size_class(lines)
+        r = radius(class)
+        size = if lines, do: " · #{count(lines, "line")}", else: " · no line count"
+
         %{
           x: x.(c.local),
-          y: cy + jitter(c.url) * spread,
+          y: cy + jitter(c.url) * (h / 2 - r - 1),
+          r: r,
+          class: class,
           url: c.url,
           title:
-            "#{short(lane.label)} · #{Calendar.strftime(c.local, "%b %-d")}: ##{c.number} #{c.title}"
+            "#{short(lane.label)} · #{Calendar.strftime(c.local, "%b %-d")}: ##{c.number} #{c.title}#{size}"
         }
       end
 
     Map.merge(lane, %{
       cy: cy,
       h: h,
-      dots: if(circles?, do: points, else: []),
-      paths: if(circles?, do: [], else: paths(points, 4))
+      dots: if(circles?, do: Enum.sort_by(points, &draw_order(&1.class)), else: []),
+      paths: if(circles?, do: [], else: sized_paths(points, 2))
     })
   end
 
@@ -618,6 +719,19 @@ defmodule GearedWeb.DeliveryViz do
       {merges, "Merged changes", "fill-muted-foreground", m}
     ]
   end
+
+  # The most pull requests of a priced session of a change, when more than
+  # one: its cost splits across them.
+  defp session_note(change) do
+    case change |> Map.get(:sessions, []) |> Enum.map(& &1.prs) |> Enum.max(fn -> 1 end) do
+      1 -> ""
+      n -> ", its session has #{n} pull requests"
+    end
+  end
+
+  # A change without a line count is a ring: card fill, colored stroke.
+  defp dot_style(:unknown, color), do: "fill: var(--card); stroke: #{color}"
+  defp dot_style(_class, color), do: "fill: #{color}"
 
   defp lane_note(%{merged: 0, spend: spend}), do: "0 · #{usd(spend)} spent"
   defp lane_note(%{merged: n, per_change: nil}), do: "#{n} merged"
@@ -680,7 +794,7 @@ defmodule GearedWeb.DeliveryViz do
               y: y.(c.cost),
               url: c.url,
               title:
-                "#{agent_label(agent)} · #{Calendar.strftime(c.local, "%b %-d")}: ##{c.number} #{c.title}, cost of its sessions #{usd(c.cost)}"
+                "#{agent_label(agent)} · #{Calendar.strftime(c.local, "%b %-d")}: ##{c.number} #{c.title}, cost of its sessions #{usd(c.cost)}#{session_note(c)}"
             }
           end
 
@@ -956,6 +1070,22 @@ defmodule GearedWeb.DeliveryViz do
   defp next(b, "hour"), do: NaiveDateTime.add(b, 3600)
   defp next(b, "day"), do: NaiveDateTime.add(b, 86_400)
   defp next(b, "week"), do: NaiveDateTime.add(b, 7 * 86_400)
+
+  # The large dots first, so the small dots stay on top and visible. The
+  # rings last.
+  defp draw_order(:unknown), do: {1, 0}
+  defp draw_order(class), do: {0, -class}
+
+  # The paths of the dots of each size class, as `{radius, unknown?, d}`,
+  # because the stroke width of a path draws the size of its dots.
+  defp sized_paths(points, chunks) do
+    points
+    |> Enum.group_by(& &1.class)
+    |> Enum.sort_by(fn {class, _ps} -> draw_order(class) end)
+    |> Enum.flat_map(fn {class, ps} ->
+      for d <- paths(ps, chunks), do: {radius(class), class == :unknown, d}
+    end)
+  end
 
   # The dots as `chunks` paths of round, almost zero-length strokes, at
   # whole pixels. The chunk of a

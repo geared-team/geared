@@ -24,7 +24,7 @@ defmodule Geared.Notify.Digest do
   alias GearedWeb.{DateRange, Metrics, PageAnswer, Review}
 
   @totals [:deliveries, :spend, :human_hours]
-  @ratios [:leverage, :cost_per_change]
+  @ratios [:lines_merged, :leverage, :cost_per_change]
 
   @doc "The digest as plain data."
   def build(team, now) do
@@ -76,7 +76,8 @@ defmodule Geared.Notify.Digest do
           [
             ratio.value == "–" && ratio.sentence,
             ratio[:caveat],
-            ratio[:size] && ratio.size.warning
+            ratio[:size] && ratio.size.warning,
+            review.answers.friction[:warning]
           ],
           &(&1 in [nil, false])
         ),

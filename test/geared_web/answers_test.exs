@@ -81,6 +81,27 @@ defmodule GearedWeb.AnswersTest do
     assert size.(numbers(median_size: 50, sized: 10), %{before | sized: 9}).warning == nil
   end
 
+  test "the cost per change warns when it fell and the median size of all changes fell by 25% or more" do
+    before = numbers(spend_per_delivery: 80.0, median_size_all: 200, sized_all: 10)
+    warning = fn now, previous -> Answers.answers(now, previous, context()).friction.warning end
+    smaller = &numbers(median_size_all: &1, sized_all: 10)
+
+    assert warning.(smaller.(150), before) =~
+             "The median size fell by 25%, so part of the drop in cost per change"
+
+    assert warning.(smaller.(151), before) == nil
+    assert warning.(%{smaller.(100) | spend_per_delivery: 90.0}, before) == nil
+    assert warning.(smaller.(100), nil) == nil
+    assert warning.(numbers(median_size_all: 100, sized_all: 9), before) == nil
+
+    # The size of all changes, not the interactive median of Leverage.
+    assert warning.(%{smaller.(200) | median_size: 10, sized: 10}, %{
+             before
+             | median_size: 100,
+               sized: 10
+           }) == nil
+  end
+
   test "the ratio names the deliveries of autonomous sessions apart" do
     some = Answers.answers(numbers(autonomous_deliveries: 2, ratio: 1.5), nil, context())
     assert some.ratio.sentence =~ "6 changes delivered for 4.0 h"

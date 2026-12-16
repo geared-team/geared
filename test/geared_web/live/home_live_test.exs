@@ -129,8 +129,8 @@ defmodule GearedWeb.HomeLiveTest do
 
   # A session with a human prompt, a turn of `human_seconds` and one merged
   # pull request for each of `sizes` (lines added, 0 deleted), numbered
-  # from `first`, at `at`.
-  defp deliveries(id, first, sizes, at, human_seconds) do
+  # from `first`, at `at`. The session costs `cost` USD.
+  defp deliveries(id, first, sizes, at, human_seconds, cost \\ "1") do
     common = [attr("session.id", id), attr("user.email", "#{id}@acme.dev")]
     nanos = &"#{DateTime.to_unix(&1, :nanosecond)}"
 
@@ -149,7 +149,8 @@ defmodule GearedWeb.HomeLiveTest do
                 %{
                   "timeUnixNano" => nanos.(DateTime.add(at, 60)),
                   "body" => %{"stringValue" => "claude_code.api_request"},
-                  "attributes" => common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", "1")]
+                  "attributes" =>
+                    common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", cost)]
                 }
               ]
             }
@@ -193,12 +194,13 @@ defmodule GearedWeb.HomeLiveTest do
     end
   end
 
-  test "Leverage warns when it rose because the deliveries got smaller", %{conn: conn} do
+  test "Leverage and the cost per change warn when they got better because the deliveries got smaller",
+       %{conn: conn} do
     now = DateTime.utc_now()
     # The data starts before the previous 7 days, so the answers have a change.
     # The warning needs 10 pull requests with line counts in each window.
     deliveries("old", 1, [100], DateTime.add(now, -20 * 86_400), 600)
-    deliveries("before", 10, List.duplicate(120, 10), DateTime.add(now, -10 * 86_400), 600)
+    deliveries("before", 10, List.duplicate(120, 10), DateTime.add(now, -10 * 86_400), 600, "10")
     deliveries("now-a", 20, List.duplicate(40, 5), DateTime.add(now, -2 * 86_400), 150)
     deliveries("now-b", 30, List.duplicate(50, 5), DateTime.add(now, -86_400), 150)
 
@@ -207,6 +209,15 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#total-deliveries-size", "45 lines")
     assert has_element?(view, "#total-deliveries-size", "↓ 63%")
     assert has_element?(view, "#total-deliveries-size-warning", "The median size fell by 63%")
+
+    assert has_element?(view, "#total-deliveries-lines_merged", "450 lines")
+    assert has_element?(view, "#total-deliveries-lines_merged", "↓ 63%")
+
+    assert has_element?(
+             view,
+             "#total-spend-warning",
+             "The median size fell by 63%, so part of the drop in cost per change"
+           )
   end
 
   test "Leverage shows deliveries per human hour with 2 decimals", %{conn: conn} do

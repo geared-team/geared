@@ -10,7 +10,9 @@ defmodule GearedWeb.Answers do
   per human hour also has a `sentence` that says the value or why there is
   none and what to do, and a `caveat` (or nil). With a ratio, it also has
   `size`: the median size of a delivery, its change and a `warning` when
-  the ratio rose only because the changes became smaller.
+  the ratio rose only because the changes became smaller. The answer of
+  the cost per change has a `warning` (or nil) when the cost fell and the
+  changes became smaller.
 
   A change is within noise when either period has a low confidence base,
   or when its bootstrap interval (`intervals` of the context) includes 0.
@@ -34,7 +36,7 @@ defmodule GearedWeb.Answers do
         ratio(now, previous, context)
         |> finish(:leverage, now, change)
         |> Map.put_new(:caveat, caveat),
-      friction: now |> friction() |> finish(:cost_per_change, now, change)
+      friction: now |> friction(previous) |> finish(:cost_per_change, now, change)
     }
   end
 
@@ -112,7 +114,12 @@ defmodule GearedWeb.Answers do
           noise: Metrics.few?(:deliveries, now) or Metrics.few?(:deliveries, previous)
         )
 
-    %{lead: "Agents delivered #{changes(now.deliveries)} to the main branch.", change: change}
+    lines = now[:lines] && ", #{Metrics.format(:lines_merged, now.lines)}"
+
+    %{
+      lead: "Agents delivered #{changes(now.deliveries)} to the main branch#{lines}.",
+      change: change
+    }
   end
 
   # The ratios with a change: what got better or worse, then the ratios
@@ -213,15 +220,14 @@ defmodule GearedWeb.Answers do
   # The median size of a delivery next to the changes per human hour, or
   # nil without merged pull requests with line counts. The change is
   # neutral, because a smaller change is not good or bad. `warning` is a
-  # sentence when the ratio rose and the median size fell by 25% or more
-  # from the previous period, because people can raise the ratio when they
-  # split their changes.
-  # Both medians need the sample of `Geared.Analytics.People.min_sample/0`.
+  # sentence when the ratio rose and its changes became smaller
+  # (`shrink/3`), because people can raise the ratio when they split their
+  # changes.
   defp size(%{median_size: nil}, _previous), do: nil
 
   defp size(now, previous) do
     before = previous && previous.median_size
-    {min, _hours} = Geared.Analytics.People.min_sample()
+    drop = shrink(now, previous, {:median_size, :sized})
 
     %{
       value: Metrics.format(:median_size, now.median_size),
@@ -230,12 +236,25 @@ defmodule GearedWeb.Answers do
       change: Metrics.change(:median_size, now.median_size, before),
       low_confidence: Metrics.low_confidence(:median_size, now),
       warning:
-        if previous && previous.ratio && now.ratio > previous.ratio && before &&
-             before > 0 && now.median_size <= before * 0.75 && now.sized >= min &&
-             previous.sized >= min do
-          "The median size fell by #{round((1 - now.median_size / before) * 100)}%, so part of the rise in changes per human hour can come from smaller changes."
+        if drop && previous.ratio && now.ratio > previous.ratio do
+          "The median size fell by #{drop}%, so part of the rise in changes per human hour can come from smaller changes."
         end
     }
+  end
+
+  # The drop of a median size from the previous period in percent, when
+  # it fell by 25% or more, else nil. `{median, count}` names the median and
+  # its count in the rows: each ratio uses the size of its own deliveries.
+  # Both medians need the sample of `Geared.Analytics.People.min_sample/0`.
+  defp shrink(_now, nil, _fields), do: nil
+
+  defp shrink(now, previous, {median, count}) do
+    {min, _hours} = Geared.Analytics.People.min_sample()
+    {after_, before} = {Map.get(now, median), Map.get(previous, median)}
+
+    if is_number(after_) and is_number(before) and before > 0 and after_ <= before * 0.75 and
+         Map.get(now, count, 0) >= min and Map.get(previous, count, 0) >= min,
+       do: round((1 - after_ / before) * 100)
   end
 
   defp autonomous(%{autonomous_deliveries: 0}), do: ""
@@ -245,10 +264,23 @@ defmodule GearedWeb.Answers do
       " Autonomous sessions delivered #{changes(n)} more. The changes per human hour do not count them."
 
   # A cost per change without spend or without a delivery is undefined, so
-  # the value is "–".
-  defp friction(%{spend: spend}) when spend == 0, do: %{value: "–"}
-  defp friction(%{deliveries: 0}), do: %{value: "–"}
-  defp friction(now), do: %{value: Metrics.format(:cost_per_change, now.spend_per_delivery)}
+  # the value is "–". `warning` is a sentence when the cost per change
+  # fell and the changes of all sessions became smaller (`shrink/3`).
+  defp friction(%{spend: spend}, _previous) when spend == 0, do: %{value: "–"}
+  defp friction(%{deliveries: 0}, _previous), do: %{value: "–"}
+
+  defp friction(now, previous) do
+    drop = shrink(now, previous, {:median_size_all, :sized_all})
+
+    %{
+      value: Metrics.format(:cost_per_change, now.spend_per_delivery),
+      warning:
+        if drop && previous.spend_per_delivery &&
+             now.spend_per_delivery < previous.spend_per_delivery do
+          "The median size fell by #{drop}%, so part of the drop in cost per change can come from smaller changes."
+        end
+    }
+  end
 
   defp answer(value, sentence), do: %{value: value, sentence: sentence}
 

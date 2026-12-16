@@ -34,7 +34,7 @@ defmodule Geared.Analytics.MergedChangesTest do
     })
   end
 
-  defp pull_request(session, number, merged_at) do
+  defp pull_request(session, number, merged_at, state \\ "merged") do
     Ingest.hook(
       %{
         "session_id" => session,
@@ -50,9 +50,9 @@ defmodule Geared.Analytics.MergedChangesTest do
       repo: "acme/api",
       number: number,
       title: "Change #{number}",
-      state: "merged",
+      state: state,
       opened_at: DateTime.add(merged_at, -86_400),
-      merged_at: merged_at,
+      merged_at: if(state == "merged", do: merged_at),
       closed_at: merged_at,
       synced_at: merged_at
     })
@@ -104,6 +104,42 @@ defmodule Geared.Analytics.MergedChangesTest do
     for {person, n} <- Enum.frequencies_by(changes, & &1.person) do
       assert deliveries[person] == n
     end
+  end
+
+  test "a change counts the pull requests of its sessions, as the cost split does", %{
+    filters: filters,
+    merged_at: merged_at
+  } do
+    # s1 opens five pull requests: three merge, one closes, and #3 of cy
+    # gets a commit of s1 too.
+    session("s1", "platform", "dee@acme.com", 50.0, DateTime.add(merged_at, -3600))
+    for n <- [5, 6, 7], do: pull_request("s1", n, merged_at)
+    pull_request("s1", 8, merged_at, "closed")
+    pull_request("s1", 3, merged_at)
+
+    changes = Outcomes.merged(filters)
+
+    counts =
+      Map.new(changes, fn c ->
+        {c.number, c.sessions |> Enum.map(&{&1.id, &1.prs}) |> Enum.sort()}
+      end)
+
+    # ana's #1 shares its session with #2, which merged in another window.
+    # #3 has two sessions. The session of bo has no price, so it splits no
+    # cost and is not in the list.
+    assert counts == %{
+             1 => [{"a1", 2}],
+             3 => [{"c1", 1}, {"s1", 5}],
+             4 => [],
+             5 => [{"s1", 5}],
+             6 => [{"s1", 5}],
+             7 => [{"s1", 5}]
+           }
+
+    # Only s1 has 4 or more pull requests, also when #3 has a first session
+    # with 1.
+    assert GearedWeb.DeliveryViz.split_text(changes) =~
+             "1 session opened 4 or more pull requests each, and 4 of the 6 merged changes came from them."
   end
 
   test "the local time of a change follows the time zone of the dashboard", %{

@@ -229,6 +229,17 @@ defmodule GearedWeb.Metrics do
       rate: false,
       count: :deliveries
     },
+    lines_merged: %{
+      name: "Lines merged",
+      base:
+        "lines added plus lines deleted of the merged pull requests that an agent helped with, lockfiles and generated code included",
+      short: "lines of merged agent pull requests",
+      unit: "lines",
+      format: &__MODULE__.lines/1,
+      direction: :neutral,
+      rate: false,
+      count: :sized_all
+    },
     median_size: %{
       name: "Median size of a delivery",
       base:
@@ -271,7 +282,7 @@ defmodule GearedWeb.Metrics do
   def hours(h) when h > 0 and h < 0.05, do: "<0.1 h"
   def hours(h), do: "#{:erlang.float_to_binary(h * 1.0, decimals: 1)} h"
   def lines(n) when round(n) == 1, do: "1 line"
-  def lines(n), do: "#{round(n)} lines"
+  def lines(n), do: "#{GearedWeb.Table.count(round(n))} lines"
 
   @small %{leverage: :leverage, cost_per_change: :cost, median_size: :size}
 

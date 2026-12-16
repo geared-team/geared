@@ -23,6 +23,10 @@ defmodule Geared.Analytics.Overview do
     of interactive sessions with line counts, the deliveries of Leverage,
     and `sized` is their count. A size does not change Leverage: it shows when
     Leverage rose only because the changes became smaller.
+  - `lines` is the sum of the sizes of all deliveries with line counts,
+    nil without one, and `sized_all` is their count. `median_size_all` is
+    their median, the size behind the cost per change. Lockfiles and
+    generated code count, because GitHub gives only the totals.
   - Human attention is the human time of `Geared.Analytics.Timing`: for
     each person, the union of the human segments of their interactive
     sessions in the window. The total is the sum over the people, so a
@@ -126,10 +130,13 @@ defmodule Geared.Analytics.Overview do
     merged = Enum.filter(resolved, &(&1.state == "merged"))
     rework_known = Enum.filter(merged, &(&1.commits_after_open != nil))
 
-    sizes =
+    all_sizes =
       for %{additions: added, deletions: deleted} = d <- deliveries,
-          d.mode != :autonomous and is_integer(added) and is_integer(deleted),
-          do: added + deleted
+          is_integer(added) and is_integer(deleted),
+          do: {d.mode, added + deleted}
+
+    sizes = for {mode, size} <- all_sizes, mode != :autonomous, do: size
+    all_sizes = Enum.map(all_sizes, &elem(&1, 1))
 
     %{
       team: team,
@@ -142,6 +149,9 @@ defmodule Geared.Analytics.Overview do
       spend_per_delivery: if(count > 0 and spend > 0, do: spend / count),
       median_size: Stats.quantile(sizes, 0.5),
       sized: length(sizes),
+      lines: if(all_sizes != [], do: Enum.sum(all_sizes)),
+      median_size_all: Stats.quantile(all_sizes, 0.5),
+      sized_all: length(all_sizes),
       rework:
         if(rework_known != [],
           do: Enum.count(rework_known, &(&1.commits_after_open > 0)) / length(rework_known)
@@ -242,8 +252,9 @@ defmodule Geared.Analytics.Overview do
 
   @doc """
   The deliveries of `overview/1`, one row for each pull request: `url`,
-  `repo`, `number`, `title`, `at` (the merge time), `session_id` and
-  `agent` of its first link, and the `team` and `person` of that session.
+  `repo`, `number`, `title`, `at` (the merge time), `additions` and
+  `deletions` (nil before the sync), `session_id` and `agent` of its first
+  link, and the `team` and `person` of that session.
   """
   def delivery_rows(filters) do
     delivered = linked_prs(filters, :merged_at)

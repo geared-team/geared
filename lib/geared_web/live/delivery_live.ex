@@ -275,6 +275,13 @@ defmodule GearedWeb.DeliveryLive do
           >
             {DeliveryViz.cost_text(@merged.changes)}
           </p>
+          <p
+            :if={DeliveryViz.split_text(@merged.changes)}
+            id="change-costs-split"
+            class="mb-2 max-w-4xl text-sm text-muted-foreground"
+          >
+            {DeliveryViz.split_text(@merged.changes)}
+          </p>
           <p class="mb-2 text-xs text-muted-foreground">
             Each dot is one merged agent pull request, at the cost of its sessions. Each line joins the average of each {@merged.bucket}. A hollow point has fewer than 5 changes.
           </p>

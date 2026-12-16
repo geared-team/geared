@@ -26,7 +26,7 @@ defmodule GearedWeb.Review do
   alias GearedWeb.{Answers, Filters, Format, Metrics}
 
   # The three totals of the home page lead, then the ratios under them.
-  @metrics ~w(deliveries spend human_hours leverage cost_per_change interactive_deliveries pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
+  @metrics ~w(deliveries spend human_hours lines_merged leverage cost_per_change interactive_deliveries pull_requests sessions approvals_by_hand tool_failure_rate agent_time)a
 
   # The metrics of the answers of the home page.
   @answers %{leverage: :ratio, cost_per_change: :friction}
@@ -36,6 +36,7 @@ defmodule GearedWeb.Review do
     leverage: {"/delivery#pull-requests", delivered: "interactive"},
     interactive_deliveries: {"/delivery#pull-requests", delivered: "interactive"},
     deliveries: {"/delivery#pull-requests", delivered: "1"},
+    lines_merged: {"/delivery#pull-requests", delivered: "1"},
     human_hours: {"/attention", []},
     cost_per_change: {"/sessions", []},
     spend: {"/sessions", []},
@@ -152,6 +153,7 @@ defmodule GearedWeb.Review do
   def value(:leverage, r), do: r.ratio
   def value(:interactive_deliveries, r), do: r.deliveries - r.autonomous_deliveries
   def value(:deliveries, r), do: r.deliveries
+  def value(:lines_merged, r), do: r.lines
   def value(:human_hours, r), do: r.human_hours
   def value(:cost_per_change, r), do: r.spend_per_delivery
   def value(:spend, r), do: r.spend
@@ -166,6 +168,10 @@ defmodule GearedWeb.Review do
   defp detail(:leverage, r),
     do:
       "#{count(r.deliveries - r.autonomous_deliveries, "interactive change", "interactive changes")} in #{Metrics.hours(r.human_hours)}"
+
+  defp detail(:lines_merged, %{lines: lines, sized_all: n, deliveries: all})
+       when is_integer(lines) and n < all,
+       do: "of #{count(n, "change", "changes")} with line counts"
 
   defp detail(:cost_per_change, r),
     do: "#{Format.usd(r.spend)} for #{count(r.deliveries, "change", "changes")}"

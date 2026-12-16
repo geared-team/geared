@@ -92,17 +92,42 @@ defmodule Geared.Analytics.Outcomes do
   The agent pull requests merged in the window, as Delivered counts them
   (`Geared.Analytics.Overview.delivery_rows/1`), for the charts of each
   merged change. Each change has the fields of a delivery row, `cost`
-  (the split cost of its sessions, nil without a priced session) and
-  `local`, the merge time in the dashboard time zone.
+  (the split cost of its sessions, nil without a priced session),
+  `sessions` and `local`, the merge time in the dashboard time zone.
+
+  `sessions` is the priced sessions of the change, as `%{id, prs}`: `prs`
+  is the count of all the pull requests that the session links to, open
+  and closed ones too. The cost of each of these sessions splits across
+  its `prs` pull requests (`Geared.Analytics.Query.split_cost/2`), so a
+  session with many pull requests makes each of its changes cheaper. An
+  unpriced session splits no cost, so it is not in the list.
   """
   def merged(filters) do
     rows = Geared.Analytics.Overview.delivery_rows(filters)
     %{pairs: pairs, costs: costs} = agent_links(filters, Enum.map(rows, & &1.url))
     cost = split_cost(pairs, costs)
+    sessions = priced_sessions(pairs, costs)
     local = rows |> Enum.map(& &1.at) |> Geared.Analytics.local_times()
 
     for {row, at} <- Enum.zip(rows, local) do
-      Map.merge(row, %{cost: cost[row.url], local: at})
+      Map.merge(row, %{cost: cost[row.url], sessions: Map.get(sessions, row.url, []), local: at})
+    end
+  end
+
+  # For each URL, its priced sessions with their pull request counts, from
+  # the same `{session, url}` pairs and costs as `split_cost/2`.
+  defp priced_sessions(pairs, costs) do
+    pairs = Enum.uniq(pairs)
+    per_session = Enum.frequencies_by(pairs, &elem(&1, 0))
+
+    for {session, url} <- pairs, costs[session], reduce: %{} do
+      acc ->
+        Map.update(
+          acc,
+          url,
+          [%{id: session, prs: per_session[session]}],
+          &[%{id: session, prs: per_session[session]} | &1]
+        )
     end
   end
 

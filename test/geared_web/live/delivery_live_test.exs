@@ -9,7 +9,7 @@ defmodule GearedWeb.DeliveryLiveTest do
     Geared.Ingest.hook(
       %{
         "session_id" => session,
-        "tool_use_id" => "#{session}-pr",
+        "tool_use_id" => "#{session}-pr-#{number}",
         "tool_input" => %{"command" => "gh pr create --fill"},
         "tool_response" => %{"stdout" => "https://github.com/#{repo}/pull/#{number}"}
       },
@@ -38,8 +38,9 @@ defmodule GearedWeb.DeliveryLiveTest do
     assert has_element?(view, "#merged-lanes-headline", "1 change merged")
     lanes = view |> render() |> LazyHTML.from_fragment()
 
+    # The pull request has no line count yet, so its dot is a ring.
     assert lanes
-           |> LazyHTML.query("#chart-merged-lanes circle[stroke-width='0.8']")
+           |> LazyHTML.query("#chart-merged-lanes circle[style][stroke-width='1.2']")
            |> Enum.count() == 1
 
     assert has_element?(view, "#chart-merged-lanes-table td", "No person")
@@ -54,6 +55,61 @@ defmodule GearedWeb.DeliveryLiveTest do
            )
 
     refute has_element?(view, "#change-costs-headline")
+  end
+
+  test "the cost chart names a session with 4 or more pull requests", %{conn: conn} do
+    merged_at = DateTime.add(DateTime.utc_now(:second), -3600)
+    attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" =>
+                    "#{DateTime.to_unix(merged_at, :nanosecond) - 7_200_000_000_000}",
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" => [
+                    attr.("session.id", "s4"),
+                    attr.("user.email", "ana@acme.dev"),
+                    attr.("request_id", "r-s4"),
+                    attr.("cost_usd", "8.0")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    for n <- 1..4 do
+      pull_request("s4", "claude_code", "acme/api", n)
+
+      Geared.Fixtures.pull_request!(%{
+        url: "https://github.com/acme/api/pull/#{n}",
+        repo: "acme/api",
+        number: n,
+        state: "merged",
+        opened_at: DateTime.add(merged_at, -3600),
+        merged_at: merged_at,
+        closed_at: merged_at,
+        synced_at: merged_at
+      })
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/delivery")
+
+    assert has_element?(
+             view,
+             "#change-costs-split",
+             "1 session opened 4 or more pull requests each, and 4 of the 4 merged changes came from them."
+           )
+
+    titles = view |> element("#chart-change-costs") |> render()
+    assert titles =~ "cost of its sessions $2.00, its session has 4 pull requests"
   end
 
   test "an old link to /outcomes opens /delivery with the same query", %{conn: conn} do

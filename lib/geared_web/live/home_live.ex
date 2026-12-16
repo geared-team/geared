@@ -7,8 +7,9 @@ defmodule GearedWeb.HomeLive do
   2. The answer: one sentence (`GearedWeb.Answers.overall/2`) and the
      three totals, Delivered, Spend and Human time, with their change. The
      ratios that give the verdict are a second line under the totals, with
-     their base counts and low confidence label: the changes per human
-     hour under Delivered, the cost per change under Spend. One freshness
+     their base counts and low confidence label: the lines merged and the
+     changes per human hour under Delivered, the cost per change under
+     Spend. One freshness
      line for the page.
   3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
   4. Focus: the top trim findings, at most one of each kind
@@ -34,8 +35,8 @@ defmodule GearedWeb.HomeLive do
   # The three totals: the metric, the ratios of its second line, the answer
   # of `GearedWeb.Answers.answers/3` with its caveats, and the link.
   @totals [
-    {:deliveries, [:leverage], :ratio, "Open the merged pull requests"},
-    {:spend, [:cost_per_change], nil, "Open the sessions"},
+    {:deliveries, [:lines_merged, :leverage], :ratio, "Open the merged pull requests"},
+    {:spend, [:cost_per_change], :friction, "Open the sessions"},
     {:human_hours, [], nil, "Open where the time went"}
   ]
 
@@ -462,7 +463,7 @@ defmodule GearedWeb.HomeLive do
         </div>
       </dl>
       <p
-        :if={@answer && @answer.value == "–"}
+        :if={@answer && @answer.value == "–" && @answer[:sentence]}
         id={"#{@id}-hint"}
         class="mt-3 border-t border-border pt-3 text-xs text-muted-foreground"
       >
@@ -479,6 +480,13 @@ defmodule GearedWeb.HomeLive do
         class="mt-2 flex gap-2 text-xs text-warning"
       >
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.size.warning}
+      </p>
+      <p
+        :if={@answer && @answer[:warning]}
+        id={"#{@id}-warning"}
+        class="mt-2 flex gap-2 text-xs text-warning"
+      >
+        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.warning}
       </p>
       <p :if={@answer && @answer[:caveat]} class="mt-2 flex gap-2 text-xs text-warning">
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.caveat}
