@@ -432,4 +432,40 @@ defmodule Geared.Analytics.TurnClassesTest do
     assert Enum.map(turn_rows(f, "e2"), & &1.end_status) == [nil, nil]
     assert [%{end_status: "interrupted"}] = turn_rows(f, "u1")
   end
+
+  test "Claude interrupt sources override tool cancellations and terminal failures end the turn",
+       %{at: at, filters: f} do
+    for source <- ~w(system session user) do
+      prompt(source, at.(0))
+      hook(source, "PostToolUseFailure", at.(5), %{"tool_use_id" => "c", "is_interrupt" => true})
+      hook(source, "Interrupt", at.(6), %{"source" => source, "reason" => "stop"})
+      prompt(source, at.(12))
+      log("claude_code.api_error", source, at.(15), status_code: "429")
+      hook(source, "StopFailure", at.(16), %{"error" => "rate_limit"})
+      prompt(source, at.(20))
+      stop(source, at.(30))
+    end
+
+    for mode <- [:raw, :stored] do
+      if mode == :stored, do: assert(Rollups.run() > 0)
+
+      for source <- ~w(user system session) do
+        [first, second, third] = turn_rows(f, source)
+
+        if source == "user" do
+          assert first.end_status == "interrupted"
+          assert first.interrupts == 1
+          assert NaiveDateTime.compare(first.last_action, DateTime.to_naive(at.(6))) == :eq
+        else
+          assert first.end_status == "stopped"
+          assert first.interrupts == 0
+          assert first.last_action == first.started_at
+        end
+
+        assert second.end_status == "failed"
+        assert NaiveDateTime.compare(second.ended_at, DateTime.to_naive(at.(16))) == :eq
+        assert third.previous_status == "failed"
+      end
+    end
+  end
 end

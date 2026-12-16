@@ -367,13 +367,16 @@ The fields that the client sends. A field with a fixed list of values sends `oth
 | Cursor `sessionStart`, `sessionEnd` | `is_background_agent` | `true` or `false` |
 | Codex `PostToolUse` of `exec` | `mcp_tools` | A map from a tool name (`mcp__` and letters, digits and `_`, at most 200 bytes) to a count of 1 or more. At most 50 names. Geared drops the whole map when one entry is not valid. |
 | Claude Code and Codex `Stop`, `SessionEnd` | `geared_context` | `mcp_servers`: at most 50 entries of `name`, `listed_tools`, `loaded_tools`, `listed_bytes`, `loaded_bytes` (integers of 0 or more) and `deferred` (`true` when the agent lists tools by name only and loads a definition on demand). `skills`: at most 200 entries of `name` and `listed_bytes`. Names have 1 to 64 characters. Geared drops the whole field when one value is not valid. |
+| Claude Code `Interrupt` | `source`, `reason` | The client keeps only known categories. |
+| Claude Code `StopFailure` | `error` | The client discards error text and message content. |
+| Claude Code and Codex `PreCompact`, `PostCompact` | `trigger` | The client keeps only `auto` or `manual`. It discards instructions and summaries. |
 | `SessionEnd`, `sessionEnd`, Codex `Interrupt` | | Only the fields of every event. The client does not send the reason, the status, the duration or the error message. |
 | OpenCode `Usage` | `message_id`, `tokens`, `cost` | Numbers from the plugin |
 
 The setup page installs these hooks:
 
-- **Claude Code:** `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PermissionRequest`, `Notification`.
-- **Codex:** `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PermissionRequest`, `Interrupt`.
+- **Claude Code:** `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PermissionRequest`, `Notification`, `Interrupt`, `StopFailure`, `PreCompact`, `PostCompact`.
+- **Codex:** `PostToolUse`, `UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `PermissionRequest`, `Interrupt`, `PreCompact`, `PostCompact`.
 - **Gemini CLI and Cursor:** see "Gemini CLI, Cursor and OpenCode".
 
 Each hook has a timeout of 3 s, the maximum for the Codex `Interrupt` hook.
@@ -697,6 +700,8 @@ Then one rule table, `Geared.Analytics.TurnClasses`, gives each human turn one c
 
 The rules of a turn end:
 
+- Claude Code reports a failed turn with `StopFailure`. Only OpenTelemetry events count toward API error totals.
+- Claude Code reports an interruption with `Interrupt`. A system or session stop does not count as human activity. An explicit interruption takes precedence over tool cancellations.
 - A turn is interrupted after a Codex `Interrupt`, a Cursor `stop` with the status `aborted`, or a tool failure by interrupt.
 - Claude Code runs no Stop hook after an interrupt. So a Claude Code turn with no turn end, no API error and a next prompt is interrupted. This rule applies only in a session with at least one turn end, because then the Stop hook runs.
 - A turn is completed after a turn end with no running task.

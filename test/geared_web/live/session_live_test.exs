@@ -296,4 +296,25 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#only-count", "1 of 3 events")
     assert has_element?(view, "#timeline", "get_issue")
   end
+
+  test "the failed filter keeps terminal errors and hides compactions", %{conn: conn} do
+    for event <- ~w(PreCompact PostCompact StopFailure) do
+      Geared.Ingest.hook(
+        %{
+          "session_id" => "compact",
+          "hook_event_name" => event,
+          "trigger" => "auto",
+          "error" => "rate_limit"
+        },
+        %{"x-geared-agent" => "claude_code"}
+      )
+    end
+
+    {:ok, view, _} = live(conn, ~p"/sessions/compact")
+    assert has_element?(view, "#timeline td", "Compaction start")
+    assert has_element?(view, "#timeline td", "Compaction end")
+    view |> element("#only-failed") |> render_click()
+    assert has_element?(view, "#only-count", "1 of 3")
+    assert has_element?(view, "#timeline td", "Failed · rate_limit")
+  end
 end

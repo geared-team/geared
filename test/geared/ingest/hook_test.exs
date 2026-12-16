@@ -751,4 +751,25 @@ defmodule Geared.Ingest.HookTest do
       assert Hook.exec_tools(bad) == %{}, inspect(bad)
     end
   end
+
+  test "Claude failures and compactions exclude error details, instructions and summaries" do
+    for {event, kind, data} <- [
+          {"StopFailure", "turn_end", %{"status" => "failed", "error" => "server_error"}},
+          {"PreCompact", "compaction_start", %{"trigger" => "manual"}},
+          {"PostCompact", "compaction_end", %{"trigger" => "manual"}}
+        ] do
+      body = %{
+        "session_id" => "s",
+        "hook_event_name" => event,
+        "error" => "server_error",
+        "trigger" => "manual",
+        "compact_summary" => "secret",
+        "custom_instructions" => "secret",
+        "last_assistant_message" => "secret",
+        "error_details" => "secret"
+      }
+
+      assert [%{kind: ^kind, data: ^data}] = Hook.rows(body, %{"x-geared-agent" => "claude_code"})
+    end
+  end
 end

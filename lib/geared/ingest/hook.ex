@@ -76,7 +76,7 @@ defmodule Geared.Ingest.Hook do
   alias Geared.Ingest.Normalize
 
   @agents ~w(claude_code codex gemini_cli cursor opencode)
-  @turn_ends ["Stop", "stop", "AfterAgent", "session.idle"]
+  @turn_ends ["Stop", "StopFailure", "stop", "AfterAgent", "session.idle"]
   @session_starts ["SessionStart", "sessionStart"]
   @turn_starts ["UserPromptSubmit", "BeforeAgent", "beforeSubmitPrompt"]
   @subagent_starts ["SubagentStart"]
@@ -110,6 +110,11 @@ defmodule Geared.Ingest.Hook do
     session_crons: :count,
     status: {:in, ~w(completed aborted error other)},
     generation_id: :id
+  ]
+  @failure [
+    error:
+      {:in,
+       ~w(rate_limit authentication_failed oauth_org_not_allowed account_on_hold billing_error invalid_request model_not_found server_error max_output_tokens cloud_credential_error unknown)}
   ]
   @notification [
     notification_type:
@@ -169,6 +174,10 @@ defmodule Geared.Ingest.Hook do
             own_session(agent)
           )
         ]
+
+      event == "StopFailure" and agent == "claude_code" ->
+        data = Map.put(fields(body, @failure), "status", "failed")
+        [row(base, "turn_end", "#{agent}:turn_end:#{session}:#{at}", data)]
 
       event in @turn_ends ->
         [
@@ -232,7 +241,29 @@ defmodule Geared.Ingest.Hook do
         ]
 
       event == "Interrupt" ->
-        [row(base, "interrupt", "#{agent}:interrupt:#{session}:#{at}", %{})]
+        data =
+          if agent == "claude_code" do
+            fields(body,
+              source: {:in, ~w(user system session)},
+              reason: {:in, ~w(stop permission_denied rewind other)}
+            )
+          else
+            %{}
+          end
+
+        [row(base, "interrupt", "#{agent}:interrupt:#{session}:#{at}", data)]
+
+      event in ~w(PreCompact PostCompact) and agent in ~w(codex claude_code) ->
+        kind = if event == "PreCompact", do: "compaction_start", else: "compaction_end"
+
+        [
+          row(
+            base,
+            kind,
+            "#{agent}:#{kind}:#{session}:#{at}",
+            fields(body, trigger: {:in, ~w(manual auto)})
+          )
+        ]
 
       # A tool call that the client reduced to its sizes.
       is_integer(body["tool_result_bytes"]) ->

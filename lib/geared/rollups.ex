@@ -356,6 +356,9 @@ defmodule Geared.Rollups do
   #   started. Signal rows are in the turn of their time, but they do not
   #   move its end. An interrupt row sorts before a prompt of the same
   #   second, as a turn end does.
+  # - An explicit Claude interrupt takes precedence over tool cancellations.
+  #   System and session stops do not count as human activity. StopFailure
+  #   ends a failed turn even when an API error also appears in telemetry.
   # - The end: `interrupted` after an interrupt signal, a Cursor `aborted`
   #   status or a tool failure by interrupt, else `completed` after a turn
   #   end with no running task. Claude Code runs no Stop hook after an
@@ -370,9 +373,6 @@ defmodule Geared.Rollups do
     plan = "data->>'tool' = 'ExitPlanMode'"
     other = "data->>'tool' IS DISTINCT FROM 'ExitPlanMode'"
     human_origin = "coalesce(data->>'prompt_origin', 'human') = 'human'"
-
-    interrupt =
-      "(kind = 'interrupt' OR (kind = 'turn_end' AND data->>'status' = 'aborted') OR (kind = 'tool_failure' AND data->>'is_interrupt' = 'true'))"
 
     reach = "interval '#{Enum.max(Geared.Analytics.Timing.band())} seconds'"
 
@@ -391,7 +391,9 @@ defmodule Geared.Rollups do
           ELSE kind = 'turn_start'
         END AS human,
         bool_or(kind = 'turn_end') OVER w AS stop_hook,
-        (kind = 'tool_decision' AND data->>'decided_by' = 'user') OR #{interrupt} AS act
+        (kind = 'tool_decision' AND data->>'decided_by' = 'user')
+          OR (kind = 'interrupt' AND coalesce(data->>'source', 'user') = 'user')
+          OR (kind = 'turn_end' AND data->>'status' = 'aborted') AS act
       FROM e
       WINDOW w AS (PARTITION BY session_id)
     ),
@@ -411,6 +413,10 @@ defmodule Geared.Rollups do
         bool_or(stop AND coalesce(data->>'status', 'completed') = 'completed') AS completed,
         bool_or(kind = 'turn_end') AS ended,
         bool_or(kind = 'api_error') AS failed,
+        bool_or(kind = 'turn_end' AND data->>'status' = 'failed') AS terminal_failure,
+        bool_or(kind = 'interrupt') AS explicit_interrupt,
+        bool_or(kind = 'interrupt' AND data->>'source' IN ('system','session')) AS external_interrupt,
+        min(time) FILTER (WHERE kind = 'tool_failure' AND data->>'is_interrupt' = 'true') AS tool_interrupt,
         bool_or(stop_hook) AS stop_hook,
         (array_agg((data->>'ended_with_question')::boolean ORDER BY time DESC)
           FILTER (WHERE kind IN ('turn_end', 'agent_response') AND data ? 'ended_with_question'))[1] AS question,
@@ -420,7 +426,7 @@ defmodule Geared.Rollups do
         count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'reject' AND #{other}) AS rejections,
         count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'accept' AND #{plan}) AS plan_approvals,
         count(*) FILTER (WHERE #{by_hand} AND data->>'decision' = 'reject' AND #{plan}) AS plan_rejections,
-        count(*) FILTER (WHERE #{interrupt}) AS interrupts,
+        bool_or(kind = 'interrupt' OR (kind = 'turn_end' AND data->>'status' = 'aborted')) AS interrupted,
         min(time) FILTER (WHERE act) AS act_first, max(time) FILTER (WHERE act) AS act_last,
         min(time) FILTER (WHERE kind = 'session_end') AS closed,
         max(time) FILTER (WHERE kind = 'notification' AND data->>'notification_type' = 'idle_prompt') AS idle,
@@ -444,6 +450,8 @@ defmodule Geared.Rollups do
     ),
     t AS (
       SELECT c.*, hp.d, coalesce(c.stop, c.last) AS finish,
+        CASE WHEN NOT c.explicit_interrupt THEN c.tool_interrupt END AS fallback_act,
+        CASE WHEN c.external_interrupt THEN 0 WHEN c.interrupted OR c.tool_interrupt IS NOT NULL THEN 1 ELSE 0 END AS interrupts,
         lead(c.prompt) OVER (PARTITION BY c.session_id ORDER BY c.cycle) AS next
       FROM c LEFT JOIN hp ON hp.session_id = c.session_id AND hp.cycle = c.cycle
       WHERE c.cycle > 0
@@ -451,6 +459,8 @@ defmodule Geared.Rollups do
     u AS (
       SELECT t.*,
         CASE
+          WHEN t.terminal_failure THEN 'failed'
+          WHEN t.external_interrupt THEN 'stopped'
           WHEN t.interrupts > 0 THEN 'interrupted'
           WHEN t.completed THEN 'completed'
           WHEN f.agent = 'claude_code' AND t.stop_hook AND NOT t.ended AND NOT t.failed
@@ -466,8 +476,8 @@ defmodule Geared.Rollups do
     ),
     a AS (
       SELECT v.*,
-        CASE WHEN v.agent_started THEN v.act_first ELSE v.prompt END AS first_action,
-        CASE WHEN v.agent_started THEN v.act_last ELSE greatest(v.prompt, v.act_last) END AS last_action,
+        CASE WHEN v.agent_started THEN least(v.act_first, v.fallback_act) ELSE v.prompt END AS first_action,
+        greatest(CASE WHEN NOT v.agent_started THEN v.prompt END, v.act_last, v.fallback_act) AS last_action,
         least(CASE WHEN NOT lead(v.agent_started) OVER s THEN v.next END,
           CASE WHEN v.closed >= v.finish THEN v.closed END) AS answer
       FROM v WINDOW s AS (PARTITION BY v.session_id ORDER BY v.cycle)

@@ -56,13 +56,15 @@ defmodule GearedWeb.SetupLiveTest do
        %{conn: conn} do
     {:ok, lv, _html} = live(conn, ~p"/setup/more")
     shared = ~w(PermissionRequest PostToolUse SessionEnd SessionStart Stop SubagentStart
-                SubagentStop UserPromptSubmit)
+                SubagentStop UserPromptSubmit Interrupt PreCompact PostCompact)
 
     claude = snippet_json(lv, "#claude-hooks")["hooks"]
-    assert Enum.sort(Map.keys(claude)) == Enum.sort(shared ++ ~w(Notification PostToolUseFailure))
+
+    assert Enum.sort(Map.keys(claude)) ==
+             Enum.sort(shared ++ ~w(Notification PostToolUseFailure StopFailure))
 
     codex = snippet_json(lv, "#codex-hooks")["hooks"]
-    assert Enum.sort(Map.keys(codex)) == Enum.sort(shared ++ ~w(Interrupt))
+    assert Enum.sort(Map.keys(codex)) == Enum.sort(shared)
     assert [%{"hooks" => [%{"timeout" => 3}]}] = codex["Interrupt"]
 
     assert Enum.sort(Map.keys(snippet_json(lv, "#gemini")["hooks"])) ==

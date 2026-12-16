@@ -49,6 +49,7 @@ defmodule Geared.Analytics.Sessions do
       [e],
       (e.kind == "tool_result" and fragment("(?->>'success')::boolean = false", e.data)) or
         e.kind == "api_error" or
+        (e.kind == "turn_end" and e.data["status"] == "failed") or
         (e.kind == "tool_decision" and
            (fragment("?->>'decided_by' = 'user'", e.data) or
               fragment("?->>'decision' = 'reject'", e.data)))

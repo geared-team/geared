@@ -306,6 +306,7 @@ defmodule GearedWeb.SessionLive do
   defp failed?(%{kind: "tool_result", data: %{"success" => false}}), do: true
   defp failed?(%{kind: "api_error"}), do: true
   defp failed?(%{kind: "tool_decision", data: %{"decision" => "reject"}}), do: true
+  defp failed?(%{kind: "turn_end", data: %{"status" => "failed"}}), do: true
   defp failed?(_), do: false
 
   defp label(%{kind: "request"}), do: "Model request"
@@ -364,6 +365,15 @@ defmodule GearedWeb.SessionLive do
     )
     |> Calendar.strftime("%Y-%m-%d %H:%M")
   end
+
+  defp details(%{kind: kind, data: d}) when kind in ~w(compaction_start compaction_end),
+    do: d["trigger"]
+
+  defp details(%{kind: "interrupt", data: d}),
+    do: Enum.join(Enum.reject([d["source"], d["reason"]], &is_nil/1), " · ")
+
+  defp details(%{kind: "turn_end", data: %{"status" => "failed"} = d}),
+    do: "Failed · #{d["error"] || "unknown"}"
 
   defp details(%{kind: "request", data: d}) do
     tokens =

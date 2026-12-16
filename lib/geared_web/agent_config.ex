@@ -16,11 +16,12 @@ defmodule GearedWeb.AgentConfig do
   # - Claude Code Notification: `idle_prompt` and `permission_prompt`.
   # - Claude Code PostToolUseFailure: `is_interrupt`.
   # - Codex Interrupt: an interrupted turn. Its timeout is at most 3 s.
+  # - Claude Code StopFailure: a terminal API failure. Both agents report compaction and interrupts.
   @shared_hooks ~w(PostToolUse UserPromptSubmit Stop SessionStart SessionEnd SubagentStart
-                   SubagentStop PermissionRequest)
+                   SubagentStop PermissionRequest Interrupt PreCompact PostCompact)
   @agent_hooks %{
-    "claude_code" => ~w(Notification PostToolUseFailure),
-    "codex" => ~w(Interrupt)
+    "claude_code" => ~w(Notification PostToolUseFailure StopFailure),
+    "codex" => []
   }
 
   @doc "The hooks block of `agent`."
