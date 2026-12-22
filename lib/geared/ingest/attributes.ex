@@ -25,6 +25,8 @@ defmodule Geared.Ingest.Attributes do
     # The person when the agent sends no email (person_sql/1, SessionFacts).
     "user.account_id",
     "user.id",
+    # Codex auto-review coverage (Geared.Activity.Prices).
+    "auth_mode",
 
     # Autonomous sessions (SessionFacts @headless, Geared.Analytics.Modes),
     # the agent of a row (Normalize.agent/2) and the thread

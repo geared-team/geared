@@ -18,26 +18,32 @@ defmodule Geared.Analytics.Readiness do
         order_by: [desc: e.time],
         limit: 500,
         select: %{
+          kind: e.kind,
           time: e.time,
           data: e.data,
           attributes: e.attributes,
           agent: e.agent
         }
 
-    requests =
+    scoped =
       recent
       |> subquery()
       |> Query.access(filters)
-      |> select([r], {r.data, r.time})
-      |> Repo.all()
+      |> select([r], {r.kind, r.time, r.agent, r.attributes, r.data})
 
-    missing =
-      for {data, time} <- requests,
-          is_nil(Prices.reported(data)),
-          model = data["model"] || "Unknown model",
-          is_nil(Prices.estimate(model, %{}, DateTime.to_date(time))),
-          uniq: true,
-          do: model
+    {sql, params} = Repo.to_sql(:all, scoped)
+
+    %{rows: requests} =
+      Repo.query!(
+        """
+        WITH e(kind, time, agent, attributes, data) AS (#{sql}), pr AS (#{Prices.sql()})
+        SELECT e.data->>'model', #{Prices.cost_sql("e", "pr")}
+        FROM e #{Prices.join_sql("e", "pr")}
+        """,
+        params
+      )
+
+    missing = for [model, nil] <- requests, uniq: true, do: model || "Unknown model"
 
     %{checked: length(requests), missing: missing}
   end

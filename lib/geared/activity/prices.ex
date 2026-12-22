@@ -15,7 +15,8 @@ defmodule Geared.Activity.Prices do
   The cost of a request is the cost that the agent reports (Claude Code
   and OpenCode send `cost_usd`). A request without a reported cost (Codex,
   Gemini CLI, Cursor) gets an estimate: its stored tokens times the price of its
-  model at its time. A model without a price gives nil, never zero. Older
+  model at its time. Codex auto-review is included for ChatGPT accounts
+  from October 6, 2026. Other requests without a price give nil. Older
   releases stored the estimate in the event with `cost_estimated`, and the
   rule ignores that stored value, so old events get the current prices too.
 
@@ -71,9 +72,9 @@ defmodule Geared.Activity.Prices do
   defp parts({input, cached, output}), do: {input, cached, output, input}
   defp parts({input, cached, output, write}), do: {input, cached, output, write}
 
-  @doc "A hash of `periods/0`. It changes when a price or a date changes."
+  @doc "A hash of the price periods and the request cost rule."
   def fingerprint do
-    :crypto.hash(:sha256, :erlang.term_to_binary(periods()))
+    :crypto.hash(:sha256, :erlang.term_to_binary({periods(), cost_sql("e", "p")}))
     |> Base.encode16(case: :lower)
     |> binary_part(0, 16)
   end
@@ -136,11 +137,20 @@ defmodule Geared.Activity.Prices do
 
   @doc """
   The cost of the event `e` with the price `p` by the cost rule: the
-  reported cost, else the estimate, else NULL.
+  reported cost, else zero for included reviews, else the estimate or NULL.
   """
   def cost_sql(e, p) do
     estimate = parts_sql(e, p) |> Map.values() |> Enum.join(" + ")
-    "CASE WHEN #{reported_sql(e)} THEN (#{e}.data->>'cost_usd')::float8 ELSE #{estimate} END"
+    # https://help.openai.com/en/articles/12642688
+    # Older events kept the ChatGPT account ID but dropped auth_mode.
+    """
+    CASE WHEN #{reported_sql(e)} THEN (#{e}.data->>'cost_usd')::float8
+         WHEN #{e}.agent = 'codex' AND #{e}.data->>'model' = 'codex-auto-review'
+          AND #{e}.time >= '2026-10-06'::timestamp
+          AND coalesce(lower(#{e}.attributes->>'auth_mode') = 'chatgpt',
+                       #{e}.attributes->>'user.account_id' ~ '[^[:space:]]') THEN 0::float8
+         ELSE #{estimate} END
+    """
   end
 
   @doc "Whether the cost of the event `e` with the price `p` is an estimate, as SQL."

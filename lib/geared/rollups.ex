@@ -166,7 +166,7 @@ defmodule Geared.Rollups do
 
     """
     e AS MATERIALIZED (
-      SELECT id, session_id, time, kind, data, attributes FROM events
+      SELECT id, session_id, time, kind, data, attributes, agent FROM events
       WHERE #{kinds} AND session_id IS NOT NULL AND (#{filter})
     )
     """

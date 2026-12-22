@@ -9,7 +9,7 @@ defmodule Geared.Activity.PricesTest do
 
   # A Codex request of `model` at `at` through OpenTelemetry: 1M input
   # tokens and 100k output tokens.
-  defp codex_request(session, model, at) do
+  defp codex_request(session, model, at, extra \\ []) do
     Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
@@ -28,7 +28,7 @@ defmodule Geared.Activity.PricesTest do
                         model: model,
                         input_token_count: 1_000_000,
                         output_token_count: 100_000
-                      ],
+                      ] ++ extra,
                       fn {k, v} -> attr(k, v) end
                     )
                 }
@@ -79,6 +79,55 @@ defmodule Geared.Activity.PricesTest do
            }
 
     assert Geared.Activity.Prices.estimate("codex-auto-review", tokens) == nil
+  end
+
+  test "Codex sign-in mode takes precedence over the account ID" do
+    at = ~U[2026-12-01 00:00:00Z]
+    codex_request("chat", "codex-auto-review", at, auth_mode: "Chatgpt")
+    codex_request("api", "codex-auto-review", at, auth_mode: "ApiKey", "user.account_id": "acct")
+    Rollups.run()
+    assert stored("chat").cost == 0.0
+    assert is_nil(stored("api").cost)
+  end
+
+  test "only ChatGPT auto-reviews from the announcement date are included" do
+    at = ~U[2026-10-06 00:00:00.000000Z]
+    data = %{"model" => "codex-auto-review", "input_tokens" => 100}
+    account = %{"user.account_id" => "acct"}
+
+    events =
+      for {id, time, attrs, usage} <- [
+            {"included", at, account, data},
+            {"early", DateTime.add(at, -1), account, data},
+            {"missing", at, %{}, data},
+            {"blank", at, %{"user.account_id" => " "}, data},
+            {"reported", at, account, Map.put(data, "cost_usd", 0.25)}
+          ] do
+        %{
+          source: "otel",
+          source_key: id,
+          agent: "codex",
+          name: "codex.sse_event",
+          kind: "request",
+          session_id: id,
+          time: time,
+          data: usage,
+          attributes: attrs
+        }
+      end
+
+    Geared.Activity.insert(Geared.Activity.Event, events)
+    Rollups.run()
+    assert stored("included").cost == 0.0
+    assert Analytics.Sessions.session("included", %{teams: :all}).cost == 0.0
+    assert stored("reported").cost == 0.25
+    for id <- ~w(early missing blank), do: assert(is_nil(stored(id).cost))
+
+    filters = %{teams: :all, since: at, until: DateTime.add(at, 1)}
+    assert %{checked: 4, missing: ["codex-auto-review"]} = Analytics.Readiness.pricing(filters)
+
+    assert %{checked: 2, missing: []} =
+             Analytics.Readiness.pricing(Map.put(filters, :person, "acct"))
   end
 
   test "a Codex request with no price at ingest gets a cost after the price is added" do

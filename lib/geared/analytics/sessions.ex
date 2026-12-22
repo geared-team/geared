@@ -204,7 +204,7 @@ defmodule Geared.Analytics.Sessions do
     %{rows: rows} =
       Repo.query!(
         """
-        WITH e AS (SELECT id, time, kind, data FROM events WHERE session_id = ANY($1) AND kind IS NOT NULL),
+        WITH e AS (SELECT id, time, kind, data, attributes, agent FROM events WHERE session_id = ANY($1) AND kind IS NOT NULL),
         pr AS (#{Prices.sql()}),
         c AS (
           SELECT e.id, e.time,

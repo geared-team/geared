@@ -887,7 +887,7 @@ defmodule GearedWeb.DashboardLive do
 
   defp how_text("model"),
     do:
-      "Codex sends no cost. Geared estimates it from tokens and list prices. A model without a list price shows \"not priced\" and stays out of the spend. Unassigned is the spend without a model."
+      "Codex sends no cost. Geared uses token counts and list prices. From October 6, 2026, Codex auto-review costs $0 for ChatGPT sign-ins. If the sign-in method is missing, Geared checks for a ChatGPT account ID. Other usage without a price shows \"not priced\" and stays out of the spend. Unassigned is the spend without a model."
 
   defp how_text("team"), do: "Unassigned is the spend of the sessions without a team."
 
