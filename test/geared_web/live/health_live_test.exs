@@ -1,9 +1,9 @@
 defmodule GearedWeb.HealthLiveTest do
-  use GearedWeb.ConnCase, async: true
+  use GearedWeb.ConnCase, async: true, group: :rollup_lock
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
-  alias Geared.{Ingest, Repo}
+  alias Geared.{Ingest, Repo, Rollups}
 
   defp row(person), do: ~s(tr[data-person="#{person}"])
 
@@ -98,6 +98,28 @@ defmodule GearedWeb.HealthLiveTest do
     assert has_element?(view, "#summary-otel", "1 of 2 people")
     assert has_element?(view, "#summary-skills", "0 of 1 people")
     assert has_element?(view, "#answer-text", "1 of 2 people send OpenTelemetry and")
+  end
+
+  test "a pending update keeps the last completed summary time", %{conn: conn} do
+    admin = user_fixture(role: "admin")
+    {:ok, view, _} = live(log_in_user(conn, admin), ~p"/data-health")
+
+    assert has_element?(view, "#summary-status", "No summary refresh yet")
+    assert has_element?(view, "#summary-pending")
+
+    assert Rollups.run() > 0
+
+    refreshed = Calendar.strftime(Rollups.status().refreshed_at, "%b %-d, %H:%M UTC")
+
+    render_patch(view, ~p"/data-health?range=7d")
+    assert has_element?(view, "#summary-status time", refreshed)
+    refute has_element?(view, "#summary-pending")
+    assert has_element?(view, "#health-summaries", "No summaries are pending")
+
+    Rollups.enqueue(["bo-1"])
+    render_patch(view, ~p"/data-health?range=30d")
+    assert has_element?(view, "#summary-status time", refreshed)
+    assert has_element?(view, "#summary-pending")
   end
 
   test "readiness shows gaps before the queue drains", %{conn: conn} do

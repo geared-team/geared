@@ -101,13 +101,14 @@ Changes to the planned design:
 - The savings estimate of a request comes from its whole session, also the requests after the end of the window. Before, a session ended at the end of the window.
 - Pages load their data once on the first visit, when the socket connects. The first HTML shows that the data loads.
 
-## 6. Equal to raw
+## 6. Summary freshness
 
 - One SQL builder for each table (`Geared.Rollups.build/2`) makes the rows from the raw rows that match a filter. The refresh, the backfill and the edges of a window use it. Savings use one Elixir builder (`Geared.Analytics.Savings.rows/2`), because the rules are Elixir.
 - Ingest locks no rollup row. Each insert adds its sessions to `rollup_queue`, in the insert transaction, and adds rows only. The hook insert now runs in a transaction too.
 - The worker refreshes up to 16 sessions per transaction. It starts with the oldest pending row for each session. It removes duplicate requests and retains one row for each remaining session. A full batch starts the next cycle immediately. Otherwise the normal interval is 2 seconds.
-- The threads of a session get new rows with it, because their rows carry the mode and the commits of the main session.
-- A page reads the stored rows of whole hours only for sessions that are not in the queue. It builds the queued sessions from raw rows. So a page gives the same result before and after the job, and the job can be late without wrong numbers.
+- The worker rebuilds hourly summaries from the earliest affected hour. A change to session facts also invalidates the summaries of child sessions.
+- For an existing session with unchanged facts, pages use the last completed summaries while the worker processes new events. The date bar shows the refresh status. Partial hours can include newer events.
+- New sessions and sessions with changed facts use raw data until the worker finishes. A queue entry with no start hour requests a full refresh.
 - A refresh does not build rows older than the retention limit again, because their raw rows are gone.
 - `test/geared/rollups_test.exs` inserts rows through `Geared.Ingest.ingest/2` and `Geared.Ingest.hook/2`: duplicates, late rows, rows on both sides of an hour edge, a session over the window start, a thread with a late link and a late commit of its main session. For each page function, it compares the results before the job (raw rows), after the job and after a backfill, for windows that start and end inside an hour, with team, person and agent filters. Both sides share the builder, so the other tests check that the builder follows the rules of each page.
 
@@ -119,7 +120,7 @@ The hours are UTC. A day in the dashboard time zone is a set of whole hours when
 
 Turns have exact times, so a window cuts them at `since` and `until`, without an edge rule. A prompt counts in the window of its time, and a wait in the window of the prompt that ends it.
 
-Savings estimates come from the whole session of each request. The whole hours come from `session_savings`. The requests of the edges and of the queued sessions get their estimates at read time, from their whole sessions.
+Savings estimates use the whole session. A partial hour can use the stored estimate if the range includes all recorded activity in that hour. Otherwise the page calculates the estimate from the full session and filters the requests by time.
 
 ## 8. Human time and prompt origin
 
@@ -141,8 +142,8 @@ These rules from `Geared.Analytics.Timing` are in the turn builder. Changes:
 
 Known limits:
 
-- During a rolling deploy, nodes of the older release add rows but do not queue their sessions. If such a row has a time after `backfill_before`, no batch builds it. After such a deploy, set `backfill_before` to the current hour again, and the job builds the history again.
-- While a session is in the queue, a page builds it from raw rows, so its hours before the retention limit are missing until the job runs (at most a few seconds).
+- Stop the old workers before you start the new workers. Older workers can remove queue entries without updating the hourly summaries for Alerts and Data Health. The new worker builds these summaries from available history on its first run.
+- During a full refresh, pages can omit hours before the raw data retention limit until the worker commits the new summaries.
 - The builders, the tool categories, the timing limits and the savings rules are in the stored rows. A change of one of them increases `Geared.Rollups.version/0` in the same commit. On its first tick, the job of the new release compares it with `rollup_state.version`. When the code version is greater, the job sets `backfill_before` to the next hour and stores the version, under the rollup lock (`Geared.Rollups.upgrade/0`). So the new code builds all rows again in the background, and no migration is necessary. Before this version (2026-12-04), a migration set `backfill_before`. The release command runs the migration while the old release still serves, so the old job could build days with the old definitions.
 - The price list is in the stored rows too, but a price change needs no step. `Geared.Rollups.reprice/0` compares the fingerprint of the price list with `rollup_state.prices` on each tick of the job. When they differ, it builds again the sessions with an estimated or unpriced request, in one transaction with the new fingerprint (section 21). The split of a reported cost by token type keeps the prices of its build until the session gets new rows.
 

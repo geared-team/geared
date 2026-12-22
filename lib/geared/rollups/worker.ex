@@ -8,8 +8,7 @@ defmodule Geared.Rollups.Worker do
   one day of history while the backfill is not done.
 
   `config :geared, Geared.Rollups.Worker, enabled: false` turns it off. The
-  test configuration does that: pages give the same result without the
-  job, and tests call `Geared.Rollups.run/0` themselves.
+  test configuration does that so tests can control the refresh boundary.
 
   The worker sends its queries through its own small pool of `Geared.Repo`
   with no query timeout. One day of history on a large install can take
@@ -48,9 +47,11 @@ defmodule Geared.Rollups.Worker do
     next =
       try do
         Rollups.upgrade()
+        Rollups.initialize_signals()
         Rollups.reprice()
         count = Rollups.run(@batch_size)
         backfill = Rollups.backfill()
+        if count > 0 or backfill == :more, do: Geared.Activity.broadcast(:rollups)
 
         if count == @batch_size,
           do: 0,

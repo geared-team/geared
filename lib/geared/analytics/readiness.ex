@@ -4,11 +4,7 @@ defmodule Geared.Analytics.Readiness do
   import Ecto.Query
   alias Geared.Activity.{Event, Prices}
   alias Geared.Analytics.Query
-  alias Geared.{Repo, Rollups}
-
-  def pending? do
-    Repo.exists?("rollup_queue") or not Rollups.backfilled?()
-  end
+  alias Geared.Repo
 
   def pricing(filters) do
     # Limit the indexed (kind, time) scan before filtering for a sparse team or person.

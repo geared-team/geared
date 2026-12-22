@@ -353,6 +353,99 @@ defmodule Geared.RollupsTest do
     assert Rollups.run(1) == 0
   end
 
+  test "compaction preserves the oldest changed hour and a later ownership correction" do
+    start = Rollups.floor_hour(DateTime.add(DateTime.utc_now(), -12, :hour))
+
+    add = fn id, h, team ->
+      log("claude_code.api_request", id, DateTime.add(start, h, :hour), team,
+        request_id: "#{id}-#{h}",
+        model: "claude-opus-5-5",
+        cost_usd: 1.0
+      )
+    end
+
+    for id <- ~w(a b c), do: add.(id, 0, "api")
+    assert Rollups.run() == 3
+    for id <- ~w(a b c), do: add.(id, 6, "api")
+    add.("b", 2, "api")
+    add.("c", 7, "web")
+    assert Rollups.run(1) == 1
+
+    window = %{since: start, until: DateTime.add(start, 9, :hour), teams: ["api"]}
+    # Only the two requests of a and the stored request of b belong here.
+    assert Analytics.headline(window).cost == 3.0
+    assert Analytics.headline(%{window | teams: ["web"]}).cost == 3.0
+    assert Rollups.run() == 2
+    assert Analytics.headline(window).cost == 5.0
+    assert Analytics.headline(%{window | teams: ["web"]}).cost == 3.0
+  end
+
+  test "a corrected owner also applies to summaries after raw events expire" do
+    past = DateTime.add(DateTime.utc_now(), -40, :day)
+    log("claude_code.api_request", "transfer", past, "api", request_id: "old", cost_usd: 2.0)
+    assert Rollups.run() == 1
+    {:ok, _} = Geared.Retention.save_setting(%{"raw_days" => "32"})
+    Geared.Retention.run(DateTime.utc_now())
+
+    log("claude_code.api_request", "transfer", DateTime.utc_now(), "web",
+      request_id: "new",
+      cost_usd: 1.0
+    )
+
+    filters = %{
+      since: DateTime.add(past, -1, :day),
+      until: DateTime.add(past, 1, :day),
+      teams: ["api"]
+    }
+
+    assert Analytics.headline(filters).cost == 0
+    assert Rollups.run() == 1
+    assert Analytics.headline(filters).cost == 0
+    assert Analytics.headline(%{filters | teams: ["web"]}).cost == 2.0
+  end
+
+  test "a savings window uses only the requests inside its partial hour" do
+    start = Rollups.floor_hour(DateTime.add(DateTime.utc_now(), -4, :hour))
+
+    for m <- [5, 10] do
+      log("claude_code.api_request", "small", DateTime.add(start, m, :minute), "api",
+        model: "claude-opus-5-5",
+        input_tokens: 1000,
+        request_id: "part-#{m}"
+      )
+    end
+
+    window = fn m -> %{since: start, until: DateTime.add(start, m, :minute), teams: :all} end
+    assert Rollups.run() == 1
+    assert Savings.estimates(window.(5)).combined == 0
+    assert_in_delta Savings.estimates(window.(10)).combined, 0.002, 1.0e-8
+    Repo.delete_all("events")
+    assert_in_delta Savings.estimates(window.(11)).combined, 0.004, 1.0e-8
+  end
+
+  test "the first signal build includes historical metrics without session facts" do
+    at = DateTime.add(DateTime.utc_now(), -7200)
+
+    Repo.insert_all("metric_points", [
+      %{
+        session_id: "old",
+        time: at,
+        source: "otel",
+        name: "tokens",
+        agent: "codex",
+        value: 1.0,
+        attributes: %{}
+      }
+    ])
+
+    Repo.query!("UPDATE rollup_state SET signals_ready = false")
+    filters = %{teams: :all, since: Rollups.floor_hour(at), until: DateTime.utc_now()}
+    assert [anonymous] = Analytics.Health.rows(filters)
+    Rollups.initialize_signals()
+    assert stored("session_hour_health") == 1
+    assert [anonymous] == Analytics.Health.rows(filters)
+  end
+
   test "pages give the same result from rollups and from raw rows" do
     base = DateTime.utc_now() |> DateTime.add(-30 * 3600) |> Rollups.floor_hour()
     at = fn h, m -> DateTime.add(base, h * 3600 + m * 60) end
@@ -423,6 +516,8 @@ defmodule Geared.RollupsTest do
     hook("claude_code", %{"session_id" => "c2", "hook_event_name" => "Stop"}, at.(3, 1))
     link("x1", at.(6, 30))
 
+    # Force the raw reference for the changed sessions before comparing stored results.
+    Rollups.enqueue(["c2", "x1"])
     late = Enum.map(windows(base), &pages/1)
     refute late == raw
     assert Rollups.run() == 3
@@ -491,7 +586,7 @@ defmodule Geared.RollupsTest do
     assert Rollups.backfilled?()
   end
 
-  test "pages read whole UTC days from session_days, and queued sessions from raw rows" do
+  test "whole days keep the completed summary while an existing session refreshes" do
     day =
       DateTime.utc_now() |> DateTime.add(-4 * 86_400) |> Rollups.floor_hour() |> Map.put(:hour, 0)
 
@@ -540,8 +635,7 @@ defmodule Geared.RollupsTest do
     assert first.overview.overview.total.deliveries == 1
     assert first.headline.sessions == 5
 
-    # A late row of c2 puts it in the queue. Its day rows stay, so a page
-    # must read c2 from raw rows only.
+    # A late request updates the existing session without changing ownership.
     log("claude_code.api_request", "c2", at.(1, 12, 0), "platform",
       "user.email": "ana@acme.dev",
       request_id: "c2-late",
@@ -549,10 +643,16 @@ defmodule Geared.RollupsTest do
       cost_usd: 4.0
     )
 
-    late = Enum.map(windows, &pages/1)
-    refute late == raw
+    assert Rollups.status().pending?
+    assert_same(raw, windows)
     assert Rollups.run() == 1
-    assert_same(late, windows)
+    refute Rollups.status().pending?
+    assert %DateTime{} = Rollups.status().refreshed_at
+    assert_in_delta Analytics.headline(inside).cost, first.headline.cost + 4.0, 0.000001
+
+    refreshed = Enum.map(windows, &pages/1)
+    Rollups.enqueue(["c2"])
+    assert_same(refreshed, windows)
   end
 
   test "supervision follows the turns that cross the window start" do

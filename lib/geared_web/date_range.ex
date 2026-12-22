@@ -83,7 +83,7 @@ defmodule GearedWeb.DateRange do
   import Phoenix.LiveView, only: [attach_hook: 4]
   import Phoenix.Component, only: [assign: 3, update: 3]
 
-  alias Geared.{Analytics, Repo}
+  alias Geared.{Analytics, Repo, Rollups}
   alias GearedWeb.Freshness
 
   defstruct [
@@ -96,6 +96,7 @@ defmodule GearedWeb.DateRange do
     :ends_at,
     :days,
     :data_until,
+    :summaries,
     :view_until,
     :stopped,
     :ignored_teams,
@@ -269,7 +270,12 @@ defmodule GearedWeb.DateRange do
         put_days(range, last)
       end
 
-    %{range | data_until: events, stopped: Freshness.stopped(events, asked_until(range, now))}
+    %{
+      range
+      | data_until: events,
+        summaries: Rollups.status(),
+        stopped: Freshness.stopped(events, asked_until(range, now))
+    }
   end
 
   @doc """

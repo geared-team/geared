@@ -54,6 +54,126 @@ defmodule Geared.Analytics.HealthTest do
     assert %DateTime{} = plain.signals.otel.at
   end
 
+  test "stored hours preserve dated coverage after raw data expires" do
+    Ingest.ingest("logs", otlp("claude_logs"))
+    Ingest.ingest("logs", otlp("claude_skill_logs"))
+    Ingest.ingest("logs", otlp("codex_logs"))
+    filters = window(~U[2026-11-25 00:00:00Z], ~U[2026-11-28 00:00:00Z])
+    rows = Health.rows(filters)
+    assert [_, _] = rows
+
+    ids = Repo.query!("SELECT DISTINCT session_id FROM session_facts").rows |> List.flatten()
+    :ok = Health.refresh(ids, filters.since)
+    Repo.delete_all("rollup_queue")
+    Repo.delete_all("events")
+
+    assert Health.rows(filters) == rows
+    assert Health.gap(filters, :tool_details) == {1, 2}
+    assert Health.coverage(filters, :tool_details) == Health.by_agent(rows).tool_details
+    assert [%{agents: ["codex"]}] = Health.rows(%{filters | agent: "codex"})
+
+    assert [%{person: "probe@example.com"}] =
+             Health.rows(%{filters | person: "probe@example.com"})
+  end
+
+  test "a refresh replaces only the selected hours and reads partial hours from raw rows" do
+    start = ~U[2026-11-25 10:00:00.000000Z]
+    middle = DateTime.add(start, 3600)
+    stop = DateTime.add(middle, 3600)
+    filters = window(DateTime.add(start, 60), DateTime.add(stop, 60))
+    session = "health-hours"
+    attrs = %{"user.email" => "ana@example.com", "team.name" => "Platform"}
+
+    event = %{
+      session_id: session,
+      agent: "claude_code",
+      source: "hook",
+      attributes: attrs,
+      name: "hook"
+    }
+
+    Geared.Activity.insert(Geared.Activity.Event, [
+      Map.merge(event, %{time: start, kind: "turn_start", data: %{"permission_mode" => "default"}}),
+      Map.merge(event, %{
+        time: filters.since,
+        kind: "turn_start",
+        data: %{"own_length" => "20-99"}
+      }),
+      Map.merge(event, %{time: middle, kind: "session_config", data: %{"mcp_servers" => []}}),
+      Map.merge(event, %{
+        time: filters.until,
+        kind: "turn_start",
+        data: %{"permission_mode" => "default"}
+      })
+    ])
+
+    Repo.insert_all("session_skills", [
+      %{session_id: session, time: middle, list: "empty", skills: %{}}
+    ])
+
+    Geared.Activity.insert(Geared.Activity.MetricPoint, [
+      %{
+        session_id: session,
+        agent: "claude_code",
+        source: "otel",
+        time: stop,
+        name: "tokens",
+        value: 1.0,
+        attributes: %{"service.version" => "2.1"}
+      }
+    ])
+
+    :ok = Health.refresh([session], start)
+    Repo.delete_all("rollup_queue")
+    Repo.delete_all(from e in "events", where: e.time == ^middle)
+    Repo.delete_all("session_skills")
+    :ok = Health.refresh([session], stop)
+
+    assert [[1]] =
+             Repo.query!("SELECT count(*) FROM session_hour_health WHERE hour = $1", [stop]).rows
+
+    assert [] = Health.rows(%{filters | teams: ["billing"]})
+    assert [ana] = Health.rows(%{filters | teams: ["platform"]})
+    assert ana.versions == [{"claude_code", "2.1"}]
+    assert ana.signals.skills.at == middle
+    assert ana.signals.toolset.at == middle
+    assert ana.signals.prompt_features.at == filters.since
+    assert ana.signals.permission_mode.state == :missing
+    assert ana.last_seen == stop
+    assert [] = Health.rows(%{filters | agent: "codex"})
+
+    assert [%{versions: [{"claude_code", "2.1"}]}] =
+             Health.rows(window(stop, DateTime.add(stop, 3600)))
+  end
+
+  test "metric points without session facts stay anonymous before and after refresh" do
+    filters = window(~U[2026-11-25 10:00:00.000000Z], ~U[2026-11-25 11:00:00.000000Z])
+    ids = ["health-metric"]
+
+    Repo.insert_all(Geared.Activity.MetricPoint, [
+      %{
+        session_id: "health-metric",
+        agent: "codex",
+        name: "tokens",
+        value: 1.0,
+        time: filters.since,
+        attributes: %{"service.version" => "1.0"}
+      }
+    ])
+
+    Geared.Rollups.enqueue(ids)
+    assert [%{person: nil, last_seen: at} = raw] = Health.rows(filters)
+    assert at == filters.since
+
+    :ok = Health.refresh(ids, filters.since)
+    Repo.delete_all("rollup_queue")
+    Repo.delete_all("metric_points")
+
+    assert [^raw] = Health.rows(filters)
+    assert [] = Health.rows(%{filters | teams: ["platform"]})
+    assert Health.summary([raw]).otel == {0, 0}
+  end
+
   test "the skill list of each agent names the agent behind a gap" do
     # Ana sends the list from Claude Code, and has a Codex session with a prompt and no list.
     ana = %{"user_email" => "ana@example.com"}

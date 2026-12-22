@@ -591,12 +591,29 @@ defmodule GearedWeb.Layouts do
     <div id="range-row" class="border-b border-border">
       <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 sm:px-6 lg:px-8">
         <.date_range range={@range} />
-        <div class="flex items-center gap-2 text-xs text-muted-foreground">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span>{Geared.Analytics.timezone()}</span>
           <GearedWeb.Freshness.events_line
             :if={GearedWeb.DateRange.events(@range)}
             data={GearedWeb.DateRange.events(@range)}
           />
+          <span :if={@range.summaries} id="summary-status" role="status">
+            <%= if @range.summaries.refreshed_at do %>
+              Last summary refresh
+              <time datetime={DateTime.to_iso8601(@range.summaries.refreshed_at)}>
+                {Calendar.strftime(@range.summaries.refreshed_at, "%b %-d, %H:%M UTC")}
+              </time>
+            <% else %>
+              No summary refresh yet
+            <% end %>
+            <span
+              :if={@range.summaries.pending?}
+              id="summary-pending"
+              class="font-medium text-warning"
+            >
+              · Updates pending
+            </span>
+          </span>
         </div>
       </div>
     </div>

@@ -81,36 +81,30 @@ defmodule Geared.Analytics.Savings do
   @doc """
   The estimate of each rule for the filters, and the combined total
   without overlap. Each request gets its estimates from its whole session,
-  and counts in the window of its time. The whole hours come from
-  `session_savings`. The requests outside whole hours and the sessions that
-  the job did not build get their estimates here, from their raw rows.
+  and counts in the window of its time. A partial hour can use the stored
+  estimate when all events of that session hour fall inside the window.
   """
   def estimates(filters) do
-    {h1, h2} = Rollups.split(filters)
-
-    # The sessions with a request outside the stored hours.
-    outside =
+    # If a boundary cuts through a session hour, use one raw calculation
+    # for the session. This also covers sessions without usable summaries.
+    ids =
       Rollups.all(
         "session_hours",
         filters,
         """
-        SELECT DISTINCT session_id, session_id IN (#{Rollups.unbuilt()}) AS unbuilt FROM rows
-        WHERE requests > 0 AND (hour < $3 OR hour >= $4 OR session_id IN (#{Rollups.unbuilt()}))
+        SELECT DISTINCT r.session_id FROM rows r
+        WHERE r.requests > 0 AND (r.session_id IN (#{Rollups.unbuilt()})
+          OR ((r.hour < $3 OR r.hour >= $4) AND EXISTS (
+            SELECT FROM session_hours h WHERE h.session_id = r.session_id AND h.hour = r.hour
+              AND (h.first < $1 OR h.last >= $2)
+          )))
         """,
         [],
         hours: true
       )
+      |> Enum.map(& &1.session_id)
 
-    ids = Enum.map(outside, & &1.session_id)
-    unbuilt = for(%{unbuilt: true, session_id: id} <- outside, into: MapSet.new(), do: id)
-
-    edge =
-      ids
-      |> load_rows(filters.since, filters.until, Rollups.retention_limit())
-      |> Enum.filter(fn r ->
-        MapSet.member?(unbuilt, r.session_id) or DateTime.compare(r.hour_at, h1) == :lt or
-          DateTime.compare(r.hour_at, h2) != :lt
-      end)
+    edge = load_rows(ids, filters.since, filters.until, Rollups.retention_limit())
 
     columns =
       for k <- ~w(session_id rule label usd entries)a, do: Enum.map(edge, &Map.fetch!(&1, k))
@@ -121,7 +115,7 @@ defmodule Geared.Analytics.Savings do
         filters,
         """
         , x AS (
-          SELECT session_id, rule, label, usd, entries FROM rows
+          SELECT session_id, rule, label, usd, entries FROM rows WHERE session_id <> ALL($14::text[])
           UNION ALL
           SELECT * FROM unnest($9::text[], $10::text[], $11::text[], $12::float8[], $13::int[])
         ), s AS (
@@ -140,7 +134,7 @@ defmodule Geared.Analytics.Savings do
             FROM (SELECT * FROM l WHERE l.rule = s.rule ORDER BY usd DESC, label LIMIT 3) t) AS label_usd
         FROM s GROUP BY rule
         """,
-        columns
+        columns ++ [ids]
       )
       |> Map.new(&{&1.rule, &1})
 
@@ -170,7 +164,7 @@ defmodule Geared.Analytics.Savings do
   the combined estimate (rule "combined") for each hour.
   """
   def rows(ids, limit),
-    do: ids |> load_rows(limit, nil, limit) |> Enum.map(&Map.delete(&1, :hour_at))
+    do: load_rows(ids, limit, nil, limit)
 
   defp load_rows(ids, since, until, limit) do
     ids
@@ -216,7 +210,6 @@ defmodule Geared.Analytics.Savings do
       Map.merge(owners[session], %{
         session_id: session,
         hour: DateTime.to_naive(at),
-        hour_at: at,
         rule: rule,
         label: label,
         usd: usd,

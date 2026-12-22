@@ -151,7 +151,7 @@ defmodule Geared.Activity.SessionFacts do
   defp signals,
     do: Enum.map_join(Geared.Activity.Event.signals(), ", ", &"'#{&1}'")
 
-  @doc "Merge only the rows that this insert added, including links to subagents."
+  @doc "Merge inserted facts and return the IDs whose history needs a full refresh."
   def add_inserted(schema, ids) do
     sql =
       case schema do
@@ -159,8 +159,7 @@ defmodule Geared.Activity.SessionFacts do
         Geared.Activity.MetricPoint -> add("false", "id = ANY($1)")
       end
 
-    Repo.query!(sql, [ids])
-    :ok
+    Repo.query!(sql <> " RETURNING session_id", [ids]).rows |> List.flatten()
   end
 
   @doc "Adds the facts of the raw rows of `session_ids`."

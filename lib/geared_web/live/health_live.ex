@@ -41,7 +41,6 @@ defmodule GearedWeb.HealthLive do
 
     assign(socket,
       pricing: Readiness.pricing(filters),
-      pending: Readiness.pending?(),
       synced: Freshness.pull_requests(),
       github: Geared.Outcomes.status(),
       anonymous: Enum.any?(rows, &is_nil(&1.person)),
@@ -132,9 +131,13 @@ defmodule GearedWeb.HealthLive do
           <div id="health-summaries">
             <dt class="font-medium">Session summaries</dt>
             <dd class="text-muted-foreground">
-              {if @pending,
-                do: "Some summaries are pending across the organization.",
-                else: "No summaries are pending."}
+              <%= if @range.summaries.pending? do %>
+                Some summaries are pending across the organization.
+                Geared keeps the last summary for each session until the next update.
+                For new sessions without a summary, Geared can use raw events.
+              <% else %>
+                No summaries are pending.
+              <% end %>
             </dd>
           </div>
           <div id="health-github">

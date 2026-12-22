@@ -109,25 +109,66 @@ defmodule Geared.Analytics.Alerts do
   defp group(:org, _team), do: nil
 
   @doc """
+  Rebuilds source counts for the given sessions from the UTC hour `since` onward.
+  The rollup worker calls this function inside its transaction.
+  """
+  def refresh(ids, since) do
+    Repo.query!(
+      "DELETE FROM session_hour_sources WHERE session_id = ANY($1) AND hour >= $2",
+      [ids, since],
+      timeout: :infinity
+    )
+
+    Repo.query!(
+      """
+      INSERT INTO session_hour_sources (session_id, hour, agent, source, events, last_at)
+      SELECT session_id, date_trunc('hour', time), agent, source, count(*), max(time)
+      FROM events WHERE session_id = ANY($1) AND time >= $2
+      GROUP BY 1, 2, 3, 4
+      """,
+      [ids, since],
+      timeout: :infinity
+    )
+
+    :ok
+  end
+
+  @doc """
   The sources of the teams of `filters` with events in the baseline or
   since, at `now`, grouped `by` `:team` or `:org`. Each row has `team`,
   `agent`, `source` (`"otel"` or `"hook"`), `events` (in the baseline),
   `last` (the newest event) and `silent`, true when the row passes the
-  gate. One grouped query reads the events of the window once. Silent rows
-  come first.
+  gate. Silent rows come first.
   """
   def sources(filters, now, by \\ :team) do
     quiet = DateTime.add(now, -@silence[:silent_hours] * 3600)
     since = DateTime.add(quiet, -@silence[:baseline_days] * 86_400)
     teams = Query.team_keys(filters)
+    {h1, h2} = Rollups.split(%{since: since, until: quiet})
+    {h3, h4} = Rollups.split(%{since: quiet, until: now})
 
     %{rows: rows} =
       Repo.query!(
         """
-        WITH e AS (
+        WITH pending AS (#{Rollups.unbuilt_sessions()}),
+        raw AS (
+          SELECT session_id, agent, source, time FROM events
+          WHERE session_id IS NOT NULL AND (
+            (time >= $1 AND time < $8) OR (time >= $9 AND time < $10) OR (time >= $11 AND time < $3)
+          )
+          UNION ALL
+          SELECT session_id, agent, source, time FROM events
+          WHERE session_id = ANY(ARRAY(SELECT session_id FROM pending))
+            AND ((time >= $8 AND time < $9) OR (time >= $10 AND time < $11))
+        ),
+        e AS (
           SELECT session_id, agent, source, count(*) FILTER (WHERE time < $2) AS n, max(time) AS last
-          FROM events WHERE time >= $1 AND time < $3 AND session_id IS NOT NULL
-          GROUP BY 1, 2, 3
+          FROM raw GROUP BY 1, 2, 3
+          UNION ALL
+          SELECT session_id, agent, source, CASE WHEN hour < $2 THEN events ELSE 0 END, last_at
+          FROM session_hour_sources
+          WHERE ((hour >= $8 AND hour < $9) OR (hour >= $10 AND hour < $11))
+            AND session_id NOT IN (SELECT session_id FROM pending)
         ),
         f AS (#{SessionFacts.merged_sql("SELECT session_id FROM e")}),
         s AS (
@@ -139,7 +180,8 @@ defmodule Geared.Analytics.Alerts do
         WHERE $4::text[] IS NULL OR lower(team) = ANY($4)
         GROUP BY 1, 2, 3
         """,
-        [since, quiet, now, teams, by == :team | Query.team_name_params(filters)]
+        [since, quiet, now, teams, by == :team] ++
+          Query.team_name_params(filters) ++ [h1, h2, h3, h4]
       )
 
     for [team, agent, source, n, last] <- rows do

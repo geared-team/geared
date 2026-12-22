@@ -44,18 +44,15 @@ defmodule Geared.Analytics.Health do
   page shows who sends nothing: their OpenTelemetry and hook are missing.
   A viewer with a person filter gets their own row.
 
-  One grouped query reads the events and metric points of the window
-  once (`sessions/2`). The window is at most the last 30 days of the
-  filters (`window/1`): setup is a state of now, and a longer window
-  reads too many rows. The gap of one signal (`gap/2`) reads only the
-  event kinds that carry the signal and its chance, where a session
-  without them is unknown. The page shows only states, versions and times,
-  never counts of use.
+  The page reads at most the last 30 days of the selected range. It uses
+  hourly summaries for complete hours and raw rows for partial hours and
+  sessions without usable summaries. It shows only states, versions and times.
   """
 
   @max_days 30
 
   alias Geared.Repo
+  alias Geared.Rollups
   alias Geared.Activity.SessionFacts
   alias Geared.Analytics.Query
 
@@ -328,15 +325,43 @@ defmodule Geared.Analytics.Health do
 
   @detail_tools elem(Geared.Analytics.Attention.categories(), 1)
 
-  # One row for each session with a row in the window, in the filters. With
-  # `kinds`, only the events of those kinds count.
-  defp sessions(filters, kinds) do
-    teams = Query.team_keys(filters)
+  @columns "session_id, hour, agent, otel_at, hook_at, detail_calls, details_at, prompts, features_at, mode_at, config_at, toolset_at, version, skills_at"
+
+  @doc """
+  Rebuild the hours from the UTC hour `since` for the given sessions.
+  The rollup worker calls this function inside its refresh transaction.
+  """
+  def refresh([], _since), do: :ok
+
+  def refresh(ids, since) do
+    Repo.query!(
+      "DELETE FROM session_hour_health WHERE session_id = ANY($1) AND hour >= $2",
+      [ids, since],
+      timeout: :infinity
+    )
+
+    Repo.query!(
+      """
+      INSERT INTO session_hour_health (#{@columns})
+      #{hours("session_id = ANY($1) AND time >= $2", nil)}
+      """,
+      [ids, since],
+      timeout: :infinity
+    )
+
+    :ok
+  end
+
+  # Keep the agent of each raw row for the agent filter. Session facts
+  # supply the display agent and the current access rules at read time.
+  # Skill lists belong to the session. Keep them separate so the agent
+  # filter can select activity in one hour and a list in another.
+  defp hours(filter, kinds) do
     tools = Enum.map_join(@detail_tools, ", ", &"'#{&1}'")
 
     """
     WITH r AS (
-      SELECT session_id, time, source = 'otel' AS otel, source = 'hook' AS hook,
+      SELECT session_id, agent, time, source = 'otel' AS otel, source = 'hook' AS hook,
         kind = 'tool_result' AND data->>'tool' IN (#{tools}, 'Skill') AS detail_call,
         kind = 'tool_result' AND ((data->>'tool' IN (#{tools}) AND data ? 'command')
           OR (data->>'tool' = 'Skill' AND data ? 'skill')) AS detail,
@@ -347,40 +372,72 @@ defmodule Geared.Analytics.Health do
         kind = 'session_config' AND data ? 'mcp_servers' AS toolset,
         CASE WHEN kind = 'request' AND source = 'otel' THEN attributes->>'service.version' END AS version
       FROM events
-      WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND ($5::text IS NULL OR agent = $5)
-        #{kinds_sql(kinds)}
-      #{metric_points_sql(kinds)}
+      WHERE session_id IS NOT NULL AND (#{filter}) #{kinds_sql(kinds)}
+      #{metric_points_sql(filter, kinds)}
+    )
+    SELECT session_id, date_trunc('hour', time) AS hour, agent,
+      max(time) FILTER (WHERE otel) AS otel_at, max(time) FILTER (WHERE hook) AS hook_at,
+      bool_or(detail_call) AS detail_calls, max(time) FILTER (WHERE detail) AS details_at,
+      bool_or(prompt) AS prompts, max(time) FILTER (WHERE features) AS features_at,
+      max(time) FILTER (WHERE mode) AS mode_at, max(time) FILTER (WHERE config) AS config_at,
+      max(time) FILTER (WHERE toolset) AS toolset_at,
+      max(version) AS version, NULL::timestamp AS skills_at
+    FROM r GROUP BY session_id, hour, agent
+    UNION ALL
+    SELECT session_id, date_trunc('hour', time) AS hour, NULL, NULL, NULL, NULL, NULL,
+      NULL, NULL, NULL, NULL, NULL, NULL, max(time)
+    FROM session_skills WHERE #{filter}
+    GROUP BY session_id, hour
+    """
+  end
+
+  defp sessions(filters, kinds) do
+    {h1, h2} = Rollups.split(filters)
+    pending = "session_id = ANY(ARRAY(SELECT session_id FROM pending))"
+
+    """
+    WITH pending AS (#{Rollups.unbuilt_sessions()}),
+    hours AS (
+      SELECT #{@columns} FROM session_hour_health
+      WHERE hour >= $3 AND hour < $4 AND session_id NOT IN (SELECT session_id FROM pending)
+      UNION ALL
+      (#{hours("(time >= $1 AND time < $3) OR (time >= $4 AND time < $2)", kinds)})
+      UNION ALL
+      (#{hours("#{pending} AND time >= $3 AND time < $4", kinds)})
     ),
     e AS (
-      SELECT session_id,
-        max(time) FILTER (WHERE otel) AS otel_at, max(time) FILTER (WHERE hook) AS hook_at,
-        bool_or(detail_call) AS detail_calls, max(time) FILTER (WHERE detail) AS details_at,
-        bool_or(prompt) AS prompts, max(time) FILTER (WHERE features) AS features_at,
-        max(time) FILTER (WHERE mode) AS mode_at, max(time) FILTER (WHERE config) AS config_at,
-        max(time) FILTER (WHERE toolset) AS toolset_at,
-        max(version) AS version
-      FROM r GROUP BY session_id
+      SELECT session_id, max(otel_at) AS otel_at, max(hook_at) AS hook_at,
+        bool_or(detail_calls) AS detail_calls, max(details_at) AS details_at,
+        bool_or(prompts) AS prompts, max(features_at) AS features_at,
+        max(mode_at) AS mode_at, max(config_at) AS config_at, max(toolset_at) AS toolset_at,
+        max(version) AS version, max(skills_at) AS skills_at
+      FROM hours WHERE $5::text IS NULL OR agent = $5 OR skills_at IS NOT NULL
+      GROUP BY session_id
+      HAVING bool_or(skills_at IS NULL)
     ),
     f AS (#{SessionFacts.merged_sql("SELECT session_id FROM e")}),
-    s AS (
-      SELECT session_id, max(time) AS skills_at FROM session_skills
-      WHERE time >= $1 AND time < $2 AND session_id IN (SELECT session_id FROM e)
-      GROUP BY session_id
-    ),
     x AS (
-      SELECT e.*, s.skills_at, f.agent, #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
+      SELECT e.*, f.agent, #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
         lower(coalesce(f.otel_team, f.team)) AS team_key,
         coalesce(f.otel_person, f.person) AS person, coalesce(f.first_at >= $1, false) AS started
-      FROM e LEFT JOIN f ON f.session_id = e.session_id LEFT JOIN s ON s.session_id = e.session_id
-        #{Query.team_name_join("coalesce(f.otel_team, f.team)", 6)}
+      FROM e LEFT JOIN f ON f.session_id = e.session_id
+        #{Query.team_name_join("coalesce(f.otel_team, f.team)", 8)}
     )
     SELECT agent, team, person, started, otel_at, hook_at, detail_calls, details_at, prompts,
       features_at, mode_at, config_at, toolset_at, skills_at, version
     FROM x
-    WHERE ($3::text[] IS NULL OR team_key = ANY($3)) AND ($4::text IS NULL OR person = $4)
+    WHERE ($6::text[] IS NULL OR team_key = ANY($6)) AND ($7::text IS NULL OR person = $7)
     """
     |> Repo.query!(
-      [filters.since, filters.until, teams, filters[:person], filters[:agent]] ++
+      [
+        filters.since,
+        filters.until,
+        h1,
+        h2,
+        filters[:agent],
+        Query.team_keys(filters),
+        filters[:person]
+      ] ++
         Query.team_name_params(filters)
     )
     |> then(fn %{columns: columns, rows: rows} ->
@@ -390,18 +447,17 @@ defmodule Geared.Analytics.Health do
   end
 
   # The metric points carry only OpenTelemetry and the version.
-  defp metric_points_sql(nil) do
+  defp metric_points_sql(filter, nil) do
     """
     UNION ALL
-    SELECT session_id, time, true, false, false, false, false, false, false, false, false,
+    SELECT session_id, agent, time, true, false, false, false, false, false, false, false, false,
       attributes->>'service.version'
     FROM metric_points
-    WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL AND source = 'otel'
-      AND ($5::text IS NULL OR agent = $5)
+    WHERE session_id IS NOT NULL AND source = 'otel' AND (#{filter})
     """
   end
 
-  defp metric_points_sql(_kinds), do: ""
+  defp metric_points_sql(_filter, _kinds), do: ""
 
   defp kinds_sql(nil), do: ""
   defp kinds_sql(kinds), do: "AND kind IN (#{Enum.map_join(kinds, ", ", &"'#{&1}'")})"

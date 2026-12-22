@@ -87,15 +87,17 @@ defmodule Geared.Activity do
           |> Enum.chunk_every(1000)
           |> Enum.flat_map(fn chunk ->
             {_, inserted} =
-              Repo.insert_all(schema, chunk, on_conflict: :nothing, returning: [:id])
+              Repo.insert_all(schema, chunk,
+                on_conflict: :nothing,
+                returning: [:id, :session_id, :time]
+              )
 
-            Enum.map(inserted, & &1.id)
+            inserted
           end)
 
         if inserted != [] do
-          sessions = rows |> Enum.map(& &1[:session_id]) |> Enum.reject(&is_nil/1)
-          SessionFacts.add_inserted(schema, inserted)
-          Rollups.enqueue(sessions ++ threads(rows))
+          changed = SessionFacts.add_inserted(schema, Enum.map(inserted, & &1.id))
+          Rollups.enqueue_inserted(inserted, changed)
           Geared.Outcomes.refresh_first_links(links(rows))
         end
 
@@ -126,14 +128,6 @@ defmodule Geared.Activity do
     |> Enum.reject(&MapSet.member?(stored, &1.record_hash))
     |> Enum.uniq_by(& &1.record_hash)
     |> Enum.concat(other)
-  end
-
-  # A link row of a Codex subagent thread changes the main session of the
-  # thread, so the rollup rows of the thread change too.
-  defp threads(rows) do
-    for %{kind: kind, data: %{"own_session" => _, "agent_id" => id}} <- rows,
-        kind in ["subagent_start", "subagent_stop"] and is_binary(id),
-        do: id
   end
 
   defp links(rows) do
