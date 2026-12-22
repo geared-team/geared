@@ -399,8 +399,7 @@ defmodule Geared.Rollups do
     ),
     n AS (
       SELECT *,
-        count(*) FILTER (WHERE human) OVER (o ROWS UNBOUNDED PRECEDING) AS cycle,
-        min(time) FILTER (WHERE human) OVER (o ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS next_human
+        count(*) FILTER (WHERE human) OVER (o ROWS UNBOUNDED PRECEDING) AS cycle
       FROM h
       WINDOW o AS (PARTITION BY session_id ORDER BY time, stop DESC, kind = 'interrupt' DESC, human DESC)
     ),
@@ -435,11 +434,12 @@ defmodule Geared.Rollups do
         bool_or(kind = 'permission_mode' AND data->>'trigger' = 'exit_plan_mode') AS plan_exit
       FROM n GROUP BY session_id, cycle
     ),
-    hp AS (
-      SELECT session_id,
-        CASE WHEN NOT human AND next_human - time < interval '2 seconds' THEN cycle + 1 ELSE cycle END AS cycle,
-        (array_agg(data ORDER BY time))[1] AS d
-      FROM n WHERE kind = 'turn_start' AND #{human_origin}
+    hp AS MATERIALIZED (
+      SELECT n.session_id,
+        CASE WHEN NOT n.human AND c.prompt - n.time < interval '2 seconds' THEN c.cycle ELSE n.cycle END AS cycle,
+        (array_agg(n.data ORDER BY n.time))[1] AS d
+      FROM n LEFT JOIN c ON c.session_id = n.session_id AND c.cycle = n.cycle + 1
+      WHERE n.kind = 'turn_start' AND #{human_origin}
       GROUP BY 1, 2
     ),
     k AS (

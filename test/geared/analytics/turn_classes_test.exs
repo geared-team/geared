@@ -345,6 +345,20 @@ defmodule Geared.Analytics.TurnClassesTest do
     assert_classes(f, %{"x1" => ~w(instruct correction unclassified)})
   end
 
+  test "a hook joins the next prompt only when it leads by less than two seconds", %{
+    at: at,
+    filters: f
+  } do
+    for {session, lead} <- [{"near", 1.999}, {"boundary", 2}] do
+      log("codex.user_prompt", session, at.(0), prompt_length: 40)
+      hook(session, "UserPromptSubmit", at.(5), @typed, "codex")
+      log("codex.user_prompt", session, at.(5 + lead), prompt_length: 40)
+    end
+
+    assert [nil, @typed["own_length"]] == Enum.map(turn_rows(f, "near"), & &1.own_length)
+    assert [@typed["own_length"], nil] == Enum.map(turn_rows(f, "boundary"), & &1.own_length)
+  end
+
   test "turns of older clients are unclassified", %{at: at, filters: f} do
     # An older hook prompt has a length, an ID and an origin, and an older
     # Stop has no question flag.
