@@ -732,6 +732,14 @@ No study validates the rules, so a person can label some of their own turns on t
 - `turn_labels` stores the session, the start of the turn, the person, the label, the class of the rules and the version of the rules. A second label of a turn replaces the first. "Delete my labels" deletes all labels of the person.
 - The page compares the labels of version 2 with the rules for the teams of the viewer, for the turns of the last 90 days. It shows each class of the rules with the number of labels and the share with the same class. A class needs 50 labels, else it shows "Fewer than 50 labels". The page shows no total and no person.
 
+## Explore charts
+
+Select a chart under Explore on Home, Delivery, Attention, Spend, Context, Toolset or a person page. Select a tab to change the view. Press Escape to return to the section with the date and team filters.
+
+On Adoption, select **Show outcomes and comparison charts**. Only leads and admins can compare people. The weekly charts show up to eight weeks. An asterisk marks a partial week. The totals use the full selected period.
+
+Spend per merge divides all priced spend by the number of merged agent pull requests. Merges per human hour uses only interactive merges. The session time chart counts overlapping sessions separately. It estimates time from the intervals between events.
+
 ## Flow charts
 
 Geared follows the spend, the agent pull requests and the human hours of a period from start to end. The attention flow is a Sankey chart (`GearedWeb.Viz.sankey/1`). Every flow goes through every column, so each column adds up to the total. A flow that ends early goes on through a light "carry" node, for example "Not merged". The chart has a table view with the values.

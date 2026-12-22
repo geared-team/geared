@@ -86,6 +86,8 @@ defmodule GearedWeb.ContextLive do
 
       <PageAnswer.answer range={@range} compared={@compared}>{@answer}</PageAnswer.answer>
 
+      <GearedWeb.ChartLinks.explore section={:context} range={@range} access={@access} />
+
       <.card id="by-type" title="Spend by token type">
         <div class="mb-4 flex h-4 gap-0.5 overflow-hidden rounded-sm">
           <div

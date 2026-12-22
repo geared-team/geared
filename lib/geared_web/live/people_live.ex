@@ -358,6 +358,19 @@ defmodule GearedWeb.PeopleLive do
         {@answer}
       </PageAnswer.answer>
 
+      <.link
+        :if={!@outcomes}
+        id="show-chart-outcomes"
+        patch={path(PeopleSections.outcomes_query(@range.query, true))}
+        class="inline-flex text-sm font-medium text-accent-ink hover:underline"
+      >Show outcomes and comparison charts</.link>
+      <GearedWeb.ChartLinks.explore
+        :if={@outcomes}
+        section={:adoption}
+        range={@range}
+        access={@access}
+      />
+
       <.card
         id="merged-lanes"
         title={"Merged changes by #{if @merged.laid.kind == :teams, do: "team", else: "person"}"}

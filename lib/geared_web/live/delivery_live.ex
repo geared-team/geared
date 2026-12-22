@@ -263,6 +263,8 @@ defmodule GearedWeb.DeliveryLive do
         </p>
       </section>
 
+      <GearedWeb.ChartLinks.explore section={:delivery} range={@range} access={@access} />
+
       <.card id="change-costs" title="Cost of each merged change, by agent">
         <.empty :if={@merged.changes == []} range={@range}>
           No agent change merged in this range.

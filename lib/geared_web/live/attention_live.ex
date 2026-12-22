@@ -112,6 +112,8 @@ defmodule GearedWeb.AttentionLive do
         {@answer}
       </PageAnswer.answer>
 
+      <GearedWeb.ChartLinks.explore section={:attention} range={@range} access={@access} />
+
       <.card id="attention-flow" title="Human hours">
         <p id="attention-total" class="text-sm">
           <span class="font-semibold tabular-nums">{hours(@flow.chart.total)}</span>

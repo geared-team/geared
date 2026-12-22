@@ -37,6 +37,14 @@ defmodule GearedWeb.Router do
       live "/waste", WasteLive
       live "/attention", AttentionLive
       live "/labels", LabelsLive
+      live "/charts/:view", ChartLive, :home
+      live "/delivery/charts/:view", ChartLive, :delivery
+      live "/spend/charts/:view", ChartLive, :spend
+      live "/attention/charts/:view", ChartLive, :attention
+      live "/adoption/charts/:view", ChartLive, :adoption
+      live "/people/:person/charts/:view", ChartLive, :person
+      live "/context/charts/:view", ChartLive, :context
+      live "/toolset/charts/:view", ChartLive, :toolset
     end
 
     live_session :leads, on_mount: [{GearedWeb.UserAuth, :require_lead}] do

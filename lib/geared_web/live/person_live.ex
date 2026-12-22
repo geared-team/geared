@@ -444,6 +444,13 @@ defmodule GearedWeb.PersonLive do
         {@answer}
       </PageAnswer.answer>
 
+      <GearedWeb.ChartLinks.explore
+        section={:person}
+        range={@range}
+        access={@access}
+        outcomes={@outcomes}
+      />
+
       <section id="coaching" class="space-y-3">
         <div class="grid items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <.card

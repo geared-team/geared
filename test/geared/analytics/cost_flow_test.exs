@@ -117,6 +117,26 @@ defmodule Geared.Analytics.CostFlowTest do
     |> Map.new(fn {key, costs} -> {key, Enum.sum(costs)} end)
   end
 
+  test "search and pagination retain spend in the remainder and count shared sessions once", %{
+    filters: f
+  } do
+    for {dimension, search, offset} <- [
+          {:team, "", 0},
+          {:person, "", 0},
+          {:session, "", 1},
+          {:session, "c4", 0}
+        ] do
+      rows = CostFlow.paths(f, dimension, search, offset, 1)
+      assert_in_delta Enum.sum_by(rows, & &1.amount), 18.0, 1.0e-9
+      assert_in_delta Enum.sum_by(Enum.filter(rows, & &1.merged), & &1.amount), 4.0, 1.0e-9
+
+      if search == "c4" do
+        assert [%{name: "c4", amount: amount}] = Enum.filter(rows, & &1.shown)
+        assert_in_delta amount, 6.0, 1.0e-9
+      end
+    end
+  end
+
   test "waste needs the intent to write code", %{filters: f} do
     rows = CostFlow.rows(f)
 

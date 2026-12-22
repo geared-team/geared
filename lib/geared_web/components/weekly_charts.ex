@@ -1,0 +1,239 @@
+defmodule GearedWeb.WeeklyCharts do
+  use GearedWeb, :html
+  alias Geared.Analytics
+  alias Geared.Analytics.Overview
+  alias GearedWeb.{ChartPeople, ChartLinks}
+
+  @rates [spend_per_delivery: "Spend per merge", ratio: "Interactive merges per human hour"]
+  @columns [
+             deliveries: "Merges",
+             human_hours: "Human hours",
+             agent_hours: "Agent hours",
+             spend: "Spend"
+           ] ++ @rates
+
+  def load(id, f, _) do
+    weeks =
+      Geared.Repo.query!(
+        """
+        SELECT greatest(d AT TIME ZONE $3, $1), least((d + interval '1 week') AT TIME ZONE $3, $2),
+          greatest(d::date, ($1 AT TIME ZONE $3)::date),
+          least(d::date + 6, (($2 - interval '1 microsecond') AT TIME ZONE $3)::date), d AT TIME ZONE $3 >= $1 AND (d + interval '1 week') AT TIME ZONE $3 <= $2
+        FROM generate_series(date_trunc('week', $1::timestamptz AT TIME ZONE $3),
+          $2::timestamptz AT TIME ZONE $3, interval '1 week') d
+        WHERE d AT TIME ZONE $3 < $2 ORDER BY d DESC LIMIT 9
+        """,
+        [f.since, f.until, Analytics.timezone()]
+      ).rows
+
+    series =
+      weeks
+      |> Enum.take(8)
+      |> Enum.reverse()
+      |> Task.async_stream(
+        fn [a, b, date, last, full] ->
+          window = %{f | since: a, until: b}
+
+          values =
+            if id == "P1",
+              do: Overview.overview(window).total,
+              else: Map.new(ChartPeople.rows(window), &{&1.person, &1})
+
+          %{
+            from: Date.to_iso8601(date),
+            to: Date.to_iso8601(last),
+            label: Calendar.strftime(date, "%b %-d") <> if(full, do: "", else: "*"),
+            values: values
+          }
+        end,
+        max_concurrency: 2,
+        timeout: :infinity
+      )
+      |> Enum.map(fn {:ok, w} -> w end)
+
+    totals = if id == "P1", do: Overview.overview(f).total, else: ChartPeople.rows(f)
+    %{series: series, totals: totals, truncated: length(weeks) > 8}
+  end
+
+  def chart(assigns) do
+    assigns = assign(assigns, rates: @rates, columns: @columns)
+
+    ~H"""
+    <section
+      id="weekly-chart"
+      class="space-y-5 rounded-xl border border-border bg-card p-5 text-sm tabular-nums"
+    >
+      <p class="text-xs text-muted-foreground">
+        {if @data.truncated, do: "Latest eight weeks. "}Weeks start on Monday in {Analytics.timezone()}. * marks a partial week. Totals cover the selected period.
+        A dash means the rate is unavailable.
+      </p>
+      <%= cond do %>
+        <% @id == "P1" -> %>
+          <div class="grid gap-8 md:grid-cols-2">
+            <div :for={{key, label} <- @rates}>
+              <h3>{label}</h3>
+              <strong class="text-3xl">{display(key, @data.totals[key])}</strong>
+              <.bars series={@data.series} metric={key} />
+            </div>
+          </div>
+          <p>
+            {usd(@data.totals.spend)} across {@data.totals.deliveries} merges. {@data.totals.interactive} interactive merges in {display(
+              :human_hours,
+              @data.totals.human_hours
+            )} human hours.
+          </p>
+        <% @data.totals == [] -> %>
+          <p>No activity in this period.</p>
+        <% @id == "P2" -> %>
+          <div class="overflow-auto">
+            <table class="w-full text-right">
+              <thead>
+                <tr>
+                  <th class="text-left">Person</th><th
+                    :for={{_, label} <- @columns}
+                    class="px-2 text-xs"
+                  >
+                    {label}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={r <- @data.totals} class="border-t border-border">
+                  <td class="py-3 text-left">
+                    <.link navigate={~p"/people/#{r.person}?#{@query}"} class="hover:underline">{r.person}</.link>
+                  </td>
+                  <td :for={{key, _} <- @columns} class="px-2">
+                    {display(key, r[key])}
+                    <.bars series={@data.series} person={r.person} metric={key} />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <.link patch={ChartLinks.path("6", @query)} class="font-medium hover:underline">Select people to compare</.link>
+        <% true -> %>
+          <.variation {assigns} />
+      <% end %>
+    </section>
+    """
+  end
+
+  defp bars(assigns) do
+    key = assigns.metric
+
+    values =
+      for w <- assigns.series do
+        v = if assigns[:person], do: get_in(w.values, [assigns.person, key]), else: w.values[key]
+        {w.label, v}
+      end
+
+    assigns =
+      assign(assigns,
+        values: values,
+        peak: Enum.max([0.00001 | Enum.map(values, fn {_, v} -> v || 0 end)]),
+        small: !!assigns[:person]
+      )
+
+    ~H"""
+    <div class={[
+      "flex items-end justify-end gap-1",
+      if(@small, do: "h-6", else: "mt-5 h-44 overflow-x-auto")
+    ]}>
+      <div
+        :for={{label, n} <- @values}
+        title={"#{label} · #{display(@metric,n)}"}
+        class={[
+          "flex h-full flex-col justify-end text-center text-xs",
+          if(@small, do: "w-2", else: "min-w-12 flex-1")
+        ]}
+      >
+        <span :if={!@small}>{display(@metric, n)}</span>
+        <div
+          class={["rounded-t-sm", if(n, do: "bg-teal-600", else: "bg-muted")]}
+          style={"height: #{max(2,(n || 0)/@peak * 76)}%"}
+        >
+        </div>
+        <span :if={!@small} class="mt-1 whitespace-nowrap text-muted-foreground">{label}</span>
+      </div>
+    </div>
+    """
+  end
+
+  defp variation(assigns) do
+    dots =
+      for w <- assigns.data.series, {name, %{ratio: v}} when is_number(v) <- w.values do
+        q = Map.merge(Map.delete(assigns.query, :range), %{from: w.from, to: w.to})
+
+        %{name: name, week: w.label, value: v, path: ~p"/people/#{name}?#{q}"}
+      end
+
+    peak = Enum.max(Enum.map(dots, & &1.value), fn -> 1 end)
+    key = if assigns.id == "C1", do: :week, else: :name
+
+    labels =
+      if key == :week,
+        do: Enum.map(assigns.data.series, & &1.label),
+        else: Enum.map(assigns.data.totals, & &1.person)
+
+    groups = Enum.group_by(dots, &Map.fetch!(&1, key))
+
+    rows =
+      for label <- labels do
+        points = Map.get(groups, label, []) |> Enum.sort_by(&{&1.value, &1.name})
+
+        {marks, lanes} =
+          Enum.map_reduce(points, [], fn p, ends ->
+            x = 100 * p.value / peak
+            lane = Enum.find_index(ends, &(&1 + 3 < x)) || length(ends)
+
+            {Map.merge(p, %{x: x, lane: lane}),
+             if(lane == length(ends), do: ends ++ [x], else: List.replace_at(ends, lane, x))}
+          end)
+
+        {label, marks, max(1, length(lanes))}
+      end
+
+    assigns = assign(assigns, rows: rows, peak: peak)
+
+    ~H"""
+    <p>
+      Each dot shows one person's interactive merges per human hour for one week. Select a dot to open that week. The link includes full calendar days.
+    </p>
+    <div class="overflow-auto">
+      <div class="min-w-[640px]">
+        <div class="ml-44 mr-4 flex justify-between text-xs text-muted-foreground">
+          <span :for={i <- 0..4}>{display(:ratio, @peak * i / 4)}</span>
+        </div>
+        <div
+          :for={{label, points, height} <- @rows}
+          class="flex items-center border-b border-border py-2"
+        >
+          <span class="w-44 truncate" title={label}>{label}</span>
+          <div class="relative mr-4 flex-1" style={"height: #{height*16}px"}>
+            <span :if={points == []}>—</span>
+            <div
+              :if={@id == "C10" and points != []}
+              class="absolute top-2 h-px bg-muted-foreground"
+              style={"left: #{hd(points).x}%;width: #{List.last(points).x-hd(points).x}%"}
+            >
+            </div>
+            <.link
+              :for={p <- points}
+              navigate={p.path}
+              title={"#{p.name} · #{p.week} · #{display(:ratio,p.value)}"}
+              aria-label={"#{p.name} · #{p.week} · #{display(:ratio,p.value)}"}
+              class="absolute size-3 -translate-x-1/2 rounded-full bg-teal-600 hover:ring-4 hover:ring-teal-500/30"
+              style={"left: #{p.x}%;top: #{2+p.lane*16}px"}
+            ><span class="sr-only">{p.name}</span></.link>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp display(_, nil), do: "—"
+  defp display(k, n) when k in [:spend, :spend_per_delivery], do: usd(n)
+  defp display(:deliveries, n), do: n
+  defp display(_, n), do: :erlang.float_to_binary(n * 1.0, decimals: 2)
+end

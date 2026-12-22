@@ -270,6 +270,8 @@ defmodule GearedWeb.HomeLive do
         </div>
       </section>
 
+      <GearedWeb.ChartLinks.explore section={:home} range={@range} access={@access} />
+
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="signals" title="Signals: what moved">
           <ul :if={@signals != []} class="divide-y divide-border">

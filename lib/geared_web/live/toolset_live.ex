@@ -604,6 +604,8 @@ defmodule GearedWeb.ToolsetLive do
         </div>
       </section>
 
+      <GearedWeb.ChartLinks.explore section={:toolset} range={@range} access={@access} />
+
       <nav id="kind-switch" aria-label="Kind">
         <.pill_group>
           <.link

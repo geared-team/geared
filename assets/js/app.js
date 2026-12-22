@@ -109,3 +109,10 @@ if (process.env.NODE_ENV === "development") {
   })
 }
 
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented || event.repeat) return
+  const back = document.getElementById("chart-back")
+  if (!back || document.querySelector('dialog[open], [aria-haspopup="dialog"][aria-expanded="true"], #nav-menu-button[aria-expanded="true"]')) return
+  if (!event.target.closest("input, textarea, select, [contenteditable]")) back.click()
+})

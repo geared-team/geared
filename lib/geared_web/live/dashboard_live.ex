@@ -539,6 +539,8 @@ defmodule GearedWeb.DashboardLive do
           <span id="answer-forecast">{Answers.spend_forecast(burn)}</span>
         </.async_result>
       </PageAnswer.answer>
+
+      <GearedWeb.ChartLinks.explore section={:spend} range={@range} access={@access} split={@split} />
       <CostViz.priced id="spend-priced" priced={@priced} class="-mt-3" />
 
       <div class="grid gap-3 lg:grid-cols-2">
