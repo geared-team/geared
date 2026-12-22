@@ -11,7 +11,7 @@ defmodule GearedWeb.CoreComponents do
 
   - `font-display` (Familjen Grotesk 600): page titles and large
     section headings.
-  - `font-sans` (Golos Text, the default): all other text, labels, tables
+  - `font-sans` (Inter, the default): all other text, labels, tables
     and numbers. The body sets tabular figures.
   - `font-mono` (Azeret Mono): code, commands and identifiers only.
   """
