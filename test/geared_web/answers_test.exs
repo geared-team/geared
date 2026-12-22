@@ -114,10 +114,12 @@ defmodule GearedWeb.AnswersTest do
   end
 
   test "an unknown number says why, and never shows zero" do
-    assert Answers.answers(numbers([]), nil, context(:no_token)).ratio.sentence =~
-             "GEARED_GITHUB_TOKEN"
+    imported = Answers.answers(numbers([]), nil, context(:no_token))
+    assert imported.ratio.value == Answers.answers(numbers([]), nil, context()).ratio.value
+    assert imported.ratio.caveat =~ "GitHub sync is off"
 
     none = numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil)
+    assert Answers.answers(none, nil, context(:no_token)).ratio.sentence =~ "GEARED_GITHUB_TOKEN"
     assert Answers.answers(none, nil, context(:no_links)).ratio.sentence =~ "Install the hook"
 
     no_merge =

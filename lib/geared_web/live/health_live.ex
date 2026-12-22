@@ -140,16 +140,13 @@ defmodule GearedWeb.HealthLive do
           <div id="health-github">
             <dt class="font-medium">GitHub sync</dt>
             <dd class="text-muted-foreground">
-              <%= cond do %>
-                <% @github == :no_token -> %>
-                  No GitHub token.
-                <% @synced.at -> %>
-                  <Freshness.pull_requests_line id="health-sync-time" data={@synced} />
-                <% @github == :no_links -> %>
-                  No linked pull requests.
-                <% true -> %>
-                  No pull requests synced yet.
-              <% end %>
+              <Freshness.pull_requests_line id="health-sync-time" data={@synced} />
+              <span :if={@github == :no_token}>Automatic sync is off. Set GEARED_GITHUB_TOKEN to enable it.</span>
+              <span :if={!@synced.at and @github != :no_token}>
+                {if @github == :no_links,
+                  do: "No linked pull requests.",
+                  else: "No pull requests synced yet."}
+              </span>
             </dd>
           </div>
           <div id="health-identity">

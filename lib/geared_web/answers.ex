@@ -29,6 +29,16 @@ defmodule GearedWeb.Answers do
   """
   def answers(now, previous, context) do
     caveat = coverage_caveat(context.coverage)
+
+    caveat =
+      if context.github == :no_token and now.deliveries > 0 do
+        String.trim(
+          "GitHub sync is off. These figures use the last imported pull requests. #{caveat}"
+        )
+      else
+        caveat
+      end
+
     change = &change(&1, now, previous, Map.get(context, :intervals, %{}))
 
     %{
@@ -174,7 +184,7 @@ defmodule GearedWeb.Answers do
     )
   end
 
-  defp ratio(_now, _previous, %{github: :no_token}) do
+  defp ratio(%{deliveries: 0}, _previous, %{github: :no_token}) do
     answer("–", "Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged.")
   end
 
