@@ -734,7 +734,9 @@ No study validates the rules, so a person can label some of their own turns on t
 
 ## Explore charts
 
-Select a chart under Explore on Home, Delivery, Attention, Spend, Context, Toolset or a person page. Select a tab to change the view. Press Escape to return to the section with the date and team filters.
+Select a chart under Explore on Home, Delivery, Attention, Spend, Context, Toolset or a person page. Select a tab to change the view. The X label identifies the horizontal axis. The Y label identifies the vertical axis.
+
+Move the pointer over a mark or use the keyboard to read its values. On a touch screen, tap a linked mark once to see the values. Tap it again to open the link. Press Escape to close the tooltip. With no tooltip open, press Escape to return to the section with the date and team filters.
 
 On Adoption, select **Show outcomes and comparison charts**. Only leads and admins can compare people. The weekly charts show up to eight weeks. An asterisk marks a partial week. The totals use the full selected period.
 

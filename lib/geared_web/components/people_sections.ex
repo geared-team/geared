@@ -137,6 +137,7 @@ defmodule GearedWeb.PeopleSections do
       )
 
     ~H"""
+    <GearedWeb.Charts.axes x="Week, oldest first" y="Active days in each stage chart" />
     <div class="overflow-x-auto">
       <table id="person-numbers-table" class="w-full text-sm">
         <thead>

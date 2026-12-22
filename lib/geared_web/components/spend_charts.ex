@@ -231,16 +231,16 @@ defmodule GearedWeb.SpendCharts do
         <% @data.marks == [] -> %>
           <p class="py-12 text-center text-muted-foreground">No priced spend in this range.</p>
         <% @id == "N5" -> %>
-          <p class="pb-12">
-            Area shows spend.
+          <p class="pb-3">
+            Tile area shows spend in USD.
             <span :if={@data.shade}>Darker purple means higher spend per merge. Gray means no attributed rate.</span>
           </p>
           <div class="relative h-[26rem] sm:aspect-[2/1] sm:h-auto">
-            <div :for={row <- @data.marks} class="group">
+            <div :for={row <- @data.marks}>
               <.link
                 navigate={drill(row, @data.split, @query)}
                 aria-label={detail(row, @data.total)}
-                title={detail(row, @data.total)}
+                data-tip={detail(row, @data.total)}
                 class={[
                   "absolute overflow-hidden rounded-lg border-2 border-card transition hover:brightness-95 focus-visible:z-10 focus-visible:outline-2",
                   shade(row.rate, @data)
@@ -251,17 +251,18 @@ defmodule GearedWeb.SpendCharts do
                 <span class="block truncate px-2 tabular-nums">{usd(row.cost)}</span>
                 <span :if={row.rate} class="block truncate px-2 text-xs">{usd(row.rate)} per merge</span>
               </.link>
-              <span class="pointer-events-none absolute inset-x-0 -top-11 hidden truncate rounded-md bg-muted px-3 py-2 text-center tabular-nums group-hover:block group-focus-within:block">
-                {detail(row, @data.total)}
-              </span>
             </div>
           </div>
         <% true -> %>
           <p>
             Groups needed to reach 50% of spend: <strong>{@data.half} of {@data.count}</strong>. For 80%: <strong>{@data.eighty} of {@data.count}</strong>.
           </p>
-          <div class="relative pt-12">
-            <div class="overflow-x-auto">
+          <GearedWeb.Charts.axes x="Groups by decreasing spend" y="Spend (USD)" />
+          <div class="flex gap-2">
+            <div class="flex h-72 shrink-0 flex-col justify-between text-right text-xs tabular-nums text-muted-foreground">
+              <span :for={i <- 4..0//-1}>{usd_short(hd(@data.marks).cost * i / 4)}</span>
+            </div>
+            <div class="flex-1 overflow-x-auto">
               <div
                 class="flex h-72 items-end border-b border-border"
                 style={"min-width:#{length(@data.marks) * 8}px"}
@@ -269,16 +270,13 @@ defmodule GearedWeb.SpendCharts do
                 <.link
                   :for={{row, rank} <- Enum.with_index(@data.marks, 1)}
                   navigate={drill(row, @data.split, @query)}
-                  title={detail(row, @data.total)}
+                  data-tip={detail(row, @data.total)}
                   aria-label={detail(row, @data.total)}
                   class={[
-                    "group flex h-full flex-1 items-end justify-center hover:bg-muted focus-visible:bg-muted",
+                    "flex h-full flex-1 items-end justify-center hover:bg-muted focus-visible:bg-muted",
                     rank in [@data.half, @data.eighty] && "border-r border-dashed border-foreground"
                   ]}
                 >
-                  <span class="pointer-events-none absolute inset-x-0 top-0 hidden truncate rounded-md bg-muted px-3 py-2 text-center tabular-nums group-hover:block group-focus-visible:block">
-                    {detail(row, @data.total)}
-                  </span>
                   <span
                     class={[
                       "mx-px w-full max-w-24 rounded-t-sm",
@@ -318,12 +316,12 @@ defmodule GearedWeb.SpendCharts do
   defp detail(row, total) do
     suffix =
       cond do
-        row.rate -> " · #{usd(row.rate)} per merge"
-        row[:running] && !row[:box] -> " · #{share_label(row.running, total)} cumulative"
+        row.rate -> " · Spend per merge: #{usd(row.rate)}"
+        row[:running] && !row[:box] -> " · Cumulative share: #{share_label(row.running, total)}"
         true -> ""
       end
 
-    "#{row.name} · #{usd(row.cost)} · #{share_label(row.cost, total)}#{suffix}"
+    "#{row.name} · Spend: #{usd(row.cost)} · Share: #{share_label(row.cost, total)}#{suffix}"
   end
 
   defp shade(_, %{shade: false}), do: "bg-chart-1/25 text-foreground"

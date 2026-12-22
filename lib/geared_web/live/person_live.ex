@@ -457,6 +457,7 @@ defmodule GearedWeb.PersonLive do
             id="stage"
             title={"Adoption stage: #{DateRange.trailing(@range, Stages.window_text())}"}
           >
+            <GearedWeb.Charts.axes x="Week, oldest first" y="Active days (0–7)" />
             <div class="flex items-center gap-3">
               <span id="stage-label" class="text-3xl font-bold tracking-tight">
                 {Stages.label(@stage.stage)}
@@ -530,6 +531,7 @@ defmodule GearedWeb.PersonLive do
           </.card>
 
           <.card id="practices" title={"Practices next to #{median_of(@team)}"} class="lg:col-span-2">
+            <GearedWeb.Charts.axes x="Share of sessions (0–100%)" y="Practice" />
             <ul class="divide-y divide-border">
               <li
                 :for={row <- @practices.rows}
@@ -698,6 +700,8 @@ defmodule GearedWeb.PersonLive do
         <Charts.timeline
           :if={@timeline.rows != []}
           id="repos-chart"
+          x_axis={String.capitalize(@timeline.bucket)}
+          y_axis="Sessions above, repositories below"
           buckets={@timeline.buckets}
           rows={@timeline.rows}
           noun="sessions"

@@ -76,6 +76,7 @@ defmodule GearedWeb.StatViz do
     <figure id={@id} class="max-w-4xl">
       <GearedWeb.Charts.switch id={@id} label={"#{@metric.label} by week"}>
         <:chart>
+          <GearedWeb.Charts.axes x="Week relative to the change" y={@metric.label} />
           <svg
             viewBox={"0 0 #{@w} #{@h}"}
             class="h-auto w-full"
@@ -164,7 +165,7 @@ defmodule GearedWeb.StatViz do
                 stroke-width="2"
                 style="fill: var(--muted-foreground)"
               />
-              <circle cx={p.x} cy={p.y} r="12" fill="transparent">
+              <circle cx={p.x} cy={p.y} r="12" fill="transparent" data-step>
                 <title>
                   Comparison teams, moved to the same level before the change, week {week_label(
                     p.week
@@ -340,7 +341,8 @@ defmodule GearedWeb.StatViz do
       )
 
     ~H"""
-    <figure id={@id} class="max-w-4xl space-y-2">
+    <figure id={@id} class="max-w-4xl space-y-2" phx-hook="ChartTip" tabindex="0" aria-label={@label}>
+      <GearedWeb.Charts.axes x={@x_label} y={@y_label} />
       <svg
         viewBox={"0 0 #{@w} #{@h}"}
         class="h-auto w-full"
@@ -401,7 +403,7 @@ defmodule GearedWeb.StatViz do
             stroke-width="2"
             style={"fill: #{d.color}"}
           />
-          <circle cx={d.cx} cy={d.cy} r="12" fill="transparent" class="cursor-default">
+          <circle cx={d.cx} cy={d.cy} r="12" fill="transparent" data-step class="cursor-default">
             <title>{d.title}</title>
           </circle>
         </g>

@@ -413,6 +413,14 @@ defmodule GearedWeb.DeliveryViz do
     <div id={@id}>
       <.switch id={@id}>
         <:chart>
+          <GearedWeb.Charts.axes
+            x={"Merge time (#{@bucket} intervals)"}
+            y={
+              if @laid.kind == :teams,
+                do: "Spend (USD) and merges above, teams below",
+                else: "Spend (USD) and merges above, people below"
+            }
+          />
           <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
             <g :if={@band}>
               <rect
@@ -834,6 +842,10 @@ defmodule GearedWeb.DeliveryViz do
     <div id={@id}>
       <.switch id={@id}>
         <:chart>
+          <GearedWeb.Charts.axes
+            x={"Merge time (#{@bucket} intervals)"}
+            y="Cost per pull request (USD, log scale)"
+          />
           <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
             <g :for={{ty, label} <- @y_ticks}>
               <line x1={@left} x2={@plot_right} y1={ty} y2={ty} class="stroke-border" />

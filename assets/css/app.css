@@ -241,31 +241,51 @@ body {
 :where(p, li, dd) code { font-size: 0.8em; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-/* The tooltip of the charts (the .Tip hook of GearedWeb.Charts.switch/1). */
+/* Keep the units visible when a wide plot scrolls. */
+.chart-axes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem 1.25rem;
+  margin-block: .75rem;
+  font-size: .8125rem;
+  font-weight: 500;
+}
+.chart-axes span { display: flex; align-items: baseline; gap: .375rem; }
+.chart-axes b {
+  background: var(--muted);
+  color: var(--accent-ink);
+  font-size: .6875rem;
+  padding: .125rem .375rem;
+  border-radius: .375rem;
+}
+
 .chart-tip {
   position: fixed;
   z-index: 60;
-  max-width: 20rem;
-  padding: 0.5rem 0.625rem;
+  width: max-content;
+  max-width: min(22rem, 100vw - 16px);
+  max-height: min(70dvh, 32rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: .75rem .875rem;
   border: 1px solid var(--border);
-  border-radius: 0.625rem;
+  border-radius: .75rem;
   background: var(--card);
   color: var(--foreground);
-  box-shadow: 0 12px 32px -12px rgb(27 16 48 / 0.35);
-  font-size: 0.75rem;
-  line-height: 1.35;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 100ms linear;
+  box-shadow: 0 4px 10px -5px rgb(27 16 48 / .15), 0 12px 32px -10px rgb(27 16 48 / .25);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
 }
-.chart-tip[data-on] { opacity: 1; }
 [data-theme="dark"] .chart-tip { box-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.7); }
-.chart-tip-head { margin-bottom: 0.25rem; font-weight: 600; }
-.chart-tip-row { display: flex; justify-content: space-between; gap: 1rem; }
-.chart-tip-row > span:first-child { color: var(--muted-foreground); }
-.chart-tip-row > span:last-child { font-weight: 600; }
-.chart-tip-line { color: var(--muted-foreground); }
-@media (prefers-reduced-motion: reduce) { .chart-tip { transition: none; } }
+.chart-tip-head { font-weight: 650; }
+.chart-tip-head:not(:last-child) { padding-bottom: .375rem; margin-bottom: .375rem; border-bottom: 1px solid var(--border); }
+.chart-tip-row { display: flex; justify-content: space-between; gap: 1.25rem; padding-block: .0625rem; }
+.chart-tip-label, .chart-tip-hint { color: var(--muted-foreground); }
+.chart-tip-value { font-weight: 600; text-align: right; }
+.chart-tip-hint { margin-top: .375rem; font-size: .75rem; }
+a[data-tip-on] > circle { stroke: var(--foreground); stroke-width: 2; }
+#chart-visual :is(div, a):not(svg *)[data-tip-on] { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 /* The mark of the tooltip: a tint on a slot, a ring on a point. */
 rect[data-tip-on] { fill: color-mix(in oklab, var(--foreground) 7%, transparent); }
 g[data-tip-on] > circle:last-of-type,

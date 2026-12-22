@@ -962,7 +962,7 @@ defmodule GearedWeb.ToolsetLive do
         <thead>
           <tr>
             <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
-            <.th>Trend</.th>
+            <.th>Trend<GearedWeb.Charts.axes x={String.capitalize(bucket(@bucket))} y="Calls" /></.th>
           </tr>
         </thead>
         <tbody class="text-xs">

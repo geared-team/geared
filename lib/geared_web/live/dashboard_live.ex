@@ -549,6 +549,8 @@ defmodule GearedWeb.DashboardLive do
           <Charts.stacked_columns
             :if={@average}
             id="chart-cost"
+            x_axis={String.capitalize(@bucket)}
+            y_axis="Spend (USD)"
             buckets={@buckets}
             series={@agent_series}
             values={@cost_by}

@@ -149,17 +149,19 @@ defmodule GearedWeb.ChartLive do
             <span>{DateRange.label(@range)}</span>
           </div>
         </div>
-        <.visual
-          component={@component}
-          id={@chart_id}
-          data={@data}
-          filters={@filters}
-          query={@query}
-          range={@range}
-          lead={@lead}
-          teams={@teams?}
-          params={@params}
-        />
+        <div id="chart-visual" phx-hook="ChartTip">
+          <.visual
+            component={@component}
+            id={@chart_id}
+            data={@data}
+            filters={@filters}
+            query={@query}
+            range={@range}
+            lead={@lead}
+            teams={@teams?}
+            params={@params}
+          />
+        </div>
         <ChartLinks.explore
           section={@chart.section}
           current={@chart.title}

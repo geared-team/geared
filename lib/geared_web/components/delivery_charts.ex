@@ -88,8 +88,8 @@ defmodule GearedWeb.DeliveryCharts do
 
   defp day_label(d) do
     cost = if d.spend, do: usd(d.spend), else: "No spend data"
-    rate = if d.rate, do: " · #{usd(d.rate)} per merge", else: ""
-    "#{Calendar.strftime(d.date, "%a, %b %-d, %Y")} · #{cost} · #{d.merges} merged#{rate}"
+    rate = if d.rate, do: " · Spend per merge: #{usd(d.rate)}", else: ""
+    "#{Calendar.strftime(d.date, "%a, %b %-d, %Y")} · Spend: #{cost} · Merges: #{d.merges}#{rate}"
   end
 
   defp day_path(query, date) do
@@ -109,6 +109,7 @@ defmodule GearedWeb.DeliveryCharts do
     <p class="mb-4 text-sm text-muted-foreground">
       Darker days have higher spend. Gray means no spend data. Sessions and merges can occur on different days.
     </p>
+    <GearedWeb.Charts.axes x="Day of week" y="Week" />
     <div class="max-h-[36rem] overflow-auto">
       <div class="grid min-w-[32rem] grid-cols-7 gap-1.5 text-xs tabular-nums">
         <div
@@ -120,7 +121,7 @@ defmodule GearedWeb.DeliveryCharts do
         <.link
           :for={{d, i} <- Enum.with_index(@days)}
           navigate={day_path(@query, d.date)}
-          title={d.label}
+          data-tip={d.label}
           aria-label={d.label}
           style={cell_style(d, @peak, if(i == 0, do: @offset))}
           class="flex flex-col gap-1 rounded-md border border-border/40 p-2 transition hover:ring-2 hover:ring-foreground focus-visible:ring-2 sm:min-h-20"
@@ -193,54 +194,64 @@ defmodule GearedWeb.DeliveryCharts do
         List.last(@limits)
       )}</span>
     </div>
-    <div class="overflow-x-auto">
-      <div class="relative flex tabular-nums" style={"min-width:#{length(@days)*78}px"}>
-        <div
-          :for={limit <- @limits}
-          class="absolute inset-x-0 border-t border-dashed border-muted-foreground/70"
-          style={"top:#{@y.(limit)}px"}
-        >
-        </div>
-        <div
-          :if={@mean}
-          class="absolute inset-x-0 border-t border-sky-500"
-          style={"top:#{@y.(@mean)}px"}
-        >
-        </div>
-        <.link
-          :for={{d, prev} <- @points}
-          navigate={day_path(@query, d.date)}
-          title={d.label}
-          aria-label={d.label}
-          class="relative flex flex-1 flex-col items-center rounded text-xs hover:bg-muted/50 focus-visible:ring-2"
-        >
-          <svg
-            viewBox="0 0 100 200"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-            class="h-[200px] w-full overflow-visible"
+    <GearedWeb.Charts.axes x="Day" y="Spend per merge (USD)" />
+    <div class="flex">
+      <div class="relative w-16 shrink-0 text-xs tabular-nums">
+        <span
+          :for={i <- 0..4}
+          class="absolute right-2 -translate-y-1/2"
+          style={"top:#{@y.(@peak*i/4)}px"}
+        >{usd(@peak * i / 4)}</span>
+      </div>
+      <div class="overflow-x-auto">
+        <div class="relative flex tabular-nums" style={"min-width:#{length(@days)*78}px"}>
+          <div
+            :for={limit <- @limits}
+            class="absolute inset-x-0 border-t border-dashed border-muted-foreground/70"
+            style={"top:#{@y.(limit)}px"}
           >
-            <line
-              :if={d.rate && prev && prev.rate}
-              x1="-50"
-              x2="50"
-              y1={@y.(prev.rate)}
-              y2={@y.(d.rate)}
-              stroke="currentColor"
-              stroke-width="1.5"
-              vector-effect="non-scaling-stroke"
-            />
-          </svg>
-          <span
-            :if={d.rate}
-            class="absolute size-2.5 -translate-y-1/2 rounded-full bg-foreground"
-            style={"top:#{@y.(d.rate)}px"}
-          ></span>
-          <span class="font-semibold">{if d.rate, do: usd_short(d.rate)}</span>
-          <span class="mt-auto pt-2">{Calendar.strftime(d.date, "%b %-d")}</span>
-          <span class="text-muted-foreground">{if d.spend, do: usd_short(d.spend), else: "N/A"} spent</span>
-          <span class="text-muted-foreground">{d.merges} merged</span>
-        </.link>
+          </div>
+          <div
+            :if={@mean}
+            class="absolute inset-x-0 border-t border-sky-500"
+            style={"top:#{@y.(@mean)}px"}
+          >
+          </div>
+          <.link
+            :for={{d, prev} <- @points}
+            navigate={day_path(@query, d.date)}
+            data-tip={d.label}
+            aria-label={d.label}
+            class="relative flex flex-1 flex-col items-center rounded text-xs hover:bg-muted/50 focus-visible:ring-2"
+          >
+            <svg
+              viewBox="0 0 100 200"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              class="h-[200px] w-full overflow-visible"
+            >
+              <line
+                :if={d.rate && prev && prev.rate}
+                x1="-50"
+                x2="50"
+                y1={@y.(prev.rate)}
+                y2={@y.(d.rate)}
+                stroke="currentColor"
+                stroke-width="1.5"
+                vector-effect="non-scaling-stroke"
+              />
+            </svg>
+            <span
+              :if={d.rate}
+              class="absolute size-2.5 -translate-y-1/2 rounded-full bg-foreground"
+              style={"top:#{@y.(d.rate)}px"}
+            ></span>
+            <span class="font-semibold">{if d.rate, do: usd_short(d.rate)}</span>
+            <span class="mt-auto pt-2">{Calendar.strftime(d.date, "%b %-d")}</span>
+            <span class="text-muted-foreground">{if d.spend, do: usd_short(d.spend), else: "N/A"} spent</span>
+            <span class="text-muted-foreground">{d.merges} merged</span>
+          </.link>
+        </div>
       </div>
     </div>
     <p class="mt-4 text-xs text-muted-foreground">
@@ -426,6 +437,16 @@ defmodule GearedWeb.DeliveryCharts do
     <p class="text-xs text-muted-foreground">
       Peaks show common costs within each group. A vertical line marks the median. Groups below ten merges show individual dots.
     </p>
+    <GearedWeb.Charts.axes
+      x="Cost per pull request (USD, log scale)"
+      y={
+        case @mode do
+          "person" -> "Person"
+          "team" -> "Team"
+          _ -> "Relative frequency"
+        end
+      }
+    />
     <div class="max-h-[32rem] overflow-auto">
       <div class="min-w-[34rem] text-xs tabular-nums">
         <div
@@ -439,7 +460,7 @@ defmodule GearedWeb.DeliveryCharts do
             class="truncate font-medium text-accent-ink hover:underline"
           >{r.name}</.link>
           <span :if={!r.link}>{r.name}</span>
-          <div class="relative h-14" title={r.label}>
+          <div class="relative h-14" tabindex="0" data-tip={"#{r.name} · #{r.label}"}>
             <svg
               :if={r.path}
               viewBox="0 0 100 50"
@@ -465,7 +486,7 @@ defmodule GearedWeb.DeliveryCharts do
               href={c.url}
               target="_blank"
               rel="noopener"
-              title={"#{c.repo}##{c.number} · #{usd(c.cost)}"}
+              data-tip={"#{c.repo}##{c.number} · #{usd(c.cost)}"}
               aria-label={"#{c.repo}##{c.number} · #{usd(c.cost)}"}
               class="absolute size-2.5 -translate-x-1/2 rounded-full bg-sky-500 hover:ring-2"
               style={"left:#{@x.(c.cost)}%;bottom:#{5+rem(i,4)*11}px"}

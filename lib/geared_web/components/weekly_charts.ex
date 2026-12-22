@@ -73,6 +73,10 @@ defmodule GearedWeb.WeeklyCharts do
             <div :for={{key, label} <- @rates}>
               <h3>{label}</h3>
               <strong class="text-3xl">{display(key, @data.totals[key])}</strong>
+              <GearedWeb.Charts.axes
+                x="Week starting"
+                y={if key == :ratio, do: "Interactive merges per human hour", else: "USD per merge"}
+              />
               <.bars series={@data.series} metric={key} />
             </div>
           </div>
@@ -86,6 +90,10 @@ defmodule GearedWeb.WeeklyCharts do
           <p>No activity in this period.</p>
         <% @id == "P2" -> %>
           <div class="overflow-auto">
+            <GearedWeb.Charts.axes
+              x="Week, oldest first"
+              y="Column value on each person’s own scale"
+            />
             <table class="w-full text-right">
               <thead>
                 <tr>
@@ -130,18 +138,26 @@ defmodule GearedWeb.WeeklyCharts do
     assigns =
       assign(assigns,
         values: values,
+        metric_label: Keyword.fetch!(@columns, key),
+        name: assigns[:person] || "Weekly total",
         peak: Enum.max([0.00001 | Enum.map(values, fn {_, v} -> v || 0 end)]),
         small: !!assigns[:person]
       )
 
     ~H"""
-    <div class={[
-      "flex items-end justify-end gap-1",
-      if(@small, do: "h-6", else: "mt-5 h-44 overflow-x-auto")
-    ]}>
+    <div
+      tabindex="0"
+      aria-label={"#{@name}, #{@metric_label}. Use the arrow keys for weekly values."}
+      data-series
+      class={[
+        "flex items-end justify-end gap-1",
+        if(@small, do: "h-6", else: "mt-5 h-44 overflow-x-auto")
+      ]}
+    >
       <div
         :for={{label, n} <- @values}
-        title={"#{label} · #{display(@metric,n)}"}
+        data-step
+        data-tip={"#{@name} · Week starting: #{label} · #{@metric_label}: #{display(@metric,n)}"}
         class={[
           "flex h-full flex-col justify-end text-center text-xs",
           if(@small, do: "w-2", else: "min-w-12 flex-1")
@@ -200,6 +216,10 @@ defmodule GearedWeb.WeeklyCharts do
       Each dot shows one person's interactive merges per human hour for one week. Select a dot to open that week. The link includes full calendar days.
     </p>
     <div class="overflow-auto">
+      <GearedWeb.Charts.axes
+        x="Interactive merges per human hour"
+        y={if @id == "C1", do: "Week starting", else: "Person"}
+      />
       <div class="min-w-[640px]">
         <div class="ml-44 mr-4 flex justify-between text-xs text-muted-foreground">
           <span :for={i <- 0..4}>{display(:ratio, @peak * i / 4)}</span>
@@ -220,7 +240,7 @@ defmodule GearedWeb.WeeklyCharts do
             <.link
               :for={p <- points}
               navigate={p.path}
-              title={"#{p.name} · #{p.week} · #{display(:ratio,p.value)}"}
+              data-tip={"#{p.name} · Week starting: #{p.week} · Interactive merges per human hour: #{display(:ratio,p.value)}"}
               aria-label={"#{p.name} · #{p.week} · #{display(:ratio,p.value)}"}
               class="absolute size-3 -translate-x-1/2 rounded-full bg-teal-600 hover:ring-4 hover:ring-teal-500/30"
               style={"left: #{p.x}%;top: #{2+p.lane*16}px"}

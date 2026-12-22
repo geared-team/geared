@@ -97,6 +97,7 @@ defmodule GearedWeb.Anatomy do
     <figure id={@id} class="space-y-3">
       <GearedWeb.Charts.switch id={@id} label="The session on one time axis">
         <:chart>
+          <GearedWeb.Charts.axes x="Time from session start" y="Activity type" />
           <svg
             viewBox={"0 0 #{@width} #{@height}"}
             class="h-auto w-full"

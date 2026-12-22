@@ -64,6 +64,7 @@ defmodule GearedWeb.PeopleViz do
     ~H"""
     <GearedWeb.Charts.switch id={@id} label={@label}>
       <:chart>
+        <GearedWeb.Charts.axes x="Week ending" y={String.replace_suffix(@label, " week by week", "")} />
         <svg id={@id} viewBox={"0 0 #{@w} #{@h}"} class="h-auto w-full" role="img" aria-label={@label}>
           <g :for={{v, y} <- @yticks}>
             <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
@@ -209,7 +210,8 @@ defmodule GearedWeb.PeopleViz do
       )
 
     ~H"""
-    <figure id={@id} class="space-y-2">
+    <figure id={@id} class="space-y-2" phx-hook="ChartTip" tabindex="0" aria-label={@label}>
+      <GearedWeb.Charts.axes x="Time" y={@label} />
       <svg
         viewBox={"0 0 #{@w} #{@h}"}
         class="h-auto w-full"
@@ -244,6 +246,7 @@ defmodule GearedWeb.PeopleViz do
         </g>
         <rect
           :for={c <- @columns}
+          data-step
           x={c.x}
           y="0"
           width={c.w}
@@ -479,6 +482,7 @@ defmodule GearedWeb.PeopleViz do
     <div id={@id}>
       <GearedWeb.Charts.switch id={@id}>
         <:chart>
+          <GearedWeb.Charts.axes x="Hour of day" y="Day of week" />
           <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
             <text
               :for={{h, hx} <- @hours}

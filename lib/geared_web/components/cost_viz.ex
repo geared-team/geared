@@ -169,6 +169,8 @@ defmodule GearedWeb.CostViz do
     <figure id={@id}>
       <GearedWeb.Charts.switch id={@id} label="Spend of the month against the budget">
         <:chart>
+          <GearedWeb.Charts.axes x="Day of month" y="Cumulative spend (USD)" />
+
           <div class="overflow-x-auto">
             <svg
               viewBox={"0 0 #{@w} #{@h}"}

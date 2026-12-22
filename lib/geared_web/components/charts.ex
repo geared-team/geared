@@ -2,7 +2,7 @@ defmodule GearedWeb.Charts do
   @moduledoc """
   Server-rendered SVG charts. They update with every LiveView render.
 
-  Each chart sits in `switch/1`, which shows it or its table. The `.Tip`
+  Each chart sits in `switch/1`, which shows it or its table. The `ChartTip`
   hook of the switch turns the `<title>` of each mark into a tooltip that
   follows the pointer, a tap and the arrow keys. Without JavaScript, the
   `<title>` shows as the native tooltip of the browser.
@@ -18,6 +18,18 @@ defmodule GearedWeb.Charts do
   @top 8
   @bottom 24
   @gap 2
+
+  attr :x, :string, required: true
+  attr :y, :string, required: true
+
+  def axes(assigns) do
+    ~H"""
+    <div class="chart-axes">
+      <span><b>X</b>{@x}</span>
+      <span><b>Y</b>{@y}</span>
+    </div>
+    """
+  end
 
   @doc """
   A stacked column chart with one column for each bucket.
@@ -35,6 +47,8 @@ defmodule GearedWeb.Charts do
   attr :bucket_label, :any, required: true
   attr :integer, :boolean, default: false, doc: "counts: axis steps of at least 1"
   attr :markers, :list, default: []
+  attr :x_axis, :string, default: "Time"
+  attr :y_axis, :string, default: "Count"
   attr :money, :boolean, default: false, doc: "the CSV rounds the values to cents"
   attr :table_format, :any, default: nil, doc: "formats the table values; `format` when nil"
 
@@ -97,6 +111,7 @@ defmodule GearedWeb.Charts do
     <div id={@id}>
       <.switch id={@id}>
         <:chart>
+          <.axes x={@x_axis} y={@y_axis} />
           <div
             :if={length(@series) > 1}
             class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
@@ -224,6 +239,8 @@ defmodule GearedWeb.Charts do
   attr :id, :string, required: true
   attr :buckets, :list, required: true
   attr :rows, :list, required: true
+  attr :x_axis, :string, default: "Time"
+  attr :y_axis, :string, default: "Group"
   attr :noun, :string, required: true, doc: "plural, for the tooltips: \"sessions\""
   attr :bucket_label, :any, required: true
   attr :markers, :list, default: []
@@ -298,6 +315,7 @@ defmodule GearedWeb.Charts do
     <div id={@id}>
       <.switch id={@id}>
         <:chart>
+          <.axes x={@x_axis} y={@y_axis} />
           <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
             <g :for={{value, ty} <- @ticks}>
               <line
@@ -442,7 +460,7 @@ defmodule GearedWeb.Charts do
   in the browser (`Phoenix.LiveView.JS`), and its choice stays across the
   patches of the page.
 
-  The `.Tip` hook on the chart shows the `<title>` of the mark under the
+  The `ChartTip` hook on the chart shows the `<title>` of the mark under the
   pointer, or of the nearest mark within 40 px, as a tooltip. A tap shows
   it too. The arrow keys move across the marks with `data-step`, in the
   order of x, and Escape hides the tooltip. A drag scrubs on a touch
@@ -475,7 +493,7 @@ defmodule GearedWeb.Charts do
     </div>
     <div
       id={"#{@id}-chart"}
-      phx-hook=".Tip"
+      phx-hook="ChartTip"
       tabindex="0"
       aria-label={"#{@label}. The arrow keys read the values."}
       class="rounded-lg"
@@ -493,162 +511,6 @@ defmodule GearedWeb.Charts do
         <GearedWeb.Table.download id={"#{@id}-csv"} table={"#{@id}-rows"} name={@id} />
       </div>
     </div>
-    <script :type={Phoenix.LiveView.ColocatedHook} name=".Tip">
-      // The tooltip of the charts. The server writes the text of each mark
-      // in a <title>. The hook moves it to data-tip, so the native tooltip
-      // does not show on top, and shows it in one shared box.
-      const box = () => {
-        let el = document.getElementById("chart-tip")
-        if (!el) {
-          el = document.createElement("div")
-          el.id = "chart-tip"
-          el.className = "chart-tip"
-          el.setAttribute("aria-hidden", "true")
-          document.body.appendChild(el)
-        }
-        return el
-      }
-      const voice = () => {
-        let el = document.getElementById("chart-tip-voice")
-        if (!el) {
-          el = document.createElement("div")
-          el.id = "chart-tip-voice"
-          el.className = "sr-only"
-          el.setAttribute("aria-live", "polite")
-          document.body.appendChild(el)
-        }
-        return el
-      }
-      // The distance from a point to a box, 0 inside it.
-      const distance = (x, y, r) =>
-        Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom))
-      const center = (el) => {
-        const r = el.getBoundingClientRect()
-        return [r.left + r.width / 2, r.top + r.height / 2]
-      }
-
-      export default {
-        mounted() {
-          this.current = null
-          this.listen = {
-            move: (e) => this.pointer(e),
-            down: (e) => e.pointerType !== "mouse" && this.pointer(e),
-            leave: (e) => e.pointerType === "mouse" && this.hide(),
-            key: (e) => this.key(e),
-            blur: () => this.hide(),
-            outside: (e) => !this.el.contains(e.target) && this.hide(),
-            escape: (e) => e.key === "Escape" && this.hide(),
-            scroll: () => this.hide()
-          }
-          this.el.addEventListener("pointermove", this.listen.move)
-          this.el.addEventListener("pointerdown", this.listen.down)
-          this.el.addEventListener("pointerleave", this.listen.leave)
-          this.el.addEventListener("keydown", this.listen.key)
-          this.el.addEventListener("blur", this.listen.blur)
-          document.addEventListener("pointerdown", this.listen.outside)
-          document.addEventListener("keydown", this.listen.escape)
-          window.addEventListener("scroll", this.listen.scroll, {passive: true})
-          this.prepare()
-        },
-        updated() {
-          this.hide()
-          this.prepare()
-        },
-        destroyed() {
-          document.removeEventListener("pointerdown", this.listen.outside)
-          document.removeEventListener("keydown", this.listen.escape)
-          window.removeEventListener("scroll", this.listen.scroll)
-          this.hide()
-        },
-        prepare() {
-          for (const title of this.el.querySelectorAll("svg title")) {
-            title.parentElement.dataset.tip = title.textContent.trim()
-            title.remove()
-          }
-          // A drag scrubs, unless an ancestor scrolls sideways: then the
-          // drag must pan it, and a tap shows the tooltip.
-          let scrolls = false
-          for (let el = this.el; el && el !== document.body; el = el.parentElement)
-            if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible")
-              scrolls = true
-          for (const svg of this.el.querySelectorAll("svg")) {
-            if (svg.scrollWidth > svg.parentElement.clientWidth + 1) scrolls = true
-          }
-          this.el.style.touchAction = scrolls ? "" : "pan-y"
-        },
-        targets() {
-          return [...this.el.querySelectorAll("[data-tip]")]
-        },
-        pointer(e) {
-          const under = document.elementFromPoint(e.clientX, e.clientY)
-          let target = under && this.el.contains(under) ? under.closest("[data-tip]") : null
-          if (!target) {
-            let best = 40
-            for (const t of this.targets()) {
-              const d = distance(e.clientX, e.clientY, t.getBoundingClientRect())
-              if (d < best) [best, target] = [d, t]
-            }
-          }
-          if (target) this.show(target, e.clientX, e.clientY, false)
-          else this.hide()
-        },
-        key(e) {
-          const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[e.key]
-          if (!step) return
-          const steps = [...this.el.querySelectorAll("[data-step][data-tip]")]
-            .map((el) => [el, center(el)])
-            .sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1])
-            .map(([el]) => el)
-          if (steps.length === 0) return
-          e.preventDefault()
-          const at = steps.indexOf(this.current)
-          const next = at < 0 ? (step > 0 ? 0 : steps.length - 1) : Math.min(Math.max(at + step, 0), steps.length - 1)
-          const [x, y] = center(steps[next])
-          this.show(steps[next], x, y, true)
-        },
-        show(target, x, y, spoken) {
-          if (this.current !== target) {
-            this.current?.removeAttribute("data-tip-on")
-            target.setAttribute("data-tip-on", "")
-            this.current = target
-          }
-          const el = box()
-          const [head, ...lines] = target.dataset.tip.split("\n")
-          const title = document.createElement("div")
-          title.className = "chart-tip-head"
-          title.textContent = head
-          const rows = lines.map((line) => {
-            const row = document.createElement("div")
-            const at = line.lastIndexOf(": ")
-            const parts = at > 0 ? [line.slice(0, at), line.slice(at + 2)] : [line]
-            for (const text of parts) {
-              const cell = document.createElement("span")
-              cell.textContent = text
-              row.appendChild(cell)
-            }
-            row.className = parts.length > 1 ? "chart-tip-row" : "chart-tip-line"
-            return row
-          })
-          el.replaceChildren(title, ...rows)
-          el.dataset.on = ""
-          el.owner = this.el
-          const r = el.getBoundingClientRect()
-          const gap = 14
-          const left = x + gap + r.width > window.innerWidth ? x - gap - r.width : x + gap
-          const top = y + gap + r.height > window.innerHeight ? y - gap - r.height : y + gap
-          el.style.left = `${Math.max(left, 4)}px`
-          el.style.top = `${Math.max(top, 4)}px`
-          if (spoken) voice().textContent = target.dataset.tip.replace(/\n/g, ", ")
-        },
-        // The box is shared: a chart hides it only when it shows its mark.
-        hide() {
-          this.current?.removeAttribute("data-tip-on")
-          this.current = null
-          const el = document.getElementById("chart-tip")
-          if (el && el.owner === this.el) delete el.dataset.on
-        }
-      }
-    </script>
     """
   end
 

@@ -66,6 +66,9 @@ defmodule GearedWeb.Viz do
     <figure id={@id}>
       <GearedWeb.Charts.switch id={@id} label={@label}>
         <:chart>
+          <p class="mb-2 text-xs font-medium">
+            {Enum.map_join(@chart.columns, " → ", & &1.name)} · Band width shows the amount.
+          </p>
           <svg
             viewBox={"0 0 #{@w} #{@h}"}
             class="h-auto w-full"
@@ -78,7 +81,7 @@ defmodule GearedWeb.Viz do
               style="fill: var(--chart-1); opacity: 0.3"
               class="transition-opacity hover:opacity-60"
             >
-              <title>{band.from} to {band.to}: {@format.(band.value)}</title>
+              <title>{band.from} → {band.to}&#10;Amount: {@format.(band.value)}</title>
             </path>
             <rect
               :for={n <- @nodes}
@@ -90,7 +93,9 @@ defmodule GearedWeb.Viz do
               style={"fill: #{node_color(n.tone)}"}
               data-step
             >
-              <title>{n.label}: {@format.(n.value)}, {round(n.share * 100)}%</title>
+              <title>
+                {n.label}&#10;Amount: {@format.(n.value)}&#10;Share: {round(n.share * 100)}%
+              </title>
             </rect>
             <g :for={l <- @labels}>
               <path

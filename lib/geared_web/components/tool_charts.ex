@@ -281,6 +281,10 @@ defmodule GearedWeb.ToolCharts do
 
     ~H"""
     <div class="space-y-1">
+      <GearedWeb.Charts.axes
+        x={if @skills, do: "People", else: "Failed calls (%)"}
+        y={if @skills, do: "Skill", else: "Tool or server"}
+      />
       <p :if={@skills} class="flex items-center gap-2 text-xs">
         <span class="size-3 rounded-full border-2 border-chart-1"></span>
         Installed <span class="ml-3 size-2 rounded-full bg-chart-2"></span>
@@ -294,7 +298,7 @@ defmodule GearedWeb.ToolCharts do
           <a
             :for={r <- @rows}
             href={r.href}
-            title={description(r)}
+            data-tip={description(r)}
             aria-label={description(r)}
             class="grid grid-cols-[26%_40%_34%] items-center rounded-md border-b border-border py-2.5 text-xs transition-colors hover:bg-muted focus:bg-muted"
           >
@@ -349,10 +353,11 @@ defmodule GearedWeb.ToolCharts do
     <div>
       <p class="mb-3 text-xs text-muted-foreground">
         {if @tree,
-          do: "Tile area shows estimated cost.",
+          do: "Tile area shows estimated cost in USD.",
           else:
             "Bubble area shows estimated cost. Both axes use logarithmic scales with one added to each value."}
       </p>
+      <GearedWeb.Charts.axes :if={!@tree} x="Runs (log scale)" y="Median tokens per run (log scale)" />
       <div class="overflow-x-auto">
         <svg
           viewBox="0 0 800 360"
@@ -475,7 +480,8 @@ defmodule GearedWeb.ToolCharts do
     <div class="space-y-3">
       <p class="text-xs text-muted-foreground">
         {if @radial,
-          do: "The inner ring groups sources. The outer ring shows each source.",
+          do:
+            "The angle of each segment shows its share of tokens. The inner ring groups sources. The outer ring shows each source.",
           else:
             "Width shows measured calls. Height shows average tokens per call. Area shows total tokens."} The total is {grouped(
           @total
@@ -540,6 +546,7 @@ defmodule GearedWeb.ToolCharts do
           <text text-anchor="middle" y="18" font-size="11">estimated tokens</text>
         </svg>
       <% else %>
+        <GearedWeb.Charts.axes x="Measured calls" y="Mean tokens per call" />
         <div class="overflow-x-auto">
           <svg
             viewBox="0 0 800 330"
@@ -576,9 +583,15 @@ defmodule GearedWeb.ToolCharts do
                 {short(r.name, trunc(size * 0.85))}
               </text>
             </a>
-            <text x="62" y="309">0</text>
-            <text x="790" y="309" text-anchor="end">
-              {grouped(Enum.sum_by(@rows, & &1.sized))} measured calls
+            <% calls = Enum.sum_by(@rows, & &1.sized) %>
+            <% step = ceil(calls / 4) %>
+            <text
+              :for={n <- 0..calls//step}
+              x={62 + 728 * n / calls}
+              y="309"
+              text-anchor={if n == calls, do: "end", else: "middle"}
+            >
+              {grouped(n)}
             </text>
           </svg>
         </div>
@@ -606,7 +619,7 @@ defmodule GearedWeb.ToolCharts do
       <a
         :for={{r, i} <- Enum.with_index(@rows, 1)}
         href={r.href}
-        title={description(r)}
+        data-tip={description(r)}
         class="flex min-w-0 items-start gap-2 rounded-md border-b border-border p-2 text-xs transition-colors hover:bg-muted focus:bg-muted"
       >
         <span class="mt-1 size-2 shrink-0 rounded-full" style={"background:var(--chart-#{r.color})"}></span>

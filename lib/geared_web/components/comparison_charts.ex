@@ -93,6 +93,34 @@ defmodule GearedWeb.ComparisonCharts do
   defp median(rows, fun),
     do: Stats.quantile(for(r <- rows, v = fun.(r), is_number(v), do: v), 0.5)
 
+  defp tooltip(r, id) do
+    values =
+      cond do
+        id in ["N1", "N9", "P8"] ->
+          [
+            "Spend: #{usd(r.spend)}",
+            "Merged pull requests: #{r.deliveries}",
+            "Spend per merge: #{money(cost(r))}"
+          ]
+
+        id in ["3", "7"] ->
+          [
+            "Human hours: #{num(r.human_hours)}",
+            "Agent hours: #{num(r.agent_hours)}",
+            "Agent hours per human hour: #{num(multiplier(r))}"
+          ]
+
+        true ->
+          [
+            "Human hours: #{num(r.human_hours)}",
+            "Interactive merges: #{r.interactive}",
+            "Merges per human hour: #{num(output(r))}"
+          ]
+      end
+
+    Enum.join([r.person | values], "\n")
+  end
+
   defp detail(r, id) do
     values =
       cond do
@@ -203,6 +231,7 @@ defmodule GearedWeb.ComparisonCharts do
     <p :if={@id == "N1" && @selected && !@prior} class="text-xs">
       No previous period data for {@selected.person}.
     </p>
+    <GearedWeb.Charts.axes x={@xlabel} y={@ylabel} />
     <.legend teams={@teams} colors={@colors} />
     <div class="overflow-x-auto">
       <svg
@@ -262,7 +291,7 @@ defmodule GearedWeb.ComparisonCharts do
           aria-label={detail(r, @id)}
           class="group"
         >
-          <title>{detail(r, @id)}</title>
+          <title>{tooltip(r, @id)}</title>
           <circle
             cx={@sx.(Map.fetch!(r, @x))}
             cy={@sy.(Map.fetch!(r, @y))}
@@ -273,9 +302,6 @@ defmodule GearedWeb.ComparisonCharts do
               if(r == @selected, do: "stroke-foreground", else: "stroke-card")
             ]}
           />
-          <text x="64" y="36" class="hidden fill-foreground group-focus:block">
-            {detail(r, @id)}
-          </text>
         </a>
       </svg>
     </div>
@@ -370,6 +396,10 @@ defmodule GearedWeb.ComparisonCharts do
         do: "Spend per merge. The line shows all group spend divided by all group merges.",
         else: "Interactive merges per human hour. The line shows the group median."} Each dot opens a person.
     </p>
+    <GearedWeb.Charts.axes
+      x={if @cost, do: "USD per merge", else: "Interactive merges per human hour"}
+      y={if @teams, do: "Team", else: "People"}
+    />
     <div :if={@groups != []} class="overflow-x-auto">
       <div class="min-w-[610px]">
         <div :for={g <- @groups} class="border-b border-border py-2">
@@ -399,7 +429,7 @@ defmodule GearedWeb.ComparisonCharts do
               href={person_path(r, @query)}
               aria-label={detail(r, @id)}
             >
-              <title>{detail(r, @id)}</title>
+              <title>{tooltip(r, @id)}</title>
               <circle
                 cx={x}
                 cy={18 + offset}
@@ -407,13 +437,6 @@ defmodule GearedWeb.ComparisonCharts do
                 fill={@colors[r.team]}
                 class="stroke-card group-hover:stroke-foreground group-focus:stroke-foreground"
               />
-              <text
-                x="12"
-                y="10"
-                class="pointer-events-none hidden fill-foreground text-[10px] group-hover:block group-focus:block"
-              >
-                {detail(r, @id)}
-              </text>
             </a>
           </svg>
         </div>
@@ -459,6 +482,7 @@ defmodule GearedWeb.ComparisonCharts do
       Width shows each person’s share of {num(@hours)} human hours. Height shows interactive merges per human hour. Area shows interactive merges.
     </p>
     <.legend teams={@teams} colors={@colors} />
+    <GearedWeb.Charts.axes x="Share of human hours (%)" y="Interactive merges per human hour" />
     <div :if={@bars != []} class="overflow-x-auto">
       <svg
         viewBox="0 0 750 350"
@@ -483,7 +507,7 @@ defmodule GearedWeb.ComparisonCharts do
           aria-label={detail(r, @id)}
           class="group"
         >
-          <title>{detail(r, @id)}</title>
+          <title>{tooltip(r, @id)}</title>
           <rect
             x={x}
             y={315 - h}
@@ -502,9 +526,6 @@ defmodule GearedWeb.ComparisonCharts do
             fill="transparent"
             class="group-hover:stroke-foreground group-focus:stroke-foreground"
           />
-          <text x="56" y="18" class="hidden fill-foreground group-focus:block">
-            {detail(r, @id)}
-          </text>
         </a>
         <text
           :for={i <- 0..4}
@@ -542,6 +563,10 @@ defmodule GearedWeb.ComparisonCharts do
       )
 
     ~H"""
+    <GearedWeb.Charts.axes
+      x={if @cost, do: "Spend (USD) to the left, merges to the right", else: "Hours"}
+      y="Person"
+    />
     <p :if={@cost}>Spend and merges use separate scales. People with no merges appear last.</p>
     <p :if={!@cost}>
       The solid dot shows human hours. The open dot shows agent hours. Agent sessions can overlap.
@@ -560,7 +585,7 @@ defmodule GearedWeb.ComparisonCharts do
         <.link
           :for={r <- @rows}
           navigate={person_path(r, @query)}
-          title={detail(r, @id)}
+          data-tip={tooltip(r, @id)}
           aria-label={detail(r, @id)}
           class="group block border-t border-border py-2 transition-colors hover:bg-muted focus:bg-muted"
         >
@@ -607,7 +632,6 @@ defmodule GearedWeb.ComparisonCharts do
               <span class="text-right">{ratio(r.agent_hours, r.human_hours)}</span>
             </div>
           <% end %>
-          <span class="hidden group-focus:block">{detail(r, @id)}</span>
         </.link>
       </div>
     </div>
@@ -669,6 +693,7 @@ defmodule GearedWeb.ComparisonCharts do
     <p>
       Select two to five people. Each line follows one person. Each scale starts at zero and ends at the largest selected value.
     </p>
+    <GearedWeb.Charts.axes x="Value on each row’s scale" y="Measure" />
     <details id="comparison-selection" class="rounded-lg border border-border p-3">
       <summary class="cursor-pointer">Change the selection ({length(@picked)} of 5)</summary>
       <div class="mt-2 flex max-h-52 flex-wrap gap-2 overflow-y-auto">
@@ -705,7 +730,11 @@ defmodule GearedWeb.ComparisonCharts do
           class="group"
           aria-label={line.r.person}
         >
-          <title>{line.r.person}</title>
+          <title>
+            {line.r.person} · {usd(line.r.spend)} · {line.r.deliveries} merges · {num(
+              line.r.human_hours
+            )} human hours · {num(line.r.agent_hours)} agent hours
+          </title>
           <polyline
             points={line.path}
             fill="none"
@@ -717,14 +746,6 @@ defmodule GearedWeb.ComparisonCharts do
             <circle cx={x} cy={y} r="5" fill={line.c} class="stroke-card">
               <title>{line.r.person} · {label}</title>
             </circle>
-            <text
-              x={x}
-              y={y - 10}
-              text-anchor="middle"
-              class="hidden fill-foreground group-focus:block"
-            >
-              {label}
-            </text>
           </g>
         </a>
       </svg>

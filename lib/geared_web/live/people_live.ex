@@ -433,6 +433,8 @@ defmodule GearedWeb.PeopleLive do
           <Charts.stacked_columns
             :if={Enum.any?(Map.values(@weekly), &(&1 > 0))}
             id="chart-weekly"
+            x_axis="Week"
+            y_axis="Active people"
             buckets={@weeks}
             series={[{"people", "People", "var(--chart-2)"}]}
             values={@weekly}
@@ -539,6 +541,8 @@ defmodule GearedWeb.PeopleLive do
         <Charts.timeline
           :if={@timeline.rows != []}
           id="teams-chart"
+          x_axis={String.capitalize(@timeline.bucket)}
+          y_axis="Sessions above, teams below"
           buckets={@timeline.buckets}
           rows={@timeline.rows}
           noun="sessions"
