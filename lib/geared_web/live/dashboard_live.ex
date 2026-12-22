@@ -207,7 +207,7 @@ defmodule GearedWeb.DashboardLive do
 
   defp rows(split, filters, _pr_filters, range, access)
        when split in ["person", "model", "team", "plan"] do
-    total = Analytics.headline(filters).cost
+    total = Overview.total_spend(filters)
 
     {source, key, cost, estimates} =
       case split do
@@ -389,15 +389,15 @@ defmodule GearedWeb.DashboardLive do
         true -> "week"
       end
 
-    previous = PageAnswer.previous(filters, &Analytics.headline/1)
-    cost = Analytics.headline(filters).cost
+    previous = PageAnswer.previous(filters, &Overview.total_spend/1)
     priced = Analytics.priced(filters)
+    cost = priced.cost
     series = Analytics.series(filters, bucket)
     agents = Analytics.agents()
 
     assign(socket,
       agents: agents,
-      answer: Answers.spend(cost, previous && previous.cost, range, filters, priced.at_least?),
+      answer: Answers.spend(cost, previous, range, filters, priced.at_least?),
       compared: previous != nil,
       bucket: bucket,
       average: average(cost, filters, bucket),
