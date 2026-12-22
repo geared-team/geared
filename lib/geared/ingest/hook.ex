@@ -281,11 +281,31 @@ defmodule Geared.Ingest.Hook do
 
       true ->
         {sha, links} = shell_facts(body, command, output)
-        pr_rows(base, call, links) ++ commit_rows(base, sha, headers)
+
+        case pr_rows(base, call, links) ++ commit_rows(base, sha, headers) do
+          [] -> tool_metadata(base, body)
+          rows -> rows
+        end
     end
   end
 
   def rows(_body, _headers), do: []
+
+  # The client can strip a shell call down to its name and ID without
+  # finding a verified commit or pull request. Its byte counts are unknown.
+  defp tool_metadata(base, %{"hook_event_name" => "PostToolUse", "tool_use_id" => id} = body)
+       when is_binary(id) and id != "" and not is_map_key(body, "tool_input") and
+              not is_map_key(body, "tool_response") do
+    case tool(body) do
+      %{"tool" => _} = data ->
+        [row(base, "tool_metadata", "#{base.agent}:tool_metadata:#{base.session_id}:#{id}", data)]
+
+      _ ->
+        []
+    end
+  end
+
+  defp tool_metadata(_, _), do: []
 
   # A Codex `exec` call runs code that calls MCP tools, so the hooks name
   # the tool `exec`. The client sends the MCP tools of the code in

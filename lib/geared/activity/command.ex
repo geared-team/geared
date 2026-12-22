@@ -36,7 +36,7 @@ defmodule Geared.Activity.Command do
     words =
       cmd
       |> String.replace(~r/\$\([^)]*\)|`[^`]*`/, "")
-      |> OptionParser.split()
+      |> split_words()
       |> Enum.map(&String.replace(&1, ~r/^[({]+|[)};]+$/, ""))
       |> Enum.drop_while(&(&1 == "" or &1 =~ ~r/^[A-Za-z_][A-Za-z0-9_]*=/))
 
@@ -44,6 +44,13 @@ defmodule Geared.Activity.Command do
       [first | rest] -> command_name(Path.basename(first), List.first(rest))
       [] -> nil
     end
+  end
+
+  defp split_words(cmd) do
+    OptionParser.split(cmd)
+  rescue
+    # A truncated command can end inside a quote. Omit its prefix.
+    RuntimeError -> []
   end
 
   # A subcommand is a lowercase word. Only Mix task names have dots, as in

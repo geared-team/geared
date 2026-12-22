@@ -271,6 +271,7 @@ defmodule Geared.Ingest.NormalizeTest do
       Normalize.command_prefix(%{"arguments" => JSON.encode!(%{"cmd" => cmd})})
     end
 
+    assert prefix.(~s(git commit -m "unfinished)) == nil
     assert prefix.("git status --short") == "git status"
     assert prefix.("/usr/bin/git log -5") == "git log"
     assert prefix.("cat secrets/.env") == "cat"

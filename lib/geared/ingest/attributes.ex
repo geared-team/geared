@@ -17,7 +17,7 @@ defmodule Geared.Ingest.Attributes do
 
   @keys [
     # Team and person of a row: Geared.Analytics.Query.team_sql/1 and
-    # person_sql/1, Geared.Activity.SessionFacts, Geared.Activity.session_team/1,
+    # person_sql/1, Geared.Activity.SessionFacts, Geared.Activity.session_teams/1,
     # Geared.Analytics.Sessions.
     # The team of the ingest token replaces team.name (Geared.Ingest).
     "team.name",

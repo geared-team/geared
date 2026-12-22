@@ -54,6 +54,19 @@ defmodule Geared.Activity.SessionFactsTest do
     })
   end
 
+  test "a hook batch uses the OpenTelemetry team when an older hook named another team" do
+    Ingest.ingest("logs", otlp("claude_logs"), %{"team.name" => "growth"})
+    [%{session_id: session} | _] = raw()
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    stop(session, now)
+    stop("other", now)
+
+    assert Geared.Activity.session_teams([session, "other", "unknown"]) == %{
+             session => "growth",
+             "other" => "hooks-team"
+           }
+  end
+
   test "the facts equal the raw rows, and stay after retention deletes the raw rows" do
     # A hook row arrives first, with another team than the OpenTelemetry
     # rows that follow, as when a hook has no token.

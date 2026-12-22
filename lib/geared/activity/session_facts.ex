@@ -4,8 +4,8 @@ defmodule Geared.Activity.SessionFacts do
   rollup builders (`Geared.Rollups`) read this table instead of every raw
   row of every session.
 
-  `refresh/1` builds the facts from the raw rows of the given sessions, and
-  `Geared.Activity.insert/3` calls it after each insert. The facts:
+  `Geared.Activity.insert/2` adds facts from new rows. Backfills use
+  `refresh/1` to read the full session history. The facts:
 
   - `team` and `agent`: the largest value over the events and metric
     points of the session.
@@ -109,7 +109,7 @@ defmodule Geared.Activity.SessionFacts do
 
   # Adds the facts of the sessions whose raw rows match `filter`, when they
   # change the stored facts.
-  defp add(filter) do
+  defp add(events, metrics) do
     merged = fn f -> merge(f, "n.#{f}", "o.#{f}") end
 
     """
@@ -126,17 +126,17 @@ defmodule Geared.Activity.SessionFacts do
           kind = 'tool_size' AS hooked, kind = 'commit' AS committed,
           kind IN ('commit', 'pull_request') AS delivered,
           CASE WHEN source = 'otel' THEN attributes->>'anthropic.plan' END AS plan
-        FROM events WHERE session_id IS NOT NULL AND #{filter}
+        FROM events WHERE session_id IS NOT NULL AND #{events}
         UNION ALL
         SELECT data->>'agent_id', NULL, NULL, NULL, NULL, NULL, NULL, NULL, session_id,
           data->>'agent_type', NULL, NULL, NULL, NULL, NULL
         FROM events
         WHERE kind IN ('subagent_start', 'subagent_stop') AND data->>'own_session' IS NOT NULL
-          AND data->>'agent_id' IS NOT NULL AND session_id IS NOT NULL AND #{filter}
+          AND data->>'agent_id' IS NOT NULL AND session_id IS NOT NULL AND #{events}
         UNION ALL
         SELECT session_id, agent, attributes->>'team.name', NULL, NULL, NULL, NULL, NULL, NULL,
           NULL, measure = 'human_seconds' AND value > 0, NULL, NULL, NULL, NULL
-        FROM metric_points WHERE session_id IS NOT NULL AND #{filter}
+        FROM metric_points WHERE session_id IS NOT NULL AND #{metrics}
       ) raw
       GROUP BY session_id
     ), o AS (#{merged_sql("SELECT session_id FROM n")})
@@ -151,14 +151,27 @@ defmodule Geared.Activity.SessionFacts do
   defp signals,
     do: Enum.map_join(Geared.Activity.Event.signals(), ", ", &"'#{&1}'")
 
+  @doc "Merge only the rows that this insert added, including links to subagents."
+  def add_inserted(schema, ids) do
+    sql =
+      case schema do
+        Geared.Activity.Event -> add("id = ANY($1)", "false")
+        Geared.Activity.MetricPoint -> add("false", "id = ANY($1)")
+      end
+
+    Repo.query!(sql, [ids])
+    :ok
+  end
+
   @doc "Adds the facts of the raw rows of `session_ids`."
   def refresh([]), do: :ok
 
   def refresh(session_ids) do
-    Repo.query!(add("session_id = ANY($1)"), [Enum.uniq(session_ids)])
+    filter = "session_id = ANY($1)"
+    Repo.query!(add(filter, filter), [Enum.uniq(session_ids)])
     :ok
   end
 
   @doc "Adds the facts of all raw rows."
-  def rebuild, do: Repo.query!(add("true"), [], timeout: :infinity)
+  def rebuild, do: Repo.query!(add("true", "true"), [], timeout: :infinity)
 end

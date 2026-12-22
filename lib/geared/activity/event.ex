@@ -6,7 +6,7 @@ defmodule Geared.Activity.Event do
 
   use Ecto.Schema
 
-  @signals ~w(permission_mode notification permission_request tool_failure session_end interrupt agent_response mcp_connection compaction_start compaction_end)
+  @signals ~w(permission_mode notification permission_request tool_metadata tool_failure session_end interrupt agent_response mcp_connection compaction_start compaction_end)
 
   @doc """
   The kinds of signal rows. A signal row says something about a session (a

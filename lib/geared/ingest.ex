@@ -454,15 +454,14 @@ defmodule Geared.Ingest do
   defp take_skills(row, lists), do: {row, lists}
 
   # Hook processes do not always get OTEL_RESOURCE_ATTRIBUTES. The team then
-  # comes from the OpenTelemetry rows of the same session, one lookup for
-  # each session.
+  # comes from the stored facts of the same session.
   defp put_session_teams(rows) do
     teams =
       rows
       |> Enum.reject(&Map.has_key?(&1.attributes, "team.name"))
       |> Enum.map(& &1.session_id)
       |> Enum.uniq()
-      |> Map.new(&{&1, Activity.session_team(&1)})
+      |> Activity.session_teams()
 
     Enum.map(rows, fn row ->
       case teams[row.session_id] do

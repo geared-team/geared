@@ -66,6 +66,26 @@ defmodule GearedWeb.HookControllerTest do
     end
   end
 
+  test "a replay keeps one shell signal without claiming a size or a delivery" do
+    call =
+      put_in(event("shell"), ["body"], %{
+        "session_id" => "s",
+        "hook_event_name" => "PostToolUse",
+        "tool_use_id" => "call_1",
+        "tool_name" => "Bash",
+        "commit_sha" => "abc1234"
+      })
+
+    for _ <- 1..2 do
+      assert json_response(batch([call]), 200)["accepted"] == ["shell"]
+    end
+
+    assert [%{kind: "tool_metadata", data: %{"tool" => "Bash"}}] = Repo.all(Event)
+
+    assert [%{first_at: nil, hooked: false, delivered: false}] =
+             Repo.all(Geared.Activity.SessionFacts)
+  end
+
   test "isolates preparation and database failures from valid neighbors" do
     events = [
       event("first"),

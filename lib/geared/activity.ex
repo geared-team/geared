@@ -78,26 +78,28 @@ defmodule Geared.Activity do
   def insert(schema, rows) do
     {:ok, count} =
       Repo.transaction(fn ->
-        count =
+        inserted =
           schema
           |> new_rows(rows)
           |> Enum.map(fn row ->
             Map.update!(row, :attributes, &Geared.Ingest.Attributes.take/1)
           end)
           |> Enum.chunk_every(1000)
-          |> Enum.reduce(0, fn chunk, total ->
-            {count, _} = Repo.insert_all(schema, chunk, on_conflict: :nothing)
-            total + count
+          |> Enum.flat_map(fn chunk ->
+            {_, inserted} =
+              Repo.insert_all(schema, chunk, on_conflict: :nothing, returning: [:id])
+
+            Enum.map(inserted, & &1.id)
           end)
 
-        if count > 0 do
+        if inserted != [] do
           sessions = rows |> Enum.map(& &1[:session_id]) |> Enum.reject(&is_nil/1)
-          SessionFacts.refresh(sessions)
+          SessionFacts.add_inserted(schema, inserted)
           Rollups.enqueue(sessions ++ threads(rows))
           Geared.Outcomes.refresh_first_links(links(rows))
         end
 
-        count
+        length(inserted)
       end)
 
     count
@@ -138,15 +140,17 @@ defmodule Geared.Activity do
     for %{kind: "pull_request", data: %{"url" => url}} <- rows, is_binary(url), do: url
   end
 
-  @doc "The team of a session, from any of its rows, or nil."
-  def session_team(session_id) do
-    from(e in Event,
-      where:
-        e.session_id == ^session_id and not is_nil(fragment("?->>'team.name'", e.attributes)),
-      select: fragment("?->>'team.name'", e.attributes),
-      limit: 1
+  @doc "The known team of each session in a hook batch."
+  def session_teams([]), do: %{}
+
+  def session_teams(ids) do
+    from(f in SessionFacts,
+      where: f.session_id in ^ids,
+      group_by: f.session_id,
+      select: {f.session_id, coalesce(max(f.otel_team), max(f.team))}
     )
-    |> Repo.one()
+    |> Repo.all()
+    |> Map.new()
   end
 
   @doc """
