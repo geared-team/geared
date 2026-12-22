@@ -4,7 +4,7 @@ defmodule GearedWeb.PageAnatomyTest do
   and every drill page that a number opens has an answer line and a
   freshness line (the page anatomy), and no page uses the old names of the
   ratios or the jargon words that the persona review found (rule 10). When the data stops more
-  than one day ago, every answer starts with "No data since"
+  than 48 weekday hours ago, every answer starts with "No data since"
   (`GearedWeb.PageAnswer.no_data_since/1`). The pages come from the
   navigation itself (`GearedWeb.Layouts.answer_paths/1`), so a new page is
   in the test without a change here.
@@ -41,8 +41,8 @@ defmodule GearedWeb.PageAnatomyTest do
 
   test "every page in the navigation has an answer, a freshness line and no old names",
        %{conn: conn, admin: admin} do
-    # The data stops 3 days ago, as when an exporter stops.
-    Geared.Repo.query!("UPDATE events SET time = time - interval '3 days'")
+    # A full week includes more than 48 weekday hours on every test day.
+    Geared.Repo.query!("UPDATE events SET time = time - interval '7 days'")
     assert GearedWeb.Freshness.stopped(GearedWeb.Freshness.events(), DateTime.utc_now())
 
     assert all_problems(conn, admin, true) == []

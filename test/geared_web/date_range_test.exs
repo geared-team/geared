@@ -217,7 +217,7 @@ defmodule GearedWeb.DateRangeTest do
     defp prompt(email, at), do: record("user_prompt", email, at, [attr("prompt_length", "40")])
 
     setup do
-      now = DateTime.utc_now(:second)
+      now = ~U[2026-11-20 15:00:00Z]
       %{now: now, newest: DateTime.add(now, -4 * 86_400)}
     end
 
