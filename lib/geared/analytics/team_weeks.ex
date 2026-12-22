@@ -179,7 +179,7 @@ defmodule Geared.Analytics.TeamWeeks do
     from(f in SessionFacts,
       where: f.session_id in ^Enum.uniq(ids),
       group_by: f.session_id,
-      select: {f.session_id, max(f.otel_team)}
+      select: {f.session_id, coalesce(max(f.otel_team), max(f.team))}
     )
     |> Repo.all()
     |> Map.new(fn {id, team} -> {id, name.(team)} end)

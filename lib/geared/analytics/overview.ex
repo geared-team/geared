@@ -160,10 +160,6 @@ defmodule Geared.Analytics.Overview do
     }
   end
 
-  # The team of each session, from its OpenTelemetry rows. Hook rows can
-  # come without a team, so the team always comes from here. The person is
-  # the person of the rollups (`Geared.Rollups`): the OpenTelemetry person,
-  # else the person of the hook rows (Cursor).
   defp session_teams(ids, filters) do
     name = team_namer(filters)
 
@@ -172,7 +168,10 @@ defmodule Geared.Analytics.Overview do
       group_by: f.session_id,
       select:
         {f.session_id,
-         %{team: max(f.otel_team), person: coalesce(max(f.otel_person), max(f.person))}}
+         %{
+           team: coalesce(max(f.otel_team), max(f.team)),
+           person: coalesce(max(f.otel_person), max(f.person))
+         }}
     )
     |> Repo.all()
     |> Map.new(fn {id, owner} -> {id, %{owner | team: name.(owner.team)}} end)

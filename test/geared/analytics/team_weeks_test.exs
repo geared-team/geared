@@ -214,6 +214,27 @@ defmodule Geared.Analytics.TeamWeeksTest do
     assert_in_delta w1.parallel, 2.0, 1.0e-6
   end
 
+  test "the overview and team weeks use the hook team only without an OpenTelemetry team", %{
+    anchor: anchor
+  } do
+    at = DateTime.add(anchor, 3600)
+    session("otel", "data", "ana@acme.com", 10.0, 600, at)
+
+    for {id, number} <- [{"hook", 1}, {"otel", 2}] do
+      Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, %{
+        "x-geared-agent" => "claude_code",
+        "x-geared-team" => "platform"
+      })
+
+      merged(id, number, DateTime.add(at, 900))
+    end
+
+    {since, until} = TeamWeeks.window(anchor, 0)
+    filters = %{teams: ["Platform"], since: since, until: until, agent: nil}
+    assert [%{team: "platform", deliveries: 1}] = Analytics.overview(filters).teams
+    assert [%{team: "platform", deliveries: 1}] = TeamWeeks.rows(filters, anchor, 0, 0)
+  end
+
   test "the outcomes of one week equal the team rows of the overview", %{
     anchor: anchor,
     filters: filters

@@ -97,6 +97,29 @@ defmodule Geared.Analytics.OverviewTest do
     }
   end
 
+  test "the headline uses the hook person only when OpenTelemetry has no person", %{
+    filters: filters
+  } do
+    for id <- ["hook", "p1"] do
+      Ingest.hook(
+        %{"session_id" => id, "hook_event_name" => "Stop", "user_email" => "zoe@acme.com"},
+        %{"x-geared-agent" => "claude_code", "x-geared-team" => "platform"}
+      )
+    end
+
+    opened("hook", 4)
+    f = Map.merge(filters, %{person: "zoe@acme.com", until: DateTime.add(DateTime.utc_now(), 60)})
+    assert Analytics.headline(f).pull_requests == 1
+    assert Analytics.headline(%{f | teams: ["data"]}).pull_requests == 0
+    assert Analytics.headline(%{f | person: "ana@acme.com"}).pull_requests == 2
+  end
+
+  test "an earlier person on the same session cannot see its pull requests", %{filters: filters} do
+    session("p1", "platform", "zoe@acme.com", 1.0, 60, DateTime.add(filters.since, 600))
+    assert Analytics.headline(Map.put(filters, :person, "ana@acme.com")).pull_requests == 0
+    assert Analytics.headline(Map.put(filters, :person, "zoe@acme.com")).pull_requests == 2
+  end
+
   test "computes ratio, spend per change and rework in total and by team", %{filters: filters} do
     o = Analytics.overview(filters)
 

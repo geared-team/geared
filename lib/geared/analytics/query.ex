@@ -74,9 +74,7 @@ defmodule Geared.Analytics.Query do
   end
 
   @doc """
-  Restricts rows that carry no person, such as hook rows, to the sessions of
-  the person in the filters. The person of a session comes from its
-  OpenTelemetry rows (`Geared.Activity.SessionFacts`). Without a person filter, the query does not change.
+  Filters rows by the person of each session. The OpenTelemetry person takes precedence over the hook person.
   """
   def person_sessions(query, filters) do
     case filters[:person] do
@@ -85,7 +83,11 @@ defmodule Geared.Analytics.Query do
 
       person ->
         sessions =
-          from(f in SessionFacts, where: f.otel_person == ^person, select: f.session_id)
+          from(f in SessionFacts,
+            group_by: f.session_id,
+            having: coalesce(max(f.otel_person), max(f.person)) == ^person,
+            select: f.session_id
+          )
 
         where(query, [r], r.session_id in subquery(sessions))
     end
