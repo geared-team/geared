@@ -295,6 +295,21 @@ defmodule Geared.Analytics.SavingsTest do
   end
 
   describe "large tool outputs" do
+    test "sums outputs per request and caps them at the cache read", %{t0: t0, filters: f} do
+      tool_size("pair", t0, "a", "Read", 48_000)
+      tool_size("pair", t0, "b", "Bash", 48_000)
+      for i <- 1..3, do: request("pair", DateTime.add(t0, i), cache_read_tokens: 15_000)
+
+      %{rules: rules, combined: combined} = Savings.estimates(f)
+      outputs = Enum.find(rules, &(&1.id == :outputs))
+      assert_in_delta outputs.usd, 0.003, 1.0e-9
+      assert_in_delta combined, 0.003, 1.0e-9
+
+      for label <- ["Read", "Bash"] do
+        assert_in_delta Map.fetch!(Map.new(outputs.labels), label), 0.0015, 1.0e-9
+      end
+    end
+
     test "prices large outputs from the hook, and from OpenTelemetry without hook sizes", %{
       t0: t0,
       filters: f

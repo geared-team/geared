@@ -106,8 +106,7 @@ defmodule Geared.Analytics.Savings do
 
     edge =
       ids
-      |> load(filters.since, filters.until)
-      |> rows()
+      |> load_rows(filters.since, filters.until, Rollups.retention_limit())
       |> Enum.filter(fn r ->
         MapSet.member?(unbuilt, r.session_id) or DateTime.compare(r.hour_at, h1) == :lt or
           DateTime.compare(r.hour_at, h2) != :lt
@@ -171,34 +170,47 @@ defmodule Geared.Analytics.Savings do
   the combined estimate (rule "combined") for each hour.
   """
   def rows(ids, limit),
-    do: ids |> load(limit, nil, limit) |> rows() |> Enum.map(&Map.delete(&1, :hour_at))
+    do: ids |> load_rows(limit, nil, limit) |> Enum.map(&Map.delete(&1, :hour_at))
 
-  defp rows(sessions) do
-    entries = entries(sessions)
-    owners = owners(Enum.map(sessions, & &1.id))
-    hour = fn e -> Rollups.floor_hour(e.time) end
+  defp load_rows(ids, since, until, limit) do
+    ids
+    |> Enum.chunk_every(16)
+    |> Enum.flat_map(fn batch ->
+      sessions = load(batch, since, until, limit)
+      owners = owners(Enum.map(sessions, & &1.id))
+      Enum.flat_map(sessions, &session_rows(&1, owners))
+    end)
+  end
 
-    by_rule =
-      for {rule, list} <- entries,
-          {{session, at, label}, group} <- Enum.group_by(list, &{&1.session, hour.(&1), &1.label}) do
-        {session, at, Atom.to_string(rule), label, Enum.sum_by(group, & &1.usd), length(group)}
-      end
+  defp session_rows(s, owners) do
+    # Sum the items of each rule before comparing rules for the same request.
+    {by_rule, best} =
+      Enum.reduce(entries(s), {[], %{}}, fn {rule, entries}, {rows, best} ->
+        {labels, requests} =
+          Enum.reduce(entries, {%{}, %{}}, fn e, {labels, requests} ->
+            at = Rollups.floor_hour(e.time)
+
+            labels =
+              Map.update(labels, {at, e.label}, {e.usd, 1}, fn {usd, n} ->
+                {usd + e.usd, n + 1}
+              end)
+
+            requests = Map.update(requests, {at, e.request}, e.usd, &(&1 + e.usd))
+            {labels, requests}
+          end)
+
+        rows =
+          Enum.reduce(labels, rows, fn {{at, label}, {usd, n}}, acc ->
+            [{s.id, at, Atom.to_string(rule), label, usd, n} | acc]
+          end)
+
+        {rows, Map.merge(best, requests, fn _, a, b -> max(a, b) end)}
+      end)
 
     combined =
-      entries
-      |> Map.values()
-      |> Enum.flat_map(fn list ->
-        list
-        |> Enum.group_by(&{&1.session, &1.request, hour.(&1)})
-        |> Enum.map(fn {key, group} -> {key, Enum.sum_by(group, & &1.usd)} end)
-      end)
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-      |> Enum.group_by(fn {{session, _request, at}, _} -> {session, at} end, fn {_, usd} ->
-        Enum.max(usd)
-      end)
-      |> Enum.map(fn {{session, at}, usd} ->
-        {session, at, "combined", nil, Enum.sum(usd), length(usd)}
-      end)
+      for {at, usd} <- Enum.group_by(best, fn {{at, _}, _} -> at end, &elem(&1, 1)) do
+        {s.id, at, "combined", nil, Enum.sum(usd), length(usd)}
+      end
 
     for {session, at, rule, label, usd, n} <- by_rule ++ combined do
       Map.merge(owners[session], %{
@@ -224,13 +236,13 @@ defmodule Geared.Analytics.Savings do
     end)
   end
 
-  defp entries(sessions) do
-    %{
-      model: model_choice(sessions),
-      long: long_sessions(sessions),
-      skills: skills(sessions),
-      outputs: large_outputs(sessions)
-    }
+  defp entries(s) do
+    [
+      model: model_choice([s]),
+      long: handoff(s),
+      skills: carry(s, s.skills),
+      outputs: output_entries(s)
+    ]
   end
 
   @doc """
@@ -444,9 +456,11 @@ defmodule Geared.Analytics.Savings do
   their session, less a short answer that a subagent would return.
   """
   def large_outputs(sessions) do
-    Enum.flat_map(sessions, fn s ->
-      carry(s, for(o <- s.outputs, do: %{o | tokens: max(o.tokens - @kept_tokens, 0)}))
-    end)
+    Enum.flat_map(sessions, &output_entries/1)
+  end
+
+  defp output_entries(s) do
+    carry(s, for(o <- s.outputs, do: %{o | tokens: max(o.tokens - @kept_tokens, 0)}))
   end
 
   defp carry(s, items) do
@@ -455,15 +469,16 @@ defmodule Geared.Analytics.Savings do
         Map.put(i, :first, first)
       end
 
-    for r <- s.requests,
-        r.window and r.prices,
-        carried = Enum.filter(items, &carried?(&1, r)),
-        carried != [],
-        total = Enum.sum_by(carried, & &1.tokens),
-        total > 0,
-        i <- carried do
-      entry(s, r, read_usd(r, i.tokens * min(1.0, r.read / total)), i.label)
-    end
+    s.requests
+    |> Stream.filter(&(&1.window and &1.prices))
+    |> Stream.flat_map(fn r ->
+      carried = Enum.filter(items, &carried?(&1, r))
+      total = Enum.sum_by(carried, & &1.tokens)
+
+      for i <- carried, total > 0 do
+        entry(s, r, read_usd(r, i.tokens * min(1.0, r.read / total)), i.label)
+      end
+    end)
   end
 
   defp carried?(item, r),
