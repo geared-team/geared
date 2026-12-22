@@ -17,6 +17,10 @@
 alias Geared.{Ingest, Repo}
 alias Geared.Outcomes.{DirectDelivery, PullRequest}
 
+Code.require_file("seed_session.exs", __DIR__)
+Code.require_file("seed_pull_request.exs", __DIR__)
+alias Geared.{SeedSession, SeedPullRequest}
+
 :rand.seed(:exsss, {7, 11, 2026})
 
 teams = %{
@@ -35,7 +39,7 @@ usage = %{
   "marco" => 0.95, "nina" => 0.6, "omar" => 0.35, "priya" => 0.75, "quinn" => 0.25, "rui" => 0.55
 }
 
-attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => to_string(v)}} end
+attr = &SeedSession.attr/2
 nanos = fn t -> "#{DateTime.to_unix(t, :nanosecond)}" end
 uniform = fn a, b -> a + :rand.uniform() * (b - a) end
 hex = fn n -> for(_ <- 1..n, into: "", do: Integer.to_string(:rand.uniform(16) - 1, 16)) |> String.downcase() end
@@ -72,7 +76,7 @@ metric = fn team, name, at, value, attrs ->
   })
 end
 
-now = DateTime.utc_now()
+now = DateTime.new!(Date.utc_today(), ~T[00:00:00])
 pr_number = :counters.new(1, [])
 stopped = ~w(felix iris jun omar)
 
@@ -96,7 +100,7 @@ for {person, team} <- [{"lena", "mobile"}, {"omar", "growth"}, {"nina", "growth"
 end
 
 # Changes for the changes page, with an effect in the data after each one.
-# Platform moves to Sonnet only and pays half per request. Growth starts to
+# Platform moves its main requests to Sonnet. Growth starts to
 # use a review skill and opens more pull requests. The CI change has no
 # effect, so it shows the overlap warning on the review skill change.
 change_at = fn days_ago -> DateTime.new!(Date.add(DateTime.to_date(now), -days_ago), ~T[09:00:00]) end
@@ -105,7 +109,7 @@ review_skill = change_at.(6)
 
 changes = [
   {model_switch, "Default model is Sonnet 5.5", "platform", nil,
-   "Opus stays available with /model. The change lowers the price of each request."},
+   "Opus stays available with /model. Sonnet costs less per token."},
   {review_skill, "Growth uses the review skill", "growth", nil, nil},
   {change_at.(9), "New CI runners", "growth", "acme/web", "Same checks, faster machines."}
 ]
@@ -159,39 +163,17 @@ installed_skill = fn name, scope ->
   %{"name" => name, "scope" => scope, "description_bytes" => description, "body_bytes" => body}
 end
 
-# Review, verification and issue facts of a synthetic pull request. Agent
-# and human pull requests get different odds, so the baseline shows a gap.
-signals = fn kind, opened, team ->
-  odds =
-    if kind == "agent",
-      do: %{tests: 0.55, ci: 0.3, stamp: 0.45, changes: 0.3},
-      else: %{tests: 0.7, ci: 0.18, stamp: 0.25, changes: 0.22}
-
-  reviews = Enum.random([0, 1, 1, 2, 3])
-
-  %{
-    reviews: reviews,
-    reviewers: Enum.take(~w(ana marco hana eli), min(reviews, 2)),
-    first_review_at: if(reviews > 0, do: DateTime.add(opened, trunc(uniform.(0.2, 20) * 3600))),
-    changes_requested: if(reviews > 0 and :rand.uniform() < odds.changes, do: 1, else: 0),
-    test_files: :rand.uniform() < odds.tests,
-    ci_failed: :rand.uniform() < odds.ci,
-    rubber_stamp: if(reviews > 0, do: :rand.uniform() < odds.stamp),
-    issue_keys:
-      if(:rand.uniform() < 0.7,
-        do: ["#{team |> String.slice(0, 4) |> String.upcase()}-#{Enum.random(100..130)}"],
-        else: []
-      )
-  }
-end
+first_workday = Enum.find(28..22//-1, fn day -> Date.day_of_week(Date.add(DateTime.to_date(now), -day)) <= 5 end)
+rotation = Enum.sort(Map.keys(usage) -- stopped)
 
 for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
   date = Date.add(DateTime.to_date(now), -day)
   weekday = Date.day_of_week(date)
-  # marco also works on weekends.
+  on_call = person == Enum.at(rotation, rem(day, length(rotation)))
   workday = weekday <= 5 or (person == "marco" and :rand.uniform() < 0.5)
+  active = day == first_workday or on_call or (workday and :rand.uniform() < usage[person])
 
-  if workday and :rand.uniform() < usage[person] and not (person in stopped and day <= 14) do
+  if active and not (person in stopped and day <= 14) do
     sessions = if person == "ana", do: Enum.random(4..6), else: Enum.random([1, 1, 2, 3])
 
     for _ <- 1..sessions do
@@ -204,7 +186,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
       hours = if long, do: uniform.(10.5, 11.5), else: uniform.(0.3, 6.0)
 
       # Sessions start in working hours, and end by 18:00 in most cases.
-      # marco starts some sessions in the evening.
+      # Keep evening work on the selected UTC date.
       start_hour =
         cond do
           long -> 8.0
@@ -212,147 +194,17 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           true -> uniform.(8.5, max(8.5, 18 - hours))
         end
 
-      start = DateTime.new!(date, ~T[00:00:00]) |> DateTime.add(trunc(start_hour * 3600))
+      start = DateTime.new!(date, ~T[00:00:00]) |> DateTime.add(min(trunc(start_hour * 3600), 86_399 - trunc(hours * 3600)))
       finish = DateTime.add(start, trunc(hours * 3600))
-      human = hours * uniform.(0.08, 0.35)
-      session_key = if agent == "codex", do: "conversation.id", else: "session.id"
-
-      # The mode markers of the real captures: claude -p sends query_source
-      # sdk, and codex exec sends originator codex_exec.
-      mode =
-        cond do
-          agent == "claude_code" and autonomous -> attr.("query_source", "sdk")
-          agent == "claude_code" -> attr.("query_source", "repl_main_thread")
-          autonomous -> attr.("originator", "codex_exec")
-          true -> attr.("originator", "codex-tui")
-        end
-
-      ids = [attr.(session_key, id), attr.("user.email", email)]
-
-      switched? = since_change?.(team, "platform", start, model_switch)
-      price = if switched?, do: 0.5, else: 1.0
-      models = if switched?, do: ["claude-sonnet-5-5"], else: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"]
-
-      requests =
-        for i <- 1..max(2, trunc(hours * 6)) do
-          at = DateTime.add(start, trunc(i / max(2, hours * 6) * hours * 3600))
-
-          if agent == "claude_code" do
-            %{
-              "timeUnixNano" => nanos.(at),
-              "body" => %{"stringValue" => "claude_code.api_request"},
-              "attributes" =>
-                ids ++
-                  [
-                    mode,
-                    attr.("request_id", "#{id}-#{i}"),
-                    attr.("model", Enum.random(models)),
-                    attr.("cost_usd", Float.round(uniform.(0.05, 0.9) * (1 + hours / 3) * price, 4)),
-                    attr.("input_tokens", trunc(uniform.(10, 400))),
-                    attr.("output_tokens", trunc(uniform.(200, 3000))),
-                    attr.("cache_read_tokens", trunc(uniform.(20_000, 180_000) * (1 + hours / 2))),
-                    attr.("cache_creation_tokens", trunc(uniform.(500, 6000)))
-                  ]
-            }
-          else
-            # Codex counts cached tokens inside the input tokens.
-            input = trunc(uniform.(20_000, 120_000))
-
-            %{
-              "timeUnixNano" => nanos.(at),
-              "body" => %{"stringValue" => "codex.sse_event"},
-              "attributes" =>
-                ids ++
-                  [
-                    mode,
-                    attr.("event.kind", "response.completed"),
-                    attr.("model", "gpt-5.6-terra"),
-                    attr.("input_token_count", input),
-                    attr.("cached_token_count", min(trunc(uniform.(15_000, 100_000)), input)),
-                    attr.("output_token_count", trunc(uniform.(300, 4000)))
-                  ]
-            }
-          end
-        end
-
-      tools =
-        for i <- 1..trunc(hours * 12) do
-          {tool, fail} =
-            Enum.random([
-              {"Bash", 0.04},
-              {"Read", 0.01},
-              {"Read", 0.01},
-              {"Edit", 0.03},
-              {"WebFetch", 0.14},
-              {"Grep", 0.0},
-              {"mcp__claude-in-chrome__browser_batch", 0.02}
-            ])
-
-          bytes =
-            case tool do
-              "Read" -> trunc(uniform.(4_000, 60_000))
-              "Bash" -> trunc(uniform.(200, 8_000))
-              "WebFetch" -> trunc(uniform.(6_000, 40_000))
-              "mcp__claude-in-chrome__browser_batch" -> trunc(uniform.(20_000, 90_000))
-              "Grep" -> trunc(uniform.(300, 5_000))
-              _ -> trunc(uniform.(100, 1_500))
-            end
-          command = Enum.random(["mix test", "git status", "mix format", "npm test", "ls"])
-          failed = :rand.uniform() <= fail
-
-          # Claude Code sends an error category with a failed call. Codex
-          # sends none.
-          error_type =
-            if failed and agent == "claude_code" do
-              case tool do
-                "Bash" -> "ShellError"
-                "Read" -> Enum.random(["Error:ENOENT", "Error:EISDIR"])
-                "Edit" -> Enum.random(["InputValidationError", "Error:ENOENT"])
-                "WebFetch" -> Enum.random(["AxiosError", "AbortError", "Error:ETIMEDOUT"])
-                _ -> "McpError"
-              end
-            end
-
-          %{
-            "timeUnixNano" => nanos.(DateTime.add(start, i * 300)),
-            "body" => %{"stringValue" => "#{agent}.tool_result"},
-            "attributes" =>
-              ids ++
-                [
-                  attr.("tool_name", tool),
-                  attr.("tool_use_id", "#{id}-t#{i}"),
-                  attr.("success", not failed),
-                  attr.("tool_result_size_bytes", bytes),
-                  attr.("tool_parameters", JSON.encode!(%{"full_command" => command}))
-                ] ++ if(error_type, do: [attr.("error_type", error_type)], else: [])
-          }
-        end
-
-      # The time of the typed prompt i of the session.
-      prompt_at = fn i -> DateTime.add(start, trunc(i / (hours * 3 + 1) * hours * 3600)) end
-
-      # People approve `mix test` by hand in some Claude Code sessions. As in
-      # real captures, a decision comes in a turn: after the first prompt.
-      prompts =
-        for i <- 1..3, agent == "claude_code", not autonomous, :rand.uniform() < 0.3 do
-          %{
-            "timeUnixNano" => nanos.(DateTime.add(prompt_at.(1), i * 60)),
-            "body" => %{"stringValue" => "claude_code.tool_decision"},
-            "attributes" =>
-              ids ++
-                [
-                  attr.("tool_name", "Bash"),
-                  attr.("tool_use_id", "#{id}-t#{i}"),
-                  attr.("decision", "accept"),
-                  attr.("source", "user_temporary")
-                ]
-          }
-        end
+      repo = Enum.random(repos)
+      switched = since_change?.(team, "platform", start, model_switch)
+      session = SeedSession.build(id, agent, email, start, finish, autonomous, switched)
+      ids = session.ids
 
       # The hook sends the time when each of these prompts opens, 5 to 55 s
       # before the decision. One prompt in five has no open, as from a
       # machine without the hook.
-      for %{"timeUnixNano" => t} <- prompts, :erlang.phash2({id, t}, 5) > 0 do
+      for %{"timeUnixNano" => t} <- session.decisions, :erlang.phash2({id, t}, 5) > 0 do
         opened = div(String.to_integer(t), 1_000_000) - 1000 * (5 + :erlang.phash2({id, t, :wait}, 51))
 
         Ingest.hook(
@@ -361,123 +213,57 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
         )
       end
 
-      # People type prompts in interactive sessions. Some are short pushes
-      # such as "continue".
-      typed =
-        for i <- 1..max(1, trunc(hours * 3)), not autonomous do
-          %{
-            "timeUnixNano" => nanos.(prompt_at.(i)),
-            "body" => %{"stringValue" => "#{agent}.user_prompt"},
-            "attributes" =>
-              ids ++ [attr.("prompt_length", if(:rand.uniform() < 0.25, do: 8, else: trunc(uniform.(40, 600))))]
-          }
-        end
-
       # Some Claude Code sessions run a personal skill with the Skill tool.
       # Claude Code returns a short line as the tool result, not the skill
       # text, so the result has 20 to 40 bytes.
-      skills =
-        for name <- ~w(elixir phoenix ecto humanizer),
-            agent == "claude_code",
-            :rand.uniform() < 0.15,
-            name in personal_skills.(person) do
-          %{
-            "timeUnixNano" => nanos.(DateTime.add(start, 120)),
-            "body" => %{"stringValue" => "claude_code.tool_result"},
-            "attributes" =>
-              ids ++
-                [
-                  attr.("tool_name", "Skill"),
-                  attr.("tool_use_id", "#{id}-skill-#{name}"),
-                  attr.("success", true),
-                  attr.("tool_result_size_bytes", trunc(byte_size("Launching skill: #{name}") * uniform.(0.9, 1.1))),
-                  attr.("tool_parameters", JSON.encode!(%{"skill_name" => name}))
-                ]
-          }
-        end
+      personal = for name <- ~w(elixir phoenix ecto humanizer),
+                     agent == "claude_code", name in personal_skills.(person), :rand.uniform() < 0.15, do: name
+      project = for {name, odds} <- project_skills.(team, start), agent == "claude_code",
+                    :erlang.phash2({id, name}, 100) < odds, do: name
 
-      # Claude Code reports each run of a skill as `skill_activated`: the
-      # Skill tool calls above, and the project skills of the team, which
-      # people start with a slash command or Claude starts by itself.
+      skills = for name <- personal, do: SeedSession.skill(ids, id, name, SeedSession.at(session.first, 10))
+
       activations =
-        for skill <- skills ++ for({s, odds} <- project_skills.(team, start), agent == "claude_code", :erlang.phash2({id, s}, 100) < odds, do: s) do
-          {name, trigger} =
-            case skill do
-              %{"attributes" => attrs} -> {Enum.find_value(attrs, &(&1["key"] == "tool_parameters" && JSON.decode!(&1["value"]["stringValue"])["skill_name"])), "claude-proactive"}
-              name -> {name, if(:erlang.phash2({id, name, :slash}, 2) == 0, do: "user-slash", else: "claude-proactive")}
-            end
-
-          %{
-            "timeUnixNano" => nanos.(DateTime.add(start, 120 + :erlang.phash2({id, name}, 600))),
-            "body" => %{"stringValue" => "claude_code.skill_activated"},
-            "attributes" => ids ++ [attr.("skill.name", name), attr.("invocation_trigger", trigger)]
-          }
-        end
-
-      # About 40% of the interactive Claude Code sessions start subagents,
-      # which take 20 to 40% of the cost of the session. Every session has
-      # overhead requests: a session title and prompt suggestions. The
-      # choices come from the session ID, so the random numbers of the rest
-      # of the seed do not change.
-      main_cost =
-        for r <- requests, a <- r["attributes"], a["key"] == "cost_usd", reduce: 0.0 do
-          sum -> sum + elem(Float.parse(a["value"]["stringValue"]), 0)
+        for name <- personal ++ project do
+          slash = name in project and not autonomous and :erlang.phash2({id, name, :slash}, 2) == 0
+          trigger = if slash, do: "user-slash", else: "claude-proactive"
+          SeedSession.log(SeedSession.at(session.first, 10), "claude_code.skill_activated",
+            ids ++ [attr.("skill.name", name), attr.("invocation_trigger", trigger)])
         end
 
       runs =
         if agent == "claude_code" and not autonomous and :erlang.phash2({id, :subagents}, 100) < 40 do
-          share = 0.2 + :erlang.phash2({id, :share}, 21) / 100
-          count = 1 + :erlang.phash2({id, :runs}, 3)
-
-          for run <- 1..count do
-            type = Enum.at(["Explore", "general-purpose", "Plan"], :erlang.phash2({id, run}, 3))
-            agent_id = "a" <> (:crypto.hash(:md5, "#{id}-#{run}") |> Base.encode16(case: :lower) |> binary_part(0, 16))
-            {agent_id, type, run, main_cost * share / (1 - share) / count}
+          for run <- 1..Enum.random(1..3) do
+            {"a" <> hex.(16), Enum.random(~w(Explore general-purpose Plan)), run}
           end
         else
           []
         end
 
       subagents =
-        for {agent_id, type, run, cost} <- runs, i <- 1..5 do
-          %{
-            "timeUnixNano" => nanos.(DateTime.add(start, run * 600 + i * 20)),
-            "body" => %{"stringValue" => "claude_code.api_request"},
-            "attributes" =>
-              ids ++
-                [
-                  attr.("query_source", "agent:builtin:#{type}"),
-                  attr.("agent_id", agent_id),
-                  attr.("agent.name", type),
-                  attr.("request_id", "#{id}-#{agent_id}-#{i}"),
-                  attr.("model", "claude-opus-5-5"),
-                  attr.("cost_usd", Float.round(cost / 5, 6)),
-                  attr.("input_tokens", 2),
-                  attr.("output_tokens", 400),
-                  attr.("cache_read_tokens", 47_000),
-                  attr.("cache_creation_tokens", 5_000)
-                ]
-          }
+        for {agent_id, type, run} <- runs, i <- 1..5 do
+          attrs = ids ++ [
+            attr.("query_source", "agent:builtin:#{type}"),
+            attr.("agent_id", agent_id),
+            attr.("agent.name", type),
+            attr.("request_id", "#{id}-#{agent_id}-#{i}")
+          ]
+          SeedSession.claude(SeedSession.at(session.first, run * 20 + i * 2), attrs, "claude-opus-5-5",
+            %{"input_tokens" => 2, "output_tokens" => 400, "cache_read_tokens" => 47_000, "cache_creation_tokens" => 5_000})
         end
 
       overhead =
-        for {source, i} <- Enum.with_index(["generate_session_title" | List.duplicate("prompt_suggestion", length(typed))]),
-            agent == "claude_code" do
-          %{
-            "timeUnixNano" => nanos.(DateTime.add(start, 30 + i * 900)),
-            "body" => %{"stringValue" => "claude_code.api_request"},
-            "attributes" =>
-              ids ++
-                [
-                  attr.("query_source", source),
-                  attr.("request_id", "#{id}-o#{i}"),
-                  attr.("model", if(i == 0, do: "claude-haiku-5-5", else: "claude-opus-5-5")),
-                  attr.("cost_usd", if(i == 0, do: 0.00014, else: 0.017))
-                ]
-          }
-        end
+        if agent == "claude_code" do
+          title = SeedSession.claude(SeedSession.at(session.first, 8),
+            ids ++ [attr.("query_source", "generate_session_title"), attr.("request_id", "#{id}-title")],
+            "claude-haiku-5-5", %{"input_tokens" => 900, "output_tokens" => 100})
 
-      logs.(team, requests ++ tools ++ prompts ++ typed ++ skills ++ activations ++ subagents ++ overhead)
+          [title | for(t <- session.turns, do: SeedSession.claude(SeedSession.at(t, 97),
+            ids ++ [attr.("query_source", "prompt_suggestion"), attr.("request_id", "#{id}-o#{t.index}")],
+            "claude-opus-5-5", %{"input_tokens" => 750, "output_tokens" => 700}))]
+        else
+          []
+        end
 
       # The Geared client sends the names and lengths of the installed
       # skills at the start of each Claude Code session.
@@ -486,9 +272,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           Enum.map(project_skills.(team, start), &installed_skill.(elem(&1, 0), "project")) ++
             Enum.map(personal_skills.(person), &installed_skill.(&1, "personal"))
 
-        # The MCP servers, rule counts and start repository come from a hash,
-        # not a random draw, so the rest of the data stays the same.
-        servers = if :erlang.phash2(person, 3) == 0, do: ["github", "linear"], else: ["github"]
+        servers = ["claude-in-chrome", "github"] ++ if(:erlang.phash2(person, 3) == 0, do: ["linear"], else: [])
 
         Ingest.hook(
           %{
@@ -504,29 +288,26 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
           %{
             "x-geared-agent" => "claude_code",
             "x-geared-team" => team,
-            "x-geared-repo" => "github.com/#{Enum.at(repos, :erlang.phash2(id, length(repos)))}",
+            "x-geared-repo" => "github.com/#{repo}",
             "x-geared-time" => "#{DateTime.to_unix(start)}"
           }
         )
       end
 
-      for {agent_id, type, run, _cost} <- runs do
+      headers = %{"x-geared-agent" => agent, "x-geared-team" => team}
+
+      for {agent_id, type, run} <- runs, {event, offset} <- [{"SubagentStart", 0}, {"SubagentStop", 12}] do
+        at = SeedSession.at(session.first, run * 20 + offset)
         Ingest.hook(
-          %{"session_id" => id, "hook_event_name" => "SubagentStart", "agent_id" => agent_id, "agent_type" => type},
-          %{"x-geared-agent" => "claude_code", "x-geared-team" => team, "x-geared-time" => "#{DateTime.to_unix(DateTime.add(start, run * 600))}"}
+          %{"session_id" => id, "hook_event_name" => event, "agent_id" => agent_id, "agent_type" => type},
+          Map.put(headers, "x-geared-time", "#{DateTime.to_unix(at)}")
         )
       end
 
-      # The Claude Code hook sends the fixed features of each typed prompt
-      # and a Stop after each turn (see "Turn classes" in the README). The
-      # share of relay prompts differs from person to person, from 0% to 50%.
-      if agent == "claude_code" and not autonomous do
-        headers = %{"x-geared-agent" => "claude_code", "x-geared-team" => team}
-        relay = :erlang.phash2(person, 100) / 200
-        step = hours * 3600 / (hours * 3 + 1)
-
-        Enum.reduce(1..max(1, trunc(hours * 3)), false, fn i, question ->
-          at = DateTime.add(start, trunc(i * step))
+      relay = :erlang.phash2(person, 100) / 200
+      {typed, _} =
+        Enum.map_reduce(session.turns, false, fn turn, question ->
+          at = turn.start
           r = :rand.uniform()
 
           features =
@@ -546,7 +327,8 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
                 %{"permission_mode" => "plan", "own_length" => "100-499", "ack" => "none", "prompt_length" => 300}
 
               true ->
-                %{"own_length" => Enum.random(["20-99", "20-99", "100-499", "500-1999"]), "ack" => "none", "prompt_length" => 120}
+                {bucket, length} = Enum.random([{"20-99", 60}, {"100-499", 120}, {"500-1999", 600}])
+                %{"own_length" => bucket, "ack" => "none", "prompt_length" => length}
             end
 
           Ingest.hook(
@@ -554,7 +336,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
               %{
                 "session_id" => id,
                 "hook_event_name" => "UserPromptSubmit",
-                "prompt_id" => "#{id}-p#{i}",
+                "prompt_id" => turn.prompt,
                 "prompt_origin" => "human",
                 "permission_mode" => "default",
                 "paste_ratio" => "none",
@@ -572,49 +354,41 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
             %{
               "session_id" => id,
               "hook_event_name" => "Stop",
-              "permission_mode" => "default",
+              "permission_mode" => Map.get(features, "permission_mode", "default"),
+              "prompt_id" => turn.prompt,
               "background_tasks" => 0,
               "session_crons" => 0,
               "ended_with_question" => asks
             },
-            Map.put(headers, "x-geared-time", "#{DateTime.to_unix(at) + trunc(step * uniform.(0.3, 0.8))}")
+            Map.put(headers, "x-geared-time", "#{DateTime.to_unix(turn.stop)}")
           )
 
-          asks
+          prompt = SeedSession.log(at, "#{agent}.user_prompt",
+            ids ++ [attr.("prompt.id", turn.prompt), attr.("prompt_length", features["prompt_length"])])
+          typed_length = if features["paste_ratio"] == "high", do: 12, else: features["prompt_length"]
+          {{prompt, typed_length}, asks}
         end)
-      end
 
-      # Codex reports no human time, so its turns come from the hook.
-      if agent == "codex" and not autonomous do
-        for turn <- 1..max(1, trunc(hours * 2)) do
-          ended = DateTime.add(start, trunc(turn / (hours * 2 + 1) * hours * 3600))
-          headers = %{"x-geared-agent" => "codex", "x-geared-team" => team}
-
-          Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, Map.put(headers, "x-geared-time", "#{DateTime.to_unix(ended)}"))
-
-          Ingest.hook(
-            %{"session_id" => id, "hook_event_name" => "UserPromptSubmit", "prompt_length" => 30},
-            Map.put(headers, "x-geared-time", "#{DateTime.to_unix(ended) + trunc(uniform.(20, 600))}")
-          )
-        end
-      end
+      {prompts, lengths} = Enum.unzip(typed)
+      keyboard_seconds = SeedSession.keyboard_seconds(session.turns, lengths)
+      tools = Enum.map(session.calls ++ skills, & &1.result)
+      logs.(team, session.requests ++ tools ++ session.decisions ++ prompts ++ activations ++ subagents ++ overhead)
 
       if agent == "claude_code" and not autonomous,
-        do: metric.(team, "claude_code.active_time.total", finish, human * 3600, ids ++ [attr.("type", "user")])
+        do: metric.(team, "claude_code.active_time.total", finish, keyboard_seconds, ids ++ [attr.("type", "user")])
 
       if agent == "claude_code" do
-        metric.(team, "claude_code.active_time.total", finish, hours * 3600, ids ++ [attr.("type", "cli")])
+        metric.(team, "claude_code.active_time.total", finish, DateTime.diff(finish, start) / 1, ids ++ [attr.("type", "cli")])
       end
 
       # Commits and pull requests arrive through the hook.
       if :rand.uniform() < 0.6 do
-        repo = Enum.random(repos)
         commits = Enum.random(1..4)
 
         made =
           for c <- 1..commits do
             sha = hex.(40)
-            at = DateTime.add(start, trunc(c / (commits + 1) * hours * 3600))
+            at = SeedSession.at(session.last, 80 + 3 * c)
 
             if agent == "claude_code",
               do: metric.(team, "claude_code.commit.count", at, 1.0, ids)
@@ -672,39 +446,7 @@ for {team, {people, repos}} <- teams, person <- people, day <- 28..1//-1 do
             },
             %{"x-geared-agent" => agent, "x-geared-team" => team, "x-geared-time" => "#{DateTime.to_unix(finish)}"}
           )
-
-          roll = :rand.uniform()
-          state = cond do
-            roll < 0.74 -> "merged"
-            roll < 0.84 -> "closed"
-            true -> "open"
-          end
-
-          merged_at = DateTime.add(finish, trunc(uniform.(2, 80) * 3600))
-          additions = trunc(uniform.(15, 420))
-
-          if state == "open" or DateTime.compare(merged_at, now) == :lt do
-            %PullRequest{
-              url: url,
-              repo: repo,
-              number: number,
-              title: "Synthetic change #{number}",
-              state: state,
-              author: person,
-              opened_at: finish,
-              merged_at: if(state == "merged", do: merged_at),
-              closed_at: if(state != "open", do: merged_at),
-              additions: additions,
-              deletions: trunc(additions * uniform.(0.05, 0.5)),
-              changed_files: Enum.random(1..9),
-              merge_commit_sha: if(state == "merged", do: hex.(40)),
-              commit_shas: shas,
-              commits_after_open: Enum.random([0, 0, 0, 1, 1, 2, 3]),
-              synced_at: DateTime.truncate(now, :second)
-            }
-            |> struct!(signals.("agent", finish, team))
-            |> Repo.insert!()
-          end
+          SeedPullRequest.build(%{team: team, reviewers: people, repo: repo, number: number, author: person, opened_at: finish, commit_shas: shas}, now) |> Repo.insert!()
         end
       end
     end
@@ -723,37 +465,7 @@ for {team, {people, repos}} <- teams, repo <- repos, day <- 28..1//-1 do
     :counters.add(human_number, 1, 1)
     number = 5000 + :counters.get(human_number, 1)
     opened = date |> DateTime.add(trunc(uniform.(8, 18) * 3600)) |> DateTime.truncate(:second)
-    merged_at = DateTime.add(opened, trunc(uniform.(3, 120) * 3600))
-    additions = trunc(uniform.(10, 300))
-
-    roll = :rand.uniform()
-    state = cond do
-      roll < 0.8 -> "merged"
-      roll < 0.88 -> "closed"
-      true -> "open"
-    end
-
-    if state == "open" or DateTime.compare(merged_at, now) == :lt do
-      %PullRequest{
-        url: "https://github.com/#{repo}/pull/#{number}",
-        repo: repo,
-        number: number,
-        title: "Synthetic human change #{number}",
-        state: state,
-        author: Enum.random(people),
-        author_kind: "human",
-        opened_at: opened,
-        merged_at: if(state == "merged", do: merged_at),
-        closed_at: if(state != "open", do: merged_at),
-        additions: additions,
-        deletions: trunc(additions * uniform.(0.1, 0.6)),
-        changed_files: Enum.random(1..7),
-        commits_after_open: Enum.random([0, 0, 1, 1, 1, 2]),
-        synced_at: DateTime.truncate(now, :second)
-      }
-      |> struct!(signals.("human", opened, team))
-      |> Repo.insert!()
-    end
+    SeedPullRequest.build(%{team: team, reviewers: people, repo: repo, number: number, author: Enum.random(people), opened_at: opened}, now) |> Repo.insert!()
   end
 end
 
@@ -771,7 +483,7 @@ end
 # context of each session grows at each request.
 savings_session = fn {team, person}, id, start, n, minutes, opts ->
   model = "claude-opus-5-5"
-  ids = [attr.("session.id", id), attr.("user.email", "#{person}@acme.dev")]
+  ids = [attr.("session.id", id), attr.("user.email", "#{person}@acme.dev"), attr.("prompt.id", id)]
   at = fn minute -> DateTime.add(start, trunc(minute * 60)) end
 
   requests =
@@ -783,17 +495,7 @@ savings_session = fn {team, person}, id, start, n, minutes, opts ->
         "cache_creation_tokens" => 2_000
       }
 
-      %{
-        "timeUnixNano" => nanos.(at.(i * minutes / n)),
-        "body" => %{"stringValue" => "claude_code.api_request"},
-        "attributes" =>
-          ids ++
-            [
-              attr.("request_id", "#{id}-#{i}"),
-              attr.("model", model),
-              attr.("cost_usd", Float.round(Geared.Activity.Prices.estimate(model, tokens), 6))
-            ] ++ Enum.map(tokens, fn {k, v} -> attr.(k, v) end)
-      }
+      SeedSession.claude(at.((i - 1) * minutes / n + 0.1), ids ++ [attr.("query_source", "repl_main_thread"), attr.("request_id", "#{id}-#{i}")], model, tokens)
     end
 
   tools =
@@ -813,7 +515,13 @@ savings_session = fn {team, person}, id, start, n, minutes, opts ->
       }
     end
 
-  logs.(team, requests ++ tools)
+  headers = %{"x-geared-agent" => "claude_code", "x-geared-team" => team}
+  Ingest.hook(%{"session_id" => id, "hook_event_name" => "UserPromptSubmit", "prompt_id" => id, "prompt_length" => 120},
+    Map.put(headers, "x-geared-time", "#{DateTime.to_unix(start)}"))
+  prompt = SeedSession.log(start, "claude_code.user_prompt", ids ++ [attr.("prompt_length", 120)])
+  logs.(team, [prompt | requests ++ tools])
+  Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop", "prompt_id" => id},
+    Map.put(headers, "x-geared-time", "#{DateTime.to_unix(at.(minutes))}"))
 end
 
 who = [{"platform", "ana"}, {"growth", "marco"}, {"mobile", "hana"}, {"data", "eli"}]

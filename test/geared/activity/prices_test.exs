@@ -142,6 +142,10 @@ defmodule Geared.Activity.PricesTest do
       assert_in_delta Analytics.headline(filters).cost, cost, 1.0e-9
     end
 
+    tokens = %{"input_tokens" => 1_000_000, "output_tokens" => 100_000}
+    assert Geared.Activity.Prices.estimate("gpt-dated", tokens, Date.add(from, -1)) == 2.0
+    assert Geared.Activity.Prices.estimate("gpt-dated", tokens, from) == 4.0
+
     # The estimates of the savings use the price of today.
     assert_in_delta Geared.Activity.Prices.estimate("gpt-dated", %{"input_tokens" => 1_000_000}),
                     2.0,

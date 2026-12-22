@@ -893,7 +893,9 @@ The thresholds come from local Claude Code transcripts: the median session has 2
 
 ## Demo data
 
-`priv/repo/demo_seeds.exs` is a development tool. Geared shows only real telemetry. The script makes 28 days of synthetic data for 4 teams and 22 people, through the same ingest paths as real data. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform moves to Sonnet 5.5 12 days ago, and its cost per request goes down by half. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes. Each Claude Code session sends its installed skills: project skills for each team and personal skills for each person. Growth adds `pr-review` with the review skill change and runs it in 70% of its sessions. `legacy-release` and `ios-build` are installed and never run. Use a separate database:
+`priv/repo/demo_seeds.exs` is a development tool. Geared shows only real telemetry. The script generates 28 complete UTC days through yesterday for 4 teams and 22 people. Each person starts on the first workday. One person is on call each day. About 15% of the sessions are autonomous. One person runs 4 to 6 sessions in parallel, one person works in the evening and on weekends, and some people stopped two weeks ago. A seat is idle only after 30 days without use, so their seats still count as active. The data also has three changes. Platform switches its main Claude Code requests to Sonnet 5.5 after the change 12 days ago. Growth starts to use a review skill 6 days ago, and opens more pull requests. A CI change for growth has no effect and shows the overlap warning. It also makes sessions for each savings rule: small sessions on Opus, very long sessions, a large skill and a tool with large outputs. It also adds direct pushes. Regular Claude Code sessions send their installed skills: project skills for each team and personal skills for each person. Growth adds `pr-review` with the review skill change and runs it in 70% of its sessions. `legacy-release` and `ios-build` are installed and never run. Use a new, empty database for each run.
+
+Both scripts use one timeline for prompts, requests, tools, approvals and turn ends. Each Claude Code request reports the cost of its tokens at the configured price on the request date. Geared estimates Codex costs from tokens when it builds the totals. A pull request stays open if its simulated close time is after the last complete day.
 
 ```sh
 GEARED_DEV_DB=geared_demo mix ecto.create
@@ -904,7 +906,7 @@ GEARED_DEV_DB=geared_demo GEARED_GITHUB_TOKEN=unused GEARED_GITHUB_SYNC=off PORT
 
 ## Scale
 
-`priv/repo/scale_seeds.exs` makes the data of a large company: 200 people in 15 teams, 180 days, and 3 to 8 sessions for each person on each working day. OpenTelemetry goes through the ingest path. The hook rows come from the same functions as the hook endpoint. Use a separate database:
+`priv/repo/scale_seeds.exs` makes the data of a large company: 200 people in 15 teams, 180 days, and 3 to 8 sessions per active person on weekdays. One person runs one session each weekend day. OpenTelemetry goes through the ingest path. The hook rows come from the same functions as the hook endpoint. Use a separate database:
 
 ```sh
 GEARED_DEV_DB=geared_scale mix ecto.create
@@ -912,7 +914,7 @@ GEARED_DEV_DB=geared_scale mix ecto.migrate
 GEARED_DEV_DB=geared_scale mix run priv/repo/scale_seeds.exs
 ```
 
-The seed makes these rows. On a laptop with 10 cores, it took 4 min, and 6 min more to sort the tables by time:
+An earlier version produced the following sample on a laptop with 10 cores. Generation took 4 minutes. Sorting took 6 more minutes.
 
 - 119,793 sessions.
 - 13.3 M events: 4.5 M tool results, 4.5 M hook tool sizes, 2.2 M model requests, 1.2 M turn ends and prompts from the hook, 480,000 prompts, 180,000 commits, 120,000 configuration fingerprints, 73,000 permission decisions and 39,000 pull request links.

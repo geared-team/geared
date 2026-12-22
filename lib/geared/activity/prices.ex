@@ -158,23 +158,23 @@ defmodule Geared.Activity.Prices do
   def reported(_data), do: nil
 
   @doc """
-  The estimated cost in USD at the current price, or nil. `tokens` has the
+  The estimated cost in USD on the given date, or nil. `tokens` has the
   normalized keys: `input_tokens` (without cache reads and writes),
   `cache_read_tokens`, `cache_creation_tokens` and `output_tokens`.
   """
-  def estimate(model, tokens) do
-    case split(model, tokens) do
+  def estimate(model, tokens, date \\ Date.utc_today()) do
+    case split(model, tokens, date) do
       nil -> nil
       parts -> parts |> Map.values() |> Enum.sum()
     end
   end
 
   @doc """
-  The estimated cost of each token type in USD at the current price:
+  The estimated cost of each token type in USD on the given date:
   `input`, `cache_read`, `cache_write` and `output`, or nil without a price.
   """
-  def split(model, tokens) do
-    case current(model) do
+  def split(model, tokens, date \\ Date.utc_today()) do
+    case price_on(model, date) do
       nil ->
         nil
 
@@ -188,10 +188,7 @@ defmodule Geared.Activity.Prices do
     end
   end
 
-  # The price of `model` today.
-  defp current(model) do
-    today = Date.utc_today()
-
+  defp price_on(model, date) do
     case Application.get_env(:geared, :model_prices, %{})[model] do
       nil ->
         nil
@@ -200,8 +197,8 @@ defmodule Geared.Activity.Prices do
         model
         |> periods(prices)
         |> Enum.find(fn p ->
-          (p.from == nil or Date.compare(p.from, today) != :gt) and
-            (p.until == nil or Date.compare(today, p.until) == :lt)
+          (p.from == nil or Date.compare(p.from, date) != :gt) and
+            (p.until == nil or Date.compare(date, p.until) == :lt)
         end)
     end
   end
