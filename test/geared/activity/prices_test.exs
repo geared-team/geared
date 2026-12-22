@@ -63,6 +63,24 @@ defmodule Geared.Activity.PricesTest do
     %{cost: cost, estimated: estimated, model_estimated: model_estimated}
   end
 
+  test "Codex estimates use the published rates for each token type" do
+    tokens = %{
+      "input_tokens" => 100_000,
+      "cache_read_tokens" => 50_000,
+      "cache_creation_tokens" => 20_000,
+      "output_tokens" => 10_000
+    }
+
+    assert Geared.Activity.Prices.split("gpt-6.3-astra", tokens) == %{
+             "input" => 0.8,
+             "cache_read" => 0.02,
+             "cache_write" => 0.2,
+             "output" => 0.4
+           }
+
+    assert Geared.Activity.Prices.estimate("codex-auto-review", tokens) == nil
+  end
+
   test "a Codex request with no price at ingest gets a cost after the price is added" do
     codex_request("x1", "gpt-later", DateTime.add(DateTime.utc_now(), -2 * 3600))
     Rollups.run()
@@ -73,6 +91,7 @@ defmodule Geared.Activity.PricesTest do
     # $2 and $10 per million input and output tokens: $2 + $1.
     put_prices(%{"gpt-later" => {2.0, 0.2, 10.0}})
     assert Rollups.reprice() == 1
+    assert Rollups.run() == 1
 
     assert %{cost: cost, estimated: estimated, model_estimated: model_estimated} = stored("x1")
     assert_in_delta cost, 3.0, 1.0e-9
@@ -113,6 +132,7 @@ defmodule Geared.Activity.PricesTest do
 
     put_prices(%{"gpt-fixed" => {3.0, 0.3, 15.0}})
     assert Rollups.reprice() == 1
+    assert Rollups.run() == 1
     assert_in_delta stored("legacy").cost, 3.0, 1.0e-9
   end
 

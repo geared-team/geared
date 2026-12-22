@@ -730,28 +730,36 @@ defmodule Geared.Rollups do
   end
 
   @doc """
-  Refreshes the queued sessions and removes the queue rows that it saw.
-  Returns the number of sessions.
+  Refresh the oldest queued sessions and keep one pending row per other session.
+  A row that commits after the statement snapshot stays for the next batch.
   """
-  def run do
+  def run(limit \\ 16) when is_integer(limit) and limit > 0 do
     locked(fn ->
-      # The delete returns the rows that it removes, so a queue row that
-      # commits later stays for the next run.
-      %{rows: rows} = Repo.query!("DELETE FROM rollup_queue RETURNING session_id")
-      ids = rows |> Enum.map(&hd/1) |> Enum.uniq()
-      refresh(ids)
-      length(ids)
+      %{rows: rows} =
+        Repo.query!(
+          """
+          WITH pending AS (
+            SELECT session_id, min(id) AS first_id FROM rollup_queue GROUP BY session_id
+          ), batch AS (
+            SELECT session_id FROM pending ORDER BY first_id LIMIT $1
+          ), removed AS (
+            DELETE FROM rollup_queue q USING pending p
+            WHERE q.session_id = p.session_id
+              AND (q.id <> p.first_id OR q.session_id IN (SELECT session_id FROM batch))
+          )
+          SELECT session_id FROM batch
+          """,
+          [limit]
+        )
+
+      refresh(Enum.map(rows, &hd/1))
+      length(rows)
     end) || 0
   end
 
   @doc """
-  Builds the rows of the sessions with an estimated or unpriced request
-  again when the prices changed since the last build
-  (`Geared.Activity.Prices.fingerprint/0`), so the stored rows get the new
-  prices. The refresh and the new fingerprint commit together. Rows older
-  than the retention limit keep their prices, because their raw rows are
-  gone. Returns the number of sessions, or nil when another process holds
-  the lock.
+  Queue sessions with estimated or unpriced requests after a price change.
+  Save the fingerprint in the same transaction. Pages use raw data for pending sessions.
   """
   def reprice do
     locked(fn ->
@@ -762,17 +770,19 @@ defmodule Geared.Rollups do
           0
 
         _ ->
-          %{rows: rows} =
+          %{num_rows: count} =
             Repo.query!(
-              "SELECT DISTINCT session_id FROM session_hours WHERE estimated_cost > 0 OR priced < requests",
+              """
+              INSERT INTO rollup_queue (session_id)
+              SELECT DISTINCT session_id FROM session_hours
+              WHERE estimated_cost > 0 OR priced < requests
+              """,
               [],
               timeout: :infinity
             )
 
-          ids = Enum.map(rows, &hd/1)
-          refresh(ids)
           Repo.query!("UPDATE rollup_state SET prices = $1 WHERE id = 1", [fingerprint])
-          length(ids)
+          count
       end
     end)
   end

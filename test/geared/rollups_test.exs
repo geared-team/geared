@@ -338,6 +338,21 @@ defmodule Geared.RollupsTest do
   defp stored(table),
     do: Repo.query!("SELECT count(*) FROM #{table}").rows |> hd() |> hd()
 
+  test "batches combine duplicate work without losing later events or starving older sessions" do
+    now = DateTime.utc_now()
+    claude("a", "a@acme.dev", "api", now)
+    claude("b", "b@acme.dev", "api", now)
+    for _ <- 1..5, do: Rollups.enqueue(["a", "b"])
+    assert Rollups.run(1) == 1
+    assert [["b"]] == Repo.query!("SELECT session_id FROM rollup_queue").rows
+    assert [["a"]] == Repo.query!("SELECT DISTINCT session_id FROM session_hours").rows
+    Rollups.enqueue(["a"])
+    assert Rollups.run(1) == 1
+    assert [["a"]] == Repo.query!("SELECT session_id FROM rollup_queue").rows
+    assert Rollups.run(1) == 1
+    assert Rollups.run(1) == 0
+  end
+
   test "pages give the same result from rollups and from raw rows" do
     base = DateTime.utc_now() |> DateTime.add(-30 * 3600) |> Rollups.floor_hour()
     at = fn h, m -> DateTime.add(base, h * 3600 + m * 60) end

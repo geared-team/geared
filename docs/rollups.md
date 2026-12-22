@@ -105,7 +105,7 @@ Changes to the planned design:
 
 - One SQL builder for each table (`Geared.Rollups.build/2`) makes the rows from the raw rows that match a filter. The refresh, the backfill and the edges of a window use it. Savings use one Elixir builder (`Geared.Analytics.Savings.rows/2`), because the rules are Elixir.
 - Ingest locks no rollup row. Each insert adds its sessions to `rollup_queue`, in the insert transaction, and adds rows only. The hook insert now runs in a transaction too.
-- One job (`Geared.Rollups.Worker`, every 2 s) builds the rows of the queued sessions again: in one transaction it deletes their rows and inserts new rows, then deletes the queue rows that it saw. An advisory lock keeps one job at a time, also with more than one node. So no two refreshes of one session meet, and the planned merge job and the `RETURNING id` sums are not necessary. A session gets rows again after each new row, so late rows, duplicates, a late prompt origin and a late link of a thread need no special rule.
+- The worker refreshes up to 16 sessions per transaction. It starts with the oldest pending row for each session. It removes duplicate requests and retains one row for each remaining session. A full batch starts the next cycle immediately. Otherwise the normal interval is 2 seconds.
 - The threads of a session get new rows with it, because their rows carry the mode and the commits of the main session.
 - A page reads the stored rows of whole hours only for sessions that are not in the queue. It builds the queued sessions from raw rows. So a page gives the same result before and after the job, and the job can be late without wrong numbers.
 - A refresh does not build rows older than the retention limit again, because their raw rows are gone.
@@ -136,7 +136,7 @@ These rules from `Geared.Analytics.Timing` are in the turn builder. Changes:
 - The job builds the history in day batches, from now back to the oldest row, between the refreshes of the queue. A batch builds again all sessions with a row in its day, so ingest goes on during the backfill.
 - Until the backfill is done, a page reads the hours before `backfill_before` from raw rows, so it is correct but slow for old windows.
 - `Geared.Retention.run/1` deletes nothing while the backfill runs, because a rollup row cannot come back after its raw rows are gone.
-- The job and the backfill hold the same advisory lock. The job deletes the queue rows first (`DELETE ... RETURNING`) and builds exactly those sessions, so a queue row that commits later stays for the next run.
+- The job and the backfill use the same advisory lock. The job selects the batch and removes duplicates in one statement. Concurrent inserts after that snapshot remain in the queue. A failed refresh rolls back the queue changes.
 - Each backfill batch also builds the session facts of its sessions again, so facts that an older release wrote during the deploy get the new columns.
 
 Known limits:
@@ -640,7 +640,7 @@ The design:
 - One cost rule (`Geared.Activity.Prices`): the cost that the agent reports (`cost_usd` without `cost_estimated`), else the tokens times the price of the model at the time of the request, else NULL. The rule ignores the estimates that older releases stored in the events, so no backfill of events is necessary.
 - Ingest stores the tokens only. The builders of `session_hours` and `session_hour_models` apply the rule through a price CTE (`Prices.sql/0`), so the edges of a window and the queued sessions get the current prices at read time. The session page runs the same SQL.
 - A price applies from a UTC date until the next price of the model (`config :geared, :model_prices`). A price without a date applies from the start of the data.
-- `rollup_state.prices` keeps the fingerprint of the price list of the last build. On each tick, `Geared.Rollups.reprice/0` compares it with the configuration. When they differ, it builds again the sessions with an estimated or unpriced request (`estimated_cost > 0 OR priced < requests` in `session_hours`), in one transaction with the new fingerprint. Pages read the old rows until the commit.
+- `Geared.Rollups.reprice/0` queues sessions with estimated or unpriced requests when the price fingerprint changes. The queue entries and the new fingerprint commit together. Pages calculate the current cost from raw data until the worker refreshes each session.
 - `session_hour_models` has a new column `estimated_cost`. The migration sets the fingerprint to NULL, so the first tick after the deploy builds those sessions again and fills the column.
 
 Pricing each page at read time would need every reader of the stored cost to join the requests with the prices. The hour and day rows do not keep the model, so that is a rewrite of most pages.

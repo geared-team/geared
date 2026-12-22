@@ -2,7 +2,7 @@ defmodule Geared.Rollups.Worker do
   @moduledoc """
   The one process that writes rollup rows (`Geared.Rollups`). Each tick
   starts a new build of the history after a change of the definitions
-  (`Geared.Rollups.upgrade/0`), builds the rows with estimated costs again
+  (`Geared.Rollups.upgrade/0`), queues the sessions with estimated or missing costs
   after a price change
   (`Geared.Rollups.reprice/0`), refreshes the queued sessions, then builds
   one day of history while the backfill is not done.
@@ -39,6 +39,8 @@ defmodule Geared.Rollups.Worker do
     {:ok, interval}
   end
 
+  @batch_size 16
+
   @impl true
   def handle_info(:tick, interval) do
     started = System.monotonic_time(:millisecond)
@@ -47,8 +49,12 @@ defmodule Geared.Rollups.Worker do
       try do
         Rollups.upgrade()
         Rollups.reprice()
-        Rollups.run()
-        next_tick(Rollups.backfill(), System.monotonic_time(:millisecond) - started, interval)
+        count = Rollups.run(@batch_size)
+        backfill = Rollups.backfill()
+
+        if count == @batch_size,
+          do: 0,
+          else: next_tick(backfill, System.monotonic_time(:millisecond) - started, interval)
       rescue
         e ->
           Logger.error("Geared.Rollups failed: #{Exception.message(e)}")

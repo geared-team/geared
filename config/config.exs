@@ -129,6 +129,9 @@ config :phoenix, :json_library, JSON
 # A new or corrected price reprices the stored usage on the next start
 # (`Geared.Rollups.reprice/0`).
 config :geared, :model_prices, %{
+  # https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  # Standard short-context rates with 30-minute cache writes, verified on 2026-12-22.
+  "gpt-6.3-astra" => {8.0, 0.4, 40.0, 10.0},
   "gpt-6.2-sol" => {2.0, 0.1, 10.0},
   "gpt-6.2-astra" => {8.0, 0.4, 40.0},
   "gpt-6.1-sol" => {2.0, 0.1, 10.0},

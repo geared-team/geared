@@ -28,10 +28,8 @@ defmodule Geared.Activity.Prices do
   (`Geared.Rollups`): the builders join the requests with `sql/0` and use
   `cost_sql/2`. The parts of a window outside the stored hours and the
   session page run the same SQL at read time. A stored rollup row keeps
-  the prices of its build, so `Geared.Rollups.reprice/0` builds the rows
-  again after a price change: it compares `fingerprint/0` with the
-  fingerprint of the last build and refreshes the sessions with an
-  estimated or unpriced request. Pricing every page at read time would
+  the prices of its build, so `Geared.Rollups.reprice/0` queues sessions
+  with an estimated or unpriced request when the fingerprint changes. Pricing every page at read time would
   need every reader of the stored cost to join the requests, which the
   hour and day rows do not keep.
 
