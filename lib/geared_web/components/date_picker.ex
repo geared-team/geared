@@ -1,18 +1,5 @@
 defmodule GearedWeb.DatePicker do
-  @moduledoc """
-  The custom range control of the range row: a pill that opens a calendar
-  of whole days in the dashboard time zone.
-
-  The calendar runs in the browser, so the hover preview and the keyboard
-  do not wait for the server. The second day, or a shortcut, patches the
-  URL once with `from` and `to` (see `GearedWeb.DateRange`). The other
-  parameters of the URL stay.
-
-  A range that the person picks in the range row (a preset or the
-  calendar) stays for the tab: `app.js` adds it to the links to other
-  pages.
-  """
-
+  @moduledoc "The range toolbar and its calendar. The draft stays in the browser until Apply."
   use Phoenix.Component
 
   import GearedWeb.CoreComponents, only: [icon: 1]
@@ -23,43 +10,101 @@ defmodule GearedWeb.DatePicker do
   attr :range, :map, required: true, doc: "a `GearedWeb.DateRange`"
 
   def date_range(assigns) do
-    custom? = assigns.range.key == "custom"
-    assigns = assign(assigns, custom?: custom?, label: DateRange.label(assigns.range))
+    r = assigns.range
+    {_, name, _} = List.keyfind(DateRange.presets(), r.key, 0, {nil, "Custom", nil})
+
+    name =
+      cond do
+        r.back > 0 -> "Earlier period"
+        r.days -> "Last " <> name
+        true -> name
+      end
+
+    assigns =
+      assign(assigns,
+        name: name,
+        previous: DateRange.adjacent(r, -1),
+        next: DateRange.adjacent(r, 1),
+        end_at: DateRange.data_end(r.data_until, DateTime.utc_now())
+      )
 
     ~H"""
-    <div
-      id={@id}
-      phx-hook=".DateRange"
-      phx-update="ignore"
-      class="shrink-0 max-md:order-first md:relative"
-      data-custom={to_string(@custom?)}
-      data-from={Date.to_iso8601(@range.from)}
-      data-to={Date.to_iso8601(@range.to)}
-      data-today={Date.to_iso8601(@range.today)}
-      data-min={@range.first && Date.to_iso8601(@range.first)}
-      data-label={@label}
-      data-query={URI.encode_query(DateRange.query(@range))}
-      data-tz={Geared.Analytics.timezone()}
-    >
-      <button
-        type="button"
-        data-trigger
-        data-active={to_string(@custom?)}
-        aria-haspopup="dialog"
-        aria-expanded="false"
-        title={@label}
-        class={[
-          "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] transition",
-          "text-muted-foreground hover:bg-muted hover:text-foreground",
-          "data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:shadow-primary data-[active=true]:normal-case data-[active=true]:tracking-normal",
-          "aria-expanded:bg-muted aria-expanded:text-foreground"
-        ]}
+    <div class="dp-toolbar">
+      <.arrow id="range-previous" label="Previous period" icon="hero-chevron-left" path={@previous} />
+      <div
+        id={@id}
+        phx-hook=".DateRange"
+        data-custom={to_string(@range.key == "custom")}
+        data-from={@range.from}
+        data-to={@range.to}
+        data-today={@range.today}
+        data-min={@range.first}
+        data-key={@range.key}
+        data-back={@range.back}
+        data-end={DateTime.to_unix(@end_at, :millisecond)}
+        data-query={URI.encode_query(DateRange.query(@range))}
+        data-tz={Geared.Analytics.timezone()}
       >
-        <.icon name="hero-calendar-days" class="size-4" />
-        <span data-trigger-label>{if @custom?, do: @label, else: "Dates"}</span>
-      </button>
-      <div data-panel hidden role="dialog" aria-label="Choose the first and last day" class="dp-panel">
+        <button
+          type="button"
+          data-trigger
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          aria-controls={"#{@id}-dialog"}
+        >
+          <.icon name="hero-calendar-days" class="size-4 shrink-0 text-accent-ink" />
+          <span class="dp-label"><strong>{@name}</strong><span id="range-dates">{DateRange.label(
+            @range
+          )}</span></span>
+          <.icon name="hero-chevron-down" class="size-4 shrink-0" />
+        </button>
+        <dialog
+          id={"#{@id}-dialog"}
+          data-panel
+          class="dp-panel"
+          aria-labelledby={"#{@id}-title"}
+          phx-update="ignore"
+        >
+          <div class="dp-head">
+            <h2 id={"#{@id}-title"}>Select date range</h2>
+            <span>{Geared.Analytics.timezone()}</span>
+            <button type="button" data-cancel aria-label="Close calendar"><.icon
+              name="hero-x-mark"
+              class="size-5"
+            /></button>
+          </div>
+          <div class="dp-body">
+            <div class="dp-shortcuts" role="group" aria-label="Quick ranges">
+              <a
+                :for={{key, label, days} <- DateRange.presets()}
+                id={"range-#{key}"}
+                href={DateRange.preset_path(@range, key)}
+                data-preset={key}
+                data-days={days}
+                aria-current={@range.key == key && @range.back == 0 && "true"}
+                class="dp-shortcut"
+              >
+                {if days, do: "Last " <> label, else: label}
+              </a>
+              <div data-calendar-ranges></div>
+            </div>
+            <div class="dp-main">
+              <select class="dp-mobile" aria-label="Quick ranges"></select>
+              <div class="dp-fields">
+                <label>From<input type="date" data-start required /></label>
+                <label>To<input type="date" data-end-date required /></label>
+              </div>
+              <div class="dp-months" aria-label="Calendar"></div>
+            </div>
+          </div>
+          <div class="dp-foot">
+            <span class="dp-summary" role="status"></span>
+            <button type="button" data-cancel>Cancel</button>
+            <button type="button" data-apply>Apply</button>
+          </div>
+        </dialog>
       </div>
+      <.arrow id="range-next" label="Next period" icon="hero-chevron-right" path={@next} />
     </div>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".DateRange">
       const DAY = 86400000
@@ -89,88 +134,117 @@ defmodule GearedWeb.DatePicker do
         mounted() {
           this.trigger = this.el.querySelector("[data-trigger]")
           this.panel = this.el.querySelector("[data-panel]")
-          this.wide = window.matchMedia("(min-width: 768px)")
-          this.isOpen = false
-
-          this.trigger.addEventListener("click", () => (this.isOpen ? this.close(true) : this.open()))
-          this.panel.addEventListener("click", (e) => this.onClick(e))
-          this.panel.addEventListener("pointerover", (e) => this.onHover(e))
-          this.panel.addEventListener("pointerleave", () => this.preview(null))
-          this.panel.addEventListener("keydown", (e) => this.onKey(e))
-          this.onOutside = (e) => {
-            if (this.isOpen && !this.el.contains(e.target)) this.close(false)
-          }
-          this.onEscape = (e) => {
-            if (this.isOpen && e.key === "Escape") {
-              e.preventDefault()
-              this.close(true)
-            }
-          }
-          this.onResize = () => this.isOpen && this.render()
-          document.addEventListener("pointerdown", this.onOutside)
-          document.addEventListener("keydown", this.onEscape)
+          this.start = this.panel.querySelector("[data-start]")
+          this.end = this.panel.querySelector("[data-end-date]")
+          this.mobile = this.panel.querySelector(".dp-mobile")
+          this.mobile.addEventListener("change", () => {
+            if (this.mobile.value !== "") this.panel.querySelectorAll(".dp-shortcut")[Number(this.mobile.value)].click()
+          })
+          this.apply = this.panel.querySelector("[data-apply]")
+          this.wide = window.matchMedia("(min-width: 800px)")
+          this.trigger.addEventListener("click", () => this.open())
+          this.panel.addEventListener("click", e => this.onClick(e))
+          this.panel.addEventListener("pointerover", e => this.onHover(e))
+          this.panel.querySelector(".dp-months").addEventListener("pointerleave", () => this.preview(null))
+          this.panel.addEventListener("keydown", e => this.onKey(e))
+          this.panel.addEventListener("cancel", e => { e.preventDefault(); this.close() })
+          for (const field of [this.start,this.end]) field.addEventListener("input", () => this.edit(field))
+          this.onResize = () => { if (this.panel.open) this.reveal(this.focus) }
           this.wide.addEventListener("change", this.onResize)
-          this.query = this.el.dataset.query
-          this.read()
+          this.updated()
         },
 
-        // A new range closes the calendar. Another render, such as new data,
-        // keeps it open with the day already picked.
         updated() {
-          const query = this.el.dataset.query
-          this.read()
-          if (query !== this.query) this.close(false)
-          this.query = query
+          const d = this.el.dataset
+          if (this.panel.open && this.query !== d.query) this.close()
+          this.query = d.query
+          this.trigger.setAttribute("aria-expanded", String(this.panel.open))
+          for (const link of this.panel.querySelectorAll("[data-preset]")) {
+            const url = new URL(location.href)
+            url.searchParams.delete("from")
+            url.searchParams.delete("to")
+            url.searchParams.set("range",link.dataset.preset)
+            link.href = url.pathname + url.search
+            if (link.dataset.preset === d.key && d.back === "0") link.setAttribute("aria-current","true")
+            else link.removeAttribute("aria-current")
+          }
         },
 
         destroyed() {
-          document.removeEventListener("pointerdown", this.onOutside)
-          document.removeEventListener("keydown", this.onEscape)
           this.wide.removeEventListener("change", this.onResize)
         },
 
-        read() {
+        open() {
           const d = this.el.dataset
-          this.custom = d.custom === "true"
-          this.from = parse(d.from)
-          this.to = parse(d.to)
           this.today = parse(d.today)
           this.min = parse(d.min)
-          this.trigger.dataset.active = String(this.custom)
-          this.trigger.title = d.label
-          this.trigger.querySelector("[data-trigger-label]").textContent = this.custom ? d.label : "Dates"
-        },
-
-        open() {
-          this.isOpen = true
-          this.anchor = null
-          this.hover = null
-          this.focus = this.to
-          const months = this.wide.matches ? 2 : 1
-          this.view = addMonths(ym(this.to), 1 - months)
-          this.trigger.setAttribute("aria-expanded", "true")
-          this.panel.hidden = false
-          this.render()
-          this.place()
+          this.dataEnd = Number(d.end)
+          this.zone = new Intl.DateTimeFormat("en-CA",{timeZone:d.tz,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"})
+          for (const field of [this.start,this.end]) {
+            field.max = d.today
+            field.min = d.min || ""
+          }
+          this.panel.querySelector("[data-calendar-ranges]").innerHTML = this.shortcuts().map(s =>
+            `<button type="button" class="dp-shortcut" data-from="${s.a}" data-to="${s.b}" ${s.off ? "disabled" : ""}>${s.name}</button>`
+          ).join("")
+          this.mobile.replaceChildren(new Option("Custom dates", ""))
+          this.panel.querySelectorAll(".dp-shortcut").forEach((el,i) => {
+            const option = new Option(el.textContent.trim(), String(i))
+            option.disabled = el.disabled
+            this.mobile.add(option)
+          })
+          this.draft(parse(d.from),parse(d.to),new URLSearchParams(this.query).get("range"))
+          this.panel.showModal()
+          this.trigger.setAttribute("aria-expanded","true")
           this.focusDay()
         },
 
-        close(refocus) {
-          if (!this.isOpen) return
-          this.isOpen = false
-          this.panel.hidden = true
-          this.trigger.setAttribute("aria-expanded", "false")
-          if (refocus) this.trigger.focus()
+        close() {
+          this.panel.close()
+          this.trigger.setAttribute("aria-expanded","false")
+          this.trigger.focus({preventScroll:true})
         },
 
-        // Keeps the panel inside the window on a wide screen. On a narrow
-        // screen, CSS shows it as a sheet at the bottom.
-        place() {
-          this.panel.style.left = ""
-          if (!this.wide.matches) return
-          const rect = this.panel.getBoundingClientRect()
-          const over = rect.right - (window.innerWidth - 16)
-          if (over > 0) this.panel.style.left = `${-over}px`
+        local(ms) {
+          const v = Object.fromEntries(this.zone.formatToParts(ms).map(p=>[p.type,p.value]))
+          return {day:parse(`${v.year}-${v.month}-${v.day}`), time:`${v.hour}:${v.minute}`}
+        },
+
+        preset(link) {
+          const key = link.dataset.preset
+          const last = this.local(this.dataEnd - 1).day
+          const [y,m] = ym(last)
+          if (key === "all") return this.draft(this.min ?? last,last,key)
+          if (key === "this-month") return this.draft(monthStart(y,m),last,key)
+          if (key === "last-month") return this.draft(monthStart(y,m-1),monthStart(y,m)-1,key)
+          this.draft(this.local(this.dataEnd - Number(link.dataset.days)*DAY).day,last,key)
+        },
+
+        draft(a,b,key) {
+          this.key = key
+          this.from = a
+          this.to = b
+          this.anchor = null
+          this.hover = null
+          this.start.value = iso(a)
+          this.end.value = iso(b)
+          this.reveal(b)
+        },
+
+        reveal(n) {
+          this.focus = this.clamp(n)
+          this.view = addMonths(ym(this.focus),this.wide.matches ? -1 : 0)
+          this.render()
+        },
+
+        edit(field) {
+          this.key = null
+          this.anchor = null
+          this.hover = null
+          this.from = parse(this.start.value)
+          this.to = parse(this.end.value)
+          if (field.validity.valid) this.reveal(parse(field.value))
+          else this.paint()
         },
 
         disabled(n) {
@@ -182,8 +256,6 @@ defmodule GearedWeb.DatePicker do
           return Math.min(Math.max(n, this.min ?? -Infinity), this.today)
         },
 
-        // Calendar shortcuts. The pills of the page are the rolling ones
-        // and the months ("This month", "Last month").
         shortcuts() {
           const t = this.today
           const [y, m] = ym(t)
@@ -191,6 +263,9 @@ defmodule GearedWeb.DatePicker do
           const quarter = monthStart(y, m - (m % 3))
           const lastQuarter = monthStart(...addMonths([y, m - (m % 3)], -3))
           return [
+            ["Today", t, t],
+            ["Yesterday", t - 1, t - 1],
+            ["Last 7 full days", t - 7, t - 1],
             ["This week", weekStart, t],
             ["Last week", weekStart - 7, weekStart - 1],
             ["This quarter", quarter, t],
@@ -211,23 +286,7 @@ defmodule GearedWeb.DatePicker do
           const grids = []
           for (let i = 0; i < months; i++) grids.push(this.month(addMonths(this.view, i), i, months))
 
-          const shortcuts = this.shortcuts()
-            .map(
-              (s) => `<button type="button" class="dp-shortcut" data-from="${s.a}" data-to="${s.b}" ${s.off ? "disabled" : ""}>
-                <span>${s.name}</span><span class="dp-shortcut-dates">${s.off ? "" : this.label(s.a, s.b)}</span>
-              </button>`
-            )
-            .join("")
-
-          this.panel.innerHTML = `
-            <div class="dp-shortcuts" role="group" aria-label="Shortcuts">${shortcuts}</div>
-            <div class="dp-main">
-              <div class="dp-months">${grids.join("")}</div>
-              <div class="dp-foot">
-                <span class="dp-summary" aria-live="polite"></span>
-                <span class="dp-tz">Days in ${this.el.dataset.tz}</span>
-              </div>
-            </div>`
+          this.panel.querySelector(".dp-months").innerHTML = grids.join("")
           this.paint()
         },
 
@@ -241,13 +300,13 @@ defmodule GearedWeb.DatePicker do
               `<button type="button" class="dp-day" data-day="${n}" tabindex="-1" aria-label="${longDay.format(date(n))}"><span>${date(n).getUTCDate()}</span></button>`
             )
           }
-          const prev = index === 0 ? `<button type="button" class="dp-nav" data-nav="-1" aria-label="Previous month">${LEFT}</button>` : `<span class="dp-nav-space"></span>`
-          const next = index === count - 1 ? `<button type="button" class="dp-nav" data-nav="1" aria-label="Next month">${RIGHT}</button>` : `<span class="dp-nav-space"></span>`
+          const prev = index === 0 ? `<button type="button" class="dp-nav" data-nav="-1" ${this.min !== null && first <= this.min ? "disabled" : ""} aria-label="Previous month">${LEFT}</button>` : `<span class="dp-nav-space"></span>`
+          const next = index === count - 1 ? `<button type="button" class="dp-nav" data-nav="1" ${last >= this.today ? "disabled" : ""} aria-label="Next month">${RIGHT}</button>` : `<span class="dp-nav-space"></span>`
           const names = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => `<span>${d}</span>`).join("")
           return `<div class="dp-month">
-            <div class="dp-month-head">${prev}<span class="dp-month-name">${monthName.format(date(first))}</span>${next}</div>
+            <div class="dp-month-head">${prev}<span class="dp-month-name" aria-live="polite">${monthName.format(date(first))}</span>${next}</div>
             <div class="dp-weekdays" aria-hidden="true">${names}</div>
-            <div class="dp-grid" role="grid">${cells.join("")}</div>
+            <div class="dp-grid" role="group" aria-label="${monthName.format(date(first))}">${cells.join("")}</div>
           </div>`
         },
 
@@ -264,7 +323,7 @@ defmodule GearedWeb.DatePicker do
           for (const el of this.panel.querySelectorAll(".dp-day")) {
             const n = Number(el.dataset.day)
             const off = this.disabled(n)
-            const inside = n >= a && n <= b
+            const inside = a !== null && b !== null && n >= a && n <= b
             const col = weekday(n)
             const lastOfMonth = date(n + 1).getUTCDate() === 1
             el.classList.toggle("is-off", off)
@@ -272,21 +331,32 @@ defmodule GearedWeb.DatePicker do
             el.classList.toggle("is-in", inside)
             el.classList.toggle("is-start", n === a)
             el.classList.toggle("is-end", n === b)
-            el.classList.toggle("is-picking", picking)
             el.classList.toggle("is-row-start", col === 0 || date(n).getUTCDate() === 1)
             el.classList.toggle("is-row-end", col === 6 || lastOfMonth)
             el.setAttribute("aria-disabled", String(off))
-            el.setAttribute("aria-selected", String(inside))
+            el.setAttribute("aria-pressed", String(inside))
             el.tabIndex = n === this.focus ? 0 : -1
           }
           const summary = this.panel.querySelector(".dp-summary")
-          if (picking) {
-            summary.innerHTML = `<strong>${this.label(a, b)}</strong> <span>· ${span(a, b)} ${span(a, b) === 1 ? "day" : "days"} · pick the last day</span>`
-          } else {
-            summary.innerHTML = this.custom
-              ? `<strong>${this.label(this.from, this.to)}</strong> <span>· ${span(this.from, this.to)} days · pick the first day</span>`
-              : `<span>Pick the first day</span>`
-          }
+          const [key,back] = (this.key || "").split("~")
+          const active = this.panel.querySelector(`[data-preset="${key}"]`)
+          this.mobile.value = ""
+          this.panel.querySelectorAll(".dp-shortcut").forEach((link,i) => {
+            const selected = !back && (link === active || (!this.key && !picking && link.dataset.from === String(a) && link.dataset.to === String(b)))
+            link.classList.toggle("is-active", selected)
+            if (selected) this.mobile.value = String(i)
+          })
+          const invalid = !this.key && (!this.start.validity.valid || !this.end.validity.valid || a > b)
+          this.apply.disabled = picking || invalid
+          if (picking) summary.textContent = `${this.label(a,b)} · Select the last day`
+          else if (invalid) summary.textContent = a > b && b !== null ? "The end date must follow the start date." : "Enter two available dates."
+          else if (active?.dataset.days) {
+            const days = Number(active.dataset.days)
+            const end = this.dataEnd - Number(back || 0)*days*DAY
+            const start = this.local(end-days*DAY)
+            const stop = this.local(end)
+            summary.textContent = `Rolling ${days*24} hours · ${short.format(date(start.day))} ${start.time} – ${short.format(date(stop.day))} ${stop.time}`
+          } else summary.textContent = `${this.label(a,b)} · ${span(a,b)} calendar ${a===b ? "day":"days"}`
         },
 
         focusDay() {
@@ -312,23 +382,27 @@ defmodule GearedWeb.DatePicker do
         pick(n) {
           if (this.disabled(n)) return
           if (this.anchor === null) {
+            this.key = null
+            this.start.value = iso(n)
+            this.end.value = ""
             this.anchor = n
             this.hover = n
             this.focus = n
             this.paint()
             this.focusDay()
           } else {
-            this.commit(Math.min(this.anchor, n), Math.max(this.anchor, n))
+            this.draft(Math.min(this.anchor, n), Math.max(this.anchor, n), null)
+            this.focusDay()
           }
         },
 
-        commit(a, b) {
+        commit() {
           const url = new URL(window.location.href)
-          url.searchParams.delete("range")
-          url.searchParams.set("from", iso(a))
-          url.searchParams.set("to", iso(b))
-          try { sessionStorage.setItem("geared:range", `from=${iso(a)}&to=${iso(b)}`) } catch (_) {}
-          this.close(true)
+          for (const k of ["range","from","to"]) url.searchParams.delete(k)
+          const choice = new URLSearchParams(this.key ? {range:this.key} : {from:iso(this.from),to:iso(this.to)})
+          choice.forEach((value,key) => url.searchParams.set(key,value))
+          try { sessionStorage.setItem("geared:range", choice.toString()) } catch (_) {}
+          this.close()
           this.js().patch(url.pathname + url.search)
         },
 
@@ -344,15 +418,30 @@ defmodule GearedWeb.DatePicker do
         },
 
         onClick(e) {
+          if (e.target === this.panel || e.target.closest("[data-cancel]")) return this.close()
+          if (e.target.closest("[data-apply]")) return this.commit()
+          const link = e.target.closest("[data-preset]")
+          if (link) {
+            e.preventDefault()
+            return this.preset(link)
+          }
           const nav = e.target.closest("[data-nav]")
           if (nav) {
-            this.view = addMonths(this.view, Number(nav.dataset.nav))
+            const dir = Number(nav.dataset.nav)
+            const view = addMonths(this.view,dir)
+            const first = monthStart(...view)
+            const end = monthStart(...addMonths(view,this.wide.matches ? 2 : 1))-1
+            this.view = view
+            this.focus = this.clamp(dir < 0 ? first : end)
             this.render()
+            const button = this.panel.querySelector(`[data-nav="${dir}"]`)
+            if (button.disabled) this.focusDay()
+            else button.focus()
             return
           }
           const shortcut = e.target.closest(".dp-shortcut")
           if (shortcut && !shortcut.disabled) {
-            this.commit(Number(shortcut.dataset.from), Number(shortcut.dataset.to))
+            this.draft(Number(shortcut.dataset.from), Number(shortcut.dataset.to), null)
             return
           }
           const day = e.target.closest(".dp-day")
@@ -360,6 +449,11 @@ defmodule GearedWeb.DatePicker do
         },
 
         onKey(e) {
+          if (e.key === "Escape") {
+            e.preventDefault()
+            e.stopPropagation()
+            return this.close()
+          }
           const day = e.target.closest(".dp-day")
           if (!day) return
           const n = this.focus
@@ -389,6 +483,17 @@ defmodule GearedWeb.DatePicker do
         },
       }
     </script>
+    """
+  end
+
+  defp arrow(assigns) do
+    ~H"""
+    <.link :if={@path} patch={@path} id={@id} class="dp-arrow" aria-label={@label} title={@label}>
+      <.icon name={@icon} class="size-4" />
+    </.link>
+    <button :if={!@path} type="button" id={@id} class="dp-arrow" disabled aria-label={@label}>
+      <.icon name={@icon} class="size-4" />
+    </button>
     """
   end
 end

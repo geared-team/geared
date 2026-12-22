@@ -99,6 +99,7 @@ defmodule GearedWeb.DateRange do
     :view_until,
     :stopped,
     :ignored_teams,
+    back: 0,
     path: "/",
     query: %{}
   ]
@@ -120,6 +121,66 @@ defmodule GearedWeb.DateRange do
   @range_keys ~w(range from to)
 
   def presets, do: @presets
+
+  # Keep the period index inside the range parameter so it follows every drill and export.
+  defp preset(value, default) do
+    case String.split(value, "~", parts: 2) do
+      [key] ->
+        if List.keymember?(@presets, key, 0), do: {key, 0}, else: {default, 0}
+
+      [key, offset] ->
+        with {_, _, days} <- List.keyfind(@presets, key, 0),
+             true <- is_integer(days) or key == "last-month",
+             true <- byte_size(offset) <= 3,
+             {n, ""} when n in 1..999 <- Integer.parse(offset) do
+          {key, n}
+        else
+          _ -> {default, 0}
+        end
+    end
+  end
+
+  defp indexed(key, 0), do: key
+  defp indexed(key, n), do: "#{key}~#{n}"
+
+  @doc "The URL of the adjacent period. A nil URL disables the arrow."
+  def adjacent(%{key: "all"}, _), do: nil
+
+  def adjacent(%{key: "custom"} = range, direction) do
+    delta = direction * (Date.diff(range.to, range.from) + 1)
+    from = Date.add(range.from, delta)
+    to = Date.add(range.to, delta)
+
+    if Date.compare(to, range.today) != :gt and
+         (is_nil(range.first) or Date.compare(to, range.first) != :lt) do
+      params =
+        Map.merge(Map.drop(range.query, @range_keys), %{
+          "from" => Date.to_iso8601(from),
+          "to" => Date.to_iso8601(to)
+        })
+
+      range.path <> "?" <> URI.encode_query(params)
+    end
+  end
+
+  def adjacent(range, direction) do
+    index = range.back - direction
+
+    cond do
+      direction < 0 and at_start?(range) -> nil
+      range.key == "this-month" and direction < 0 -> preset_path(range, "last-month")
+      range.key == "last-month" and index < 0 -> preset_path(range, "this-month")
+      index in 0..999 -> preset_path(range, indexed(range.key, index))
+      true -> nil
+    end
+  end
+
+  defp at_start?(%{first: nil}), do: false
+
+  defp at_start?(%{days: days} = range) when is_integer(days),
+    do: DateTime.compare(DateTime.add(range.ends_at, -days, :day), range.since) != :gt
+
+  defp at_start?(range), do: Date.compare(range.from, range.first) != :gt
 
   def on_mount(default, _params, _session, socket) do
     {:cont,
@@ -173,9 +234,11 @@ defmodule GearedWeb.DateRange do
         local_days(%{base | key: "custom"}, from, to)
 
       nil ->
-        key = if List.keymember?(@presets, params["range"], 0), do: params["range"], else: default
+        {key, back} =
+          preset(if(is_binary(params["range"]), do: params["range"], else: default), default)
+
         {_, _, days} = List.keyfind(@presets, key, 0)
-        %{base | key: key, days: days, since: first}
+        %{base | key: key, days: days, since: first, back: back}
     end
     |> put_data(Freshness.events(now), now)
   end
@@ -191,7 +254,21 @@ defmodule GearedWeb.DateRange do
         do: Enum.min([NaiveDateTime.to_date(events.local), range.today], Date),
         else: range.today
 
-    range = put_days(range, last)
+    range =
+      if range.days do
+        {since, until} = rolling_bounds(range, events, now)
+        [start, finish] = Analytics.local_times([since, DateTime.add(until, -1, :microsecond)])
+
+        %{
+          range
+          | from: NaiveDateTime.to_date(start),
+            to: NaiveDateTime.to_date(finish),
+            ends_at: until
+        }
+      else
+        put_days(range, last)
+      end
+
     %{range | data_until: events, stopped: Freshness.stopped(events, asked_until(range, now))}
   end
 
@@ -222,19 +299,17 @@ defmodule GearedWeb.DateRange do
   def events(%{view_until: %{at: %DateTime{}} = view}), do: view
   def events(range), do: range.data_until
 
-  # The first day of a rolling window is the day of its start.
   defp put_days(%{key: "custom"} = range, _last), do: range
 
   defp put_days(%{key: "this-month"} = range, last),
     do: local_days(range, Date.beginning_of_month(last), last)
 
   defp put_days(%{key: "last-month"} = range, last) do
-    first = last |> Date.beginning_of_month() |> Date.shift(month: -1)
+    first = last |> Date.beginning_of_month() |> Date.shift(month: -1 - range.back)
     local_days(range, first, Date.end_of_month(first))
   end
 
   defp put_days(%{days: nil} = range, last), do: %{range | from: range.first || last, to: last}
-  defp put_days(%{days: days} = range, last), do: %{range | from: Date.add(last, -days), to: last}
 
   # The window of the whole local days `from` to `to`: from the local
   # midnight of `from` to the local midnight after `to`.
@@ -280,6 +355,11 @@ defmodule GearedWeb.DateRange do
   defp step(%{key: "last-month"}), do: %{step: :month}
   defp step(_range), do: %{}
 
+  defp rolling_bounds(range, events, now) do
+    until = DateTime.add(data_end(events, now), -range.back * range.days, :day)
+    {DateTime.add(until, -range.days, :day), until}
+  end
+
   defp bounds(range, opts) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
 
@@ -294,9 +374,8 @@ defmodule GearedWeb.DateRange do
         until = data_end(range.data_until, now)
         {opts[:all_since] || first || DateTime.add(until, -30 * 86_400), until}
 
-      %{days: days} ->
-        until = data_end(range.data_until, now)
-        {DateTime.add(until, -days * 86_400), until}
+      %{days: _} ->
+        rolling_bounds(range, range.data_until, now)
     end
   end
 
@@ -305,6 +384,9 @@ defmodule GearedWeb.DateRange do
   preset and all time, the end of the days of a custom range and of "Last
   month".
   """
+  def asked_until(%{back: n, ends_at: ends_at}, now) when n > 0,
+    do: Enum.min([ends_at, now], DateTime)
+
   def asked_until(%{key: key, ends_at: ends_at}, now) when key in @fixed,
     do: Enum.min([ends_at, now], DateTime)
 
@@ -325,6 +407,7 @@ defmodule GearedWeb.DateRange do
   True when the window ends now with data up to now: a preset or a custom
   range up to today, and no `stopped` day.
   """
+  def live?(%{back: n}) when n > 0, do: false
   def live?(%{stopped: %Date{}}), do: false
   def live?(%{key: key, to: to, today: today}) when key in @fixed, do: to == today
   def live?(_range), do: true
@@ -339,6 +422,7 @@ defmodule GearedWeb.DateRange do
   def query(%{key: "custom", from: from, to: to}),
     do: %{from: Date.to_iso8601(from), to: Date.to_iso8601(to)}
 
+  def query(%{key: key, back: n}) when n > 0, do: %{range: indexed(key, n)}
   def query(%{key: key}), do: %{range: key}
 
   @doc "The link of a preset key on the current page. The other parameters stay."

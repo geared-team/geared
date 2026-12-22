@@ -17,6 +17,49 @@ defmodule GearedWeb.DateRangeTest do
   defp window(range, opts \\ []),
     do: Map.take(DateRange.filters(range, %{}, [now: @now] ++ opts), [:since, :until])
 
+  test "the previous rolling period ends at the current start and keeps the page filters" do
+    range = %{
+      parse(%{"range" => "7d"})
+      | path: "/spend",
+        query: %{"team" => "growth", "range" => "7d"}
+    }
+
+    url = URI.parse(DateRange.adjacent(range, -1))
+    assert url.path == "/spend"
+    assert %{"team" => "growth", "range" => "7d~1"} = params = URI.decode_query(url.query)
+    earlier = parse(params)
+    assert window(earlier).until == window(range).since
+    refute DateRange.live?(earlier)
+    assert DateRange.query(earlier) == %{range: "7d~1"}
+
+    assert DateRange.adjacent(%{earlier | path: "/spend", query: params}, 1) ==
+             "/spend?range=7d&team=growth"
+  end
+
+  test "the label omits an exclusive midnight and includes the hour before a daylight saving change" do
+    range = DateRange.parse(%{"range" => "7d"}, "30d", ~U[2026-11-27 03:00:00Z])
+    assert {range.from, range.to} == {~D[2026-11-20], ~D[2026-11-26]}
+    Application.put_env(:geared, :timezone, "America/New_York")
+    now = ~U[2026-03-12 04:30:00Z]
+    range = DateRange.parse(%{"range" => "7d"}, "30d", now)
+    assert {range.from, range.to} == {~D[2026-03-04], ~D[2026-03-12]}
+    filters = DateRange.filters(range, %{}, now: now)
+    assert DateTime.diff(filters.until, filters.since, :hour) == 168
+  end
+
+  test "previous calendar periods keep whole local days and months" do
+    Application.put_env(:geared, :timezone, "America/New_York")
+    custom = parse(%{"from" => "2026-03-06", "to" => "2026-03-12"})
+    assert DateTime.diff(window(custom).until, window(custom).since, :hour) == 167
+
+    assert DateRange.adjacent(%{custom | path: "/", query: %{}}, -1) ==
+             "/?from=2026-02-27&to=2026-03-05"
+
+    month = parse(%{"range" => "last-month~1"})
+    assert {month.from, month.to} == {~D[2026-09-01], ~D[2026-09-30]}
+    assert window(month).until == window(parse(%{"range" => "last-month"})).since
+  end
+
   test "a preset is the last days up to now, and an unknown preset is the default" do
     assert %{key: "7d"} = range = parse(%{"range" => "7d"})
     assert window(range) == %{since: ~U[2026-11-20 17:00:00Z], until: @now}

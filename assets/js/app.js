@@ -48,8 +48,10 @@ const carryRange = (e) => {
   if (!link) return
   if (link.closest("#range-row")) {
     if (e.type === "pointerdown") return
-    const picked = new URL(link.href).searchParams.get("range")
-    try { sessionStorage.setItem("geared:range", `range=${picked}`) } catch (_) {}
+    const params = new URL(link.href).searchParams
+    const picked = new URLSearchParams()
+    for (const key of RANGE_KEYS) if (params.has(key)) picked.set(key, params.get(key))
+    try { sessionStorage.setItem("geared:range", picked.toString()) } catch (_) {}
     return
   }
   let saved
