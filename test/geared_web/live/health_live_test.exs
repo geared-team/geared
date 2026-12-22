@@ -3,7 +3,7 @@ defmodule GearedWeb.HealthLiveTest do
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
-  alias Geared.Ingest
+  alias Geared.{Ingest, Repo}
 
   defp row(person), do: ~s(tr[data-person="#{person}"])
 
@@ -28,6 +28,7 @@ defmodule GearedWeb.HealthLiveTest do
                     "body" => %{"stringValue" => "claude_code.api_request"},
                     "attributes" => [
                       attr.("session.id", "bo-1"),
+                      attr.("model", "missing-bo-model"),
                       attr.("user.email", "bo@example.com")
                     ]
                   }
@@ -55,6 +56,9 @@ defmodule GearedWeb.HealthLiveTest do
     member = user_fixture(email: "mia@example.com", teams: ["platform"])
     {:ok, view, _html} = live(log_in_user(conn, member), ~p"/data-health")
 
+    assert has_element?(view, "#health-pricing", "No requests in the sample")
+    refute has_element?(view, "#health-pricing", "missing-bo-model")
+    assert has_element?(view, "#health-identity", "only sessions for the selected person")
     assert has_element?(view, row("mia@example.com"))
     refute has_element?(view, row("pia@example.com"))
     refute has_element?(view, row("bo@example.com"))
@@ -94,6 +98,57 @@ defmodule GearedWeb.HealthLiveTest do
     assert has_element?(view, "#summary-otel", "1 of 2 people")
     assert has_element?(view, "#summary-skills", "0 of 1 people")
     assert has_element?(view, "#answer-text", "1 of 2 people send OpenTelemetry and")
+  end
+
+  test "readiness shows gaps before the queue drains", %{conn: conn} do
+    event = Repo.get_by!(Geared.Activity.Event, session_id: "bo-1")
+    data = Map.merge(event.data, %{"cost_usd" => 1.0, "cost_estimated" => true})
+    Repo.update!(Ecto.Changeset.change(event, data: data))
+
+    admin = user_fixture(role: "admin")
+    {:ok, view, _} = live(log_in_user(conn, admin), ~p"/data-health")
+
+    assert has_element?(view, "#health-pricing", "Missing prices for missing-bo-model")
+    assert has_element?(view, "#health-summaries", "Some summaries are pending")
+    assert has_element?(view, "#health-github", "No linked pull requests")
+    assert has_element?(view, "#health-identity", "Some sessions have no person")
+  end
+
+  test "the price sample excludes older requests and the page flags a late sync", %{conn: conn} do
+    payload = Repo.get_by!(Geared.Activity.Event, session_id: "bo-1").payload_id
+    now = DateTime.utc_now(:microsecond)
+
+    request = %{
+      payload_id: payload,
+      name: "claude_code.api_request",
+      kind: "request",
+      time: DateTime.add(now, -60),
+      attributes: %{},
+      data: %{"model" => "claude-sonnet-5"}
+    }
+
+    reported = %{request | data: %{"model" => "unlisted", "cost_usd" => 0}}
+    Repo.insert_all(Geared.Activity.Event, [reported | List.duplicate(request, 499)])
+
+    Repo.insert!(%Geared.Outcomes.PullRequest{
+      url: "https://github.com/example/project/pull/1",
+      repo: "example/project",
+      number: 1,
+      state: "open",
+      synced_at: DateTime.add(DateTime.utc_now(:second), -3, :hour)
+    })
+
+    admin = user_fixture(role: "admin")
+    {:ok, view, _} = live(log_in_user(conn, admin), ~p"/data-health")
+
+    assert has_element?(
+             view,
+             "#health-pricing",
+             "All sampled requests have a reported cost or a model price"
+           )
+
+    assert has_element?(view, "#health-pricing", "Checked 500")
+    assert has_element?(view, "#health-sync-time", "sync is late")
   end
 
   defp commit_count(session) do

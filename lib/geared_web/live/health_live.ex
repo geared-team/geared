@@ -22,8 +22,8 @@ defmodule GearedWeb.HealthLive do
 
   on_mount {GearedWeb.DateRange, "30d"}
 
-  alias Geared.Analytics.{Delivery, Health}
-  alias GearedWeb.PageAnswer
+  alias Geared.Analytics.{Delivery, Health, Readiness}
+  alias GearedWeb.{Freshness, PageAnswer}
 
   @impl true
   def mount(_params, _session, socket), do: {:ok, socket}
@@ -40,6 +40,11 @@ defmodule GearedWeb.HealthLive do
     coverage = hook_coverage(filters)
 
     assign(socket,
+      pricing: Readiness.pricing(filters),
+      pending: Readiness.pending?(),
+      synced: Freshness.pull_requests(),
+      github: Geared.Outcomes.status(),
+      anonymous: Enum.any?(rows, &is_nil(&1.person)),
       rows: rows,
       summary: summary,
       by_agent: Health.by_agent(rows),
@@ -72,6 +77,17 @@ defmodule GearedWeb.HealthLive do
   defp age_words(%{at: %DateTime{} = at}), do: ", and the newest event arrived #{ago(at)}"
   defp age_words(_data_until), do: ""
 
+  defp pricing_text(%{checked: 0}), do: "No requests in the sample match this view."
+
+  defp pricing_text(%{missing: []}),
+    do: "All sampled requests have a reported cost or a model price."
+
+  defp pricing_text(%{missing: models}) do
+    names = Enum.join(Enum.take(models, 5), ", ")
+    suffix = if length(models) > 5, do: " and others", else: ""
+    "Missing prices for #{names}#{suffix}."
+  end
+
   @impl true
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
 
@@ -101,6 +117,64 @@ defmodule GearedWeb.HealthLive do
           The agents and the Geared client send different signals. When a signal is missing for a person, the cards that need it do not count that person. Set up the signal to complete the pages. The signals and the people use at most the last 30 days of the period. The hook coverage uses the whole period, as on the delivery page.
         </p>
       </details>
+
+      <.card id="chart-readiness" title="Chart readiness">
+        <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div id="health-pricing" class="min-w-0">
+            <dt class="font-medium">Model prices</dt>
+            <dd class="break-words text-muted-foreground">
+              {pricing_text(@pricing)}
+              <span :if={@pricing.checked > 0} class="block text-xs">
+                Checked {@pricing.checked} from the latest requests in this period (up to 500).
+              </span>
+            </dd>
+          </div>
+          <div id="health-summaries">
+            <dt class="font-medium">Session summaries</dt>
+            <dd class="text-muted-foreground">
+              {if @pending,
+                do: "Some summaries are pending across the organization.",
+                else: "No summaries are pending."}
+            </dd>
+          </div>
+          <div id="health-github">
+            <dt class="font-medium">GitHub sync</dt>
+            <dd class="text-muted-foreground">
+              <%= cond do %>
+                <% @github == :no_token -> %>
+                  No GitHub token.
+                <% @synced.at -> %>
+                  <Freshness.pull_requests_line id="health-sync-time" data={@synced} />
+                <% @github == :no_links -> %>
+                  No linked pull requests.
+                <% true -> %>
+                  No pull requests synced yet.
+              <% end %>
+            </dd>
+          </div>
+          <div id="health-identity">
+            <dt class="font-medium">Session identity</dt>
+            <dd class="text-muted-foreground">
+              <%= cond do %>
+                <% @anonymous -> %>
+                  Some sessions have no person. People charts exclude them.
+                <% @access.person -> %>
+                  This view includes only sessions for the selected person.
+                <% Enum.any?(@rows, & &1.last_seen) -> %>
+                  All visible sessions have a person.
+                <% true -> %>
+                  No visible sessions.
+              <% end %>
+            </dd>
+          </div>
+        </dl>
+        <p id="health-signals" class="mt-3 text-sm text-muted-foreground">
+          OpenTelemetry and hook coverage by person appear in the <a
+            href="#health-summary"
+            class="underline hover:text-foreground"
+          >signal breakdown</a>.
+        </p>
+      </.card>
 
       <div class="grid gap-6 lg:grid-cols-3">
         <.card id="health-summary" title="People who send each signal" class="lg:col-span-2">
