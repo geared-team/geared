@@ -10,6 +10,7 @@ defmodule Geared.Application do
   def start(_type, _args) do
     children = [
       GearedWeb.Telemetry,
+      Geared.Analytics.FindingReport,
       Geared.Repo,
       {DNSCluster, query: Application.get_env(:geared, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Geared.PubSub},

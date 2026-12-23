@@ -104,9 +104,13 @@ Changes to the planned design:
 ## 6. Summary freshness
 
 - One SQL builder for each table (`Geared.Rollups.build/2`) makes the rows from the raw rows that match a filter. The refresh, the backfill and the edges of a window use it. Savings use one Elixir builder (`Geared.Analytics.Savings.rows/2`), because the rules are Elixir.
-- Ingest locks no rollup row. Each insert adds its sessions to `rollup_queue`, in the insert transaction, and adds rows only. The hook insert now runs in a transaction too.
-- The worker refreshes up to 16 sessions per transaction. It starts with the oldest pending row for each session. It removes duplicate requests and retains one row for each remaining session. A full batch starts the next cycle immediately. Otherwise the normal interval is 2 seconds.
-- The worker rebuilds hourly summaries from the earliest affected hour. A change to session facts also invalidates the summaries of child sessions.
+- Ingest records full rebuilds in `rollup_queue` and changed UTC hours in `rollup_changes`. Both use the same sequence. Each insert adds work in its own transaction.
+- The worker selects up to 16 sessions in arrival order. It removes their work in one database snapshot. A later commit stays for the next batch.
+- An ordinary insert replaces the affected hours and merges all stored hours of each affected day. A change to session facts also invalidates the summaries of child sessions.
+- The worker updates permissions when a decision, request for permission or tool result arrives. It reads savings history once per batch of affected sessions. A new skill list can change earlier estimates.
+- The turn builder can resume at the last turn before the first changed hour. It reads two earlier turns for context. It requires stable stop and prompt signals. Separate prompt records, insufficient history or a retention limit require a full calculation of retained turns.
+- The worker merges spans from stored turns. Reports combine intervals after applying access and time filters. The first link of a pull request supplies its session. A merge counts once at merge time.
+- Permissions, Spend and Context share ranked findings for the same filters and PostgreSQL snapshot. Each page applies its own links. An unrelated write can invalidate the result. The reader checks access again before returning it.
 - For an existing session with unchanged facts, pages use the last completed summaries while the worker processes new events. The date bar shows the refresh status. Partial hours can include newer events.
 - New sessions and sessions with changed facts use raw data until the worker finishes. A queue entry with no start hour requests a full refresh.
 - A refresh does not build rows older than the retention limit again, because their raw rows are gone.

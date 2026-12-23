@@ -112,10 +112,10 @@ defmodule Geared.Analytics.Alerts do
   Rebuilds source counts for the given sessions from the UTC hour `since` onward.
   The rollup worker calls this function inside its transaction.
   """
-  def refresh(ids, since) do
+  def refresh(ids, since, until \\ nil) do
     Repo.query!(
-      "DELETE FROM session_hour_sources WHERE session_id = ANY($1) AND hour >= $2",
-      [ids, since],
+      "DELETE FROM session_hour_sources WHERE session_id = ANY($1) AND hour >= $2 AND hour < coalesce($3::timestamp, 'infinity')",
+      [ids, since, until],
       timeout: :infinity
     )
 
@@ -123,10 +123,10 @@ defmodule Geared.Analytics.Alerts do
       """
       INSERT INTO session_hour_sources (session_id, hour, agent, source, events, last_at)
       SELECT session_id, date_trunc('hour', time), agent, source, count(*), max(time)
-      FROM events WHERE session_id = ANY($1) AND time >= $2
+      FROM events WHERE session_id = ANY($1) AND time >= $2 AND time < coalesce($3::timestamp, 'infinity')
       GROUP BY 1, 2, 3, 4
       """,
-      [ids, since],
+      [ids, since, until],
       timeout: :infinity
     )
 

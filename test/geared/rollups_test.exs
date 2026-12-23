@@ -380,6 +380,122 @@ defmodule Geared.RollupsTest do
     assert Analytics.headline(%{window | teams: ["web"]}).cost == 3.0
   end
 
+  test "late events replace only the affected hours and resume at the preceding turn" do
+    start = Rollups.floor_hour(DateTime.add(DateTime.utc_now(), -8, :hour))
+
+    event = fn seconds, kind, data ->
+      %{
+        session_id: "long",
+        time: DateTime.add(start, seconds),
+        agent: "codex",
+        source: "hook",
+        name: kind,
+        kind: kind,
+        attributes: %{},
+        data: data
+      }
+    end
+
+    initial =
+      for h <- 0..6,
+          row <- [
+            event.(h * 3600, "turn_start", %{"prompt_id" => "#{h}"}),
+            event.(h * 3600 + 10, "request", %{"cost_usd" => 1.0}),
+            event.(h * 3600 + 30, "turn_end", %{"session_crons" => rem(h, 2)})
+          ],
+          do: row
+
+    alias Geared.Activity
+    assert Activity.insert(Activity.Event, initial) == 21
+    assert Rollups.run() == 1
+
+    # A replaced row gets a new tuple address, even in a single transaction.
+    addresses = fn table, column ->
+      Repo.query!("SELECT ctid::text FROM #{table} WHERE session_id = 'long' ORDER BY #{column}").rows
+      |> Enum.map(&hd/1)
+    end
+
+    before_hours = addresses.("session_hours", "hour")
+    before_turns = addresses.("session_turns", "started_at")
+
+    assert Activity.insert(Activity.Event, [
+             event.(6 * 3600 + 25, "request", %{"cost_usd" => 2.0}),
+             event.(4 * 3600 + 20, "interrupt", %{"source" => "user"})
+           ]) == 2
+
+    assert Rollups.status().pending?
+    assert Rollups.run(1) == 1
+    refute Rollups.status().pending?
+
+    after_hours = addresses.("session_hours", "hour")
+    assert length(after_hours) == 7
+    assert before_hours -- after_hours == [Enum.at(before_hours, 4), Enum.at(before_hours, 6)]
+    assert Enum.take(before_turns, 3) == Enum.take(addresses.("session_turns", "started_at"), 3)
+
+    assert [[9.0]] =
+             Repo.query!("SELECT sum(cost) FROM session_days WHERE session_id = 'long'").rows
+
+    assert_same_as_full("long")
+
+    # An additional prompt source can change how the entire history is grouped.
+    assert Activity.insert(Activity.Event, [
+             event.(6 * 3600 + 40, "prompt", %{
+               "prompt_id" => "0",
+               "command_name" => "fix",
+               "command_source" => "user"
+             })
+           ]) == 1
+
+    assert Rollups.run() == 1
+    assert_same_as_full("long")
+  end
+
+  defp assert_same_as_full(id) do
+    rows = fn ->
+      for table <-
+            ~w(session_hours session_hour_models session_days session_turns session_spans session_savings session_hour_health session_hour_sources) do
+        Repo.query!("SELECT * FROM #{table} WHERE session_id = $1", [id]).rows |> Enum.sort()
+      end
+    end
+
+    incremental = rows.()
+    Rollups.refresh([id])
+    assert incremental == rows.()
+  end
+
+  test "a late prompt before the retention limit supplies the wait of a retained decision" do
+    {:ok, _} = Geared.Retention.save_setting(%{"raw_days" => "32"})
+    limit = Rollups.retention_limit()
+
+    insert = fn seconds, kind, data ->
+      Geared.Activity.insert(Geared.Activity.Event, [
+        %{
+          session_id: "delayed",
+          time: DateTime.add(limit, seconds),
+          agent: "claude_code",
+          source: "hook",
+          name: kind,
+          kind: kind,
+          attributes: %{},
+          data: Map.put(data, "tool", "Bash")
+        }
+      ])
+    end
+
+    insert.(60, "tool_decision", %{"decided_by" => "user", "decision" => "accept"})
+    assert Rollups.run() == 1
+
+    wait = fn ->
+      Repo.query!("SELECT wait FROM session_hour_prompts WHERE session_id = 'delayed'").rows
+    end
+
+    assert [[nil]] = wait.()
+    insert.(-60, "permission_request", %{})
+    assert [[0]] = Repo.query!("SELECT count(*) FROM rollup_queue").rows
+    assert Rollups.run() == 1
+    assert [[120.0]] = wait.()
+  end
+
   test "a corrected owner also applies to summaries after raw events expire" do
     past = DateTime.add(DateTime.utc_now(), -40, :day)
     log("claude_code.api_request", "transfer", past, "api", request_id: "old", cost_usd: 2.0)

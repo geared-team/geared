@@ -101,6 +101,34 @@ defmodule Geared.Analytics.SavingsTest do
     assert [%{id: "c1", tool_calls: 1}] = Savings.sessions(f)
   end
 
+  test "a small hook overrides large result sizes but preserves skill loads and the larger call count",
+       %{t0: t0, filters: f} do
+    tool_size("mixed", t0, "mixed-read", "Read", 12)
+
+    log("claude_code.tool_result", "mixed", t0,
+      tool_name: "Read",
+      tool_use_id: "mixed-read",
+      success: true,
+      tool_result_size_bytes: 80_000
+    )
+
+    log("claude_code.tool_result", "mixed", t0,
+      tool_name: "Skill",
+      tool_use_id: "mixed-skill",
+      success: true,
+      tool_result_size_bytes: 40_000,
+      tool_parameters: JSON.encode!(%{"skill_name" => "phoenix"})
+    )
+
+    request("mixed", DateTime.add(t0, 1), cache_read_tokens: 40_000)
+    request("mixed", DateTime.add(t0, 2), cache_read_tokens: 50_000)
+
+    sessions = Savings.sessions(%{f | since: DateTime.add(t0, 2)})
+    assert [%{tool_calls: 2, outputs: []}] = sessions
+    assert [%{label: "phoenix", usd: usd}] = Savings.skills(sessions)
+    assert_in_delta usd, 0.001, 1.0e-9
+  end
+
   describe "model choice" do
     test "prices small sessions on an expensive model at the cheaper model", %{t0: t0, filters: f} do
       small = [

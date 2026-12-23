@@ -39,10 +39,9 @@ defmodule Geared.Analytics.Savings do
   item) in the period.
   """
 
-  import Ecto.Query
   alias Geared.Repo
   alias Geared.Rollups
-  alias Geared.Activity.{Event, Prices, SessionFacts}
+  alias Geared.Activity.{Prices, SessionFacts}
   alias Geared.Analytics.{Context, Skills}
   alias Geared.Ingest.Normalize
 
@@ -257,101 +256,115 @@ defmodule Geared.Analytics.Savings do
   defp load([], _since, _until, _from), do: []
 
   defp load(ids, since, until, from) do
-    window = fn r ->
-      DateTime.compare(r.time, since) != :lt and
-        (until == nil or DateTime.compare(r.time, until) == :lt)
-    end
+    {requests, items} =
+      history(ids, from)
+      |> Enum.reduce({%{}, %{}}, fn
+        [id, "request", key, time, data, _, _, _, calls], {requests, items} ->
+          time = DateTime.from_naive!(time, "Etc/UTC")
 
-    requests =
-      from(e in Event,
-        where: e.kind == "request" and e.session_id in ^ids and e.time >= ^from,
-        select: %{key: e.id, session: e.session_id, time: e.time, data: e.data}
-      )
-      |> Repo.all()
+          window =
+            DateTime.compare(time, since) != :lt and
+              (until == nil or DateTime.compare(time, until) == :lt)
 
-    # The MCP rows of a Codex `exec` call are not calls of their own: the
-    # `exec` row counts the call (`Geared.Ingest.Hook`).
-    calls =
-      from(e in Event,
-        where:
-          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and e.time >= ^from and
-            is_nil(fragment("?->>'exec_call'", e.data)),
-        group_by: [e.session_id, e.kind],
-        select: {e.session_id, e.kind, count()}
-      )
-      |> Repo.all()
+          req = request(key, time, data, window)
 
-    hooked = for {s, "tool_size", _} <- calls, into: MapSet.new(), do: s
+          {Map.update(requests, id, {calls, [req]}, fn {_, reqs} -> {calls, [req | reqs]} end),
+           items}
 
-    items =
-      from(e in Event,
-        where:
-          e.kind in ["tool_result", "tool_size"] and e.session_id in ^ids and e.time >= ^from and
-            (fragment("?->>'tool'", e.data) == "Skill" or
-               fragment("(?->>'result_bytes')::bigint", e.data) >= ^@large_output_bytes),
-        select: %{
-          session: e.session_id,
-          time: e.time,
-          kind: e.kind,
-          tool: fragment("?->>'tool'", e.data),
-          skill: fragment("?->>'skill'", e.data),
-          bytes: fragment("coalesce((?->>'result_bytes')::bigint, 0)", e.data)
-        }
-      )
-      |> Repo.all()
-      |> Enum.group_by(& &1.session)
+        [id, _, _, time, _, tool, skill, bytes, _], {requests, items} ->
+          row = %{
+            time: DateTime.from_naive!(time, "Etc/UTC"),
+            tool: tool,
+            skill: skill,
+            bytes: bytes
+          }
 
-    tool_calls =
-      Enum.reduce(calls, %{}, fn {s, _kind, n}, acc -> Map.update(acc, s, n, &max(&1, n)) end)
+          {requests, Map.update(items, id, [row], &[row | &1])}
+      end)
 
-    texts = Skills.session_text_bytes(Map.keys(items))
+    skill_ids = for {id, rows} <- items, Enum.any?(rows, &(&1.tool == "Skill")), do: id
+    texts = Skills.session_text_bytes(skill_ids)
 
-    requests
-    |> Enum.group_by(& &1.session)
-    |> Enum.map(fn {id, reqs} ->
-      rows = Map.get(items, id, [])
-      size_kind = if MapSet.member?(hooked, id), do: "tool_size", else: "tool_result"
+    for {id, {calls, reqs}} <- requests do
+      items = Enum.reverse(Map.get(items, id, []))
 
       %{
         id: id,
         requests:
           reqs
-          |> Enum.map(&request(&1, window.(&1)))
           |> Enum.sort_by(&{&1.time, &1.key}, fn {t1, k1}, {t2, k2} ->
             case DateTime.compare(t1, t2) do
               :eq -> k1 <= k2
               order -> order == :lt
             end
           end),
-        tool_calls: Map.get(tool_calls, id, 0),
+        tool_calls: calls,
         skills:
           for(
-            r <- rows,
-            r.kind == "tool_result" and r.tool == "Skill",
+            r <- items,
+            r.tool == "Skill",
             {name, bytes} <- [skill_size(texts, id, r)],
             bytes,
             do: item(%{r | bytes: bytes}, name || "skill with no name")
           ),
         outputs:
           for(
-            r <- rows,
-            r.kind == size_kind and r.tool != "Skill" and r.bytes >= @large_output_bytes,
+            r <- items,
+            r.tool != "Skill",
             do: item(r, r.tool || "unknown tool")
           )
       }
-    end)
+    end
   end
 
-  defp request(r, window) do
-    d = r.data
+  # Count all calls before filtering for size. Even a small hook result takes
+  # precedence over OpenTelemetry sizes. The parent exec counts nested calls.
+  defp history(ids, from) do
+    Repo.query!(
+      """
+      WITH events_for_savings AS MATERIALIZED (
+        SELECT session_id, kind, id, time,
+          CASE WHEN kind = 'request' THEN jsonb_build_object(
+            'model', data->'model',
+            'input_tokens', data->'input_tokens',
+            'cache_read_tokens', data->'cache_read_tokens',
+            'cache_creation_tokens', data->'cache_creation_tokens',
+            'output_tokens', data->'output_tokens',
+            'cost_usd', data->'cost_usd',
+            'cost_estimated', data->'cost_estimated'
+          ) END AS request,
+          CASE WHEN kind <> 'request' THEN data->>'tool' END AS tool,
+          CASE WHEN kind = 'tool_result' THEN data->>'skill' END AS skill,
+          CASE WHEN kind <> 'request' THEN coalesce((data->>'result_bytes')::bigint, 0) END AS bytes
+        FROM events
+        WHERE session_id = ANY($1) AND time >= $2
+          AND kind IN ('request', 'tool_result', 'tool_size')
+          AND (kind = 'request' OR data->>'exec_call' IS NULL)
+      ), calls AS (
+        SELECT session_id, count(*) FILTER (WHERE kind = 'tool_result') AS results,
+          count(*) FILTER (WHERE kind = 'tool_size') AS sizes
+        FROM events_for_savings GROUP BY session_id
+      )
+      SELECT session_id, kind, id, time, request, tool, skill, bytes, greatest(results, sizes)
+      FROM events_for_savings JOIN calls USING (session_id)
+      WHERE kind = 'request'
+        OR (kind = 'tool_result' AND tool = 'Skill')
+        OR (bytes >= $3 AND tool IS DISTINCT FROM 'Skill'
+          AND kind = CASE WHEN sizes > 0 THEN 'tool_size' ELSE 'tool_result' END)
+      """,
+      [ids, DateTime.to_naive(from), @large_output_bytes]
+    ).rows
+  end
+
+  defp request(key, time, d, window) do
     model = d["model"]
     read = d["cache_read_tokens"] || 0
     list = Prices.estimate(model, d)
     cost = Prices.reported(d)
 
     %{
-      key: r.key,
-      time: r.time,
+      key: key,
+      time: time,
       model: model,
       data: d,
       window: window,

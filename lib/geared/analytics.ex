@@ -270,14 +270,23 @@ defmodule Geared.Analytics do
   end
 
   @doc """
-  Runs the functions of the map `funs` at the same time and returns a map
-  from each key to the result of its function. Each function runs in a
-  task, which keeps the callers chain of the caller, so the task uses the
+  Outside a transaction, runs the functions of `funs` concurrently. Inside
+  a transaction, runs them on the same connection. Returns a map
+  from each key to the result of its function. Each concurrent task runs with the caller chain, so it uses the
   Ecto sandbox of a test. An exception in a function raises again in the
   caller, so a page shows the error page of that exception, such as the
   busy page for a database error.
   """
   def concurrently(funs) when is_map(funs) do
+    # A transaction owns one connection and its snapshot.
+    if Repo.in_transaction?() do
+      Map.new(funs, fn {key, fun} -> {key, fun.()} end)
+    else
+      run_tasks(funs)
+    end
+  end
+
+  defp run_tasks(funs) do
     funs
     |> Task.async_stream(
       fn {key, fun} ->

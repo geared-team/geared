@@ -57,7 +57,7 @@ defmodule Geared.Analytics.Trim do
   """
 
   alias Geared.{Analytics, Rollups}
-  alias Geared.Analytics.{Mcp, Permissions, Plugins, Savings, Skills}
+  alias Geared.Analytics.{Delivery, Mcp, Permissions, Plugins, Savings, Skills}
   alias GearedWeb.Format
 
   @focus 3
@@ -72,34 +72,54 @@ defmodule Geared.Analytics.Trim do
   the same filters, when the caller has it already.
   """
   def findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil) do
-    data =
-      Analytics.concurrently(%{
-        overview: fn -> overview || Analytics.overview(filters) end,
-        savings: fn -> Savings.estimates(filters).rules end,
-        permissions: fn -> permission_prompts(filters, who) end,
-        tool_results: fn -> tool_results || Analytics.tool_results(filters) end,
-        tokens: fn -> Analytics.tokens(filters) end,
-        long_sessions: fn -> long_session_numbers(filters) end,
-        waste: fn -> Analytics.waste(filters) end,
-        unused: fn -> unused_toolset(filters) end
-      })
+    filters
+    |> area_queries(overview, who)
+    |> Map.merge(%{
+      tool_results: fn -> tool_results || Analytics.tool_results(filters) end,
+      long_sessions: fn -> long_session_numbers(filters) end,
+      unused: fn -> unused_toolset(filters) end
+    })
+    |> Analytics.concurrently()
+    |> ranked(filters)
+  end
 
-    overview = data.overview
-    coverage = overview.coverage
+  @doc "Findings for Permissions, Spend and Context. Each page keeps its own order within one ranking list."
+  def area_findings(filters) do
+    filters
+    |> area_queries(nil, "people")
+    |> Analytics.concurrently()
+    |> ranked(filters)
+  end
+
+  defp area_queries(filters, overview, who) do
+    %{
+      coverage: fn ->
+        if overview, do: overview.coverage, else: Delivery.hook_coverage(filters)
+      end,
+      savings: fn -> Savings.estimates(filters).rules end,
+      permissions: fn -> permission_prompts(filters, who) end,
+      tokens: fn -> Analytics.tokens(filters) end,
+      waste: fn -> Analytics.waste(filters) end
+    }
+  end
+
+  defp ranked(data, filters) do
+    coverage = data.coverage
     hooks_ok? = hooks_ok?(coverage)
     savings = Map.new(data.savings, &{&1.id, saving(&1, filters)})
 
     [
       hook_coverage: hook_coverage(coverage),
       permission: data.permissions,
-      tool_failure: tool_failures(data.tool_results, filters),
+      tool_failure: data[:tool_results] && tool_failures(data.tool_results, filters),
       context: context(data.tokens, savings.long, filters),
-      long_sessions: hooks_ok? && long_sessions(data.long_sessions, filters),
+      long_sessions:
+        hooks_ok? && data[:long_sessions] && long_sessions(data.long_sessions, filters),
       waste: hooks_ok? && waste(data.waste, filters),
       model_choice: model_choice(savings.model),
       skills: skills(savings.skills),
       large_outputs: large_outputs(savings.outputs),
-      unused_toolset: data.unused && data.unused.usd >= 1 && data.unused
+      unused_toolset: data[:unused] && data.unused.usd >= 1 && data.unused
     ]
     |> Enum.flat_map(fn {kind, found} ->
       for f <- List.wrap(found), is_map(f), do: Map.put(f, :kind, kind)

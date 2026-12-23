@@ -47,7 +47,6 @@ defmodule GearedWeb.ContextLive do
   defp load(socket) do
     %{range: range, access: access} = socket.assigns
     filters = DateRange.filters(range, access)
-    range_query = DateRange.query(range)
 
     by_type = Analytics.cost_by_type(filters)
     type_total = by_type |> Map.values() |> Enum.sum_by(&(&1 || 0))
@@ -66,9 +65,7 @@ defmodule GearedWeb.ContextLive do
       type_total: type_total,
       tools: Analytics.context_by_tool(filters) |> Enum.take(12)
     )
-    |> assign_async(:findings, fn ->
-      {:ok, %{findings: Leverage.area_findings(filters, ["/context"], range_query)}}
-    end)
+    |> Leverage.assign_findings(filters, ["/context"])
   end
 
   @impl true
@@ -155,6 +152,12 @@ defmodule GearedWeb.ContextLive do
             <.savings savings={@savings} thresholds={@thresholds} />
           </.card>
         </:loading>
+        <:failed>
+          <.card id="trim" title="What to change">
+            <p>Geared could not load the findings.</p>
+            <.savings savings={@savings} thresholds={@thresholds} />
+          </.card>
+        </:failed>
         <Leverage.trim here={@range.path} findings={findings} title="What to change">
           <:detail :let={f}>
             <.saving :if={f[:savings]} rule={f.savings} thresholds={@thresholds} />

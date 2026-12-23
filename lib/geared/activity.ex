@@ -76,6 +76,9 @@ defmodule Geared.Activity do
   transaction.
   """
   def insert(schema, rows) do
+    returning =
+      if schema == Event, do: [:id, :session_id, :time, :kind], else: [:id, :session_id, :time]
+
     {:ok, count} =
       Repo.transaction(fn ->
         inserted =
@@ -89,7 +92,7 @@ defmodule Geared.Activity do
             {_, inserted} =
               Repo.insert_all(schema, chunk,
                 on_conflict: :nothing,
-                returning: [:id, :session_id, :time]
+                returning: returning
               )
 
             inserted
@@ -152,13 +155,31 @@ defmodule Geared.Activity do
   `{agent, source}`.
   """
   def last_seen do
-    from(e in Event,
-      where: not is_nil(e.agent),
-      group_by: [e.agent, e.source],
-      select: {{e.agent, e.source}, max(e.time)}
-    )
-    |> Repo.all()
-    |> Map.new()
+    # Walk the index backwards. Each lookup skips the previous pair and
+    # starts at the newest event of the next pair.
+    result =
+      Repo.query!("""
+      WITH RECURSIVE latest AS (
+        (SELECT agent, source, time
+         FROM events
+         WHERE agent IS NOT NULL
+         ORDER BY agent DESC, source DESC, time DESC
+         LIMIT 1)
+        UNION ALL
+        SELECT e.*
+        FROM latest l
+        CROSS JOIN LATERAL (
+          SELECT agent, source, time
+          FROM events
+          WHERE agent IS NOT NULL AND (agent, source) < (l.agent, l.source)
+          ORDER BY agent DESC, source DESC, time DESC
+          LIMIT 1
+        ) e
+      )
+      SELECT agent, source, time AT TIME ZONE 'UTC' FROM latest
+      """)
+
+    Map.new(result.rows, fn [agent, source, time] -> {{agent, source}, time} end)
   end
 
   @doc """

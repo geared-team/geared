@@ -8,15 +8,33 @@ defmodule GearedWeb.Leverage do
 
   use GearedWeb, :html
 
-  alias Geared.Analytics
+  require Phoenix.LiveView
+
+  alias Geared.Analytics.FindingReport
+  alias GearedWeb.DateRange
+
+  def assign_findings(socket, filters, paths) do
+    scope = socket.assigns.current_scope
+    query = DateRange.query(socket.assigns.range)
+
+    Phoenix.LiveView.assign_async(
+      socket,
+      :findings,
+      fn ->
+        with {:ok, findings} <- FindingReport.load(scope, filters) do
+          {:ok, %{findings: area_findings(findings, paths, query)}}
+        end
+      end,
+      reset: true
+    )
+  end
 
   @doc """
   The findings of the area of a page: the trim findings whose link opens
   one of `paths`, with links that open the window of `range_query`.
   """
-  def area_findings(filters, paths, range_query) do
-    filters
-    |> Analytics.findings()
+  def area_findings(findings, paths, range_query) do
+    findings
     |> Enum.filter(&(URI.parse(&1.link).path in paths))
     |> Enum.map(&with_range(&1, range_query))
   end

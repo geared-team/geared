@@ -380,7 +380,6 @@ defmodule GearedWeb.DashboardLive do
     now = DateTime.utc_now()
     filters = DateRange.filters(range, access, now: now)
     days = DateRange.days(range, now: now)
-    range_query = DateRange.query(range)
 
     bucket =
       cond do
@@ -425,9 +424,7 @@ defmodule GearedWeb.DashboardLive do
       spikes = Analytics.Burn.spike_days(filters, agent: :keep)
       {:ok, %{spike: Enum.max_by(spikes, & &1.cost, fn -> nil end)}}
     end)
-    |> assign_async(:findings, fn ->
-      {:ok, %{findings: Leverage.area_findings(filters, ["/spend", "/waste"], range_query)}}
-    end)
+    |> Leverage.assign_findings(filters, ["/spend", "/waste"])
     # Cursor sends cost only through OpenTelemetry, on the Enterprise plan.
     |> assign_async(:cursor_gap, fn ->
       cursor? = "cursor" in agents and filters[:agent] in [nil, "cursor"]
@@ -609,6 +606,11 @@ defmodule GearedWeb.DashboardLive do
             <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
           </.card>
         </:loading>
+        <:failed>
+          <.card id="trim" title="What to change">
+            <p>Geared could not load the findings.</p>
+          </.card>
+        </:failed>
         <Leverage.trim here={@range.path} findings={findings} title="What to change" />
       </.async_result>
 

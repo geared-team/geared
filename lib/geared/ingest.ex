@@ -188,10 +188,19 @@ defmodule Geared.Ingest do
     rows = items |> Enum.flat_map(& &1.rows) |> put_session_teams()
     count = Activity.insert(Event, rows)
 
-    Repo.insert_all("session_skills", Enum.flat_map(items, & &1.skills),
-      on_conflict: :nothing,
-      conflict_target: [:session_id, :list]
-    )
+    {_, lists} =
+      Repo.insert_all("session_skills", Enum.flat_map(items, & &1.skills),
+        on_conflict: :nothing,
+        conflict_target: [:session_id, :list],
+        returning: [:session_id, :time]
+      )
+
+    changes =
+      for %{session_id: id, time: time} <- lists || [] do
+        %{session_id: id, time: DateTime.from_naive!(time, "Etc/UTC"), kind: "skill_list"}
+      end
+
+    Geared.Rollups.enqueue_inserted(changes, [])
 
     insert_contexts(Enum.flat_map(items, & &1.contexts))
     count

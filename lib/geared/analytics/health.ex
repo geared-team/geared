@@ -331,21 +331,19 @@ defmodule Geared.Analytics.Health do
   Rebuild the hours from the UTC hour `since` for the given sessions.
   The rollup worker calls this function inside its refresh transaction.
   """
-  def refresh([], _since), do: :ok
-
-  def refresh(ids, since) do
+  def refresh(ids, since, until \\ nil) do
     Repo.query!(
-      "DELETE FROM session_hour_health WHERE session_id = ANY($1) AND hour >= $2",
-      [ids, since],
+      "DELETE FROM session_hour_health WHERE session_id = ANY($1) AND hour >= $2 AND hour < coalesce($3::timestamp, 'infinity')",
+      [ids, since, until],
       timeout: :infinity
     )
 
     Repo.query!(
       """
       INSERT INTO session_hour_health (#{@columns})
-      #{hours("session_id = ANY($1) AND time >= $2", nil)}
+      #{hours("session_id = ANY($1) AND time >= $2 AND time < coalesce($3::timestamp, 'infinity')", nil)}
       """,
-      [ids, since],
+      [ids, since, until],
       timeout: :infinity
     )
 

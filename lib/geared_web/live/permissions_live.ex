@@ -90,10 +90,7 @@ defmodule GearedWeb.PermissionsLive do
           &(&1.agent == "claude_code" and &1.tool == "Bash" and is_nil(&1.command))
         )
     )
-    |> assign_async(:findings, fn ->
-      {:ok,
-       %{findings: Leverage.area_findings(filters, ["/permissions"], DateRange.query(range))}}
-    end)
+    |> Leverage.assign_findings(filters, ["/permissions"])
   end
 
   defp totals(rows) do
@@ -159,6 +156,11 @@ defmodule GearedWeb.PermissionsLive do
             <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
           </.card>
         </:loading>
+        <:failed>
+          <.card id="trim" title="What to change">
+            <p>Geared could not load the findings.</p>
+          </.card>
+        </:failed>
         <Leverage.trim here={@range.path} findings={findings} title="What to change" />
       </.async_result>
 
