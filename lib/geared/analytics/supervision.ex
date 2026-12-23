@@ -146,6 +146,8 @@ defmodule Geared.Analytics.Supervision do
   # the highest number of turns that overlap for at least one minute. A day
   # with a turn has a peak of at least 1. Turns that only touch do not
   # overlap.
+  # The array keeps PostgreSQL from estimating 1,000 days per turn.
+  # Between two endpoints, any positive session count contributes time once.
   defp days(filters, tz) do
     Rollups.all(
       "session_turns",
@@ -156,25 +158,24 @@ defmodule Geared.Analytics.Supervision do
           (least(ended_at, $2) AT TIME ZONE 'UTC') AT TIME ZONE $9 AS f
         FROM rows WHERE interactive AND person IS NOT NULL AND ended_at >= $1
       ), p AS (
-        SELECT person, s::date AS date, s, f FROM t
-        WHERE date_trunc('day', s) = date_trunc('day', CASE WHEN f > s THEN f - interval '1 microsecond' ELSE s END)
+        SELECT person, s::date AS date, s, least(greatest(s, f), s::date + 1) AS f
+        FROM t
         UNION ALL
-        SELECT person, day::date, greatest(s, day), least(f, day + interval '1 day')
-        FROM t, generate_series(date_trunc('day', s), date_trunc('day', f - interval '1 microsecond'), interval '1 day') AS day
-        WHERE date_trunc('day', s) < date_trunc('day', f - interval '1 microsecond')
+        SELECT person, day::date, day, least(f, day + interval '1 day')
+        FROM t CROSS JOIN LATERAL unnest(ARRAY(
+          SELECT generate_series((s::date + 1)::timestamp, f - interval '1 microsecond', interval '1 day')
+        )) AS day
+        WHERE f > s::date + 1
       ), ev AS (
         SELECT person, date, s AS t, 1 AS d FROM p UNION ALL SELECT person, date, f, -1 FROM p
       ), run AS (
         SELECT person, date, t, sum(d) OVER w AS n, lead(t) OVER w AS next FROM ev
         WINDOW w AS (PARTITION BY person, date ORDER BY t, d ROWS UNBOUNDED PRECEDING)
-      ), peaks AS (
-        SELECT person, date,
-          greatest(1, max(n) FILTER (WHERE next - t >= interval '#{@together} seconds')) AS peak
-        FROM run GROUP BY person, date
       )
-      SELECT a.person, a.date, a.seconds AS active, peaks.peak
-      FROM (#{Timing.union_seconds("SELECT person, date, s, f FROM p", ["person", "date"])}) a
-      JOIN peaks ON peaks.person = a.person AND peaks.date = a.date
+      SELECT person, date,
+        sum(CASE WHEN n > 0 THEN extract(epoch FROM next - t) ELSE 0 END) AS active,
+        greatest(1, max(n) FILTER (WHERE next - t >= interval '#{@together} seconds')) AS peak
+      FROM run GROUP BY person, date
       """,
       [tz]
     )

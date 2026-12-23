@@ -81,6 +81,7 @@ defmodule Geared.Analytics.SupervisionTest do
       # A turn is cut at local midnight.
       turn("m1", "cut@acme.com", at.(~N[2026-11-18 23:50:00]), at.(~N[2026-11-19 00:20:00]))
       turn("m2", "edge@acme.com", at.(~N[2026-11-18 22:00:00]), at.(~N[2026-11-19 00:00:00]))
+      turn("m3", "multi@acme.com", at.(~N[2026-11-18 23:30:00]), at.(~N[2026-11-20 00:30:00]))
 
       # Turns must overlap for a minute, and turns that only touch do not
       # overlap. Three turns can overlap.
@@ -93,6 +94,7 @@ defmodule Geared.Analytics.SupervisionTest do
       turn("t3", "three@acme.com", at.(~N[2026-11-18 09:00:00]), at.(~N[2026-11-18 10:00:00]))
       turn("t4", "three@acme.com", at.(~N[2026-11-18 09:30:00]), at.(~N[2026-11-18 11:00:00]))
       turn("t5", "three@acme.com", at.(~N[2026-11-18 09:45:00]), at.(~N[2026-11-18 09:50:00]))
+      turn("t6", "three@acme.com", at.(~N[2026-11-18 12:00:00]), at.(~N[2026-11-18 12:30:00]))
       turn("z1", "zero@acme.com", at.(~N[2026-11-18 09:00:00]), at.(~N[2026-11-18 09:00:00]))
 
       # Working hours are 8:00 to 19:00 from Monday to Friday.
@@ -119,10 +121,14 @@ defmodule Geared.Analytics.SupervisionTest do
       assert %{days: 2, max_peak: 1} = rows["cut@acme.com"]
       assert_in_delta rows["cut@acme.com"].agent_hours, 0.5, 0.001
       assert %{days: 1} = rows["edge@acme.com"]
+      assert %{days: 3, max_peak: 1} = rows["multi@acme.com"]
+      assert_in_delta rows["multi@acme.com"].agent_hours, 25, 0.001
       assert %{max_peak: 1} = rows["short@acme.com"]
       assert %{max_peak: 2} = rows["minute@acme.com"]
       assert %{max_peak: 1} = rows["touch@acme.com"]
       assert %{max_peak: 3} = rows["three@acme.com"]
+      assert_in_delta rows["three@acme.com"].agent_hours, 2.5, 0.001
+      assert rows["zero@acme.com"].agent_hours == 0
       assert %{days: 1, max_peak: 1} = rows["zero@acme.com"]
       assert %{after_hours: 3, sessions: 5} = rows["hours@acme.com"]
     end
