@@ -98,10 +98,9 @@ defmodule GearedWeb.Anatomy do
       <GearedWeb.Charts.switch id={@id} label="The session on one time axis">
         <:chart>
           <GearedWeb.Charts.axes x="Time from session start" y="Activity type" />
-          <svg
-            viewBox={"0 0 #{@width} #{@height}"}
-            class="h-auto w-full"
-            role="img"
+          <GearedWeb.Charts.plot
+            width={@width}
+            height={@height}
             aria-label="The session on one time axis, with a lane for each kind of activity. The Table switch shows every mark."
           >
             <g :for={{tx, label} <- @ticks}>
@@ -165,7 +164,7 @@ defmodule GearedWeb.Anatomy do
                 />
               </g>
             </g>
-          </svg>
+          </GearedWeb.Charts.plot>
         </:chart>
         <:table>
           <thead>

@@ -14,6 +14,25 @@ defmodule GearedWeb.LayoutsTest do
 
   defp admin(conn), do: log_in_user(conn, user_fixture(role: "admin"))
 
+  test "the collapsed date bar shows late events and pending summaries together", %{conn: conn} do
+    yesterday = DateTime.add(DateTime.utc_now(), -1, :day) |> DateTime.to_unix(:nanosecond)
+    path = ["resourceLogs", Access.at(0), "scopeLogs", Access.at(0), "logRecords", Access.at(0)]
+
+    Geared.Ingest.ingest(
+      "logs",
+      put_in(request_log("old"), path ++ ["timeUnixNano"], "#{yesterday}")
+    )
+
+    {:ok, view, _} = live(admin(conn), ~p"/spend")
+    assert has_element?(view, "#range-status-toggle[aria-expanded=false]", "Data is late")
+    assert has_element?(view, "#range-status-toggle", "Updates pending")
+
+    Geared.Ingest.ingest("logs", request_log("new"))
+    render_patch(view, ~p"/spend?range=7d")
+    refute has_element?(view, "#range-status-toggle", "Data is late")
+    assert has_element?(view, "#range-status-toggle", "Updates pending")
+  end
+
   test "the menu keeps the range and the page filters of the URL, not the dimensions", %{
     conn: conn
   } do

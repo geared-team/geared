@@ -425,7 +425,7 @@ defmodule GearedWeb.PeopleLive do
         </div>
       </.card>
 
-      <div class="grid items-start gap-3 lg:grid-cols-2">
+      <div class="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(34rem,1.3fr)]">
         <.card id="weekly" title="Active people per week">
           <.empty :if={Enum.all?(Map.values(@weekly), &(&1 == 0))} range={@range}>
             Nobody was active in this range.
@@ -452,10 +452,14 @@ defmodule GearedWeb.PeopleLive do
           title={"Adoption stages#{if @teams?, do: " by team"}: #{DateRange.trailing(@range, Stages.window_text())}"}
         >
           <div class="overflow-x-auto">
-            <table class="w-full text-sm">
+            <table
+              id="habit-table"
+              phx-hook="MobileTable"
+              class="w-full text-sm [&_th]:pr-2 [&_td]:pr-2"
+            >
               <thead>
                 <tr>
-                  <.th :if={@teams?}>Team</.th>
+                  <.th>{if @teams?, do: "Team", else: "Group"}</.th>
                   <.th :for={stage <- Stages.stages()} numeric>{Stages.label(stage)}</.th>
                   <.th :if={@teams?} numeric>Coverage</.th>
                 </tr>
@@ -466,7 +470,9 @@ defmodule GearedWeb.PeopleLive do
                   id={"habit-#{t.team || "none"}"}
                   class="border-t border-border"
                 >
-                  <td :if={@teams?} class="py-2.5 pr-4 text-sm">{team_label(t.team)}</td>
+                  <td class="py-2.5 pr-4 text-sm">
+                    {if @teams?, do: team_label(t.team), else: "Selection"}
+                  </td>
                   <td :for={stage <- Stages.stages()} class="py-2.5 pr-4 text-right tabular-nums">
                     <.link
                       :if={t.stages[stage] > 0}

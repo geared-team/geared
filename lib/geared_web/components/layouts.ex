@@ -322,7 +322,7 @@ defmodule GearedWeb.Layouts do
 
       <div id="page" class="min-w-0 flex-1">
         <header id="top" class="sticky top-0 z-30 bg-background/80 backdrop-blur">
-          <div class="flex items-center gap-2 border-b border-border px-4 py-2 lg:hidden">
+          <div class="mobile-nav flex items-center gap-2 border-b border-border px-4 py-2 lg:hidden">
             <button
               :if={@current_scope}
               id="nav-menu-button"
@@ -587,16 +587,52 @@ defmodule GearedWeb.Layouts do
   attr :range, :map, required: true
 
   defp range_row(assigns) do
+    events = GearedWeb.DateRange.events(assigns.range)
+    summaries = assigns.range.summaries
+
+    assigns =
+      assign(assigns,
+        events: events,
+        late: events && events.late,
+        pending: summaries && summaries.pending?
+      )
+
     ~H"""
     <div id="range-row" class="border-b border-border">
-      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 sm:px-6 lg:px-8">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 px-4 pt-1.5 sm:gap-y-1 sm:px-6 sm:py-2 lg:px-8">
         <.date_range range={@range} />
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>{Geared.Analytics.timezone()}</span>
-          <GearedWeb.Freshness.events_line
-            :if={GearedWeb.DateRange.events(@range)}
-            data={GearedWeb.DateRange.events(@range)}
+        <button
+          id="range-status-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="range-status"
+          phx-click={JS.toggle_attribute({"aria-expanded", "true", "false"})}
+          class={[
+            "peer group flex min-h-8 w-full items-center justify-center gap-1 rounded-md text-xs font-medium hover:bg-muted sm:hidden",
+            if(@late || @pending, do: "text-warning", else: "text-muted-foreground")
+          ]}
+        >
+          <span role="status">
+            <%= if @late || @pending do %>
+              <.icon name="hero-exclamation-triangle-micro" class="size-3.5 align-text-bottom" />
+              <span :if={@late}>Data is late</span>
+              <span :if={@late && @pending}>·</span>
+              <span :if={@pending}>Updates pending</span>
+            <% else %>
+              Data status
+            <% end %>
+          </span>
+          <.icon
+            name="hero-chevron-down-micro"
+            class="size-4 shrink-0 transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none"
           />
+        </button>
+        <div
+          id="range-status"
+          class="hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground peer-aria-expanded:flex max-sm:w-full max-sm:pb-2 sm:flex"
+        >
+          <span>{Geared.Analytics.timezone()}</span>
+          <GearedWeb.Freshness.events_line :if={@events} data={@events} />
           <span :if={@range.summaries} id="summary-status" role="status">
             <%= if @range.summaries.refreshed_at do %>
               Last summary refresh
@@ -607,7 +643,7 @@ defmodule GearedWeb.Layouts do
               No summary refresh yet
             <% end %>
             <span
-              :if={@range.summaries.pending?}
+              :if={@pending}
               id="summary-pending"
               class="font-medium text-warning"
             >

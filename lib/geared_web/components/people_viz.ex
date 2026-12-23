@@ -65,7 +65,7 @@ defmodule GearedWeb.PeopleViz do
     <GearedWeb.Charts.switch id={@id} label={@label}>
       <:chart>
         <GearedWeb.Charts.axes x="Week ending" y={String.replace_suffix(@label, " week by week", "")} />
-        <svg id={@id} viewBox={"0 0 #{@w} #{@h}"} class="h-auto w-full" role="img" aria-label={@label}>
+        <GearedWeb.Charts.plot id={@id} width={@w} height={@h} aria-label={@label}>
           <g :for={{v, y} <- @yticks}>
             <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
             <text x={@l - 6} y={y + 3} text-anchor="end" font-size="10" class="fill-muted-foreground">
@@ -115,7 +115,7 @@ defmodule GearedWeb.PeopleViz do
           >
             {@format.(@last.value)}
           </text>
-        </svg>
+        </GearedWeb.Charts.plot>
       </:chart>
       <:table>
         <thead>
@@ -211,11 +211,12 @@ defmodule GearedWeb.PeopleViz do
 
     ~H"""
     <figure id={@id} class="space-y-2" phx-hook="ChartTip" tabindex="0" aria-label={@label}>
+      <GearedWeb.Charts.close_chart label={@label} />
+      <div class="flex justify-end"><GearedWeb.Charts.expand id={@id} /></div>
       <GearedWeb.Charts.axes x="Time" y={@label} />
-      <svg
-        viewBox={"0 0 #{@w} #{@h}"}
-        class="h-auto w-full"
-        role="img"
+      <GearedWeb.Charts.plot
+        width={@w}
+        height={@h}
         aria-label={"#{@label}. The table view below has the values."}
       >
         <g :for={{v, y} <- @yticks}>
@@ -256,7 +257,7 @@ defmodule GearedWeb.PeopleViz do
         >
           <title>{@bucket_label.(c.bucket)}&#10;{c.title}</title>
         </rect>
-      </svg>
+      </GearedWeb.Charts.plot>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span :for={layer <- Enum.reverse(@layers)} class="inline-flex items-center gap-1.5">
           <span class="inline-block size-2.5 rounded-sm" style={"background: #{layer.color}"} />
@@ -444,80 +445,30 @@ defmodule GearedWeb.PeopleViz do
   attr :grid, :map, required: true, doc: "from `week_grid/3`"
 
   def week_grid(assigns) do
-    {left, top, cell, gap} = {44, 18, 30, 2}
-
-    peak =
-      case assigns.grid.peak,
-        do: (
-          nil -> 1
-          {_, _, v} -> v
-        )
-
-    cells =
-      for day <- 1..7, hour <- 0..23 do
-        v = Map.get(assigns.grid.cells, {day, hour}, 0)
-
-        %{
-          x: left + hour * (cell + gap),
-          y: top + (day - 1) * (22 + gap),
-          v: v,
-          opacity: if(v > 0, do: Float.round(0.12 + 0.88 * v / peak, 2)),
-          title: "#{day_name(day)} #{hour}h: #{one(v)} active people on average"
-        }
-      end
-
-    assigns =
-      assign(assigns,
-        cells: cells,
-        cell: cell,
-        width: left + 24 * (cell + gap),
-        height: top + 7 * 24 + 4,
-        left: left,
-        top: top,
-        rows: Enum.map(1..7, &{&1, String.slice(day_name(&1), 0, 3), top + (&1 - 1) * 24 + 15}),
-        hours: for(h <- 0..23//3, do: {h, left + h * (cell + gap) + cell / 2})
-      )
+    peak = if assigns.grid.peak, do: elem(assigns.grid.peak, 2), else: 1
+    assigns = assign(assigns, peak: peak)
 
     ~H"""
     <div id={@id}>
-      <GearedWeb.Charts.switch id={@id}>
+      <GearedWeb.Charts.switch id={@id} label="Active people by weekday and hour">
         <:chart>
           <GearedWeb.Charts.axes x="Hour of day" y="Day of week" />
-          <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
-            <text
-              :for={{h, hx} <- @hours}
-              x={hx}
-              y={@top - 6}
-              text-anchor="middle"
-              font-size="9"
-              class="fill-muted-foreground"
-            >
-              {h}h
-            </text>
-            <text
-              :for={{_day, label, ty} <- @rows}
-              x={@left - 8}
-              y={ty}
-              text-anchor="end"
-              font-size="10"
-              class="fill-muted-foreground"
-            >
-              {label}
-            </text>
-            <rect
-              :for={c <- @cells}
-              x={c.x}
-              y={c.y}
-              width={@cell}
-              height="22"
-              rx="3"
-              class={if c.opacity, do: "stroke-card", else: "fill-muted"}
-              style={c.opacity && "fill: var(--chart-2); fill-opacity: #{c.opacity}"}
-              data-step
-            >
-              <title>{c.title}</title>
-            </rect>
-          </svg>
+          <div class="week-heatmap text-xs text-muted-foreground">
+            <span></span>
+            <span :for={hour <- 0..23//3} class="col-span-3">{hour}h</span>
+            <%= for day <- 1..7 do %>
+              <span class="self-center">{String.slice(day_name(day), 0, 3)}</span>
+              <%= for hour <- 0..23 do %>
+                <% value = Map.get(@grid.cells, {day, hour}, 0) %>
+                <div
+                  class={["rounded-sm", if(value > 0, do: "bg-chart-2", else: "bg-muted")]}
+                  style={value > 0 && "opacity: #{Float.round(0.12 + 0.88 * value / @peak, 2)}"}
+                  data-tip={"#{day_name(day)} #{hour}h: #{one(value)} active people on average"}
+                  data-step
+                />
+              <% end %>
+            <% end %>
+          </div>
         </:chart>
         <:table>
           <thead>

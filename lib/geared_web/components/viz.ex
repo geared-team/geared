@@ -69,10 +69,9 @@ defmodule GearedWeb.Viz do
           <p class="mb-2 text-xs font-medium">
             {Enum.map_join(@chart.columns, " → ", & &1.name)} · Band width shows the amount.
           </p>
-          <svg
-            viewBox={"0 0 #{@w} #{@h}"}
-            class="h-auto w-full"
-            role="img"
+          <GearedWeb.Charts.plot
+            width={@w}
+            height={@h}
             aria-label={"#{@label}. The Table switch shows the values."}
           >
             <path
@@ -109,7 +108,7 @@ defmodule GearedWeb.Viz do
               </a>
               <.sankey_label :if={!l.href} l={l} node_w={@node_w} format={@format} />
             </g>
-          </svg>
+          </GearedWeb.Charts.plot>
           <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>
               <span class="mr-1 inline-block size-2.5 rounded-sm align-middle bg-muted-foreground" />Other

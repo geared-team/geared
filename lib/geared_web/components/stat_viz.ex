@@ -77,10 +77,9 @@ defmodule GearedWeb.StatViz do
       <GearedWeb.Charts.switch id={@id} label={"#{@metric.label} by week"}>
         <:chart>
           <GearedWeb.Charts.axes x="Week relative to the change" y={@metric.label} />
-          <svg
-            viewBox={"0 0 #{@w} #{@h}"}
-            class="h-auto w-full"
-            role="img"
+          <GearedWeb.Charts.plot
+            width={@w}
+            height={@h}
             aria-label={"#{@metric.label} by week. The Table switch shows the values."}
           >
             <g :for={{v, y} <- @yticks}>
@@ -186,7 +185,7 @@ defmodule GearedWeb.StatViz do
                 <title>Teams with the change, week {week_label(p.week)}: {@format.(p.v)}</title>
               </circle>
             </g>
-          </svg>
+          </GearedWeb.Charts.plot>
           <svg
             :if={@strip}
             viewBox={"0 0 #{@w} 34"}
@@ -342,11 +341,12 @@ defmodule GearedWeb.StatViz do
 
     ~H"""
     <figure id={@id} class="max-w-4xl space-y-2" phx-hook="ChartTip" tabindex="0" aria-label={@label}>
+      <GearedWeb.Charts.close_chart label={@label} />
+      <div class="flex justify-end"><GearedWeb.Charts.expand id={@id} /></div>
       <GearedWeb.Charts.axes x={@x_label} y={@y_label} />
-      <svg
-        viewBox={"0 0 #{@w} #{@h}"}
-        class="h-auto w-full"
-        role="img"
+      <GearedWeb.Charts.plot
+        width={@w}
+        height={@h}
         aria-label={"#{@label}. The table view below has the values."}
       >
         <g :for={{v, y} <- @yticks}>
@@ -407,7 +407,7 @@ defmodule GearedWeb.StatViz do
             <title>{d.title}</title>
           </circle>
         </g>
-      </svg>
+      </GearedWeb.Charts.plot>
       <details id={"#{@id}-table"} class="text-xs">
         <summary class="cursor-pointer text-muted-foreground hover:text-foreground">
           Table view

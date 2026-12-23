@@ -18,7 +18,7 @@ defmodule GearedWeb.Supervision do
   def table(assigns) do
     ~H"""
     <div class="overflow-x-auto">
-      <table id={@id} class="w-full text-sm">
+      <table id={@id} phx-hook="MobileTable" class="w-full text-sm">
         <thead>
           <tr>
             <.th>{@first}</.th>
@@ -39,6 +39,11 @@ defmodule GearedWeb.Supervision do
             class={["border-t border-border", total && "bg-muted/40 font-semibold"]}
           >
             <td class="py-2.5 pr-4 text-sm">
+              <GearedWeb.Table.mobile_toggle
+                :if={r}
+                id={"#{@id}-#{if total, do: "team", else: "person"}-#{URI.encode(label)}-details"}
+                label={label}
+              />
               <.link :if={link} navigate={link} class="hover:text-accent-ink">{label}</.link>
               <span :if={!link}>{label}</span>
             </td>
@@ -46,8 +51,8 @@ defmodule GearedWeb.Supervision do
               <td class="py-2.5 pr-4 text-right tabular-nums">
                 {r.median_peak || "–"} / {r.max_peak || "–"}
               </td>
-              <td class="py-2.5 pr-4 text-right tabular-nums">{hours(r.agent_hours)}</td>
-              <td class="py-2.5 pr-4 text-right tabular-nums">{hours(r.human_hours)}</td>
+              <td data-summary class="py-2.5 pr-4 text-right tabular-nums">{hours(r.agent_hours)}</td>
+              <td data-summary class="py-2.5 pr-4 text-right tabular-nums">{hours(r.human_hours)}</td>
               <td class="py-2.5 pr-4 text-right tabular-nums text-muted-foreground">
                 {hours(r.keyboard_hours)}
               </td>

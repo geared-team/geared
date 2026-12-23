@@ -884,7 +884,7 @@ defmodule GearedWeb.ToolsetLive do
   defp loads(assigns) do
     ~H"""
     <div class="overflow-x-auto">
-      <table id="skill-loads-table" class="w-full text-sm">
+      <table id="skill-loads-table" phx-hook="MobileTable" class="w-full text-sm">
         <thead>
           <tr>
             <.th>Skill</.th>
@@ -899,9 +899,15 @@ defmodule GearedWeb.ToolsetLive do
             id={"skill-loads-#{dom(s.skill || "unnamed")}"}
             class="border-t border-border"
           >
-            <td class="py-2.5 pr-4 text-sm">{s.skill || "skill with no name in the data"}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{s.loads}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{s.sessions}</td>
+            <td class="py-2.5 pr-4 text-sm">
+              <Table.mobile_toggle
+                id={"skill-loads-#{dom(s.skill || "unnamed")}-details"}
+                label={s.skill || "skill with no name in the data"}
+              />
+              {s.skill || "skill with no name in the data"}
+            </td>
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">{s.loads}</td>
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">{s.sessions}</td>
             <td class={[
               "py-2.5 text-right tabular-nums",
               !s.tokens_per_load && "text-muted-foreground"
@@ -958,11 +964,16 @@ defmodule GearedWeb.ToolsetLive do
   defp tool_table(assigns) do
     ~H"""
     <div class="overflow-x-auto">
-      <table id={@id} class="w-full min-w-[860px] text-sm">
+      <table id={@id} phx-hook="MobileTable" class="w-full min-w-[860px] text-sm">
         <thead>
           <tr>
             <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
-            <.th>Trend<GearedWeb.Charts.axes x={String.capitalize(bucket(@bucket))} y="Calls" /></.th>
+            <.th>
+              <span data-column-label={"Calls per #{bucket(@bucket)}"}>Trend</span><GearedWeb.Charts.axes
+                x={String.capitalize(bucket(@bucket))}
+                y="Calls"
+              />
+            </.th>
           </tr>
         </thead>
         <tbody class="text-xs">
@@ -972,7 +983,10 @@ defmodule GearedWeb.ToolsetLive do
             class="border-t border-border transition-colors hover:bg-muted"
           >
             <%= if @kind == "mcp" do %>
-              <td class="py-2.5 pr-4 font-medium">{row.server}</td>
+              <td class="py-2.5 pr-4 font-medium">
+                <Table.mobile_toggle id={"#{@id}-#{dom(row)}-details"} label={row.server} />
+                {row.server}
+              </td>
               <td class="py-2.5 pr-4 text-right tabular-nums">{row.tools}</td>
               <td class="py-2.5 pr-4 text-right tabular-nums">
                 <span
@@ -1013,10 +1027,13 @@ defmodule GearedWeb.ToolsetLive do
                 <span :if={row.connect_failures == 0}>0</span>
               </td>
             <% else %>
-              <td class="py-2.5 pr-4 font-medium">{row.tool}</td>
+              <td class="py-2.5 pr-4 font-medium">
+                <Table.mobile_toggle id={"#{@id}-#{dom(row)}-details"} label={row.tool} />
+                {row.tool}
+              </td>
               <td class="py-2.5 pr-4 text-muted-foreground">{row.server || "–"}</td>
             <% end %>
-            <td class="py-2.5 pr-4 text-right tabular-nums">
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">
               <.link
                 id={"#{@id}-#{dom(row)}-calls"}
                 navigate={Filters.path(@range, @access, "/sessions", dim(row))}
@@ -1025,7 +1042,7 @@ defmodule GearedWeb.ToolsetLive do
                 {Table.count(row.calls)}
               </.link>
             </td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">
               <.link
                 :if={row.failures > 0}
                 id={"#{@id}-#{dom(row)}-failures"}
@@ -1121,7 +1138,7 @@ defmodule GearedWeb.ToolsetLive do
   defp skill_table(assigns) do
     ~H"""
     <div class="overflow-x-auto">
-      <table id={@id} class="w-full min-w-[860px] text-sm">
+      <table id={@id} phx-hook="MobileTable" class="w-full min-w-[860px] text-sm">
         <thead>
           <tr>
             <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
@@ -1133,7 +1150,10 @@ defmodule GearedWeb.ToolsetLive do
             id={"#{@id}-#{dom(row.name)}"}
             class="border-t border-border transition-colors hover:bg-muted"
           >
-            <td class="py-2.5 pr-4 font-medium">{row.name}</td>
+            <td class="py-2.5 pr-4 font-medium">
+              <Table.mobile_toggle id={"#{@id}-#{dom(row.name)}-details"} label={row.name} />
+              {row.name}
+            </td>
             <td class="py-2.5 pr-4 text-right tabular-nums">
               <.people_count
                 id={"#{@id}-#{dom(row.name)}-installed"}
@@ -1159,7 +1179,7 @@ defmodule GearedWeb.ToolsetLive do
                 Not used
               </span>
             </td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">
               <.link
                 :if={row.sessions > 0}
                 id={"#{@id}-#{dom(row.name)}-sessions"}
@@ -1170,7 +1190,7 @@ defmodule GearedWeb.ToolsetLive do
               </.link>
               <span :if={row.sessions == 0}>0</span>
             </td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.runs)}</td>
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.runs)}</td>
             <td
               id={"#{@id}-#{dom(row.name)}-cost"}
               class={["py-2.5 pr-4 text-right tabular-nums", !row.cost && "text-muted-foreground"]}
@@ -1205,7 +1225,7 @@ defmodule GearedWeb.ToolsetLive do
   defp plugin_table(assigns) do
     ~H"""
     <div class="overflow-x-auto">
-      <table id={@id} class="w-full text-sm">
+      <table id={@id} phx-hook="MobileTable" class="w-full text-sm">
         <thead>
           <tr>
             <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
@@ -1217,9 +1237,14 @@ defmodule GearedWeb.ToolsetLive do
             id={"#{@id}-#{dom(row.name)}"}
             class="border-t border-border transition-colors hover:bg-muted"
           >
-            <td class="py-2.5 pr-4 font-medium">{row.name}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.installed)}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">
+            <td class="py-2.5 pr-4 font-medium">
+              <Table.mobile_toggle id={"#{@id}-#{dom(row.name)}-details"} label={row.name} />
+              {row.name}
+            </td>
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">
+              {Table.count(row.installed)}
+            </td>
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">
               {Table.count(row.used)}
               <span
                 :if={Plugins.unused?(row)}
@@ -1275,7 +1300,7 @@ defmodule GearedWeb.ToolsetLive do
   defp subagent_table(assigns) do
     ~H"""
     <div class="overflow-x-auto">
-      <table id={@id} class="w-full min-w-[860px] text-sm">
+      <table id={@id} phx-hook="MobileTable" class="w-full min-w-[860px] text-sm">
         <thead>
           <tr>
             <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
@@ -1287,8 +1312,14 @@ defmodule GearedWeb.ToolsetLive do
             id={"#{@id}-#{dom(row.agent_type || "none")}"}
             class="border-t border-border transition-colors hover:bg-muted"
           >
-            <td class="py-2.5 pr-4 font-medium">{subagent_name(row)}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">
+            <td class="py-2.5 pr-4 font-medium">
+              <Table.mobile_toggle
+                id={"#{@id}-#{dom(row.agent_type || "none")}-details"}
+                label={subagent_name(row)}
+              />
+              {subagent_name(row)}
+            </td>
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">
               <.link
                 :if={row.sessions > 0 and row.agent_type}
                 navigate={Filters.path(@range, @access, "/sessions", subagent_dims(row))}
@@ -1299,7 +1330,7 @@ defmodule GearedWeb.ToolsetLive do
               <span :if={row.sessions == 0 or !row.agent_type}>{Table.count(row.sessions)}</span>
             </td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.people)}</td>
-            <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.runs)}</td>
+            <td data-summary class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.runs)}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">{Table.count(row.requests)}</td>
             <td class="py-2.5 pr-4 text-right tabular-nums">
               {usd_cell(row.cost)}

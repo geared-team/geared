@@ -149,7 +149,11 @@ defmodule GearedWeb.ChartLive do
             <span>{DateRange.label(@range)}</span>
           </div>
         </div>
-        <div id="chart-visual" phx-hook="ChartTip">
+        <div id="chart-visual" phx-hook="ChartTip" aria-label={@chart.title}>
+          <GearedWeb.Charts.close_chart label={@chart.title} />
+          <div class="chart-page-expand flex justify-end">
+            <GearedWeb.Charts.expand id="chart-visual" />
+          </div>
           <.visual
             component={@component}
             id={@chart_id}

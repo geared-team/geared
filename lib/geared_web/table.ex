@@ -213,6 +213,30 @@ defmodule GearedWeb.Table do
     """
   end
 
+  @doc """
+  Add `phx-hook="MobileTable"` to a table with an ID and one header row.
+  Put this button in the first cell of each expandable row.
+  Mark the other cells to show when collapsed with `data-summary`.
+  Use `data-wide` for a field that needs both columns.
+  """
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+
+  def mobile_toggle(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      class="mobile-toggle hidden"
+      aria-label={"Details for #{@label}"}
+      aria-expanded="false"
+      phx-click={JS.toggle_attribute({"aria-expanded", "true", "false"})}
+    >
+      <.icon name="hero-chevron-down-micro" class="size-5" />
+    </button>
+    """
+  end
+
   @doc "The row count and the page links, under the table."
   attr :id, :string, required: true
   attr :table, __MODULE__, required: true
@@ -333,7 +357,10 @@ defmodule GearedWeb.Table do
           const text = (cell) =>
             (cell.tagName === "TH" ? cell.textContent : cell.innerText)
               .replace(/\s+/g, " ").trim().replace(/\|/g, "\\|")
+          // Read innerText with all fields visible, including block separators.
+          table.setAttribute("data-copying", "")
           const rows = [...table.querySelectorAll("tr")].map((tr) => [...tr.cells].map(text))
+          table.removeAttribute("data-copying")
           const line = (cells) => `| ${cells.join(" | ")} |`
           const [head, ...body] = rows
           return [line(head), line(head.map(() => "---")), ...body.map(line)].join("\n")

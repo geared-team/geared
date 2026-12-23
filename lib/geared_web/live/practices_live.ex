@@ -380,23 +380,25 @@ defmodule GearedWeb.PracticesLive do
       )
 
     ~H"""
-    <div id={@id} class="space-y-1">
+    <div id={@id} class="@container space-y-1 [overflow-wrap:anywhere]">
       <div
         :if={@shown != []}
-        class="grid grid-cols-[minmax(8rem,14rem)_1fr_minmax(7rem,12rem)] gap-x-4 text-[11px] text-muted-foreground"
+        class="grid @2xl:grid-cols-[14rem_1fr_12rem] gap-x-4 text-[11px] text-muted-foreground"
       >
-        <span />
-        <div class="flex justify-between tabular-nums">
-          <span>{axis(-@reach, @rate)}</span><span>0</span><span>{axis(@reach, @rate)}</span>
+        <span class="hidden @2xl:block" />
+        <div class="grid grid-cols-3 tabular-nums">
+          <span>{axis(-@reach, @rate)}</span>
+          <span class="text-center">0</span>
+          <span class="text-right">{axis(@reach, @rate)}</span>
         </div>
-        <span />
+        <span class="hidden @2xl:block" />
       </div>
       <div
         :for={row <- @shown}
         id={"difference-#{row.key}"}
-        class="grid grid-cols-[minmax(8rem,14rem)_1fr_minmax(7rem,12rem)] items-center gap-x-4 border-t border-border py-2 text-sm"
+        class="grid @2xl:grid-cols-[14rem_1fr_12rem] items-center gap-x-4 border-t border-border py-2 text-sm"
       >
-        <span class="truncate" title={row.label}>{row.label}</span>
+        <span class="@2xl:truncate" title={row.label}>{row.label}</span>
         <.range_bar
           point={row.effects[@metric].difference}
           low={row.effects[@metric].low}
@@ -404,8 +406,9 @@ defmodule GearedWeb.PracticesLive do
           reach={@reach}
           verdict={change(row, @metric).verdict}
         />
-        <span class="text-xs tabular-nums">
+        <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums @2xl:block">
           <.change
+            class="whitespace-normal!"
             id={"effect-#{row.key}-#{@metric}"}
             change={change(row, @metric)}
             title="Difference from the sessions without it"
@@ -421,9 +424,9 @@ defmodule GearedWeb.PracticesLive do
       <div
         :for={row <- @waiting}
         id={"difference-#{row.key}"}
-        class="grid grid-cols-[minmax(8rem,14rem)_1fr] items-center gap-x-4 border-t border-border py-2 text-sm"
+        class="grid items-center @2xl:grid-cols-[14rem_1fr] gap-x-4 border-t border-border py-2 text-sm"
       >
-        <span class="truncate text-muted-foreground" title={row.label}>{row.label}</span>
+        <span class="text-muted-foreground @2xl:truncate" title={row.label}>{row.label}</span>
         <span class="text-xs text-muted-foreground">{waiting_text(row)}</span>
       </div>
       <div :if={@waiting_skills != []} id="waiting-skills" class="border-t border-border py-2">

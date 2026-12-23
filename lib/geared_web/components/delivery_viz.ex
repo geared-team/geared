@@ -411,7 +411,12 @@ defmodule GearedWeb.DeliveryViz do
 
     ~H"""
     <div id={@id}>
-      <.switch id={@id}>
+      <.switch
+        id={@id}
+        label={
+          if @laid.kind == :teams, do: "Merged changes by team", else: "Merged changes by person"
+        }
+      >
         <:chart>
           <GearedWeb.Charts.axes
             x={"Merge time (#{@bucket} intervals)"}
@@ -421,7 +426,7 @@ defmodule GearedWeb.DeliveryViz do
                 else: "Spend (USD) and merges above, people below"
             }
           />
-          <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
+          <GearedWeb.Charts.plot width={@width} height={@height}>
             <g :if={@band}>
               <rect
                 x={elem(@band, 0)}
@@ -620,7 +625,7 @@ defmodule GearedWeb.DeliveryViz do
             >
               {label}
             </text>
-          </svg>
+          </GearedWeb.Charts.plot>
           <div
             id={"#{@id}-sizes"}
             class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
@@ -840,13 +845,13 @@ defmodule GearedWeb.DeliveryViz do
 
     ~H"""
     <div id={@id}>
-      <.switch id={@id}>
+      <.switch id={@id} label="Cost per merged pull request">
         <:chart>
           <GearedWeb.Charts.axes
             x={"Merge time (#{@bucket} intervals)"}
             y="Cost per pull request (USD, log scale)"
           />
-          <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
+          <GearedWeb.Charts.plot width={@width} height={@height}>
             <g :for={{ty, label} <- @y_ticks}>
               <line x1={@left} x2={@plot_right} y1={ty} y2={ty} class="stroke-border" />
               <text
@@ -968,7 +973,7 @@ defmodule GearedWeb.DeliveryViz do
             >
               {label}
             </text>
-          </svg>
+          </GearedWeb.Charts.plot>
         </:chart>
         <:table>
           <thead>

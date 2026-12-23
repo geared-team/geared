@@ -367,7 +367,7 @@ defmodule GearedWeb.DeliveryLive do
 
       <Leverage.trim :if={@findings != []} here={@range.path} findings={@findings} title="What to do" />
 
-      <.card id="baseline" title="Agent and human pull requests">
+      <.card class="@container" id="baseline" title="Agent and human pull requests">
         <.compare
           :if={@o.human.prs > 0}
           agent={@o.agent}
@@ -439,7 +439,7 @@ defmodule GearedWeb.DeliveryLive do
             />
           </div>
           <div class="overflow-x-auto">
-            <table id="pull-request-table" class="w-full text-sm">
+            <table id="pull-request-table" phx-hook="MobileTable" class="w-full text-sm">
               <thead>
                 <tr>
                   <Table.header :for={c <- @columns} column={c} table={@table} range={@range} />
@@ -451,11 +451,15 @@ defmodule GearedWeb.DeliveryLive do
                   class="border-t border-border transition-colors hover:bg-muted"
                 >
                   <td class="max-w-md py-2.5 pr-4">
+                    <Table.mobile_toggle
+                      id={"pr-details-#{row.repo}-#{row.number}"}
+                      label={"#{row.repo}##{row.number}"}
+                    />
                     <a href={row.url} target="_blank" rel="noopener" class="hover:text-accent-ink">
                       <span class="text-xs text-muted-foreground">
                         {row.repo}#{row.number}
                       </span>
-                      <span :if={row.pr} class="block truncate">{row.pr.title}</span>
+                      <span :if={row.pr} class="block md:truncate">{row.pr.title}</span>
                     </a>
                     <span
                       :if={@access.visible == :all}
@@ -471,7 +475,7 @@ defmodule GearedWeb.DeliveryLive do
                     </span>
                   </td>
                   <td class="py-2.5 pr-4">{agent_label(row.agent)}</td>
-                  <td class="py-2.5 pr-4"><.state pr={row.pr} /></td>
+                  <td data-summary class="py-2.5 pr-4"><.state pr={row.pr} /></td>
                   <td class="py-2.5 pr-4 text-xs text-muted-foreground">
                     {ago(row.linked_at)}
                   </td>
@@ -484,7 +488,7 @@ defmodule GearedWeb.DeliveryLive do
                   <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                     {(row.pr && row.pr.deletions) || "–"}
                   </td>
-                  <td class="py-2.5 text-right text-xs tabular-nums">
+                  <td data-summary class="py-2.5 text-right text-xs tabular-nums">
                     {if row.cost, do: usd(row.cost), else: "–"}
                   </td>
                 </tr>
@@ -523,33 +527,31 @@ defmodule GearedWeb.DeliveryLive do
 
   defp compare(assigns) do
     ~H"""
-    <table class="w-full text-sm">
+    <table class="w-full text-sm @max-sm:[&_th]:pr-0">
       <thead>
         <tr>
           <.th>Metric</.th>
           <.th numeric>
-            <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span class="inline-block size-2.5 rounded-sm bg-author-agent" /> Agent, {@agent.prs}
-            </span>
+            <span class="inline-block size-2 rounded-sm bg-author-agent @sm:size-2.5" /> Agent,
+            <span class="block tabular-nums @sm:inline">{@agent.prs}</span>
           </.th>
           <.th numeric>
-            <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span class="inline-block size-2.5 rounded-sm bg-author-human" /> Human, {@human.prs}
-            </span>
+            <span class="inline-block size-2 rounded-sm bg-author-human @sm:size-2.5" /> Human,
+            <span class="block tabular-nums @sm:inline">{@human.prs}</span>
           </.th>
         </tr>
       </thead>
       <tbody>
         <tr :for={{label, agent, human, format} <- @rows} class="border-t border-border">
-          <td class="py-2 pr-4">{label}</td>
+          <td class="py-2 pr-2 @sm:pr-4">{label}</td>
           <td
             :for={{value, color} <- [{agent, "bg-author-agent"}, {human, "bg-author-human"}]}
-            class="w-28 py-2 pl-2 text-right"
+            class="w-[4.25rem] py-2 pl-1 text-right @sm:w-28 @sm:pl-2"
           >
             <span class="text-xs tabular-nums">{format(value, format)}</span>
             <span
               :if={format == :share and is_number(value)}
-              class="mt-1 ml-auto block h-1 w-20 overflow-hidden rounded-full bg-muted"
+              class="mt-1 ml-auto block h-1 w-full max-w-20 overflow-hidden rounded-full bg-muted"
             >
               <span
                 class={["block h-full rounded-full", color]}

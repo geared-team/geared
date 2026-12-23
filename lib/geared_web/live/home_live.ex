@@ -322,7 +322,7 @@ defmodule GearedWeb.HomeLive do
 
       <.card id="weeks" title="Week by week">
         <div :if={@weeks != []} class="grid gap-6 lg:grid-cols-3">
-          <div :for={{metric, _, _, _} <- @totals} id={"weeks-#{metric}"}>
+          <div :for={{metric, _, _, _} <- @totals} class="min-w-0" id={"weeks-#{metric}"}>
             <h3 class="text-sm font-medium">{Metrics.name(metric)}</h3>
             <p class="text-xs text-muted-foreground">{Metrics.short(metric)}</p>
             <PeopleViz.trend_line
@@ -344,7 +344,7 @@ defmodule GearedWeb.HomeLive do
 
       <.card :if={@teams?} id="by-team" title="By team">
         <div class="overflow-x-auto">
-          <table class="w-full text-sm">
+          <table id="by-team-table" phx-hook="MobileTable" class="w-full text-sm">
             <thead>
               <tr>
                 <.th>Team</.th>
@@ -365,6 +365,10 @@ defmodule GearedWeb.HomeLive do
                 class="border-t border-border"
               >
                 <td class="py-2.5 pr-4 text-sm">
+                  <Table.mobile_toggle
+                    id={"team-details-#{t.team || "none"}"}
+                    label={t.team || "Unassigned"}
+                  />
                   <.link
                     :if={t.team}
                     navigate={Filters.path(@range, @access, "/sessions", team: t.team)}
@@ -374,7 +378,7 @@ defmodule GearedWeb.HomeLive do
                   </.link>
                   <span :if={!t.team}>Unassigned</span>
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
+                <td data-summary class="py-2.5 pr-4 text-right tabular-nums">
                   {Metrics.format(:deliveries, t.deliveries)}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
@@ -386,7 +390,7 @@ defmodule GearedWeb.HomeLive do
                 <td class="py-2.5 pr-4 text-right tabular-nums">
                   {Metrics.format(:leverage, t.ratio)}
                 </td>
-                <td class="py-2.5 pr-4 text-right tabular-nums">
+                <td data-summary class="py-2.5 pr-4 text-right tabular-nums">
                   {Metrics.format(:spend, if(t.spend > 0 or is_nil(t.team), do: t.spend))}
                 </td>
                 <td class="py-2.5 pr-4 text-right tabular-nums">
@@ -542,7 +546,11 @@ defmodule GearedWeb.HomeLive do
   defp metric_th(assigns) do
     ~H"""
     <.th numeric>
-      <span id={"by-team-head-#{@metric}"} title={Metrics.label(@metric)}>
+      <span
+        data-column-label={Metrics.name(@metric)}
+        id={"by-team-head-#{@metric}"}
+        title={Metrics.label(@metric)}
+      >
         {Metrics.name(@metric)}
         <span class="block text-[10px] font-normal normal-case tracking-normal">
           {Metrics.short(@metric)}

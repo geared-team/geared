@@ -109,7 +109,7 @@ defmodule GearedWeb.Charts do
 
     ~H"""
     <div id={@id}>
-      <.switch id={@id}>
+      <.switch id={@id} label={"#{@y_axis} by #{@x_axis}"}>
         <:chart>
           <.axes x={@x_axis} y={@y_axis} />
           <div
@@ -121,7 +121,7 @@ defmodule GearedWeb.Charts do
             </span>
           </div>
 
-          <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
+          <.plot width={@width} height={@height}>
             <g :for={{value, ty} <- @ticks}>
               <line
                 x1={@plot_left}
@@ -193,7 +193,7 @@ defmodule GearedWeb.Charts do
                 {@average.label}
               </text>
             </g>
-          </svg>
+          </.plot>
         </:chart>
         <:table>
           <thead>
@@ -313,10 +313,10 @@ defmodule GearedWeb.Charts do
 
     ~H"""
     <div id={@id}>
-      <.switch id={@id}>
+      <.switch id={@id} label={"#{@y_axis} by #{@x_axis}"}>
         <:chart>
           <.axes x={@x_axis} y={@y_axis} />
-          <svg viewBox={"0 0 #{@width} #{@height}"} class="w-full h-auto" role="img">
+          <.plot width={@width} height={@height}>
             <g :for={{value, ty} <- @ticks}>
               <line
                 x1={@gutter}
@@ -428,7 +428,7 @@ defmodule GearedWeb.Charts do
               />
               <circle cx={col.x} cy={@top} r="2.5" class="fill-foreground" />
             </g>
-          </svg>
+          </.plot>
         </:chart>
         <:table>
           <thead>
@@ -453,6 +453,59 @@ defmodule GearedWeb.Charts do
     """
   end
 
+  attr :width, :integer, required: true
+  attr :height, :integer, required: true
+  attr :rest, :global
+  slot :inner_block, required: true
+
+  def plot(assigns) do
+    ~H"""
+    <div
+      class={["chart-plot", @width <= 360 && "compact"]}
+      style={"--plot-width: #{@width}px"}
+    >
+      <svg viewBox={"0 0 #{@width} #{@height}"} class="h-auto w-full" role="img" {@rest}>
+        {render_slot(@inner_block)}
+      </svg>
+    </div>
+    <div class="chart-pan">
+      <GearedWeb.CoreComponents.icon name="hero-arrows-right-left-micro" class="size-4" />
+      Scroll sideways to see the full chart
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+
+  def expand(assigns) do
+    ~H"""
+    <button
+      type="button"
+      aria-controls={@id}
+      phx-click={JS.dispatch("chart:expand", to: "##{@id}")}
+      class="chart-expand inline-flex items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      <GearedWeb.CoreComponents.icon name="hero-arrows-pointing-out-micro" class="size-4" /> Expand
+    </button>
+    """
+  end
+
+  attr :label, :string, required: true
+
+  def close_chart(assigns) do
+    ~H"""
+    <div class="chart-toolbar">
+      <span class="truncate text-sm font-semibold">{@label}</span>
+      <button
+        type="button"
+        class="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+      >
+        <GearedWeb.CoreComponents.icon name="hero-arrows-pointing-in-micro" class="size-4" /> Close
+      </button>
+    </div>
+    """
+  end
+
   @doc """
   A chart and its table, with a "Chart | Table" switch. The `table` slot
   gives the `thead` and `tbody` of the table, with `th/1` and `td/1`, so
@@ -473,7 +526,8 @@ defmodule GearedWeb.Charts do
 
   def switch(assigns) do
     ~H"""
-    <div class="-mt-1 mb-2 flex justify-end">
+    <div class="-mt-1 mb-2 flex justify-end gap-2">
+      <.expand id={"#{@id}-chart"} />
       <div
         role="group"
         aria-label="Show as"
@@ -485,7 +539,7 @@ defmodule GearedWeb.Charts do
           id={"#{@id}-show-#{view}"}
           aria-pressed={to_string(view == :chart)}
           phx-click={show(@id, view)}
-          class="px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground"
+          class="min-h-10 sm:min-h-0 px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground"
         >
           {name}
         </button>
@@ -498,6 +552,7 @@ defmodule GearedWeb.Charts do
       aria-label={"#{@label}. The arrow keys read the values."}
       class="rounded-lg"
     >
+      <.close_chart label={@label} />
       {render_slot(@chart)}
     </div>
     <div id={"#{@id}-table"} class="hidden">

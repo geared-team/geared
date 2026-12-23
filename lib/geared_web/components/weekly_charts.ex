@@ -69,8 +69,8 @@ defmodule GearedWeb.WeeklyCharts do
       </p>
       <%= cond do %>
         <% @id == "P1" -> %>
-          <div class="grid gap-8 md:grid-cols-2">
-            <div :for={{key, label} <- @rates}>
+          <div class="grid grid-cols-1 gap-8 md:grid-cols-2">
+            <div :for={{key, label} <- @rates} class="@container">
               <h3>{label}</h3>
               <strong class="text-3xl">{display(key, @data.totals[key])}</strong>
               <GearedWeb.Charts.axes
@@ -150,8 +150,11 @@ defmodule GearedWeb.WeeklyCharts do
       aria-label={"#{@name}, #{@metric_label}. Use the arrow keys for weekly values."}
       data-series
       class={[
-        "flex items-end justify-end gap-1",
-        if(@small, do: "h-6", else: "mt-5 h-44 overflow-x-auto")
+        if(@small,
+          do: "flex h-6 items-end justify-end gap-1",
+          else:
+            "mt-5 grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 @lg:flex @lg:h-44 @lg:gap-1"
+        )
       ]}
     >
       <div
@@ -159,17 +162,28 @@ defmodule GearedWeb.WeeklyCharts do
         data-step
         data-tip={"#{@name} · Week starting: #{label} · #{@metric_label}: #{display(@metric,n)}"}
         class={[
-          "flex h-full flex-col justify-end text-center text-xs",
-          if(@small, do: "w-2", else: "min-w-12 flex-1")
+          "text-xs",
+          if(@small,
+            do: "flex h-full w-2 flex-col justify-end",
+            else:
+              "col-span-full grid grid-cols-subgrid items-center text-right @lg:flex @lg:h-full @lg:flex-1 @lg:flex-col @lg:items-stretch @lg:justify-end @lg:text-center"
+          )
         ]}
       >
-        <span :if={!@small}>{display(@metric, n)}</span>
+        <span :if={!@small} class="order-last @lg:order-none">{display(@metric, n)}</span>
         <div
-          class={["rounded-t-sm", if(n, do: "bg-teal-600", else: "bg-muted")]}
-          style={"height: #{max(2,(n || 0)/@peak * 76)}%"}
+          class={[
+            "h-(--bar) rounded-t-sm",
+            !@small && "@max-lg:h-2 @max-lg:w-(--bar) @max-lg:rounded-sm",
+            if(n, do: "bg-teal-600", else: "bg-muted")
+          ]}
+          style={"--bar: #{max(2, (n || 0) / @peak * 76)}%"}
         >
         </div>
-        <span :if={!@small} class="mt-1 whitespace-nowrap text-muted-foreground">{label}</span>
+        <span
+          :if={!@small}
+          class="order-first whitespace-nowrap text-muted-foreground @lg:order-none @lg:mt-1"
+        >{label}</span>
       </div>
     </div>
     """

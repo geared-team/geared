@@ -356,7 +356,7 @@ defmodule GearedWeb.SessionsLive do
 
     ~H"""
     <div class="overflow-x-auto">
-      <table id={@id} class="w-full text-sm">
+      <table id={@id} phx-hook="MobileTable" class="w-full text-sm">
         <thead>
           <tr>
             <%= for c <- @columns do %>
@@ -373,8 +373,14 @@ defmodule GearedWeb.SessionsLive do
           >
             <td
               :for={c <- @columns}
+              data-summary={c.key in ["person", "cost"]}
               class={["py-2.5 pr-4 last:pr-0", c.numeric && "text-right tabular-nums"]}
             >
+              <Table.mobile_toggle
+                :if={c.key == "started"}
+                id={"session-details-#{row.session_id}"}
+                label={Calendar.strftime(row.started_local, "%b %-d, %H:%M")}
+              />
               <.cell key={c.key} row={row} query={@query} session_query={@session_query} />
             </td>
           </tr>

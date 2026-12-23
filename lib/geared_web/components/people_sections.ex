@@ -7,7 +7,7 @@ defmodule GearedWeb.PeopleSections do
   use GearedWeb, :html
 
   alias Geared.Analytics.{Practices, Stages}
-  alias GearedWeb.{Metrics, PeopleViz}
+  alias GearedWeb.{Metrics, PeopleViz, Table}
 
   # The adoption columns of the people table: {sort key, header, row field}.
   @adoption [
@@ -139,7 +139,7 @@ defmodule GearedWeb.PeopleSections do
     ~H"""
     <GearedWeb.Charts.axes x="Week, oldest first" y="Active days in each stage chart" />
     <div class="overflow-x-auto">
-      <table id="person-numbers-table" class="w-full text-sm">
+      <table id="person-numbers-table" phx-hook="MobileTable" class="w-full text-sm">
         <thead>
           <tr>
             <.th>
@@ -170,6 +170,10 @@ defmodule GearedWeb.PeopleSections do
             class="border-t border-border align-top"
           >
             <td class="py-2.5 pr-4">
+              <Table.mobile_toggle
+                id={"person-details-#{row.person || "none"}"}
+                label={row.person || "No person in the data"}
+              />
               <.link
                 :if={row.person}
                 navigate={~p"/people/#{row.person}?#{@range_query}"}
@@ -180,7 +184,7 @@ defmodule GearedWeb.PeopleSections do
               <span :if={!row.person} class="text-muted-foreground">No person in the data</span>
             </td>
             <td :if={@teams} class="py-2.5 pr-4">{@teams[row.person] || "–"}</td>
-            <td class="py-2.5 pr-4 text-xs">
+            <td data-summary class="py-2.5 pr-4 text-xs">
               <span
                 :if={row.stage}
                 id={"stage-#{row.person}"}
@@ -190,10 +194,10 @@ defmodule GearedWeb.PeopleSections do
                 {Stages.label(row.stage)}
               </span>
             </td>
-            <td id={"days-#{row.person || "none"}"} class="py-2.5 pr-4 tabular-nums">
+            <td data-summary id={"days-#{row.person || "none"}"} class="py-2.5 pr-4 tabular-nums">
               {row.days || "–"}
             </td>
-            <td class="py-2.5 pr-4 text-xs">
+            <td data-wide class="py-2.5 pr-4 text-xs">
               <.practices id={"practices-#{row.person || "none"}"} practices={row.practices} />
             </td>
             <td

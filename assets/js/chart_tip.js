@@ -42,7 +42,9 @@ document.addEventListener("keydown", e => {
   }
 }, true)
 window.addEventListener("scroll", e => {
-  if (active && e.target !== panel) hide()
+  if (!active || e.target === panel) return
+  if (e.target === active.closest(".chart-plot") && document.activeElement.contains(active)) return
+  hide()
 }, true)
 window.addEventListener("resize", hide)
 
@@ -97,22 +99,51 @@ function prepare(root) {
     mark.dataset.tip = title.textContent.trim()
     title.remove()
   }
-  if (root.id === "chart-visual") return
-  let scrolls = [...root.querySelectorAll("svg")].some(svg => svg.scrollWidth > svg.parentElement.clientWidth + 1)
-  for (let el = root; el && el !== document.body; el = el.parentElement) {
-    if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible") scrolls = true
+}
+
+function expand(root, trigger) {
+  hide()
+  const siblings = []
+  for (let el = root; el !== document.body; el = el.parentElement) {
+    for (const sibling of el.parentElement.children) {
+      if (sibling !== el && !sibling.inert && sibling !== panel && sibling !== voice) {
+        sibling.inert = true
+        siblings.push(sibling)
+      }
+    }
   }
-  root.style.touchAction = scrolls ? "" : "pan-y"
+  const close = root.querySelector(".chart-toolbar button")
+  const escape = e => {
+    if (e.key === "Escape" && !e.defaultPrevented) collapse()
+  }
+  function collapse() {
+    hide()
+    root.classList.remove("chart-expanded")
+    for (const el of siblings) el.inert = false
+    close.removeEventListener("click", collapse)
+    window.removeEventListener("keydown", escape)
+    window.removeEventListener("phx:page-loading-start", collapse)
+    trigger?.focus({preventScroll: true})
+  }
+  root.classList.add("chart-expanded")
+  const focus = root.hasAttribute("tabindex") ? root : close
+  focus.focus({preventScroll: true})
+  close.addEventListener("click", collapse)
+  window.addEventListener("keydown", escape)
+  window.addEventListener("phx:page-loading-start", collapse)
+  return collapse
 }
 
 function targetAt(root, e) {
   const under = document.elementFromPoint(e.clientX, e.clientY)
   if (!under || !root.contains(under)) return null
   let target = under.closest("[data-tip]")
-  if (target || root.id === "chart-visual") return target
+  if (root.id === "chart-visual" || !under.closest("svg") || under.closest("a[href]")) return target
+  const touch = e.pointerType !== "mouse"
+  if (target && (!touch || target.matches("circle"))) return target
   // The original chart/table switch also accepts near misses on small marks.
-  let best = 40
-  for (const t of root.querySelectorAll("[data-tip]")) {
+  let best = touch ? 16 : 40
+  for (const t of under.closest("svg").querySelectorAll(target ? "circle[data-tip]" : "[data-tip]")) {
     const r = t.getBoundingClientRect()
     const d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom))
     if (d < best) [best, target] = [d, t]
@@ -132,13 +163,24 @@ function step(root, e) {
   const last = marks.length - 1
   const next = i < 0 ? (direction > 0 ? 0 : last) : Math.max(0, Math.min(last, i + direction))
   const [mark, point] = marks[next]
-  show(mark, ...point, "keyboard")
+  const plot = mark.closest(".chart-plot")
+  if (plot) {
+    const {left, right} = plot.getBoundingClientRect()
+    if (point[0] < left || point[0] > right) plot.scrollLeft += point[0] - (left + right) / 2
+  }
+  show(mark, ...center(mark), "keyboard")
 }
 
 export default {
   mounted() {
     const root = this.el
-    prepare(root)
+    this.resize = new ResizeObserver(entries => {
+      for (const {target} of entries) target.toggleAttribute("data-scroll", target.scrollWidth > target.clientWidth + 1)
+    })
+    this.updated()
+    root.addEventListener("chart:expand", e => {
+      if (e.target === root) this.collapse = expand(root, e.detail.dispatcher)
+    })
     const listen = (name, fn) => root.addEventListener(name, e => {
       if (e.target.closest('[phx-hook="ChartTip"]') === root) fn(e)
     }, true)
@@ -148,12 +190,12 @@ export default {
       if (e.pointerType === "mouse") return
       const mark = targetAt(root, e)
       if (mark && mark !== active) {
-        preview = mark.closest("a[href]")
+        preview = mark
         show(mark, e.clientX, e.clientY, "touch")
       }
     })
     listen("click", e => {
-      if (e.detail && preview && preview.contains(e.target)) {
+      if (e.detail && preview && e.target.closest("a[href]")) {
         e.preventDefault()
         e.stopImmediatePropagation()
       }
@@ -178,8 +220,14 @@ export default {
   updated() {
     if (active && (!active.isConnected || this.el.contains(active))) hide()
     prepare(this.el)
+    this.resize.disconnect()
+    for (const plot of this.el.querySelectorAll(".chart-plot")) {
+      if (plot.closest('[phx-hook="ChartTip"]') === this.el) this.resize.observe(plot)
+    }
   },
   destroyed() {
+    this.resize.disconnect()
+    if (this.el.classList.contains("chart-expanded")) this.collapse?.()
     if (active && (!active.isConnected || this.el.contains(active))) hide()
   }
 }
