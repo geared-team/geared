@@ -112,6 +112,14 @@ Changes to the planned design:
 - A refresh does not build rows older than the retention limit again, because their raw rows are gone.
 - `test/geared/rollups_test.exs` inserts rows through `Geared.Ingest.ingest/2` and `Geared.Ingest.hook/2`: duplicates, late rows, rows on both sides of an hour edge, a session over the window start, a thread with a late link and a late commit of its main session. For each page function, it compares the results before the job (raw rows), after the job and after a backfill, for windows that start and end inside an hour, with team, person and agent filters. Both sides share the builder, so the other tests check that the builder follows the rules of each page.
 
+### Prepared Attention reports
+
+Each app node prepares the current 30-day and 7-day reports for the whole organization. The process uses the rollup connection pool. It reads each report in one read-only transaction with repeatable read isolation. It replaces the in-memory copy only after the transaction commits.
+
+The process starts at boot and waits five minutes after each pair of reports. The page shows the report time and its data cutoff. The supervision export uses the same reports. A refresh between requests can change the result.
+
+The page calculates the report on request for members, filters, earlier periods, and other date ranges. It also does this when the report is missing, more than 15 minutes old, or covers different local dates. The first request after a restart can take longer.
+
 ## 7. Edge hours
 
 A window `[since, until)` reads the stored rows of the whole hours inside it. It builds the rows of `[since, next hour)` and `[last hour, until)` from raw rows through the same builder, with the `time` index.

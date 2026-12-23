@@ -12,8 +12,8 @@ defmodule GearedWeb.AttentionLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{AttentionFlow, Overview, Timing, TurnClasses}
-  alias GearedWeb.{Answers, Metrics, PageAnswer, Supervision, Table, Viz}
+  alias Geared.Analytics.{AttentionFlow, Timing, TurnClasses}
+  alias GearedWeb.{Answers, AttentionReport, Metrics, PageAnswer, Supervision, Table, Viz}
 
   @doc "The columns of the CSV export of the agent work of each person, one row for each person."
   def columns do
@@ -51,8 +51,15 @@ defmodule GearedWeb.AttentionLive do
   end
 
   @doc "The agent work of each person, for the CSV export. A member gets no rows."
-  def export(range, %{visible: :all} = access, _params),
-    do: {:ok, "supervision", columns(), Analytics.supervision(DateRange.filters(range, access))}
+  def export(range, %{visible: :all} = access, _params) do
+    rows =
+      case AttentionReport.cached(range, access) do
+        nil -> Analytics.supervision(DateRange.filters(range, access))
+        report -> report.supervision
+      end
+
+    {:ok, "supervision", columns(), rows}
+  end
 
   def export(_range, _access, _params), do: :error
 
@@ -63,29 +70,25 @@ defmodule GearedWeb.AttentionLive do
 
   defp load(socket) do
     %{range: range, access: access, teams?: teams?} = socket.assigns
-    filters = DateRange.filters(range, access)
-    all? = access.visible == :all
 
-    flow = Task.async(fn -> AttentionFlow.flow(filters) end)
-    attention = Analytics.attention(filters)
-    current = {filters.since, filters.until}
-    previous = PageAnswer.previous(filters, &{&1.since, &1.until})
-    times = Timing.human_seconds_windows(filters, Enum.reject([current, previous], &is_nil/1))
-    human = Map.fetch!(times, current)
-    before = previous && Map.fetch!(times, previous).total / 3600
+    %{range: range} = report = AttentionReport.load(range, access)
 
     assign(socket,
-      answer: Answers.attention(human.total / 3600, before, range, filters),
-      compared: previous != nil,
-      autonomous_deliveries: Overview.autonomous_deliveries(filters),
-      load_rows:
-        if(all?,
-          do: load_rows(Analytics.supervision(filters, human), DateRange.query(range), teams?),
-          else: []
+      range: range,
+      prepared_at: report.prepared_at,
+      answer:
+        Answers.attention(
+          report.human_hours,
+          report.before,
+          range,
+          DateRange.filters(range, access)
         ),
-      flow: Task.await(flow, :infinity),
-      attention: attention,
-      synced: GearedWeb.Freshness.pull_requests()
+      compared: report.before != nil,
+      autonomous_deliveries: report.autonomous_deliveries,
+      load_rows: load_rows(report.supervision, DateRange.query(range), teams?),
+      flow: report.flow,
+      attention: report.attention,
+      synced: report.synced
     )
   end
 
@@ -110,6 +113,13 @@ defmodule GearedWeb.AttentionLive do
       <PageAnswer.answer range={@range} compared={@compared} synced={@synced}>
         {@answer}
       </PageAnswer.answer>
+      <p :if={@prepared_at} id="attention-prepared" class="text-xs text-muted-foreground">
+        Report as of
+        <time datetime={DateTime.to_iso8601(@prepared_at)}>{Calendar.strftime(
+          @prepared_at,
+          "%b %-d, %H:%M UTC"
+        )}</time>
+      </p>
 
       <GearedWeb.ChartLinks.explore section={:attention} range={@range} access={@access} />
 

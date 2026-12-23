@@ -5,7 +5,13 @@ defmodule GearedWeb.AttentionLiveTest do
 
   import Phoenix.LiveViewTest
 
-  setup do
+  setup context do
+    if context[:report] do
+      Geared.Repo.query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ", [],
+        sandbox_subtransaction: false
+      )
+    end
+
     at = DateTime.add(DateTime.utc_now(), -3600)
 
     for {event, offset, extra} <- [
@@ -36,6 +42,35 @@ defmodule GearedWeb.AttentionLiveTest do
     end
 
     :ok
+  end
+
+  @tag :report
+  test "the page and export use a prepared report only for the same organization window", %{
+    conn: conn
+  } do
+    alias GearedWeb.{AttentionReport, DateRange}
+
+    server = start_supervised!({AttentionReport, repo: Geared.Repo})
+    :sys.get_state(server)
+    range = DateRange.parse(%{}, "30d")
+    {:ok, access} = Geared.Accounts.analytics_filters(Geared.Accounts.Scope.open(), %{}, :team)
+
+    assert %{supervision: [%{person: "ana@acme.com"}] = rows} =
+             AttentionReport.cached(range, access)
+
+    assert %{human_hours: hours} = AttentionReport.cached(DateRange.parse(%{}, "7d"), access)
+    assert_in_delta hours, 1 / 6, 1.0e-6
+    assert {:ok, _, _, ^rows} = GearedWeb.AttentionLive.export(range, access, %{})
+    {:ok, view, _} = live(conn, ~p"/attention")
+    assert has_element?(view, "#attention-prepared")
+    assert has_element?(view, "#attention-total", "0.2 h")
+
+    refute AttentionReport.cached(%{range | back: 1}, access)
+    refute AttentionReport.cached(%{range | ends_at: DateTime.add(range.ends_at, 901)}, access)
+    refute AttentionReport.cached(range, %{access | teams: ["platform"]})
+    refute AttentionReport.cached(range, %{access | agent: "codex"})
+    refute AttentionReport.cached(range, %{access | person: "ana@acme.com"})
+    refute AttentionReport.cached(range, %{access | visible: ["bo@acme.com"]})
   end
 
   test "the attention page draws the flow of one turn with the low confidence label", %{
