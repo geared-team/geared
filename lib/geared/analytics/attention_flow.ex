@@ -55,21 +55,15 @@ defmodule Geared.Analytics.AttentionFlow do
   with and without an `idle_prompt`.
   """
   def flow(filters) do
-    # The band and the upper bound come from their own queries, one for
-    # each item, while the turns load. The band at 15 minutes is the chart
-    # total.
-    band =
-      for item <- [:uncapped | Timing.band() -- [Timing.away()]],
-          do: Task.async(fn -> Timing.band(filters, [item]) end)
-
     %{sessions: sessions} = read = read(filters)
     turns = Enum.sum_by(sessions, fn s -> Enum.count(s.turns, & &1.grp) end)
     {delivered, committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
     seconds = sweep(sessions)
     chart = chart(seconds, delivered, committed)
 
-    {uncapped, band} =
-      band |> Task.await_many(:infinity) |> Enum.reduce(&Map.merge/2) |> Map.pop(:uncapped)
+    # Read all other limits together. The chart already gives the 15-minute total.
+    limits = [:uncapped | Timing.band() -- [Timing.away()]]
+    {uncapped, band} = Timing.band(filters, limits) |> Map.pop(:uncapped)
 
     # The waits take every instant that they cover, so the upper bound
     # of Agent running is the union of the whole turns and the waits,

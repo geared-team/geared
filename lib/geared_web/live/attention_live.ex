@@ -12,7 +12,7 @@ defmodule GearedWeb.AttentionLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.Analytics
-  alias Geared.Analytics.{AttentionFlow, Timing, TurnClasses}
+  alias Geared.Analytics.{AttentionFlow, Overview, Timing, TurnClasses}
   alias GearedWeb.{Answers, Metrics, PageAnswer, Supervision, Table, Viz}
 
   @doc "The columns of the CSV export of the agent work of each person, one row for each person."
@@ -66,26 +66,25 @@ defmodule GearedWeb.AttentionLive do
     filters = DateRange.filters(range, access)
     all? = access.visible == :all
 
-    # The flow, the prompts and waits and the previous window load while
-    # the overview loads.
     flow = Task.async(fn -> AttentionFlow.flow(filters) end)
-    attention = Task.async(fn -> Analytics.attention(filters) end)
-    previous = Task.async(fn -> PageAnswer.previous(filters, &Analytics.overview(&1).total) end)
-    overview = Analytics.overview(filters)
-    previous = Task.await(previous, :infinity)
-    human_hours = overview.total.human_hours
+    attention = Analytics.attention(filters)
+    current = {filters.since, filters.until}
+    previous = PageAnswer.previous(filters, &{&1.since, &1.until})
+    times = Timing.human_seconds_windows(filters, Enum.reject([current, previous], &is_nil/1))
+    human = Map.fetch!(times, current)
+    before = previous && Map.fetch!(times, previous).total / 3600
 
     assign(socket,
-      answer: Answers.attention(human_hours, previous && previous.human_hours, range, filters),
+      answer: Answers.attention(human.total / 3600, before, range, filters),
       compared: previous != nil,
-      autonomous_deliveries: overview.total.autonomous_deliveries,
+      autonomous_deliveries: Overview.autonomous_deliveries(filters),
       load_rows:
         if(all?,
-          do: load_rows(Analytics.supervision(filters), DateRange.query(range), teams?),
+          do: load_rows(Analytics.supervision(filters, human), DateRange.query(range), teams?),
           else: []
         ),
       flow: Task.await(flow, :infinity),
-      attention: Task.await(attention, :infinity),
+      attention: attention,
       synced: GearedWeb.Freshness.pull_requests()
     )
   end

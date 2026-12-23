@@ -264,24 +264,22 @@ defmodule Geared.Analytics.Timing do
   without its cap, plus the waits.
   """
   def band(filters, aways \\ @band) do
-    turns =
-      "SELECT session_id, person, interactive, started_at, first_action, last_action, ended_at, answer_at FROM rows"
-
-    segments =
-      Enum.map_join(aways, " UNION ALL ", fn away ->
-        "SELECT '#{away}' AS away, session_id, person, s, f FROM (#{band_segments(turns, away)}) s_#{away}"
-      end)
+    segments = Enum.map_join(aways, ", ", &band_segments/1)
 
     found =
       Rollups.all(
         "session_turns",
         filters,
         """
-        , h AS (
-          SELECT away, #{who()} AS who, greatest(s, $1) AS s, least(f, $2) AS f
-          FROM (#{segments}) x WHERE f > $1 AND s < $2
+        , covered AS (
+          SELECT away, #{who()} AS who,
+            range_agg(tsrange(greatest(s, $1), least(f, $2))) AS spans
+          FROM rows CROSS JOIN LATERAL (VALUES #{segments}) x(away, s, f)
+          WHERE interactive AND f > s AND f > $1 AND s < $2
+          GROUP BY 1, 2
         )
-        SELECT away, sum(seconds) AS seconds FROM (#{union_seconds("SELECT * FROM h", ["away", "who"])}) u
+        SELECT away, sum(extract(epoch FROM upper(span) - lower(span))) AS seconds
+        FROM covered CROSS JOIN LATERAL unnest(spans) AS span
         GROUP BY away
         """
       )
@@ -290,15 +288,12 @@ defmodule Geared.Analytics.Timing do
     Map.new(aways, &{&1, Map.get(found, to_string(&1), 0.0)})
   end
 
-  defp band_segments(turns, :uncapped) do
-    """
-    SELECT t.*, x.s, x.f FROM (#{turns}) t
-    CROSS JOIN LATERAL (VALUES (started_at, ended_at), (ended_at, #{wait_end()})) x(s, f)
-    WHERE t.interactive AND x.f > x.s
-    """
-  end
+  defp band_segments(:uncapped),
+    do: "('uncapped', started_at, ended_at), ('uncapped', ended_at, #{wait_end()})"
 
-  defp band_segments(turns, away), do: segments(turns, away)
+  defp band_segments(away),
+    do:
+      "('#{away}', first_action, #{running_end(away)}), ('#{away}', ended_at, #{wait_end(away)})"
 
   @doc """
   Human prompts, short prompts (under #{@short} characters) and the

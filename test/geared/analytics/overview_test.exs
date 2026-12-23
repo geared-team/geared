@@ -188,6 +188,7 @@ defmodule Geared.Analytics.OverviewTest do
     # The median size counts the deliveries of Leverage only. The lines and
     # the median of all changes count every delivery.
     assert %{deliveries: 3, autonomous_deliveries: 1, sized: 0} = total
+    assert Analytics.Overview.autonomous_deliveries(filters) == 1
     assert %{lines: 500, sized_all: 1, median_size_all: 500.0} = total
     assert_in_delta total.ratio, 4.0, 0.001
     assert total.spend_per_delivery == 15.0

@@ -61,7 +61,7 @@ defmodule Geared.Analytics.Overview do
     delivered = linked_prs(filters, :merged_at)
     resolved = linked_prs(filters, :resolved_at)
     teams = session_teams(Enum.map(delivered ++ resolved, & &1.session_id), filters)
-    deliveries = deliveries(delivered, filters, teams)
+    deliveries = delivered |> with_team(filters, teams) |> with_modes()
     human = human || Timing.human_seconds(filters)
     spend_rows = spend_rows(filters)
     spend = sum_spend(spend_rows)
@@ -179,8 +179,7 @@ defmodule Geared.Analytics.Overview do
 
   # Merged pull requests with `merged_at` in the window, with the team and
   # the mode of their session.
-  defp deliveries(delivered, filters, teams) do
-    deliveries = with_team(delivered, filters, teams)
+  defp with_modes(deliveries) do
     modes = Geared.Analytics.Modes.of(Enum.map(deliveries, & &1.session_id))
     Enum.map(deliveries, &Map.put(&1, :mode, modes[&1.session_id]))
   end
@@ -244,9 +243,7 @@ defmodule Geared.Analytics.Overview do
   def delivered_urls(filters, :all), do: filters |> delivery_rows() |> Enum.map(& &1.url)
 
   def delivered_urls(filters, :interactive) do
-    rows = delivery_rows(filters)
-    modes = Geared.Analytics.Modes.of(Enum.map(rows, & &1.session_id))
-    for d <- rows, modes[d.session_id] != :autonomous, do: d.url
+    for d <- with_modes(delivery_rows(filters)), d.mode != :autonomous, do: d.url
   end
 
   @doc """
@@ -258,6 +255,11 @@ defmodule Geared.Analytics.Overview do
   def delivery_rows(filters) do
     delivered = linked_prs(filters, :merged_at)
     with_team(delivered, filters, session_teams(Enum.map(delivered, & &1.session_id), filters))
+  end
+
+  @doc "The number of merged pull requests first linked by an autonomous session."
+  def autonomous_deliveries(filters) do
+    filters |> delivery_rows() |> with_modes() |> Enum.count(&(&1.mode == :autonomous))
   end
 
   @doc "The spend of all model requests in the window, in USD, as in `overview/1`."
@@ -309,7 +311,10 @@ defmodule Geared.Analytics.Overview do
     delivered = linked_prs(filters, :merged_at)
     resolved = linked_prs(filters, :resolved_at)
     owners = session_teams(Enum.map(delivered ++ resolved, & &1.session_id), filters)
-    deliveries = delivered |> deliveries(filters, owners) |> Enum.group_by(& &1.person)
+
+    deliveries =
+      delivered |> with_team(filters, owners) |> with_modes() |> Enum.group_by(& &1.person)
+
     resolved = resolved |> with_team(filters, owners) |> Enum.group_by(& &1.person)
     human = (human || Timing.human_seconds(filters)).people
     spend = spend(filters, "person")
