@@ -80,7 +80,7 @@ defmodule Geared.OutcomesTest do
   end
 
   # The agent hook reports `gh pr create` in a session.
-  defp link(session, url, stamp \\ %{}) do
+  defp link(session, url, stamp \\ %{}, time \\ DateTime.utc_now(:second)) do
     Ingest.hook(
       %{
         "session_id" => session,
@@ -90,7 +90,7 @@ defmodule Geared.OutcomesTest do
         "tool_input" => %{"command" => "gh pr create --fill"},
         "tool_response" => %{"stdout" => url <> "\n"}
       },
-      %{"x-geared-agent" => "claude_code", "x-geared-time" => "1795600000"},
+      %{"x-geared-agent" => "claude_code", "x-geared-time" => "#{DateTime.to_unix(time)}"},
       stamp
     )
   end
@@ -371,14 +371,17 @@ defmodule Geared.OutcomesTest do
       {pr.first_session_id, pr.first_agent, pr.first_linked_at}
     end
 
+    linked_at = DateTime.new!(Date.utc_today(), ~T[00:00:00.000000])
+    committed_at = DateTime.add(linked_at, -1, :day)
+
     # The sync stores the pull request before the link, and after it.
     store(1903, "agent")
-    link("s1", "#{@nx}/1903")
-    link("s2", "#{@nx}/1904")
+    link("s1", "#{@nx}/1903", %{}, linked_at)
+    link("s2", "#{@nx}/1904", %{}, linked_at)
     store(1904, "agent")
 
-    assert first.(1903) == {"s1", "claude_code", ~U[2026-11-25 09:46:40.000000Z]}
-    assert first.(1904) == {"s2", "claude_code", ~U[2026-11-25 09:46:40.000000Z]}
+    assert first.(1903) == {"s1", "claude_code", linked_at}
+    assert first.(1904) == {"s2", "claude_code", linked_at}
 
     # The sync finds the pull request of an older agent commit of s3. Its
     # link comes later, but has the earlier time of the commit.
@@ -391,25 +394,25 @@ defmodule Geared.OutcomesTest do
       },
       %{
         "x-geared-agent" => "codex",
-        "x-geared-time" => "1795500000",
+        "x-geared-time" => "#{DateTime.to_unix(committed_at)}",
         "x-geared-repo" => "git@github.com:elixir-nx/nx.git",
         "x-geared-head" => "68a7bb416c8073a52f92682cddf9cc32cd27a610"
       }
     )
 
-    [commit] = Outcomes.pending_commits(~U[2026-01-01 00:00:00Z])
+    [commit] = Outcomes.pending_commits(committed_at)
 
     Activity.insert(
       Event,
       Enum.map(fixture("nx_commit_pulls.json"), &Outcomes.commit_link(commit, &1))
     )
 
-    assert first.(1904) == {"s3", "codex", ~U[2026-11-24 06:00:00.000000Z]}
+    assert first.(1904) == {"s3", "codex", committed_at}
 
     # A later link and a new sync keep the earliest link.
     link("s4", "#{@nx}/1904")
     store(1904, "agent")
-    assert first.(1904) == {"s3", "codex", ~U[2026-11-24 06:00:00.000000Z]}
+    assert first.(1904) == {"s3", "codex", committed_at}
   end
 
   describe "outcomes" do
