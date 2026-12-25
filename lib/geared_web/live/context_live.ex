@@ -76,7 +76,6 @@ defmodule GearedWeb.ContextLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         {if @person, do: "Context for #{@person}", else: "Context"}
-        <:line>What fills the context, and what does it cost?</:line>
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />

@@ -244,7 +244,6 @@ defmodule GearedWeb.PracticesLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Practices
-        <:line>Which ways of working go with more delivered changes or a lower cost?</:line>
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
@@ -252,7 +251,7 @@ defmodule GearedWeb.PracticesLive do
       <section id="answers" class="space-y-3">
         <p
           id="answer-text"
-          class="max-w-4xl text-lg font-medium leading-snug text-balance"
+          class="text-base font-medium leading-snug"
         >
           <GearedWeb.PageAnswer.no_data_since range={@range} />
           {@answer}
@@ -264,12 +263,6 @@ defmodule GearedWeb.PracticesLive do
           id="freshness"
           class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
         >
-          <span>{DateRange.label(@range)}</span>
-          <GearedWeb.Freshness.events_line
-            :if={GearedWeb.DateRange.events(@range)}
-            id="practices-data-until"
-            data={GearedWeb.DateRange.events(@range)}
-          />
           <GearedWeb.Freshness.pull_requests_line id="pull-requests-synced" data={@synced} />
         </div>
       </section>
@@ -284,13 +277,7 @@ defmodule GearedWeb.PracticesLive do
               phx-click="metric"
               phx-value-metric={m}
               aria-pressed={to_string(@metric == m)}
-              class={[
-                "rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] transition",
-                if(@metric == m,
-                  do: "bg-primary text-primary-foreground shadow-primary",
-                  else: "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )
-              ]}
+              class={pill_class()}
             >
               {Metrics.name(m)}
             </button>
@@ -327,7 +314,7 @@ defmodule GearedWeb.PracticesLive do
             <.link
               :if={sessions_dims(f.row)}
               navigate={Filters.path(@range, @access, "/sessions", sessions_dims(f.row))}
-              class="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
+              class="text-xs font-semibold text-muted-foreground hover:text-accent-ink"
             >
               See sessions
             </.link>
@@ -383,7 +370,7 @@ defmodule GearedWeb.PracticesLive do
     <div id={@id} class="@container space-y-1 [overflow-wrap:anywhere]">
       <div
         :if={@shown != []}
-        class="grid @2xl:grid-cols-[14rem_1fr_12rem] gap-x-4 text-[11px] text-muted-foreground"
+        class="grid @2xl:grid-cols-[14rem_1fr_12rem] gap-x-4 text-xs text-muted-foreground"
       >
         <span class="hidden @2xl:block" />
         <div class="grid grid-cols-3 tabular-nums">
@@ -413,7 +400,7 @@ defmodule GearedWeb.PracticesLive do
             change={change(row, @metric)}
             title="Difference from the sessions without it"
           />
-          <span class="mt-0.5 block text-[11px] text-muted-foreground">
+          <span class="mt-0.5 block text-xs text-muted-foreground">
             95%: {Metrics.interval_text(
               @metric,
               {row.effects[@metric].low, row.effects[@metric].high}
@@ -555,7 +542,7 @@ defmodule GearedWeb.PracticesLive do
               <span
                 :if={row.known > 0 and row.gate != :ok}
                 id={"gate-#{row.key}"}
-                class="mt-1.5 inline-block rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                class="mt-1.5 inline-block rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
               >
                 {gate_text(row.gate)}
               </span>

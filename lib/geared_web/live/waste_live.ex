@@ -94,7 +94,6 @@ defmodule GearedWeb.WasteLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Spend that never reached main
-        <:line>Which sessions spent money on code that never reached main?</:line>
         <:actions>
           <.button
             id="all-sessions"

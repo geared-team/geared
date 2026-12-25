@@ -52,7 +52,7 @@ defmodule GearedWeb.ExportControllerTest do
     team_fixture("web")
 
     {:ok, view, _html} = live(conn, ~p"/sessions?team=web")
-    assert has_element?(view, "#sessions", "55 sessions, $770.00")
+    assert has_element?(view, "#answer-text", "55 sessions cost $770.00")
 
     href =
       view

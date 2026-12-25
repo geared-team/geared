@@ -127,20 +127,18 @@ defmodule GearedWeb.ChartLinks do
       :if={@links != []}
       aria-label="Explore charts"
       id="chart-links"
-      class="flex flex-wrap items-center gap-2"
+      class="flex flex-wrap items-center gap-x-5 gap-y-1"
     >
-      <span class="mr-1 text-xs font-semibold tracking-wide text-muted-foreground">
-        {if @section == :adoption, do: "Compare outcomes", else: "Explore"}
-      </span>
+      <span :if={@section == :adoption} class="text-sm font-medium">Compare outcomes</span>
       <.link
         :for={{title, href} <- @links}
         navigate={href}
-        class="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium transition-colors hover:border-primary hover:text-primary focus-visible:outline-primary"
+        class="inline-flex min-h-10 items-center gap-1 text-sm font-medium text-accent-ink underline-offset-4 hover:underline focus-visible:outline-primary sm:min-h-8"
       >
         {title}
         <GearedWeb.CoreComponents.icon
           name="hero-arrow-up-right-micro"
-          class="size-3.5 text-muted-foreground"
+          class="size-3.5"
         />
       </.link>
     </nav>

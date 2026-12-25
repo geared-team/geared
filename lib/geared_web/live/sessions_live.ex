@@ -235,7 +235,6 @@ defmodule GearedWeb.SessionsLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Sessions
-        <:line>Which sessions ran, and what did they cost?</:line>
       </.page_header>
 
       <GearedWeb.PageAnswer.answer range={@range}>
@@ -271,10 +270,7 @@ defmodule GearedWeb.SessionsLive do
         labels={labels()}
       />
 
-      <.card
-        id="sessions"
-        title={"#{Table.count(@table.total)} sessions, #{if @cost, do: usd(@cost), else: "–"}"}
-      >
+      <.card id="sessions" title="Session details">
         <div class="mb-3">
           <Table.tools for="sessions-table" export="sessions" range={@range} total={@table.total} />
         </div>
@@ -365,11 +361,11 @@ defmodule GearedWeb.SessionsLive do
             <% end %>
           </tr>
         </thead>
-        <tbody class="text-xs">
+        <tbody id={"#{@id}-rows"} phx-hook=".SessionRows" class="text-xs">
           <tr
             :for={row <- @rows}
             id={"session-#{row.session_id}"}
-            class="border-t border-border transition-colors hover:bg-muted"
+            class="cursor-pointer border-t border-border transition-colors hover:bg-muted focus-within:bg-muted"
           >
             <td
               :for={c <- @columns}
@@ -386,6 +382,19 @@ defmodule GearedWeb.SessionsLive do
           </tr>
         </tbody>
       </table>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".SessionRows">
+        export default {
+          mounted() {
+            this.el.addEventListener("click", event => {
+              if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+                  event.altKey || event.shiftKey || event.target.closest("a, button") ||
+                  !window.getSelection().isCollapsed) return
+
+              event.target.closest("tr")?.querySelector("[data-session-link]")?.click()
+            })
+          }
+        }
+      </script>
       <.empty :if={@rows == []} range={@range} />
     </div>
     """
@@ -399,6 +408,7 @@ defmodule GearedWeb.SessionsLive do
   defp cell(%{key: "started"} = assigns) do
     ~H"""
     <.link
+      data-session-link
       navigate={~p"/sessions/#{@row.session_id}?#{Map.merge(@query, @session_query)}"}
       class="whitespace-nowrap font-medium underline decoration-border underline-offset-2 hover:text-accent-ink"
     >

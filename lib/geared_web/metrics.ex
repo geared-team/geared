@@ -66,9 +66,10 @@ defmodule GearedWeb.Metrics do
       count: :interactive
     },
     cost_per_change: %{
-      name: "Cost per change",
-      base: "all spend divided by the delivered changes, so work that did not ship counts too",
-      short: "all spend per change",
+      name: "All spend per merged PR",
+      base:
+        "all agent spend, including work that did not merge, divided by the number of merged pull requests that agents helped with",
+      short: "includes work that did not merge",
       unit: "USD",
       format: &Format.usd/1,
       direction: :down,

@@ -144,9 +144,8 @@ defmodule GearedWeb.ChartLive do
               {label}
             </.link>
           </nav>
-          <div id="freshness" class="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+          <div :if={@range.stopped} id="freshness" class="text-xs text-warning">
             <GearedWeb.PageAnswer.no_data_since range={@range} />
-            <span>{DateRange.label(@range)}</span>
           </div>
         </div>
         <div id="chart-visual" phx-hook="ChartTip" aria-label={@chart.title}>

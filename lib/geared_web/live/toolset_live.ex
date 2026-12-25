@@ -419,11 +419,7 @@ defmodule GearedWeb.ToolsetLive do
       kind: kind,
       kinds: @kinds,
       answer: kind_answer(kind, data),
-      tool_errors: %{
-        calls: Enum.sum_by(data.now, & &1.calls),
-        failures: Enum.sum_by(data.now, & &1.failures),
-        api_errors: data.api_errors
-      },
+      api_errors: data.api_errors,
       edits: %{
         accepted: data.measures["edits_accepted"] || 0,
         rejected: data.measures["edits_rejected"] || 0
@@ -581,28 +577,13 @@ defmodule GearedWeb.ToolsetLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Toolset
-        <:line>Which skills, MCP servers and tools help, fail or cost too much?</:line>
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
-      <section id="answer" class="space-y-2">
-        <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
-          <GearedWeb.PageAnswer.no_data_since range={@range} />
-          {@answer}
-        </p>
-        <div
-          id="freshness"
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-        >
-          <span>{DateRange.label(@range)}</span>
-          <GearedWeb.Freshness.events_line
-            :if={GearedWeb.DateRange.events(@range)}
-            id="toolset-data-until"
-            data={GearedWeb.DateRange.events(@range)}
-          />
-        </div>
-      </section>
+      <GearedWeb.PageAnswer.answer range={@range}>
+        {@answer}
+      </GearedWeb.PageAnswer.answer>
 
       <GearedWeb.ChartLinks.explore section={:toolset} range={@range} access={@access} />
 
@@ -613,7 +594,7 @@ defmodule GearedWeb.ToolsetLive do
             id={"kind-#{kind}"}
             patch={Table.with_query(@range, kind: kind, sort: nil, dir: nil, page: nil)}
             aria-current={kind == @kind && "page"}
-            class="rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:shadow-primary"
+            class={pill_class()}
           >
             {label}
           </.link>
@@ -625,34 +606,30 @@ defmodule GearedWeb.ToolsetLive do
           <.installed skills={@installed} link={sessions_link(@range, @access)} />
         </.card>
         <.card :if={@kind in ["tool", "mcp"]} id="most-failures" title="Most failures">
-          <p :if={@kind == "tool"} id="tool-errors" class="mb-3 text-sm text-muted-foreground">
-            {Table.count(@tool_errors.failures)} failed of {calls(@tool_errors.calls)} ({Metrics.format(
-              :tool_failure_rate,
-              if(@tool_errors.calls > 0, do: @tool_errors.failures / @tool_errors.calls)
-            )}). {int(@tool_errors.api_errors)} API errors.
+          <p
+            :if={@kind == "tool" and @api_errors > 0}
+            id="tool-errors"
+            class="mb-3 text-sm text-warning"
+          >
+            {int(@api_errors)} API {if @api_errors == 1, do: "error", else: "errors"}
           </p>
           <p :if={@kind == "tool"} id="edit-decisions" class="mb-3 text-sm text-muted-foreground">
             <%= if @edits.accepted + @edits.rejected > 0 do %>
-              Edits: {int(@edits.accepted)} accepted and {int(@edits.rejected)} rejected by a person ({share_label(
+              Claude Code edits: {int(@edits.accepted)} accepted and {int(@edits.rejected)} rejected by a person ({share_label(
                 @edits.accepted,
                 @edits.accepted + @edits.rejected
               )} accepted).
             <% else %>
-              No edit decisions in this period.
+              Claude Code reported no edit decisions.
             <% end %>
-            Only Claude Code telemetry sends them.
           </p>
           <.bars id="failure-bars" bars={@failure_bars} empty="No failed tool call in this period." />
-          <p class="mt-3 text-xs text-muted-foreground">
-            The failed calls of each {if @kind == "mcp", do: "MCP server", else: "tool"}, of all its calls. A bar opens the error kinds of the failures.
-          </p>
         </.card>
         <.card
           id="highest-cost"
           title={if @kind == "subagent", do: "Most spend", else: "Highest cost"}
         >
           <.bars id="cost-bars" bars={@cost_bars} empty={cost_empty(@kind)} />
-          <p class="mt-3 text-xs text-muted-foreground">A bar opens the sessions.</p>
           <.how :if={@kind != "subagent"} id="highest-cost-how">
             <p>
               {if @kind == "skill",
@@ -796,21 +773,16 @@ defmodule GearedWeb.ToolsetLive do
     ~H"""
     <ul :if={@bars != []} id={@id} class="space-y-2.5 text-xs">
       <li :for={b <- @bars} id={"#{@id}-#{b.key}"}>
-        <div class="flex items-baseline justify-between gap-2">
-          <.link
-            navigate={b.link}
-            class="truncate font-medium underline decoration-border underline-offset-2 hover:text-accent-ink"
-          >
-            {b.label}
-          </.link>
-          <span class="shrink-0 tabular-nums text-muted-foreground">{b.text}</span>
-        </div>
-        <div class="mt-1 h-2">
-          <div
-            class="h-2 rounded-r"
-            style={"width: #{Float.round(b.value / @max * 100, 1)}%; background: var(--chart-1)"}
+        <.link navigate={b.link} class="group block py-1 hover:text-accent-ink">
+          <span class="flex flex-wrap items-baseline justify-between gap-x-2">
+            <span class="min-w-0 wrap-anywhere font-medium underline decoration-border underline-offset-2 group-hover:decoration-current">{b.label}</span>
+            <span class="tabular-nums text-muted-foreground">{b.text}</span>
+          </span>
+          <span
+            class="mt-1 block h-2 bg-[var(--chart-1)]"
+            style={"width: #{Float.round(b.value / @max * 100, 1)}%"}
           />
-        </div>
+        </.link>
       </li>
     </ul>
     <.empty :if={@bars == []}>{@empty}</.empty>

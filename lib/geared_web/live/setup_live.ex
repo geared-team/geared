@@ -107,14 +107,6 @@ defmodule GearedWeb.SetupLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/setup"}>
       <.page_header>
         Setup
-        <:line>
-          {if @live_action == :more,
-            do: "Other agents and setup by hand",
-            else: "Connect this laptop"}
-        </:line>
-        <:subtitle :if={@live_action == :laptop}>
-          Three steps: make a token, run one command, see the first event. The agents send nothing until you turn telemetry on.
-        </:subtitle>
       </.page_header>
 
       <nav id="setup-tabs" aria-label="Setup">
@@ -129,7 +121,7 @@ defmodule GearedWeb.SetupLive do
             id={"setup-tab-#{action}"}
             patch={path}
             aria-current={action == @live_action && "page"}
-            class="rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:shadow-primary"
+            class={pill_class()}
           >
             {label}
           </.link>
@@ -144,10 +136,10 @@ defmodule GearedWeb.SetupLive do
           }
         >
           <p :if={!@current_scope.user} class="text-sm text-muted-foreground">
-            One token for the whole org is enough. After the first token, Geared refuses data without a valid token. Make one before other people can reach Geared. A single developer on one machine can skip this step.
+            Create a token before you share this server. After you create the first token, every agent must send a valid token.
           </p>
           <p :if={@current_scope.user} class="text-sm text-muted-foreground">
-            Make your own token. Geared puts your email on every row that comes with your token, also when the agent sends another email. You can make one token for each laptop and revoke a token when you lose the laptop.
+            Geared assigns all events that use your token to your email. Use a separate token for each laptop so you can revoke it independently.
           </p>
 
           <div
@@ -156,7 +148,7 @@ defmodule GearedWeb.SetupLive do
             class="mt-3 rounded-xl border border-primary/40 bg-primary/5 p-4 text-sm"
           >
             <p>
-              The new token. The commands below contain it. Copy it now: Geared shows it only once.
+              Copy your token now. Geared shows it only once and includes it in the commands below.
             </p>
             <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{@new_token}</code></pre>
           </div>
@@ -209,7 +201,7 @@ defmodule GearedWeb.SetupLive do
           </.form>
           <p class="text-sm text-muted-foreground">
             <%= if @tokens? do %>
-              This server has tokens, so it refuses data without a valid token. Paste a token to put it into the commands.
+              Paste a valid token to include it in the commands.
               <span :if={@current_scope.role == "admin"}>
                 For a rollout to many laptops, use an org token or a team token on the <.link
                   navigate={~p"/admin/rollout"}
@@ -239,18 +231,19 @@ defmodule GearedWeb.SetupLive do
           code={claude_env(@cfg)}
         >
           <:help>
-            Paste this into a terminal and give Claude Code a prompt. The command changes no file, and only this session sends data. The agent sends to {@url}.
+            Run this command and give Claude Code a prompt. Only this session sends data to {@url}.
           </:help>
         </.snippet>
 
         <.snippet id="codex-session" title="Or start Codex with telemetry" code={codex_flags(@cfg)}>
-          <:help>Codex reads the configuration from flags, so only this run sends data.</:help>
+          <:help>
+            Run this command and give Codex a prompt. Only this session sends data to {@url}.
+          </:help>
         </.snippet>
 
         <.card id="first-event" title="3. See the first event">
           <%= if @seen == %{} do %>
             <p id="waiting" class="flex items-center gap-2 text-sm">
-              <span class="inline-block size-2 animate-pulse rounded-full bg-primary" />
               Waiting for the first event. Claude Code sends events about 5 seconds after each prompt.
             </p>
             <p class="mt-2 text-sm text-muted-foreground">
@@ -258,7 +251,7 @@ defmodule GearedWeb.SetupLive do
             </p>
           <% else %>
             <p id="received" class="flex items-center gap-2 text-sm">
-              <span class="inline-block size-2 rounded-full bg-success glow" /> Geared received data.
+              Geared received data.
               <.link navigate={~p"/"} class="font-medium underline">Open the home page</.link>
               to see the session.
             </p>
@@ -407,10 +400,6 @@ defmodule GearedWeb.SetupLive do
   defp seen(assigns) do
     ~H"""
     <span class="inline-flex items-center gap-2 text-xs text-muted-foreground">
-      <span class={[
-        "inline-block size-2 rounded-full",
-        if(@at, do: "bg-success glow", else: "bg-border")
-      ]} />
       {if @at, do: ago(@at), else: "nothing yet"}
     </span>
     """

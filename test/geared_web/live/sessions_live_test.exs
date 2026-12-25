@@ -56,7 +56,8 @@ defmodule GearedWeb.SessionsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/sessions")
     assert length(row_ids(view)) == 50
     assert has_element?(view, "#sessions-pager", "Showing 1 to 50 of 53")
-    assert has_element?(view, "#sessions", "53 sessions")
+    assert has_element?(view, "#answer-text", "53 sessions")
+    refute has_element?(view, "#sessions h2", "53 sessions")
     assert has_element?(view, "#sessions-table-export", "Export 53 rows as CSV")
 
     view |> element("#sessions-pager a", "2") |> render_click()

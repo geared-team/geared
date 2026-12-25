@@ -160,8 +160,11 @@ defmodule GearedWeb.Freshness do
           "No event in the last hour, but people worked at this time yesterday. Check the agent setup."
       }
     >
-      <.icon :if={@data.late} name="hero-exclamation-triangle-micro" class="size-3.5" />
-      Data until {local_time(@data)}{if @data.late, do: ", late"}
+      <.icon
+        :if={@data.late}
+        name="hero-exclamation-triangle-micro"
+        class="size-3.5 align-text-bottom"
+      /> Data until {local_time(@data)}{if @data.late, do: ", late"}
     </span>
     """
   end
@@ -183,14 +186,16 @@ defmodule GearedWeb.Freshness do
       :if={@data.at}
       id={@id}
       class={[
-        "flex items-center gap-1 text-xs",
+        "text-xs",
         if(@data.late, do: "font-medium text-warning", else: "text-muted-foreground"),
         @class
       ]}
     >
-      <.icon :if={@data.late} name="hero-exclamation-triangle-micro" class="size-3.5" />
-      Pull requests synced {ago(@data.at)}.
-      <span :if={@data.late}>The hourly sync is late, so the pull request numbers can be old.</span>
+      <.icon
+        :if={@data.late}
+        name="hero-exclamation-triangle-micro"
+        class="size-3.5 align-text-bottom"
+      /> Pull requests synced {ago(@data.at)}. <span :if={@data.late}>The hourly sync is late.</span>
     </p>
     """
   end

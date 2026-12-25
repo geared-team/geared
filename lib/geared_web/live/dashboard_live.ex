@@ -498,7 +498,6 @@ defmodule GearedWeb.DashboardLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Spend
-        <:line>What do we spend, and do we stay in budget?</:line>
       </.page_header>
 
       <div
@@ -515,20 +514,22 @@ defmodule GearedWeb.DashboardLive do
         <.button navigate={~p"/setup"} variant="primary" class="mt-5">Connect an agent</.button>
       </div>
 
-      <div :if={length(@agents) > 1} id="agent-filter" class="flex flex-wrap items-center gap-2">
-        <.pill_group>
-          <.pill
-            :for={agent <- [nil | @agents]}
-            id={"agent-#{agent || "all"}"}
-            active={agent == @agent}
-            patch={GearedWeb.Table.with_query(@range, agent: agent)}
-          >
-            {if agent, do: agent_label(agent), else: "All agents"}
-          </.pill>
-        </.pill_group>
-      </div>
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div :if={length(@agents) > 1} id="agent-filter" class="flex flex-wrap items-center gap-2">
+          <.pill_group>
+            <.pill
+              :for={agent <- [nil | @agents]}
+              id={"agent-#{agent || "all"}"}
+              active={agent == @agent}
+              patch={GearedWeb.Table.with_query(@range, agent: agent)}
+            >
+              {if agent, do: agent_label(agent), else: "All agents"}
+            </.pill>
+          </.pill_group>
+        </div>
 
-      <Filters.bar range={@range} access={@access} teams={@known_teams} />
+        <Filters.bar range={@range} access={@access} teams={@known_teams} />
+      </div>
 
       <PageAnswer.answer range={@range} compared={@compared}>
         {@answer}
@@ -537,7 +538,6 @@ defmodule GearedWeb.DashboardLive do
         </.async_result>
       </PageAnswer.answer>
 
-      <GearedWeb.ChartLinks.explore section={:spend} range={@range} access={@access} split={@split} />
       <CostViz.priced id="spend-priced" priced={@priced} class="-mt-3" />
 
       <div class="grid gap-3 lg:grid-cols-2">
@@ -599,6 +599,8 @@ defmodule GearedWeb.DashboardLive do
           </.async_result>
         </.card>
       </div>
+
+      <GearedWeb.ChartLinks.explore section={:spend} range={@range} access={@access} split={@split} />
 
       <.async_result :let={findings} assign={@findings}>
         <:loading>
@@ -925,7 +927,7 @@ defmodule GearedWeb.DashboardLive do
     </p>
     <p :if={!@burn.budget or @agent} id="burn-budget" class="-mt-2 mb-3 text-sm text-muted-foreground">
       <span :if={!@burn.budget}>
-        No budget for this view. <.link navigate={~p"/settings"} class="underline">Set one</.link>.
+        <.link navigate={~p"/settings"} class="underline">Set a monthly budget</.link>
       </span>
       <span :if={@agent}>All agents, because the budget covers all agents.</span>
     </p>

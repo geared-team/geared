@@ -326,7 +326,7 @@ defmodule GearedWeb.PeopleLive do
           href: row.key && Filters.path(range_query, filters, "/sessions", team: row.key),
           note:
             row.people > 0 &&
-              "#{people(row.people)} · #{Float.round(row.sessions / row.people, 1)} per person"
+              "#{people(row.people)}, #{Float.round(row.sessions / row.people, 1)} per person"
         })
       end
 
@@ -344,7 +344,6 @@ defmodule GearedWeb.PeopleLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Adoption
-        <:line>Who uses the agents, and how?</:line>
       </.page_header>
 
       <Filters.teams

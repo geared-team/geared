@@ -217,7 +217,7 @@ defmodule GearedWeb.ComparisonCharts do
     </p>
     <details :if={@id == "N1"} id="previous-period" class="text-xs">
       <summary class="cursor-pointer font-medium text-accent-ink">
-        Compare with the previous period{if @selected, do: " · " <> @selected.person}
+        Compare with the previous period{if @selected, do: " for " <> @selected.person}
       </summary>
       <div class="mt-2 flex max-h-32 flex-wrap gap-2 overflow-auto">
         <.link :if={@selected} patch={ChartLinks.path("N1", @query)} class="p-1 underline">Clear</.link>
@@ -446,7 +446,7 @@ defmodule GearedWeb.ComparisonCharts do
             x={x}
             y="16"
             text-anchor={if x == 20, do: "start", else: if(x == 600, do: "end", else: "middle")}
-            class="fill-muted-foreground text-[11px]"
+            class="fill-muted-foreground text-xs"
           >
             {label}
           </text>

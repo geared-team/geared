@@ -114,7 +114,7 @@ defmodule GearedWeb.Charts do
           <.axes x={@x_axis} y={@y_axis} />
           <div
             :if={length(@series) > 1}
-            class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+            class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-muted-foreground"
           >
             <span :for={{_key, label, color} <- @series} class="inline-flex items-center gap-1.5">
               <span class="inline-block size-2.5 rounded-sm" style={"background: #{color}"} />{label}
@@ -539,7 +539,7 @@ defmodule GearedWeb.Charts do
           id={"#{@id}-show-#{view}"}
           aria-pressed={to_string(view == :chart)}
           phx-click={show(@id, view)}
-          class="min-h-10 sm:min-h-0 px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground"
+          class="min-h-10 sm:min-h-0 px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted font-medium aria-pressed:text-foreground"
         >
           {name}
         </button>

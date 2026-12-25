@@ -348,15 +348,15 @@ defmodule GearedWeb.DatePicker do
           })
           const invalid = !this.key && (!this.start.validity.valid || !this.end.validity.valid || a > b)
           this.apply.disabled = picking || invalid
-          if (picking) summary.textContent = `${this.label(a,b)} · Select the last day`
+          if (picking) summary.textContent = `${this.label(a,b)}. Select the last day.`
           else if (invalid) summary.textContent = a > b && b !== null ? "The end date must follow the start date." : "Enter two available dates."
           else if (active?.dataset.days) {
             const days = Number(active.dataset.days)
             const end = this.dataEnd - Number(back || 0)*days*DAY
             const start = this.local(end-days*DAY)
             const stop = this.local(end)
-            summary.textContent = `Rolling ${days*24} hours · ${short.format(date(start.day))} ${start.time} – ${short.format(date(stop.day))} ${stop.time}`
-          } else summary.textContent = `${this.label(a,b)} · ${span(a,b)} calendar ${a===b ? "day":"days"}`
+            summary.textContent = `Last ${days*24} hours from ${short.format(date(start.day))} ${start.time} to ${short.format(date(stop.day))} ${stop.time}`
+          } else summary.textContent = `${this.label(a,b)} (${span(a,b)} calendar ${a===b ? "day":"days"})`
         },
 
         focusDay() {

@@ -95,7 +95,6 @@ defmodule GearedWeb.HealthLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Data health
-        <:line>Can we trust the numbers?</:line>
         <:subtitle>
           A card counts only the people who send the signal that it needs. A missing signal is not a zero.
         </:subtitle>
@@ -203,7 +202,7 @@ defmodule GearedWeb.HealthLive do
         </.card>
 
         <.card id="hook-coverage" title="Hook coverage">
-          <div id="hook-coverage-value" class="text-5xl font-bold leading-none tracking-tight">
+          <div id="hook-coverage-value" class="text-4xl font-bold leading-none tracking-tight">
             {share_label(@coverage.with_hook, @coverage.otel_sessions)}
           </div>
           <p id="hook-coverage-base" class="mt-3 text-sm text-muted-foreground">

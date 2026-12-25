@@ -108,7 +108,7 @@ defmodule GearedWeb.PageAnatomyTest do
 
     [
       answer == "" && "no answer line",
-      text(doc, "#freshness") == "" && "no freshness line",
+      text(doc, "#freshness, #range-status #data-until") == "" && "no freshness line",
       old_names != [] && "says #{Enum.join(old_names, ", ")}",
       # A session page describes one session, not a window of the data.
       (windowed?(path) and String.starts_with?(answer, "No data since") != stopped?) &&

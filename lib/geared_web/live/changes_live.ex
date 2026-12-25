@@ -301,7 +301,6 @@ defmodule GearedWeb.ChangesLive do
     >
       <.page_header>
         Changes
-        <:line>Did our change help?</:line>
       </.page_header>
 
       <GearedWeb.PageAnswer.answer events={@events} synced={@synced}>
@@ -396,8 +395,9 @@ defmodule GearedWeb.ChangesLive do
                   ]}
                 >
                   <span class="block text-sm font-medium">{a.title}</span>
-                  <span class="block text-[11px] text-muted-foreground">
-                    {Calendar.strftime(a.local_at, "%b %-d, %Y %H:%M")} · {scope_label(a)}
+                  <span class="block text-xs text-muted-foreground">
+                    {Calendar.strftime(a.local_at, "%b %-d, %Y %H:%M")}
+                    <span class="ml-2">{scope_label(a)}</span>
                   </span>
                 </.link>
               </li>
@@ -415,15 +415,14 @@ defmodule GearedWeb.ChangesLive do
           >
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
-                <h2 class="text-xl font-bold">
+                <h2 class="text-2xl font-bold">
                   {@selected.title}
                 </h2>
-                <p class="text-[11px] text-muted-foreground">
-                  {Calendar.strftime(@selected.local_at, "%b %-d, %Y %H:%M")} {@timezone} · {scope_label(
-                    @selected
-                  )}
-                  <span :if={@selected.rollout_kind} id="rollout">
-                    · Rolls out {rollout_text(@selected)}
+                <p class="text-xs text-muted-foreground">
+                  {Calendar.strftime(@selected.local_at, "%b %-d, %Y %H:%M")} {@timezone}
+                  <span class="ml-2">{scope_label(@selected)}</span>
+                  <span :if={@selected.rollout_kind} id="rollout" class="block">
+                    Rolls out {rollout_text(@selected)}
                   </span>
                 </p>
                 <p :if={@selected.note} class="mt-2 text-sm text-muted-foreground">

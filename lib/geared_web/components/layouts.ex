@@ -142,7 +142,7 @@ defmodule GearedWeb.Layouts do
             />
             <kbd
               aria-hidden="true"
-              class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-border px-1.5 font-mono text-[10px] leading-4 text-muted-foreground max-lg:hidden"
+              class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-border px-1.5 font-mono text-xs leading-4 text-muted-foreground max-lg:hidden"
             >
               /
             </kbd>
@@ -342,8 +342,8 @@ defmodule GearedWeb.Layouts do
           <.range_row :if={@range} range={@range} />
         </header>
 
-        <main class="px-4 py-8 sm:px-6 lg:px-8">
-          <div class="mx-auto max-w-7xl space-y-6">
+        <main class="px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+          <div class="mx-auto max-w-7xl space-y-5">
             <p
               :if={@ignored_teams}
               id="teams-off"
@@ -616,7 +616,6 @@ defmodule GearedWeb.Layouts do
             <%= if @late || @pending do %>
               <.icon name="hero-exclamation-triangle-micro" class="size-3.5 align-text-bottom" />
               <span :if={@late}>Data is late</span>
-              <span :if={@late && @pending}>·</span>
               <span :if={@pending}>Updates pending</span>
             <% else %>
               Data status
@@ -635,7 +634,7 @@ defmodule GearedWeb.Layouts do
           <GearedWeb.Freshness.events_line :if={@events} data={@events} />
           <span :if={@range.summaries} id="summary-status" role="status">
             <%= if @range.summaries.refreshed_at do %>
-              Last summary refresh
+              Summaries updated
               <time datetime={DateTime.to_iso8601(@range.summaries.refreshed_at)}>
                 {Calendar.strftime(@range.summaries.refreshed_at, "%b %-d, %H:%M UTC")}
               </time>
@@ -647,7 +646,7 @@ defmodule GearedWeb.Layouts do
               id="summary-pending"
               class="font-medium text-warning"
             >
-              · Updates pending
+              Updates pending
             </span>
           </span>
         </div>
@@ -923,20 +922,19 @@ defmodule GearedWeb.Layouts do
 
   # A row of a branch: the group icon, its name and the chevron.
   defp branch_row,
-    do: "flex items-center gap-2.5 px-3 py-1.5 text-[13px] font-semibold"
+    do: "flex items-center gap-2.5 px-3 py-1.5 text-sm font-semibold"
 
   # The pages under a branch, or under a leaf, with a thin guide line below
   # the icon of the row above.
   defp leaves, do: "ml-5 mt-0.5 space-y-0.5 border-l border-border pl-2"
 
   # A leaf. The current leaf, and the leaf above the current drill page,
-  # have the text color. A bar on the guide line marks the current page.
+  # have the text color.
   defp nav_link,
     do: [
       "relative block rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground",
-      "group-has-[[aria-current=page]]/leaf:font-medium group-has-[[aria-current=page]]/leaf:text-foreground",
-      "aria-[current=page]:bg-muted",
-      "aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-1 aria-[current=page]:before:-left-[9px] aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
+      "font-medium group-has-[[aria-current=page]]/leaf:text-foreground",
+      "aria-[current=page]:bg-muted"
     ]
 
   defp lead?(%{role: role}), do: role in ["admin", "lead"]

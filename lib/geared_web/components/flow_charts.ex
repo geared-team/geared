@@ -159,7 +159,7 @@ defmodule GearedWeb.FlowCharts do
           class="group border-t border-border py-2 target:bg-muted/40"
         >
           <summary class="cursor-pointer font-medium hover:text-accent-ink">
-            {key} · {duration(Enum.sum_by(parts, & &1.amount))}
+            {key} <span class="ml-2">{duration(Enum.sum_by(parts, & &1.amount))}</span>
           </summary>
           <div :for={part <- parts} class="mt-3 space-y-1">
             <p class="text-xs text-muted-foreground">{outcome(part.merged)}</p>
@@ -316,16 +316,16 @@ defmodule GearedWeb.FlowCharts do
           <div class="min-w-0 break-all">
             <.link :if={s.href} href={s.href} class="underline hover:text-accent-ink">{s.name}</.link>
             <span :if={!s.href}>{s.name || "Unassigned"}</span>
-            <span :if={@id == "C6c"}> · {prompt_count(s.prompts)}</span>
+            <span :if={@id == "C6c"} class="ml-2">{prompt_count(s.prompts)}</span>
           </div>
-          <span>{usd(s.total)} · {share_label(s.merged, s.total)} merged</span>
+          <span>{usd(s.total)} ({share_label(s.merged, s.total)} merged)</span>
           <div :if={@id == "C6c"} class="flex w-full flex-wrap gap-3 text-xs text-muted-foreground">
             <.link
               :for={r <- s.rows}
               :if={safe_url(r.url)}
               href={r.url}
               class="underline hover:text-accent-ink"
-            >{pr_label(r.url)} · {usd(r.amount)}</.link>
+            >{pr_label(r.url)} ({usd(r.amount)})</.link>
           </div>
         </div>
         <section :if={@data.other} id="other-sessions" class="space-y-2 border-t border-border pt-4">
@@ -358,9 +358,8 @@ defmodule GearedWeb.FlowCharts do
       class="flex flex-wrap justify-between gap-2 rounded py-1 hover:bg-muted"
     >
       <span class="break-all underline">{r.session_id}</span>
-      <span :if={r[:event_at]}>{Calendar.strftime(r.event_at, "%Y-%m-%d %H:%M:%S")} · {duration(
-        r.amount
-      )}</span>
+      <span :if={r[:event_at]}>{Calendar.strftime(r.event_at, "%Y-%m-%d %H:%M:%S")}
+      <span class="ml-2">{duration(r.amount)}</span></span>
       <span :if={!r[:event_at]}>{usd(r.amount)}</span>
     </.link>
     """

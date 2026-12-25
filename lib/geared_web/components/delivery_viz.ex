@@ -510,7 +510,7 @@ defmodule GearedWeb.DeliveryViz do
                     text-anchor="end"
                     font-size="9"
                     font-weight="600"
-                    class="fill-muted-foreground uppercase"
+                    class="fill-muted-foreground"
                   >
                     {team_label(team)}
                   </text>

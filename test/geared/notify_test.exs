@@ -294,7 +294,7 @@ defmodule Geared.NotifyTest do
            Spend: $30.00 (↑ 50%).
            Human time: 0.2 h (↑ 100%).
 
-           Changes per human hour: 6.00 / h (1 interactive change in 0.2 h, ↓ 50%, within noise, Low confidence: 1 change). Cost per change: $30.00 ($30.00 for 1 change, ↑ 50%, within noise, Low confidence: 1 change).\
+           Changes per human hour: 6.00 / h (1 interactive change in 0.2 h, ↓ 50%, within noise, Low confidence: 1 change). All spend per merged PR: $30.00 ($30.00 for 1 change, ↑ 50%, within noise, Low confidence: 1 change).\
            """
 
     assert findings =~ "Open the home page: #{GearedWeb.Endpoint.url()}/?range=7d&team=platform"

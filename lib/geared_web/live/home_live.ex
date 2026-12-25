@@ -3,12 +3,12 @@ defmodule GearedWeb.HomeLive do
   The home page answers one question: what did the agents deliver, at what cost and human time? It
   follows the page anatomy of `docs/vision.md`:
 
-  1. The question, as the title.
-  2. The answer: one sentence (`GearedWeb.Answers.overall/2`) and the
+  1. The page title and copy action.
+  2. The answer: a summary and the
      three totals, Delivered, Spend and Human time, with their change. The
      ratios that give the verdict are a second line under the totals, with
      their base counts and low confidence label: the lines merged and the
-     changes per human hour under Delivered, the cost per change under
+     changes per human hour under Delivered, all spend per merged PR under
      Spend. One freshness
      line for the page.
   3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
@@ -35,9 +35,9 @@ defmodule GearedWeb.HomeLive do
   # The three totals: the metric, the ratios of its second line, the answer
   # of `GearedWeb.Answers.answers/3` with its caveats, and the link.
   @totals [
-    {:deliveries, [:lines_merged, :leverage], :ratio, "Open the merged pull requests"},
-    {:spend, [:cost_per_change], :friction, "Open the sessions"},
-    {:human_hours, [], nil, "Open where the time went"}
+    {:deliveries, [:lines_merged, :leverage], :ratio, "View merged PRs"},
+    {:spend, [:cost_per_change], :friction, "View sessions"},
+    {:human_hours, [], nil, "View time by activity"}
   ]
 
   @impl true
@@ -210,7 +210,6 @@ defmodule GearedWeb.HomeLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Home
-        <:line>What did the agents deliver, at what cost and human time?</:line>
         <:actions>
           <Table.copy id="home-copy" text="home-markdown" />
         </:actions>
@@ -238,10 +237,9 @@ defmodule GearedWeb.HomeLive do
         <p
           id="answer-text"
           data-tone={@overall.tone}
-          class="flex max-w-4xl gap-3 text-lg font-medium leading-snug text-balance"
+          class="text-base font-medium leading-snug empty:hidden"
         >
-          <span class={["mt-2 size-2.5 shrink-0 rounded-full", tone_color(@overall.tone)]} />
-          <span><GearedWeb.PageAnswer.no_data_since range={@range} /> {@overall.text}</span>
+          <GearedWeb.PageAnswer.no_data_since range={@range} /> {@overall.summary}
         </p>
         <div class="grid gap-3 lg:grid-cols-3">
           <.total
@@ -261,11 +259,6 @@ defmodule GearedWeb.HomeLive do
           class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
         >
           <span>{@review.window}</span>
-          <GearedWeb.Freshness.events_line
-            :if={GearedWeb.DateRange.events(@range)}
-            id="home-data-until"
-            data={GearedWeb.DateRange.events(@range)}
-          />
           <GearedWeb.Freshness.pull_requests_line id="answers-synced" data={@synced} />
         </div>
       </section>
@@ -273,7 +266,7 @@ defmodule GearedWeb.HomeLive do
       <GearedWeb.ChartLinks.explore section={:home} range={@range} access={@access} />
 
       <div class="grid gap-3 lg:grid-cols-2">
-        <.card id="signals" title="Signals: what moved">
+        <.card id="signals" title="Recent changes">
           <ul :if={@signals != []} class="divide-y divide-border">
             <li
               :for={s <- @signals}
@@ -290,7 +283,7 @@ defmodule GearedWeb.HomeLive do
               </span>
               <.link
                 navigate={s.href}
-                class="shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
+                class="shrink-0 text-xs font-semibold text-muted-foreground hover:text-accent-ink"
               >
                 See data
               </.link>
@@ -305,7 +298,7 @@ defmodule GearedWeb.HomeLive do
         <Leverage.trim
           here={@range.path}
           findings={if(@all_findings?, do: @findings, else: @top)}
-          title="Focus: what to change"
+          title="What to change"
         >
           <.link
             :if={length(@findings) > length(@top)}
@@ -403,7 +396,7 @@ defmodule GearedWeb.HomeLive do
         </div>
         <CostViz.coverage id="team-coverage" noun="Teams" coverage={@teams.coverage} />
         <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is a pull request merged in the period that an agent helped with: the agent opened it or made a commit in it. An agent commit pushed without a pull request does not count. Delivered counts the deliveries of all sessions. Changes per human hour counts only the interactive deliveries, because an autonomous session has no human hours. The cost per change divides all agent spend at API list price by the deliveries, so work that did not ship counts too. Unassigned is the work of sessions without a team.
+          A delivery is a pull request merged in the period that an agent helped with: the agent opened it or made a commit in it. An agent commit pushed without a pull request does not count. Delivered counts the deliveries of all sessions. Changes per human hour counts only the interactive deliveries, because an autonomous session has no human hours. All spend per merged PR includes work that did not merge. Unassigned is the work of sessions without a team.
         </p>
       </.card>
     </Layouts.app>
@@ -432,12 +425,12 @@ defmodule GearedWeb.HomeLive do
       )
 
     ~H"""
-    <div id={@id} class="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5">
-      <div class="text-sm font-semibold text-accent-ink">
+    <div id={@id} class="flex min-w-0 flex-col rounded-xl bg-card p-5">
+      <div class="text-sm font-semibold text-muted-foreground">
         {Metrics.name(@metric)}
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span id={"#{@id}-value"} class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
+        <span id={"#{@id}-value"} class="text-4xl font-bold leading-none">
           {Review.big(@metric, @cell)}
         </span>
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
@@ -451,12 +444,12 @@ defmodule GearedWeb.HomeLive do
       <div :if={@bands[@metric]} class="mt-2">
         <.band id={"#{@id}-band"} metric={@metric} band={@bands[@metric]} />
       </div>
-      <dl :if={@lines != []} class="mt-3 space-y-2 border-t border-border pt-3">
+      <dl :if={@lines != []} class="mt-3 space-y-2">
         <div :for={{m, c} <- @lines} id={"#{@id}-#{m}"}>
           <dt class="text-xs text-muted-foreground" title={Metrics.label(m)}>{Metrics.name(m)}</dt>
           <dd class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span class="text-lg font-semibold tabular-nums">{c.value}</span>
-            <span :if={c.detail} class="text-sm tabular-nums">{c.detail}</span>
+            <span class="text-base font-semibold tabular-nums">{c.value}</span>
+            <span :if={c.detail && m != :cost_per_change} class="text-sm tabular-nums">{c.detail}</span>
             <.change :if={c.change} id={"#{@id}-#{m}-change"} change={c.change} />
             <.band :if={@bands[m]} id={"#{@id}-#{m}-band"} metric={m} band={@bands[m]} />
             <.low_confidence
@@ -505,6 +498,7 @@ defmodule GearedWeb.HomeLive do
           /> How is this counted?
         </summary>
         <p id={"#{@id}-metric"} class="mt-1.5">{Metrics.label(@metric)}</p>
+        <p :if={@metric == :spend} class="mt-1.5">{Metrics.label(:cost_per_change)}.</p>
       </details>
       <.link
         id={"#{@id}-link"}
@@ -552,7 +546,7 @@ defmodule GearedWeb.HomeLive do
         title={Metrics.label(@metric)}
       >
         {Metrics.name(@metric)}
-        <span class="block text-[10px] font-normal normal-case tracking-normal">
+        <span class="block text-xs font-normal">
           {Metrics.short(@metric)}
         </span>
       </span>
@@ -576,11 +570,6 @@ defmodule GearedWeb.HomeLive do
 
   defp pct(nil), do: "–"
   defp pct(share), do: "#{round(share * 100)}%"
-
-  defp tone_color(:better), do: "bg-success"
-  defp tone_color(:worse), do: "bg-destructive"
-  defp tone_color(:mixed), do: "bg-warning"
-  defp tone_color(_tone), do: "bg-muted-foreground/50"
 
   defp signal_icon(:better), do: "hero-arrow-trending-up-micro"
   defp signal_icon(_tone), do: "hero-exclamation-triangle-micro"

@@ -254,7 +254,7 @@ defmodule GearedWeb.SettingsLive do
                 </td>
                 <td class="py-2.5 pr-4 text-right text-xs tabular-nums">
                   <span :if={row.spend} class={spend_tone(row.spend, row.setting.budget_usd)}>
-                    {usd(row.spend)} · {round(row.spend / row.setting.budget_usd * 100)}%
+                    {usd(row.spend)} ({round(row.spend / row.setting.budget_usd * 100)}%)
                   </span>
                   <span :if={!row.spend}>–</span>
                 </td>
@@ -316,13 +316,13 @@ defmodule GearedWeb.SettingsLive do
           <.form for={@form} id="setting-form" phx-change="validate" phx-submit="save">
             <div :if={@teams != []} class="mb-2">
               <label for="setting-team" class="block">
-                <span class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                <span class="mb-1.5 block text-xs font-semibold text-muted-foreground">
                   Team
                 </span>
                 <select
                   id="setting-team"
                   name={@form[:team].name}
-                  class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:glow"
+                  class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring"
                 >
                   <option value="">All teams</option>
                   <option :for={team <- @teams} value={team} selected={@form[:team].value == team}>

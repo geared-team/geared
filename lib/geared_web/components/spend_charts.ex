@@ -159,19 +159,21 @@ defmodule GearedWeb.SpendCharts do
     ~H"""
     <section class="space-y-4 text-sm">
       <p class="text-muted-foreground">
-        {@scope} · All agents · {Calendar.strftime(@burn.today, "%B %Y")}
+        {@scope}
+        <span class="mx-3">All agents</span>
+        {Calendar.strftime(@burn.today, "%B %Y")}
       </p>
       <div class="flex flex-wrap gap-x-8 gap-y-3 tabular-nums">
-        <div>Recorded spend<strong class="block text-xl">{usd(@burn.spent)}</strong></div>
+        <div>Recorded spend<strong class="block text-2xl">{usd(@burn.spent)}</strong></div>
         <div :if={@burn.forecast}>
           Forecast for {Calendar.strftime(@burn.last_day, "%b %-d")}
-          <strong class="block text-xl">{usd(@burn.forecast.end)}</strong>
+          <strong class="block text-2xl">{usd(@burn.forecast.end)}</strong>
           <span class="text-muted-foreground">80% interval from {usd(@burn.forecast.low)} to {usd(
             @burn.forecast.high
           )}</span>
         </div>
         <div>
-          Monthly budget<strong class="block text-xl">{if @burn.budget,
+          Monthly budget<strong class="block text-2xl">{if @burn.budget,
             do: usd(@burn.budget),
             else: "Unavailable"}</strong>
         </div>
@@ -204,7 +206,7 @@ defmodule GearedWeb.SpendCharts do
     ~H"""
     <section class="space-y-4 text-sm">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <strong class="text-xl tabular-nums">{usd(@data.total)} total</strong>
+        <strong class="text-2xl tabular-nums">{usd(@data.total)} total</strong>
         <nav aria-label="Split spend by" class="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
           <.link
             :for={{key, label} <- @splits}

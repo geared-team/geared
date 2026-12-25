@@ -313,7 +313,7 @@ defmodule GearedWeb.DeliveryCharts do
           :for={{key, label, _, _} <- @bands}
           navigate={ChartLinks.path("C4", %{@links | cost_band: key})}
           aria-current={if key == @band, do: "true"}
-          class="text-muted-foreground underline-offset-4 hover:underline aria-current:font-semibold aria-current:text-foreground aria-current:underline"
+          class="text-muted-foreground underline-offset-4 hover:underline font-medium aria-current:text-foreground aria-current:underline"
         >{label}</.link>
       </div>
       <p class="text-xs text-muted-foreground">

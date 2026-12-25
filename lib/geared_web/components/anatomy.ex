@@ -109,7 +109,7 @@ defmodule GearedWeb.Anatomy do
                 x={tx}
                 y="12"
                 text-anchor="middle"
-                class="text-[10px]"
+                class="text-xs"
                 style="fill: var(--muted-foreground)"
               >
                 {label}
@@ -120,7 +120,7 @@ defmodule GearedWeb.Anatomy do
                 :if={lane.name}
                 x="0"
                 y={lane.y + @lane_h / 2 + 4}
-                class="text-[11px]"
+                class="text-xs"
                 style="fill: var(--muted-foreground)"
               >
                 <title>{lane.label}</title>

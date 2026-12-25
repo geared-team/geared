@@ -106,7 +106,6 @@ defmodule GearedWeb.PermissionsLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Permissions
-        <:line>Which tool calls wait for an approval by hand?</:line>
       </.page_header>
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />

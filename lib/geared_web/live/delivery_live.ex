@@ -217,7 +217,6 @@ defmodule GearedWeb.DeliveryLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Delivery
-        <:line>Which agent changes merged?</:line>
         <:actions>
           <.button id="sync-button" phx-click="sync" disabled={@sync != nil} variant="primary">
             {if @sync, do: "Reading GitHub…", else: "Sync with GitHub"}
@@ -228,7 +227,7 @@ defmodule GearedWeb.DeliveryLive do
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <section id="answer" class="space-y-2">
-        <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
+        <p id="answer-text" class="text-base font-medium leading-snug">
           <GearedWeb.PageAnswer.no_data_since range={@range} />
           {@answer.lead}
           <.change
@@ -265,7 +264,7 @@ defmodule GearedWeb.DeliveryLive do
 
       <GearedWeb.ChartLinks.explore section={:delivery} range={@range} access={@access} />
 
-      <.card id="change-costs" title="Cost of each merged change, by agent">
+      <.card id="change-costs" title="Session cost per merged PR, by agent">
         <.empty :if={@merged.changes == []} range={@range}>
           No agent change merged in this range.
         </.empty>
@@ -285,7 +284,7 @@ defmodule GearedWeb.DeliveryLive do
             {DeliveryViz.split_text(@merged.changes)}
           </p>
           <p class="mb-2 text-xs text-muted-foreground">
-            Each dot is one merged agent pull request, at the cost of its sessions. Each line joins the average of each {@merged.bucket}. A hollow point has fewer than 5 changes.
+            Geared splits each session’s cost equally across its pull requests. Each dot shows the share for one merged pull request. Home also counts spend on work that did not merge.
           </p>
           <DeliveryViz.cost_dots
             id="chart-change-costs"
@@ -296,7 +295,7 @@ defmodule GearedWeb.DeliveryLive do
             markers={@merged.markers}
           />
           <p class="mt-1 text-xs text-muted-foreground">
-            The cost of a change is the cost of the sessions that made it, split across all the pull requests of each session. The scale is logarithmic, so a $1 change and a $100 change both show.
+            Each line shows the average for each {@merged.bucket} on a logarithmic scale. A hollow point represents fewer than 5 changes.
             <span :if={@priced.estimated > 0}>Part of the cost is an estimate from tokens and list prices.</span>
             <span :if={@merged.markers != []}>The dashed lines are changes from the Changes page.</span>
           </p>
@@ -308,7 +307,10 @@ defmodule GearedWeb.DeliveryLive do
           <div :for={stage <- @d.funnel}>
             <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
               <span>{stage.label}</span>
-              <span id={"funnel-#{stage.key}"} class="text-xs tabular-nums">
+              <span
+                id={"funnel-#{stage.key}"}
+                class="inline-flex flex-wrap justify-end gap-x-3 text-xs tabular-nums"
+              >
                 <.link
                   :if={stage_dims(stage.key)}
                   navigate={Filters.path(@range, @access, "/sessions", stage_dims(stage.key))}
@@ -318,7 +320,10 @@ defmodule GearedWeb.DeliveryLive do
                 </.link>
                 <span :if={!stage_dims(stage.key)}>{stage.sessions}</span>
                 <span class="text-muted-foreground">
-                  · {share_label(stage.sessions, @top)} · {usd(stage.cost)}
+                  {share_label(stage.sessions, @top)}
+                </span>
+                <span class="text-muted-foreground">
+                  {usd(stage.cost)}
                 </span>
               </span>
             </div>
@@ -344,8 +349,8 @@ defmodule GearedWeb.DeliveryLive do
             id={id}
           >
             <dt class="text-xs text-muted-foreground">{label}</dt>
-            <dd class="mt-1 text-xl font-semibold tabular-nums">{hours(value)}</dd>
-            <dd class="text-[11px] text-muted-foreground">
+            <dd class="mt-1 text-2xl font-semibold tabular-nums">{hours(value)}</dd>
+            <dd class="text-xs text-muted-foreground">
               median{if hint, do: ", #{hint}"}
             </dd>
           </div>
@@ -463,7 +468,7 @@ defmodule GearedWeb.DeliveryLive do
                     </a>
                     <span
                       :if={@access.visible == :all}
-                      class="font-mono text-[11px] text-muted-foreground"
+                      class="font-mono text-xs text-muted-foreground"
                     >
                       <.link
                         :for={id <- row.sessions}
@@ -512,7 +517,7 @@ defmodule GearedWeb.DeliveryLive do
           </p>
           <.how id="pull-requests-how">
             <p>
-              Cost: the cost of each session split evenly across its pull requests.
+              Geared splits each session’s cost equally across its pull requests. The Cost column shows each pull request’s share.
             </p>
           </.how>
         </div>
@@ -590,7 +595,7 @@ defmodule GearedWeb.DeliveryLive do
   defp state(assigns) do
     ~H"""
     <span class={[
-      "rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em]",
+      "rounded-md px-1.5 py-0.5 text-xs font-semibold",
       state_class(@pr && @pr.state)
     ]}>
       {(@pr && @pr.state) || "not synced"}

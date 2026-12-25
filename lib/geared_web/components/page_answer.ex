@@ -133,26 +133,21 @@ defmodule GearedWeb.PageAnswer do
   slot :inner_block, required: true, doc: "the answer sentence"
 
   def answer(assigns) do
-    assigns =
-      assign(assigns,
-        events: assigns.events || (assigns.range && GearedWeb.DateRange.events(assigns.range))
-      )
-
     ~H"""
     <section id="answer" class="space-y-2">
-      <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
+      <p id="answer-text" class="text-base font-medium leading-snug">
         <.no_data_since range={@range} events={@events} />
         {render_slot(@inner_block)}
       </p>
       <div
+        :if={!@compared || @synced || (@events && !@range)}
         id="freshness"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
       >
-        <span :if={@range}>
-          {DateRange.label(@range)}{if !@compared,
-            do: ". " <> no_change_reason(DateRange.filters(@range, %{}), "the period before")}
+        <span :if={@range && !@compared}>
+          {no_change_reason(DateRange.filters(@range, %{}), "the period before")}
         </span>
-        <Freshness.events_line :if={@events} id="answer-data-until" data={@events} />
+        <Freshness.events_line :if={@events && !@range} id="answer-data-until" data={@events} />
         <Freshness.pull_requests_line :if={@synced} id="answer-synced" data={@synced} />
       </div>
     </section>

@@ -63,7 +63,7 @@ defmodule GearedWeb.PeopleLiveTest do
 
     {:ok, view, _} = live(conn, ~p"/adoption")
     # Each row ends with the people of its sessions and their sessions per person.
-    assert has_element?(view, "#teams-chart text", "1 person · 1.0 per person")
+    assert has_element?(view, "#teams-chart text", "1 person, 1.0 per person")
     refute has_element?(view, "#teams-chart text", "2.0 per person")
     # The claude -p session is of team probe and links to its sessions. The
     # interactive session has no team, so its row has no link.

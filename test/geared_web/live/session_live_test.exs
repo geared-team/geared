@@ -245,7 +245,7 @@ defmodule GearedWeb.SessionLiveTest do
     assert [failed, approval] = details
     assert failed =~ "WebFetch"
     # The approval names the command of its call, as the permissions page.
-    assert approval =~ "Bash · `git status`"
+    assert approval =~ "Bash, `git status`"
     assert has_element?(view, "#only-count", "2 of 7 events")
 
     # The running cost still counts the requests before each row.
@@ -315,6 +315,6 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#timeline td", "Compaction end")
     view |> element("#only-failed") |> render_click()
     assert has_element?(view, "#only-count", "1 of 3")
-    assert has_element?(view, "#timeline td", "Failed · rate_limit")
+    assert has_element?(view, "#timeline td", "Failed (rate_limit)")
   end
 end

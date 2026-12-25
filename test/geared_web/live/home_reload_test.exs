@@ -26,7 +26,7 @@ defmodule GearedWeb.HomeReloadTest do
     flush()
 
     send(view.pid, {:ingested, :logs})
-    assert render(view) =~ "What did the agents deliver, at what cost and human time?"
+    assert has_element?(view, "#answers")
     assert_received :query
     refute_received :sources
   end

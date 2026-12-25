@@ -106,7 +106,7 @@ defmodule GearedWeb.Leverage do
           <.link
             :if={!Filters.same_page?(f.link, @here)}
             navigate={f.link}
-            class="shrink-0 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground hover:text-accent-ink"
+            class="shrink-0 text-xs font-semibold text-muted-foreground hover:text-accent-ink"
           >
             See data
           </.link>

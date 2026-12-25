@@ -198,13 +198,15 @@ defmodule GearedWeb.MetricAgreementTest do
     deliveries = number(text(home, "#total-deliveries-value"), ~r/([\d,]+)/)
     assert deliveries > 0
 
-    # The answer sentence says the totals of the cards.
+    # The copied answer keeps the totals of the cards.
     hours = String.trim(text(home, "#total-human_hours-value"))
     assert copied(home, :human_hours) =~ hours
     assert text(attention, "#answer-text") =~ "People spent #{hours} with agents"
     assert text(attention, "#attention-total") =~ hours
 
-    assert text(home, "#answer-text") =~
+    refute text(home, "#answer-text") =~ "$"
+
+    assert text(home, "#home-markdown") =~
              "Agents delivered #{deliveries} changes for $#{:erlang.float_to_binary(spend, decimals: 2)} and #{hours} of your people."
 
     # The answer of /delivery says the same delivered count.
@@ -252,7 +254,8 @@ defmodule GearedWeb.MetricAgreementTest do
     assert leverage =~ "#{interactive} interactive changes"
     [value] = Regex.run(~r/[\d.]+ \/ h/, leverage)
     assert copied(home, :leverage) =~ value
-    assert text(home, "#total-spend-cost_per_change") =~ "for #{deliveries} changes"
+    cost = money(text(home, "#total-spend-cost_per_change"), ~r/\$([\d,]+\.\d\d)/)
+    assert cost == Float.round(spend / deliveries, 2)
 
     # The labels of home and the person page come from the registry.
     {:ok, person, _} = live(conn, ~p"/people/ana@acme.dev?range=30d&outcomes=1")

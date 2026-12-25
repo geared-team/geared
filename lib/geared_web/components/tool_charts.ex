@@ -252,7 +252,7 @@ defmodule GearedWeb.ToolCharts do
           :for={{kind, label} <- [{"tools", "Tools"}, {"mcp", "MCP servers"}]}
           patch={GearedWeb.ChartLinks.path("T4", Map.put(@query, :kind, kind))}
           aria-current={(@params["kind"] || "tools") == kind && "page"}
-          class="aria-[current=page]:font-bold aria-[current=page]:underline"
+          class="font-medium aria-[current=page]:underline"
         >{label}</.link>
       </nav>
       <p class="text-xs leading-5 text-muted-foreground">
@@ -325,7 +325,7 @@ defmodule GearedWeb.ToolCharts do
             </span>
             <span class="pl-4 text-right">{r.detail}<span
               :if={!@skills}
-              class="block text-[11px] text-muted-foreground"
+              class="block text-xs text-muted-foreground"
             >{r.interval}</span></span>
           </a>
         </div>

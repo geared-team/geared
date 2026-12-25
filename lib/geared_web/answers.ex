@@ -87,13 +87,31 @@ defmodule GearedWeb.Answers do
         true -> :noise
       end
 
+    comparison = moves(verdicts)
+
     text =
-      [totals(total, answers), moves(verdicts)]
+      [totals(total, answers), comparison]
       |> Enum.reject(&is_nil/1)
       |> Enum.join(" ")
 
-    %{tone: tone, text: text}
+    %{
+      tone: tone,
+      text: text,
+      summary: summary(total, answers, comparison)
+    }
   end
+
+  defp summary(%{deliveries: 0}, answers, _comparison), do: answers.ratio.sentence
+
+  defp summary(%{autonomous_deliveries: count}, _answers, nil) do
+    case count do
+      0 -> "All merged PRs involved a person."
+      1 -> "One merged PR came from an autonomous session."
+      n -> "#{n} merged PRs came from autonomous sessions."
+    end
+  end
+
+  defp summary(_total, _answers, comparison), do: comparison
 
   defp totals(%{deliveries: 0} = total, answers),
     do:
@@ -330,7 +348,7 @@ defmodule GearedWeb.Answers do
 
     budget =
       cond do
-        is_nil(burn.budget) -> ". No budget is set"
+        is_nil(burn.budget) -> ""
         forecast <= burn.budget -> ", inside the budget of #{usd(burn.budget)}"
         true -> ", over the budget of #{usd(burn.budget)}"
       end

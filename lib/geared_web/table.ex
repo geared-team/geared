@@ -289,7 +289,7 @@ defmodule GearedWeb.Table do
       class={[
         "rounded-md px-2 py-1 tabular-nums transition",
         if(@current,
-          do: "bg-primary text-primary-foreground",
+          do: "bg-accent-ink/10 text-accent-ink",
           else: "hover:bg-muted hover:text-foreground"
         )
       ]}

@@ -73,9 +73,9 @@ defmodule GearedWeb.CoreComponents do
     assigns =
       assign(assigns,
         classes: [
-          "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] transition cursor-pointer disabled:opacity-50 disabled:cursor-wait",
+          "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait",
           case assigns.variant do
-            "primary" -> "bg-primary text-primary-foreground shadow-primary hover:glow"
+            "primary" -> "bg-primary text-primary-foreground hover:bg-primary/90"
             "outline" -> "border border-input hover:border-ring hover:text-accent-ink"
             "ghost" -> "text-muted-foreground hover:text-foreground"
           end,
@@ -124,14 +124,14 @@ defmodule GearedWeb.CoreComponents do
       <label for={@id} class="block">
         <span
           :if={@label}
-          class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+          class="mb-1.5 block text-xs font-semibold text-muted-foreground"
         >
           {@label}
         </span>
         <select
           name={@name}
           id={@id}
-          class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:glow"
+          class="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring"
           {@rest}
         >
           {Phoenix.HTML.Form.options_for_select(@options, @value)}
@@ -150,7 +150,7 @@ defmodule GearedWeb.CoreComponents do
       <label for={@id} class="block">
         <span
           :if={@label}
-          class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+          class="mb-1.5 block text-xs font-semibold text-muted-foreground"
         >
           {@label}
         </span>
@@ -160,7 +160,7 @@ defmodule GearedWeb.CoreComponents do
           id={@id}
           value={Phoenix.HTML.Form.normalize_value(@type, @value)}
           class={[
-            "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:glow",
+            "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none transition placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring",
             if(@errors == [], do: "border-input", else: "border-destructive")
           ]}
           {@rest}
@@ -181,15 +181,15 @@ defmodule GearedWeb.CoreComponents do
 
   def page_header(assigns) do
     ~H"""
-    <header class="flex flex-wrap items-end justify-between gap-4">
+    <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
-        <h1 class="text-balance font-display text-3xl font-semibold leading-[1.1] tracking-[-0.03em] sm:text-4xl">
+        <h1 class="text-balance font-display text-2xl font-semibold leading-tight tracking-tight">
           {render_slot(@inner_block)}
         </h1>
-        <p :if={@line != []} class="mt-1.5 max-w-2xl text-pretty text-base text-muted-foreground">
+        <p :if={@line != []} class="mt-1.5 text-pretty text-base text-muted-foreground">
           {render_slot(@line)}
         </p>
-        <p :if={@subtitle != []} class="mt-2 max-w-2xl text-sm text-muted-foreground">
+        <p :if={@subtitle != []} class="mt-2 text-sm text-muted-foreground">
           {render_slot(@subtitle)}
         </p>
       </div>
@@ -211,7 +211,7 @@ defmodule GearedWeb.CoreComponents do
 
   def card(assigns) do
     ~H"""
-    <section id={@id} class={["min-w-0 rounded-2xl border border-border bg-card p-5", @class]}>
+    <section id={@id} class={["min-w-0 rounded-xl bg-card p-5", @class]}>
       <h2 class="mb-4 text-base font-semibold">
         {@title}
       </h2>
@@ -240,7 +240,7 @@ defmodule GearedWeb.CoreComponents do
 
   def stat(assigns) do
     ~H"""
-    <div id={@id} class="min-w-0 rounded-2xl border border-border bg-card p-5">
+    <div id={@id} class="min-w-0 rounded-xl bg-card p-5">
       <div class="text-sm font-medium text-muted-foreground">
         {@label}
       </div>
@@ -248,11 +248,11 @@ defmodule GearedWeb.CoreComponents do
         <.link
           :if={@href}
           navigate={@href}
-          class="text-4xl font-bold leading-none tracking-tight underline decoration-border decoration-2 underline-offset-4 transition hover:text-accent-ink hover:decoration-accent-ink sm:text-5xl"
+          class="text-4xl font-bold leading-none tracking-tight underline decoration-border decoration-2 underline-offset-4 transition hover:text-accent-ink hover:decoration-accent-ink"
         >
           {@value}
         </.link>
-        <span :if={!@href} class="text-4xl font-bold leading-none tracking-tight sm:text-5xl">
+        <span :if={!@href} class="text-4xl font-bold leading-none tracking-tight">
           {@value}
         </span>
         <.change :if={@change} change={@change} />
@@ -375,7 +375,7 @@ defmodule GearedWeb.CoreComponents do
     ~H"""
     <span
       id={@id}
-      class={["whitespace-nowrap text-[11px] font-normal text-muted-foreground", @class]}
+      class={["whitespace-nowrap text-xs font-normal text-muted-foreground", @class]}
     >
       {GearedWeb.Metrics.low_confidence_text(@n, @unit)}
     </span>
@@ -398,7 +398,7 @@ defmodule GearedWeb.CoreComponents do
       id={@id}
       title={@title}
       class={[
-        "whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] tabular-nums",
+        "whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs tabular-nums",
         change_class(@change.verdict),
         @class
       ]}
@@ -424,17 +424,15 @@ defmodule GearedWeb.CoreComponents do
       id={@id}
       patch={@patch}
       aria-current={@active && "true"}
-      class={[
-        "rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] transition",
-        if(@active,
-          do: "bg-primary text-primary-foreground shadow-primary",
-          else: "text-muted-foreground hover:bg-muted hover:text-foreground"
-        )
-      ]}
+      class={pill_class()}
     >
       {render_slot(@inner_block)}
     </.link>
     """
+  end
+
+  def pill_class do
+    "inline-flex min-h-10 items-center rounded-md px-2 py-2 text-sm font-medium text-muted-foreground sm:min-h-9 sm:px-3 transition-colors hover:bg-muted hover:text-foreground aria-[current]:bg-accent-ink/10 aria-[current]:text-accent-ink aria-pressed:bg-accent-ink/10 aria-pressed:text-accent-ink"
   end
 
   @doc "Renders a group of pills in one rounded bar."
@@ -442,7 +440,7 @@ defmodule GearedWeb.CoreComponents do
 
   def pill_group(assigns) do
     ~H"""
-    <div class="inline-flex flex-wrap items-center gap-1 rounded-xl border border-input bg-card p-1">
+    <div class="inline-flex flex-wrap items-center gap-1">
       {render_slot(@inner_block)}
     </div>
     """
@@ -455,7 +453,7 @@ defmodule GearedWeb.CoreComponents do
   def th(assigns) do
     ~H"""
     <th class={[
-      "py-2 pr-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground last:pr-0",
+      "py-2 pr-4 text-xs font-semibold text-muted-foreground last:pr-0",
       if(@numeric, do: "text-right", else: "text-left")
     ]}>
       {render_slot(@inner_block)}

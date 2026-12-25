@@ -116,7 +116,8 @@ defmodule GearedWeb.DrillTest do
     claude_events("f2", [fail, {"claude_code.tool_result", [tool_name: "Bash", success: "true"]}])
 
     {:ok, view, _html} = live(conn, ~p"/toolset")
-    assert has_element?(view, "#tool-errors", "3 failed of 4 calls (75.0%). 0 API errors.")
+    assert has_element?(view, "#answer-text", "3 of 4 calls failed (75.0%)")
+    refute has_element?(view, "#tool-errors")
     assert has_element?(view, "#failure-bars-Bash", "3 of 4 calls")
     refute conn |> live(~p"/spend") |> elem(1) |> has_element?("#tool-errors")
 

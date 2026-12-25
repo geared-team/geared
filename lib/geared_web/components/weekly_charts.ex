@@ -72,7 +72,7 @@ defmodule GearedWeb.WeeklyCharts do
           <div class="grid grid-cols-1 gap-8 md:grid-cols-2">
             <div :for={{key, label} <- @rates} class="@container">
               <h3>{label}</h3>
-              <strong class="text-3xl">{display(key, @data.totals[key])}</strong>
+              <strong class="text-2xl">{display(key, @data.totals[key])}</strong>
               <GearedWeb.Charts.axes
                 x="Week starting"
                 y={if key == :ratio, do: "Interactive merges per human hour", else: "USD per merge"}

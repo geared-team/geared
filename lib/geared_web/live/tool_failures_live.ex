@@ -71,7 +71,6 @@ defmodule GearedWeb.ToolFailuresLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Tool failures
-        <:line>Which errors make the tools fail?</:line>
         <:actions>
           <.button
             :if={@scope[:tool]}

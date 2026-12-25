@@ -100,7 +100,6 @@ defmodule GearedWeb.AttentionLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
         Attention
-        <:line>Where do people spend their time with the agents?</:line>
         <:actions>
           <.button id="labels-link" navigate={~p"/labels?#{DateRange.query(@range)}"} variant="ghost">
             <.icon name="hero-tag-micro" class="size-4" /> Label your turns
@@ -123,18 +122,14 @@ defmodule GearedWeb.AttentionLive do
 
       <GearedWeb.ChartLinks.explore section={:attention} range={@range} access={@access} />
 
-      <.card id="attention-flow" title="Human hours">
-        <p id="attention-total" class="text-sm">
-          <span class="font-semibold tabular-nums">{hours(@flow.chart.total)}</span>
-          of human time in the flow.
-          <.low_confidence
-            :if={@flow.turns < TurnClasses.min_turns()}
-            id="attention-low-confidence"
-            n={@flow.turns}
-            unit="turns"
-          />
-        </p>
-        <div class="mt-3">
+      <.card id="attention-flow" title="Human hours by activity and outcome">
+        <.low_confidence
+          :if={@flow.turns < TurnClasses.min_turns()}
+          id="attention-low-confidence"
+          n={@flow.turns}
+          unit="turns"
+        />
+        <div id="attention-total">
           <Viz.sankey
             :if={@flow.chart.total > 0}
             id="attention-sankey"

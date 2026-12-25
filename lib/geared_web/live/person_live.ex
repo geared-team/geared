@@ -459,7 +459,7 @@ defmodule GearedWeb.PersonLive do
           >
             <GearedWeb.Charts.axes x="Week, oldest first" y="Active days (0–7)" />
             <div class="flex items-center gap-3">
-              <span id="stage-label" class="text-3xl font-bold tracking-tight">
+              <span id="stage-label" class="text-2xl font-bold tracking-tight">
                 {Stages.label(@stage.stage)}
               </span>
               <PeopleViz.sparkline id="stage-spark" weeks={@stage.weekly} />

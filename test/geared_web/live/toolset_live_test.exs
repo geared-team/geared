@@ -618,9 +618,24 @@ defmodule GearedWeb.ToolsetLiveTest do
 
   test "the tools tab shows the edit decisions of the telemetry", %{conn: conn} do
     {:ok, empty, _html} = live(conn, ~p"/toolset?range=all")
-    assert has_element?(empty, "#edit-decisions", "No edit decisions in this period")
+    assert has_element?(empty, "#edit-decisions", "Claude Code reported no edit decisions")
 
-    Geared.Ingest.ingest("metrics", Geared.Fixtures.otlp("claude_metrics"))
+    metrics = Geared.Fixtures.otlp("claude_metrics")
+
+    points = [
+      "resourceMetrics",
+      Access.all(),
+      "scopeMetrics",
+      Access.all(),
+      "metrics",
+      Access.all(),
+      "sum",
+      "dataPoints",
+      Access.all()
+    ]
+
+    now = System.os_time(:nanosecond)
+    Geared.Ingest.ingest("metrics", put_in(metrics, points ++ ["timeUnixNano"], to_string(now)))
 
     {:ok, view, _html} = live(conn, ~p"/toolset?range=all")
     # One accepted edit and no rejected edit.

@@ -67,7 +67,8 @@ defmodule GearedWeb.Viz do
       <GearedWeb.Charts.switch id={@id} label={@label}>
         <:chart>
           <p class="mb-2 text-xs font-medium">
-            {Enum.map_join(@chart.columns, " → ", & &1.name)} · Band width shows the amount.
+            {Enum.map_join(@chart.columns, " → ", & &1.name)}
+            <span class="ml-2 text-muted-foreground">Band width shows the amount.</span>
           </p>
           <GearedWeb.Charts.plot
             width={@w}
@@ -178,7 +179,7 @@ defmodule GearedWeb.Viz do
       stroke-linejoin="round"
       class="fill-muted-foreground stroke-card"
     >
-      {@format.(@l.value)} · {round(@l.share * 100)}%
+      {@format.(@l.value)} ({round(@l.share * 100)}%)
     </text>
     """
   end

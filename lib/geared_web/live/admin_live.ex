@@ -168,7 +168,7 @@ defmodule GearedWeb.AdminLive do
             id={"admin-tab-#{action}"}
             patch={path}
             aria-current={action == @live_action && "page"}
-            class="rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:shadow-primary"
+            class={pill_class()}
           >
             {label}
           </.link>

@@ -260,12 +260,9 @@ defmodule GearedWeb.Filters do
           active={team in @chosen}
           patch={team_path(@range, toggle(@chosen, team))}
         >
-          <span class="inline-flex items-center gap-1">
-            <.icon :if={team in @chosen} name="hero-check-micro" class="size-3.5" />{team}
-          </span>
+          {team}
         </.pill>
       </.pill_group>
-      <span class="text-xs text-muted-foreground">Select one or more teams.</span>
     </div>
     """
   end

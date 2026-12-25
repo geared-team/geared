@@ -132,8 +132,8 @@ defmodule GearedWeb.SessionLive do
           >
             {@session.person}
           </.link>
-          <span :if={@teams? and @session.team} id="session-team">
-            <span :if={@session.person}>·</span> {@session.team}
+          <span :if={@teams? and @session.team} id="session-team" class={@session.person && "ml-2"}>
+            {@session.team}
           </span>
           <span class="block font-mono text-xs">{@id}</span>
         </:subtitle>
@@ -158,7 +158,7 @@ defmodule GearedWeb.SessionLive do
       </.page_header>
 
       <section id="answer" class="space-y-2">
-        <p id="answer-text" class="max-w-4xl text-lg font-medium leading-snug text-balance">
+        <p id="answer-text" class="text-base font-medium leading-snug">
           {answer(@session)}
         </p>
         <div id="freshness" class="text-xs text-muted-foreground">
@@ -267,7 +267,7 @@ defmodule GearedWeb.SessionLive do
                 </td>
                 <td class="whitespace-nowrap py-2 pr-4">
                   <span class={[
-                    "rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em]",
+                    "rounded-md px-1.5 py-0.5 text-xs font-semibold",
                     if(failed?(row), do: "bg-destructive/15", else: "bg-muted")
                   ]}>
                     {label(row)}
@@ -297,7 +297,7 @@ defmodule GearedWeb.SessionLive do
       <div class="text-sm font-medium text-muted-foreground">
         {@label}
       </div>
-      <div class="mt-1.5 truncate text-xl font-bold">{@value}</div>
+      <div class="mt-1.5 truncate text-2xl font-bold">{@value}</div>
       <div :if={@hint} class="text-xs text-muted-foreground">{@hint}</div>
     </div>
     """
@@ -370,16 +370,16 @@ defmodule GearedWeb.SessionLive do
     do: d["trigger"]
 
   defp details(%{kind: "interrupt", data: d}),
-    do: Enum.join(Enum.reject([d["source"], d["reason"]], &is_nil/1), " · ")
+    do: Enum.join(Enum.reject([d["source"], d["reason"]], &is_nil/1), ", ")
 
   defp details(%{kind: "turn_end", data: %{"status" => "failed"} = d}),
-    do: "Failed · #{d["error"] || "unknown"}"
+    do: "Failed (#{d["error"] || "unknown"})"
 
   defp details(%{kind: "request", data: d}) do
     tokens =
       "#{compact(d["input_tokens"])} in, #{compact(d["output_tokens"])} out, #{compact(d["cache_read_tokens"])} cache read"
 
-    Enum.join(Enum.reject([d["model"], tokens, ms(d["duration_ms"])], &is_nil/1), " · ")
+    Enum.join(Enum.reject([d["model"], tokens, ms(d["duration_ms"])], &is_nil/1), ", ")
   end
 
   defp details(%{kind: "tool_result", data: d}) do
@@ -391,7 +391,7 @@ defmodule GearedWeb.SessionLive do
         [d["tool"], d["command"] && "`#{d["command"]}`", outcome, ms(d["duration_ms"])],
         &is_nil/1
       ),
-      " · "
+      ", "
     )
   end
 
@@ -403,7 +403,7 @@ defmodule GearedWeb.SessionLive do
         "#{d["decision"]} by #{d["decided_by"]}"
       ]
       |> Enum.filter(& &1)
-      |> Enum.join(" · ")
+      |> Enum.join(", ")
 
   defp details(%{kind: "prompt", data: d}), do: "#{d["prompt_length"]} characters"
   defp details(%{kind: "api_error", data: d}), do: "#{d["status_code"]}"
@@ -416,7 +416,7 @@ defmodule GearedWeb.SessionLive do
           [d["tool"], d["result_bytes"] && "#{compact(d["result_bytes"])} bytes"],
           &is_nil/1
         ),
-        " · "
+        ", "
       )
 
   defp details(%{kind: "session_config", data: d}),
@@ -431,7 +431,7 @@ defmodule GearedWeb.SessionLive do
     do:
       d
       |> Map.take(~w(model sandbox_policy approval_policy reasoning_effort agent_type))
-      |> Enum.map_join(" · ", fn {k, v} -> "#{k}: #{v}" end)
+      |> Enum.map_join(", ", fn {k, v} -> "#{k}: #{v}" end)
 
   defp ms(nil), do: nil
   defp ms(v) when v >= 1000, do: "#{Float.round(v / 1000, 1)} s"
