@@ -188,30 +188,47 @@ defmodule GearedWeb.Table do
         true -> "desc"
       end
 
-    assigns = assign(assigns, next: next)
+    active = column.key != nil and column.key == t.sort
+
+    icon =
+      cond do
+        not active -> "hero-chevron-up-down-micro"
+        t.dir == "asc" -> "hero-chevron-up-micro"
+        true -> "hero-chevron-down-micro"
+      end
+
+    assigns = assign(assigns, next: next, active: active, icon: icon)
 
     ~H"""
-    <.th numeric={@column.numeric}>
+    <.th
+      numeric={@column.numeric}
+      aria-sort={if @active, do: direction(@table.dir)}
+      data-identifier={!@column.numeric}
+    >
       <.link
         :if={@column.key}
         patch={with_query(@range, sort: @column.key, dir: @next, page: nil)}
         id={"sort-#{@column.key}"}
+        aria-label={"#{@column.label}, sort #{direction(@next)}"}
         class={[
-          "inline-flex items-center gap-0.5 hover:text-foreground",
-          @table.sort == @column.key && "text-foreground"
+          "inline-flex items-center gap-1 rounded-sm py-1 transition-colors hover:text-accent-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-ink",
+          @column.numeric && "flex-row-reverse",
+          @active && "text-foreground"
         ]}
       >
         {@column.label}
         <.icon
-          :if={@table.sort == @column.key}
-          name={if @table.dir == "asc", do: "hero-chevron-up-micro", else: "hero-chevron-down-micro"}
-          class="size-3"
+          name={@icon}
+          class={["size-4 shrink-0", @active && "text-accent-ink"]}
         />
       </.link>
       <span :if={!@column.key}>{@column.label}</span>
     </.th>
     """
   end
+
+  defp direction("asc"), do: "ascending"
+  defp direction("desc"), do: "descending"
 
   @doc """
   Add `phx-hook="MobileTable"` to a table with an ID and one header row.

@@ -172,7 +172,7 @@ defmodule GearedWeb.MetricAgreementTest do
     pull_requests = number(text(delivery, "#pull-request-table-export"), ~r/Export ([\d,]+) row/)
     assert pull_requests > 0
 
-    spend = money(text(usage, "#answer-text"), ~r/Spend was \$([\d,]+\.\d\d)/)
+    spend = money(text(usage, "#spend-headline"), ~r/\$([\d,]+\.\d\d)/)
     assert spend > 0
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
     assert money(text(delivery, "#delivery-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
@@ -210,8 +210,8 @@ defmodule GearedWeb.MetricAgreementTest do
              "Agents delivered #{deliveries} changes for $#{:erlang.float_to_binary(spend, decimals: 2)} and #{hours} of your people."
 
     # The answer of /delivery says the same delivered count.
-    answer = text(delivery, "#answer-text")
-    assert number(answer, ~r/delivered ([\d,]+) changes/) == deliveries
+    answer = text(delivery, "#delivery-total")
+    assert number(answer, ~r/([\d,]+)/) == deliveries
     assert has_element?(delivery, "#answer-base", GearedWeb.Metrics.label(:deliveries))
 
     by_team =

@@ -435,7 +435,7 @@ defmodule GearedWeb.HomeLive do
 
   defp total(assigns) do
     ~H"""
-    <div id={@id} class="flex min-w-0 flex-col rounded-xl bg-card p-3 sm:p-4">
+    <div id={@id} data-metric={@metric} class="metric-summary flex min-w-0 flex-col">
       <div class="text-sm font-semibold text-muted-foreground">
         {Metrics.name(@metric)}
       </div>

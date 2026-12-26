@@ -249,7 +249,7 @@ defmodule GearedWeb.Filters do
 
   def teams(assigns) do
     ~H"""
-    <div id="team-filter" class="flex flex-wrap items-center gap-2">
+    <div id="team-filter" role="group" aria-label="Teams" class="flex flex-wrap items-center gap-2">
       <.pill_group>
         <.pill id="team-all" active={@chosen == []} patch={team_path(@range, nil)}>
           All teams

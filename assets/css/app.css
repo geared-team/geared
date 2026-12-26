@@ -252,15 +252,72 @@ body {
 }
 
 :where(p, li, dd) code { font-size: 0.8em; }
-:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.metric-summary {
+  --tint: var(--chart-1);
+  background: color-mix(in srgb, var(--tint) 10%, var(--card));
+  border-radius: .75rem;
+  padding: clamp(.875rem, 1.5vw, 1.25rem);
+}
+.metric-summary[data-metric=deliveries] { --tint: var(--chart-2); }
+.metric-summary[data-metric=human_hours] { --tint: var(--chart-3); }
+.metric-summary[data-metric=agent_time] { --tint: var(--chart-4); }
+.metric-value {
+  display: block;
+  margin-bottom: .375rem;
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  font-weight: 650;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.metric-summary #answer-text { font-size: .875rem; }
+#no-data-since {
+  display: inline-block;
+  padding: .125rem .375rem;
+  border-radius: .375rem;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 7%, var(--card));
+  font-size: .8125rem;
+  font-weight: 600;
+}
+#no-data-since:has(+ .metric-value) { margin-bottom: .375rem; }
+
+@media screen and (width >= 48rem) {
+  table:has(> thead > tr > th[data-identifier]:first-child) {
+    & > :is(thead, tbody) > tr > :first-child {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: var(--card);
+    }
+
+    & > tbody > tr:is(:hover, :focus-within) > td:first-child {
+      background: var(--muted);
+    }
+  }
+}
+
+/* The axes share the toolbar row only when the plot has room. */
+:has(> .chart-actions + [phx-hook=ChartTip] > .chart-axes) { container-type: inline-size; }
+@container (min-width: 28rem) {
+  .chart-actions:has(+ [phx-hook=ChartTip] > .chart-axes):has(.chart-expand:not([data-view=table])) {
+    float: right;
+    margin-left: .75rem;
+  }
+  .chart-actions + [phx-hook=ChartTip] > .chart-axes {
+    min-height: 2rem;
+    align-items: center;
+  }
+  .chart-actions + [phx-hook=ChartTip] > .chart-axes + * { clear: right; }
+}
 
 /* Keep the units visible when a wide plot scrolls. */
 .chart-axes {
   display: flex;
   flex-wrap: wrap;
   gap: .375rem 1.25rem;
-  margin-block: .75rem;
-  font-size: .875rem;
+  margin-block: .5rem;
+  font-size: .8125rem;
   font-weight: 500;
 }
 .chart-axes span { display: flex; align-items: baseline; gap: .375rem; }
@@ -390,7 +447,7 @@ path[data-tip-on] { opacity: 0.6; }
 }
 .dp-shortcut:disabled { color: var(--muted-foreground); text-decoration: line-through; cursor: not-allowed; }
 .dp-shortcut:hover:not(:disabled), .dp-shortcut.is-active { background: var(--dp-band); }
-.dp-shortcut.is-active { color: var(--accent-ink); background: var(--muted); }
+.dp-shortcut.is-active { color: var(--accent-ink); background: var(--dp-band); }
 .dp-shortcuts [data-calendar-ranges] { border-top: 1px solid var(--border); margin-top: .5rem; padding-top: .5rem; }
 .dp-fields, .dp-months { display: flex; gap: 1.5rem; }
 .dp-fields { margin-bottom: .875rem; }
@@ -537,7 +594,7 @@ path[data-tip-on] { opacity: 0.6; }
 }
 
 .chart-toolbar,
-.chart-expand:has(+ [role=group] button:last-child[aria-pressed=true]),
+.chart-expand[data-view=table],
 .chart-expanded .chart-expand { display: none; }
 
 html:has(.chart-expanded) { overflow: hidden; }

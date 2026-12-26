@@ -18,7 +18,7 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "Spend was <$0.01 at API list price in all the data."
+             "<$0.01 at API list price in all the data."
            )
 
     assert has_element?(view, "#chart-cost svg")
@@ -365,7 +365,7 @@ defmodule GearedWeb.DashboardLiveTest do
 
     # $3.00 for platform and $1.00 Unassigned add up to the spend of $4.00.
     # The Codex tokens have no price, so the spend is at least that.
-    assert has_element?(view, "#answer-text", "Spend was at least $4.00")
+    assert has_element?(view, "#spend-headline", "At least $4.00")
     assert has_element?(view, "#spend-platform", "$3.00")
     assert has_element?(view, "#spend-unassigned", "$1.00")
     assert has_element?(view, "#spend-coverage", "75%")

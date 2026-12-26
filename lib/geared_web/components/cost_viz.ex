@@ -88,7 +88,7 @@ defmodule GearedWeb.CostViz do
         id={"#{@id}-details"}
         class="mt-1"
       >
-        <summary class="cursor-pointer hover:text-foreground">What has no cost</summary>
+        <summary class="cursor-pointer hover:text-foreground">Sessions without a price</summary>
         <p class="mt-1">
           <span :if={@priced.at_least?} id={"#{@id}-share"}>
             {priced_share(@priced.share)} of the tokens have a cost.
@@ -120,7 +120,7 @@ defmodule GearedWeb.CostViz do
   attr :burn, :map, required: true, doc: "`Burn.burn/2`"
 
   def burnup(assigns) do
-    {w, h, l, r, t, b} = {760, 300, 64, 110, 16, 32}
+    {w, h, l, r, t, b} = {492, 232, 64, 122, 16, 32}
     burn = assigns.burn
     f = burn.forecast
     days_in_month = burn.last_day.day
@@ -171,116 +171,113 @@ defmodule GearedWeb.CostViz do
         <:chart>
           <GearedWeb.Charts.axes x="Day of month" y="Cumulative spend (USD)" />
 
-          <div class="overflow-x-auto">
-            <svg
-              viewBox={"0 0 #{@w} #{@h}"}
-              class="h-auto w-full min-w-[600px]"
-              role="img"
-              aria-label="Spend of the month against the budget. The Table switch shows the values."
-            >
-              <g :for={{v, y} <- @yticks}>
-                <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
-                <text
-                  x={@l - 8}
-                  y={y + 3}
-                  text-anchor="end"
-                  font-size="10"
-                  class="fill-muted-foreground tabular-nums"
-                >
-                  ${v}
-                </text>
-              </g>
+          <GearedWeb.Charts.plot
+            width={@w}
+            height={@h}
+            aria-label="Spend of the month against the budget. The Table switch shows the values."
+          >
+            <g :for={{v, y} <- @yticks}>
+              <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
               <text
-                :for={{d, x} <- @xticks}
-                x={x}
-                y={@bottom + 16}
-                text-anchor="middle"
-                font-size="10"
+                x={@l - 8}
+                y={y + 3}
+                text-anchor="end"
+                font-size="11"
                 class="fill-muted-foreground tabular-nums"
               >
-                {Calendar.strftime(Date.new!(@burn.today.year, @burn.today.month, d), "%b %-d")}
+                ${v}
               </text>
-              <polygon :if={@f} points={@band} style="fill: var(--chart-1); opacity: 0.12">
-                <title>
-                  Forecast range for {Calendar.strftime(@burn.last_day, "%b %-d")}: {usd(@f.low)} to {usd(
-                    @f.high
-                  )}
-                </title>
-              </polygon>
-              <polygon points={@area} style="fill: var(--chart-1); opacity: 0.1" />
+            </g>
+            <text
+              :for={{d, x} <- @xticks}
+              x={x}
+              y={@bottom + 16}
+              text-anchor="middle"
+              font-size="11"
+              class="fill-muted-foreground tabular-nums"
+            >
+              {Calendar.strftime(Date.new!(@burn.today.year, @burn.today.month, d), "%b %-d")}
+            </text>
+            <polygon :if={@f} points={@band} style="fill: var(--chart-1); opacity: 0.12">
+              <title>
+                Forecast range for {Calendar.strftime(@burn.last_day, "%b %-d")}: {usd(@f.low)} to {usd(
+                  @f.high
+                )}
+              </title>
+            </polygon>
+            <polygon points={@area} style="fill: var(--chart-1); opacity: 0.1" />
+            <line
+              :if={@f}
+              x1={elem(@now, 0)}
+              y1={elem(@now, 1)}
+              x2={elem(@forecast, 0)}
+              y2={elem(@forecast, 1)}
+              stroke-width="2"
+              stroke-dasharray="5 4"
+              stroke-linecap="round"
+              style="stroke: var(--chart-1)"
+            />
+            <polyline
+              points={@path}
+              fill="none"
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              style="stroke: var(--chart-1)"
+            />
+            <g :if={@budget_y}>
               <line
-                :if={@f}
-                x1={elem(@now, 0)}
-                y1={elem(@now, 1)}
-                x2={elem(@forecast, 0)}
-                y2={elem(@forecast, 1)}
-                stroke-width="2"
-                stroke-dasharray="5 4"
-                stroke-linecap="round"
-                style="stroke: var(--chart-1)"
+                x1={@l}
+                x2={@right}
+                y1={@budget_y}
+                y2={@budget_y}
+                class="stroke-foreground"
+                stroke-width="1"
               />
-              <polyline
-                points={@path}
-                fill="none"
-                stroke-width="2"
-                stroke-linejoin="round"
-                stroke-linecap="round"
-                style="stroke: var(--chart-1)"
-              />
-              <g :if={@budget_y}>
-                <line
-                  x1={@l}
-                  x2={@right}
-                  y1={@budget_y}
-                  y2={@budget_y}
-                  class="stroke-foreground"
-                  stroke-width="1"
-                />
-                <text
-                  x={@right + 6}
-                  y={@budget_y + 4}
-                  font-size="11"
-                  class="fill-foreground font-medium"
-                >
-                  Budget {usd_short(@burn.budget)}
-                </text>
-              </g>
               <text
-                :if={@f}
                 x={@right + 6}
-                y={@forecast_label_y}
+                y={@budget_y + 4}
                 font-size="11"
-                class="fill-muted-foreground"
+                class="fill-foreground font-medium"
               >
-                Forecast {usd_short(@f.end)}
+                Budget {usd_short(@burn.budget)}
               </text>
-              <rect
-                :for={d <- @hits}
-                x={d.x}
-                y={@top}
-                width={d.w}
-                height={@bottom - @top}
-                fill="transparent"
-                class="hover:fill-muted/40"
-                data-step
-              >
-                <title>
-                  {Calendar.strftime(d.day, "%b %-d")}: {usd(d.cost)}, {usd(d.total)} this month{if d.spike,
-                    do: ", #{Float.round(d.cost / d.spike, 1)} times the median day before it"}
-                </title>
-              </rect>
-              <circle
-                :for={s <- @spikes}
-                id={"#{@id}-spike-#{s.day}"}
-                cx={s.cx}
-                cy={s.cy}
-                r="5"
-                class="stroke-card pointer-events-none"
-                stroke-width="2"
-                style="fill: var(--warning)"
-              />
-            </svg>
-          </div>
+            </g>
+            <text
+              :if={@f}
+              x={@right + 6}
+              y={@forecast_label_y}
+              font-size="11"
+              class="fill-muted-foreground"
+            >
+              Forecast {usd_short(@f.end)}
+            </text>
+            <rect
+              :for={d <- @hits}
+              x={d.x}
+              y={@top}
+              width={d.w}
+              height={@bottom - @top}
+              fill="transparent"
+              class="hover:fill-muted/40"
+              data-step
+            >
+              <title>
+                {Calendar.strftime(d.day, "%b %-d")}: {usd(d.cost)}, {usd(d.total)} this month{if d.spike,
+                  do: ", #{Float.round(d.cost / d.spike, 1)} times the median day before it"}
+              </title>
+            </rect>
+            <circle
+              :for={s <- @spikes}
+              id={"#{@id}-spike-#{s.day}"}
+              cx={s.cx}
+              cy={s.cy}
+              r="5"
+              class="stroke-card pointer-events-none"
+              stroke-width="2"
+              style="fill: var(--warning)"
+            />
+          </GearedWeb.Charts.plot>
           <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>
               <span class="mr-1 inline-block h-0.5 w-4 align-middle bg-chart-1" />Spend this month

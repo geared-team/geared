@@ -211,7 +211,7 @@ defmodule GearedWeb.CoreComponents do
 
   def card(assigns) do
     ~H"""
-    <section id={@id} class={["min-w-0 rounded-xl bg-card p-5", @class]}>
+    <section id={@id} class={["min-w-0 rounded-xl bg-card p-4 sm:p-5", @class]}>
       <h2 class="mb-4 text-base font-semibold">
         {@title}
       </h2>
@@ -450,12 +450,18 @@ defmodule GearedWeb.CoreComponents do
   attr :numeric, :boolean, default: false
   slot :inner_block, required: true
 
+  attr :rest, :global
+
   def th(assigns) do
     ~H"""
-    <th class={[
-      "py-2 pr-4 text-xs font-semibold text-muted-foreground last:pr-0",
-      if(@numeric, do: "text-right", else: "text-left")
-    ]}>
+    <th
+      scope="col"
+      {@rest}
+      class={[
+        "py-2 pr-4 text-xs font-semibold text-muted-foreground last:pr-0",
+        if(@numeric, do: "text-right tabular-nums", else: "text-left")
+      ]}
+    >
       {render_slot(@inner_block)}
     </th>
     """

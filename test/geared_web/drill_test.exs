@@ -80,7 +80,7 @@ defmodule GearedWeb.DrillTest do
   # Each session of `sessions/2` costs $1, so the spend counts them.
   defp spend(view) do
     [usd] =
-      Regex.run(~r/Spend was \$([\d.]+)/, view |> element("#answer-text") |> render(),
+      Regex.run(~r/\$([\d.]+)/, view |> element("#spend-headline") |> render(),
         capture: :all_but_first
       )
 

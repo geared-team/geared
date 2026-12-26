@@ -179,7 +179,7 @@ defmodule GearedWeb.Layouts do
                 phx-click={close_drawer()}
                 class={[
                   branch_row(),
-                  "group/toggle relative rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground",
+                  "group/toggle relative rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=page]:bg-accent-ink/10 aria-[current=page]:text-accent-ink",
                   "collapsed:mx-auto collapsed:size-10 collapsed:justify-center collapsed:p-0 collapsed:aria-[current=page]:shadow-[inset_2px_0_0_var(--primary)]"
                 ]}
               >
@@ -207,7 +207,7 @@ defmodule GearedWeb.Layouts do
                 class={[
                   branch_row(),
                   "group/toggle relative w-full rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground aria-[current=true]:text-foreground",
-                  "collapsed:mx-auto collapsed:size-10 collapsed:justify-center collapsed:p-0 collapsed:aria-[current=true]:bg-muted collapsed:aria-[current=true]:shadow-[inset_2px_0_0_var(--primary)]",
+                  "collapsed:mx-auto collapsed:size-10 collapsed:justify-center collapsed:p-0 collapsed:aria-[current=true]:bg-accent-ink/10 collapsed:aria-[current=true]:text-accent-ink",
                   group.current? && "cursor-default hover:bg-transparent collapsed:cursor-pointer"
                 ]}
               >
@@ -930,7 +930,7 @@ defmodule GearedWeb.Layouts do
     do: [
       "relative block rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground",
       "font-medium group-has-[[aria-current=page]]/leaf:text-foreground",
-      "aria-[current=page]:bg-muted"
+      "aria-[current=page]:bg-accent-ink/10 aria-[current=page]:text-accent-ink"
     ]
 
   defp lead?(%{role: role}), do: role in ["admin", "lead"]

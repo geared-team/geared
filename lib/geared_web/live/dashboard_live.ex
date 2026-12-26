@@ -396,7 +396,7 @@ defmodule GearedWeb.DashboardLive do
 
     assign(socket,
       agents: agents,
-      answer: Answers.spend(cost, previous, range, filters, priced.at_least?),
+      spend_change: PageAnswer.change_part(:spend, cost, previous, filters),
       compared: previous != nil,
       bucket: bucket,
       average: average(cost, filters, bucket),
@@ -515,7 +515,13 @@ defmodule GearedWeb.DashboardLive do
       </div>
 
       <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <div :if={length(@agents) > 1} id="agent-filter" class="flex flex-wrap items-center gap-2">
+        <div
+          :if={length(@agents) > 1}
+          id="agent-filter"
+          role="group"
+          aria-label="Agents"
+          class="flex flex-wrap items-center gap-2"
+        >
           <.pill_group>
             <.pill
               :for={agent <- [nil | @agents]}
@@ -531,14 +537,20 @@ defmodule GearedWeb.DashboardLive do
         <Filters.bar range={@range} access={@access} teams={@known_teams} />
       </div>
 
-      <PageAnswer.answer range={@range} compared={@compared}>
-        {@answer}
-        <.async_result :let={burn} assign={@burn}>
-          <span id="answer-forecast">{Answers.spend_forecast(burn)}</span>
-        </.async_result>
-      </PageAnswer.answer>
+      <div data-metric="spend" class="metric-summary grid items-center gap-2 md:grid-cols-2 md:gap-6">
+        <PageAnswer.answer range={@range} compared={@compared}>
+          <strong id="spend-headline" class="metric-value">{if @priced.at_least?, do: "At least "}{Metrics.format(
+            :spend,
+            @priced.cost
+          )}</strong>
+          {Metrics.short(:spend)} {PageAnswer.window_words(@range)}{@spend_change}.
+          <.async_result :let={burn} assign={@burn}>
+            <span id="answer-forecast">{Answers.spend_forecast(burn)}</span>
+          </.async_result>
+        </PageAnswer.answer>
 
-      <CostViz.priced id="spend-priced" priced={@priced} class="-mt-3" />
+        <CostViz.priced id="spend-priced" priced={@priced} class="sm:text-sm" />
+      </div>
 
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="trend-cost" title={"Spend by #{@bucket}, USD"}>

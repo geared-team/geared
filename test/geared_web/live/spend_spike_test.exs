@@ -82,7 +82,7 @@ defmodule GearedWeb.SpendSpikeTest do
     refute has_element?(view, "#spend-spike")
 
     # Every token has a price, so no total says "at least".
-    assert has_element?(view, "#answer-text", "Spend was $")
+    assert has_element?(view, "#spend-headline", "$")
     {:ok, home, _html} = live(conn, ~p"/?from=2026-11-15&to=2026-11-21")
     render_async(home, 5_000)
     assert has_element?(home, "#total-spend-value", "$")

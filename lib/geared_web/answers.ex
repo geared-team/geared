@@ -126,12 +126,12 @@ defmodule GearedWeb.Answers do
   @doc """
   The answer of the delivery page, from the overview total of the window,
   the total of the period before (or nil) and the context of `answers/3`.
-  `lead` says the delivered changes, `change` is their change of
+  `count` gives the merged PR count, `change` is their change of
   `GearedWeb.Metrics.change/4` (or nil). Without a delivery, `lead` says
   why and what to do.
   """
   def delivery(%{deliveries: 0} = now, previous, context),
-    do: %{lead: ratio(now, previous, context).sentence, change: nil}
+    do: %{count: 0, lead: ratio(now, previous, context).sentence, change: nil}
 
   def delivery(now, previous, _context) do
     change =
@@ -143,7 +143,9 @@ defmodule GearedWeb.Answers do
     lines = now[:lines] && ", #{Metrics.format(:lines_merged, now.lines)}"
 
     %{
-      lead: "Agents delivered #{changes(now.deliveries)} to the main branch#{lines}.",
+      count: now.deliveries,
+      lead:
+        "AI-assisted #{if now.deliveries == 1, do: "PR", else: "PRs"} merged into the main branch#{lines}.",
       change: change
     }
   end
@@ -327,14 +329,6 @@ defmodule GearedWeb.Answers do
   # headline value of the window, the value of the previous window (nil
   # when the data does not cover it), the `range` of the page and its
   # `filters`.
-
-  @doc """
-  The answer of the spend page. With `at_least?` (`Geared.Analytics.priced/1`),
-  some tokens have no price, so the spend is a lower bound.
-  """
-  def spend(now, before, range, filters, at_least? \\ false) do
-    "Spend was #{if at_least?, do: "at least "}#{Metrics.format(:spend, now)} #{Metrics.short(:spend)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:spend, now, before, filters)}."
-  end
 
   @doc """
   Show the forecast or current spend against the budget. The budget chart

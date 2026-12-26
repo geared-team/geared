@@ -387,7 +387,7 @@ defmodule GearedWeb.DeliveryLiveTest do
     })
 
     {:ok, view, _html} = live(conn, ~p"/delivery")
-    assert has_element?(view, "#answer-text", "Agents delivered 1 change to the main branch.")
+    assert has_element?(view, "#answer-text", "1 AI-assisted PR merged into the main branch.")
 
     # An old link to the reverted or failed changes opens the pull requests.
     {:ok, view, _html} = live(conn, ~p"/delivery?escaped=1")

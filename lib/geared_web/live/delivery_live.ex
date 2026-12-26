@@ -226,10 +226,10 @@ defmodule GearedWeb.DeliveryLive do
 
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
-      <section id="answer" class="space-y-2">
+      <section id="answer" data-metric="deliveries" class="metric-summary space-y-2">
         <p id="answer-text" class="text-base font-medium leading-snug">
           <GearedWeb.PageAnswer.no_data_since range={@range} />
-          {@answer.lead}
+          <strong :if={@answer.count > 0} id="delivery-total" class="metric-value">{@answer.count}</strong> {@answer.lead}
           <.change
             :if={@answer.change}
             id="answer-change"
@@ -243,7 +243,7 @@ defmodule GearedWeb.DeliveryLive do
         <p
           :if={!Trim.hooks_ok?(@coverage)}
           id="coverage-warning"
-          class="flex max-w-4xl gap-2 text-xs text-warning"
+          class="flex max-w-4xl gap-2 rounded-lg bg-warning/10 p-2 text-sm text-warning"
         >
           <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />
           <span>

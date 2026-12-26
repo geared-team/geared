@@ -483,9 +483,11 @@ defmodule GearedWeb.Charts do
       type="button"
       aria-controls={@id}
       phx-click={JS.dispatch("chart:expand", to: "##{@id}")}
-      class="chart-expand inline-flex items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+      aria-label="Expand chart"
+      title="Expand chart"
+      class="chart-expand inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground sm:size-8"
     >
-      <GearedWeb.CoreComponents.icon name="hero-arrows-pointing-out-micro" class="size-4" /> Expand
+      <GearedWeb.CoreComponents.icon name="hero-arrows-pointing-out-micro" class="size-4" />
     </button>
     """
   end
@@ -528,7 +530,7 @@ defmodule GearedWeb.Charts do
 
   def switch(assigns) do
     ~H"""
-    <div class="-mt-1 mb-2 flex justify-end gap-2">
+    <div class="chart-actions mb-2 flex items-center justify-end gap-1">
       <.expand id={"#{@id}-chart"} />
       <.view_toggle :if={@controls} id={@id} charts={[@id]} />
     </div>
@@ -564,7 +566,7 @@ defmodule GearedWeb.Charts do
     <div
       role="group"
       aria-label="Show as"
-      class="inline-flex overflow-hidden rounded-lg border border-border text-xs"
+      class="inline-flex rounded-lg bg-muted p-0.5 text-xs"
     >
       <button
         :for={{view, name} <- [chart: "Chart", table: "Table"]}
@@ -572,7 +574,7 @@ defmodule GearedWeb.Charts do
         id={"#{@id}-show-#{view}"}
         aria-pressed={to_string(view == :chart)}
         phx-click={show(@id, @charts, view)}
-        class="min-h-10 sm:min-h-0 px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted font-medium aria-pressed:text-foreground"
+        class="min-h-10 rounded-md px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-accent-ink font-medium aria-pressed:text-card sm:min-h-7"
       >
         {name}
       </button>
@@ -583,8 +585,11 @@ defmodule GearedWeb.Charts do
   defp show(id, charts, view) do
     {on, off} = if view == :chart, do: {"chart", "table"}, else: {"table", "chart"}
 
+    expand = Enum.map_join(charts, ",", &".chart-expand[aria-controls='#{&1}-chart']")
+
     JS.hide(to: Enum.map_join(charts, ",", &"##{&1}-#{off}"))
     |> JS.show(to: Enum.map_join(charts, ",", &"##{&1}-#{on}"))
+    |> JS.set_attribute({"data-view", on}, to: expand)
     |> JS.set_attribute({"aria-pressed", "true"}, to: "##{id}-show-#{on}")
     |> JS.set_attribute({"aria-pressed", "false"}, to: "##{id}-show-#{off}")
   end
