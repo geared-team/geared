@@ -312,6 +312,26 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(view, "#total-spend-value", "$2.50")
   end
 
+  test "the outcome opens the same filtered spend and exports only its sessions", %{conn: conn} do
+    Geared.AccountsFixtures.team_fixture("platform")
+    {:ok, home, _} = live(conn, ~p"/?range=7d&team=platform")
+    assert has_element?(home, "#outcome-no_commit_other", "$2.50")
+    refute has_element?(home, "#outcome-merged a")
+
+    {:error, {:live_redirect, %{to: path}}} =
+      home |> element("#outcome-no_commit_other a") |> render_click()
+
+    query = URI.decode_query(URI.parse(path).query)
+    assert %{"range" => "7d", "team" => "platform", "kind" => "no_commit_other"} = query
+    {:ok, drill, _} = live(conn, path)
+    assert has_element?(drill, "#waste-s1", "$2.50")
+    assert has_element?(drill, ~s(#waste-table-export[href^="/export/outcomes?"]))
+    assert conn |> get(~p"/export/outcomes?#{query}") |> response(200) =~ "s1"
+
+    refute conn |> get(~p"/export/outcomes?#{Map.put(query, "kind", "merged")}") |> response(200) =~
+             "s1"
+  end
+
   test "the waste on the delivery page links to its sessions", %{conn: conn} do
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [

@@ -158,6 +158,22 @@ defmodule Geared.Analytics.CostFlowTest do
     assert_in_delta CostFlow.waste(rows), 8.0, 1.0e-9
   end
 
+  test "outcome drills split PR costs but count each session once in the total", %{filters: f} do
+    rows = CostFlow.outcomes(f)
+    assert %{sessions: 5, cost: 18.0} = rows["total"]
+    assert %{sessions: 2, cost: 4.0} = rows["in_progress"]
+    assert %{sessions: 1, cost: 3.0} = rows["closed"]
+    assert %{sessions: 1, cost: 4.0} = rows["merged"]
+    assert %{sessions: 1, cost: 5.0} = rows["no_commit_code"]
+    assert %{sessions: 1, cost: 2.0} = rows["no_commit_other"]
+
+    for {key, row} <- rows do
+      sessions = CostFlow.sessions(f, key)
+      assert length(sessions) == row.sessions
+      assert_in_delta Enum.sum_by(sessions, & &1.cost), row.cost, 1.0e-9
+    end
+  end
+
   test "the sessions of a waste outcome add up to its cost", %{filters: f} do
     nodes = f |> CostFlow.rows() |> sums(:outcome)
 

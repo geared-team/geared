@@ -71,9 +71,9 @@ defmodule Geared.Analytics.Trim do
   for one person. `tool_results` is `Geared.Analytics.tool_results/1` for
   the same filters, when the caller has it already.
   """
-  def findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil) do
+  def findings(filters, overview \\ nil, who \\ "people", tool_results \\ nil, waste \\ nil) do
     filters
-    |> area_queries(overview, who)
+    |> area_queries(overview, who, waste)
     |> Map.merge(%{
       tool_results: fn -> tool_results || Analytics.tool_results(filters) end,
       long_sessions: fn -> long_session_numbers(filters) end,
@@ -91,7 +91,7 @@ defmodule Geared.Analytics.Trim do
     |> ranked(filters)
   end
 
-  defp area_queries(filters, overview, who) do
+  defp area_queries(filters, overview, who, waste \\ nil) do
     %{
       coverage: fn ->
         if overview, do: overview.coverage, else: Delivery.hook_coverage(filters)
@@ -99,7 +99,7 @@ defmodule Geared.Analytics.Trim do
       savings: fn -> Savings.estimates(filters).rules end,
       permissions: fn -> permission_prompts(filters, who) end,
       tokens: fn -> Analytics.tokens(filters) end,
-      waste: fn -> Analytics.waste(filters) end
+      waste: fn -> waste || Analytics.waste(filters) end
     }
   end
 

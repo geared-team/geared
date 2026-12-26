@@ -35,6 +35,7 @@ defmodule GearedWeb.Router do
       live "/delivery", DeliveryLive
       live "/changes", ChangesLive
       live "/waste", WasteLive
+      live "/spend/outcomes", WasteLive, :outcomes
       live "/attention", AttentionLive
       live "/labels", LabelsLive
       live "/charts/:view", ChartLive, :home

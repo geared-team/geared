@@ -19,6 +19,40 @@ defmodule Geared.Analytics.CostFlow do
 
   # The outcomes that are waste.
   @waste ~w(no_commit_code closed)
+  @pending ~w(open commit_only)
+  @groups %{
+    "all" => @waste,
+    "total" => ~w(merged open commit_only closed no_commit_code no_commit_other),
+    "in_progress" => @pending,
+    "merged" => ["merged"],
+    "closed" => ["closed"],
+    "no_commit_code" => ["no_commit_code"],
+    "no_commit_other" => ["no_commit_other"]
+  }
+
+  @doc "Spend by outcome. Each row counts distinct main sessions, including the total."
+  def outcomes(filters) do
+    rows =
+      Rollups.all(
+        "session_hours",
+        filters,
+        """
+        #{ctes()}
+        , amounts AS (
+          SELECT root, sum(cost) AS cost FROM d GROUP BY root
+        ), parts AS (
+          SELECT root, CASE WHEN outcome = ANY($9::text[]) THEN 'in_progress' ELSE outcome END AS outcome,
+            cost * share AS cost
+          FROM amounts JOIN o USING (root)
+        )
+        SELECT coalesce(outcome, 'total') AS outcome, count(DISTINCT root) AS sessions, coalesce(sum(cost), 0) AS cost
+        FROM parts GROUP BY GROUPING SETS ((outcome), ())
+        """,
+        [@pending]
+      )
+
+    Map.new(rows, &{&1.outcome, &1})
+  end
 
   @doc """
   The spend of the window at its finest grain: one row for each work type,
@@ -38,7 +72,7 @@ defmodule Geared.Analytics.CostFlow do
   end
 
   @doc """
-  The main sessions with spend on one waste outcome, with
+  The main sessions with spend on one outcome, with
   the cost of that outcome. With `"all"`, the sessions
   with spend on any waste outcome, with the cost of all of them: the
   costs add up to `waste/1`.
@@ -47,8 +81,8 @@ defmodule Geared.Analytics.CostFlow do
   `limit` (nil for all rows) and `offset`. The session ID breaks ties.
   Each row has the count of all `sessions` and their `total` cost.
   """
-  def sessions(filters, waste, opts \\ []) when waste in ["all" | @waste] do
-    keys = if waste == "all", do: @waste, else: [waste]
+  def sessions(filters, kind, opts \\ []) when is_map_key(@groups, kind) do
+    keys = Map.fetch!(@groups, kind)
     sort = if opts[:sort] in ~w(session_id type team agent cost), do: opts[:sort], else: "cost"
     dir = if opts[:dir] == "asc", do: "ASC", else: "DESC"
 

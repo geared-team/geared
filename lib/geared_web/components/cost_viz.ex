@@ -9,6 +9,109 @@ defmodule GearedWeb.CostViz do
 
   use GearedWeb, :html
 
+  @outcomes [
+    {"merged", "Merged", "var(--accent-ink)"},
+    {"in_progress", "In progress", "#4478db"},
+    {"closed", "Closed without merge", "var(--warning)"},
+    {"no_commit_code", "Code without commit", "var(--mark-lime)"},
+    {"no_commit_other", "Other work", "var(--muted-foreground)"}
+  ]
+
+  def outcome_label(key) do
+    if key == "total", do: "Total", else: elem(List.keyfind(@outcomes, key, 0), 1)
+  end
+
+  attr :data, :map, required: true
+  attr :range, :map, required: true
+  attr :access, :map, required: true
+
+  def outcomes(assigns) do
+    rows =
+      for {key, label, color} <- [{"total", "Total", nil} | @outcomes] do
+        values = Map.get(assigns.data, key, %{cost: 0, sessions: 0})
+        %{key: key, label: label, color: color, cost: values.cost, sessions: values.sessions}
+      end
+
+    assigns =
+      assign(assigns,
+        rows: rows,
+        total: assigns.data["total"].cost,
+        merged: Enum.at(rows, 1).cost
+      )
+
+    ~H"""
+    <.card id="spend-outcomes" title="Spend by outcome">
+      <div class="grid items-center gap-5 lg:grid-cols-[1fr_2fr] lg:gap-10">
+        <div>
+          <p class="text-lg font-semibold leading-snug">
+            <span class="text-accent-ink">{share_label(@merged, @total)}</span>
+            of recorded spend went to merged PRs.
+          </p>
+          <div aria-hidden="true" class="mt-4 flex h-3 overflow-hidden rounded-full">
+            <span
+              :for={row <- @rows}
+              :if={row.color && row.cost > 0}
+              style={"flex: #{row.cost}; background: #{row.color}"}
+            ></span>
+          </div>
+        </div>
+        <table class="w-full text-right text-xs tabular-nums sm:text-sm">
+          <thead class="text-muted-foreground">
+            <tr>
+              <th scope="col" class="pb-2 text-left">Outcome</th>
+              <th scope="col" class="pb-2 pl-2">Sessions</th>
+              <th scope="col" class="pb-2 pl-2">Spend</th>
+              <th scope="col" class="pb-2 pl-2">Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              :for={row <- @rows}
+              id={"outcome-#{row.key}"}
+              class="border-t border-border first:font-semibold hover:bg-muted"
+            >
+              <th scope="row" class="py-2 text-left font-medium">
+                <.link
+                  :if={@access.visible == :all && row.sessions > 0}
+                  navigate={GearedWeb.Filters.path(@range, @access, "/spend/outcomes", kind: row.key)}
+                  class="flex items-center gap-2 underline decoration-input underline-offset-4 hover:text-accent-ink"
+                >
+                  <span
+                    :if={row.color}
+                    class="size-2.5 shrink-0 rounded-full"
+                    style={"background: #{row.color}"}
+                  ></span>{row.label}
+                </.link>
+                <span
+                  :if={@access.visible != :all || row.sessions == 0}
+                  class="flex items-center gap-2"
+                >
+                  <span
+                    :if={row.color}
+                    class="size-2.5 shrink-0 rounded-full"
+                    style={"background: #{row.color}"}
+                  ></span>{row.label}
+                </span>
+              </th>
+              <td class="pl-2">{GearedWeb.Table.count(row.sessions)}</td>
+              <td class="pl-2">{usd(row.cost)}</td>
+              <td class="pl-2">{share_label(row.cost, @total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <.how id="outcomes-how" class="mt-3" summary="How are outcomes counted?">
+        <p>
+          Geared counts sessions with recorded spend. It splits each session’s cost equally across its linked PRs. A session can appear in several rows but counts once in the total.
+        </p>
+        <p>
+          In progress includes open or unsynced PRs and commits without a linked PR. Other work includes research, reading, operations and chat without a commit.
+        </p>
+      </.how>
+    </.card>
+    """
+  end
+
   ## Coverage
 
   attr :id, :string, required: true

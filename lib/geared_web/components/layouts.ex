@@ -846,6 +846,7 @@ defmodule GearedWeb.Layouts do
   # pages have their own path, so they name the page above them.
   @drill_parents %{
     "/tool-failures" => {"/toolset", "Tool failures"},
+    "/spend/outcomes" => {"/spend", "Spend by outcome"},
     "/waste" => {"/spend", "Waste"},
     "/labels" => {"/attention", "Labels"}
   }

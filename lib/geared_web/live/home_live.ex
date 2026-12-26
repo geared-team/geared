@@ -14,7 +14,7 @@ defmodule GearedWeb.HomeLive do
   on_mount {GearedWeb.DateRange, "30d"}
 
   alias Geared.{Activity, Analytics}
-  alias Geared.Analytics.{Allocation, Timing, Trim}
+  alias Geared.Analytics.{Allocation, CostFlow, Timing, Trim}
   alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleViz, Review, Table}
 
   @weekly ~w(deliveries spend human_hours)a
@@ -71,6 +71,7 @@ defmodule GearedWeb.HomeLive do
     first =
       Analytics.concurrently(
         Map.merge(once, %{
+          outcomes: fn -> CostFlow.outcomes(filters) end,
           period: fn -> Analytics.period(filters) end,
           extras: fn -> Review.extras(filters) end,
           synced: fn -> GearedWeb.Freshness.pull_requests() end,
@@ -82,7 +83,8 @@ defmodule GearedWeb.HomeLive do
     period = first.period
 
     # The findings reuse the tool calls of the metrics.
-    findings = Analytics.findings(filters, period.overview, "people", first.extras.now.tools)
+    waste = first.outcomes |> Map.delete("total") |> Map.values() |> CostFlow.summary()
+    findings = Trim.findings(filters, period.overview, "people", first.extras.now.tools, waste)
 
     review = Review.period(filters, range_query, DateRange.label(range), period, first.extras)
     overview = period.overview
@@ -94,6 +96,7 @@ defmodule GearedWeb.HomeLive do
       no_data?: first.no_data?,
       connect_me?: not first.no_data? and not first.me_seen?,
       synced: if(period.context.github != :no_token, do: first.synced),
+      outcomes: first.outcomes,
       review: review,
       overall: Answers.overall(overview.total, review.answers),
       findings: Enum.map(findings, &Leverage.with_range(&1, range_query)),
@@ -267,6 +270,13 @@ defmodule GearedWeb.HomeLive do
           <GearedWeb.Freshness.pull_requests_line :if={@synced} id="answers-synced" data={@synced} />
         </div>
       </section>
+
+      <CostViz.outcomes
+        :if={@outcomes["total"].cost > 0}
+        data={@outcomes}
+        range={@range}
+        access={@access}
+      />
 
       <.card id="weeks" title="Week by week">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">

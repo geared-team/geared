@@ -1,6 +1,6 @@
 defmodule GearedWeb.WasteLive do
   @moduledoc """
-  The sessions behind one waste node of the cost flow
+  The sessions behind a spend outcome or a waste node of the cost flow
   (`Geared.Analytics.CostFlow`), for the window and filters of the page
   that linked here, as a `GearedWeb.Table`. Without a kind, the sessions
   of all waste nodes: their total is the spend that never reached main
@@ -14,6 +14,17 @@ defmodule GearedWeb.WasteLive do
   alias Geared.Analytics.CostFlow
   alias GearedWeb.{PageAnswer, Table}
 
+  @outcomes %{
+    "total" => "All main sessions with recorded spend.",
+    "merged" => "Sessions linked to merged pull requests.",
+    "in_progress" =>
+      "Sessions with open or unsynced pull requests, or commits without a linked pull request.",
+    "closed" => "Sessions linked to pull requests that closed without a merge.",
+    "no_commit_code" => "Sessions with code edits and no recorded commit or pull request.",
+    "no_commit_other" =>
+      "Research, reading, operations or chat with no recorded commit or pull request."
+  }
+
   @kinds %{
     "all" =>
       {"All parts",
@@ -26,40 +37,56 @@ defmodule GearedWeb.WasteLive do
        "Sessions with a pull request that was closed without a merge. The cost of a session is split evenly across its pull requests."}
   }
 
-  @doc "The columns of the table and of its CSV export."
-  def columns do
+  defp columns(outcomes?) do
     [
       %{key: "session_id", label: "Session", numeric: false, csv: & &1.session_id},
       %{key: "type", label: "Work type", numeric: false, csv: & &1.type},
       %{key: "agent", label: "Agent", numeric: false, csv: &agent_label(&1.agent)},
       %{key: "team", label: "Team", numeric: false, csv: & &1.team},
-      %{key: "cost", label: "Spend that never reached main (USD)", numeric: true, csv: & &1.cost}
+      %{
+        key: "cost",
+        label: if(outcomes?, do: "Spend (USD)", else: "Spend that never reached main (USD)"),
+        numeric: true,
+        csv: & &1.cost
+      }
     ]
   end
 
   @doc "All rows of the page for `params`, for the CSV export."
   def export(range, access, params) do
-    kind = kind(params)
-    t = table(params)
+    outcomes? = params["table"] == "outcomes"
+    {kind, _, _} = selection(params, outcomes?)
+    columns = columns(outcomes?)
+    t = table(params, columns)
     rows = CostFlow.sessions(DateRange.filters(range, access), kind, sort: t.sort, dir: t.dir)
-    {:ok, "waste-#{kind}", columns(), rows}
+    file = if outcomes?, do: "outcomes", else: "waste"
+    {:ok, "#{file}-#{kind}", columns, rows}
   end
 
-  defp kind(params),
-    do: if(Map.has_key?(@kinds, params["kind"]), do: params["kind"], else: "all")
+  defp selection(params, true) do
+    kind = if Map.has_key?(@outcomes, params["kind"]), do: params["kind"], else: "total"
+    {kind, GearedWeb.CostViz.outcome_label(kind), @outcomes[kind]}
+  end
 
-  defp table(params), do: Table.params(params, columns(), {"cost", "desc"})
+  defp selection(params, false) do
+    kind = if Map.has_key?(@kinds, params["kind"]), do: params["kind"], else: "all"
+    {title, detail} = @kinds[kind]
+    {kind, title, detail}
+  end
+
+  defp table(params, columns), do: Table.params(params, columns, {"cost", "desc"})
 
   @impl true
   def handle_params(params, _uri, socket) do
-    kind = kind(params)
+    outcomes? = socket.assigns.live_action == :outcomes
+    {kind, title, detail} = selection(params, outcomes?)
+    columns = columns(outcomes?)
 
     authorize(socket, params, :person, fn socket ->
       filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
-      {title, detail} = @kinds[kind]
 
       {page, table} =
-        Table.fetch(table(params), fn t ->
+        Table.fetch(table(params, columns), fn t ->
           rows =
             CostFlow.sessions(filters, kind,
               sort: t.sort,
@@ -73,15 +100,17 @@ defmodule GearedWeb.WasteLive do
         end)
 
       assign(socket,
-        kind: kind,
+        outcomes?: outcomes?,
         title: title,
         detail: detail,
         rows: page.rows,
         cost: page.cost,
         table: table,
-        columns: Enum.filter(columns(), &(&1.key != "team" or socket.assigns.teams?)),
-        # Only the code sessions with no commit come without pull request data.
-        synced: if(kind != "no_commit_code", do: GearedWeb.Freshness.pull_requests())
+        columns: Enum.filter(columns, &(&1.key != "team" or socket.assigns.teams?)),
+        synced:
+          if(kind not in ["no_commit_code", "no_commit_other"],
+            do: GearedWeb.Freshness.pull_requests()
+          )
       )
     end)
   end
@@ -93,7 +122,7 @@ defmodule GearedWeb.WasteLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
-        Spend that never reached main
+        {if @outcomes?, do: "Spend by outcome · #{@title}", else: "Spend that never reached main"}
         <:actions>
           <.button
             id="all-sessions"
@@ -102,7 +131,18 @@ defmodule GearedWeb.WasteLive do
           >
             All sessions <.icon name="hero-arrow-right-micro" class="size-4" />
           </.button>
-          <.button navigate={Filters.path(@range, @access, "/spend")} variant="ghost">
+          <.button
+            :if={@outcomes?}
+            navigate={Filters.path(@range, @access, "/#spend-outcomes")}
+            variant="ghost"
+          >
+            <.icon name="hero-arrow-left-micro" class="size-4" /> Home
+          </.button>
+          <.button
+            :if={!@outcomes?}
+            navigate={Filters.path(@range, @access, "/spend")}
+            variant="ghost"
+          >
             <.icon name="hero-arrow-left-micro" class="size-4" /> Spend
           </.button>
         </:actions>
@@ -111,12 +151,21 @@ defmodule GearedWeb.WasteLive do
       <Filters.bar range={@range} access={@access} teams={@known_teams} />
 
       <PageAnswer.answer range={@range}>
-        {Table.count(@table.total)} sessions spent {if @cost, do: usd(@cost), else: "$0.00"} on code that never reached main {PageAnswer.window_words(
-          @range
-        )}.
+        <%= if @outcomes? do %>
+          {usd(@cost || 0)} across {Table.count(@table.total)} {if @table.total == 1,
+            do: "session",
+            else: "sessions"} {PageAnswer.window_words(@range)}.
+        <% else %>
+          {Table.count(@table.total)} sessions spent {if @cost, do: usd(@cost), else: "$0.00"} on code that never reached main {PageAnswer.window_words(
+            @range
+          )}.
+        <% end %>
       </PageAnswer.answer>
       <.how id="waste-how" summary={"What counts here: #{@title}"}>
         <p>{@detail}</p>
+        <p :if={@outcomes?}>
+          Geared splits session costs equally across linked PRs. The table shows only the share for this outcome.
+        </p>
       </.how>
 
       <.card
@@ -125,7 +174,12 @@ defmodule GearedWeb.WasteLive do
         synced={@synced}
       >
         <div class="mb-3">
-          <Table.tools for="waste-table" export="waste" range={@range} total={@table.total} />
+          <Table.tools
+            for="waste-table"
+            export={if @outcomes?, do: "outcomes", else: "waste"}
+            range={@range}
+            total={@table.total}
+          />
         </div>
         <div class="overflow-x-auto">
           <table id="waste-table" class="w-full text-sm">

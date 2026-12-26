@@ -20,6 +20,7 @@ defmodule GearedWeb.ExportController do
   # The page, its access level and its default range.
   @tables %{
     "sessions" => {GearedWeb.SessionsLive, :person, "30d"},
+    "outcomes" => {GearedWeb.WasteLive, :person, "30d"},
     "waste" => {GearedWeb.WasteLive, :person, "30d"},
     "pull-requests" => {GearedWeb.DeliveryLive, :team, "30d"},
     "people" => {GearedWeb.PeopleLive, :person, "30d"},
