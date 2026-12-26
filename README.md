@@ -640,7 +640,7 @@ The supervision load shows how much agent work each person watches over. These a
 - **Parallel sessions:** for each day, the highest number of sessions in a turn at the same time for at least one minute. Geared shows the median and the highest of these daily peaks. The minute keeps out short internal threads, such as the one that the Codex terminal UI starts next to each session.
 - **Agent hours:** the time that at least one session of the person was in a turn. A turn starts at a human prompt and ends at the Stop hook, or at the last event before the next human prompt. Geared cuts a turn at midnight.
 - **Human hours:** the human segments of the turns, merged over the parallel sessions of the person (see "Human hours"). The keyboard time that Claude Code measures is a detail next to it.
-- **Agents waiting:** the time from the end of a turn to the human action that answers it, for waits of 15 minutes or less (see "Human hours").
+- **Agents waiting:** the time from the end of a turn to the human action that answers it, for waits of 5 minutes or less (see "Human hours").
 - **Short prompts and approvals by hand:** for each agent hour.
 - **After hours:** sessions that started before 8:00 or from 19:00, or on a Saturday or Sunday.
 - **Long days:** days with more than 10 agent hours.
@@ -654,20 +654,20 @@ The Codex terminal UI starts an internal thread with its own conversation ID and
 A human hour is time when an agent needed a person, plus a short time of attention after each human action. `Geared.Analytics.Timing` has the rules, and every page reads the same rules:
 
 - **Human actions:** the prompt of a turn when a person started it, the decisions by hand and the interrupts inside the turn. A prompt that an agent started is not a human action: a subagent hand-back, a message from another session, a task notification, or a prompt after a turn that ended with a session cron.
-- **Agent running:** from the first human action of a turn to the end of the turn, but only until 15 minutes after the last human action in the turn. A turn of 45 minutes without input after its prompt gives 15 minutes.
-- **Wait:** from the end of a turn to the human action that answers it: the next prompt when a person started it, or the end of the session, whichever comes first. A wait of 15 minutes or less counts in full. A longer wait is time away and adds nothing. A wait before a prompt that an agent started has no answer, so it adds nothing.
+- **Agent running:** from the first human action of a turn to the end of the turn, but only until 5 minutes after the last human action in the turn. A turn of 45 minutes without input after its prompt gives 5 minutes.
+- **Wait:** from the end of a turn to the human action that answers it: the next prompt when a person started it, or the end of the session, whichever comes first. A wait of 5 minutes or less counts in full. A longer wait is time away and adds nothing. A wait before a prompt that an agent started has no answer, so it adds nothing.
 - **Union:** the human time of a person is the union of these segments over all their sessions, so it can never be more than the wall-clock time. The human time of a team is the sum over its people.
 
-Both rules use the same limit of 15 minutes: a person counts as present for at most 15 minutes without an action. The limit is the same as the WakaTime default. No study validates it, so the home page and the attention page also show the human hours with a limit of 5 and of 30 minutes, from the same turn rows. The home page also shows the changes per human hour with each limit. The band loads after the page. Claude Code sends an `idle_prompt` notification after about 60 seconds without typing. The attention page shows the share of the counted waits of Claude Code sessions with hooks that had this notification.
+Both rules use a limit of 5 minutes. Home and Attention also show human hours with limits of 15 and 30 minutes. Home shows changes per human hour for each limit. The band loads after the page. Claude Code sends an `idle_prompt` notification after about 60 seconds without typing. The attention page shows the share of the counted waits of Claude Code sessions with hooks that had this notification.
 
-The session end closes the last wait for Claude Code, Codex, Cursor and Gemini CLI, when it comes within 15 minutes. Codex also ends a session after 30 minutes idle, so that end adds nothing. The wait includes the review of the agent output, because no hook shows when the review stops.
+The session end closes the last wait for Claude Code, Codex, Cursor and Gemini CLI, when it comes within 5 minutes. Codex also ends a session after 30 minutes idle, so that end adds nothing. The wait includes the review of the agent output, because no hook shows when the review stops.
 
 The session timeline shows a Human time lane: the union of Agent running and the counted waits. Its bars add up to the human time of the session.
 
 Limits:
 
 - A prompt after a turn that ended with a session cron counts as started by the agent, because the cron can have started it. With a cron that stays scheduled, every later prompt of the session is agent-started, so the session loses its waits and the in-turn time of those prompts. The turn classes use the same rule.
-- An interrupt or a decision by hand is the only evidence that a person is present inside a turn. A person who watches a long turn without acting counts for 15 minutes after the last action.
+- An interrupt or a decision by hand is the only evidence that a person is present inside a turn. A person who watches a long turn without acting counts for 5 minutes after the last action.
 - The even split of an instant across parallel sessions is a guess.
 
 Planned work, not built yet:
@@ -776,14 +776,14 @@ The attention page (`/attention`) follows the human hours of the period (`Geared
 
 1. Human hours: for each person, the time with at least one human segment, added over the people (see "Human hours"). The flow and the overview read the same segments, so the first column is always the human hours of the overview.
 2. Activity:
-   - Agent running: the time inside a turn, until 15 minutes after the last human action in the turn. A person can leave the desk during a turn, so this value can still be too high. The page also shows the in-turn time without the limit, as an upper bound.
-   - Steering, Relaying or Other: the wait after a turn, up to 15 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
+   - Agent running: the time inside a turn, until 5 minutes after the last human action in the turn. A person can leave the desk during a turn, so this value can still be too high. The page also shows the in-turn time without the limit, as an upper bound.
+   - Steering, Relaying or Other: the wait after a turn, up to 5 minutes, goes to the human action that ends it, by the group of the class of the next prompt (see "Turn classes"). Other is a neutral class, or a wait that the end of the session closes. A wait whose prompt is after the end of the period gets the class of that prompt. The wait includes the time that the person reads and checks the agent output, because no hook shows when the review stops. Relaying comes from the shape of the prompt, so it is a heuristic.
    - Approving: the wait for a permission decision is inside a turn. So this time stays in Agent running, and the page shows the count of approvals by hand and the measured wait (`Geared.Analytics.Permissions.waits/1`). Every page reads this count from the permission decisions, the same source as `/permissions`.
 3. Session: delivered (a merged agent pull request of the session or its Codex threads, at any time), committed only, or no commit.
 
 The priority rule for parallel sessions: at each instant of the human time of a person, the activity is the highest of Steering, Relaying, Other and Agent running, in this order. The instant goes to the sessions with that activity, split evenly. So no hour counts twice. The even split of a tie is a guess.
 
-Above the chart, the page shows the human hours with a limit of 5 and of 30 minutes, Agent running without the limit, and the share of the counted Claude Code waits with an `idle_prompt` notification.
+Above the chart, the page shows the human hours with limits of 15 and 30 minutes, Agent running without the limit, and the share of the counted Claude Code waits with an `idle_prompt` notification.
 
 Autonomous sessions use no human hours, so they are not in the flow. A line above the chart gives their agent hours and their deliveries.
 
@@ -794,7 +794,7 @@ Minimums: the flow shows its values for any count of turns. Below 50 human turns
 The session page shows the whole session on one time axis (`Geared.Analytics.SessionAnatomy`). Each lane is one kind of activity:
 
 - **Steering, Relaying and Other:** the waits before the next human action, by the class of the next prompt. A wait that the end of the session closes is Other.
-- **Agent running:** the time inside a turn until 15 minutes after the last human action. The rest of the turn shows as a faint bar: the upper bound, which is not counted.
+- **Agent running:** the time inside a turn until 5 minutes after the last human action. The rest of the turn shows as a faint bar: the upper bound, which is not counted.
 - **Approvals:** the decisions by hand, as markers at the decision. The tooltip has the wait from the `PermissionRequest` hook, when the prompt has one.
 - **Subagents:** each subagent from its start to its stop, and each Codex thread of the session.
 - **Tool calls:** one lane for each of the 6 most used tools and one for the others. A call runs from its end minus its duration to its end.

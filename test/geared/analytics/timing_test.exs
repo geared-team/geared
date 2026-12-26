@@ -109,11 +109,11 @@ defmodule Geared.Analytics.TimingTest do
     at: at,
     filters: f
   } do
-    # Two sessions of ana overlap from 300 s to 600 s. Prompts without an
+    # Two sessions of ana overlap from 150 s to 300 s of human time. Prompts without an
     # origin are human.
     prompt("p1", at.(0), "user.email": "ana@acme.dev")
     request("p1", at.(600), "r1", "user.email": "ana@acme.dev")
-    prompt("p2", at.(300), "user.email": "ana@acme.dev")
+    prompt("p2", at.(150), "user.email": "ana@acme.dev")
     request("p2", at.(900), "r2", "user.email": "ana@acme.dev")
     keyboard("p1", "ana@acme.dev", at.(600), 5.0)
 
@@ -121,34 +121,34 @@ defmodule Geared.Analytics.TimingTest do
     prompt("b1", at.(0), "user.email": "bo@acme.dev")
     request("b1", at.(100), "r3", "user.email": "bo@acme.dev")
 
-    assert_in_delta human_seconds(f), 900 + 100, 0.01
-    assert_in_delta human_seconds(%{f | person: "ana@acme.dev"}), 900, 0.01
+    assert_in_delta human_seconds(f), 450 + 100, 0.01
+    assert_in_delta human_seconds(%{f | person: "ana@acme.dev"}), 450, 0.01
 
     [team] = Analytics.overview(f).teams
-    assert_in_delta team.human_hours * 3600, 1000, 0.01
+    assert_in_delta team.human_hours * 3600, 550, 0.01
 
     ana = f |> Analytics.supervision() |> Enum.find(&(&1.person == "ana@acme.dev"))
-    assert_in_delta ana.human_hours * 3600, 900, 0.01
+    assert_in_delta ana.human_hours * 3600, 450, 0.01
     assert_in_delta ana.keyboard_hours * 3600, 5, 0.01
     assert ana.max_peak == 2
   end
 
-  test "a wait of more than 15 minutes is time away: it adds nothing and splits the span", %{
+  test "a wait of more than 5 minutes is time away: it adds nothing and splits the span", %{
     at: at,
     filters: f
   } do
     prompt("s1", at.(0))
     request("s1", at.(60), "r1")
-    # 1,000 s away.
-    prompt("s1", at.(1060))
-    request("s1", at.(1120), "r2")
-    # 180 s to answer.
-    prompt("s1", at.(1300))
+    # 301 s away.
+    prompt("s1", at.(361))
+    request("s1", at.(421), "r2")
+    # 300 s to answer.
+    prompt("s1", at.(721))
 
-    assert_in_delta human_seconds(f), 60 + 240, 0.01
+    assert_in_delta human_seconds(f), 60 + 360, 0.01
 
     a = Analytics.attention(f)
-    assert {a.prompts, a.waits, a.median_wait_seconds} == {3, 1, 180.0}
+    assert {a.prompts, a.waits, a.median_wait_seconds} == {3, 1, 300.0}
   end
 
   test "the prompts of a client that sends origins: only human ones start a turn", %{

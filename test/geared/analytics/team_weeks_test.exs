@@ -171,32 +171,25 @@ defmodule Geared.Analytics.TeamWeeksTest do
     assert_in_delta w1.parallel, 2.0, 1.0e-6
   end
 
-  test "a long turn stops running 15 minutes after the last human action", %{
+  test "a long turn stops running 5 minutes after the last human action", %{
     anchor: anchor,
     filters: filters
   } do
     at = DateTime.add(anchor, 86_400)
     # A 40-minute turn without a human action: its human segment stops
-    # after 15 minutes, but the session stays in a turn.
+    # after 5 minutes, but the session stays in a turn.
     otel("long", "ana@acme.com", "platform", at, [{"user_prompt", 0}, {"api_request", 2400}])
-    # A second session from minute 10 to minute 38, with 2-minute turns and
-    # waits under 15 minutes.
+    # The short session overlaps the first session for 2 minutes.
     otel("short", "ana@acme.com", "platform", at, [
-      {"user_prompt", 600},
-      {"api_request", 720},
-      {"user_prompt", 1200},
-      {"api_request", 1320},
-      {"user_prompt", 1800},
-      {"api_request", 1920},
-      {"user_prompt", 2280}
+      {"user_prompt", 180},
+      {"api_request", 300},
+      {"user_prompt", 600}
     ])
 
     [w0] = TeamWeeks.rows(filters, anchor, 0, 0)
-    # Active from minute 0 to 38. This pins a known limit: the long session
-    # runs only for its first 15 minutes, although its turn goes on for 40,
-    # and the short one runs from minute 10 to 38.
-    assert_in_delta w0.human_hours * 60, 38, 1.0e-6
-    assert_in_delta w0.parallel, 43 / 38, 1.0e-6
+    # The two sessions cover 10 minutes and contribute 12 session minutes.
+    assert_in_delta w0.human_hours * 60, 10, 1.0e-6
+    assert_in_delta w0.parallel, 12 / 10, 1.0e-6
   end
 
   test "a session over the edge of two weeks counts in each week with its own part", %{

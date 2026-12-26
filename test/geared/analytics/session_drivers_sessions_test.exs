@@ -203,7 +203,7 @@ defmodule Geared.Analytics.SessionDriversSessionsTest do
     # a1 and a2 of ana run at the same time. a1 edits a file and merges a
     # pull request. a3 only reads, alone, a day later.
     session("a1", "ana@acme.dev", 3, ["Edit", "Skill"])
-    session("a2", "ana@acme.dev", 3, ["Read"], 300)
+    session("a2", "ana@acme.dev", 3, ["Read"], 150)
     session("a3", "ana@acme.dev", 27, ["Read"])
     merged("a1", 1)
     hook_prompt("a1", 3, "plan", "100-499")

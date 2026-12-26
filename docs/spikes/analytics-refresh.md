@@ -101,7 +101,7 @@ Recalculate both populations when late data changes activity or usage. Keep the 
 
 ### 6. Deploy new definitions safely
 
-`Rollups.upgrade/0` advances the stored version and starts a backward rebuild when raw history exists. `backfill_day/1` refreshes sessions from events and metric points and moves the boundary in the same transaction. The version check guards the upgrade. Neither `run/1` nor `backfill_day/1` checks the writer version. The lock serializes writers but still permits an older node to write later.
+`Rollups.upgrade/0` rebuilds human time from stored turns for the upgrade from version 1 to version 2. Other upgrades start a backward rebuild when raw history exists. `backfill_day/1` refreshes sessions from events and metric points and moves the boundary in the same transaction. The version check guards the upgrade. Neither `run/1` nor `backfill_day/1` checks the writer version. The lock serializes writers but still permits an older node to write later.
 
 `Rollups.reprice/0` stores the price fingerprint and queues sessions with positive estimated cost or fewer priced requests than requests. A reported cost can keep its total while its token split changes. Include those sessions when changing list prices or split rules. See `lib/geared/activity/prices.ex` and `lib/geared/analytics/context.ex`.
 

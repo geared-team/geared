@@ -154,7 +154,7 @@ defmodule Geared.Analytics.SessionAnatomy do
       for t <- turns,
           {s, f} <- outside(t),
           DateTime.compare(f, s) == :gt,
-          do: %{s: s, f: f, title: "Agent running, upper bound: nobody acted for 15 minutes"}
+          do: %{s: s, f: f, title: "Agent running, upper bound: nobody acted for 5 minutes"}
 
     by = Enum.group_by(waits, &elem(&1, 0), &elem(&1, 1))
 

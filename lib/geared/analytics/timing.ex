@@ -23,11 +23,11 @@ defmodule Geared.Analytics.Timing do
     A permission prompt stops the agent inside a turn, so its wait is not
     one of these waits: it is in the turn, and its measured time is in
     `Geared.Analytics.Permissions.waits/1`.
-  - Human segments (`segments/2`), with a threshold of 15 minutes:
+  - Human segments (`segments/2`), with a threshold of 5 minutes:
     - Agent running: from the first human action of a turn to its end, but
-      only until 15 minutes after the last human action. A person counts as
-      present for at most 15 minutes without an action.
-    - Wait: the whole wait, when it is 15 minutes or less. A longer wait is
+      only until 5 minutes after the last human action. A person counts as
+      present for at most 5 minutes without an action.
+    - Wait: the whole wait, when it is 5 minutes or less. A longer wait is
       time away: it adds 0.
     Only interactive sessions (`Geared.Analytics.Modes`) have human
     segments and waits.
@@ -63,7 +63,7 @@ defmodule Geared.Analytics.Timing do
 
   alias Geared.Rollups
 
-  @away 15 * 60
+  @away 5 * 60
   @band [5 * 60, 15 * 60, 30 * 60]
   @short 20
 
@@ -258,9 +258,9 @@ defmodule Geared.Analytics.Timing do
   @doc """
   The human seconds in the filters for each item of `aways`, as a map. A
   threshold of `band/0` gives the sum over the people of the union of the
-  segments at that threshold, from the turn rows, so 15 minutes equals the
+  segments at that threshold, from the turn rows, so 5 minutes equals the
   total of `human_seconds/1`. `:uncapped` gives the union of the whole
-  turns and the waits of 15 minutes or less, which is Agent running
+  turns and the waits of 5 minutes or less, which is Agent running
   without its cap, plus the waits.
   """
   def band(filters, aways \\ @band) do

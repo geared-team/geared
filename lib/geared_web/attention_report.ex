@@ -44,7 +44,8 @@ defmodule GearedWeb.AttentionReport do
           now = DateTime.utc_now()
           range = DateRange.parse(%{}, key, now)
 
-          if range.data_until.at do
+          # The first report can start before the rollup worker upgrades the stored spans.
+          if range.data_until.at && Geared.Rollups.ready_for_reports?() do
             names = team_names()
             access = %{teams: :all, team_names: names, person: nil, agent: nil, visible: :all}
             filters = DateRange.filters(range, access, now: now)

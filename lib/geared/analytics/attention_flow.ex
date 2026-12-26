@@ -11,8 +11,8 @@ defmodule Geared.Analytics.AttentionFlow do
      segments (`Timing.segments/2`), so the source equals
      `Timing.human_seconds/1`.
   2. Activity. The Agent running segment of a turn is Agent running: the
-     time inside the turn, until 15 minutes after the last human action.
-     The wait after a turn, when it is 15 minutes or less, belongs to the
+     time inside the turn, until 5 minutes after the last human action.
+     The wait after a turn, when it is 5 minutes or less, belongs to the
      human action that ends it: Steering or Relaying by the group of the
      class of the next prompt, Other for the neutral classes and for a
      wait that the end of the session closes. A wait before a prompt that
@@ -33,7 +33,7 @@ defmodule Geared.Analytics.AttentionFlow do
   sessions that have this activity at that instant, split evenly. So no
   hour counts twice. The even split of a tie is a guess.
 
-  The flow also gives the in-turn time without the cap of 15 minutes, as
+  The flow also gives the in-turn time without the cap of 5 minutes, as
   an upper bound of Agent running, the human hours at each threshold of
   `Timing.band/0` (`Timing.band/2`), and the share of the counted waits
   with an `idle_prompt` notification.
@@ -61,7 +61,7 @@ defmodule Geared.Analytics.AttentionFlow do
     seconds = sweep(sessions)
     chart = chart(seconds, delivered, committed)
 
-    # Read all other limits together. The chart already gives the 15-minute total.
+    # Read all other limits together. The chart already gives the 5-minute total.
     limits = [:uncapped | Timing.band() -- [Timing.away()]]
     {uncapped, band} = Timing.band(filters, limits) |> Map.pop(:uncapped)
 
@@ -97,7 +97,7 @@ defmodule Geared.Analytics.AttentionFlow do
   #   prompt is in the window, and `nk` the key of the next prompt when
   #   that prompt ends the wait.
   #
-  # The query reads the turns until 15 minutes after the end of the window
+  # The query reads the turns until 5 minutes after the end of the window
   # (`$9` is the real end), so a wait at the end of the window has its next
   # prompt. The segments are cut at the real end, and the later turns are
   # not in the window.

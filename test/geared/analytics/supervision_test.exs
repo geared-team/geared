@@ -303,10 +303,8 @@ defmodule Geared.Analytics.SupervisionTest do
              } = ana
 
       assert_in_delta ana.agent_hours, 25 / 60, 0.001
-      # The turns and the wait of s2 and s3 are inside the turn of s1, so the
-      # human time is the union, not the sum. The measured 600 s of keyboard
-      # time is a detail.
-      assert_in_delta ana.human_hours, 25 / 60, 0.001
+      # The cap removes the last 5 minutes of agent time from human time.
+      assert_in_delta ana.human_hours, 20 / 60, 0.001
       assert_in_delta ana.keyboard_hours, 600 / 3600, 0.001
       assert_in_delta ana.wait_hours, 120 / 3600, 0.001
       assert_in_delta ana.short_per_hour, 1 / (25 / 60), 0.001

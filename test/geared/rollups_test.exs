@@ -496,6 +496,29 @@ defmodule Geared.RollupsTest do
     assert [[120.0]] = wait.()
   end
 
+  test "the upgrade rebuilds human time from turns after raw events expire" do
+    past = DateTime.add(DateTime.utc_now(), -40, :day)
+    log("claude_code.user_prompt", "old", past, "api", prompt_length: 40)
+    log("claude_code.api_request", "old", DateTime.add(past, 900), "api", request_id: "old")
+    assert Rollups.run() == 1
+    {:ok, _} = Geared.Retention.save_setting(%{"raw_days" => "32"})
+    Geared.Retention.run(DateTime.utc_now())
+    assert [[0]] = Repo.query!("SELECT count(*) FROM events WHERE session_id = 'old'").rows
+
+    Repo.query!("UPDATE rollup_state SET version = 1")
+
+    Repo.query!(
+      "UPDATE session_spans SET ended_at = started_at + interval '15 minutes' WHERE session_id = 'old'"
+    )
+
+    assert Rollups.upgrade()
+
+    assert [[300]] =
+             Repo.query!(
+               "SELECT extract(epoch FROM ended_at - started_at)::int FROM session_spans WHERE session_id = 'old'"
+             ).rows
+  end
+
   test "a corrected owner also applies to summaries after raw events expire" do
     past = DateTime.add(DateTime.utc_now(), -40, :day)
     log("claude_code.api_request", "transfer", past, "api", request_id: "old", cost_usd: 2.0)
@@ -676,30 +699,23 @@ defmodule Geared.RollupsTest do
     assert_same(late, windows(base))
   end
 
-  test "a newer version of the definitions starts a new build of the history once" do
-    Repo.query!("UPDATE rollup_state SET backfill_before = NULL WHERE id = 1")
-
-    # Without raw rows, the version changes but no build starts.
-    Repo.query!("UPDATE rollup_state SET version = $1 WHERE id = 1", [Rollups.version() - 1])
-    assert Rollups.upgrade()
-    assert Rollups.backfilled?()
-
+  test "the timing upgrade preserves the raw backfill position and runs only once" do
     Ingest.ingest("logs", Geared.Fixtures.otlp("claude_logs"))
-    refute Rollups.upgrade()
-    assert Rollups.backfilled?()
+    before = Rollups.floor_hour(DateTime.utc_now())
 
-    Repo.query!("UPDATE rollup_state SET version = $1 WHERE id = 1", [Rollups.version() - 1])
-    assert Rollups.upgrade()
-    assert DateTime.compare(Rollups.backfill_before(), DateTime.utc_now()) == :gt
-    refute Rollups.upgrade()
+    for position <- [nil, before] do
+      Repo.query!("UPDATE rollup_state SET version = 1, backfill_before = $1 WHERE id = 1", [
+        position
+      ])
 
-    # A release with an older version does not start a build.
-    Repo.query!("UPDATE rollup_state SET backfill_before = NULL, version = $1 WHERE id = 1", [
-      Rollups.version() + 1
-    ])
+      assert Rollups.upgrade()
+      assert Rollups.backfill_before() == position
+      refute Rollups.upgrade()
+    end
 
+    Repo.query!("UPDATE rollup_state SET version = $1 WHERE id = 1", [Rollups.version() + 1])
     refute Rollups.upgrade()
-    assert Rollups.backfilled?()
+    assert Rollups.backfill_before() == before
   end
 
   test "whole days keep the completed summary while an existing session refreshes" do

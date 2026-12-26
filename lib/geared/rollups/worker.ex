@@ -1,7 +1,7 @@
 defmodule Geared.Rollups.Worker do
   @moduledoc """
   The one process that writes rollup rows (`Geared.Rollups`). Each tick
-  starts a new build of the history after a change of the definitions
+  upgrades stored rows after a change of the definitions
   (`Geared.Rollups.upgrade/0`), queues the sessions with estimated or missing costs
   after a price change
   (`Geared.Rollups.reprice/0`), refreshes the queued sessions, then builds
@@ -46,12 +46,12 @@ defmodule Geared.Rollups.Worker do
 
     next =
       try do
-        Rollups.upgrade()
+        upgraded = Rollups.upgrade()
         Rollups.initialize_signals()
         Rollups.reprice()
         count = Rollups.run(@batch_size)
         backfill = Rollups.backfill()
-        if count > 0 or backfill == :more, do: Geared.Activity.broadcast(:rollups)
+        if count > 0 or backfill == :more or upgraded, do: Geared.Activity.broadcast(:rollups)
 
         if count == @batch_size,
           do: 0,

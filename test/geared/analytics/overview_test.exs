@@ -79,10 +79,10 @@ defmodule Geared.Analytics.OverviewTest do
   setup do
     at = DateTime.add(DateTime.utc_now(), -3 * 3600)
     # Platform: a turn of 2 h with no human action after the prompt, so
-    # 15 min of human time (`Geared.Analytics.Timing`), $30, two merged
+    # 5 min of human time (`Geared.Analytics.Timing`), $30, two merged
     # pull requests.
     session("p1", "platform", "ana@acme.com", 30.0, 7200.0, at)
-    # Data: a turn of 1 h, so 15 min of human time, $10, one closed pull
+    # Data: a turn of 1 h, so 5 min of human time, $10, one closed pull
     # request.
     session("d1", "data", "bo@acme.com", 10.0, 3600.0, at)
     opened("p1", 1)
@@ -124,8 +124,8 @@ defmodule Geared.Analytics.OverviewTest do
     o = Analytics.overview(filters)
 
     assert %{deliveries: 2, spend: 40.0} = o.total
-    assert_in_delta o.total.human_hours, 0.5, 0.001
-    assert_in_delta o.total.ratio, 4.0, 0.001
+    assert_in_delta o.total.human_hours, 10 / 60, 0.001
+    assert_in_delta o.total.ratio, 12.0, 0.001
     assert o.total.spend_per_delivery == 20.0
     assert o.total.rework == 0.5
     assert_in_delta o.total.rejected, 1 / 3, 0.001
@@ -190,7 +190,7 @@ defmodule Geared.Analytics.OverviewTest do
     assert %{deliveries: 3, autonomous_deliveries: 1, sized: 0} = total
     assert Analytics.Overview.autonomous_deliveries(filters) == 1
     assert %{lines: 500, sized_all: 1, median_size_all: 500.0} = total
-    assert_in_delta total.ratio, 4.0, 0.001
+    assert_in_delta total.ratio, 12.0, 0.001
     assert total.spend_per_delivery == 15.0
   end
 

@@ -142,7 +142,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
 
   # The flow before the rollup job (raw rows) and after it (stored rows).
   # Stage 1 of the flow equals the human hours of the overview and the
-  # value of the band at 15 minutes.
+  # value of the band at 5 minutes.
   defp flows(f, check) do
     for run <- [:raw, :stored] do
       if run == :stored, do: Rollups.run()
@@ -150,7 +150,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
       assert %{chart: chart} = flow
       assert_conserved(chart)
       assert_in_delta chart.total * 3600, Timing.human_seconds(f).total, 1.0e-6
-      assert_in_delta Timing.band(f, [900])[900] / 3600, chart.total, 1.0e-6
+      assert_in_delta Timing.band(f, [300])[300] / 3600, chart.total, 1.0e-6
       check.(flow)
     end
   end
@@ -160,65 +160,61 @@ defmodule Geared.Analytics.AttentionFlowTest do
     filters: f
   } do
     # Session a: one long turn from minute 0 to 30 with no human action
-    # after the prompt, no commit. Agent running stops 15 minutes after
+    # after the prompt, no commit. Agent running stops 5 minutes after
     # the prompt.
     prompt("a", at.(0), "ana@acme.com")
     stop("a", at.(30), "ana@acme.com")
 
-    # Session b: a turn from 5 to 6, a wait from 6 to 10 that a typed
-    # prompt ends (steering), and a turn from 10 to 12. It has two merged
-    # pull requests.
-    prompt("b", at.(5), "ana@acme.com")
-    stop("b", at.(6), "ana@acme.com")
-    prompt("b", at.(10), "ana@acme.com")
-    stop("b", at.(12), "ana@acme.com")
+    # Session b runs from minute 1 to 2 and from minute 6 to 8.
+    # The wait between the turns takes priority over session a.
+    prompt("b", at.(1), "ana@acme.com")
+    stop("b", at.(2), "ana@acme.com")
+    prompt("b", at.(6), "ana@acme.com")
+    stop("b", at.(8), "ana@acme.com")
     pull_request("b", 1, "ana@acme.com")
     pull_request("b", 2, "ana@acme.com")
 
-    # 0 to 5: a runs. 5 to 6: both run, half each. 6 to 10: b steers, and
-    # a still runs. 10 to 12: both run. 12 to 15: a runs. 15 to 30: a
-    # runs past the cap, so this time is only in the upper bound.
+    # Both sessions share minute 1 to 2. Steering takes minutes 2 to 6.
     flows(f, fn flow ->
       %{chart: chart} = flow
-      assert_in_delta minutes(chart.total), 15.0, 1.0e-6
+      assert_in_delta minutes(chart.total), 8.0, 1.0e-6
 
       activity = column(chart, 1)
       assert Map.keys(activity) |> Enum.sort() == ["running", "steering"]
       assert_in_delta minutes(activity["steering"]), 4.0, 1.0e-6
-      assert_in_delta minutes(activity["running"]), 11.0, 1.0e-6
+      assert_in_delta minutes(activity["running"]), 4.0, 1.0e-6
       assert_in_delta minutes(flow.uncapped_hours), 26.0, 1.0e-6
 
-      # b owns 0.5 + 4 + 1 minutes, a owns the rest.
+      # b owns 0.5 + 4 + 2 minutes, a owns the rest.
       sessions = column(chart, 2)
-      assert_in_delta minutes(sessions["delivered"]), 5.5, 1.0e-6
-      assert_in_delta minutes(sessions["none"]), 9.5, 1.0e-6
+      assert_in_delta minutes(sessions["delivered"]), 6.5, 1.0e-6
+      assert_in_delta minutes(sessions["none"]), 1.5, 1.0e-6
       assert length(chart.columns) == 3
 
-      # At 5 minutes, a runs from 0 to 5, and b fills 5 to 12. At 30
-      # minutes, a runs from 0 to 30.
-      assert_in_delta minutes(flow.band[300]), 12.0, 1.0e-6
+      assert_in_delta minutes(flow.band[300]), 8.0, 1.0e-6
+      assert_in_delta minutes(flow.band[900]), 15.0, 1.0e-6
       assert_in_delta minutes(flow.band[1800]), 30.0, 1.0e-6
     end)
   end
 
-  test "agent running lasts until 15 minutes after the last human action", %{
+  test "agent running lasts until 5 minutes after the last human action", %{
     at: at,
     filters: f
   } do
-    # A turn from 0 to 60 with a decision by hand at 30. The time from 45
+    # A turn from 0 to 60 with a decision by hand at 30. The time from 35
     # to 60 is past the cap. The gap of 30 minutes from the prompt to the
     # decision still counts, because the cap starts at the last action.
     prompt("a", at.(0), "ana@acme.com")
     decision("a", at.(30), "ana@acme.com", "user_temporary")
     stop("a", at.(60), "ana@acme.com")
 
-    # A decision by a rule is not a human action: 0 to 15 only.
+    # A decision by a rule is not a human action: 0 to 5 only.
     prompt("b", at.(0), "bo@acme.com")
     decision("b", at.(30), "bo@acme.com", "config")
     stop("b", at.(60), "bo@acme.com")
 
     flows(f, fn flow ->
-      assert_in_delta minutes(flow.chart.total), 45.0 + 15.0, 1.0e-6
+      assert_in_delta minutes(flow.chart.total), 35.0 + 5.0, 1.0e-6
       assert_in_delta minutes(flow.uncapped_hours), 120.0, 1.0e-6
     end)
   end
@@ -303,14 +299,14 @@ defmodule Geared.Analytics.AttentionFlowTest do
       activity = column(flow.chart, 1)
       assert Map.keys(activity) |> Enum.sort() == ["running", "steering"]
       assert_in_delta minutes(activity["steering"]), 2.0, 1.0e-6
-      assert_in_delta minutes(activity["running"]), 8.0, 1.0e-6
+      assert_in_delta minutes(activity["running"]), 5.0, 1.0e-6
     end)
 
     # The prompt after the period is not a turn of the period.
     assert AttentionFlow.flow(f).turns == 1
   end
 
-  test "a session end within 15 minutes closes the last wait", %{at: at, filters: f} do
+  test "a session end within 5 minutes closes the last wait", %{at: at, filters: f} do
     # What the client sends for the last lines of
     # tests/fixtures/claude_code_hooks.jsonl of geared-team/geared-cli: a turn end, an
     # idle_prompt notification about 60 s later, and the session end.

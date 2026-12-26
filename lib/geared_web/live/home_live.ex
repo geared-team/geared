@@ -112,20 +112,18 @@ defmodule GearedWeb.HomeLive do
   end
 
   @doc """
-  The human time and the changes per human hour with a limit of 5 and of
-  30 minutes (`Geared.Analytics.Timing.band/2`), low to high, from the
-  cells of the window. The changes per human hour keep their changes and
-  take the hours of each limit. Empty until the band loads.
+  Human hours and changes per human hour at 15 and 30 minutes.
+  Both rates use the same delivery count as the default rate.
   """
   def bands(nil, _cells), do: %{}
 
   def bands(band, cells) do
-    hours = {band[300] / 3600, band[1800] / 3600}
+    hours = {band[900] / 3600, band[1800] / 3600}
     ratio = cells[:leverage].raw
-    per = &if(is_number(ratio) and &1 > 0, do: ratio * band[900] / &1)
+    per = &if(is_number(ratio) and &1 > 0, do: ratio * band[Timing.away()] / &1)
 
-    %{human_hours: hours, leverage: {per.(band[1800]), per.(band[300])}}
-    |> Map.reject(fn {_, {low, high}} -> is_nil(low) or is_nil(high) end)
+    %{human_hours: hours, leverage: {per.(band[900]), per.(band[1800])}}
+    |> Map.reject(fn {_, {first, second}} -> is_nil(first) or is_nil(second) end)
   end
 
   @doc """
@@ -534,9 +532,12 @@ defmodule GearedWeb.HomeLive do
     <span
       id={@id}
       class="block w-full text-xs tabular-nums text-muted-foreground"
-      title="Geared counts a person as present for 15 minutes without an action. This is the value with a limit of 5 and of 30 minutes."
+      title="The default limit for human time is 5 minutes."
     >
-      Between {Metrics.format(@metric, elem(@band, 0))} and {Metrics.format(@metric, elem(@band, 1))} with a limit of 5 or 30 minutes
+      {Metrics.format(@metric, elem(@band, 0))} at 15 minutes and {Metrics.format(
+        @metric,
+        elem(@band, 1)
+      )} at 30 minutes
     </span>
     """
   end

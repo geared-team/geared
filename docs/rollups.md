@@ -120,7 +120,7 @@ Changes to the planned design:
 
 Each app node prepares the current 30-day and 7-day reports for the whole organization. The process uses the rollup connection pool. It reads each report in one read-only transaction with repeatable read isolation. It replaces the in-memory copy only after the transaction commits.
 
-The process starts at boot and waits five minutes after each pair of reports. The page shows the report time and its data cutoff. The supervision export uses the same reports. A refresh between requests can change the result.
+The process starts at boot and waits five minutes after each pair of reports. It skips reports during a raw history rebuild or if the stored rollup version differs from the application version. The page shows the report time and its data cutoff. The supervision export uses the same reports. A refresh between requests can change the result.
 
 The page calculates the report on request for members, filters, earlier periods, and other date ranges. It also does this when the report is missing, more than 15 minutes old, or covers different local dates. The first request after a restart can take longer.
 
@@ -156,7 +156,7 @@ Known limits:
 
 - Stop the old workers before you start the new workers. Older workers can remove queue entries without updating the hourly summaries for Alerts and Data Health. The new worker builds these summaries from available history on its first run.
 - During a full refresh, pages can omit hours before the raw data retention limit until the worker commits the new summaries.
-- The builders, the tool categories, the timing limits and the savings rules are in the stored rows. A change of one of them increases `Geared.Rollups.version/0` in the same commit. On its first tick, the job of the new release compares it with `rollup_state.version`. When the code version is greater, the job sets `backfill_before` to the next hour and stores the version, under the rollup lock (`Geared.Rollups.upgrade/0`). So the new code builds all rows again in the background, and no migration is necessary. Before this version (2026-12-04), a migration set `backfill_before`. The release command runs the migration while the old release still serves, so the old job could build days with the old definitions.
+- The builders, the tool categories, the timing limits and the savings rules are in the stored rows. A change of one of them increases `Geared.Rollups.version/0` in the same commit. The worker checks the stored version under the rollup lock. The upgrade from version 1 to version 2 only rebuilds human time. Other upgrades start a daily rebuild if raw data exists.
 - The price list is in the stored rows too, but a price change needs no step. `Geared.Rollups.reprice/0` compares the fingerprint of the price list with `rollup_state.prices` on each tick of the job. When they differ, it builds again the sessions with an estimated or unpriced request, in one transaction with the new fingerprint (section 21). The split of a reported cost by token type keeps the prices of its build until the session gets new rows.
 
 ## 10. Slower cells: causes and fixes
@@ -410,8 +410,8 @@ The bench changed in three places. The query table is a `duplicate_bag`: a `bag`
 
 - `session_turns` has 5 new columns: `agent_started`, `first_action`, `last_action`, `answer_at` and `idle_prompt`. They have no threshold, so `Timing.segments/2` can apply any threshold at read time.
 - `human_end` is now the reach of a turn: the last time that it can give human time at the largest threshold of the band (30 minutes). Pages select the turns of a window with it, as before.
-- `session_spans` merges the segments of `Timing.segments/2` at 15 minutes. `AttentionFlow` reads the same SQL (`Timing.running_end/1`, `Timing.wait_end/1`), so stage 1 of the flow equals `Timing.human_seconds/1` by construction. A test checks this equality for raw and stored rows, and also against `Timing.band/2` at 15 minutes.
-- The migration sets `backfill_before` (section 9), so the job builds all rollup rows again. The backfill took 2 s for the demo copy (28 days) and 737 s for the scale copy (179 days).
+- `session_spans` merges the segments of `Timing.segments/2` at 5 minutes. `AttentionFlow` reads the same SQL (`Timing.running_end/1`, `Timing.wait_end/1`), so stage 1 of the flow equals `Timing.human_seconds/1` by construction. A test checks this equality for raw and stored rows, and also against `Timing.band/2` at 5 minutes.
+- Rollup version 2 changes the default from 15 minutes to 5 minutes. The worker rebuilds all spans from stored turns in the same transaction as the version update. This step also covers turns whose raw events have expired. It leaves the raw history rebuild position unchanged.
 - The thresholds of the band (5, 15 and 30 minutes) apply at read time. Only `session_spans` and the reach in `human_end` hold the threshold. A change of the default threshold or of the band needs a rebuild (section 9).
 - The band at 30 minutes reads the turns whose reach touches the window. A wait of 15 to 30 minutes that starts before the window start and ends inside it is not read. This edge error is at most one wait for each session and window.
 
@@ -423,6 +423,8 @@ For one day, human time also counted the 15 minutes before each prompt and befor
 - A refresh cuts the stored spans at the retention limit. Before, a span from an earlier build that crossed the limit stayed whole and overlapped its new part, and the readers that sum spans counted the overlap twice.
 
 ### Old and new numbers
+
+The measurements below used the previous default of 15 minutes.
 
 The demo copy is a copy of `geared_demo` (`geared_demo_hh`). The scale copy is a copy of `geared_scale_phasec` (`geared_scale_hh`). Each window ends at 2026-11-26 00:00 UTC. "Old" is `main` at 68cbaaf before the migration. "New" is this branch after the backfill.
 

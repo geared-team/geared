@@ -76,7 +76,7 @@ defmodule Geared.Analytics.PersonNumbersTest do
 
   setup do
     at = DateTime.add(DateTime.utc_now(:second), -3 * 3600)
-    # Each turn is shorter than the in-turn cap of human time.
+    # The cap limits both Ana and Bo to 300 seconds.
     # Platform: ana 10 min, $30, 2 pull requests. cy 200 s, $12, 1 pull request.
     session("a1", "platform", "ana@acme.com", 30.0, 600, at)
     session("c1", "platform", "cy@acme.com", 12.0, 200, at)
@@ -107,7 +107,7 @@ defmodule Geared.Analytics.PersonNumbersTest do
 
     ana = Enum.find(rows, &(&1.person == "ana@acme.com"))
     assert %{deliveries: 2, spend: 30.0, spend_per_delivery: 15.0} = ana
-    assert_in_delta ana.ratio, 12.0, 0.001
+    assert_in_delta ana.ratio, 24.0, 0.001
   end
 
   test "the people add up to the total and to a team, but the ratios do not average", %{
@@ -124,11 +124,10 @@ defmodule Geared.Analytics.PersonNumbersTest do
     platform = Overview.by_person(%{filters | teams: ["platform"]})
     total = Analytics.overview(%{filters | teams: ["platform"]}).total
 
-    # ana: 2 changes in 10 min, 12 / h. cy: 1 change in 200 s, 18 / h. The
-    # team: 3 changes in 800 s, 13.5 / h, not the mean of 15 / h.
-    assert_in_delta total.ratio, 13.5, 0.001
+    # Ana has 24 changes per hour and Cy has 18. Together they have 3 changes in 500 seconds.
+    assert_in_delta total.ratio, 21.6, 0.001
     mean = Enum.sum_by(platform, & &1.ratio) / length(platform)
-    assert_in_delta mean, 15.0, 0.001
+    assert_in_delta mean, 21.0, 0.001
   end
 
   test "the human seconds of the people and of the sessions without a person add up", %{
@@ -137,21 +136,21 @@ defmodule Geared.Analytics.PersonNumbersTest do
     human = Timing.human_seconds(filters)
 
     assert human.people == %{
-             "ana@acme.com" => 600.0,
+             "ana@acme.com" => 300.0,
              "cy@acme.com" => 200.0,
-             "bo@acme.com" => 450.0,
+             "bo@acme.com" => 300.0,
              nil => 300.0
            }
 
-    assert human.total == 1550.0
+    assert human.total == 1100.0
 
     # Pat works for two teams in two sessions at the same time: the union
-    # counts the 300 s of the first session inside the 400 s of the second one once.
+    # counts the 200 s of the first session inside the 300 s of the second one once.
     at = DateTime.add(DateTime.utc_now(:second), -2 * 3600)
-    session("p1", "platform", "pat@acme.com", 1.0, 300, at)
-    session("p2", "data", "pat@acme.com", 1.0, 400, at)
+    session("p1", "platform", "pat@acme.com", 1.0, 200, at)
+    session("p2", "data", "pat@acme.com", 1.0, 300, at)
     human = Timing.human_seconds(filters)
-    assert human.people["pat@acme.com"] == 400.0
+    assert human.people["pat@acme.com"] == 300.0
 
     # The people page gives the same human time to the supervision load.
     load = Geared.Analytics.Supervision.load(filters)

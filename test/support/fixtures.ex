@@ -59,7 +59,7 @@ defmodule Geared.Fixtures do
 
   @doc """
   One team week of the change impact (`Geared.Analytics.TeamWeeks`): one
-  session with 15 minutes of human time, and a second session of the same
+  session with 5 minutes of human time, and a second session of the same
   team with `merged` agent pull requests that merge in the same week. The
   hook keeps a time only within 30 days, so the links are in a session
   without a prompt: their time does not change the human time.

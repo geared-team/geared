@@ -11,7 +11,7 @@ defmodule Geared.Analytics.Attention do
     `Geared.Analytics.Permissions.approvals_by_hand/1`, the count of every
     page.
   - Waiting for a reply: the human response time of `Geared.Analytics.Timing`, from the
-    end of a turn to the human action that answers it. A wait of more than 15 minutes
+    end of a turn to the human action that answers it. A wait of more than 5 minutes
     is time away, so it is not in the waits.
   - Work type: each session gets one type from its tool calls and commits.
   """

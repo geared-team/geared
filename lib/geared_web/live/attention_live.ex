@@ -149,12 +149,12 @@ defmodule GearedWeb.AttentionLive do
           </p>
 
           <p id="attention-band">
-            With a limit of 5 minutes: {hours(@flow.band[300])}. With a limit of 30 minutes: {hours(
+            The default limit is 5 minutes. Human time is {hours(@flow.band[900])} with a 15-minute limit and {hours(
               @flow.band[1800]
-            )}. No study gives one correct limit, so these values show how much the limit of 15 minutes changes the result.
+            )} with a 30-minute limit.
           </p>
           <p id="attention-uncapped">
-            Agent running without the limit: at most {hours(@flow.uncapped_hours)}. This upper bound counts all the time inside the turns, also when nobody acted for more than 15 minutes.
+            Agent running without the limit: at most {hours(@flow.uncapped_hours)}. This upper bound counts all the time inside the turns, also when nobody acted for more than 5 minutes.
           </p>
           <p
             :if={@flow.waits.flagged > 0}
@@ -190,10 +190,10 @@ defmodule GearedWeb.AttentionLive do
             <p class="font-semibold text-foreground">How Geared gives the time to an activity</p>
             <ul class="list-disc space-y-1 pl-5">
               <li>
-                Agent running: the time inside a turn, while the agent works, until 15 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. After 15 minutes the person has probably left, but a person can also leave earlier, so this value can still be too high.
+                Agent running: the time inside a turn, while the agent works, until 5 minutes after the last human action in the turn. A human action is the prompt, a decision by hand or an interrupt. After 5 minutes the person has probably left, but a person can also leave earlier, so this value can still be too high.
               </li>
               <li>
-                The wait after a turn, up to 15 minutes, goes to the activity of the next prompt. The wait includes the time that the person reads and checks the agent output. Example: a person reads for 4 minutes and then types "continue". These 4 minutes are {String.downcase(
+                The wait after a turn, up to 5 minutes, goes to the activity of the next prompt. The wait includes the time that the person reads and checks the agent output. Example: a person reads for 4 minutes and then types "continue". These 4 minutes are {String.downcase(
                   AttentionFlow.activity_label("relaying")
                 )}. With a new instruction, they are {String.downcase(
                   AttentionFlow.activity_label("steering")
@@ -238,7 +238,7 @@ defmodule GearedWeb.AttentionLive do
         ]} />
         <.how id="human-attention-how">
           <p>
-            A short prompt such as "continue" is a push to an agent that stopped. Waiting for a reply is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 15 minutes is time away, so it does not count.
+            A short prompt such as "continue" is a push to an agent that stopped. Waiting for a reply is the time from the end of a turn to the next human prompt or the end of the session. A wait of more than 5 minutes is time away, so it does not count.
           </p>
         </.how>
       </.card>

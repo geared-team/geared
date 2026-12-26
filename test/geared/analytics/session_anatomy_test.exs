@@ -114,8 +114,8 @@ defmodule Geared.Analytics.SessionAnatomyTest do
     stop(at.(10))
     prompt(at.(13), 2, %{"ack" => "continue", "own_length" => "1-19"})
 
-    # Turn 2 (13 to 50) with no human action: Agent running stops at 28,
-    # and 28 to 50 is the upper bound. A subagent and a commit run inside.
+    # Turn 2 (13 to 50) with no human action: Agent running stops at 18,
+    # and 18 to 50 is the upper bound. A subagent and a commit run inside.
     hook(at.(15), "SubagentStart", %{"agent_id" => "a1", "agent_type" => "Explore"})
     hook(at.(20), "SubagentStop", %{"agent_id" => "a1", "agent_type" => "Explore"})
 
@@ -180,16 +180,16 @@ defmodule Geared.Analytics.SessionAnatomyTest do
       human = Enum.flat_map(~w(steering relaying other running), &lane(a, &1).items)
       assert_in_delta seconds(human), Timing.human_seconds(filters).total, 1.0e-6
 
-      # The Human time lane merges the touching bars: 0 to 28 and 50 to 62.
+      # The Human time lane merges the touching bars: 0 to 18 and 50 to 62.
       union = lane(a, "human").items
       assert length(union) == 2
-      assert seconds(union) == (28 + 12) * 60
+      assert seconds(union) == (18 + 12) * 60
 
       assert seconds(lane(a, "relaying").items) == 180
       assert seconds(lane(a, "steering").items) == 300
       assert seconds(lane(a, "other").items) == 240
-      assert seconds(lane(a, "running").items) == (10 + 15 + 3) * 60
-      assert seconds(lane(a, "uncapped").items) == 22 * 60
+      assert seconds(lane(a, "running").items) == (10 + 5 + 3) * 60
+      assert seconds(lane(a, "uncapped").items) == 32 * 60
 
       assert [%{title: "Bash approved by hand"}] = lane(a, "approvals").items
 

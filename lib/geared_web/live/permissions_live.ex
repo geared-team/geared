@@ -143,7 +143,7 @@ defmodule GearedWeb.PermissionsLive do
               The open time comes from the PermissionRequest hook and the decision from the OpenTelemetry tool_decision event. A prompt needs both to have a wait time. {@waits.no_open} decisions by hand have no open, for example from Codex or from a machine without the hook. {@waits.no_decision} prompts opened with no decision, for example from a machine without OpenTelemetry. Geared does not guess these waits.
             </p>
             <p :if={@waits.long > 0}>
-              {@waits.long} waits are longer than 15 minutes, so the person was likely away. They stay in the total.
+              {@waits.long} waits are longer than 5 minutes, so the person was likely away. They stay in the total.
             </p>
           </.how>
         </.card>

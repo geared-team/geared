@@ -227,20 +227,30 @@ defmodule GearedWeb.HomeLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/?range=7d")
 
-    assert has_element?(view, "#total-deliveries-leverage", "4.00 / h")
-    assert has_element?(view, "#by-team-platform", "4.00")
+    assert has_element?(view, "#total-deliveries-leverage", "12.00 / h")
+    assert has_element?(view, "#by-team-platform", "12.00")
 
     # The band loads after the page. The turn of 1,800 s has no action after
-    # its prompt: 300 s at 5 minutes, 1,800 s at 30 minutes.
+    # its prompt: 900 s at 15 minutes, 1,800 s at 30 minutes.
     render_async(view)
-    assert has_element?(view, "#total-human_hours-band", "Between 0.1 h and 0.5 h")
-    assert has_element?(view, "#total-deliveries-leverage-band", "Between 2.00 / h and 12.00 / h")
+
+    assert has_element?(
+             view,
+             "#total-human_hours-band",
+             "0.3 h at 15 minutes and 0.5 h at 30 minutes"
+           )
+
+    assert has_element?(
+             view,
+             "#total-deliveries-leverage-band",
+             "4.00 / h at 15 minutes and 2.00 / h at 30 minutes"
+           )
 
     {:ok, people, _html} = live(conn, ~p"/adoption?range=7d&outcomes=1")
-    assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "4.00 / h")
+    assert has_element?(people, "#person-numbers-lev\\@acme\\.dev", "12.00 / h")
 
     {:ok, person, _html} = live(conn, ~p"/people/lev@acme.dev?range=7d&outcomes=1")
-    assert has_element?(person, "#ratio-leverage-value", "4.00 / h")
+    assert has_element?(person, "#ratio-leverage-value", "12.00 / h")
   end
 
   test "a trim link keeps the range, the team and the person of the page", %{conn: conn} do

@@ -969,7 +969,7 @@ defmodule Geared.Rollups do
     end)
   end
 
-  @version 1
+  @version 2
 
   @doc """
   The version of the rollup definitions: the builders, the tool categories,
@@ -978,32 +978,47 @@ defmodule Geared.Rollups do
   """
   def version, do: @version
 
+  def ready_for_reports? do
+    Repo.query!("SELECT version, backfill_before FROM rollup_state WHERE id = 1").rows == [
+      [@version, nil]
+    ]
+  end
+
   @doc """
-  Starts a new build of the history when the stored rows come from an older
-  version of the definitions (`version/0`): it sets `backfill_before` to the
-  next hour and stores the version, under the rollup lock. Only a release
-  with a greater version starts a build. So during a rolling deploy, a node
-  of the older release does not start one, and it does not build days with
-  its old definitions. Returns true when it started a build, or nil when
-  another process holds the lock.
+  Upgrades the stored definitions once under the rollup lock. Returns true
+  after an upgrade, false for a current or newer version, or nil if busy.
   """
   def upgrade do
     locked(fn ->
-      %{num_rows: rows} =
-        Repo.query!(
-          """
-          UPDATE rollup_state SET version = $1,
-            backfill_before = CASE
-              WHEN EXISTS (SELECT 1 FROM events) OR EXISTS (SELECT 1 FROM metric_points)
-              THEN date_trunc('hour', now() AT TIME ZONE 'UTC') + interval '1 hour'
-              ELSE backfill_before END
-          WHERE id = 1 AND version < $1
-          """,
-          [@version]
-        )
+      %{rows: [[stored]]} = Repo.query!("SELECT version FROM rollup_state WHERE id = 1")
 
-      rows == 1
+      if stored < @version do
+        rebuild(stored, @version)
+        Repo.query!("UPDATE rollup_state SET version = $1 WHERE id = 1", [@version])
+        true
+      else
+        false
+      end
     end)
+  end
+
+  # Stored turns retain the actions and waits even after raw events expire.
+  defp rebuild(1, 2) do
+    cols = Enum.join(columns("session_spans"), ", ")
+    Repo.query!("DELETE FROM session_spans", [], timeout: :infinity)
+
+    Repo.query!(
+      "INSERT INTO session_spans (#{cols}) #{spans("SELECT * FROM session_turns")}",
+      [],
+      timeout: :infinity
+    )
+  end
+
+  defp rebuild(_, _) do
+    Repo.query!("""
+    UPDATE rollup_state SET backfill_before = date_trunc('hour', now() AT TIME ZONE 'UTC') + interval '1 hour'
+    WHERE id = 1 AND (EXISTS (SELECT 1 FROM events) OR EXISTS (SELECT 1 FROM metric_points))
+    """)
   end
 
   # Runs `fun` in a transaction that holds the rollup lock, so only one

@@ -20,13 +20,13 @@ defmodule Geared.Analytics.TeamWeeks do
 
   Parallel sessions: a session runs during its human segments
   (`Geared.Analytics.Timing`): from the first human action of a turn to
-  its end, for at most 15 minutes after the last action, and through a
-  wait of 15 minutes or less. A person is active while at least one of
+  its end, for at most 5 minutes after the last action, and through a
+  wait of 5 minutes or less. A person is active while at least one of
   their sessions runs. For each team and week, `parallel` is the run time
   of all sessions of its people divided by their active time: the average
   number of sessions that run at the same time while a person is active.
   It is 1 when a person works in one session at a time. Limit: a session
-  stops running 15 minutes after the last human action in it, also when
+  stops running 5 minutes after the last human action in it, also when
   its turn goes on. So a person with long turns in the background shows
   fewer parallel sessions than they run.
   """

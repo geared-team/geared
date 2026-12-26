@@ -147,7 +147,7 @@ defmodule GearedWeb.FlowCharts do
         />
         <p class="text-xs text-muted-foreground">
           Each event gets the time since the previous event in the turn. This estimate includes time before manual decisions.
-          We classify waits of up to 15 minutes by the next prompt or session end.
+          We classify waits of up to 5 minutes by the next prompt or session end.
         </p>
         <p>
           Open a category to see the longest session totals per outcome and the latest event time in UTC.

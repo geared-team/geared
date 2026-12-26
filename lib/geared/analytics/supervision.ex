@@ -23,7 +23,7 @@ defmodule Geared.Analytics.Supervision do
     segments of their sessions. Keyboard hours: the keyboard time that
     Claude Code measures, a detail next to the human hours.
   - Waiting: the time from the end of a turn to the human action that
-    answers it, for waits of 15 minutes or less. It is the time that agents waited for this
+    answers it, for waits of 5 minutes or less. It is the time that agents waited for this
     person.
   - Short prompts and approvals by hand, per agent hour. Nil without agent
     hours.
