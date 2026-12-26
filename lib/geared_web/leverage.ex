@@ -68,6 +68,7 @@ defmodule GearedWeb.Leverage do
 
   @doc "The trim findings: what to change, with links to the data."
   attr :findings, :list, required: true
+  attr :compact, :boolean, default: false
   attr :title, :string, default: "What to change"
   attr :synced, :map, default: nil, doc: "the long sessions finding reads merged pull requests"
 
@@ -85,31 +86,50 @@ defmodule GearedWeb.Leverage do
     ~H"""
     <.card id="trim" title={@title} synced={@synced}>
       <ul :if={@findings != []} class="divide-y divide-border">
-        <li :for={f <- @findings} id={"finding-#{f.id}"} class="flex items-start gap-3 py-3">
-          <.icon name="hero-wrench-screwdriver" class="mt-0.5 size-4 shrink-0 text-accent-ink" />
-          <div class="min-w-0 flex-1">
-            <p class="font-medium">{f.title}</p>
-            <p class="text-sm text-muted-foreground">{f.detail}</p>
-            <.how :if={f[:more]} id={"finding-#{f.id}-how"} class="mt-1">
-              <p>{f.more}</p>
-            </.how>
-            {render_slot(@detail, f)}
+        <li
+          :for={f <- @findings}
+          id={"finding-#{f.id}"}
+          class={if !@compact, do: "flex items-start gap-3 py-3"}
+        >
+          <%= if @compact do %>
             <.link
-              :if={f[:savings] && @detail == []}
-              id={"finding-#{f.id}-savings"}
-              navigate={f.savings.link}
-              class="mt-1 inline-block text-sm font-medium tabular-nums text-accent-ink hover:underline"
+              navigate={f.link}
+              class="flex w-full items-center justify-between gap-3 py-3 text-sm hover:text-accent-ink"
             >
-              About {usd(f.savings.usd)} in this period, an estimate at list prices
+              <span class="min-w-0 wrap-anywhere font-medium">
+                {f.title}
+                <span :if={support(f)} class="block text-xs font-normal text-muted-foreground">{support(
+                  f
+                )}</span>
+              </span>
+              <.icon name="hero-chevron-right-micro" class="size-4 shrink-0 text-muted-foreground" />
             </.link>
-          </div>
-          <.link
-            :if={!Filters.same_page?(f.link, @here)}
-            navigate={f.link}
-            class="shrink-0 text-xs font-semibold text-muted-foreground hover:text-accent-ink"
-          >
-            See data
-          </.link>
+          <% else %>
+            <.icon name="hero-wrench-screwdriver" class="mt-0.5 size-4 shrink-0 text-accent-ink" />
+            <div class="min-w-0 flex-1">
+              <p class="font-medium">{f.title}</p>
+              <p class="text-sm text-muted-foreground">{f.detail}</p>
+              <.how :if={f[:more]} id={"finding-#{f.id}-how"} class="mt-1">
+                <p>{f.more}</p>
+              </.how>
+              {render_slot(@detail, f)}
+              <.link
+                :if={f[:savings] && @detail == []}
+                id={"finding-#{f.id}-savings"}
+                navigate={f.savings.link}
+                class="mt-1 inline-block text-sm font-medium tabular-nums text-accent-ink hover:underline"
+              >
+                About {usd(f.savings.usd)} in this period, an estimate at list prices
+              </.link>
+            </div>
+            <.link
+              :if={!Filters.same_page?(f.link, @here)}
+              navigate={f.link}
+              class="shrink-0 text-xs font-semibold text-muted-foreground hover:text-accent-ink"
+            >
+              See data
+            </.link>
+          <% end %>
         </li>
       </ul>
       <.empty :if={@findings == []}>Nothing to trim in this period.</.empty>
@@ -117,4 +137,10 @@ defmodule GearedWeb.Leverage do
     </.card>
     """
   end
+
+  defp support(%{kind: :permission, count: n}), do: "#{n} manual approvals"
+  defp support(%{kind: :tool_failure, count: n}), do: "#{n} failed calls"
+  defp support(%{kind: :hook_coverage, count: n}), do: "#{n} sessions without hooks"
+  defp support(%{savings: %{usd: amount}}), do: "Estimated savings: #{usd(amount)}"
+  defp support(_), do: nil
 end

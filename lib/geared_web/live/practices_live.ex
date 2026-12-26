@@ -69,29 +69,20 @@ defmodule GearedWeb.PracticesLive do
   ## The answer and the findings
 
   @doc """
-  The answer of the page in plain words, from the comparisons
-  (`Geared.Analytics.SessionDrivers.table/2`). It names the clearest
-  difference of `findings/1`, with the values of both sides and the
-  sessions behind them. Without one, it says how many comparisons have
-  enough data, or what a comparison needs. The interval is not in the
-  answer: `how_sure/1` gives it.
+  The clearest comparison, with its evidence in `how_sure/1`.
   """
   def answer(rows) do
     case findings(rows) do
-      [%{row: row, metric: metric} = f | _] ->
-        base = Metrics.get(metric).count
-
-        "#{f.text} Based on " <>
-          "#{count(Map.fetch!(row.with, base), unit(base))} with it and " <>
-          "#{count(Map.fetch!(row.without, base), unit(base))} without it."
+      [first | _] ->
+        first.text
 
       [] ->
         case Enum.count(rows, &(&1.gate == :ok)) do
           0 ->
-            "No practice, skill or MCP server has enough sessions for an answer yet."
+            "Too few sessions to compare practices."
 
           n ->
-            "No practice, skill or MCP server makes a clear difference yet. " <>
+            "No clear difference yet. " <>
               "#{n} of #{length(rows)} #{if n == 1, do: "has", else: "have"} enough sessions."
         end
     end
@@ -103,15 +94,16 @@ defmodule GearedWeb.PracticesLive do
   """
   def how_sure(rows) do
     rule =
-      "A comparison needs #{SessionDrivers.min_sessions()} sessions and " <>
-        "#{SessionDrivers.min_deliveries()} delivered changes on each side. " <>
-        "A difference is clear when its 95% interval does not include 0."
+      "Each group needs #{SessionDrivers.min_sessions()} sessions and #{SessionDrivers.min_deliveries()} merged PRs. " <>
+        "The 95% interval must exclude zero."
 
     case findings(rows) do
-      [%{metric: metric, effect: effect} | _] ->
+      [%{row: row, metric: metric, effect: effect} | _] ->
+        base = Metrics.get(metric).count
+
         [
-          "The 95% interval of this difference is " <>
-            "#{Metrics.interval_text(metric, {effect.low, effect.high})}.",
+          "#{count(Map.fetch!(row.with, base), unit(base))} in the first group and #{count(Map.fetch!(row.without, base), unit(base))} in the comparison group.",
+          "95% interval for the difference: #{Metrics.interval_text(metric, {effect.low, effect.high})}.",
           rule
         ]
 
@@ -120,12 +112,9 @@ defmodule GearedWeb.PracticesLive do
     end
   end
 
-  # The words of a higher and of a lower value of each metric.
   @words %{
     delivery_rate: {"deliver more often", "deliver less often"},
-    cost_per_change: {"cost more per change", "cost less per change"},
-    human_time_per_delivery:
-      {"take more human time per change", "take less human time per change"}
+    cost_per_change: {"cost more per change", "cost less per change"}
   }
 
   @doc """
@@ -139,8 +128,6 @@ defmodule GearedWeb.PracticesLive do
         effect = row.effects[metric],
         effect != nil and effect.high > effect.low,
         effect.low > 0 or effect.high < 0 do
-      {more, less} = @words[metric]
-
       %{
         id: "finding-#{row.key}-#{metric}",
         row: row,
@@ -148,13 +135,20 @@ defmodule GearedWeb.PracticesLive do
         effect: effect,
         score: abs(effect.low + effect.high) / (effect.high - effect.low),
         change: change(row, metric),
-        text:
-          "#{sessions_of(row)} #{if effect.low > 0, do: more, else: less}: " <>
-            "#{Metrics.format(metric, row.with.values[metric])} against " <>
-            "#{Metrics.format(metric, row.without.values[metric])}."
+        text: comparison_text(row, metric, effect.low > 0)
       }
     end
     |> Enum.sort_by(&(-&1.score))
+  end
+
+  defp comparison_text(row, :human_time_per_delivery = metric, _) do
+    "#{sessions_of(row)} averaged #{Metrics.format(metric, row.with.values[metric])} of human time per merged PR. Other sessions averaged #{Metrics.format(metric, row.without.values[metric])}."
+  end
+
+  defp comparison_text(row, metric, higher?) do
+    {more, less} = Map.fetch!(@words, metric)
+
+    "#{sessions_of(row)} #{if higher?, do: more, else: less}: #{Metrics.format(metric, row.with.values[metric])} against #{Metrics.format(metric, row.without.values[metric])}."
   end
 
   defp sessions_of(%{kind: :skill, label: label}), do: "Sessions that ran the skill “#{label}”"
@@ -163,7 +157,7 @@ defmodule GearedWeb.PracticesLive do
     do: "Sessions that used the MCP server “#{label}”"
 
   defp sessions_of(%{key: :plan}), do: "Sessions in plan mode"
-  defp sessions_of(%{key: :parallel}), do: "Sessions in parallel with other sessions"
+  defp sessions_of(%{key: :parallel}), do: "Parallel sessions"
   defp sessions_of(%{key: :mcp}), do: "Sessions that called an MCP server"
   defp sessions_of(%{label: label}), do: "Sessions with #{String.downcase(label)}"
 
@@ -177,7 +171,7 @@ defmodule GearedWeb.PracticesLive do
   end
 
   defp unit(:sessions), do: "session"
-  defp unit(:deliveries), do: "change"
+  defp unit(:deliveries), do: "merged PR"
 
   defp count(1, unit), do: "1 #{unit}"
   defp count(n, unit), do: "#{n} #{unit}s"
@@ -267,7 +261,7 @@ defmodule GearedWeb.PracticesLive do
         </div>
       </section>
 
-      <.card id="session-drivers" title="Difference from the sessions without it">
+      <.card id="session-drivers" title="Comparison by practice">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
           <.pill_group>
             <button
@@ -286,7 +280,7 @@ defmodule GearedWeb.PracticesLive do
             id="sessions-not-proof"
             class="rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning"
           >
-            Correlation, not a cause
+            This comparison cannot show cause.
           </span>
         </div>
         <.differences id="differences" rows={@comparison} metric={@metric} />
@@ -296,12 +290,10 @@ defmodule GearedWeb.PracticesLive do
           signal={:permission_mode}
           gap={@mode_gap.result}
         />
-        <p class="mt-3 text-xs text-muted-foreground">
-          Rows compare sessions with and without each practice or skill. MCP comparisons include only sessions with the server installed.
-        </p>
         <.how id="work-type-rule">
+          <p>MCP comparisons include only sessions with the server installed.</p>
           <p>
-            The rows use the interactive sessions inside the filters. The sessions without it count with the work type mix of the sessions with it, so the task mix does not decide the answer. A difference needs {SessionDrivers.min_sessions()} sessions and {SessionDrivers.min_deliveries()} delivered changes on each side, and it has a color only when its 95% interval excludes 0. People choose a practice for some tasks and not for others, so a difference is a correlation, not a cause.
+            Geared compares interactive sessions and adjusts for the work type mix. People choose which practices to use, so task differences can still affect the results.
           </p>
         </.how>
       </.card>
@@ -310,7 +302,7 @@ defmodule GearedWeb.PracticesLive do
         <ul class="divide-y divide-border">
           <li :for={f <- @findings} id={f.id} class="flex flex-wrap items-center gap-2 py-2.5 text-sm">
             <span class="min-w-0 flex-1">{f.text}</span>
-            <.change change={f.change} title="Difference from the sessions without it" />
+            <.change change={f.change} title="Comparison by practice" />
             <.link
               :if={sessions_dims(f.row)}
               navigate={Filters.path(@range, @access, "/sessions", sessions_dims(f.row))}
@@ -398,7 +390,7 @@ defmodule GearedWeb.PracticesLive do
             class="whitespace-normal!"
             id={"effect-#{row.key}-#{@metric}"}
             change={change(row, @metric)}
-            title="Difference from the sessions without it"
+            title="Comparison by practice"
           />
           <span class="mt-0.5 block text-xs text-muted-foreground">
             95%: {Metrics.interval_text(
@@ -564,7 +556,7 @@ defmodule GearedWeb.PracticesLive do
               <.side label="With" metric={metric} side={row.with} />
               <.side label="Without" metric={metric} side={row.without} />
               <div :if={change(row, metric)} class="mt-1">
-                <.change change={change(row, metric)} title="Difference from the sessions without it" />
+                <.change change={change(row, metric)} title="Comparison by practice" />
               </div>
             </td>
           </tr>

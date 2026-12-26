@@ -3,6 +3,11 @@ defmodule GearedWeb.MetricsTest do
 
   alias GearedWeb.Metrics
 
+  test "interval labels preserve the sign near zero and distinguish an exact zero" do
+    assert Metrics.interval_text(:human_time_per_delivery, {0.002, 1.09}) == "+0.2% to +109%"
+    assert Metrics.interval_text(:delivery_rate, {-0.0003, 0}) == "−0.03 to 0 pts"
+  end
+
   test "a rate changes in percentage points, and other values in percent" do
     assert Metrics.change(:tool_failure_rate, 0.06, 0.04).text == "↑ 2.0 pts"
     assert Metrics.change(:leverage, 0.18, 0.12).text == "↑ 50%"

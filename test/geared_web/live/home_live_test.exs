@@ -33,7 +33,7 @@ defmodule GearedWeb.HomeLiveTest do
     :ok
   end
 
-  test "home answers the question, with the three totals and the breakdown", %{conn: conn} do
+  test "home answers the question, with the four totals and the breakdown", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
     # Only OpenTelemetry and no linked pull request: Spend and Human time still
@@ -41,11 +41,12 @@ defmodule GearedWeb.HomeLiveTest do
     refute has_element?(view, "#answer-text", "$2.50")
     assert has_element?(view, "#answer-text", "Install the hook")
     assert has_element?(view, "#total-spend-value", "$2.50")
-    assert has_element?(view, "#total-spend-how summary", "How is this counted?")
-    assert has_element?(view, "#total-spend-how #total-spend-metric", "at API list price")
+    assert has_element?(view, "#totals-how summary", "How are these totals calculated?")
+    assert has_element?(view, "#totals-how #total-spend-metric", "at API list price")
     assert has_element?(view, "#total-deliveries-value", "0")
     assert has_element?(view, "#total-deliveries-hint", "Install the hook")
     assert has_element?(view, "#total-human_hours")
+    assert has_element?(view, "#total-agent_time-value", "No data")
     # A ratio with a base of 0 does not show, and no headline is a dash.
     refute has_element?(view, "#total-deliveries-leverage")
     refute has_element?(view, "#total-spend-cost_per_change")

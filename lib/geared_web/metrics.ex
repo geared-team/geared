@@ -407,10 +407,17 @@ defmodule GearedWeb.Metrics do
       else: "#{signed(low * 100, 0)}% to #{signed(high * 100, 0)}%"
   end
 
+  defp signed(v, _) when v == 0, do: "0"
+
   defp signed(v, d) do
-    r = Float.round(v * 1.0, d)
-    text = if d == 0, do: "#{abs(trunc(r))}", else: :erlang.float_to_binary(abs(r), decimals: d)
-    sign(r) <> text
+    rounded = Float.round(v * 1.0, d)
+
+    cond do
+      rounded == 0 and d < 10 -> signed(v, d + 1)
+      rounded == 0 -> sign(v) <> Float.to_string(abs(v))
+      d == 0 -> sign(v) <> Integer.to_string(abs(trunc(rounded)))
+      true -> sign(v) <> :erlang.float_to_binary(abs(rounded), decimals: d)
+    end
   end
 
   defp sign(v) when v < 0, do: "−"

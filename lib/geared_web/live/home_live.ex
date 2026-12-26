@@ -1,21 +1,6 @@
 defmodule GearedWeb.HomeLive do
   @moduledoc """
-  The home page answers one question: what did the agents deliver, at what cost and human time? It
-  follows the page anatomy of `docs/vision.md`:
-
-  1. The page title and copy action.
-  2. The answer: a summary and the
-     three totals, Delivered, Spend and Human time, with their change. The
-     ratios that give the verdict are a second line under the totals, with
-     their base counts and low confidence label: the lines merged and the
-     changes per human hour under Delivered, all spend per merged PR under
-     Spend. One freshness
-     line for the page.
-  3. Signals: the verdicts that passed a gate (`GearedWeb.Review`).
-  4. Focus: the top trim findings, at most one of each kind
-     (`Geared.Analytics.Trim.focus/1`), with a link to all of them.
-  5. Breakdown: the three totals week by week, and the numbers by team
-     when the org uses teams (`teams?` of `GearedWeb.Access`).
+  Home shows the four totals, weekly trends, signals, findings and team rows.
 
   "Copy as text" copies the answer, the signals, the focus and the
   metrics of the registry for the window (`GearedWeb.Review.markdown/2`).
@@ -32,12 +17,12 @@ defmodule GearedWeb.HomeLive do
   alias Geared.Analytics.{Allocation, Timing, Trim}
   alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleViz, Review, Table}
 
-  # The three totals: the metric, the ratios of its second line, the answer
-  # of `GearedWeb.Answers.answers/3` with its caveats, and the link.
+  @weekly ~w(deliveries spend human_hours)a
   @totals [
-    {:deliveries, [:lines_merged, :leverage], :ratio, "View merged PRs"},
+    {:deliveries, [:lines_merged, :leverage], :ratio, "Merged PRs"},
     {:spend, [:cost_per_change], :friction, "View sessions"},
-    {:human_hours, [], nil, "View time by activity"}
+    {:human_hours, [], nil, "View activity"},
+    {:agent_time, [], nil, "View sessions"}
   ]
 
   @impl true
@@ -48,7 +33,12 @@ defmodule GearedWeb.HomeLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    socket = assign(socket, all_findings?: params["findings"] == "all")
+    socket =
+      assign(socket,
+        all_findings?: params["findings"] == "all",
+        all_signals?: params["signals"] == "all"
+      )
+
     authorize(socket, params, :team, &load(&1, true))
   end
 
@@ -103,14 +93,17 @@ defmodule GearedWeb.HomeLive do
     |> assign(
       no_data?: first.no_data?,
       connect_me?: not first.no_data? and not first.me_seen?,
-      synced: first.synced,
+      synced: if(period.context.github != :no_token, do: first.synced),
       review: review,
       overall: Answers.overall(overview.total, review.answers),
       findings: Enum.map(findings, &Leverage.with_range(&1, range_query)),
       weeks: weeks(overview.total.days, period.previous_days),
       teams: teams,
-      # The team rows end with the row of the spend without a team.
-      team_rows: teams.rows ++ [Enum.find(overview.teams, &is_nil(&1.team)) || unassigned(teams)]
+      team_rows:
+        Enum.reject(overview.teams, fn t ->
+          is_nil(t.team) and t.spend == 0 and t.human_hours == 0 and t.deliveries == 0 and
+            is_nil(t.rework)
+        end)
     )
     |> then(&assign(&1, markdown: markdown(&1.assigns)))
     |> assign_new(:band, fn -> nil end)
@@ -203,6 +196,9 @@ defmodule GearedWeb.HomeLive do
       assign(assigns,
         signals: signals(assigns),
         totals: @totals,
+        cells: hd(assigns.review.columns).cells,
+        bands: bands(assigns.band, hd(assigns.review.columns).cells),
+        weekly: @weekly,
         top: Trim.focus(assigns.findings)
       )
 
@@ -217,14 +213,14 @@ defmodule GearedWeb.HomeLive do
 
       <.card :if={@no_data?} id="connect-first" title="No agent data yet">
         <p class="text-sm">
-          Connect your laptop to see its first agent session here. It takes a token and one command.
+          Connect an agent to see its sessions here.
           <.link navigate={~p"/setup"} class="font-medium underline">Connect this laptop</.link>
         </p>
       </.card>
 
       <.card :if={@connect_me?} id="connect-me" title="Connect your laptop">
         <p class="text-sm">
-          Geared has no agent session from you yet. Connect your laptop to see your own sessions next to the others. It takes a token and one command.
+          Your sessions will appear alongside your team’s sessions.
           <.link navigate={~p"/setup"} class="font-medium underline">Connect this laptop</.link>
         </p>
       </.card>
@@ -241,83 +237,56 @@ defmodule GearedWeb.HomeLive do
         >
           <GearedWeb.PageAnswer.no_data_since range={@range} /> {@overall.summary}
         </p>
-        <div class="grid gap-3 lg:grid-cols-3">
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <.total
-            :for={{metric, ratios, answer, link} <- @totals}
+            :for={{metric, _, answer, link} <- @totals}
             id={"total-#{metric}"}
             metric={metric}
-            cells={hd(@review.columns).cells}
-            ratios={ratios}
+            cell={@cells[metric]}
             answer={answer && @review.answers[answer]}
             link={link}
-            bands={bands(@band, hd(@review.columns).cells)}
             priced_href={GearedWeb.Filters.path(@range, @access, "/spend") <> "#spend-priced"}
           />
         </div>
+        <.how id="totals-how" summary="How are these totals calculated?">
+          <div class="grid gap-4 bg-card rounded-xl p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <.calculation
+              :for={{metric, ratios, answer, _} <- @totals}
+              id={"total-#{metric}"}
+              metric={metric}
+              bands={@bands}
+              answer={answer && @review.answers[answer]}
+              lines={for m <- ratios, @cells[m].raw != nil, do: {m, @cells[m]}}
+            />
+          </div>
+        </.how>
         <div
           id="freshness"
           class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
         >
           <span>{@review.window}</span>
-          <GearedWeb.Freshness.pull_requests_line id="answers-synced" data={@synced} />
+          <span :if={@review.answers.ratio[:caveat]} class="text-warning">{@review.answers.ratio.caveat}</span>
+          <GearedWeb.Freshness.pull_requests_line :if={@synced} id="answers-synced" data={@synced} />
         </div>
       </section>
 
-      <GearedWeb.ChartLinks.explore section={:home} range={@range} access={@access} />
-
-      <div class="grid gap-3 lg:grid-cols-2">
-        <.card id="signals" title="Recent changes">
-          <ul :if={@signals != []} class="divide-y divide-border">
-            <li
-              :for={s <- @signals}
-              id={"signal-#{s.id}"}
-              class="flex items-start gap-3 py-2.5 text-sm"
-            >
-              <.icon
-                name={signal_icon(s.tone)}
-                class={["mt-0.5 size-4 shrink-0", signal_color(s.tone)]}
-              />
-              <span class="min-w-0 flex-1">
-                {s.text}
-                <span class="block text-xs tabular-nums text-muted-foreground">{s.numbers}</span>
-              </span>
-              <.link
-                navigate={s.href}
-                class="shrink-0 text-xs font-semibold text-muted-foreground hover:text-accent-ink"
-              >
-                See data
-              </.link>
-            </li>
-          </ul>
-          <.empty :if={@signals == []}>No changes met the alert threshold.</.empty>
-        </.card>
-
-        <Leverage.trim
-          here={@range.path}
-          findings={if(@all_findings?, do: @findings, else: @top)}
-          title="What to change"
-        >
-          <.link
-            :if={length(@findings) > length(@top)}
-            id="all-findings"
-            patch={Table.with_query(@range, findings: if(!@all_findings?, do: "all"))}
-            class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
-          >
-            {if @all_findings?,
-              do: "Show the top #{length(@top)}",
-              else: "See all #{length(@findings)} findings"}
-          </.link>
-        </Leverage.trim>
-      </div>
-
       <.card id="weeks" title="Week by week">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <GearedWeb.ChartLinks.explore section={:home} range={@range} access={@access} />
+          <GearedWeb.Charts.view_toggle
+            :if={@weeks != []}
+            id="weekly-view"
+            charts={for m <- @weekly, do: "weeks-#{m}-chart"}
+          />
+        </div>
         <div :if={@weeks != []} class="grid gap-6 lg:grid-cols-3">
-          <div :for={{metric, _, _, _} <- @totals} class="min-w-0" id={"weeks-#{metric}"}>
+          <div :for={metric <- @weekly} class="min-w-0" id={"weeks-#{metric}"}>
             <h3 class="text-sm font-medium">{Metrics.name(metric)}</h3>
-            <p class="text-xs text-muted-foreground">{Metrics.short(metric)}</p>
+
             <PeopleViz.trend_line
               id={"weeks-#{metric}-chart"}
               label={"#{Metrics.name(metric)} week by week"}
+              controls={false}
               points={for w <- @weeks, do: {w.until, w[metric], false}}
               format={&Metrics.format(metric, &1)}
               axis_format={axis_format(metric)}
@@ -328,6 +297,62 @@ defmodule GearedWeb.HomeLive do
           The chart needs at least one whole week. Select a longer range.
         </.empty>
       </.card>
+
+      <div class="grid gap-3 lg:grid-cols-2">
+        <.card id="signals" title="Recent changes">
+          <ul :if={@signals != []} class="divide-y divide-border">
+            <li
+              :for={s <- if(@all_signals?, do: @signals, else: Enum.take(@signals, 3))}
+              id={"signal-#{s.id}"}
+            >
+              <.link
+                navigate={s.href}
+                class="group flex items-start gap-3 py-3 text-sm hover:text-accent-ink"
+              >
+                <.icon
+                  name={signal_icon(s.tone)}
+                  class={["mt-0.5 size-4 shrink-0", signal_color(s.tone)]}
+                />
+                <span class="min-w-0 flex-1">
+                  {s.text}
+                  <span class="block text-xs tabular-nums text-muted-foreground">{s.numbers}</span>
+                </span>
+                <.icon
+                  name="hero-chevron-right-micro"
+                  class="size-4 shrink-0 text-muted-foreground group-hover:text-accent-ink"
+                />
+              </.link>
+            </li>
+          </ul>
+          <.link
+            :if={length(@signals) > 3}
+            id="all-signals"
+            patch={Table.with_query(@range, signals: if(!@all_signals?, do: "all"))}
+            class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
+          >
+            {if @all_signals?, do: "Show fewer", else: "See all #{length(@signals)} changes"}
+          </.link>
+          <.empty :if={@signals == []}>No changes met the alert threshold.</.empty>
+        </.card>
+
+        <Leverage.trim
+          here={@range.path}
+          findings={if(@all_findings?, do: @findings, else: @top)}
+          compact={!@all_findings?}
+          title="What to change"
+        >
+          <.link
+            :if={@findings != []}
+            id="all-findings"
+            patch={Table.with_query(@range, findings: if(!@all_findings?, do: "all"))}
+            class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
+          >
+            {if @all_findings?,
+              do: "Show summary",
+              else: "View finding details"}
+          </.link>
+        </Leverage.trim>
+      </div>
 
       <.card :if={@teams?} id="by-team" title="By team">
         <div class="overflow-x-auto">
@@ -359,7 +384,7 @@ defmodule GearedWeb.HomeLive do
                   <.link
                     :if={t.team}
                     navigate={Filters.path(@range, @access, "/sessions", team: t.team)}
-                    class="hover:text-accent-ink"
+                    class="underline decoration-input underline-offset-4 hover:text-accent-ink"
                   >
                     {t.team}
                   </.link>
@@ -405,33 +430,20 @@ defmodule GearedWeb.HomeLive do
 
   attr :id, :string, required: true
   attr :metric, :atom, required: true, doc: "the total, a metric of `GearedWeb.Metrics`"
-  attr :cells, :map, required: true, doc: "the cells of `GearedWeb.Review.period/5`"
-  attr :ratios, :list, required: true, doc: "the metrics of the second line"
-  attr :answer, :map, default: nil, doc: "an answer of `GearedWeb.Answers.answers/3`"
+  attr :cell, :map, required: true
+  attr :answer, :map, default: nil
   attr :link, :string, required: true
-  attr :bands, :map, default: %{}, doc: "the band of a metric, from `bands/2`"
-  attr :priced_href, :string, required: true, doc: "the spend page, at its priced line"
+  attr :priced_href, :string, required: true
 
-  # One of the three totals: the value and its change, the metric with its
-  # base, then the ratios of the second line with their base counts, change
-  # and low confidence label. A ratio that Geared cannot know ("–") does
-  # not show. When the answer has no value, its sentence says why, for
-  # example that Geared needs a GitHub token.
   defp total(assigns) do
-    assigns =
-      assign(assigns,
-        cell: assigns.cells[assigns.metric],
-        lines: for(m <- assigns.ratios, assigns.cells[m].value != "–", do: {m, assigns.cells[m]})
-      )
-
     ~H"""
-    <div id={@id} class="flex min-w-0 flex-col rounded-xl bg-card p-5">
+    <div id={@id} class="flex min-w-0 flex-col rounded-xl bg-card p-3 sm:p-4">
       <div class="text-sm font-semibold text-muted-foreground">
         {Metrics.name(@metric)}
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span id={"#{@id}-value"} class="text-4xl font-bold leading-none">
-          {Review.big(@metric, @cell)}
+        <span id={"#{@id}-value"} class="text-2xl font-semibold leading-none tabular-nums sm:text-3xl">
+          {if is_nil(@cell.raw), do: "No data", else: Review.big(@metric, @cell)}
         </span>
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
       </div>
@@ -441,6 +453,42 @@ defmodule GearedWeb.HomeLive do
           What has no price
         </.link>
       </p>
+      <p
+        :if={@answer && @answer[:size] && @answer.size.warning}
+        id={"#{@id}-size-warning"}
+        class="mt-2 flex gap-2 text-xs text-warning"
+      >
+        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.size.warning}
+      </p>
+      <p
+        :if={@answer && @answer[:warning]}
+        id={"#{@id}-warning"}
+        class="mt-2 flex gap-2 text-xs text-warning"
+      >
+        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.warning}
+      </p>
+      <.link
+        id={"#{@id}-link"}
+        navigate={@cell.href}
+        class="mt-auto pt-3 text-xs sm:text-sm font-medium text-accent-ink hover:underline"
+      >
+        {@link} <.icon name="hero-arrow-right-micro" class="size-4" />
+      </.link>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :metric, :atom, required: true
+  attr :lines, :list, required: true
+  attr :answer, :map, default: nil
+  attr :bands, :map, required: true
+
+  defp calculation(assigns) do
+    ~H"""
+    <div class="min-w-0">
+      <p id={"#{@id}-metric"}>{Metrics.label(@metric)}</p>
+      <p :if={@metric == :spend}>{Metrics.label(:cost_per_change)}.</p>
       <div :if={@bands[@metric]} class="mt-2">
         <.band id={"#{@id}-band"} metric={@metric} band={@bands[@metric]} />
       </div>
@@ -473,40 +521,6 @@ defmodule GearedWeb.HomeLive do
         <span class="font-semibold tabular-nums">{@answer.size.value}</span>
         <.change :if={@answer.size.change} change={@answer.size.change} class="ml-1" />
       </p>
-      <p
-        :if={@answer && @answer[:size] && @answer.size.warning}
-        id={"#{@id}-size-warning"}
-        class="mt-2 flex gap-2 text-xs text-warning"
-      >
-        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.size.warning}
-      </p>
-      <p
-        :if={@answer && @answer[:warning]}
-        id={"#{@id}-warning"}
-        class="mt-2 flex gap-2 text-xs text-warning"
-      >
-        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.warning}
-      </p>
-      <p :if={@answer && @answer[:caveat]} class="mt-2 flex gap-2 text-xs text-warning">
-        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0" />{@answer.caveat}
-      </p>
-      <details id={"#{@id}-how"} class="group mt-3 text-xs text-muted-foreground">
-        <summary class="cursor-pointer select-none list-none hover:text-foreground">
-          <.icon
-            name="hero-chevron-right-micro"
-            class="size-3.5 transition-transform group-open:rotate-90"
-          /> How is this counted?
-        </summary>
-        <p id={"#{@id}-metric"} class="mt-1.5">{Metrics.label(@metric)}</p>
-        <p :if={@metric == :spend} class="mt-1.5">{Metrics.label(:cost_per_change)}.</p>
-      </details>
-      <.link
-        id={"#{@id}-link"}
-        navigate={@cell.href}
-        class="mt-auto pt-3 text-sm font-medium text-accent-ink hover:underline"
-      >
-        {@link} <.icon name="hero-arrow-right-micro" class="size-4" />
-      </.link>
     </div>
     """
   end
@@ -546,26 +560,9 @@ defmodule GearedWeb.HomeLive do
         title={Metrics.label(@metric)}
       >
         {Metrics.name(@metric)}
-        <span class="block text-xs font-normal">
-          {Metrics.short(@metric)}
-        </span>
       </span>
     </.th>
     """
-  end
-
-  # The Unassigned row when all spend has a team.
-  defp unassigned(teams) do
-    %{
-      team: nil,
-      deliveries: 0,
-      autonomous_deliveries: 0,
-      human_hours: 0.0,
-      ratio: nil,
-      spend: teams.unassigned,
-      spend_per_delivery: nil,
-      rework: nil
-    }
   end
 
   defp pct(nil), do: "–"

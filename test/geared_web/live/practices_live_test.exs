@@ -66,10 +66,10 @@ defmodule GearedWeb.PracticesLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "No practice, skill or MCP server has enough"
+             "Too few sessions to compare practices"
            )
 
-    assert has_element?(view, "#how-sure", "30 sessions and 10 delivered changes on each side")
+    assert has_element?(view, "#how-sure", "Each group needs 30 sessions and 10 merged PRs")
     assert has_element?(view, "#freshness")
     assert has_element?(view, "#sidebar a[href='/practices']")
     refute has_element?(view, "#findings")
@@ -82,7 +82,7 @@ defmodule GearedWeb.PracticesLiveTest do
     conn = admin(conn)
     {:ok, view, _} = live(conn, ~p"/practices")
 
-    assert has_element?(view, "#sessions-not-proof", "Correlation, not a cause")
+    assert has_element?(view, "#sessions-not-proof", "This comparison cannot show cause.")
     assert has_element?(view, "#work-type-rule", "work type mix")
     assert has_element?(view, "#practice-mcp", "An MCP server")
     # The capture sends no permission mode, so plan mode is not collected.
@@ -170,11 +170,11 @@ defmodule GearedWeb.PracticesLiveTest do
     answer = GearedWeb.PracticesLive.answer([row])
 
     assert answer ==
-             "Sessions with subagents cost more per change: $114.00 against $45.00. " <>
-               "Based on 12 changes with it and 60 changes without it."
+             "Sessions with subagents cost more per change: $114.00 against $45.00."
 
     refute answer =~ "interval"
-    assert [interval, _rule] = GearedWeb.PracticesLive.how_sure([row])
+    assert [base, interval, _rule] = GearedWeb.PracticesLive.how_sure([row])
+    assert base =~ "12 merged PRs in the first group and 60 merged PRs"
     assert interval =~ "95% interval"
 
     lower = %{row | effects: %{cost_per_change: %{difference: -0.5, low: -0.8, high: -0.2}}}
@@ -183,7 +183,23 @@ defmodule GearedWeb.PracticesLiveTest do
     noise = %{row | effects: %{cost_per_change: %{difference: 0.1, low: -0.2, high: 0.4}}}
 
     assert GearedWeb.PracticesLive.answer([noise]) ==
-             "No practice, skill or MCP server makes a clear difference yet. 1 of 1 has enough sessions."
+             "No clear difference yet. 1 of 1 has enough sessions."
+  end
+
+  test "parallel sessions keep the sample sizes and the interval in the evidence" do
+    row = %{
+      key: :parallel,
+      with: %{deliveries: 30, values: %{human_time_per_delivery: 7.2}},
+      without: %{deliveries: 19, values: %{human_time_per_delivery: 12.2}},
+      effects: %{human_time_per_delivery: %{difference: -0.41, low: -0.71, high: -0.11}}
+    }
+
+    assert GearedWeb.PracticesLive.answer([row]) ==
+             "Parallel sessions averaged 7.2 h of human time per merged PR. Other sessions averaged 12.2 h."
+
+    assert [base, interval, _] = GearedWeb.PracticesLive.how_sure([row])
+    assert base =~ "30 merged PRs in the first group and 19 merged PRs"
+    assert interval =~ "−71% to −11%"
   end
 
   test "a member cannot open the page or export its rows, and has no link to it", %{conn: conn} do

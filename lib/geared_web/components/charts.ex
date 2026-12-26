@@ -524,26 +524,13 @@ defmodule GearedWeb.Charts do
   slot :chart, required: true
   slot :table, required: true
 
+  attr :controls, :boolean, default: true
+
   def switch(assigns) do
     ~H"""
     <div class="-mt-1 mb-2 flex justify-end gap-2">
       <.expand id={"#{@id}-chart"} />
-      <div
-        role="group"
-        aria-label="Show as"
-        class="inline-flex overflow-hidden rounded-lg border border-border text-xs"
-      >
-        <button
-          :for={{view, name} <- [chart: "Chart", table: "Table"]}
-          type="button"
-          id={"#{@id}-show-#{view}"}
-          aria-pressed={to_string(view == :chart)}
-          phx-click={show(@id, view)}
-          class="min-h-10 sm:min-h-0 px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted font-medium aria-pressed:text-foreground"
-        >
-          {name}
-        </button>
-      </div>
+      <.view_toggle :if={@controls} id={@id} charts={[@id]} />
     </div>
     <div
       id={"#{@id}-chart"}
@@ -569,11 +556,35 @@ defmodule GearedWeb.Charts do
     """
   end
 
-  defp show(id, view) do
+  attr :id, :string, required: true
+  attr :charts, :list, required: true
+
+  def view_toggle(assigns) do
+    ~H"""
+    <div
+      role="group"
+      aria-label="Show as"
+      class="inline-flex overflow-hidden rounded-lg border border-border text-xs"
+    >
+      <button
+        :for={{view, name} <- [chart: "Chart", table: "Table"]}
+        type="button"
+        id={"#{@id}-show-#{view}"}
+        aria-pressed={to_string(view == :chart)}
+        phx-click={show(@id, @charts, view)}
+        class="min-h-10 sm:min-h-0 px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted font-medium aria-pressed:text-foreground"
+      >
+        {name}
+      </button>
+    </div>
+    """
+  end
+
+  defp show(id, charts, view) do
     {on, off} = if view == :chart, do: {"chart", "table"}, else: {"table", "chart"}
 
-    JS.hide(to: "##{id}-#{off}")
-    |> JS.show(to: "##{id}-#{on}")
+    JS.hide(to: Enum.map_join(charts, ",", &"##{&1}-#{off}"))
+    |> JS.show(to: Enum.map_join(charts, ",", &"##{&1}-#{on}"))
     |> JS.set_attribute({"aria-pressed", "true"}, to: "##{id}-show-#{on}")
     |> JS.set_attribute({"aria-pressed", "false"}, to: "##{id}-show-#{off}")
   end

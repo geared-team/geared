@@ -18,6 +18,8 @@ defmodule GearedWeb.PeopleViz do
   attr :format, :any, required: true
   attr :axis_format, :any, default: nil, doc: "formats the axis ticks, `format` by default"
 
+  attr :controls, :boolean, default: true
+
   def trend_line(assigns) do
     {w, h, l, r, t, b} = {360, 150, 48, 60, 10, 24}
     points = assigns.points
@@ -62,7 +64,7 @@ defmodule GearedWeb.PeopleViz do
       )
 
     ~H"""
-    <GearedWeb.Charts.switch id={@id} label={@label}>
+    <GearedWeb.Charts.switch id={@id} label={@label} controls={@controls}>
       <:chart>
         <GearedWeb.Charts.axes x="Week ending" y={String.replace_suffix(@label, " week by week", "")} />
         <GearedWeb.Charts.plot id={@id} width={@w} height={@h} aria-label={@label}>

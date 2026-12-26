@@ -137,7 +137,7 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "Bash had the most failures: 3 of 4 calls (75.0%). All tools: 4 of 6 calls failed"
+             "Bash had the most failures (3). Overall, 4 of 6 calls failed"
            )
 
     assert has_element?(view, "#toolset-table-Bash-failures", "3")
@@ -166,7 +166,7 @@ defmodule GearedWeb.ToolsetLiveTest do
     now = [%{tool: "Bash", calls: 40, failures: 4}, %{tool: "Read", calls: 60, failures: 1}]
 
     assert GearedWeb.ToolsetLive.answer(now, [%{tool: "Bash", calls: 50, failures: 1}]) ==
-             "Bash had the most failures: 4 of 40 calls (10.0%). All tools: 5 of 100 calls failed (5.0%), against 2.0% in the period before."
+             "Bash had the most failures (4). Overall, 5 of 100 calls failed (5.0%), against 2.0% in the period before."
 
     assert GearedWeb.ToolsetLive.answer(now, nil) =~ ~r/failed \(5\.0%\)\.$/
     assert GearedWeb.ToolsetLive.answer(now, []) =~ ~r/failed \(5\.0%\)\.$/
@@ -205,12 +205,12 @@ defmodule GearedWeb.ToolsetLiveTest do
     ]
 
     assert GearedWeb.ToolsetLive.mcp_answer(servers) ==
-             "The MCP server linear had the most failures: 2 of 4 calls (50.0%). All MCP servers: 3 of 14 calls failed (21.4%). 1 installed MCP server was not used."
+             "linear had the most failures (2). Overall, 3 of 14 calls failed (21.4%). 1 installed MCP server was not used."
 
     broken = %{server.("notes", 0, 0, 0, 0) | connect_failures: 3, connect_people: 2}
 
     assert GearedWeb.ToolsetLive.mcp_answer([broken | servers]) ==
-             "The MCP server linear had the most failures: 2 of 4 calls (50.0%). All MCP servers: 3 of 14 calls failed (21.4%). The MCP server notes failed to connect 3 times for 2 people. 1 installed MCP server was not used."
+             "linear had the most failures (2). Overall, 3 of 14 calls failed (21.4%). notes failed to connect 3 times for 2 people. 1 installed MCP server was not used."
   end
 
   test "each tab shows only the findings of its kind", %{conn: conn} do
@@ -524,7 +524,7 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "The MCP server notes failed to connect 3 times for 2 people."
+             "notes failed to connect 3 times for 2 people."
            )
   end
 

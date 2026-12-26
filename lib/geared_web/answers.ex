@@ -32,9 +32,7 @@ defmodule GearedWeb.Answers do
 
     caveat =
       if context.github == :no_token and now.deliveries > 0 do
-        String.trim(
-          "GitHub sync is off. These figures use the last imported pull requests. #{caveat}"
-        )
+        String.trim("GitHub sync is off. Showing the last imported PRs. #{caveat}")
       else
         caveat
       end
@@ -366,7 +364,7 @@ defmodule GearedWeb.Answers do
     {_, min} = List.keyfind(Geared.Analytics.Stages.cuts(), "regular", 0)
     days = DateRange.trailing(range, Geared.Analytics.Stages.window_text())
 
-    "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} were active on at least #{min} days in the #{days}." <>
+    "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} used agents on #{min}+ days in the #{days}." <>
       agent_only_part(agent_only)
   end
 

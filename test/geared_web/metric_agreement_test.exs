@@ -312,8 +312,8 @@ defmodule GearedWeb.MetricAgreementTest do
 
     assert has_element?(
              home,
-             "#by-team-head-leverage",
-             "changes per hour of human time"
+             ~s(#by-team-head-leverage[title="#{GearedWeb.Metrics.label(:leverage)}"]),
+             "Changes per human hour"
            )
 
     # The days of a period add up to its total, so the bootstrap resamples

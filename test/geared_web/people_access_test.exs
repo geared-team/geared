@@ -189,7 +189,7 @@ defmodule GearedWeb.PeopleAccessTest do
     refute has_element?(wendy, "#own-labels")
 
     {:ok, home, _} = live(log_in_user(build_conn(), admin), ~p"/")
-    assert has_element?(home, "#finding-permission-WebFetch", "People approved WebFetch")
+    assert has_element?(home, "#finding-permission-WebFetch", "manual approvals")
   end
 
   test "a member sees the team numbers of a team of one person, and still only their own person page" do

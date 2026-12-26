@@ -161,7 +161,7 @@ defmodule GearedWeb.ChangesLive do
 
   defp answer(selected, days, status) do
     "\"#{selected.title}\" (#{Calendar.strftime(selected.local_at, "%b %-d, %Y")}). " <>
-      "Target: #{days} days before and after" <> status_words(status)
+      "Comparison: #{days} days on each side" <> status_words(status)
   end
 
   defp status_words(nil), do: "."
@@ -172,17 +172,17 @@ defmodule GearedWeb.ChangesLive do
     do: ", but data stopped during the second period."
 
   defp status_words({:reach_below, reach}),
-    do: ". The effect waits: #{reach.users} of #{reach.active} people use the change."
+    do: ". Only #{reach.users} of #{reach.active} people use the change."
 
-  defp status_words(:few_weeks), do: ". The effect needs more complete weeks."
+  defp status_words(:few_weeks), do: ". More full weeks needed."
 
   defp status_words({:overlaps, _}),
-    do: ". Other changes overlap, so the numbers show all of them."
+    do: ". Overlapping changes affect this result."
 
-  defp status_words({:verdict, _metrics, _gate}), do: ". The result by week is below."
+  defp status_words({:verdict, _metrics, _gate}), do: "."
 
   defp status_words(:one_person),
-    do: ". The change is for one person, so the rows have no verdict."
+    do: ". No verdict for individual changes."
 
   # The values of the data for the form, read once, in the access of the
   # viewer.

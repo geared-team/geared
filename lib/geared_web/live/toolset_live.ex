@@ -242,8 +242,8 @@ defmodule GearedWeb.ToolsetLive do
         "No tool call failed in this period: 0 of #{calls(calls)}."
 
       true ->
-        "#{tool_name(top.tool)} had the most failures: #{Table.count(top.failures)} of #{calls(top.calls)} (#{Metrics.format(:tool_failure_rate, rate(top))}). " <>
-          "All tools: #{Table.count(failures)} of #{calls(calls)} failed (#{Metrics.format(:tool_failure_rate, failures / calls)})#{before(before)}."
+        "#{tool_name(top.tool)} had the most failures (#{Table.count(top.failures)}). " <>
+          "Overall, #{Table.count(failures)} of #{calls(calls)} failed (#{Metrics.format(:tool_failure_rate, failures / calls)})#{before(before)}."
     end
   end
 
@@ -266,7 +266,7 @@ defmodule GearedWeb.ToolsetLive do
   defp connect_answer(servers) do
     case Enum.max_by(servers, &{&1.connect_failures, &1.connect_people}, fn -> nil end) do
       %{connect_failures: n} = top when n > 0 ->
-        " The MCP server #{top.server} failed to connect #{count(n, "time")} for #{count(top.connect_people, "person", "people")}."
+        " #{top.server} failed to connect #{count(n, "time")} for #{count(top.connect_people, "person", "people")}."
 
       _ ->
         ""
@@ -286,8 +286,8 @@ defmodule GearedWeb.ToolsetLive do
         "No MCP call failed in this period: 0 of #{calls(calls)}."
 
       true ->
-        "The MCP server #{top.server} had the most failures: #{Table.count(top.failures)} of #{calls(top.calls)} (#{Metrics.format(:tool_failure_rate, rate(top))}). " <>
-          "All MCP servers: #{Table.count(failures)} of #{calls(calls)} failed (#{Metrics.format(:tool_failure_rate, failures / calls)})."
+        "#{top.server} had the most failures (#{Table.count(top.failures)}). " <>
+          "Overall, #{Table.count(failures)} of #{calls(calls)} failed (#{Metrics.format(:tool_failure_rate, failures / calls)})."
     end
   end
 

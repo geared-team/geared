@@ -118,7 +118,7 @@ defmodule Geared.Analytics do
     h
     |> Map.merge(pull_request_output(filters))
     |> Map.merge(%{
-      agent_seconds: measures["agent_seconds"] || 0.0,
+      agent_seconds: measures["agent_seconds"],
       human_seconds: measures["human_seconds"] || 0.0
     })
   end
