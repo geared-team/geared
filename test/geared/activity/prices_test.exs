@@ -243,7 +243,7 @@ defmodule Geared.Activity.PricesTest do
 
     assert html =~ "1 of 2 sessions (50%) have a cost."
     assert html =~ "Cursor: 1 session without a cost."
-    assert html =~ "of the spend is an estimate from tokens and list prices."
+    assert html =~ "estimated from token counts and list prices."
     refute html =~ "of the tokens"
   end
 end

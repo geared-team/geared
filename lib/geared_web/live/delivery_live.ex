@@ -284,7 +284,7 @@ defmodule GearedWeb.DeliveryLive do
             {DeliveryViz.split_text(@merged.changes)}
           </p>
           <p class="mb-2 text-xs text-muted-foreground">
-            Geared splits each session’s cost equally across its pull requests. Each dot shows the share for one merged pull request. Home also counts spend on work that did not merge.
+            Each dot is a merged PR. Session costs split equally across PRs. Home also includes unmerged work.
           </p>
           <DeliveryViz.cost_dots
             id="chart-change-costs"
@@ -295,9 +295,9 @@ defmodule GearedWeb.DeliveryLive do
             markers={@merged.markers}
           />
           <p class="mt-1 text-xs text-muted-foreground">
-            Each line shows the average for each {@merged.bucket} on a logarithmic scale. A hollow point represents fewer than 5 changes.
-            <span :if={@priced.estimated > 0}>Part of the cost is an estimate from tokens and list prices.</span>
-            <span :if={@merged.markers != []}>The dashed lines are changes from the Changes page.</span>
+            Lines show averages by {@merged.bucket}. Hollow points mark fewer than 5 PRs.
+            <span :if={@priced.estimated > 0}>Some costs use token counts and list prices.</span>
+            <span :if={@merged.markers != []}>Dashed lines mark changes.</span>
           </p>
         </div>
       </.card>
@@ -362,7 +362,7 @@ defmodule GearedWeb.DeliveryLive do
           class="mt-4"
         />
         <p class="mt-2 text-xs text-muted-foreground">
-          Sessions with an event in this range, with their token cost at API list price.
+          Sessions with events in this period. Costs use API list prices.
         </p>
         <.how id="funnel-how">
           <p>Codex cost is estimated from tokens and list prices.</p>

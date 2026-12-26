@@ -339,21 +339,14 @@ defmodule GearedWeb.Answers do
   end
 
   @doc """
-  The forecast part of the spend answer, from `Geared.Analytics.Burn.burn/2`:
-  the forecast for the end of the month against the budget, or the spend
-  of the month against the budget without a forecast. Nil without both.
+  Show the forecast or current spend against the budget. The budget chart
+  shows the forecast even when there is no budget.
   """
-  def spend_forecast(%{forecast: %{end: forecast}} = burn) do
-    month = Calendar.strftime(burn.today, "%B")
+  def spend_forecast(%{forecast: %{end: forecast}, budget: budget} = burn)
+      when is_number(budget) do
+    status = if forecast <= budget, do: "within", else: "over"
 
-    budget =
-      cond do
-        is_nil(burn.budget) -> ""
-        forecast <= burn.budget -> ", inside the budget of #{usd(burn.budget)}"
-        true -> ", over the budget of #{usd(burn.budget)}"
-      end
-
-    "The forecast for #{month} is #{usd(forecast)}#{budget}."
+    "#{Calendar.strftime(burn.today, "%B")} forecast: #{usd(forecast)}, #{status} the #{usd(budget)} budget."
   end
 
   def spend_forecast(%{budget: budget} = burn) when is_number(budget),
@@ -373,15 +366,14 @@ defmodule GearedWeb.Answers do
     {_, min} = List.keyfind(Geared.Analytics.Stages.cuts(), "regular", 0)
     days = DateRange.trailing(range, Geared.Analytics.Stages.window_text())
 
-    "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} used them on #{min} or more days in the #{days}." <>
+    "#{people(now)} used the agents #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:active_people, now, before, filters)}. #{people(regular)} were active on at least #{min} days in the #{days}." <>
       agent_only_part(agent_only)
   end
 
   defp agent_only_part(0), do: ""
 
   defp agent_only_part(n),
-    do:
-      " #{others(n)} had sessions, but no human prompt and no approval by hand, so they do not count."
+    do: " #{others(n)} excluded: no human prompts or manual approvals."
 
   defp others(1), do: "1 other person"
   defp others(n), do: "#{Metrics.format(:active_people, n)} other people"
@@ -402,7 +394,7 @@ defmodule GearedWeb.Answers do
     do: "No model request had a cost #{PageAnswer.window_words(range)}."
 
   def context(now, before, total, range, filters) do
-    "#{Metrics.name(:context_cost)} cost #{Metrics.format(:context_cost, now)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:context_cost, now, before, filters)}. That is #{percent(now / total)} of the cost of all tokens."
+    "#{Metrics.name(:context_cost)} cost #{Metrics.format(:context_cost, now)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:context_cost, now, before, filters)}. That is #{percent(now / total)} of token spend."
   end
 
   @doc """
@@ -413,13 +405,13 @@ defmodule GearedWeb.Answers do
   def permissions(now, before, removable, saved_seconds, range, filters) do
     prompts =
       if now == 1,
-        do: "1 tool permission prompt",
-        else: "#{Metrics.format(:approvals_by_hand, now)} tool permission prompts"
+        do: "1 tool request",
+        else: "#{Metrics.format(:approvals_by_hand, now)} tool requests"
 
-    "People approved #{prompts} by hand #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:approvals_by_hand, now, before, filters)}." <>
+    "People approved #{prompts} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:approvals_by_hand, now, before, filters)}." <>
       if(removable > 0,
         do:
-          " The allow rules that Geared suggests below would remove #{removable} of them#{if saved_seconds > 0, do: " and #{GearedWeb.Format.duration(saved_seconds)} of measured waiting"}.",
+          " Suggested rules could save #{removable} #{if removable == 1, do: "approval", else: "approvals"}#{if saved_seconds > 0, do: " and #{GearedWeb.Format.duration(saved_seconds)} of waiting"}.",
         else: ""
       )
   end

@@ -274,13 +274,13 @@ defmodule GearedWeb.DrillTest do
     # The view of api has no whole window, so no change shows. web has one.
     {:ok, api, _} = live(conn, ~p"/?range=7d&team=api")
     assert has_element?(api, "#answer-text", "No data since")
-    assert has_element?(api, "#freshness", "The data of this view stops before the end")
+    assert has_element?(api, "#freshness", "Data stopped before this period ended")
     # The data covers the week before, so the chart keeps it.
     assert api |> doc() |> LazyHTML.query("#weeks-spend-chart circle[r='4']") |> Enum.count() == 2
 
     {:ok, web, _} = live(conn, ~p"/?range=7d&team=web")
     refute has_element?(web, "#answer-text", "No data since")
-    refute has_element?(web, "#freshness", "so no change shows")
+    refute has_element?(web, "#freshness", "No comparison")
   end
 
   test "when the whole org stopped, the page says so and still compares the whole windows",

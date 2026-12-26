@@ -560,10 +560,10 @@ defmodule GearedWeb.DashboardLive do
           />
           <.async_result :let={spike} assign={@spike}>
             <p :if={spike} id="spend-spike" class="mt-3 text-sm">
-              Spend was far above normal on {Calendar.strftime(spike.day, "%b %-d")}: <span class="font-semibold tabular-nums">{usd(spike.cost)}</span>, {Float.round(
+              Spend on {Calendar.strftime(spike.day, "%b %-d")}: <span class="font-semibold tabular-nums">{usd(spike.cost)}</span>, {Float.round(
                 spike.cost / spike.median,
                 1
-              )} times the median day before it.
+              )} times the prior daily median.
               <.link
                 id="spend-spike-link"
                 navigate={
@@ -575,14 +575,12 @@ defmodule GearedWeb.DashboardLive do
                 }
                 class="font-semibold text-accent-ink hover:underline"
               >
-                See the sessions of that day →
+                View sessions
               </.link>
             </p>
           </.async_result>
           <p :if={@markers != []} id="markers-note" class="mt-3 text-xs text-muted-foreground">
-            Vertical lines mark changes. Open
-            <.link navigate={~p"/changes"} class="underline hover:text-foreground">Changes</.link>
-            to compare the numbers before and after each one.
+            Vertical lines mark <.link navigate={~p"/changes"} class="underline hover:text-foreground">changes</.link>.
           </p>
           <GearedWeb.HealthLive.gap
             id="cursor-cost-gap"
@@ -686,7 +684,7 @@ defmodule GearedWeb.DashboardLive do
           id="cost-lines-note"
           class="mt-2 text-xs text-muted-foreground"
         >
-          Cost lines have one row for each day, person, team, agent, model, repository and token type, for a pivot table.
+          One row per day, person, team, agent, model, repository and token type.
         </p>
       </.card>
     </Layouts.app>
@@ -833,7 +831,6 @@ defmodule GearedWeb.DashboardLive do
       noun={coverage_noun(@split)}
       coverage={@breakdown.coverage}
     />
-    <p class="mt-3 text-xs text-muted-foreground">{note(@split)}</p>
     <.how id="spend-how">
       <p>{how_text(@split)}</p>
     </.how>
@@ -865,26 +862,6 @@ defmodule GearedWeb.DashboardLive do
   defp coverage_noun("plan"), do: "Plans"
   defp coverage_noun("issue"), do: "Issue keys"
 
-  defp note("person"),
-    do: "The spend of each person at API list price. A person opens their page."
-
-  defp note("model"), do: "The spend of each model at API list price. A model opens its sessions."
-  defp note("team"), do: "The spend of each team at API list price. A team opens its sessions."
-
-  defp note("plan"),
-    do:
-      "The spend of each subscription plan at API list price. A subscription has a fixed price, so its row is what the same requests cost on the API, not the bill."
-
-  defp note("issue"),
-    do:
-      "The spend above, by the issue keys of the agent pull requests of each session. A session without one is Unassigned."
-
-  defp note("agent"), do: "The spend above, by the agent of each session."
-
-  defp note("repo"),
-    do:
-      "The spend above, by the repositories of each session. A session splits its cost evenly across its repositories."
-
   defp how_text("person"),
     do:
       "The rows are in name order until you pick a column. Unassigned is the spend of sessions without a person, such as OpenCode sessions."
@@ -897,11 +874,11 @@ defmodule GearedWeb.DashboardLive do
 
   defp how_text("plan"),
     do:
-      "Claude Code sends the plan of its account. Use above the limits of a plan is extra usage, billed at API rates. Geared cannot see which requests were extra usage. Team and Enterprise admins see the extra usage of each member in Claude, in Organization settings > Usage. No plan sent is the spend of the other agents and of Claude Code sessions without a plan, also all sessions before 2 December 2026, when Geared started to store the plan."
+      "API list prices can differ from your subscription bill. Claude Code sends the plan of its account. Use above the limits of a plan is extra usage, billed at API rates. Geared cannot see which requests were extra usage. Team and Enterprise admins see the extra usage of each member in Claude, in Organization settings > Usage. No plan sent is the spend of the other agents and of Claude Code sessions without a plan, also all sessions before 2 December 2026, when Geared started to store the plan."
 
   defp how_text("issue"),
     do:
-      "Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests."
+      "Sessions without issue keys are Unassigned. Issue keys come from the title, body and branch of each agent pull request: ENG-123 style keys, and #123 or owner/repo#123. The cost of a session is split evenly across the issue keys of its pull requests."
 
   defp how_text("agent"),
     do:

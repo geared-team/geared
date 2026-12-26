@@ -81,7 +81,7 @@ defmodule GearedWeb.PracticesLive do
       [%{row: row, metric: metric} = f | _] ->
         base = Metrics.get(metric).count
 
-        "#{f.text} The difference is clear, from " <>
+        "#{f.text} Based on " <>
           "#{count(Map.fetch!(row.with, base), unit(base))} with it and " <>
           "#{count(Map.fetch!(row.without, base), unit(base))} without it."
 
@@ -297,7 +297,7 @@ defmodule GearedWeb.PracticesLive do
           gap={@mode_gap.result}
         />
         <p class="mt-3 text-xs text-muted-foreground">
-          Each row compares the sessions with a practice or a skill against the other sessions. An MCP server row compares the sessions that used the server against the sessions that have it installed and did not use it.
+          Rows compare sessions with and without each practice or skill. MCP comparisons include only sessions with the server installed.
         </p>
         <.how id="work-type-rule">
           <p>

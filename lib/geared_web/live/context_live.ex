@@ -133,9 +133,6 @@ defmodule GearedWeb.ContextLive do
             </tr>
           </tbody>
         </table>
-        <p class="mt-3 text-xs text-muted-foreground">
-          The tokens of all model requests, and the cost that the agents report, by token type.
-        </p>
         <.how id="by-type-how">
           <p>
             The cost splits by token type in proportion to list prices. A request without a cost adds nothing to the cost, and the line below counts it. The savings below are an estimate at list prices, so they can show a value for these requests.
@@ -205,7 +202,7 @@ defmodule GearedWeb.ContextLive do
           </.empty>
         </div>
         <p class="mt-3 text-xs text-muted-foreground">
-          The output of each tool call enters the context and stays until the agent compacts it. Tokens are estimated as {Context.bytes_per_token()} bytes each.
+          Geared estimates one token per {Context.bytes_per_token()} bytes of tool output.
         </p>
       </.card>
     </Layouts.app>
@@ -261,9 +258,6 @@ defmodule GearedWeb.ContextLive do
         <h3 class="text-sm font-medium">
           {if @shown == [], do: "Savings", else: "Other savings"}: an estimate at list prices
         </h3>
-        <p class="text-xs text-muted-foreground">
-          Read the assumptions before you change how people work.
-        </p>
         <ul class="mt-2 divide-y divide-border">
           <li :for={rule <- @others} class="py-2.5">
             <.saving rule={rule} thresholds={@thresholds} title />

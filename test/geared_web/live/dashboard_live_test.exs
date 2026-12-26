@@ -38,7 +38,7 @@ defmodule GearedWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/spend?range=30d")
     refute has_element?(view, "#answer-text", "than the 30 days before")
-    assert has_element?(view, "#freshness", "The data does not cover the period before")
+    assert has_element?(view, "#freshness", "Insufficient data for the period before")
   end
 
   test "filters by agent", %{conn: conn} do
@@ -260,7 +260,7 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(
              view,
              "#spend-priced-estimated",
-             "$2.00 (40%) of the spend is an estimate"
+             "$2.00 (40%) estimated from token counts"
            )
   end
 

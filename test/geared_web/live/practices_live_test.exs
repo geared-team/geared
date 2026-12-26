@@ -171,7 +171,7 @@ defmodule GearedWeb.PracticesLiveTest do
 
     assert answer ==
              "Sessions with subagents cost more per change: $114.00 against $45.00. " <>
-               "The difference is clear, from 12 changes with it and 60 changes without it."
+               "Based on 12 changes with it and 60 changes without it."
 
     refute answer =~ "interval"
     assert [interval, _rule] = GearedWeb.PracticesLive.how_sure([row])

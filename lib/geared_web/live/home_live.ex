@@ -289,10 +289,7 @@ defmodule GearedWeb.HomeLive do
               </.link>
             </li>
           </ul>
-          <.empty :if={@signals == []}>No signal passed its gate in this window.</.empty>
-          <p class="mt-3 text-xs text-muted-foreground">
-            A signal shows only when a move is larger than noise. The Slack alerts use the same rules.
-          </p>
+          <.empty :if={@signals == []}>No changes met the alert threshold.</.empty>
         </.card>
 
         <Leverage.trim
@@ -330,9 +327,6 @@ defmodule GearedWeb.HomeLive do
         <.empty :if={@weeks == []} range={@range}>
           The chart needs at least one whole week. Select a longer range.
         </.empty>
-        <p class="mt-2 text-xs text-muted-foreground">
-          Each point is one week of this period, and of the period before it when the data covers it: the same data as the change of each total.
-        </p>
       </.card>
 
       <.card :if={@teams?} id="by-team" title="By team">
@@ -395,9 +389,15 @@ defmodule GearedWeb.HomeLive do
           </table>
         </div>
         <CostViz.coverage id="team-coverage" noun="Teams" coverage={@teams.coverage} />
-        <p class="mt-3 text-xs text-muted-foreground">
-          A delivery is a pull request merged in the period that an agent helped with: the agent opened it or made a commit in it. An agent commit pushed without a pull request does not count. Delivered counts the deliveries of all sessions. Changes per human hour counts only the interactive deliveries, because an autonomous session has no human hours. All spend per merged PR includes work that did not merge. Unassigned is the work of sessions without a team.
-        </p>
+        <.how id="by-team-how">
+          <p>
+            A delivery is a merged PR that an agent opened or contributed a commit to. Direct pushes do not count.
+          </p>
+          <p>
+            Deliveries include autonomous work. Changes per human hour counts only interactive work.
+          </p>
+          <p>Spend includes unmerged work. Unassigned sessions have no team.</p>
+        </.how>
       </.card>
     </Layouts.app>
     """

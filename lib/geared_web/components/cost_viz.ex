@@ -80,7 +80,7 @@ defmodule GearedWeb.CostViz do
           {sessions_priced(@priced)}
         </span>
         <span :if={@priced.estimated > 0} id={"#{@id}-estimated"}>
-          {usd(@priced.estimated)} ({priced_share(@priced.estimated / @priced.cost)}) of the spend is an estimate from tokens and list prices.
+          {usd(@priced.estimated)} ({priced_share(@priced.estimated / @priced.cost)}) estimated from token counts and list prices.
         </span>
       </p>
       <details

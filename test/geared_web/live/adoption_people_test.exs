@@ -59,7 +59,7 @@ defmodule GearedWeb.AdoptionPeopleTest do
     {:ok, view, _} = live(conn, ~p"/adoption")
 
     assert has_element?(view, "#answer-text", "0 people used the agents in the last 30 days")
-    assert has_element?(view, "#answer-text", "1 other person had sessions, but no human prompt")
+    assert has_element?(view, "#answer-text", "1 other person excluded: no human prompts")
     assert has_element?(view, "#habit-none-not_started", "1")
     refute has_element?(view, "#habit-none-tried")
 

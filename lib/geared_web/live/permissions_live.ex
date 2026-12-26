@@ -121,7 +121,7 @@ defmodule GearedWeb.PermissionsLive do
             {"Allowed by a rule", "#{@totals.automatic}", nil, nil}
           ]} />
           <p class="mt-3 text-xs text-muted-foreground">
-            By hand: a person answered the prompt, also when they stopped the tool call. By a rule: the configuration or a hook decided without a person.
+            Manual decisions include blocked calls. Rules and hooks decide automatically.
           </p>
         </.card>
 
@@ -136,7 +136,7 @@ defmodule GearedWeb.PermissionsLive do
             {"Prompts with no wait time", "#{@waits.prompts - @waits.waited}", nil, nil}
           ]} />
           <p class="mt-3 text-xs text-muted-foreground">
-            From the time a prompt opens to the time a person decides. The agent stops until then.
+            The agent waits until a person responds.
           </p>
           <.how id="permission-waits-how">
             <p>
@@ -232,20 +232,20 @@ defmodule GearedWeb.PermissionsLive do
         <Table.pager :if={@table.total > 0} id="permission-pager" table={@table} range={@range} />
         <div id="permission-notes" class="mt-3 space-y-2 text-xs text-muted-foreground">
           <p>
-            Under each count of approvals by hand, the number of sessions with these approvals opens the list of those sessions. Waiting is the measured wait of the decisions by hand of the row. A row with no wait time shows a dash.
+            Select a session count to see the sessions. A dash means no recorded wait.
           </p>
           <p>
             Add a suggested rule to <code>permissions.allow</code>
             in <code>.claude/settings.json</code>
-            only when the command is safe to run without a question. Geared never suggests a rule for all Bash commands.
+            only for commands that can run safely without approval.
           </p>
           <p :if={@claude_without_command?}>
             Claude Code sends the command only when <code>OTEL_LOG_TOOL_DETAILS=1</code>
             is set. Without it, Geared cannot suggest a rule for Bash.
           </p>
           <p>
-            For Codex, Geared shows the command prefix. Use the Codex approval settings to allow it.
-            Imported transcripts do not record permission decisions, so this report uses OpenTelemetry data only.
+            For Codex, use the command prefix in approval settings.
+            This report uses only OpenTelemetry data.
           </p>
         </div>
       </.card>

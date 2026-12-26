@@ -45,7 +45,7 @@ defmodule GearedWeb.SpendSpikeTest do
     assert has_element?(
              view,
              "#spend-spike",
-             "Spend was far above normal on Nov 20: $120.00, 6.0 times the median day before it."
+             "Spend on Nov 20: $120.00, 6.0 times the prior daily median."
            )
 
     assert has_element?(

@@ -136,7 +136,7 @@ defmodule GearedWeb.PermissionsLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "People approved 1 tool permission prompt by hand in the last 30 days."
+             "People approved 1 tool request in the last 30 days."
            )
   end
 end

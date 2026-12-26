@@ -283,14 +283,14 @@ defmodule GearedWeb.SessionsLive do
         />
         <Table.pager id="sessions-pager" table={@table} range={@range} />
         <p class="mt-3 text-xs text-muted-foreground">
-          The start, the duration and the cost count only the part of each session in this range. The export has all columns.
+          Start times, durations and costs cover only the selected period.
         </p>
         <p
           :if={(@estimated || 0) > 0}
           id="sessions-estimated"
           class="mt-1 text-xs text-muted-foreground"
         >
-          {usd(@estimated)} of the cost is an estimate from tokens and list prices. These sessions show "estimated" under the cost.
+          {usd(@estimated)} estimated from token counts and list prices.
         </p>
       </.card>
     </Layouts.app>

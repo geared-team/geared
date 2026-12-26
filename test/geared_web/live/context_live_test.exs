@@ -59,7 +59,7 @@ defmodule GearedWeb.ContextLiveTest do
     assert has_element?(
              view,
              "#by-type-priced-estimated",
-             "$2.50 (100%) of the spend is an estimate"
+             "$2.50 (100%) estimated from token counts"
            )
   end
 

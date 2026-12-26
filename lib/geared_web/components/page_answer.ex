@@ -49,8 +49,8 @@ defmodule GearedWeb.PageAnswer do
   """
   def no_change_reason(filters, previous) do
     if Geared.Analytics.view_stopped?(filters),
-      do: "The data of this view stops before the end of the window, so no change shows.",
-      else: "The data does not cover #{previous}, so no change shows."
+      do: "No comparison. Data stopped before this period ended.",
+      else: "Insufficient data for #{previous}."
   end
 
   @doc """

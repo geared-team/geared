@@ -382,7 +382,7 @@ defmodule GearedWeb.PeopleLive do
             {@merged.text.headline}
           </p>
           <p class="mb-2 text-xs text-muted-foreground">
-            Each dot is one agent pull request, at the time it merged. The lines are spend and merged changes, each as a share of its own busiest {@merged.bucket}.
+            Each dot marks a merged PR. Each line shows the percentage of its own peak {@merged.bucket}.
           </p>
           <DeliveryViz.lanes
             id="chart-merged-lanes"
@@ -404,9 +404,9 @@ defmodule GearedWeb.PeopleLive do
             </span>
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            Spend per merged change is all the spend of a person divided by the changes they merged.
-            <span :if={@merged.laid.kind == :teams}>A click on a team shows its people.</span>
-            <span :if={@merged.markers != []}>The dashed lines are changes from the Changes page.</span>
+            Spend per merged PR includes unmerged work.
+            <span :if={@merged.laid.kind == :teams}>Select a team to see its members.</span>
+            <span :if={@merged.markers != []}>Dashed lines mark changes.</span>
           </p>
         </div>
       </.card>
@@ -418,7 +418,7 @@ defmodule GearedWeb.PeopleLive do
             {PeopleViz.week_text(@week)}
           </p>
           <p class="mb-2 text-xs text-muted-foreground">
-            Each cell is the number of people with a human prompt or an approval by hand in that hour, on an average day of that weekday in this range. The times are in {Analytics.timezone()}.
+            Average active people by weekday and hour ({Analytics.timezone()}).
           </p>
           <PeopleViz.week_grid id="chart-busy-week" grid={@week} />
         </div>
@@ -442,7 +442,7 @@ defmodule GearedWeb.PeopleLive do
             bucket_label={&Calendar.strftime(&1, "%b %-d")}
           />
           <p class="mt-2 text-xs text-muted-foreground">
-            People with at least one active day in each week: a human prompt or an approval by hand.
+            A prompt or manual approval counts as activity.
           </p>
         </.card>
 

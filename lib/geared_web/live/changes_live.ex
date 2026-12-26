@@ -156,21 +156,20 @@ defmodule GearedWeb.ChangesLive do
 
   # The answer: the selected change and the state of its comparison, or
   # how to start without a change.
-  defp answer(nil, _count, _days, _status),
-    do:
-      "No change is marked yet. Mark a change, such as a new default model or a new CLAUDE.md, and Geared compares the same length of time before and after it."
+  defp answer(nil, _days, _status),
+    do: "Mark a change to compare the periods before and after it."
 
-  defp answer(selected, count, days, status) do
-    "\"#{selected.title}\" (#{Calendar.strftime(selected.local_at, "%b %-d, %Y")}) is #{if count == 1, do: "the only marked change", else: "one of #{count} marked changes"}. " <>
-      "Geared compares the #{days} days before and after it" <> status_words(status)
+  defp answer(selected, days, status) do
+    "\"#{selected.title}\" (#{Calendar.strftime(selected.local_at, "%b %-d, %Y")}). " <>
+      "Target: #{days} days before and after" <> status_words(status)
   end
 
   defp status_words(nil), do: "."
   defp status_words(:not_started), do: ", but the change has not started yet."
-  defp status_words(:no_before), do: ", but it has no data for the whole time before the change."
+  defp status_words(:no_before), do: ", but the earlier data is incomplete."
 
   defp status_words(:stopped),
-    do: ", but the data of the change stops before the end of the time after it."
+    do: ", but data stopped during the second period."
 
   defp status_words({:reach_below, reach}),
     do: ". The effect waits: #{reach.users} of #{reach.active} people use the change."
@@ -304,7 +303,7 @@ defmodule GearedWeb.ChangesLive do
       </.page_header>
 
       <GearedWeb.PageAnswer.answer events={@events} synced={@synced}>
-        {answer(@selected, length(@annotations), @days, @status)}
+        {answer(@selected, @days, @status)}
       </GearedWeb.PageAnswer.answer>
 
       <div class="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
@@ -411,7 +410,6 @@ defmodule GearedWeb.ChangesLive do
             :if={@selected}
             id="comparison"
             title="What changed in the same period"
-            synced={@synced}
           >
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
@@ -474,9 +472,7 @@ defmodule GearedWeb.ChangesLive do
                   :if={@comparison.windows.length < @comparison.windows.full}
                   id="partial"
                 >
-                  The after window is not complete. It covers {days_text(@comparison.windows.length)} of {@days} days, so the before window covers the same {days_text(
-                    @comparison.windows.length
-                  )}.
+                  Only {days_text(@comparison.windows.length)} of {@days} days are available after the change. Both periods use this length.
                 </span>
                 <span id="window-sessions">
                   Sessions:
@@ -566,7 +562,6 @@ defmodule GearedWeb.ChangesLive do
             :if={@impact && @impact.status == :ok}
             id="impact"
             title="Change impact by week"
-            synced={@synced}
           >
             <.impact impact={@impact} />
           </.card>
