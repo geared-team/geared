@@ -56,6 +56,26 @@
    - Inter: all other text, labels, tables and numbers.
    - Azeret Mono: code, commands and identifiers only. */
 @font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("/fonts/manrope-logo.woff2") format("woff2");
+}
+
+.geared-wordmark {
+  margin-left: 7px;
+  font: 650 18px/28px "Manrope", "Inter", sans-serif;
+  letter-spacing: 0;
+}
+
+#top-logo-wordmark {
+  margin-left: 6px;
+  font-size: 15.43px;
+  line-height: 24px;
+}
+
+@font-face {
   font-family: "Familjen Grotesk";
   font-style: normal;
   font-display: swap;
