@@ -13,6 +13,8 @@ defmodule GearedCloud.Waitlist do
     belongs_to :request, AccessRequest
   end
 
+  def receive_event(%{"eventName" => "testing.testEvent"}), do: :ok
+
   def receive_event(
         %{"eventName" => name, "eventTime" => time, "contactIdentity" => %{"id" => id} = contact} =
           event

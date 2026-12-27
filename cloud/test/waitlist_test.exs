@@ -33,6 +33,14 @@ defmodule GearedCloud.WaitlistTest do
     |> Map.fetch!(:status)
   end
 
+  test "the Loops test event requires a valid signature and creates no signup" do
+    event = %{"eventName" => "testing.testEvent"}
+    assert webhook(event, suffix: " ") == 401
+    assert webhook(event) == 204
+    assert webhook(%{"eventName" => "contact.deleted"}) == 400
+    assert Waitlist.list() == []
+  end
+
   test "only fresh signatures over the exact Cloud payload can add a signup" do
     assert webhook(@signup, suffix: " ") == 401
     assert webhook(@signup, offset: -310) == 401
