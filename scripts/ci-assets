@@ -7,7 +7,7 @@ image=${2:?Specify the image}
 mkdir "$dest"
 sed "s|^    image: .*GEARED_IMAGE.*|    image: $image|" compose.yaml > "$dest/compose.yaml"
 grep -Fx "    image: $image" "$dest/compose.yaml"
-cp compose.caddy.yaml Caddyfile CHANGELOG.md docs/releases.md "$dest"
+cp compose.caddy.yaml Caddyfile postgres-tls.sh CHANGELOG.md docs/releases.md "$dest"
 if [[ -f priv/client/latest.json ]]; then
   cp priv/client/latest.json "$dest/client.json"
 else

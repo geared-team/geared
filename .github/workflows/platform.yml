@@ -41,10 +41,11 @@ jobs:
         run: |
           old="$RUNNER_TEMP/previous"
           mkdir "$old"
-          for file in SHA256SUMS compose.yaml client.json; do
+          curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/SHA256SUMS" -o "$old/SHA256SUMS"
+          files=(compose.yaml client.json)
+          if grep -q '  postgres-tls\.sh$' "$old/SHA256SUMS"; then files+=(postgres-tls.sh); fi
+          for file in "${files[@]}"; do
             curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/$file" -o "$old/$file"
-          done
-          for file in compose.yaml client.json; do
             (cd "$old" && grep -Fx "$(sha256sum "$file")" SHA256SUMS)
           done
           scripts/ci-smoke "$RUNNER_TEMP/current" "$old"

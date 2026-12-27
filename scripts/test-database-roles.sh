@@ -35,11 +35,42 @@ docker stop "$project-old"
 docker rm "$project-old"
 compose up -d --wait --wait-timeout 180
 compose exec -T geared bin/geared rpc '[["geared_runtime"]] = Geared.Repo.query!("SELECT current_user").rows'
+compose exec -T geared bin/geared rpc '%{client_tls: true, backend_tls: "TLS" <> _} = Geared.Operations.database_security()'
+# Force the next daily check to encounter a short-lived certificate.
+compose exec -T db sh -eu <<'SH'
+dir=/run/geared-tls
+ca=/run/geared-trust/ca.crt
+started=$(psql -U geared -XAtc 'SELECT pg_postmaster_start_time()')
+fingerprint() {
+  openssl s_client -connect 127.0.0.1:5432 -starttls postgres -CAfile "$ca" -verify_hostname db -verify_return_error </dev/null 2>/dev/null |
+    openssl x509 -noout -fingerprint -sha256
+}
+before=$(fingerprint)
+openssl req -new -x509 -days 1 -key "$dir/current/server.key" -subj /CN=db -addext subjectAltName=DNS:db \
+  -CA "$ca" -CAkey /run/geared-ca/ca.key -out "$dir/current/server.crt"
+touch -d '2 days ago' "$dir/checked"
+for attempt in $(seq 1 25); do
+  if [ "$(fingerprint)" != "$before" ]; then break; fi
+  sleep 1
+done
+test "$(fingerprint)" != "$before"
+test "$(fingerprint)" = "$(openssl x509 -in "$dir/current/server.crt" -noout -fingerprint -sha256)"
+openssl x509 -in "$dir/current/server.crt" -noout -checkend 2592000
+test "$started" = "$(psql -U geared -XAtc 'SELECT pg_postmaster_start_time()')"
+echo 'PostgreSQL serves the renewed certificate without a restart.'
+SH
 compose exec -T geared bin/geared-server upgrade check
 compose exec -T geared bin/geared-server backup
 compose exec -T geared sh -ec '
   test ! -e /run/geared-db/password
+  test ! -e /run/geared-ca/ca.key
+  test ! -e /run/geared-tls/current/server.key
   export PGPASSWORD="$(cat "$GEARED_DB_PASSWORD_FILE")"
+  export PGSSLMODE=verify-full PGSSLROOTCERT=/run/geared-trust/ca.crt
+  if error=$(PGSSLMODE=disable psql -h db -U geared_runtime -d geared -c "SELECT 1" 2>&1); then exit 1; fi
+  echo "$error" | grep -F "no encryption"
+  if error=$(PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt psql -h db -U geared_runtime -d geared -c "SELECT 1" 2>&1); then exit 1; fi
+  echo "$error" | grep -i "certificate verify failed"
   if PGPASSWORD=geared psql -h db -U geared -c "SELECT 1" 2>/dev/null; then exit 1; fi
   if psql -h db -U geared -c "SELECT 1" 2>/dev/null; then exit 1; fi
   export PGUSER=geared_runtime PGHOST=db PGDATABASE=geared

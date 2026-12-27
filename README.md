@@ -18,7 +18,9 @@ Use Docker Compose v2 from the root of this checkout. The local build needs no e
 4. Set the application URL and time zone. Set an ingestion URL only for a separate ingestion host.
 5. Open Setup. Create a token and follow the instructions for your agent.
 
-The default address is http://localhost:4000. Compose binds to loopback and keeps PostgreSQL on the internal network. The source build can lack the client binaries. In that case, use the manual instructions in Setup.
+The default address is http://localhost:4000. Compose binds to loopback and keeps PostgreSQL on the internal network. The bundled PostgreSQL server requires TLS. Compose manages [certificates and renewal](docs/operations.md#bundled-postgresql-tls). Use encrypted storage for Docker volumes.
+
+The source build can lack the client binaries. In that case, use the manual instructions in Setup.
 
 Compose uses `compose.override.yaml` to build the checkout. To use an existing image, run `GEARED_IMAGE=your-image:tag docker compose -f compose.yaml up -d --wait`. Use the same file and project name for subsequent commands.
 

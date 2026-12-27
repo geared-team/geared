@@ -12,6 +12,10 @@ services:
       - db:/var/lib/postgresql/data
       - db_password:/run/geared-db
       - runtime_password:/run/geared-runtime
+      - db_ca:/run/geared-ca
+      - db_tls:/run/geared-tls
+      - db_trust:/run/geared-trust
+      - ./postgres-tls.sh:/postgres-tls.sh:ro
     entrypoint:
       - /bin/sh
       - -ec
@@ -39,10 +43,15 @@ services:
           fi
           mv "$$file.new" "$$file"
         fi
-        exec docker-entrypoint.sh postgres
+        sh /postgres-tls.sh start
+        exec docker-entrypoint.sh postgres -c ssl=on \
+          -c ssl_cert_file=/run/geared-tls/current/server.crt \
+          -c ssl_key_file=/run/geared-tls/current/server.key \
+          -c hba_file=/run/geared-tls/pg_hba.conf
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "geared"]
-      interval: 2s
+      test: ["CMD", "sh", "/postgres-tls.sh", "check"]
+      interval: 10s
+      timeout: 5s
       retries: 30
 
   migrate:
@@ -52,6 +61,7 @@ services:
         condition: service_healthy
     volumes:
       - data:/var/lib/geared
+      - db_trust:/run/geared-trust:ro
       - db_password:/run/geared-db:ro
     environment:
       DATABASE_URL: ${GEARED_MIGRATION_DATABASE_URL:-${GEARED_DATABASE_URL:-}}
@@ -66,6 +76,7 @@ services:
         /app/bin/migrate
         if [ -n "$$DATABASE_URL" ]; then exit 0; fi
         export PGPASSWORD="$$(cat "$$GEARED_DB_PASSWORD_FILE")"
+        export PGSSLMODE=verify-full PGSSLROOTCERT=/run/geared-trust/ca.crt
         psql -X -1 -v ON_ERROR_STOP=1 -h db -U geared -d geared -f - <<'SQL'
         SELECT 'CREATE ROLE geared_runtime LOGIN'
           WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'geared_runtime') \gexec
@@ -107,6 +118,7 @@ services:
       - "${GEARED_BIND:-127.0.0.1}:${GEARED_PORT:-4000}:4000"
     volumes:
       - data:/var/lib/geared
+      - db_trust:/run/geared-trust:ro
       - runtime_password:/run/geared-runtime:ro
     environment:
       DATABASE_URL: ${GEARED_DATABASE_URL:-}
@@ -148,3 +160,6 @@ volumes:
   data:
   db_password:
   runtime_password:
+  db_ca:
+  db_tls:
+  db_trust:

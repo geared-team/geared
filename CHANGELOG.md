@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The bundled PostgreSQL server requires TLS. Keep `postgres-tls.sh` with the Compose file for automatic certificate renewal.
 - Login operations have separate limits per address. Clients behind a proxy share a quota unless you configure trusted proxy addresses.
 - The bundled database now uses a separate migration service. Use `migrate` for restores. The upgrade replaces the original default administrator password.
 - A migration adds an empty table for session ownership checks. Future retention runs keep an email digest or a conflict marker when they delete raw data.

@@ -7,7 +7,7 @@ These instructions require a public release, Linux, Docker Engine and Docker Com
 ```bash
 set -eu
 base="https://github.com/geared-team/geared/releases/download/${TAG:?Set TAG}"
-for file in compose.yaml compose.caddy.yaml Caddyfile client.json CHANGELOG.md releases.md SHA256SUMS; do
+for file in compose.yaml compose.caddy.yaml Caddyfile postgres-tls.sh client.json CHANGELOG.md releases.md SHA256SUMS; do
   curl -fsSL "$base/$file" -o "$file"
 done
 sha256sum -c SHA256SUMS
@@ -24,7 +24,7 @@ docker compose -p geared -f compose.yaml exec geared bin/geared-server setup
 
 Open the private setup link on the host. Create the administrator account. Make a token in Setup. Use the installer from this server. Send a test event and check its receipt in Setup.
 
-The default listener accepts local connections only. For HTTPS, configure DNS and set `PHX_HOST` in a private `.env` file. Add `-f compose.caddy.yaml` after `-f compose.yaml` in every Compose command. Keep the application and database ports private.
+Keep `postgres-tls.sh` beside `compose.yaml`. The database uses the script at startup and for certificate renewal. The default listener accepts local connections only. For HTTPS, configure DNS and set `PHX_HOST` in a private `.env` file. Add `-f compose.caddy.yaml` after `-f compose.yaml` in every Compose command. Keep the application and database ports private.
 
 ## Upgrade
 

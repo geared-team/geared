@@ -76,6 +76,28 @@ Compare the counts with the source. The restore rejects an occupied public schem
 
 Start the restored server only after you isolate its network and check its settings. Verify login, integration settings, historical totals and a synthetic event. Follow [the release guide](releases.md) to upgrade or roll back.
 
+## Bundled PostgreSQL TLS
+
+Keep `postgres-tls.sh` beside `compose.yaml`. The database runs this script as root. Restrict write access to the deployment directory.
+
+Compose creates a private certificate authority (CA) on first use. PostgreSQL rejects unencrypted TCP connections. The app, migrations, backups and restores verify the CA and the name `db`. Local PostgreSQL administration can still use a Unix socket.
+
+The database checks the certificates at startup and daily through its Docker health check. Keep health checks enabled.
+
+- The server certificate lasts 90 days. The script replaces it and its key with 30 days left.
+- The CA certificate lasts 3,650 days. The script renews it with the existing CA key when 365 days remain.
+- PostgreSQL reloads the certificate for new connections. Existing connections stay open. The health check compares the certificate in use with the new file.
+
+The `db_ca` volume stores the CA key. The `db_tls` volume stores the server key and certificate. The app and migration service mount only the public CA certificate directory, `db_trust`, read-only.
+
+For a fresh restore, let Compose create all three TLS volumes. If a private key leaks, stop the installation and investigate the exposure. Replace all three TLS volumes together on a trusted host. Keep the database, passwords and application data. Never use `docker compose down -v` on the installation. Restart the services and check **Settings > System health**. Replace any other exposed credentials.
+
+## Storage encryption
+
+TLS protects connections. Use encrypted storage for Docker volumes, temporary backup files and snapshots. On Linux, use an encrypted block device such as LUKS or provider-managed disk encryption. Check the actual volume location and the provider's snapshot settings. Keep recovery keys separately. Disk encryption cannot prevent reads by users with access to the mounted data.
+
+The local backup command creates an unencrypted archive. Use the [encrypted backup job](offsite-backups.md) for off-site copies.
+
 ## Connect to external PostgreSQL
 
 Use `DATABASE_URL` in the server environment. The Compose file maps `GEARED_DATABASE_URL` to this setting. The default Compose project still starts the bundled database.

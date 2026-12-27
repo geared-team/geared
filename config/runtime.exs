@@ -104,8 +104,10 @@ if config_env() == :dev do
 end
 
 if config_env() == :prod do
+  external_url = env.("DATABASE_URL")
+
   database_url =
-    env.("DATABASE_URL") ||
+    external_url ||
       if password = env.("GEARED_DB_PASSWORD") do
         user = env.("GEARED_DB_USER") || "geared"
         "ecto://#{URI.encode_www_form(user)}:#{URI.encode_www_form(password)}@db/geared"
@@ -123,7 +125,7 @@ if config_env() == :prod do
     URI.query_decoder(uri.query || "")
     |> Enum.split_with(fn {key, _} -> String.starts_with?(key, "ssl") end)
 
-  ca = env.("GEARED_DATABASE_CA")
+  ca = if external_url, do: env.("GEARED_DATABASE_CA"), else: "/run/geared-trust/ca.crt"
 
   verify? =
     case {env.("GEARED_DATABASE_TLS"), modes} do
