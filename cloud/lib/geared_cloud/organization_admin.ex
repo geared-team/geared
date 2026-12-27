@@ -1,9 +1,10 @@
 defmodule GearedCloud.OrganizationAdmin do
-  @moduledoc "Manager access to Cloud organization status and aggregate usage."
+  @moduledoc "Manages Cloud organization status and aggregate usage."
   import Ecto.Query
   alias Geared.{Repo, Tenant}
   alias Geared.Activity.Event
   alias Geared.Ingest.Payload
+  alias GearedCloud.Members
   alias GearedCloud.{IngestQuota, Operator, Organization, OrganizationStatusChange, SyncHealth}
 
   defp authorize(scope) do
@@ -50,16 +51,14 @@ defmodule GearedCloud.OrganizationAdmin do
              Repo.one(from o in organizations(), where: o.id == ^id, lock: "FOR SHARE") do
         usage = if is_nil(org.suspended_at), do: Tenant.run(org.id, &usage/0)
 
-        history =
-          Repo.all(
-            from c in OrganizationStatusChange, where: c.org_id == ^id, order_by: [desc: c.id]
-          )
+        history = Repo.all(history(id))
 
         {:ok,
          %{
            organization: org,
            usage: usage,
            history: history,
+           closure_requested?: closure_requested?(history),
            activity: GearedCloud.OrganizationActivity.details(org.id, usage)
          }}
       else
@@ -103,32 +102,61 @@ defmodule GearedCloud.OrganizationAdmin do
     end
   end
 
-  def suspend(scope, id), do: change_status(scope, id, "suspended")
-  def reactivate(scope, id), do: change_status(scope, id, "reactivated")
-
-  defp change_status(scope, id, action) do
-    Repo.transact(fn ->
-      with :ok <- authorize(scope) do
-        now = DateTime.utc_now(:second)
-        suspend? = action == "suspended"
-        suspended_at = if suspend?, do: now
-
-        query =
-          from o in organizations(), where: o.id == ^id and is_nil(o.suspended_at) == ^suspend?
-
-        case Repo.update_all(query, set: [suspended_at: suspended_at, updated_at: now]) do
-          {1, _} ->
-            Repo.insert(%OrganizationStatusChange{
-              org_id: id,
-              actor: scope.user.email,
-              action: action,
-              inserted_at: now
-            })
-
-          {0, _} ->
-            {:error, :unavailable}
-        end
+  def request_closure(identity, slug, confirmation) do
+    Members.with_owner(identity, slug, fn org ->
+      if confirmation == org.slug do
+        record_status(org.id, org.email, "closure_requested")
+      else
+        {:error, :confirmation}
       end
     end)
+  end
+
+  def suspend(scope, id), do: change_status(scope, id, :active, "suspended")
+  def reactivate(scope, id), do: change_status(scope, id, :suspended, "reactivated")
+
+  def cancel_closure(scope, id),
+    do: change_status(scope, id, :closure_requested, "closure_canceled")
+
+  defp change_status(scope, id, expected, action) do
+    Repo.transact(fn ->
+      with :ok <- authorize(scope),
+           %Organization{} = org <-
+             Repo.one(from o in organizations(), where: o.id == ^id, lock: "FOR UPDATE"),
+           ^expected <- status(org) do
+        record_status(id, scope.user.email, action)
+      else
+        {:error, :forbidden} = error -> error
+        _ -> {:error, :unavailable}
+      end
+    end)
+  end
+
+  defp status(%{suspended_at: nil}), do: :active
+
+  defp status(org) do
+    latest = Repo.all(from c in history(org.id), limit: 1)
+    if closure_requested?(latest), do: :closure_requested, else: :suspended
+  end
+
+  defp history(id) do
+    from c in OrganizationStatusChange, where: c.org_id == ^id, order_by: [desc: c.id]
+  end
+
+  defp closure_requested?([%{action: "closure_requested"} | _]), do: true
+  defp closure_requested?(_), do: false
+
+  defp record_status(id, actor, action) do
+    now = DateTime.utc_now(:second)
+    suspended_at = if action in ["suspended", "closure_requested"], do: now
+    query = from o in organizations(), where: o.id == ^id
+    {1, _} = Repo.update_all(query, set: [suspended_at: suspended_at, updated_at: now])
+
+    Repo.insert(%OrganizationStatusChange{
+      org_id: id,
+      actor: actor,
+      action: action,
+      inserted_at: now
+    })
   end
 end

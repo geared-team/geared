@@ -1,6 +1,6 @@
 defmodule GearedCloud.OnboardingLive do
   use GearedWeb, :live_view
-  alias Geared.{Activity, Tenant}
+  alias Geared.{Activity, Integrations, Operations, Outcomes, Tenant}
   alias GearedCloud.{GitHubInstallations, IngestQuota, Onboarding, SyncHealth}
 
   @impl true
@@ -15,7 +15,7 @@ defmodule GearedCloud.OnboardingLive do
       {:ok,
        socket
        |> stream(:repos, [])
-       |> assign(received?: Activity.last_seen() != %{}, quota: IngestQuota.current())
+       |> assign(retry: nil, seen: Activity.last_seen(), quota: IngestQuota.current())
        |> progress()
        |> repositories(1)}
     else
@@ -26,7 +26,11 @@ defmodule GearedCloud.OnboardingLive do
   defp schedule_quota_refresh, do: Process.send_after(self(), :refresh_quota, 5_000)
 
   defp progress(socket) do
-    assign(socket, sync: SyncHealth.current(), link: Onboarding.linked_request())
+    assign(socket,
+      sync: SyncHealth.current(),
+      link: Onboarding.linked_request(),
+      configured?: Integrations.github_configured?()
+    )
   end
 
   defp repositories(socket, page) do
@@ -59,23 +63,65 @@ defmodule GearedCloud.OnboardingLive do
 
   def handle_async(:repositories, _, socket), do: {:noreply, assign(socket, failed?: true)}
 
+  def handle_async(:retry_sync, result, socket) do
+    socket = if result == {:ok, :disconnected}, do: repositories(socket, 1), else: socket
+    socket = progress(socket)
+
+    retry =
+      case result do
+        {:ok, :busy} -> :busy
+        {:ok, :disconnected} -> :disconnected
+        {:ok, %{errors: _}} -> socket.assigns.sync.outcome
+        {:exit, _} -> :failed
+      end
+
+    {:noreply, assign(socket, retry: retry)}
+  end
+
   @impl true
   def handle_info(:refresh_quota, socket) do
     schedule_quota_refresh()
     {:noreply, assign(socket, quota: IngestQuota.current())}
   end
 
-  def handle_info(:github_sync_updated, socket), do: {:noreply, progress(socket)}
+  def handle_info(:github_sync_updated, socket) do
+    socket = if socket.assigns.retry == :running, do: socket, else: assign(socket, retry: nil)
+    {:noreply, progress(socket)}
+  end
 
   def handle_info({:ingested, _}, socket),
-    do:
-      {:noreply,
-       assign(socket, received?: socket.assigns.received? or Activity.last_seen() != %{})}
+    do: {:noreply, assign(socket, seen: Activity.last_seen())}
 
   @impl true
+  def handle_event(
+        "retry_sync",
+        _,
+        %{assigns: %{current_scope: %{role: "admin"}, retry: retry, configured?: true}} = socket
+      )
+      when retry != :running do
+    if Tenant.id() do
+      task =
+        Tenant.wrap(fn ->
+          if Integrations.github_configured?() do
+            Operations.exclusive(Outcomes.Scheduler, &Outcomes.sync/0)
+          else
+            :disconnected
+          end
+        end)
+
+      {:noreply, socket |> assign(retry: :running) |> start_async(:retry_sync, task)}
+    else
+      {:noreply, redirect(socket, to: ~p"/setup")}
+    end
+  end
+
   def handle_event("refresh", _, socket),
     do:
-      {:noreply, socket |> assign(quota: IngestQuota.current()) |> progress() |> repositories(1)}
+      {:noreply,
+       socket
+       |> assign(quota: IngestQuota.current(), seen: Activity.last_seen())
+       |> progress()
+       |> repositories(1)}
 
   def handle_event("next", _, %{assigns: %{total: total, page: page}} = socket)
       when is_integer(total) and page * 20 < total,
@@ -103,13 +149,61 @@ defmodule GearedCloud.OnboardingLive do
           <.link href={~p"/setup/organization"} aria-current="page" class={pill_class()}>Organization</.link>
         </.pill_group>
       </nav>
+      <.card
+        id="organization-telemetry"
+        title="Set up OpenTelemetry for your organization"
+        class="mt-6"
+      >
+        <p class="max-w-3xl text-sm">
+          Send logs and metrics from supported agents without installing Geared on each laptop. Hooks need the Geared client.
+        </p>
+        <ol class="mt-3 list-decimal space-y-2 pl-5 text-sm">
+          <li>
+            Create an <.link href={~p"/admin/rollout#tokens"} class="underline">organization or team token</.link>. Keep the tab open. Members can read shared settings, so never use a personal token.
+          </li>
+          <li>
+            Use the settings for each agent in <.link
+              href={~p"/admin/rollout#rollout"}
+              class="underline"
+            >Rollout</.link>. Merge them with existing settings.
+          </li>
+          <li>Restart each agent on a test computer. Send a prompt and check the times below.</li>
+        </ol>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+          <div
+            :for={
+              {agent, name, path} <- [
+                {"claude_code", "Claude Code",
+                 "Organization settings → Claude Code → Managed settings → env"},
+                {"codex", "Codex",
+                 "Admin Console → Agent security → Edit as TOML → Global requirements.toml → [otel]"}
+              ]
+            }
+            class="border-t border-border pt-3 text-sm"
+          >
+            <h3 class="font-semibold">{name}</h3>
+            <p class="mt-1 text-muted-foreground">{path}</p>
+            <p id={"otel-#{agent}"} class="mt-2">
+              Latest OpenTelemetry event: {if at = @seen[{agent, "otel"}],
+                do: ago(at),
+                else: "None yet"}
+            </p>
+          </div>
+        </div>
+        <p class="mt-3 text-xs text-muted-foreground">
+          These times include all computers. One event confirms that one client connected. If your plan does not support central settings, use <.link
+            href={~p"/admin/rollout#managed-devices"}
+            class="underline"
+          >device management</.link>.
+        </p>
+      </.card>
       <div class="mt-6 grid items-start gap-6 lg:grid-cols-2">
         <.card id="organization-progress" title={@current_scope.organization_name}>
           <dl class="divide-y divide-border text-sm">
             <div class="pb-4">
               <dt class="font-semibold">Agent activity</dt>
               <dd class="mt-1">
-                {if @received?, do: "Received events", else: "Waiting for the first event"}
+                {if @seen != %{}, do: "Received events", else: "Waiting for the first event"}
               </dd>
               <.link href={~p"/setup"} class="underline">Set up a laptop</.link>
             </div>
@@ -157,6 +251,31 @@ defmodule GearedCloud.OnboardingLive do
                 <p :if={@sync.last_success_at}>
                   Last successful sync {Calendar.strftime(@sync.last_success_at, "%Y-%m-%d %H:%M UTC")}
                 </p>
+                <.button
+                  :if={@configured? or @retry == :running}
+                  id="retry-github-sync"
+                  variant="outline"
+                  phx-click="retry_sync"
+                  disabled={@retry == :running}
+                >
+                  {if @retry == :running, do: "Syncing…", else: "Retry GitHub sync"}
+                </.button>
+                <p :if={@retry} id="github-sync-result" role="status">
+                  <%= case @retry do %>
+                    <% :running -> %>
+                      The GitHub sync is in progress.
+                    <% :busy -> %>
+                      Another GitHub sync is in progress. Wait for it to finish.
+                    <% :success -> %>
+                      The GitHub sync completed successfully.
+                    <% :partial -> %>
+                      The sync was incomplete. Check repository access. Retry the sync.
+                    <% :failed -> %>
+                      The sync failed. Check the GitHub connection. Retry the sync.
+                    <% :disconnected -> %>
+                      Connect GitHub before you retry.
+                  <% end %>
+                </p>
               </dd>
               <.link href={~p"/data-health"} class="underline">Check data health</.link>
             </div>
@@ -177,6 +296,11 @@ defmodule GearedCloud.OnboardingLive do
             else: "Connect the GitHub App"}</.link>
           <div :if={@app} class="mt-4 text-sm">
             <p class="font-semibold">{@app.account}</p>
+            <.link
+              id="repair-repository-access"
+              href={"https://github.com/settings/installations/#{@app.installation_id}"}
+              class="underline"
+            >Edit repository access on GitHub</.link>
             <p :if={@failed?} role="alert">
               Could not read repository access. Check the GitHub installation and refresh.
             </p>

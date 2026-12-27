@@ -122,6 +122,27 @@ defmodule GearedCloud.OrganizationHTML do
           </li>
         </ol>
       </.card>
+      <.card :if={@management} id="organization-closure" title="Request closure">
+        <p class="mb-4 text-sm">
+          Geared immediately stops access and data ingestion for everyone in this organization.
+          Geared keeps all data. Only a Geared Cloud manager can cancel the request and restore access.
+        </p>
+        <.form
+          id="close-organization"
+          for={@form}
+          method="delete"
+          action={~p"/o/#{@organization.slug}"}
+          class="flex flex-wrap items-end gap-3"
+        >
+          <.input
+            field={@form[:confirmation]}
+            label={"Type #{@organization.slug} to confirm"}
+            autocomplete="off"
+            required
+          />
+          <.button id="request-closure" class="text-destructive">Request closure</.button>
+        </.form>
+      </.card>
     </Layouts.app>
     """
   end

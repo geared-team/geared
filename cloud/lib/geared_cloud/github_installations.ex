@@ -29,7 +29,7 @@ defmodule GearedCloud.GitHubInstallations do
             on: i.org_id == o.id,
             select: {o.id, i}
 
-        case Repo.one(query) do
+        case Repo.one(query, prefix: "public") do
           {^org_id, row} -> row
           nil -> :inactive
         end

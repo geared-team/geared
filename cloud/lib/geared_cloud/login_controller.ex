@@ -79,7 +79,10 @@ defmodule GearedCloud.LoginController do
       conn
       |> GearedWeb.UserAuth.login_cloud(session)
       |> put_session(:workos_sid, sid)
-      |> open_target(target, email)
+      |> open_target(
+        if(is_nil(invitation) && get_session(conn, :device_login), do: :device, else: target),
+        email
+      )
     else
       _ ->
         conn
@@ -93,6 +96,8 @@ defmodule GearedCloud.LoginController do
 
   defp accept(nil, _), do: {:ok, nil}
   defp accept({context, hash}, email), do: context.accept_hash(hash, email)
+
+  defp open_target(conn, :device, _), do: redirect(conn, to: ~p"/cloud/device")
 
   defp open_target(conn, target, email) do
     identity = %Login{email: email}
@@ -125,7 +130,9 @@ defmodule GearedCloud.LoginController do
   def redeem(conn, %{"login" => %{"secret" => secret}}) when is_binary(secret) do
     case Login.redeem(secret) do
       {:ok, session} ->
-        conn |> GearedWeb.UserAuth.login_cloud(session) |> redirect(to: ~p"/o")
+        conn
+        |> GearedWeb.UserAuth.login_cloud(session)
+        |> redirect(to: if(get_session(conn, :device_login), do: ~p"/cloud/device", else: ~p"/o"))
 
       _ ->
         conn

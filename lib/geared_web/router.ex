@@ -34,8 +34,13 @@ defmodule GearedWeb.Router do
       delete "/installation", GearedCloud.GitHubController, :disconnect
     end
 
+    post "/cloud/device/start", GearedCloud.DeviceController, :start
+    post "/cloud/device/token", GearedCloud.DeviceController, :token
+
     scope "/cloud" do
       pipe_through :browser
+      get "/device", GearedCloud.DeviceController, :show
+      post "/device", GearedCloud.DeviceController, :approve
       get "/workos/invitation", GearedCloud.LoginController, :invitation
       post "/workos", GearedCloud.LoginController, :workos
       get "/workos/callback", GearedCloud.LoginController, :callback
@@ -59,6 +64,7 @@ defmodule GearedWeb.Router do
       delete "/:slug/members/:id", GearedCloud.OrganizationController, :remove_member
       post "/:slug/members/:id/transfer", GearedCloud.OrganizationController, :transfer_ownership
       post "/:slug/open", GearedCloud.OrganizationController, :open
+      delete "/:slug", GearedCloud.OrganizationController, :close
       get "/:slug", GearedCloud.OrganizationController, :show
     end
 

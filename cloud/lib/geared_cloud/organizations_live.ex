@@ -23,7 +23,8 @@ defmodule GearedCloud.OrganizationsLive do
     end
   end
 
-  def handle_event(event, %{"id" => raw_id}, socket) when event in ~w(suspend reactivate) do
+  def handle_event(event, %{"id" => raw_id}, socket)
+      when event in ~w(suspend reactivate cancel_closure) do
     scope = socket.assigns.current_scope
 
     with %{id: id} <- socket.assigns.selected,
@@ -68,6 +69,7 @@ defmodule GearedCloud.OrganizationsLive do
     assign(socket, selected: org, limit_form: to_form(Ecto.Changeset.change(org)))
   end
 
+  defp change_status("cancel_closure", scope, id), do: OrganizationAdmin.cancel_closure(scope, id)
   defp change_status("suspend", scope, id), do: OrganizationAdmin.suspend(scope, id)
   defp change_status("reactivate", scope, id), do: OrganizationAdmin.reactivate(scope, id)
 
@@ -77,6 +79,7 @@ defmodule GearedCloud.OrganizationsLive do
         {:noreply,
          socket
          |> select_organization(details.organization)
+         |> assign(:closure_requested?, details.closure_requested?)
          |> assign(:usage, details.usage)
          |> assign(:activity, details.activity)
          |> stream(:chart_usage, details.activity.charts, reset: true)
@@ -161,20 +164,29 @@ defmodule GearedCloud.OrganizationsLive do
       <.card :if={@selected} id="organization-details" title={@selected.name}>
         <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p class="text-muted-foreground">{@selected.slug}</p>
-          <%= if @selected.suspended_at do %>
-            <.button
-              id="reactivate"
-              phx-click="reactivate"
-              phx-value-id={@selected.id}
-              data-confirm={"Reactivate #{@selected.name}?"}
-            >Reactivate</.button>
-          <% else %>
-            <.button
-              id="suspend"
-              phx-click="suspend"
-              phx-value-id={@selected.id}
-              data-confirm={"Suspend access for #{@selected.name}?"}
-            >Suspend</.button>
+          <%= cond do %>
+            <% @closure_requested? -> %>
+              <p>The owner requested closure. Geared retained the data.</p>
+              <.button
+                id="cancel-closure"
+                phx-click="cancel_closure"
+                phx-value-id={@selected.id}
+                data-confirm={"Cancel closure and restore access to #{@selected.name}?"}
+              >Cancel closure and restore access</.button>
+            <% @selected.suspended_at -> %>
+              <.button
+                id="reactivate"
+                phx-click="reactivate"
+                phx-value-id={@selected.id}
+                data-confirm={"Reactivate #{@selected.name}?"}
+              >Reactivate</.button>
+            <% true -> %>
+              <.button
+                id="suspend"
+                phx-click="suspend"
+                phx-value-id={@selected.id}
+                data-confirm={"Suspend access for #{@selected.name}?"}
+              >Suspend</.button>
           <% end %>
         </div>
         <p :if={@usage && @usage.stale?} id="stale-ingestion" class="mt-4 text-sm text-warning">

@@ -1,6 +1,6 @@
 defmodule GearedCloud.OrganizationController do
   use GearedWeb, :controller
-  alias GearedCloud.{BrowserAuth, MemberInvitations, Members, Organizations}
+  alias GearedCloud.{BrowserAuth, MemberInvitations, Members, OrganizationAdmin, Organizations}
   import Phoenix.Component, only: [to_form: 2]
 
   plug :identify
@@ -55,6 +55,30 @@ defmodule GearedCloud.OrganizationController do
         not_found(conn)
     end
   end
+
+  def close(conn, %{"organization" => attrs}) when is_map(attrs) do
+    slug = conn.assigns.organization.slug
+
+    case OrganizationAdmin.request_closure(conn.assigns.identity, slug, attrs["confirmation"]) do
+      {:ok, _} ->
+        conn
+        |> put_flash(
+          :info,
+          "You requested closure. Geared suspended access and ingestion. All data remains intact."
+        )
+        |> redirect(to: ~p"/o")
+
+      {:error, :confirmation} ->
+        conn
+        |> put_flash(:error, "Enter the exact organization slug to request closure.")
+        |> redirect(to: ~p"/o/#{slug}")
+
+      {:error, :forbidden} ->
+        not_found(conn)
+    end
+  end
+
+  def close(conn, _), do: not_found(conn)
 
   def invite(conn, %{"invitation" => attrs}) when is_map(attrs) do
     result =
