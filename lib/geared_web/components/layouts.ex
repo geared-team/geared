@@ -374,7 +374,13 @@ defmodule GearedWeb.Layouts do
           <.range_row :if={@range} range={@range} />
         </header>
 
-        <main class="px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+        <main
+          data-chart-events={
+            @current_scope && @current_scope.user &&
+              Application.get_env(:geared, :posthog_token) != nil
+          }
+          class="px-4 py-5 sm:px-6 lg:px-8 lg:py-6"
+        >
           <div class="mx-auto max-w-7xl space-y-5">
             <p
               :if={@ignored_teams}

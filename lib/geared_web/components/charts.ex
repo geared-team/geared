@@ -587,7 +587,8 @@ defmodule GearedWeb.Charts do
 
     expand = Enum.map_join(charts, ",", &".chart-expand[aria-controls='#{&1}-chart']")
 
-    JS.hide(to: Enum.map_join(charts, ",", &"##{&1}-#{off}"))
+    JS.dispatch("chart:show-#{on}", to: Enum.map_join(charts, ",", &"##{&1}-chart"))
+    |> JS.hide(to: Enum.map_join(charts, ",", &"##{&1}-#{off}"))
     |> JS.show(to: Enum.map_join(charts, ",", &"##{&1}-#{on}"))
     |> JS.set_attribute({"data-view", on}, to: expand)
     |> JS.set_attribute({"aria-pressed", "true"}, to: "##{id}-show-#{on}")

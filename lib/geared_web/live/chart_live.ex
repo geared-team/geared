@@ -148,7 +148,12 @@ defmodule GearedWeb.ChartLive do
             <GearedWeb.PageAnswer.no_data_since range={@range} />
           </div>
         </div>
-        <div id="chart-visual" phx-hook="ChartTip" aria-label={@chart.title}>
+        <div
+          id="chart-visual"
+          data-chart-view={@chart_id}
+          phx-hook="ChartTip"
+          aria-label={@chart.title}
+        >
           <GearedWeb.Charts.close_chart label={@chart.title} />
           <div class="chart-page-expand flex justify-end">
             <GearedWeb.Charts.expand id="chart-visual" />

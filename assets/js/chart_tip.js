@@ -60,6 +60,7 @@ function show(mark, x, y, mode) {
   if (mark === active) return
   hide()
   active = mark
+  mark.dispatchEvent(new CustomEvent("chart:inspect", {bubbles: true, detail: mode}))
   mark.setAttribute("data-tip-on", "")
   if (!panel.isConnected) document.body.append(panel, voice)
   const [title, ...lines] = mark.dataset.tip.trim().split(/\n| · /)
@@ -174,16 +175,35 @@ function step(root, e) {
 export default {
   mounted() {
     const root = this.el
+    const seen = new Set()
+    let view
+    const track = action => {
+      if (!root.closest("main[data-chart-events]")) return
+      const current = root.closest("[data-chart-view]")?.dataset.chartView
+      if (current !== view) {
+        seen.clear()
+        view = current
+      }
+      if (seen.has(action)) return
+      seen.add(action)
+      this.pushEvent("chart_use", {action, chart: root.id.replace(/-chart$/, "")}, () => {})
+    }
     this.resize = new ResizeObserver(entries => {
       for (const {target} of entries) target.toggleAttribute("data-scroll", target.scrollWidth > target.clientWidth + 1)
     })
     this.updated()
     root.addEventListener("chart:expand", e => {
-      if (e.target === root) this.collapse = expand(root, e.detail.dispatcher)
+      if (e.target === root) {
+        this.collapse = expand(root, e.detail.dispatcher)
+        track("expand")
+      }
     })
     const listen = (name, fn) => root.addEventListener(name, e => {
       if (e.target.closest('[phx-hook="ChartTip"]') === root) fn(e)
     }, true)
+    listen("chart:show-table", () => track("show_table"))
+    listen("chart:show-chart", () => track("show_chart"))
+    listen("chart:inspect", e => track("inspect_" + e.detail))
     let preview
     listen("pointerdown", e => {
       preview = null
@@ -198,6 +218,8 @@ export default {
       if (e.detail && preview && e.target.closest("a[href]")) {
         e.preventDefault()
         e.stopImmediatePropagation()
+      } else if (e.target.closest("a[href]")) {
+        track("drill_down")
       }
       preview = null
     })

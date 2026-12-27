@@ -287,7 +287,7 @@ defmodule GearedWeb.UserAuth do
               check.(socket)
             end)
 
-          {:cont, socket}
+          {:cont, GearedCloud.ProductAnalytics.attach(socket)}
       end
     end
   end
@@ -341,11 +341,17 @@ defmodule GearedWeb.UserAuth do
     end
   end
 
+  if Application.compile_env(:geared, :cloud) do
+    defp attach_analytics(socket), do: GearedCloud.ProductAnalytics.attach(socket)
+  else
+    defp attach_analytics(socket), do: socket
+  end
+
   defp mount_authenticated(socket, session) do
     socket = mount_current_scope(socket, session)
 
     if socket.assigns.current_scope do
-      {:cont, socket}
+      {:cont, attach_analytics(socket)}
     else
       {path, message} = anonymous_redirect()
 

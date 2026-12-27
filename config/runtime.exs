@@ -11,6 +11,7 @@ env = fn name ->
 end
 
 if Application.fetch_env!(:geared, :cloud) do
+  config :geared, :posthog_token, env.("GEARED_POSTHOG_TOKEN")
   config :geared, :loops_webhook_secret, env.("GEARED_LOOPS_WEBHOOK_SECRET")
 
   staging_id = "client_01MAWC4HSERWQAE414K3CM0KDD"
