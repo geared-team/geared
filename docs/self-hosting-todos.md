@@ -12,7 +12,7 @@ A checked item describes the tested scope. Open items include work that requires
 
 ## A. Before the server repository becomes public
 
-- [ ] **A1. Choose the server license.** Add LICENSE and verify third-party licenses for code, fonts, icons and bundled binaries. Document how the server license relates to the Apache-2.0 CLI.
+- [ ] **A1. Verify third-party licenses for code, fonts, icons and bundled binaries.** The [server license](../LICENSE) and [CLI terms](../NOTICE) are documented.
 - [ ] **A2. Review the full public history.** Keep the existing repository private. Review the [publication findings](publication-review.md) before you approve a clean source snapshot.
 - [x] **A3. Add SECURITY.md and CONTRIBUTING.md.** Give maintainers a private reporting channel. State which versions receive fixes and how users learn about security updates.
 - [ ] **A4. Separate public tests from deployment.** Read-only tests and vulnerability scans run before deployment. Enable branch and environment protection when the GitHub plan permits it.

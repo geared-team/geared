@@ -4,17 +4,30 @@ defmodule Geared.PersonData do
   See docs/person-data.md for the maintenance procedure and scope.
   """
 
+  import Ecto.Query
+  alias Geared.Accounts.PageView
+  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.Annotations.Annotation
+  alias Geared.Ingest.Payload
+  alias Geared.Outcomes.PullRequest
   alias Geared.{Outcomes, Repo}
+
+  @opts [timeout: :infinity, log: false]
 
   @rollups ~w(session_hours session_days session_hour_models session_hour_tools
               session_hour_decisions session_hour_prompts session_turns session_spans session_savings)
   @sessions @rollups ++ ~w(session_facts pruned_session_owners session_devices session_contexts
               session_skills session_hour_health session_hour_sources rollup_changes rollup_queue
               turn_labels direct_deliveries)
-  @raw ~w(events metric_points)
+  @raw_schemas [Event, MetricPoint]
+  @raw Enum.map(@raw_schemas, & &1.__schema__(:source))
+  @export_fields %{
+    "pull_requests" => [:url, :first_session_id, :first_agent, :first_linked_at],
+    "person_page_views" => [:person, :viewed_at],
+    "annotations" => [:person, :at, :title, :note, :team, :repo]
+  }
   @raw_filter "(session_id = ANY($1::text[]) OR (session_id IS NULL AND attributes->>'user.email' = $2))"
-  @personal ~w(annotations person_page_views)
-  @tables @raw ++ @sessions ++ @personal ++ ~w(otlp_payloads pull_requests)
+  @tables @raw ++ @sessions ++ ~w(annotations person_page_views otlp_payloads pull_requests)
 
   def preview(email), do: run(email, :preview)
   def export(email), do: run(email, :export)
@@ -25,20 +38,11 @@ defmodule Geared.PersonData do
       Repo.transaction(
         fn ->
           mode = if match?({:delete, _}, action), do: "SHARE ROW EXCLUSIVE", else: "SHARE"
-          query("LOCK TABLE #{Enum.join(@tables, ", ")} IN #{mode} MODE", [])
+          Repo.query!("LOCK TABLE #{Enum.join(@tables, ", ")} IN #{mode} MODE", [], @opts)
           ids = sessions(email)
           payloads = payloads(email, ids)
 
-          filters =
-            Enum.map(@raw, &{&1, @raw_filter, [ids, email]}) ++
-              Enum.map(@sessions, &{&1, "session_id = ANY($1)", [ids]}) ++
-              Enum.map(@personal, &{&1, "lower(person) = lower($1)", [email]}) ++
-              [
-                {"otlp_payloads", "id = ANY($1)", [payloads]},
-                {"pull_requests", "first_session_id = ANY($1)", [ids]}
-              ]
-
-          perform(action, email, filters)
+          perform(action, email, filters(email, ids, payloads))
         end,
         timeout: :infinity
       )
@@ -47,7 +51,34 @@ defmodule Geared.PersonData do
     end
   end
 
-  defp query(sql, params), do: Repo.query!(sql, params, timeout: :infinity, log: false)
+  defp filters(email, ids, payloads) do
+    raw =
+      for schema <- @raw_schemas do
+        rows =
+          from r in schema,
+            where:
+              r.session_id in ^ids or
+                (is_nil(r.session_id) and fragment("?->>'user.email'", r.attributes) == ^email)
+
+        {schema.__schema__(:source), rows}
+      end
+
+    sessions = for table <- @sessions, do: {table, from(s in table, where: s.session_id in ^ids)}
+
+    personal =
+      for schema <- [Annotation, PageView] do
+        {schema.__schema__(:source),
+         from(p in schema, where: fragment("lower(?) = lower(?)", p.person, ^email))}
+      end
+
+    raw ++
+      sessions ++
+      personal ++
+      [
+        {"otlp_payloads", from(p in Payload, where: p.id in ^payloads)},
+        {"pull_requests", from(p in PullRequest, where: p.first_session_id in ^ids)}
+      ]
+  end
 
   # Follow thread links in both directions, including links that arrived after a rollup.
   defp sessions(email) do
@@ -79,7 +110,7 @@ defmodule Geared.PersonData do
                  WHERE email_digest IS DISTINCT FROM $2)
     """
 
-    [[ids, conflict]] = query(sql, [email, :crypto.hash(:sha256, email)]).rows
+    [[ids, conflict]] = Repo.query!(sql, [email, :crypto.hash(:sha256, email)], @opts).rows
     if conflict, do: Repo.rollback(:conflicting_owners)
     ids
   end
@@ -107,29 +138,21 @@ defmodule Geared.PersonData do
       OR EXISTS (SELECT FROM metric_points WHERE payload_id IN (SELECT id FROM selected) AND (#{@raw_filter}) IS NOT TRUE)
     """
 
-    [[payloads, conflict]] = query(sql, [ids, email]).rows
+    [[payloads, conflict]] = Repo.query!(sql, [ids, email], @opts).rows
     if conflict, do: Repo.rollback(:conflicting_owners)
     payloads
   end
 
   defp perform(:export, email, filters) do
     tables =
-      Map.new(filters, fn {table, filter, params} ->
-        fields =
-          case table do
-            "pull_requests" -> "url, first_session_id, first_agent, first_linked_at"
-            "person_page_views" -> "person, viewed_at"
-            "annotations" -> "person, at, title, note, team, repo"
-            _ -> "*"
+      Map.new(filters, fn {table, rows} ->
+        source =
+          case @export_fields[table] do
+            nil -> rows
+            fields -> subquery(select(rows, [r], map(r, ^fields)))
           end
 
-        rows =
-          query(
-            "SELECT to_jsonb(r) FROM (SELECT #{fields} FROM #{table} WHERE #{filter}) r",
-            params
-          ).rows
-
-        {table, Enum.map(rows, fn [row] -> row end)}
+        {table, Repo.all(from(r in source, select: fragment("to_jsonb(?)", r)), @opts)}
       end)
 
     %{email: email, tables: tables}
@@ -138,11 +161,13 @@ defmodule Geared.PersonData do
   defp perform(action, email, filters) do
     # PostgreSQL changes the tuple location or transaction ID on every update.
     versions =
-      for {table, filter, params} <- filters do
-        sql =
-          "SELECT count(*), sum(hashtextextended(ctid::text, xmin::text::bigint)) FROM #{table} WHERE #{filter}"
+      for {table, rows} <- filters do
+        {count, version} =
+          from(r in rows,
+            select: {count(), fragment("sum(hashtextextended(ctid::text, xmin::text::bigint))")}
+          )
+          |> Repo.one!(@opts)
 
-        [[count, version]] = query(sql, params).rows
         {table, count, version}
       end
 
@@ -168,12 +193,17 @@ defmodule Geared.PersonData do
     end
   end
 
-  defp remove({"pull_requests", filter, params}) do
-    sql =
-      "UPDATE pull_requests SET first_session_id = NULL, first_agent = NULL, first_linked_at = NULL WHERE #{filter} RETURNING url"
+  defp remove({"pull_requests", rows}) do
+    {_, urls} =
+      rows
+      |> select([p], p.url)
+      |> Repo.update_all(
+        [set: [first_session_id: nil, first_agent: nil, first_linked_at: nil]],
+        @opts
+      )
 
-    Outcomes.refresh_first_links(List.flatten(query(sql, params).rows))
+    Outcomes.refresh_first_links(urls)
   end
 
-  defp remove({table, filter, params}), do: query("DELETE FROM #{table} WHERE #{filter}", params)
+  defp remove({_table, rows}), do: Repo.delete_all(rows, @opts)
 end

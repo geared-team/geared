@@ -7,7 +7,7 @@ defmodule GearedWeb.AttentionReport do
   use GenServer
   require Logger
 
-  alias Geared.{Accounts, Analytics, Repo}
+  alias Geared.{Accounts, Analytics}
   alias Geared.Analytics.{AttentionFlow, Overview, Query, Timing}
   alias GearedWeb.{DateRange, Freshness, PageAnswer}
 
@@ -22,27 +22,30 @@ defmodule GearedWeb.AttentionReport do
 
   @impl true
   def init(opts) do
-    Repo.put_dynamic_repo(Keyword.fetch!(opts, :repo))
+    repo = Keyword.fetch!(opts, :repo)
     :ets.new(__MODULE__, [:named_table, :protected])
     send(self(), :refresh)
-    {:ok, nil}
+    {:ok, repo}
   end
 
   @impl true
-  def handle_info(:refresh, state) do
-    Enum.each(["30d", "7d"], &refresh/1)
+  def handle_info(:refresh, repo) do
+    Geared.Rollups.Worker.each(repo, fn ->
+      Enum.each(["30d", "7d"], &refresh/1)
+    end)
+
     Process.send_after(self(), :refresh, @interval)
-    {:noreply, state}
+    {:noreply, repo}
   end
 
-  defp refresh(key) do
+  defp refresh(period) do
+    key = {Geared.Tenant.id(), period}
+
     {:ok, report} =
-      Repo.transact(
+      Analytics.ReportSnapshot.read(
         fn ->
-          Repo.query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-          Repo.query!("SET LOCAL statement_timeout = '45s'")
           now = DateTime.utc_now()
-          range = DateRange.parse(%{}, key, now)
+          range = DateRange.parse(%{}, period, now)
 
           # The first report can start before the rollup worker upgrades the stored spans.
           if range.data_until.at && Geared.Rollups.ready_for_reports?() do
@@ -55,18 +58,20 @@ defmodule GearedWeb.AttentionReport do
             {:ok, nil}
           end
         end,
-        timeout: :timer.minutes(2)
+        limit_statement_time: true
       )
 
     if report, do: :ets.insert(__MODULE__, report), else: :ets.delete(__MODULE__, key)
   rescue
-    error -> Logger.error("Attention report #{key} failed: #{Exception.message(error)}")
+    error -> Logger.error("Attention report #{period} failed: #{Exception.message(error)}")
   end
 
   def cached(
         %{back: 0, key: key, data_until: %{at: %DateTime{}}} = range,
         %{teams: :all, agent: nil, person: nil, visible: :all} = access
       ) do
+    key = {Geared.Tenant.id(), key}
+
     with [{^key, at, saved, names, report}] <- lookup(key),
          true <- DateTime.diff(DateTime.utc_now(), at) in 0..@max_age,
          true <- saved.from == range.from and saved.to == range.to,
@@ -102,7 +107,7 @@ defmodule GearedWeb.AttentionReport do
 
   defp live(range, access) do
     filters = DateRange.filters(range, access)
-    flow = Task.async(fn -> AttentionFlow.flow(filters) end)
+    flow = Task.async(Geared.Tenant.wrap(fn -> AttentionFlow.flow(filters) end))
     report = calculate(filters)
     Map.merge(report, %{flow: Task.await(flow, :infinity), range: range, prepared_at: nil})
   end

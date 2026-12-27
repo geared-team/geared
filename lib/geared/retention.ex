@@ -28,6 +28,8 @@ defmodule Geared.Retention do
   import Ecto.Query
   require Logger
 
+  alias Geared.Activity.{Event, MetricPoint}
+  alias Geared.Ingest.Payload
   alias Geared.Repo
   alias Geared.Retention.Setting
 
@@ -64,14 +66,14 @@ defmodule Geared.Retention do
     %{
       events:
         batches(
-          from(e in "events",
+          from(e in Event,
             where: e.time < ^limit and (is_nil(e.kind) or e.kind not in @kept_kinds),
             select: e.id
           ),
-          "events"
+          Event
         ),
       metric_points:
-        batches(from(p in "metric_points", where: p.time < ^limit, select: p.id), "metric_points"),
+        batches(from(p in MetricPoint, where: p.time < ^limit, select: p.id), MetricPoint),
       session_devices:
         batches(
           from(d in "session_devices", where: d.time < ^limit, select: d.id),
@@ -89,19 +91,17 @@ defmodule Geared.Retention do
         ),
       otlp_payloads:
         batches(
-          from(p in "otlp_payloads",
+          from(p in Payload,
             as: :p,
             where:
               p.inserted_at < ^limit and
+                not exists(from(e in Event, where: e.payload_id == parent_as(:p).id, select: 1)) and
                 not exists(
-                  from(e in "events", where: e.payload_id == parent_as(:p).id, select: 1)
-                ) and
-                not exists(
-                  from(m in "metric_points", where: m.payload_id == parent_as(:p).id, select: 1)
+                  from(m in MetricPoint, where: m.payload_id == parent_as(:p).id, select: 1)
                 ),
             select: p.id
           ),
-          "otlp_payloads"
+          Payload
         )
     }
   end
@@ -115,7 +115,7 @@ defmodule Geared.Retention do
 
   # Preserve ownership in the same statement as deletion. NULL marks a
   # permanent conflict, including conflicts between separate batches.
-  defp delete_batch(table, rows) when table in ["events", "metric_points"] do
+  defp delete_batch(table, rows) when table in [Event, MetricPoint] do
     {delete, params} = Repo.to_sql(:delete_all, rows)
 
     sql = """
@@ -155,9 +155,11 @@ defmodule Geared.Retention do
   @impl true
   def handle_info(:tick, interval) do
     try do
-      with %{} = counts <-
-             Geared.Operations.exclusive(__MODULE__, fn -> run(DateTime.utc_now()) end),
-           do: Logger.info("Retention deleted #{inspect(counts)}")
+      Geared.Tenant.each(fn ->
+        with %{} = counts <-
+               Geared.Operations.exclusive(__MODULE__, fn -> run(DateTime.utc_now()) end),
+             do: Logger.info("Retention deleted #{inspect(counts)}")
+      end)
     rescue
       e -> Logger.error("Geared.Retention.run failed: #{Exception.message(e)}")
     end

@@ -12,6 +12,19 @@ defmodule Geared.AnalyticsTimezoneTest do
     :ok
   end
 
+  test "weekly charts end at local midnight and keep the shorter week across daylight saving time" do
+    Application.put_env(:geared, :timezone, "America/New_York")
+    filters = %{since: ~U[2026-02-28 20:00:00Z], until: ~U[2026-03-09 04:00:00Z]}
+
+    assert [week, partial] = Analytics.Calendar.recent_weeks(filters, 9)
+    assert week.full
+    assert {week.from, week.to} == {~D[2026-03-02], ~D[2026-03-08]}
+    assert DateTime.diff(week.until, week.since, :hour) == 167
+    refute partial.full
+    assert partial.since == filters.since
+    assert DateTime.compare(partial.until, week.since) == :eq
+  end
+
   test "a stop counts the weekdays of the local time zone" do
     # From Sunday 20:00 to Tuesday 22:30 in Sao Paulo is 46.5 hours of
     # weekdays. In UTC, Monday starts 3 hours earlier, so it is 49.5 hours.

@@ -28,6 +28,7 @@ defmodule Geared.Analytics.Outcomes do
   def outcomes(filters, urls \\ nil) do
     %{links: links, pairs: pairs, costs: costs, prs: prs} = agent_links(filters, urls)
     cost = split_cost(pairs, costs)
+    counts = pairs |> Enum.uniq() |> Enum.frequencies_by(&elem(&1, 0))
 
     rows =
       links
@@ -41,6 +42,7 @@ defmodule Geared.Analytics.Outcomes do
           sessions: ls |> Enum.map(& &1.session_id) |> Enum.uniq(),
           linked_at: ls |> Enum.map(& &1.time) |> Enum.min(DateTime),
           cost: cost[url],
+          pr_counts: Map.take(counts, Enum.map(ls, & &1.session_id)),
           pr: prs[url]
         }
       end)
@@ -55,6 +57,47 @@ defmodule Geared.Analytics.Outcomes do
       agent: metrics(agent_prs),
       human: metrics(humans)
     }
+  end
+
+  @doc "Each linked session and its model costs, allocated across all its pull requests."
+  def cost_breakdown(row) do
+    lines =
+      for line <- Geared.Rollups.session_model_costs(row.sessions) do
+        %{line | cost: line.cost && line.cost / Map.fetch!(row.pr_counts, line.id)}
+      end
+
+    by_session = Enum.group_by(lines, & &1.id)
+
+    sessions =
+      for id <- row.sessions do
+        parts = Map.get(by_session, id, [])
+
+        %{
+          id: id,
+          prs: Map.fetch!(row.pr_counts, id),
+          cost: priced_total(parts),
+          lines: Enum.sort_by(parts, &{&1.agent, &1.model})
+        }
+      end
+
+    %{
+      row: row,
+      sessions: Enum.sort_by(sessions, &{-(&1.cost || 0), &1.id}),
+      agents: totals(lines, :agent),
+      models: totals(lines, :model)
+    }
+  end
+
+  defp totals(lines, dimension) do
+    lines
+    |> Enum.group_by(&Map.fetch!(&1, dimension))
+    |> Enum.map(fn {name, parts} -> %{name: name, cost: priced_total(parts)} end)
+    |> Enum.sort_by(&{-(&1.cost || 0), &1.name})
+  end
+
+  defp priced_total(lines) do
+    costs = for line <- lines, line.cost, do: line.cost
+    if costs != [], do: Enum.sum(costs)
   end
 
   # The agent pull requests with a link in the window, or the pull requests

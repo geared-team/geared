@@ -10,13 +10,14 @@ defmodule Geared.Analytics.FindingReport do
   alias Geared.{Accounts, Analytics, Repo}
   alias Geared.Accounts.{Scope, User}
   alias Geared.Activity.Prices
+  alias Geared.Analytics.ReportSnapshot
 
   @capacity 32
 
   def start_link(_opts), do: Agent.start_link(fn -> [] end, name: __MODULE__)
 
   def load(scope, filters) do
-    selection = {Repo.get_dynamic_repo(), filters}
+    selection = {Geared.Tenant.id(), Repo.get_dynamic_repo(), filters}
 
     # Wait outside the connection pool. Each reader checks access after the
     # calculation, so a role change during a slow query takes effect too.
@@ -24,34 +25,18 @@ defmodule Geared.Analytics.FindingReport do
       {{__MODULE__, selection}, self()},
       fn ->
         {:ok, findings} =
-          Repo.transact(
-            fn ->
-              key =
-                {selection, revision(), Date.utc_today(), Analytics.timezone(),
-                 Prices.fingerprint(), Application.get_env(:geared, :cheaper_models, %{})}
+          ReportSnapshot.read(fn ->
+            key =
+              {selection, ReportSnapshot.revision(), Date.utc_today(), Analytics.timezone(),
+               Prices.fingerprint(), Application.get_env(:geared, :cheaper_models, %{})}
 
-              {:ok, cached(key, filters)}
-            end,
-            timeout: :timer.minutes(2)
-          )
+            {:ok, cached(key, filters)}
+          end)
 
         if authorized?(scope, filters), do: {:ok, findings}, else: {:error, :forbidden}
       end,
       [node()]
     )
-  end
-
-  defp revision do
-    if Repo.config()[:pool] == Ecto.Adapters.SQL.Sandbox do
-      # Sandbox writes stay in the outer transaction and never advance its snapshot.
-      Repo.query!("""
-      SELECT txid_current(), sum(n_tup_ins + n_tup_upd + n_tup_del)
-      FROM pg_stat_xact_user_tables
-      """).rows
-    else
-      Repo.query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-      Repo.query!("SELECT pg_current_snapshot()::text").rows
-    end
   end
 
   defp cached(key, filters) do

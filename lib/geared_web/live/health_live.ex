@@ -26,18 +26,38 @@ defmodule GearedWeb.HealthLive do
   alias Geared.Analytics.{Delivery, Health, Readiness}
   alias GearedWeb.{Freshness, PageAnswer}
 
+  @cloud Application.compile_env(:geared, :cloud)
+
   @impl true
-  def mount(_params, _session, socket), do: {:ok, socket}
+  def mount(_params, _session, socket) do
+    scope = socket.assigns.current_scope
+    admin = @cloud and scope.role == "admin" and not is_nil(Geared.Tenant.id())
+    if connected?(socket) and admin, do: subscribe()
+    {:ok, assign(socket, cloud: @cloud, tenant_admin: admin)}
+  end
+
+  if @cloud do
+    defp subscribe, do: GearedCloud.SyncHealth.subscribe()
+    defp sync_outcome, do: GearedCloud.SyncHealth.current().outcome
+
+    @impl true
+    def handle_info(:github_sync_updated, socket) do
+      {:noreply,
+       assign(socket,
+         sync_outcome: sync_outcome(),
+         github: Geared.Outcomes.status(),
+         synced: Freshness.pull_requests()
+       )}
+    end
+  else
+    defp subscribe, do: :ok
+    defp sync_outcome, do: nil
+  end
 
   @impl true
   def handle_params(params, _uri, socket) do
     authorize(socket, params, :person, &load/1)
   end
-
-  defp version_label(:lt), do: "Outdated"
-  defp version_label(:eq), do: "Matches bundled CLI"
-  defp version_label(:gt), do: "Newer than bundled CLI"
-  defp version_label(:unknown), do: "Cannot compare versions"
 
   defp load(socket) do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
@@ -51,6 +71,7 @@ defmodule GearedWeb.HealthLive do
       pricing: Readiness.pricing(filters),
       synced: Freshness.pull_requests(),
       github: Geared.Outcomes.status(),
+      sync_outcome: if(socket.assigns.tenant_admin, do: sync_outcome()),
       anonymous: Enum.any?(rows, &is_nil(&1.person)),
       rows: rows,
       summary: summary,
@@ -108,6 +129,20 @@ defmodule GearedWeb.HealthLive do
         </:subtitle>
       </.page_header>
 
+      <div
+        :if={@tenant_admin and @sync_outcome in [:partial, :failed]}
+        id="health-github-alert"
+        role="alert"
+        class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+      >
+        {if @sync_outcome == :failed,
+          do: "The last GitHub sync failed.",
+          else: "The last GitHub sync completed with errors."}
+        <.link navigate={~p"/settings/integrations"} class="font-medium underline">
+          Check the GitHub connection in Settings.
+        </.link>
+      </div>
+
       <PageAnswer.answer range={@range}>
         {@answer}
       </PageAnswer.answer>
@@ -151,7 +186,17 @@ defmodule GearedWeb.HealthLive do
             <dt class="font-medium">GitHub sync</dt>
             <dd class="text-muted-foreground">
               <Freshness.pull_requests_line id="health-sync-time" data={@synced} />
-              <span :if={@github == :no_token}>Automatic sync is off. Set GEARED_GITHUB_TOKEN to enable it.</span>
+              <span :if={@github == :no_token}>
+                Automatic sync is off.
+                <%= cond do %>
+                  <% !@cloud -> %>
+                    Set GEARED_GITHUB_TOKEN to enable it.
+                  <% @current_scope.role == "admin" -> %>
+                    Connect GitHub in <.link navigate={~p"/settings/integrations"} class="underline">Settings → Integrations</.link>.
+                  <% true -> %>
+                    Ask an organization admin to connect GitHub.
+                <% end %>
+              </span>
               <span :if={!@synced.at and @github != :no_token}>
                 {if @github == :no_links,
                   do: "No linked pull requests.",
@@ -244,74 +289,11 @@ defmodule GearedWeb.HealthLive do
         </.card>
       </div>
 
-      <.card :if={@devices != []} id="health-devices" title="Devices">
-        <p class="mb-3 text-sm text-muted-foreground">
-          Each row shows one agent and source for a device in this period. All times are UTC.
-          <span :if={@cli_version}>The bundled CLI version is {@cli_version}.</span>
-        </p>
-        <dl
-          :for={device <- @devices}
-          class="grid gap-3 border-t border-border py-4 text-sm sm:grid-cols-2 xl:grid-cols-[1.6fr_1fr_1fr_1fr_1fr]"
-        >
-          <div class="min-w-0">
-            <dt class="sr-only">Device</dt>
-            <dd class="break-all font-semibold">
-              {device.hostname || "Unnamed device"}
-              <code :if={device.id} class="block text-xs font-normal text-muted-foreground">{device.id}</code>
-            </dd>
-          </div>
-          <div>
-            <dt class="sr-only">Agent and source</dt>
-            <dd>
-              {agent_label(device.agent)}
-              <span class="text-xs text-muted-foreground sm:block">
-                {if device.source == "otel",
-                  do: "OpenTelemetry",
-                  else: "CLI #{device.version || "version unknown"}"}
-              </span>
-              <span
-                :if={device.source == "hook" && device.version && @cli_version}
-                class="block text-xs font-medium"
-              >
-                {version_label(Operations.compare_versions(device.version, @cli_version))}
-              </span>
-            </dd>
-          </div>
-          <div
-            :for={
-              {label, time, age} <- [
-                {"Last event", device.time, nil},
-                {"Last received", device.received,
-                 ago(DateTime.from_naive!(device.received, "Etc/UTC"))}
-              ]
-            }
-            class="flex items-baseline justify-between gap-2 sm:block"
-          >
-            <dt class="text-xs text-muted-foreground">{label}</dt>
-            <dd class="tabular-nums">
-              {Calendar.strftime(time, "%Y-%m-%d %H:%M:%S")}
-              <span :if={age} class="block text-xs text-muted-foreground">{age}</span>
-            </dd>
-          </div>
-          <div :if={device.source == "hook"}>
-            <dt class="text-xs text-muted-foreground">Last reported error</dt>
-            <dd>
-              {device.error || "None reported"}
-              <span :if={device.error_at} class="block text-xs tabular-nums text-muted-foreground">
-                {Calendar.strftime(device.error_at, "%Y-%m-%d %H:%M:%S")}
-              </span>
-            </dd>
-          </div>
-        </dl>
-        <.how id="device-how" summary="How do I read these times?">
-          <p>
-            Last event uses the device clock. Last received uses the server clock. Delayed events can arrive after newer events.
-          </p>
-          <p>
-            The CLI reports a send error when it reconnects. OpenTelemetry reports host names without installation IDs. Machines can share a name.
-          </p>
-        </.how>
-      </.card>
+      <GearedWeb.DeviceDiagnostics.panel
+        id="health-devices"
+        devices={@devices}
+        cli_version={@cli_version}
+      />
 
       <.card id="health-people" title="Signals of each person">
         <div class="overflow-x-auto">

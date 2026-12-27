@@ -24,7 +24,8 @@ ARG DEBIAN_VERSION=trixie-20261123-slim
 ARG BUILDER_IMAGE="docker.io/hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}"
 ARG RUNNER_IMAGE="docker.io/debian:${DEBIAN_VERSION}"
 
-FROM ${BUILDER_IMAGE} AS builder
+ARG GEARED_EDITION=community
+FROM ${BUILDER_IMAGE} AS dependencies
 
 # install build dependencies
 RUN apt-get update \
@@ -39,7 +40,8 @@ RUN mix local.hex --force \
   && mix local.rebar --force
 
 # set build ENV
-ENV MIX_ENV="prod"
+ARG GEARED_EDITION
+ENV GEARED_EDITION=${GEARED_EDITION} MIX_ENV="prod"
 
 # install mix dependencies
 COPY mix.exs mix.lock ./
@@ -61,6 +63,14 @@ RUN mix assets.setup
 # OpenCode plugin in priv/opencode at compile time.
 COPY priv priv
 
+FROM dependencies AS community
+
+FROM dependencies AS cloud
+COPY cloud/lib cloud/lib
+COPY cloud/priv cloud/priv
+COPY cloud/LICENSE cloud/LICENSE
+
+FROM ${GEARED_EDITION} AS builder
 COPY lib lib
 
 # Compile the release
@@ -74,8 +84,9 @@ RUN mix assets.deploy
 # Changes to config/runtime.exs don't require recompiling the code
 COPY config/runtime.exs config/
 
+COPY LICENSE NOTICE ./
 COPY rel rel
-RUN mix release
+RUN mix release --path /app/release
 
 # start a new build stage so that the final image will only contain
 # the compiled release and other runtime necessities
@@ -106,7 +117,7 @@ ENV MIX_ENV="prod"
 ENV GEARED_DATA_DIR=/var/lib/geared
 
 # Only copy the final release from the build stage
-COPY --from=builder --chown=nobody:root /app/_build/${MIX_ENV}/rel/geared ./
+COPY --from=builder --chown=nobody:root /app/release ./
 
 USER nobody
 

@@ -20,11 +20,11 @@ defmodule GearedWeb.Leverage do
     Phoenix.LiveView.assign_async(
       socket,
       :findings,
-      fn ->
+      Geared.Tenant.wrap(fn ->
         with {:ok, findings} <- FindingReport.load(scope, filters) do
           {:ok, %{findings: area_findings(findings, paths, query)}}
         end
-      end,
+      end),
       reset: true
     )
   end

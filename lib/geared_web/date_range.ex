@@ -83,7 +83,7 @@ defmodule GearedWeb.DateRange do
   import Phoenix.LiveView, only: [attach_hook: 4]
   import Phoenix.Component, only: [assign: 3, update: 3]
 
-  alias Geared.{Analytics, Repo, Rollups}
+  alias Geared.{Analytics, Rollups}
   alias GearedWeb.Freshness
 
   defstruct [
@@ -220,13 +220,7 @@ defmodule GearedWeb.DateRange do
   """
   def parse(params, default, now \\ DateTime.utc_now()) do
     first = Analytics.first_time()
-    tz = Analytics.timezone()
-
-    %{rows: [[today, first_day]]} =
-      Repo.query!(
-        "SELECT ($1::timestamptz AT TIME ZONE $3)::date, ($2::timestamptz AT TIME ZONE $3)::date",
-        [now, first, tz]
-      )
+    [today, first_day] = Analytics.Calendar.dates([now, first])
 
     base = %__MODULE__{today: today, first: first_day}
 
@@ -320,11 +314,7 @@ defmodule GearedWeb.DateRange do
   # The window of the whole local days `from` to `to`: from the local
   # midnight of `from` to the local midnight after `to`.
   defp local_days(range, from, to) do
-    %{rows: [[since, ends_at]]} =
-      Repo.query!(
-        "SELECT ($1::date::timestamp AT TIME ZONE $3), (($2::date + 1)::timestamp AT TIME ZONE $3)",
-        [from, to, Analytics.timezone()]
-      )
+    [since, ends_at] = Analytics.Calendar.midnights([from, Date.add(to, 1)])
 
     %{range | from: from, to: to, since: since, ends_at: ends_at}
   end

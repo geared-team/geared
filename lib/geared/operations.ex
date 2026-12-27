@@ -15,29 +15,40 @@ defmodule Geared.Operations do
 
     task = fn -> Geared.Operations.History.track(job, run) end
 
-    case :global.trans({worker, self()}, task, [node() | Node.list()], 0) do
+    case :global.trans({worker_lock(worker), self()}, task, [node() | Node.list()], 0) do
       :aborted -> :busy
       result -> result
     end
   end
 
+  if Application.compile_env(:geared, :cloud) do
+    defp worker_lock(worker), do: if(id = Geared.Tenant.id(), do: {worker, id}, else: worker)
+    defp tenants_ready?, do: GearedCloud.TenantMigrations.ready?()
+  else
+    defp worker_lock(worker), do: worker
+    defp tenants_ready?, do: true
+  end
+
   @doc "Check the release migrations and the initial state without waiting for the backfill."
   def ready? do
-    sql = """
-    SELECT EXISTS (SELECT FROM rollup_state WHERE id = 1)
-       AND NOT EXISTS (SELECT unnest($1::bigint[]) EXCEPT SELECT version FROM schema_migrations)
-    """
+    versions =
+      for path <- Repo.migration_paths(),
+          file <- File.ls!(path),
+          {version, "_" <> _} <- [Integer.parse(file)],
+          uniq: true,
+          do: version
 
-    with {:ok, files} <- File.ls(Application.app_dir(:geared, "priv/repo/migrations")),
-         [_ | _] = versions <- for(file <- files, {v, "_" <> _} <- [Integer.parse(file)], do: v),
-         {:ok, %{rows: [[true]]}} <-
-           Repo.query(sql, [versions], timeout: 1_000, queue: false, log: false) do
-      true
-    else
-      _ -> false
-    end
+    applied =
+      from m in "schema_migrations",
+        where: m.version in ^versions,
+        select: count(m.version, :distinct)
+
+    ready = from s in Rollups.State.current(), where: subquery(applied) == ^length(versions)
+
+    versions != [] and Repo.exists?(ready, timeout: 1_000, queue: false, log: false) and
+      tenants_ready?()
   rescue
-    _ in [DBConnection.ConnectionError, RuntimeError] -> false
+    _ in [Postgrex.Error, DBConnection.ConnectionError, RuntimeError, File.Error] -> false
   catch
     :exit, _ -> false
   end
@@ -55,15 +66,16 @@ defmodule Geared.Operations do
   end
 
   def device_versions(available) do
-    Repo.query!("""
-    SELECT client_version, count(*) FROM (
-      SELECT DISTINCT ON (device_key) client_version
-      FROM session_devices
-      WHERE source = 'hook' AND device_key NOT LIKE 'host:%'
-      ORDER BY device_key, time DESC, received_at DESC, id DESC
-    ) latest GROUP BY client_version
-    """).rows
-    |> Enum.reduce(%{total: 0, outdated: 0, unknown: 0}, fn [version, count], acc ->
+    latest =
+      from d in "session_devices",
+        where: d.source == "hook" and not like(d.device_key, "host:%"),
+        distinct: d.device_key,
+        order_by: [desc: d.time, desc: d.received_at, desc: d.id],
+        select: %{client_version: d.client_version}
+
+    from(d in subquery(latest), group_by: d.client_version, select: {d.client_version, count()})
+    |> Repo.all()
+    |> Enum.reduce(%{total: 0, outdated: 0, unknown: 0}, fn {version, count}, acc ->
       acc = %{acc | total: acc.total + count}
 
       case compare_versions(version, available) do
@@ -94,15 +106,21 @@ defmodule Geared.Operations do
   end
 
   def status do
-    %{rows: [[bytes]]} = Repo.query!("SELECT pg_database_size(current_database())")
+    latest_payload =
+      from p in Geared.Ingest.Payload, select: type(max(p.inserted_at), :naive_datetime_usec)
 
-    %{rows: [[payload, device, sessions, changes]]} =
-      Repo.query!("""
-      SELECT (SELECT max(inserted_at) FROM otlp_payloads),
-             (SELECT max(received_at) FROM session_devices WHERE source = 'hook'),
-             (SELECT count(DISTINCT session_id) FROM rollup_queue),
-             (SELECT count(*) FROM rollup_changes)
-      """)
+    latest_hook =
+      from d in "session_devices", where: d.source == "hook", select: max(d.received_at)
+
+    queued = from q in "rollup_queue", select: count(q.session_id, :distinct)
+
+    {bytes, payload, device, sessions, changes} =
+      from(c in "rollup_changes",
+        select:
+          {fragment("pg_database_size(current_database())"), subquery(latest_payload),
+           subquery(latest_hook), subquery(queued), count()}
+      )
+      |> Repo.one!()
 
     cli = cli_version()
     {uptime, _} = :erlang.statistics(:wall_clock)

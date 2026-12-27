@@ -78,21 +78,12 @@ defmodule Geared.Analytics.Sessions do
   # The command of a permission decision, as in the permissions page
   # (`Geared.Rollups`): its own, else the command of the tool call with the
   # same call ID. Other events have none.
-  defmacrop decision_command(e) do
-    quote do
-      fragment(
-        """
-        CASE WHEN ? = 'tool_decision' THEN coalesce(?->>'command', (
-          SELECT max(t.data->>'command') FROM events t
-          WHERE t.kind = 'tool_result' AND t.session_id = ? AND t.data->>'call_id' = ?->>'call_id'
-        )) END
-        """,
-        unquote(e).kind,
-        unquote(e).data,
-        unquote(e).session_id,
-        unquote(e).data
-      )
-    end
+  defp tool_command do
+    from t in Event,
+      where: t.kind == "tool_result" and t.session_id == parent_as(:event).session_id,
+      where:
+        fragment("?->>'call_id'", t.data) == fragment("?->>'call_id'", parent_as(:event).data),
+      select: max(fragment("?->>'command'", t.data))
   end
 
   defp timeline(session_id, ids, limit, offset, only) do
@@ -134,6 +125,7 @@ defmodule Geared.Analytics.Sessions do
 
     events =
       from(e in base,
+        as: :event,
         order_by: [e.time, e.id],
         limit: ^limit,
         offset: ^offset,
@@ -143,7 +135,12 @@ defmodule Geared.Analytics.Sessions do
           kind: e.kind,
           data: e.data,
           source: e.source,
-          command: decision_command(e)
+          command:
+            fragment(
+              "CASE WHEN ? THEN ? END",
+              e.kind == "tool_decision",
+              coalesce(fragment("?->>'command'", e.data), subquery(tool_command()))
+            )
         }
       )
       |> only(only)

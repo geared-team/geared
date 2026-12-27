@@ -147,13 +147,32 @@ defmodule Geared.Analytics.Query do
   team names that differ only in case.
   """
   def team_names_sql do
-    """
-    SELECT lower(s.team) AS team_key,
-      coalesce(max(t.name), (array_agg(s.team ORDER BY s.n DESC, s.team))[1]) AS team_name
-    FROM (SELECT team, count(*) AS n FROM session_facts WHERE team IS NOT NULL GROUP BY team) s
-    LEFT JOIN teams t ON lower(t.name) = lower(s.team)
-    GROUP BY lower(s.team)
-    """
+    {sql, []} = Geared.Repo.to_sql(:all, display_names())
+    sql
+  end
+
+  defp display_names do
+    spellings =
+      from f in SessionFacts,
+        where: not is_nil(f.team),
+        group_by: f.team,
+        select: %{team: f.team, n: count()}
+
+    from s in subquery(spellings),
+      left_join: t in Geared.Accounts.Team,
+      on: fragment("lower(?)", t.name) == fragment("lower(?)", s.team),
+      group_by: fragment("lower(?)", s.team),
+      select: %{
+        team_key: selected_as(fragment("lower(?)", s.team), :team_key),
+        team_name:
+          selected_as(
+            coalesce(
+              max(t.name),
+              fragment("(array_agg(? ORDER BY ? DESC, ?))[1]", s.team, s.n, s.team)
+            ),
+            :team_name
+          )
+      }
   end
 
   @doc """
@@ -165,7 +184,7 @@ defmodule Geared.Analytics.Query do
   def team_names(filters \\ %{}),
     do:
       Map.get_lazy(filters, :team_names, fn ->
-        Map.new(Geared.Repo.query!(team_names_sql()).rows, &List.to_tuple/1)
+        Map.new(Geared.Repo.all(display_names()), &{&1.team_key, &1.team_name})
       end)
 
   @doc """

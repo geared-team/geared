@@ -26,15 +26,16 @@ defmodule Geared.Analytics.Subagents do
     runs or without that spend.
   """
 
+  import Ecto.Query
   alias Geared.{Repo, Rollups}
-  alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.Query
+  alias Geared.Activity.Event
+  alias Geared.Analytics.SessionScope
 
   @doc "The rows of `moduledoc` for the filters, the most spend first."
   def rows(filters) do
     [threads, runs] =
       [&threads/1, &runs/1]
-      |> Task.async_stream(& &1.(filters), timeout: :infinity)
+      |> Task.async_stream(Geared.Tenant.wrap(& &1.(filters)), timeout: :infinity)
       |> Enum.map(fn {:ok, rows} -> rows end)
 
     session_cost = Map.new(threads.sessions, &{&1.root, &1.cost || 0.0})
@@ -115,27 +116,35 @@ defmodule Geared.Analytics.Subagents do
   # (of a request of the same subagent, else of the hook), the main session
   # and the subagent ID of each.
   defp runs(filters) do
-    Repo.query!(
-      """
-      WITH s AS MATERIALIZED (
-        SELECT DISTINCT session_id, data->>'agent_type' AS agent_type, data->>'agent_id' AS agent_id
-        FROM events
-        WHERE kind = 'subagent_start' AND time >= $1 AND time < $2 AND data ? 'agent_id'
-          AND session_id IS NOT NULL
-      ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM s")})
-      SELECT coalesce(
-          (SELECT r.data->>'agent_type' FROM events r
-            WHERE r.kind = 'request' AND r.session_id = s.session_id
-              AND r.data->>'agent_id' = s.agent_id AND r.data ? 'agent_type' LIMIT 1),
-          s.agent_type),
-        coalesce(f.root, s.session_id), s.agent_id
-      FROM s JOIN f USING (session_id)
-      WHERE ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
-        AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
-        AND ($5::text IS NULL OR f.agent = $5)
-      """,
-      [filters.since, filters.until, Query.team_keys(filters), filters[:person], filters[:agent]]
-    ).rows
-    |> Enum.map(fn [type, root, id] -> %{agent_type: type, root: root, agent_id: id} end)
+    starts =
+      from e in Event,
+        where:
+          e.kind == "subagent_start" and e.time >= ^filters.since and e.time < ^filters.until,
+        where: fragment("? \\? 'agent_id'", e.data) and not is_nil(e.session_id),
+        distinct: true,
+        select: %{
+          session_id: e.session_id,
+          agent_type: fragment("?->>'agent_type'", e.data),
+          agent_id: fragment("?->>'agent_id'", e.data)
+        }
+
+    request =
+      from r in Event,
+        where: r.kind == "request" and r.session_id == parent_as(:start).session_id,
+        where:
+          fragment("?->>'agent_id'", r.data) == parent_as(:start).agent_id and
+            fragment("? \\? 'agent_type'", r.data),
+        limit: 1,
+        select: fragment("?->>'agent_type'", r.data)
+
+    from([s, f] in SessionScope.join_facts(starts, filters),
+      as: :start,
+      select: %{
+        agent_type: coalesce(subquery(request), s.agent_type),
+        root: coalesce(f.root, s.session_id),
+        agent_id: s.agent_id
+      }
+    )
+    |> Repo.all()
   end
 end

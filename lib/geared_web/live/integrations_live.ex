@@ -4,16 +4,34 @@ defmodule GearedWeb.IntegrationsLive do
   alias Geared.Accounts.User
   alias Geared.Integrations
 
+  @community not Application.compile_env(:geared, :cloud)
+
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     case socket.assigns.current_scope do
-      %{user: %User{role: "admin"}} -> {:ok, load(socket)}
-      _ -> {:ok, redirect(socket, to: ~p"/")}
+      %{user: %User{role: "admin"}} ->
+        {:ok, socket |> assign(:setup, @community and params["setup"] == "1") |> load()}
+
+      _ ->
+        {:ok, redirect(socket, to: ~p"/")}
     end
+  end
+
+  if Application.compile_env(:geared, :cloud) do
+    defp github_app do
+      if Geared.Tenant.id() do
+        GearedCloud.GitHubInstallations.current() ||
+          if(GearedCloud.GitHubApp.configured?(), do: :available)
+      end
+    end
+  else
+    defp github_app, do: nil
   end
 
   defp load(socket) do
     assign(socket,
+      community: @community,
+      github_app: github_app(),
       github: Integrations.status(:github),
       smtp: Integrations.status(:smtp),
       github_form: to_form(%{}, as: :github_secret),
@@ -27,6 +45,31 @@ defmodule GearedWeb.IntegrationsLive do
     service = if name == "github", do: :github, else: :smtp
 
     finish(socket, Integrations.clear(socket.assigns.current_scope.user, service))
+  end
+
+  def handle_event("test_email", _, socket) do
+    user = socket.assigns.current_scope.user
+
+    result =
+      cond do
+        not socket.assigns.community or not Geared.Accounts.admin?(user) ->
+          redirect(socket, to: ~p"/")
+
+        not GearedWeb.LoginLimit.allow?(:smtp_test, user.id) ->
+          put_flash(socket, :error, "Too many requests. Try again in one minute.")
+
+        Geared.Accounts.UserNotifier.test_email(user) == :ok ->
+          put_flash(socket, :info, "The mail server accepted the test. Check #{user.email}.")
+
+        true ->
+          put_flash(
+            socket,
+            :error,
+            "The test failed. Check your SMTP settings and sender address."
+          )
+      end
+
+    {:noreply, result}
   end
 
   defp finish(socket, result) do
@@ -60,19 +103,62 @@ defmodule GearedWeb.IntegrationsLive do
       current_scope={@current_scope}
       current_path={~p"/settings/integrations"}
     >
-      <.page_header>
+      <.page_header :if={@setup}>
+        Set up login email
+        <:line>Test your email before you log out. You need a login link to sign in again.</:line>
+      </.page_header>
+      <.page_header :if={!@setup}>
         Integrations
         <:line>These settings apply to everyone on this instance.</:line>
         <:actions>
           <.button id="slack-settings" navigate={~p"/settings"} variant="outline">Slack settings</.button>
         </:actions>
       </.page_header>
-      <Layouts.settings_tabs active={:integrations} />
+      <Layouts.settings_tabs :if={!@setup} active={:integrations} />
       <div
         id={"integration-fields-#{@revision}"}
-        class="grid max-w-5xl items-start gap-6 lg:grid-cols-2"
+        class={if @setup, do: "max-w-xl", else: "grid max-w-5xl items-start gap-6 lg:grid-cols-2"}
       >
-        <.integration service="github" title="GitHub" state={@github} env="GEARED_GITHUB_TOKEN">
+        <section
+          :if={!@setup && @github_app}
+          id="github-app"
+          class="rounded-xl border border-border bg-card p-5"
+        >
+          <h2 class="font-semibold">GitHub</h2>
+          <%= if @github_app == :available do %>
+            <p class="my-3 text-sm text-muted-foreground">
+              Choose the repositories Geared can read to sync pull requests, reviews and checks.
+            </p>
+            <.link
+              id="install-github"
+              href="/github/install"
+              method="post"
+              class="font-semibold text-primary hover:underline"
+            >Connect GitHub</.link>
+          <% else %>
+            <p class="my-3 text-sm text-muted-foreground">
+              Connected to <strong>{@github_app.account}</strong>.
+            </p>
+            <.link href="/setup/organization" class="mb-3 block text-sm underline">Check repositories and sync status</.link>
+            <p :if={@github == :saved} class="mb-3 text-sm">
+              Disconnecting will resume sync with the saved token.
+            </p>
+            <.link
+              id="disconnect-github"
+              href="/github/installation"
+              method="delete"
+              data-confirm="Disconnect this organization from the GitHub App?"
+              class="font-semibold text-primary hover:underline"
+            >Disconnect GitHub</.link>
+          <% end %>
+        </section>
+        <.integration
+          :if={!@setup and (is_nil(@github_app) or (@github_app == :available and @github != :unset))}
+          service="github"
+          title="GitHub"
+          state={@github}
+          env="GEARED_GITHUB_TOKEN"
+        >
           <.form
             for={@github_form}
             id="github-form"
@@ -97,7 +183,9 @@ defmodule GearedWeb.IntegrationsLive do
           <.form
             for={@smtp_form}
             id="smtp-form"
-            action={~p"/settings/integrations"}
+            action={
+              if @setup, do: ~p"/settings/integrations?setup=1", else: ~p"/settings/integrations"
+            }
             method="post"
           >
             <div class="grid grid-cols-[1fr_6rem] gap-3">
@@ -128,6 +216,26 @@ defmodule GearedWeb.IntegrationsLive do
             <.button id="save-smtp" type="submit" variant="primary" phx-disable-with="Saving…">Save SMTP settings</.button>
           </.form>
         </.integration>
+        <div
+          :if={@setup or (@community and @smtp in [:saved, :environment])}
+          class="flex flex-wrap items-center gap-4 mt-4 lg:col-start-2"
+        >
+          <.button
+            :if={@smtp in [:saved, :environment]}
+            id="test-email"
+            variant="outline"
+            phx-click="test_email"
+            phx-disable-with="Sending…"
+          >Send me a test email</.button>
+          <.link
+            :if={@setup}
+            id="next-setup"
+            navigate={~p"/setup"}
+            class="text-sm font-semibold underline"
+          >
+            {if @smtp in [:saved, :environment], do: "Connect a laptop", else: "Skip for now"}
+          </.link>
+        </div>
       </div>
     </Layouts.app>
     """

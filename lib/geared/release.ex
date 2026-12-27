@@ -12,7 +12,7 @@ defmodule Geared.Release do
   end
 
   def server(task) do
-    unless Operations.ready?(), do: raise("Check the database connection and migrations.")
+    unless task == :upgrade_check, do: require_ready!()
 
     case execute(task) do
       :busy ->
@@ -34,6 +34,10 @@ defmodule Geared.Release do
   rescue
     _ in [Postgrex.Error, DBConnection.ConnectionError] ->
       raise "The database operation failed."
+  end
+
+  defp require_ready! do
+    unless Operations.ready?(), do: raise("Check the database connection and migrations.")
   end
 
   defp execute(:maintenance_status), do: Diagnostics.maintenance()
@@ -71,7 +75,7 @@ defmodule Geared.Release do
 
   defp execute(:upgrade_check) do
     migrations =
-      Ecto.Migrator.migrations(Repo, Ecto.Migrator.migrations_path(Repo),
+      Ecto.Migrator.migrations(Repo, Repo.migration_paths(),
         skip_table_creation: true,
         migration_lock: false
       )
@@ -80,6 +84,7 @@ defmodule Geared.Release do
       raise "The database has migrations that this release does not include."
     end
 
+    require_ready!()
     status = Operations.status()
 
     update =
@@ -149,7 +154,11 @@ defmodule Geared.Release do
     load_app()
 
     for repo <- repos() do
-      {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
+      {:ok, _, _} =
+        Ecto.Migrator.with_repo(
+          repo,
+          &Repo.migrate(&1, Repo.migration_paths(), :up, all: true)
+        )
     end
   end
 
@@ -171,7 +180,12 @@ defmodule Geared.Release do
 
   def rollback(repo, version) do
     load_app()
-    {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
+
+    {:ok, _, _} =
+      Ecto.Migrator.with_repo(
+        repo,
+        &Ecto.Migrator.run(&1, Repo.migration_paths(), :down, to: version)
+      )
   end
 
   defp repos do

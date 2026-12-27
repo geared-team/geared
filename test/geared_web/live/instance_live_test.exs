@@ -28,7 +28,13 @@ defmodule GearedWeb.InstanceLiveTest do
     submit.("60", "bad")
     assert is_nil(Geared.Retention.raw_days())
     submit.("60", "https://example.org")
-    assert_redirect(view, "/setup")
+
+    if Application.fetch_env!(:geared, :cloud) do
+      assert_redirect(view, "/setup")
+    else
+      assert_redirect(view, "/settings/integrations?setup=1")
+    end
+
     assert Geared.Retention.raw_days() == 60
     {:ok, again, _} = live(conn, ~p"/settings/instance?setup=1")
     refute has_element?(again, "#instance_raw_days")

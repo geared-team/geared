@@ -13,25 +13,14 @@ defmodule GearedWeb.WeeklyCharts do
            ] ++ @rates
 
   def load(id, f, _) do
-    weeks =
-      Geared.Repo.query!(
-        """
-        SELECT greatest(d AT TIME ZONE $3, $1), least((d + interval '1 week') AT TIME ZONE $3, $2),
-          greatest(d::date, ($1 AT TIME ZONE $3)::date),
-          least(d::date + 6, (($2 - interval '1 microsecond') AT TIME ZONE $3)::date), d AT TIME ZONE $3 >= $1 AND (d + interval '1 week') AT TIME ZONE $3 <= $2
-        FROM generate_series(date_trunc('week', $1::timestamptz AT TIME ZONE $3),
-          $2::timestamptz AT TIME ZONE $3, interval '1 week') d
-        WHERE d AT TIME ZONE $3 < $2 ORDER BY d DESC LIMIT 9
-        """,
-        [f.since, f.until, Analytics.timezone()]
-      ).rows
+    weeks = Analytics.Calendar.recent_weeks(f, 9)
 
     series =
       weeks
       |> Enum.take(8)
       |> Enum.reverse()
       |> Task.async_stream(
-        fn [a, b, date, last, full] ->
+        Geared.Tenant.wrap(fn %{since: a, until: b, from: date, to: last, full: full} ->
           window = %{f | since: a, until: b}
 
           values =
@@ -45,7 +34,7 @@ defmodule GearedWeb.WeeklyCharts do
             label: Calendar.strftime(date, "%b %-d") <> if(full, do: "", else: "*"),
             values: values
           }
-        end,
+        end),
         max_concurrency: 2,
         timeout: :infinity
       )

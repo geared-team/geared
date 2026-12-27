@@ -46,7 +46,7 @@ defmodule Geared.Analytics.Burn do
     zero is not marked.
   """
 
-  alias Geared.{Analytics, Holidays, Notify, Repo, Rollups}
+  alias Geared.{Analytics, Holidays, Notify, Rollups}
   alias Geared.Analytics.Stats
 
   @baseline 14
@@ -324,14 +324,11 @@ defmodule Geared.Analytics.Burn do
     daily = daily(Map.merge(filters, %{since: since, agent: agent}))
     spend = fn d -> Map.get(daily, d, 0.0) end
 
-    %{rows: [[first, last]]} =
-      Repo.query!(
-        """
-        SELECT (($1::timestamptz AT TIME ZONE $3) - interval '1 microsecond' + interval '1 day')::date,
-          (($2::timestamptz - interval '1 microsecond') AT TIME ZONE $3)::date
-        """,
-        [filters.since, filters.until, Analytics.timezone()]
-      )
+    [start, finish] =
+      Analytics.local_times([filters.since, DateTime.add(filters.until, -1, :microsecond)])
+
+    first = start |> NaiveDateTime.add(-1, :microsecond) |> NaiveDateTime.to_date() |> Date.add(1)
+    last = NaiveDateTime.to_date(finish)
 
     for d <- Date.range(first, last, 1),
         median = day_spike(spend, d),
@@ -357,18 +354,16 @@ defmodule Geared.Analytics.Burn do
   # line needs, so a first day without spend does not drop a week. Postgres
   # converts the times, so Geared needs no time zone database.
   defp clock(now) do
-    %{rows: [[today, start_date, last_day, month_start, month_end, history_start]]} =
-      Repo.query!(
-        """
-        SELECT l::date, date_trunc('month', l)::date,
-          (date_trunc('month', l) + interval '1 month' - interval '1 day')::date,
-          date_trunc('month', l) AT TIME ZONE $2,
-          (date_trunc('month', l) + interval '1 month') AT TIME ZONE $2,
-          (date_trunc('day', l) - $3::int * interval '1 day') AT TIME ZONE $2
-        FROM (SELECT $1::timestamptz AT TIME ZONE $2 AS l) t
-        """,
-        [now, Analytics.timezone(), (@line_max + 1) * 7]
-      )
+    [today] = Analytics.Calendar.dates([now])
+    start_date = Date.beginning_of_month(today)
+    last_day = Date.end_of_month(today)
+
+    [month_start, month_end, history_start] =
+      Analytics.Calendar.midnights([
+        start_date,
+        Date.add(last_day, 1),
+        Date.add(today, -(@line_max + 1) * 7)
+      ])
 
     %{
       today: today,

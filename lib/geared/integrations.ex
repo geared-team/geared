@@ -7,7 +7,25 @@ defmodule Geared.Integrations do
   alias Geared.Notify.EncryptedWebhook
   alias Geared.{Instance, Mailer, Repo}
 
-  def github_token do
+  if Application.compile_env(:geared, :cloud) do
+    def github_configured? do
+      not is_nil(GearedCloud.GitHubInstallations.current()) or
+        is_binary(configured_github_token())
+    end
+
+    def github_token do
+      case GearedCloud.GitHubInstallations.token() do
+        {:ok, token} -> token
+        :not_installed -> configured_github_token()
+        :error -> nil
+      end
+    end
+  else
+    def github_configured?, do: is_binary(configured_github_token())
+    def github_token, do: configured_github_token()
+  end
+
+  defp configured_github_token do
     case resolve(:github) do
       :environment -> Application.fetch_env!(:geared, :github)[:token]
       {:saved, token} -> token
@@ -31,7 +49,9 @@ defmodule Geared.Integrations do
   end
 
   defp overridden?(:github),
-    do: Application.get_env(:geared, :github, [])[:token] not in [nil, ""]
+    do:
+      is_nil(Geared.Tenant.id()) and
+        Application.get_env(:geared, :github, [])[:token] not in [nil, ""]
 
   defp overridden?(:smtp), do: Application.get_env(:geared, Mailer, [])[:relay] not in [nil, ""]
 

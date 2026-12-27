@@ -31,7 +31,7 @@ defmodule Geared.Analytics.CostLines do
 
   alias Geared.Analytics
   alias Geared.Analytics.{Delivery, Outcomes}
-  alias Geared.{Repo, Rollups}
+  alias Geared.Rollups
 
   @types [
     {"input", :input_tokens, :split_input},
@@ -93,11 +93,10 @@ defmodule Geared.Analytics.CostLines do
   A month without a priced request of a value has no cost there (nil).
   """
   def by_month(filters, dim) when is_map_key(@dims, dim) do
-    %{rows: [[since]]} =
-      Repo.query!(
-        "SELECT (date_trunc('month', $1::timestamptz AT TIME ZONE $2) - interval '11 months') AT TIME ZONE $2",
-        [filters.until, Analytics.timezone()]
-      )
+    [date] = Analytics.Calendar.dates([filters.until])
+
+    [since] =
+      Analytics.Calendar.midnights([Date.shift(Date.beginning_of_month(date), month: -11)])
 
     groups = grouped(%{filters | since: since}, "month", [dim])
     key = String.to_atom(dim)

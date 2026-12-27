@@ -489,18 +489,20 @@ defmodule Geared.Notify do
   # `now`, in the dashboard time zone. Postgres converts the times, so
   # Geared needs no time zone database.
   defp clock(now) do
-    %{rows: [[week, month, month_start, day]]} =
-      Repo.query!(
-        """
-        SELECT to_char(slot, 'YYYY-MM-DD'), to_char(l, 'YYYY-MM'), date_trunc('month', l) AT TIME ZONE $2,
-          to_char(l, 'YYYY-MM-DD')
-        FROM (SELECT $1::timestamptz AT TIME ZONE $2 AS l) t,
-          LATERAL (SELECT date_trunc('week', l - interval '9 hours') + interval '9 hours' AS slot) s
-        """,
-        [now, Analytics.timezone()]
-      )
+    [local] = Analytics.local_times([now])
+    today = NaiveDateTime.to_date(local)
 
-    %{week: week, month: month, month_start: month_start, day: day}
+    week =
+      local |> NaiveDateTime.add(-9, :hour) |> NaiveDateTime.to_date() |> Date.beginning_of_week()
+
+    [month_start] = Analytics.Calendar.midnights([Date.beginning_of_month(today)])
+
+    %{
+      week: Date.to_iso8601(week),
+      month: Calendar.strftime(today, "%Y-%m"),
+      month_start: month_start,
+      day: Date.to_iso8601(today)
+    }
   end
 
   @doc """

@@ -409,28 +409,41 @@ defmodule GearedWeb.DashboardLive do
       empty?: agents == []
     )
     # These cards load after the others, so the page is not slower.
-    |> assign_async(:breakdown, fn ->
-      breakdown =
-        cond do
-          not visible?(split, access) -> nil
-          months? -> months(split, range, filters, now)
-          true -> page(split, range, access, now, table)
-        end
+    |> assign_async(
+      :breakdown,
+      Geared.Tenant.wrap(fn ->
+        breakdown =
+          cond do
+            not visible?(split, access) -> nil
+            months? -> months(split, range, filters, now)
+            true -> page(split, range, access, now, table)
+          end
 
-      {:ok, %{breakdown: breakdown}}
-    end)
-    |> assign_async(:burn, fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
-    |> assign_async(:spike, fn ->
-      spikes = Analytics.Burn.spike_days(filters, agent: :keep)
-      {:ok, %{spike: Enum.max_by(spikes, & &1.cost, fn -> nil end)}}
-    end)
+        {:ok, %{breakdown: breakdown}}
+      end)
+    )
+    |> assign_async(
+      :burn,
+      Geared.Tenant.wrap(fn -> {:ok, %{burn: Analytics.Burn.burn(filters, now)}} end)
+    )
+    |> assign_async(
+      :spike,
+      Geared.Tenant.wrap(fn ->
+        spikes = Analytics.Burn.spike_days(filters, agent: :keep)
+        {:ok, %{spike: Enum.max_by(spikes, & &1.cost, fn -> nil end)}}
+      end)
+    )
     |> Leverage.assign_findings(filters, ["/spend", "/waste"])
     # Cursor sends cost only through OpenTelemetry, on the Enterprise plan.
-    |> assign_async(:cursor_gap, fn ->
-      cursor? = "cursor" in agents and filters[:agent] in [nil, "cursor"]
+    |> assign_async(
+      :cursor_gap,
+      Geared.Tenant.wrap(fn ->
+        cursor? = "cursor" in agents and filters[:agent] in [nil, "cursor"]
 
-      {:ok, %{cursor_gap: if(cursor?, do: Health.gap(Map.put(filters, :agent, "cursor"), :otel))}}
-    end)
+        {:ok,
+         %{cursor_gap: if(cursor?, do: Health.gap(Map.put(filters, :agent, "cursor"), :otel))}}
+      end)
+    )
   end
 
   @bucket_seconds %{"hour" => 3600, "day" => 86_400, "week" => 7 * 86_400}

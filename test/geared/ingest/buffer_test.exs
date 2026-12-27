@@ -22,7 +22,8 @@ defmodule Geared.Ingest.BufferTest do
   end
 
   # Send a call without blocking the test that controls the flush.
-  defp push(buffer, item), do: :gen_server.send_request(buffer, {:push, item})
+  defp push(buffer, item),
+    do: :gen_server.send_request(buffer, {:push, Map.put(item, :tenant, Geared.Tenant.id())})
 
   defp reply(request), do: :gen_server.wait_response(request, 0)
 

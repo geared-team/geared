@@ -134,9 +134,7 @@ defmodule Geared.Annotations do
   end
 
   defp utc(local) do
-    %{rows: [[at]]} =
-      Repo.query!("SELECT ($1::timestamp AT TIME ZONE $2)", [local, Analytics.timezone()])
-
+    [at] = Analytics.Calendar.utc_times([local])
     DateTime.truncate(at, :second)
   end
 

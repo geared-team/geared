@@ -111,7 +111,7 @@ defmodule GearedWeb.HomeLive do
     |> then(&assign(&1, markdown: markdown(&1.assigns)))
     |> assign_new(:band, fn -> nil end)
     |> cancel_async(:band)
-    |> start_async(:band, fn -> Timing.band(filters) end)
+    |> start_async(:band, Geared.Tenant.wrap(fn -> Timing.band(filters) end))
   end
 
   @doc """

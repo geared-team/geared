@@ -8,6 +8,7 @@
 import Config
 
 config :geared,
+  cloud: Mix.Project.config()[:geared_cloud],
   ecto_repos: [Geared.Repo],
   generators: [timestamp_type: :utc_datetime],
   # A share of interaction classes needs at least this many human turns.
@@ -184,6 +185,8 @@ config :geared, :cheaper_models, %{
 
 # Hook calls carry the command and its output. Keep them out of the logs.
 config :phoenix, :filter_parameters, [
+  "code",
+  "state",
   "password",
   "token",
   "secret",

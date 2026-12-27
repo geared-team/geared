@@ -8,6 +8,7 @@ defmodule Geared.Accounts do
 
   import Ecto.Query, warn: false
   alias Geared.{Instance, Repo}
+  alias Geared.Activity.{Event, SessionFacts}
 
   alias Geared.Accounts.{IngestToken, PageView, PracticeHelper, Scope, Team, User}
   alias Geared.Accounts.{UserNotifier, UserToken}
@@ -209,16 +210,22 @@ defmodule Geared.Accounts do
   - `last_seen`: the date of the newest event or session with the row.
   """
   def data_teams do
-    %{rows: rows} =
-      Repo.query!("""
-      SELECT team, person, max(first_at) FROM (
-        SELECT coalesce(max(otel_team), max(team)) AS team,
-          coalesce(max(otel_person), max(person)) AS person, min(first_at) AS first_at
-        FROM session_facts GROUP BY session_id
-      ) s
-      WHERE btrim(team) <> ''
-      GROUP BY team, person
-      """)
+    sessions =
+      from f in SessionFacts,
+        group_by: f.session_id,
+        select: %{
+          team: coalesce(max(f.otel_team), max(f.team)),
+          person: coalesce(max(f.otel_person), max(f.person)),
+          first_at: min(f.first_at)
+        }
+
+    rows =
+      from(s in subquery(sessions),
+        where: fragment("btrim(?)", s.team) != "",
+        group_by: [s.team, s.person],
+        select: [s.team, s.person, type(max(s.first_at), :naive_datetime_usec)]
+      )
+      |> Repo.all()
 
     groups = Enum.group_by(rows, fn [team | _] -> team |> String.trim() |> String.downcase() end)
 
@@ -259,16 +266,17 @@ defmodule Geared.Accounts do
   # The time of the newest event of each team name, through the index on
   # the lower team name.
   defp last_event_dates(names) do
-    %{rows: rows} =
-      Repo.query!(
-        """
-        SELECT t, (SELECT max(time) FROM events WHERE lower(attributes->>'team.name') = lower(t))
-        FROM unnest($1::text[]) t
-        """,
-        [Enum.uniq(names)]
-      )
+    latest =
+      from e in Event,
+        where: fragment("lower(?->>'team.name') = lower(?)", e.attributes, parent_as(:team).name),
+        select: max(e.time)
 
-    Map.new(rows, &List.to_tuple/1)
+    from(t in fragment("SELECT unnest(?::text[]) AS name", ^Enum.uniq(names)),
+      as: :team,
+      select: {t.name, subquery(latest)}
+    )
+    |> Repo.all()
+    |> Map.new()
   end
 
   defp valid_team_name?(name), do: Team.changeset(%Team{}, %{name: name}).valid?
@@ -506,9 +514,22 @@ defmodule Geared.Accounts do
   A valid token also gets `last_used_at`, at most once in 5 minutes, because
   an agent sends a request every few seconds.
   """
-  def ingest_stamp(nil), do: if(secure_setup?() or ingest_tokens?(), do: :error, else: {:ok, %{}})
+  def ingest_stamp(token) do
+    with {:ok, _id, stamp} <- authenticate_ingest(token), do: {:ok, stamp}
+  end
 
-  def ingest_stamp(token) when is_binary(token) do
+  @doc "Returns the organization and stamp after the token passes authentication in its own schema."
+  def authenticate_ingest(token) do
+    with {:ok, id} <- IngestToken.route(token),
+         {:ok, stamp} <- Geared.Tenant.run(id, fn -> lookup_stamp(token) end) do
+      {:ok, id, stamp}
+    end
+  end
+
+  defp lookup_stamp(nil),
+    do: if(secure_setup?() or ingest_tokens?(), do: :error, else: {:ok, %{}})
+
+  defp lookup_stamp(token) when is_binary(token) do
     from(t in IngestToken,
       left_join: team in assoc(t, :team),
       left_join: user in assoc(t, :user),

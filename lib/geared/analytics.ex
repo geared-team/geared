@@ -289,13 +289,13 @@ defmodule Geared.Analytics do
   defp run_tasks(funs) do
     funs
     |> Task.async_stream(
-      fn {key, fun} ->
+      Geared.Tenant.wrap(fn {key, fun} ->
         try do
           {:ok, {key, fun.()}}
         rescue
           e -> {:raise, e, __STACKTRACE__}
         end
-      end,
+      end),
       timeout: :infinity,
       ordered: false,
       max_concurrency: max(map_size(funs), 1)
@@ -409,36 +409,12 @@ defmodule Geared.Analytics do
   query.
   """
   def stopped?(at, until) do
-    DateTime.diff(until, at) > 48 * 3600 and weekday_seconds(at, until) > 48 * 3600
+    DateTime.diff(until, at) > 48 * 3600 and
+      __MODULE__.Calendar.weekday_seconds(at, until) > 48 * 3600
   end
 
-  # Each local day from `from` to `to` is a row. A local day starts and
-  # ends at local midnight, so a day with a change of clock has 23 or 25
-  # hours.
-  defp weekday_seconds(from, to) do
-    %{rows: [[seconds]]} =
-      Repo.query!(
-        """
-        SELECT coalesce(sum(extract(epoch FROM
-          least((d + interval '1 day') AT TIME ZONE $3, $2) - greatest(d AT TIME ZONE $3, $1))), 0)::float
-        FROM generate_series(date_trunc('day', $1 AT TIME ZONE $3), $2 AT TIME ZONE $3, interval '1 day') AS d
-        WHERE extract(isodow FROM d) < 6
-        """,
-        [from, to, timezone()]
-      )
-
-    seconds
-  end
-
-  defp previous_bounds(%{step: step} = filters) when step in [:month, :month_to_date] do
-    %{rows: [[since, until]]} =
-      Repo.query!(
-        "SELECT (($1::timestamptz AT TIME ZONE $3) - interval '1 month') AT TIME ZONE $3, (($2::timestamptz AT TIME ZONE $3) - interval '1 month') AT TIME ZONE $3",
-        [filters.since, filters.until, timezone()]
-      )
-
-    {since, until}
-  end
+  defp previous_bounds(%{step: step} = filters) when step in [:month, :month_to_date],
+    do: __MODULE__.Calendar.previous_month(filters.since, filters.until)
 
   defp previous_bounds(filters),
     do: {DateTime.add(filters.since, -DateTime.diff(filters.until, filters.since)), filters.since}
@@ -487,13 +463,7 @@ defmodule Geared.Analytics do
   same order. Postgres converts them, because Elixir has no time zone
   database here.
   """
-  def local_times(times) do
-    Repo.query!(
-      "SELECT (t AT TIME ZONE $2)::timestamp FROM unnest($1::timestamptz[]) WITH ORDINALITY AS u(t, i) ORDER BY i",
-      [times, timezone()]
-    ).rows
-    |> Enum.map(fn [t] -> t end)
-  end
+  defdelegate local_times(times), to: __MODULE__.Calendar
 
   @doc "The API errors that the agents reported in the filters."
   def api_errors(filters) do
@@ -669,13 +639,5 @@ defmodule Geared.Analytics do
   time zone. Postgres makes the list, so Geared needs no time zone
   database.
   """
-  def buckets(%{since: since, until: until}, bucket) do
-    # The window ends before `until`, so a window that ends at a local
-    # midnight has no empty bucket for the next day.
-    Repo.query!(
-      "SELECT generate_series(date_trunc($1, $2::timestamptz AT TIME ZONE $4), date_trunc($1, ($3::timestamptz - interval '1 microsecond') AT TIME ZONE $4), ('1 ' || $1)::interval)",
-      [bucket, since, until, timezone()]
-    ).rows
-    |> Enum.map(&hd/1)
-  end
+  defdelegate buckets(filters, bucket), to: __MODULE__.Calendar
 end

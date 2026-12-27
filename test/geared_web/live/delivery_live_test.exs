@@ -75,6 +75,7 @@ defmodule GearedWeb.DeliveryLiveTest do
                     attr.("session.id", "s4"),
                     attr.("user.email", "ana@acme.dev"),
                     attr.("request_id", "r-s4"),
+                    attr.("model", "model-test"),
                     attr.("cost_usd", "8.0")
                   ]
                 }
@@ -110,6 +111,14 @@ defmodule GearedWeb.DeliveryLiveTest do
 
     titles = view |> element("#chart-change-costs") |> render()
     assert titles =~ "cost of its sessions $2.00, its session has 4 pull requests"
+
+    view |> element("#pr-cost-acme-api-1") |> render_click()
+    assert has_element?(view, "#pr-cost-detail h3", "acme/api#1 · $2.00")
+    assert has_element?(view, "#pr-cost-detail", "1 of 4 PRs")
+    assert has_element?(view, "#pr-cost-detail", "model-test")
+    assert has_element?(view, "#pr-cost-detail a[href^='/sessions/s4']", "Session s4")
+    view |> element("#close-pr-cost") |> render_click()
+    refute has_element?(view, "#pr-cost-detail")
   end
 
   test "an old link to /outcomes opens /delivery with the same query", %{conn: conn} do
@@ -145,6 +154,57 @@ defmodule GearedWeb.DeliveryLiveTest do
     assert pull_request_rows(view) == 3
   end
 
+  test "the PR share reconciles across sessions, agents and models before and after rollup", %{
+    conn: conn
+  } do
+    for {id, agent, model, amount} <- [
+          {"one", "claude_code", "first", 10.0},
+          {"one", "claude_code", "second", 4.0},
+          {"two", "codex", "second", 3.0},
+          {"two", "codex", "missing-price", nil}
+        ] do
+      Activity.insert(Event, [
+        %{
+          source: "otel",
+          source_key: id <> model,
+          agent: agent,
+          name: "request",
+          kind: "request",
+          session_id: id,
+          time: DateTime.add(DateTime.utc_now(), -3600),
+          attributes: %{},
+          data: %{"model" => model, "cost_usd" => amount}
+        }
+      ])
+    end
+
+    pull_request("one", "claude_code", "acme/api", 1)
+    pull_request("one", "claude_code", "acme/other", 2)
+    pull_request("two", "codex", "acme/api", 1)
+
+    for refresh <- [false, true] do
+      if refresh, do: Geared.Rollups.refresh(["one", "two"])
+      {:ok, view, _} = live(conn, ~p"/delivery?repo=acme%2Fapi")
+      view |> element("#pr-cost-acme-api-1") |> render_click()
+      assert has_element?(view, "#pr-cost-detail h3", "$10.00")
+      assert has_element?(view, "#pr-cost-agent", "$7.00")
+      assert has_element?(view, "#pr-cost-agent", "$3.00")
+      assert has_element?(view, "#pr-cost-model", "missing-price")
+      assert has_element?(view, "#pr-cost-model", "not priced")
+
+      assert length(
+               view
+               |> element("#pr-cost-model")
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("dd")
+               |> Enum.filter(&(LazyHTML.text(&1) == "$5.00"))
+             ) == 2
+
+      assert has_element?(view, "#pr-cost-detail", "Unpriced requests: 1")
+    end
+  end
+
   test "a member sees the pull requests without sessions", %{conn: conn} do
     pull_request("c1", "claude_code", "acme/api", 1)
 
@@ -166,6 +226,9 @@ defmodule GearedWeb.DeliveryLiveTest do
     {:ok, view, _html} = build_conn() |> log_in_user(member) |> live(~p"/delivery")
     assert has_element?(view, "#pull-request-table", "acme/api#1")
     refute has_element?(view, ~s(#pull-request-table a[href="/sessions/c1"]))
+    render_patch(view, ~p"/delivery?#{[pr_cost: "https://github.com/acme/api/pull/1"]}")
+    refute has_element?(view, "#pr-cost-detail")
+    refute has_element?(view, "#pr-cost-acme-api-1")
   end
 
   test "shows the time of the last GitHub sync under the answer", %{conn: conn} do

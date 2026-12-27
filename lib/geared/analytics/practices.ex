@@ -164,7 +164,7 @@ defmodule Geared.Analytics.Practices do
   def signals(filters) do
     [turns, models, tools, spans] =
       [&turn_signals/1, &model_signals/1, &tool_signals/1, &span_signals/1]
-      |> Task.async_stream(& &1.(filters), timeout: :infinity)
+      |> Task.async_stream(Geared.Tenant.wrap(& &1.(filters)), timeout: :infinity)
       |> Enum.map(fn {:ok, rows} -> rows end)
 
     sessions = fn rows, fun ->

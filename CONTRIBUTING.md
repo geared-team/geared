@@ -2,6 +2,21 @@
 
 Read [SECURITY.md](SECURITY.md) before reporting a security issue. Use synthetic sessions, pull requests, email addresses and credentials in examples and tests.
 
+## Contributor License Agreement
+
+Read the [Geared Contributor License Agreement](CLA.md) before you submit a contribution. By submitting a contribution, you agree to its terms. You keep your rights and allow Geared to use and sublicense your work, including in commercial products.
+
+Check the agreement box in the pull request. Each additional contributor must confirm the same version in a separate comment from their own account. If you submit work for an organization, name it and confirm your authority to represent it.
+
+### Before merging an external contribution
+
+1. Check that each contributor confirmed the agreement in the pull request or a comment.
+2. Verify that the linked version matches the agreement in the base branch at submission.
+3. Review any third-party licenses and notices.
+4. Wait for missing confirmations before you merge.
+
+When you change the agreement, give it a new version and update the pull request template. Keep previous versions in Git.
+
 ## Run the application
 
 1. Install Elixir, Erlang and PostgreSQL. See [CI](.github/workflows/ci.yml) for the tested versions.

@@ -39,6 +39,7 @@ defmodule Geared.Analytics.Savings do
   item) in the period.
   """
 
+  import Ecto.Query, only: [from: 2]
   alias Geared.Repo
   alias Geared.Rollups
   alias Geared.Activity.{Prices, SessionFacts}
@@ -221,12 +222,19 @@ defmodule Geared.Analytics.Savings do
 
   # The session columns of the rollup rows of each session (`Geared.Rollups`).
   defp owners(ids) do
-    Repo.query!(
-      "SELECT session_id, coalesce(root, session_id), agent, coalesce(otel_team, team), coalesce(otel_person, person) FROM (#{SessionFacts.merged_sql("SELECT unnest($1::text[])")}) f",
-      [ids]
-    ).rows
-    |> Map.new(fn [id, root, agent, team, person] ->
-      {id, %{root: root, agent: agent, team: team, person: person}}
+    from(f in SessionFacts.merged(),
+      where: f.session_id in ^ids,
+      select_merge: %{person: max(f.person), root: max(f.root)}
+    )
+    |> Repo.all()
+    |> Map.new(fn f ->
+      {f.session_id,
+       %{
+         root: f.root || f.session_id,
+         agent: f.agent,
+         team: f.otel_team || f.team,
+         person: f.otel_person || f.person
+       }}
     end)
   end
 

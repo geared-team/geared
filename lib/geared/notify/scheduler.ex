@@ -29,8 +29,10 @@ defmodule Geared.Notify.Scheduler do
   @impl true
   def handle_info(:tick, interval) do
     try do
-      Geared.Operations.History.track("notifications", fn ->
-        Geared.Notify.run(DateTime.utc_now())
+      Geared.Tenant.each(fn ->
+        Geared.Operations.History.track("notifications", fn ->
+          Geared.Notify.run(DateTime.utc_now())
+        end)
       end)
     rescue
       e -> Logger.error("Geared.Notify.run failed: #{Exception.message(e)}")

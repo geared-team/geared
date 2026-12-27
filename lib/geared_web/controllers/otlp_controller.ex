@@ -6,6 +6,10 @@ defmodule GearedWeb.OtlpController do
   alias Geared.Ingest
   alias Geared.Ingest.Protobuf
 
+  def action(conn, opts) do
+    Geared.Tenant.run(conn.assigns.ingest_tenant, fn -> super(conn, opts) end)
+  end
+
   def metrics(conn, _params), do: ingest(conn, "metrics")
   def logs(conn, _params), do: ingest(conn, "logs")
 

@@ -10,6 +10,30 @@ env = fn name ->
   end
 end
 
+if Application.fetch_env!(:geared, :cloud) do
+  config :geared, :loops_webhook_secret, env.("GEARED_LOOPS_WEBHOOK_SECRET")
+
+  staging_id = "client_01MAWC4HSERWQAE414K3CM0KDD"
+  client_id = env.("GEARED_WORKOS_CLIENT_ID") || if(config_env() == :dev, do: staging_id)
+  api_key = env.("GEARED_WORKOS_API_KEY")
+
+  if config_env() == :prod and System.get_env("FLY_APP_NAME") == "geared" do
+    unless is_binary(client_id) and String.starts_with?(client_id, "client_") and
+             client_id != staging_id and is_binary(api_key) and
+             String.starts_with?(api_key, "sk_live_") do
+      raise "Configure the WorkOS Production client ID and API key for Geared on Fly."
+    end
+  end
+
+  config :geared, workos_client_id: client_id, workos_api_key: api_key
+
+  config :geared, :github_app,
+    client_id: env.("GEARED_GITHUB_APP_CLIENT_ID"),
+    client_secret: env.("GEARED_GITHUB_APP_CLIENT_SECRET"),
+    private_key: env.("GEARED_GITHUB_APP_PRIVATE_KEY"),
+    slug: env.("GEARED_GITHUB_APP_SLUG")
+end
+
 quota = String.to_integer(env.("GEARED_INGEST_REQUESTS_PER_MINUTE") || "6000")
 if quota < 1, do: raise("GEARED_INGEST_REQUESTS_PER_MINUTE must be positive.")
 

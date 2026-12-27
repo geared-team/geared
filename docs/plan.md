@@ -276,4 +276,4 @@ The dashboard shows these labels next to the values:
 - Scrub raw payloads at ingest (recommended), or keep them complete with a short retention?
 - For single developers: Docker only, or also a packaged release that runs without Elixir?
 - For Codex on a ChatGPT login: show estimated API cost, or tokens only?
-- The license. This decision waits for the contract check.
+- The Community server uses [FSL 1.1](../LICENSE).

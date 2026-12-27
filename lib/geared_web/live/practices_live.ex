@@ -54,10 +54,13 @@ defmodule GearedWeb.PracticesLive do
     socket
     |> assign(comparison: data.comparison, synced: data.synced)
     # The gap line loads after the cards, so it does not hold the page.
-    |> assign_async(:mode_gap, fn ->
-      {:ok,
-       %{mode_gap: if(mode_gap?, do: Geared.Analytics.Health.gap(filters, :permission_mode))}}
-    end)
+    |> assign_async(
+      :mode_gap,
+      Geared.Tenant.wrap(fn ->
+        {:ok,
+         %{mode_gap: if(mode_gap?, do: Geared.Analytics.Health.gap(filters, :permission_mode))}}
+      end)
+    )
   end
 
   @impl true

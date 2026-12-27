@@ -27,8 +27,9 @@ defmodule Geared.Analytics.Alerts do
   counts the events of all teams together.
   """
 
+  import Ecto.Query
   alias Geared.{Repo, Rollups}
-  alias Geared.Activity.SessionFacts
+  alias Geared.Activity.{Event, SessionFacts}
   alias Geared.Analytics.Query
 
   @tool Application.compile_env!(:geared, :tool_failure_alert)
@@ -113,24 +114,28 @@ defmodule Geared.Analytics.Alerts do
   The rollup worker calls this function inside its transaction.
   """
   def refresh(ids, since, until \\ nil) do
-    Repo.query!(
-      "DELETE FROM session_hour_sources WHERE session_id = ANY($1) AND hour >= $2 AND hour < coalesce($3::timestamp, 'infinity')",
-      [ids, since, until],
-      timeout: :infinity
-    )
+    stored = source_window("session_hour_sources", :hour, ids, since, until)
+    Repo.delete_all(stored, timeout: :infinity)
 
-    Repo.query!(
-      """
-      INSERT INTO session_hour_sources (session_id, hour, agent, source, events, last_at)
-      SELECT session_id, date_trunc('hour', time), agent, source, count(*), max(time)
-      FROM events WHERE session_id = ANY($1) AND time >= $2 AND time < coalesce($3::timestamp, 'infinity')
-      GROUP BY 1, 2, 3, 4
-      """,
-      [ids, since, until],
-      timeout: :infinity
-    )
+    counts =
+      from e in source_window(Event, :time, ids, since, until),
+        group_by: [e.session_id, fragment("date_trunc('hour', ?)", e.time), e.agent, e.source],
+        select: %{
+          session_id: e.session_id,
+          hour: fragment("date_trunc('hour', ?)", e.time),
+          agent: e.agent,
+          source: e.source,
+          events: count(),
+          last_at: max(e.time)
+        }
 
+    Repo.insert_all("session_hour_sources", counts, timeout: :infinity)
     :ok
+  end
+
+  defp source_window(table, column, ids, since, until) do
+    rows = from r in table, where: r.session_id in ^ids and field(r, ^column) >= ^since
+    if until, do: where(rows, [r], field(r, ^column) < ^until), else: rows
   end
 
   @doc """

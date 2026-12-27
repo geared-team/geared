@@ -345,4 +345,20 @@ defmodule Geared.Analytics.Overview do
     |> Map.delete(:team)
     |> Map.put(:person, person)
   end
+
+  def daily_spend(filters) do
+    Rollups.all(
+      "session_hours",
+      filters,
+      """
+      SELECT ((hour AT TIME ZONE 'UTC') AT TIME ZONE $9)::date AS day,
+        CASE WHEN sum(requests) = 0 THEN 0 ELSE sum(cost) END AS spend,
+        sum(priced) < sum(requests) AS incomplete
+      FROM rows WHERE events > 0 GROUP BY 1
+      """,
+      [Geared.Analytics.timezone()],
+      hours: true
+    )
+    |> Map.new(&{&1.day, &1})
+  end
 end

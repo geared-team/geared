@@ -29,8 +29,7 @@ defmodule GearedWeb.SetupLive do
      |> assign(form: to_form(%{"token" => ""}), new_token: nil, own_form: own_form())
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
      |> load_own_tokens()
-     |> assign(client?: ClientController.latest() != nil)
-     |> load_seen()}
+     |> assign(cli_version: Geared.Operations.cli_version())}
   end
 
   # The address that this browser used to open Geared, unless
@@ -42,7 +41,9 @@ defmodule GearedWeb.SetupLive do
     cfg = Map.merge(%{token: ""}, socket.assigns[:cfg] || %{})
 
     {:noreply,
-     assign(socket,
+     socket
+     |> load_seen()
+     |> assign(
        url: url,
        cfg: Map.merge(cfg, %{url: url, download: ClientController.download_url(URI.parse(uri))})
      )}
@@ -94,7 +95,20 @@ defmodule GearedWeb.SetupLive do
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load_seen(socket)}
 
-  defp load_seen(socket), do: assign(socket, seen: Activity.last_seen())
+  defp load_seen(%{assigns: %{live_action: :more}} = socket), do: socket
+
+  defp load_seen(socket) do
+    scope = socket.assigns.current_scope
+    person = scope.user && scope.user.email
+    {:ok, access} = Accounts.analytics_filters(scope, %{"person" => person}, :person)
+    now = DateTime.utc_now()
+    filters = Map.merge(access, %{since: DateTime.add(now, -30, :day), until: now})
+
+    assign(socket,
+      seen: Activity.last_seen(),
+      devices: Geared.Activity.SessionDevices.health(filters, 3)
+    )
+  end
 
   defp load_own_tokens(socket) do
     tokens = Accounts.list_own_ingest_tokens(socket.assigns.current_scope)
@@ -136,6 +150,12 @@ defmodule GearedWeb.SetupLive do
           >
             {label}
           </.link>
+          <.link
+            :if={@current_scope.role == "admin" && @current_scope.organization_name}
+            id="setup-tab-organization"
+            href="/setup/organization"
+            class={pill_class()}
+          >Organization</.link>
         </.pill_group>
       </nav>
 
@@ -143,7 +163,9 @@ defmodule GearedWeb.SetupLive do
         <.card
           id="step-token"
           title={
-            if @client?, do: "1. Make a token and install the client", else: "1. Make an ingest token"
+            if @cli_version,
+              do: "1. Make a token and install the client",
+              else: "1. Make an ingest token"
           }
         >
           <p :if={!@current_scope.user} class="text-sm text-muted-foreground">
@@ -227,7 +249,7 @@ defmodule GearedWeb.SetupLive do
             <% end %>
           </p>
 
-          <div :if={@client?} id="install-client" class="mt-4">
+          <div :if={@cli_version} id="install-client" class="mt-4">
             <p class="text-sm">
               Run this command on each laptop to send events to {@url}. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry.
               <span :if={@auth?}>Paste your token at the terminal prompt. The terminal hides your input.</span>
@@ -277,14 +299,17 @@ defmodule GearedWeb.SetupLive do
               Nothing after a minute? Make sure that the machine of the agent can open {@url}. When this server has tokens, check the token in your agent settings.
             </p>
           <% else %>
-            <p id="received" class="flex items-center gap-2 text-sm">
-              Geared received data.
+            <p id="received" class="text-sm">
+              Geared received data from at least one agent.
               <.link navigate={~p"/"} class="font-medium underline">Open the home page</.link>
-              to see the session.
+              to see sessions.
             </p>
           <% end %>
 
           <table class="mt-3 w-full text-sm">
+            <caption class="text-left text-xs text-muted-foreground">
+              Latest events across all machines
+            </caption>
             <thead>
               <tr>
                 <.th>Agent</.th>
@@ -304,6 +329,14 @@ defmodule GearedWeb.SetupLive do
             </tbody>
           </table>
         </.card>
+
+        <GearedWeb.DeviceDiagnostics.panel
+          id="setup-devices"
+          devices={@devices}
+          cli_version={@cli_version}
+          setup
+          personal={@current_scope.user != nil}
+        />
       <% end %>
 
       <%= if @live_action == :more do %>
@@ -337,7 +370,7 @@ defmodule GearedWeb.SetupLive do
         <%!-- The page updates on each new event. ignore_attributes keeps the toggle as the person left it. --%>
         <details
           id="manual-client"
-          open={!@client?}
+          open={!@cli_version}
           phx-mounted={JS.ignore_attributes(["open"])}
           class="space-y-4"
         >

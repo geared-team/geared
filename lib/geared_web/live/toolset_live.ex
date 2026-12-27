@@ -186,7 +186,7 @@ defmodule GearedWeb.ToolsetLive do
   defp rows("skill", filters) do
     [page, loads] =
       [&Skills.page/1, &Analytics.skills/1]
-      |> Task.async_stream(& &1.(filters), timeout: :infinity)
+      |> Task.async_stream(Geared.Tenant.wrap(& &1.(filters)), timeout: :infinity)
       |> Enum.map(fn {:ok, result} -> result end)
 
     cost = Map.new(page.aggregates.cost, &{&1.skill, &1})
@@ -476,9 +476,12 @@ defmodule GearedWeb.ToolsetLive do
 
     socket
     # The coverage reads every event of the window, so it loads after the page.
-    |> assign_async(:coverage, fn ->
-      {:ok, %{coverage: Geared.Analytics.Health.coverage(filters, :skills)}}
-    end)
+    |> assign_async(
+      :coverage,
+      Geared.Tenant.wrap(fn ->
+        {:ok, %{coverage: Geared.Analytics.Health.coverage(filters, :skills)}}
+      end)
+    )
     |> assign(
       a: a,
       installed: Enum.take(a.skills, @chart_rows),

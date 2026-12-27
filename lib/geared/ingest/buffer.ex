@@ -37,7 +37,7 @@ defmodule Geared.Ingest.Buffer do
 
   @doc "Waits up to five seconds for a commit. A timeout does not cancel the write."
   def push(server \\ __MODULE__, item) do
-    GenServer.call(server, {:push, item}, 5_000)
+    GenServer.call(server, {:push, Map.put(item, :tenant, Geared.Tenant.id())}, 5_000)
   catch
     :exit, _ -> {:error, :unavailable}
   end
@@ -154,10 +154,25 @@ defmodule Geared.Ingest.Buffer do
   end
 
   defp store_and_reply(batch, opts) do
-    {committed, dropped, waiting} = Ingest.store_batch(batch, opts)
+    batch
+    |> Enum.group_by(& &1.tenant)
+    |> Enum.flat_map(fn {id, items} -> store_tenant(id, items, opts) end)
+  end
+
+  defp store_tenant(id, items, opts) do
+    {committed, dropped, waiting} =
+      Geared.Tenant.run(id, fn -> Ingest.store_batch(items, opts) end)
+
     Enum.each(committed, &GenServer.reply(&1.from, :ok))
     Enum.each(dropped, &GenServer.reply(&1.from, {:error, :unavailable}))
     waiting
+  catch
+    kind, reason ->
+      Logger.error(
+        "Could not store ingest data for tenant #{inspect(id)}: #{Exception.format(kind, reason, __STACKTRACE__)}"
+      )
+
+      items
   end
 
   defp done(state, waiting) do

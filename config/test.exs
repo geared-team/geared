@@ -1,5 +1,7 @@
 import Config
 
+edition = if Mix.Project.config()[:geared_cloud], do: "_cloud", else: ""
+
 # Configure your database
 #
 # The MIX_TEST_PARTITION environment variable can be used
@@ -14,7 +16,7 @@ config :geared, Geared.Repo,
   password: "postgres",
   hostname: "localhost",
   database:
-    "geared_test_#{:erlang.phash2(Path.expand("..", __DIR__))}#{System.get_env("MIX_TEST_PARTITION")}",
+    "geared_test#{edition}_#{:erlang.phash2(Path.expand("..", __DIR__))}#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2,
   # Async LiveView tests share one PubSub topic, so a page can reload while

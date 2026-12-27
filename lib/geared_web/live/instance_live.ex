@@ -3,6 +3,10 @@ defmodule GearedWeb.InstanceLive do
   alias Geared.{Instance, Operations}
   alias Geared.Operations.History
 
+  @next_setup if Application.compile_env(:geared, :cloud),
+                do: "/setup",
+                else: "/settings/integrations?setup=1"
+
   @impl true
   def mount(params, _session, socket) do
     if socket.assigns.current_scope.user do
@@ -46,7 +50,7 @@ defmodule GearedWeb.InstanceLive do
 
     case Instance.save(socket.assigns.current_scope.user, attrs) do
       {:ok, _} when socket.assigns.setup ->
-        {:noreply, push_navigate(socket, to: ~p"/setup")}
+        {:noreply, push_navigate(socket, to: @next_setup)}
 
       {:ok, _} ->
         {:noreply, socket |> load(:general, %{}) |> put_flash(:info, "Saved instance settings.")}
@@ -113,7 +117,7 @@ defmodule GearedWeb.InstanceLive do
               </p>
             </div>
             <.button id="instance-save" variant="primary" type="submit" phx-disable-with="Saving…">
-              {if @setup, do: "Save and connect a laptop", else: "Save changes"}
+              {if @setup, do: "Save and continue", else: "Save changes"}
             </.button>
           </.form>
         </.card>

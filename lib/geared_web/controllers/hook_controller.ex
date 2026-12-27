@@ -7,6 +7,10 @@ defmodule GearedWeb.HookController do
 
   use GearedWeb, :controller
 
+  def action(conn, opts) do
+    Geared.Tenant.run(conn.assigns.ingest_tenant, fn -> super(conn, opts) end)
+  end
+
   def batch(conn, _params) do
     with %{"events" => events} when is_list(events) and length(events) in 1..100 <-
            conn.body_params,

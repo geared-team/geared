@@ -64,7 +64,7 @@ defmodule Geared.Analytics.TeamWeeks do
 
     [spend, human, deliveries] =
       [&spend/2, &human/2, &deliveries/2]
-      |> Task.async_stream(& &1.(f, anchor), timeout: :infinity)
+      |> Task.async_stream(Geared.Tenant.wrap(& &1.(f, anchor)), timeout: :infinity)
       |> Enum.map(fn {:ok, part} -> part end)
 
     [spend, human, deliveries]

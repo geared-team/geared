@@ -51,6 +51,8 @@ defmodule Geared.Analytics.Health do
 
   @max_days 30
 
+  import Ecto.Query
+  alias Geared.Accounts.Team
   alias Geared.Repo
   alias Geared.Rollups
   alias Geared.Activity.SessionFacts
@@ -90,6 +92,8 @@ defmodule Geared.Analytics.Health do
     # The version comes with OpenTelemetry, so no agent misses it alone.
     version: []
   }
+
+  def supports?(agent, signal), do: agent in @agents[signal]
 
   @doc "The signals as `{key, label, setup section id, fix}`, in the order of the page."
   def signals, do: @signals
@@ -211,7 +215,7 @@ defmodule Geared.Analytics.Health do
   defp session_state(key, s) do
     cond do
       arrived(key, s) -> :present
-      s.agent in @agents[key] and chance?(key, s) -> :missing
+      supports?(s.agent, key) and chance?(key, s) -> :missing
       true -> :unknown
     end
   end
@@ -332,11 +336,9 @@ defmodule Geared.Analytics.Health do
   The rollup worker calls this function inside its refresh transaction.
   """
   def refresh(ids, since, until \\ nil) do
-    Repo.query!(
-      "DELETE FROM session_hour_health WHERE session_id = ANY($1) AND hour >= $2 AND hour < coalesce($3::timestamp, 'infinity')",
-      [ids, since, until],
-      timeout: :infinity
-    )
+    hours = from h in "session_hour_health", where: h.session_id in ^ids and h.hour >= ^since
+    hours = if until, do: where(hours, [h], h.hour < ^until), else: hours
+    Repo.delete_all(hours, timeout: :infinity)
 
     Repo.query!(
       """
@@ -469,16 +471,19 @@ defmodule Geared.Analytics.Health do
     teams = Query.team_keys(filters)
     person = filters[:person] && String.downcase(filters.person)
 
-    emails =
-      Repo.query!(
-        """
-        SELECT DISTINCT lower(u.email) FROM teams t
-        JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
-        WHERE ($1::text[] IS NULL OR lower(t.name) = ANY($1)) AND ($2::text IS NULL OR lower(u.email) = $2)
-        """,
-        [teams, person]
-      ).rows
-      |> List.flatten()
+    roster =
+      from t in Team,
+        join: u in assoc(t, :users),
+        distinct: true,
+        select: fragment("lower(?)", u.email)
+
+    roster =
+      if teams, do: where(roster, [t], fragment("lower(?)", t.name) in ^teams), else: roster
+
+    roster =
+      if person, do: where(roster, [_, u], fragment("lower(?)", u.email) == ^person), else: roster
+
+    emails = Repo.all(roster)
 
     if person, do: Enum.uniq([person | emails]), else: emails
   end

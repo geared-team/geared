@@ -30,7 +30,7 @@ defmodule GearedWeb.Freshness do
 
   use GearedWeb, :html
 
-  alias Geared.{Repo, Rollups}
+  alias Geared.Analytics.Freshness, as: ActivityFreshness
 
   @hour 3600
   @sync_interval @hour
@@ -58,7 +58,9 @@ defmodule GearedWeb.Freshness do
   # the whole install is late: lateness checks the setup of the exporters,
   # and one person or a small team often pauses.
   defp newest(now, filters) do
-    if view?(filters), do: newest_in_view(now, filters), else: newest_raw(now)
+    if view?(filters),
+      do: ActivityFreshness.view(now, filters),
+      else: ActivityFreshness.organization(now)
   end
 
   @doc "True when `filters` narrow the data to teams, a person or an agent."
@@ -71,49 +73,6 @@ defmodule GearedWeb.Freshness do
   """
   def view_events(now, filters, org),
     do: if(view?(filters), do: events(now, filters), else: org)
-
-  defp newest_raw(now) do
-    %{rows: [[at, local, today, active]]} =
-      Repo.query!(
-        """
-        WITH n AS (
-          SELECT time FROM events WHERE kind IS NOT NULL ORDER BY time DESC LIMIT 1
-        )
-        SELECT (SELECT time FROM n), (((SELECT time FROM n) AT TIME ZONE 'UTC') AT TIME ZONE $1),
-          ($2::timestamptz AT TIME ZONE $1)::date,
-          EXISTS (SELECT 1 FROM events WHERE time >= $3 AND time < $4 AND kind IS NOT NULL)
-        """,
-        [
-          Geared.Analytics.timezone(),
-          now,
-          DateTime.add(now, -25 * @hour),
-          DateTime.add(now, -23 * @hour)
-        ]
-      )
-
-    %{at: at, local: local, today: today, active: active}
-  end
-
-  defp newest_in_view(now, filters) do
-    scope =
-      %{teams: :all, person: nil, agent: nil}
-      |> Map.merge(Map.take(filters, [:teams, :person, :agent, :team_names]))
-      |> Map.merge(%{since: ~U[1970-01-01 00:00:00Z], until: now})
-
-    [row] =
-      Rollups.all(
-        "session_hours",
-        scope,
-        """
-        SELECT max(last) AS at, ((max(last) AT TIME ZONE 'UTC') AT TIME ZONE $9) AS local,
-          ($10::timestamptz AT TIME ZONE $9)::date AS today
-        FROM rows
-        """,
-        [Geared.Analytics.timezone(), now]
-      )
-
-    row
-  end
 
   @doc """
   The rule for events: late when the newest event is more than an hour

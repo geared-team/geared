@@ -69,6 +69,11 @@ defmodule GearedWeb.Endpoint do
 
   plug :parse_browser_body
 
+  if Application.compile_env(:geared, :cloud) do
+    # Loops signs the original request bytes.
+    defp parse_browser_body(%{method: "POST", path_info: ["cloud", "loops"]} = conn, _), do: conn
+  end
+
   # Ingestion parses the body in its own pipeline after authentication.
   defp parse_browser_body(conn, _) do
     if ingestion?(conn), do: conn, else: Plug.Parsers.call(conn, @browser_parsers)
@@ -80,5 +85,16 @@ defmodule GearedWeb.Endpoint do
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options
-  plug GearedWeb.Router
+
+  if Application.compile_env(:geared, :cloud) do
+    plug :scoped_router
+
+    defp scoped_router(conn, _) do
+      Geared.Tenant.run(nil, fn ->
+        GearedWeb.Router.call(conn, GearedWeb.Router.init([]))
+      end)
+    end
+  else
+    plug GearedWeb.Router
+  end
 end

@@ -1,5 +1,12 @@
 Geared server
 
+Copyright 2026 George Guimarães.
+
+The Functional Source License 1.1 in LICENSE applies to the Community server.
+Each version also becomes available under Apache 2.0 two years after its publication.
+The cloud/ directory has separate terms in cloud/LICENSE.
+The Geared CLI uses Apache 2.0. Third-party components retain their licenses.
+
 This project includes the following third-party components.
 
 Heroicons by Tailwind Labs, Inc. uses the MIT License.

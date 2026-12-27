@@ -14,7 +14,16 @@ defmodule Geared.Activity do
 
   @topic "telemetry"
 
-  def topic, do: @topic
+  if Application.compile_env(:geared, :cloud) do
+    def topic do
+      case Geared.Tenant.id() do
+        nil -> @topic
+        id -> "#{@topic}:#{id}"
+      end
+    end
+  else
+    def topic, do: @topic
+  end
 
   @doc """
   Tells open pages that new rows arrived from `source`. Each open page
@@ -32,13 +41,14 @@ defmodule Geared.Activity do
 
   defp throttled_broadcast(source) do
     interval = Application.get_env(:geared, :broadcast_interval_ms, 10_000)
-    state = broadcast_state()
+    topic = topic()
+    state = broadcast_state(topic)
     previous = :atomics.get(state, 1)
     now = System.monotonic_time(:millisecond)
 
     cond do
       now - previous >= interval and :atomics.compare_exchange(state, 1, previous, now) == :ok ->
-        Phoenix.PubSub.broadcast(Geared.PubSub, @topic, {:ingested, source})
+        Phoenix.PubSub.broadcast(Geared.PubSub, topic, {:ingested, source})
 
       # Slot 2 is 1 while a message for the end of the interval waits.
       :atomics.compare_exchange(state, 2, 0, 1) == :ok ->
@@ -46,7 +56,7 @@ defmodule Geared.Activity do
           Process.sleep(max(previous + interval - now, 0))
           :atomics.put(state, 2, 0)
           :atomics.put(state, 1, System.monotonic_time(:millisecond))
-          Phoenix.PubSub.broadcast(Geared.PubSub, @topic, {:ingested, source})
+          Phoenix.PubSub.broadcast(Geared.PubSub, topic, {:ingested, source})
         end)
 
         :ok
@@ -57,11 +67,13 @@ defmodule Geared.Activity do
   end
 
   # The time of the last message, and whether a later message waits.
-  defp broadcast_state do
-    with nil <- :persistent_term.get(__MODULE__, nil) do
+  defp broadcast_state(topic) do
+    key = {__MODULE__, topic}
+
+    with nil <- :persistent_term.get(key, nil) do
       state = :atomics.new(2, [])
       :atomics.put(state, 1, System.monotonic_time(:millisecond) - 1_000_000_000)
-      :persistent_term.put(__MODULE__, state)
+      :persistent_term.put(key, state)
       state
     end
   end

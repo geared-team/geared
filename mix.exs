@@ -2,17 +2,73 @@ defmodule Geared.MixProject do
   use Mix.Project
 
   def project do
+    cloud? =
+      case System.get_env("GEARED_EDITION", "community") do
+        "community" ->
+          false
+
+        "cloud" ->
+          true
+
+        other ->
+          Mix.raise("Expected GEARED_EDITION to be community or cloud, got: #{inspect(other)}")
+      end
+
     [
       app: :geared,
       version: "0.1.0",
       elixir: "~> 1.18",
-      elixirc_paths: elixirc_paths(Mix.env()),
+      geared_cloud: cloud?,
+      build_path: if(cloud?, do: "_build/cloud", else: "_build"),
+      releases: [
+        geared: [
+          steps:
+            [:assemble, &copy_notices/1] ++ if(cloud?, do: [&copy_cloud_migrations/1], else: [])
+        ]
+      ],
+      test_paths: if(cloud?, do: ["test", "cloud/test"], else: ["test"]),
+      elixirc_paths: elixirc_paths(Mix.env()) ++ if(cloud?, do: ["cloud/lib"], else: []),
       start_permanent: Mix.env() == :prod,
-      aliases: aliases(),
+      aliases: migration_aliases(cloud?) ++ aliases(),
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader]
     ]
+  end
+
+  defp migration_aliases(false), do: []
+
+  defp migration_aliases(true) do
+    paths = "--migrations-path priv/repo/migrations --migrations-path cloud/priv/repo/migrations"
+
+    [
+      "ecto.migrate": fn args ->
+        Mix.Task.run("loadpaths")
+        Mix.Tasks.Ecto.Migrate.run(String.split(paths) ++ args, &Geared.Repo.migrate/4)
+      end,
+      "ecto.rollback": ["ecto.rollback #{paths}"],
+      "ecto.migrations": ["ecto.migrations #{paths}"]
+    ]
+  end
+
+  defp copy_notices(release) do
+    File.cp!("LICENSE", Path.join(release.path, "LICENSE"))
+    File.cp!("NOTICE", Path.join(release.path, "NOTICE"))
+    release
+  end
+
+  defp copy_cloud_migrations(release) do
+    File.mkdir_p!(Path.join(release.path, "cloud"))
+    File.cp!("cloud/LICENSE", Path.join(release.path, "cloud/LICENSE"))
+    path = Path.join(release.path, "lib/geared-#{release.version}/priv/repo/migrations")
+
+    File.write!(
+      Path.join(path, "cloud_files"),
+      Enum.join(File.ls!("cloud/priv/repo/migrations"), "\n")
+    )
+
+    File.cp_r!("cloud/priv/repo/migrations", path)
+    release
   end
 
   # Configuration for the OTP application.
@@ -74,12 +130,41 @@ defmodule Geared.MixProject do
   #     $ mix setup
   #
   # See the documentation for `Mix` for more info on aliases.
+  defp test_editions(editions, args) do
+    failures =
+      for edition <- editions, reduce: [] do
+        failed ->
+          Mix.shell().info("Testing Geared #{edition}")
+
+          case System.cmd("mix", ["test" | args],
+                 env: [
+                   {"GEARED_EDITION", edition},
+                   {"GEARED_TEST_CHILD", "1"},
+                   {"MIX_ENV", "test"}
+                 ],
+                 into: IO.stream(),
+                 stderr_to_stdout: true
+               ) do
+            {_, 0} -> failed
+            _ -> [edition | failed]
+          end
+      end
+
+    if failures != [], do: Mix.raise("Tests failed for #{Enum.join(failures, ", ")}")
+  end
+
   defp aliases do
     [
       setup: ["deps.get", "ecto.setup", "assets.setup", "assets.build"],
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
-      test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
+      "test.community": [&test_editions(["community"], &1)],
+      "test.cloud": [&test_editions(["cloud"], &1)],
+      test:
+        if(System.get_env("GEARED_TEST_CHILD") == "1",
+          do: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
+          else: [&test_editions(~w(community cloud), &1)]
+        ),
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["compile", "tailwind geared", "esbuild geared"],
       "assets.deploy": [

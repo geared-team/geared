@@ -20,7 +20,7 @@ The review used pattern searches across reachable files and commit messages, plu
 
 1. Approve the remaining recorded telemetry in `test/support/fixtures/claude*` and `test/support/fixtures/codex*`, or replace it with generated samples. Exact times, usage, platform versions and tool sequences can identify a session in other logs. Some ingestion tests check exact times and costs.
 2. Confirm the deployment names in `fly.toml`, the image owner in `compose.yaml` and the reporting address in `SECURITY.md`. Confirm that the product and commercial plans in `docs/plan.md`, `docs/vision.md` and `docs/editions.md` can become public.
-3. Add the server license before publication. Keep `NOTICE` and the license files in `priv/static` with the source.
+3. Keep `LICENSE`, `cloud/LICENSE`, `NOTICE` and the license files in `priv/static` with the source.
 
 The Heroicons notice matches the [v2.2.0 license](https://github.com/tailwindlabs/heroicons/blob/0435d4ca364a608cc75e2f8683d374e55abbae26/LICENSE). The Tailwind plugin in `assets/vendor/heroicons.js` matches the [Phoenix 1.8.17 template](https://github.com/phoenixframework/phoenix/blob/v1.8.17/installer/templates/phx_assets/heroicons.js.eex) for a project outside an umbrella. `NOTICE` includes the [Phoenix MIT license](https://github.com/phoenixframework/phoenix/blob/v1.8.17/LICENSE.md).
 

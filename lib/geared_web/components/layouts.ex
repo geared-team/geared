@@ -29,6 +29,7 @@ defmodule GearedWeb.Layouts do
               {:audit, "Audit log", ~p"/settings/audit"}
             ]
           }
+          :if={key != :system or is_nil(Geared.Tenant.id())}
           navigate={path}
           aria-current={@active == key && "page"}
           class={pill_class()}
@@ -284,7 +285,10 @@ defmodule GearedWeb.Layouts do
 
         <div class="flex items-center gap-1 border-t border-border p-3 collapsed:flex-col collapsed:px-0">
           <div id="sidebar-account" class="min-w-0 flex-1 space-y-2 collapsed:hidden">
-            <div :if={name = Geared.Instance.name()} class="truncate px-1 text-xs font-semibold">
+            <div
+              :if={name = Map.get(@current_scope, :organization_name) || Geared.Instance.name()}
+              class="truncate px-1 text-xs font-semibold"
+            >
               {name}
             </div>
             <.link
@@ -390,6 +394,10 @@ defmodule GearedWeb.Layouts do
                 </.link>
               </span>
             </p>
+            <.login_email_notice :if={
+              @current in ["/", "/setup", "/admin"] && @current_scope && @current_scope.user &&
+                admin?(@current_scope)
+            } />
             {render_slot(@inner_block)}
           </div>
         </main>
@@ -852,7 +860,7 @@ defmodule GearedWeb.Layouts do
 
   # The Workspace pages that are forms, not answers to a question. They do
   # not follow the page anatomy of `docs/vision.md`.
-  @forms ~w(/setup /settings /admin)
+  @forms ~w(/setup /settings /admin /o /operator/requests /operator/organizations /operator/operators)
 
   @doc """
   The paths of the navigation of `scope` that follow the page anatomy:
@@ -864,7 +872,31 @@ defmodule GearedWeb.Layouts do
   # The settings and admin pages are for admins (`GearedWeb.UserAuth`).
   defp nav_tail(scope) do
     admin = if admin?(scope), do: [{"Settings", "/settings"}, {"Admin", "/admin"}], else: []
-    [{"Setup", "/setup"}, {"Data health", "/data-health"} | admin]
+    [{"Setup", "/setup"}, {"Data health", "/data-health"} | admin] ++ operator_pages(scope)
+  end
+
+  if Application.compile_env(:geared, :cloud) do
+    defp operator_pages(scope) do
+      [
+        {"Organizations", "/o"}
+        | case is_nil(Geared.Tenant.id()) && GearedCloud.Operator.permission(scope) do
+            "manager" ->
+              [
+                {"Cloud requests", "/operator/requests"},
+                {"Cloud organizations", "/operator/organizations"},
+                {"Operators", "/operator/operators"}
+              ]
+
+            "reviewer" ->
+              [{"Cloud requests", "/operator/requests"}]
+
+            _ ->
+              []
+          end
+      ]
+    end
+  else
+    defp operator_pages(_scope), do: []
   end
 
   # Drill pages have no entry of their own. The tree shows a drill page as
@@ -964,6 +996,23 @@ defmodule GearedWeb.Layouts do
 
   defp lead?(%{role: role}), do: role in ["admin", "lead"]
   defp lead?(_scope), do: false
+
+  if Application.compile_env(:geared, :cloud) do
+    defp login_email_notice(assigns), do: ~H""
+  else
+    defp login_email_notice(assigns) do
+      ~H"""
+      <p
+        :if={Geared.Integrations.status(:smtp) in [:unset, :unreadable]}
+        id="login-email-notice"
+        class="mb-4 rounded-lg border border-border bg-card p-3 text-sm"
+      >
+        Geared cannot send login links.
+        <.link navigate={~p"/settings/integrations?setup=1"} class="font-semibold underline">Set up email before you log out.</.link>
+      </p>
+      """
+    end
+  end
 
   defp admin?(%{role: role}), do: role == "admin"
   defp admin?(_scope), do: false

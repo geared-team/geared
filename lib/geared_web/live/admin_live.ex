@@ -18,6 +18,7 @@ defmodule GearedWeb.AdminLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
+     |> assign(:public?, is_nil(Geared.Tenant.id()))
      |> assign(invite_form: to_form(Accounts.change_invite(), as: :invite))
      |> assign(team_form: to_form(Accounts.change_team(), as: :team))
      |> assign(token_form: token_form(), new_token: nil)
@@ -58,6 +59,9 @@ defmodule GearedWeb.AdminLive do
   defp quoted(names), do: Enum.map_join(names, ", ", &~s("#{&1}"))
 
   @impl true
+  def handle_event(event, _, %{assigns: %{public?: false}} = socket)
+      when event in ["invite", "set_role", "delete_user"], do: {:noreply, socket}
+
   def handle_event("invite", %{"invite" => params}, socket) do
     inviter = socket.assigns.current_scope.user.email
 
@@ -209,6 +213,7 @@ defmodule GearedWeb.AdminLive do
 
       <.card :if={@live_action == :people} id="people" title="People">
         <.form
+          :if={@public?}
           for={@invite_form}
           id="invite-form"
           phx-submit="invite"
@@ -247,7 +252,9 @@ defmodule GearedWeb.AdminLive do
               >
                 <td class="py-2.5 pr-4 text-xs">{user.email}</td>
                 <td class="py-2 pr-4">
+                  <span :if={!@public?}>{user.role}</span>
                   <.form
+                    :if={@public?}
                     for={to_form(%{"user_id" => user.id, "role" => user.role}, as: :row)}
                     id={"role-#{user.id}"}
                     phx-change="set_role"
@@ -309,6 +316,7 @@ defmodule GearedWeb.AdminLive do
                 </td>
                 <td class="py-2 text-right">
                   <.button
+                    :if={@public?}
                     variant="ghost"
                     phx-click="delete_user"
                     phx-value-id={user.id}
@@ -429,10 +437,18 @@ defmodule GearedWeb.AdminLive do
       </.card>
 
       <.card :if={@live_action == :rollout} id="github" title="Link pull requests">
-        <p class="max-w-3xl text-sm text-muted-foreground">
+        <.link
+          :if={!@public?}
+          href="/setup/organization"
+          class="font-semibold text-primary hover:underline"
+        >Check GitHub access and linked pull requests</.link>
+        <p :if={@public?} class="max-w-3xl text-sm text-muted-foreground">
           Set this variable on the server and start Geared again. The token needs read access to pull requests and contents.
         </p>
-        <pre class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>GEARED_GITHUB_TOKEN=&lt;a token that can read pull requests&gt;</code></pre>
+        <pre
+          :if={@public?}
+          class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"
+        ><code>GEARED_GITHUB_TOKEN=&lt;a token that can read pull requests&gt;</code></pre>
       </.card>
 
       <.card

@@ -42,9 +42,10 @@ defmodule Geared.Analytics.Mcp do
     bucket starts at the start of the window.
   """
 
+  import Ecto.Query
   alias Geared.{Analytics, Repo, Rollups}
-  alias Geared.Activity.{Prices, SessionFacts}
-  alias Geared.Analytics.{Context, Query}
+  alias Geared.Activity.{Event, Prices}
+  alias Geared.Analytics.{Context, SessionScope}
 
   @placeholder "mcp_tool"
   @day 86_400
@@ -127,20 +128,19 @@ defmodule Geared.Analytics.Mcp do
 
   @doc """
   The server names (`server_name/1`) in the lists of MCP servers
-  (`lists_sql/1`) of all people in the window, at most #{13} weeks back
+  (`lists/1`) of all people in the window, at most #{13} weeks back
   from its end (`scan/1`), for `server_sql/2`.
   """
   def names(filters) do
-    %{since: since, until: until} = scan(filters)
-
-    Repo.query!(
-      """
-      SELECT DISTINCT s->>'name' FROM (#{lists_sql("time >= $1 AND time < $2")}) c,
-        jsonb_array_elements(c.list) s
-      """,
-      [since, until]
-    ).rows
-    |> Enum.map(fn [name] -> server_name(name) end)
+    filters
+    |> scan()
+    |> lists()
+    |> subquery()
+    |> join(:cross_lateral, [c], s in fragment("jsonb_array_elements(?)", c.list))
+    |> distinct(true)
+    |> select([_, s], fragment("?->>'name'", s.value))
+    |> Repo.all()
+    |> Enum.map(&server_name/1)
     |> Enum.uniq()
   end
 
@@ -149,14 +149,23 @@ defmodule Geared.Analytics.Mcp do
   # of Claude Code and Codex (`session_contexts`). The context sizes name
   # each server that the agent lists to the model, also a server of a
   # plugin, and Codex has no list at the session start.
-  # `where` filters both on `session_id` and `time`.
-  defp lists_sql(where) do
-    """
-    SELECT session_id, data->'mcp_servers' AS list FROM events
-    WHERE kind = 'session_config' AND agent = 'claude_code' AND data ? 'mcp_servers' AND #{where}
-    UNION ALL
-    SELECT session_id, mcp_servers FROM session_contexts WHERE #{where}
-    """
+  defp lists(%{since: since, until: until}) do
+    lists(dynamic([r], r.time >= ^since and r.time < ^until))
+  end
+
+  defp lists(condition) do
+    contexts =
+      from c in "session_contexts",
+        where: ^condition,
+        select: %{session_id: c.session_id, list: c.mcp_servers}
+
+    from e in Event,
+      where:
+        e.kind == "session_config" and e.agent == "claude_code" and
+          fragment("? \\? 'mcp_servers'", e.data),
+      where: ^condition,
+      select: %{session_id: e.session_id, list: e.data["mcp_servers"]},
+      union_all: ^contexts
   end
 
   # The lists of MCP servers are read from at most #{@last_weeks} weeks
@@ -337,7 +346,7 @@ defmodule Geared.Analytics.Mcp do
   @doc """
   The installed MCP servers of the window, at most #{13} weeks back from
   its end: one row for each person and server name (`server_name/1`) that
-  a list of MCP servers named (`lists_sql/1`): a Claude Code session
+  a list of MCP servers named (`lists/1`): a Claude Code session
   start, or the context sizes of a Claude Code or Codex session. A person whose lists
   were empty has a row with a nil server. Only Claude Code and Codex send
   the lists, so an agent filter of another agent gives no row.
@@ -345,19 +354,13 @@ defmodule Geared.Analytics.Mcp do
   def installed(filters) do
     filters = scan(filters)
 
-    Repo.query!(
-      """
-      WITH c AS MATERIALIZED (#{lists_sql("time >= $1 AND time < $2")}),
-      f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")})
-      SELECT DISTINCT coalesce(f.otel_person, f.person), s->>'name'
-      FROM c JOIN f USING (session_id) LEFT JOIN LATERAL jsonb_array_elements(c.list) s ON true
-      WHERE ($5::text IS NULL OR f.agent = $5)
-        AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
-        AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
-      """,
-      [filters.since, filters.until, Query.team_keys(filters), filters[:person], filters[:agent]]
-    ).rows
-    |> Enum.map(fn [person, name] -> %{person: person, server: name && server_name(name)} end)
+    lists(filters)
+    |> SessionScope.join_facts(filters)
+    |> join(:left_lateral, [c], s in fragment("jsonb_array_elements(?)", c.list), on: true)
+    |> distinct(true)
+    |> select([_, f, s], {coalesce(f.otel_person, f.person), fragment("?->>'name'", s.value)})
+    |> Repo.all()
+    |> Enum.map(fn {person, name} -> %{person: person, server: name && server_name(name)} end)
     |> Enum.uniq()
   end
 
@@ -371,25 +374,25 @@ defmodule Geared.Analytics.Mcp do
   such a row has no person.
   """
   def connection_failures(filters) do
-    Repo.query!(
-      """
-      WITH c AS MATERIALIZED (
-        SELECT session_id, regexp_replace(data->>'server', '[^A-Za-z0-9_]', '_', 'g') AS server FROM events
-        WHERE kind = 'mcp_connection' AND data->>'status' = 'failed'
-          AND time >= $1 AND time < $2 AND session_id IS NOT NULL
-      ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")})
-      SELECT c.server, count(*), count(DISTINCT coalesce(f.otel_person, f.person))
-      FROM c JOIN f USING (session_id)
-      WHERE ($5::text IS NULL OR f.agent = $5)
-        AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
-        AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
-      GROUP BY 1
-      """,
-      [filters.since, filters.until, Query.team_keys(filters), filters[:person], filters[:agent]]
-    ).rows
-    |> Map.new(fn [server, failures, people] ->
-      {server, %{failures: failures, people: people}}
-    end)
+    failures =
+      from e in Event,
+        where: e.kind == "mcp_connection" and fragment("?->>'status'", e.data) == "failed",
+        where: e.time >= ^filters.since and e.time < ^filters.until and not is_nil(e.session_id),
+        select: %{
+          session_id: e.session_id,
+          server: fragment("regexp_replace(?->>'server', '[^A-Za-z0-9_]', '_', 'g')", e.data)
+        }
+
+    failures
+    |> SessionScope.join_facts(filters)
+    |> group_by([c], c.server)
+    |> select(
+      [c, f],
+      {c.server,
+       %{failures: count(), people: count(coalesce(f.otel_person, f.person), :distinct)}}
+    )
+    |> Repo.all()
+    |> Map.new()
   end
 
   # SQL for `t`, the tool rows of the window for the reader that follows:
@@ -484,21 +487,20 @@ defmodule Geared.Analytics.Mcp do
   end
 
   @doc """
-  The MCP servers in the lists (`lists_sql/1`) of each session in `ids`,
+  The MCP servers in the lists (`lists/1`) of each session in `ids`,
   as a map from the session to a set of server names (`server_name/1`). A
   session without a list is not in the map.
   """
   def configured([]), do: %{}
 
   def configured(ids) do
-    Repo.query!(
-      """
-      SELECT DISTINCT c.session_id, s->>'name' FROM (#{lists_sql("session_id = ANY($1)")}) c
-      LEFT JOIN LATERAL jsonb_array_elements(c.list) s ON true
-      """,
-      [Enum.uniq(ids)]
-    ).rows
-    |> Enum.group_by(&hd/1, fn [_, name] -> name && server_name(name) end)
+    lists(dynamic([r], r.session_id in ^Enum.uniq(ids)))
+    |> subquery()
+    |> join(:left_lateral, [c], s in fragment("jsonb_array_elements(?)", c.list), on: true)
+    |> distinct(true)
+    |> select([c, s], {c.session_id, fragment("?->>'name'", s.value)})
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), fn {_, name} -> name && server_name(name) end)
     |> Map.new(fn {id, names} -> {id, names |> Enum.reject(&is_nil/1) |> MapSet.new()} end)
   end
 

@@ -31,7 +31,9 @@ defmodule Geared.Accounts.IngestToken do
   Returns the token in clear text and the changeset.
   """
   def build(owner, attrs) do
-    token = "gt_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+    secret = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
+    token = prefix() <> secret
 
     changeset =
       %__MODULE__{token_hash: hash(token)}
@@ -48,6 +50,35 @@ defmodule Geared.Accounts.IngestToken do
   defp owned_by(token, nil), do: token
   defp owned_by(token, %Team{id: id}), do: %{token | team_id: id, kind: "team"}
   defp owned_by(token, %User{id: id}), do: %{token | user_id: id, kind: "person"}
+
+  if Application.compile_env(:geared, :cloud) do
+    defp prefix do
+      case Geared.Tenant.id() do
+        nil -> "gt_"
+        id -> "gto_#{id}_"
+      end
+    end
+  else
+    defp prefix, do: "gt_"
+  end
+
+  def route(nil), do: {:ok, nil}
+  def route("gt_" <> _secret), do: {:ok, nil}
+
+  if Application.compile_env(:geared, :cloud) do
+    def route("gto_" <> rest) do
+      with [_, digits] <- Regex.run(~r/\A([1-9][0-9]{0,18})_[A-Za-z0-9_-]{43}\z/, rest),
+           id = String.to_integer(digits),
+           true <- id <= 9_223_372_036_854_775_807,
+           true <- GearedCloud.Storage.exists?(id) do
+        {:ok, id}
+      else
+        _ -> :error
+      end
+    end
+  end
+
+  def route(_), do: :error
 
   def hash(token), do: :crypto.hash(:sha256, token)
 end

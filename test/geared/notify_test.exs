@@ -65,6 +65,32 @@ defmodule Geared.NotifyTest do
     end
   end
 
+  defp agent_time(id, at, seconds) do
+    point = %{
+      "timeUnixNano" => nanos(at),
+      "asDouble" => seconds,
+      "attributes" => [
+        attr("session.id", id),
+        attr("user.email", "#{id}@acme.com"),
+        attr("type", "cli")
+      ]
+    }
+
+    metric = %{
+      "name" => "claude_code.active_time.total",
+      "sum" => %{"aggregationTemporality" => 1, "dataPoints" => [point]}
+    }
+
+    Ingest.ingest("metrics", %{
+      "resourceMetrics" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", "platform")]},
+          "scopeMetrics" => [%{"metrics" => [metric]}]
+        }
+      ]
+    })
+  end
+
   defp merged_pr(session, number, merged_at, deletions \\ nil) do
     url = "https://github.com/acme/api/pull/#{number}"
 
@@ -277,6 +303,8 @@ defmodule Geared.NotifyTest do
     merged_pr("before", 1, DateTime.add(now, -10 * 86_400 + 3600))
     session("now", "platform", 30.0, DateTime.add(now, -2 * 3600), 300.0)
     merged_pr("now", 2, DateTime.add(now, -3600))
+    agent_time("before", DateTime.add(now, -10 * 86_400), 3600.0)
+    agent_time("now", DateTime.add(now, -2 * 3600), 5400.0)
 
     text = "platform" |> Notify.digest() |> Notify.Digest.text()
     [head, findings] = String.split(text, "\n\nWhat to change:\n")
@@ -291,6 +319,7 @@ defmodule Geared.NotifyTest do
            Delivered: 1 (↑ 0%, within noise).
            Spend: $30.00 (↑ 50%).
            Human time: 0.1 h (↑ 100%).
+           Agent time: 1.5 h (↑ 50%).
 
            Changes per human hour: 12.00 / h (1 interactive change in 0.1 h, ↓ 50%, within noise, Low confidence: 1 change). All spend per merged PR: $30.00 ($30.00 for 1 change, ↑ 50%, within noise, Low confidence: 1 change).\
            """
@@ -304,6 +333,8 @@ defmodule Geared.NotifyTest do
     assert has_element?(view, "#total-spend-value", "$30.00")
     assert has_element?(view, "#total-human_hours-value", "0.1 h")
     assert has_element?(view, "#total-spend-change", "↑ 50%")
+    assert has_element?(view, "#total-agent_time-value", "1.5 h")
+    assert has_element?(view, "#total-agent_time-change", "↑ 50%")
     assert has_element?(view, "#total-deliveries-leverage", "12.00 / h")
     assert has_element?(view, "#total-deliveries-leverage-change", "↓ 50%, within noise")
     assert has_element?(view, "#total-spend-cost_per_change", "$30.00")
@@ -313,6 +344,22 @@ defmodule Geared.NotifyTest do
              "#total-deliveries-leverage-low-confidence",
              "Low confidence: 1 change"
            )
+  end
+
+  test "the digest distinguishes missing agent time from a reported zero" do
+    now = DateTime.utc_now(:second)
+    at = DateTime.add(now, -3600)
+    session("now", "platform", 5.0, at)
+
+    assert Notify.Digest.text(Notify.digest(nil, now)) =~ "Agent time: No data."
+
+    agent_time("now", at, 0.0)
+    payload = Notify.Digest.slack(Notify.digest(nil, now))
+    assert payload.text =~ "Agent time: 0.0 s."
+
+    assert Enum.any?(payload.blocks, fn block ->
+             block.type == "section" and block.text.text =~ "*Agent time*: 0.0 s."
+           end)
   end
 
   test "the digest gives the lines merged and warns when the cost per change fell with smaller changes" do

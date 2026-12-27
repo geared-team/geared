@@ -128,4 +128,37 @@ defmodule Geared.Analytics.Context do
     end)
     |> Enum.sort_by(&{-&1.loads, &1.skill || ""})
   end
+
+  @doc "Tool result sizes with all calls in the denominator, including calls with no reported size."
+  def tool_sizes(filters) do
+    Rollups.all("session_hour_tools", filters, """
+    SELECT tool, sum(#{Geared.Analytics.Mcp.calls_sql()}) AS calls,
+      sum(size_calls + CASE WHEN hooked THEN 0 ELSE result_calls END) AS sized,
+      sum(size_bytes + CASE WHEN hooked THEN 0 ELSE result_bytes END) AS bytes
+    FROM rows WHERE tool IS DISTINCT FROM 'Skill' GROUP BY tool
+    """)
+  end
+
+  def skill_sizes(filters) do
+    rows =
+      Rollups.all("session_hour_tools", filters, """
+      SELECT session_id, skill, sum(calls) AS calls, sum(result_calls) AS results, sum(result_bytes) AS bytes
+      FROM rows WHERE tool = 'Skill' AND calls > 0 GROUP BY session_id, skill
+      """)
+
+    texts = Skills.session_text_bytes(Enum.map(rows, & &1.session_id))
+
+    for r <- rows do
+      result = if r.results > 0, do: div(r.bytes, r.results)
+      bytes = texts[{r.session_id, r.skill}] || Skills.result_text_bytes(result)
+      name = Geared.Ingest.Normalize.skill_name(r.skill)
+
+      %{
+        name: name,
+        calls: r.calls,
+        sized: if(bytes, do: r.calls, else: 0),
+        bytes: (bytes || 0) * r.calls
+      }
+    end
+  end
 end

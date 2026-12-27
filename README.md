@@ -8,6 +8,12 @@ See the [operator guide](docs/operations.md), [release procedures](docs/releases
 
 Start with the [local trial](docs/quickstart.md). See [monitoring](docs/monitoring.md), [diagnostics](docs/diagnostics.md) and [personal data](docs/person-data.md).
 
+## License
+
+Geared Community uses the [Functional Source License 1.1](LICENSE). You can run it for your own team and modify it. The license restricts competing commercial products and services. Each version also becomes available under Apache 2.0 two years after its publication.
+
+The [Cloud directory](cloud/LICENSE) has separate terms. The Geared CLI uses Apache 2.0. See [NOTICE](NOTICE) for third-party licenses.
+
 ## Run Geared
 
 ### With Docker Compose
@@ -1052,13 +1058,13 @@ Old links still work: `/review` opens Home, `/usage` opens Spend, `/people` open
 
 The tests use no stubs, fakes or mocks. The decisions are in functions that the tests call with real data: rows in Postgres, real files, responses that were recorded from the public GitHub API (in `test/support/fixtures/github`) and real Slack response shapes. Only a thin network layer talks to GitHub, Slack or the Geared server, and the external tests below cover it.
 
-- **Server:** run `mix test`. No test sends a message to Slack or a request to GitHub.
+- **Server:** Run `mix test` to test Community and Cloud in sequence. Use `mix test.community` or `mix test.cloud` to test one edition. Cloud also runs the tests in `cloud/test/`.
 - **Client:** run `cargo test` in a clone of geared-team/geared-cli. The tests use a temporary queue folder and a closed port for a server that is down.
 
 The external tests send real requests. They do not run by default.
 
-- **GitHub:** run `mix test --only external`. The tests call the public GitHub API without a token. GitHub allows 60 anonymous requests an hour, and one run makes 12.
-- **Slack:** make an incoming webhook for a test channel. Then run `GEARED_SLACK_TEST_WEBHOOK=<webhook URL> mix test --include external`. The channel gets two digests. Without the variable, the test is skipped.
+- **GitHub:** run `mix test.community --only external`. The tests call the public GitHub API without a token. GitHub allows 60 anonymous requests an hour, and one run makes 12.
+- **Slack:** make an incoming webhook for a test channel. Then run `GEARED_SLACK_TEST_WEBHOOK=<webhook URL> mix test.community --include external`. The channel gets two digests. Without the variable, the test is skipped.
 - **Client and server:** start a Geared server. Then run `GEARED_TEST_SERVER=http://localhost:4000 cargo test -- --ignored` in a clone of geared-team/geared-cli. If the server has ingest tokens, also set `GEARED_TEST_TOKEN`. The test sends one turn end in the session `geared-client-test`.
 
 ## Prototype scripts

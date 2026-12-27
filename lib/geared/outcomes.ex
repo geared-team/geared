@@ -40,7 +40,15 @@ defmodule Geared.Outcomes do
   #{@human_cap} human pull requests for each sync.
   """
   def sync(opts \\ []) do
-    if GitHub.token(), do: read(opts), else: no_token()
+    result = track_sync(fn -> if GitHub.token(), do: read(opts), else: no_token() end)
+    if result.errors != [{:github, :no_token}], do: Activity.broadcast("github")
+    result
+  end
+
+  if Application.compile_env(:geared, :cloud) do
+    defp track_sync(sync), do: GearedCloud.SyncHealth.track(sync)
+  else
+    defp track_sync(sync), do: sync.()
   end
 
   defp no_token do
@@ -74,7 +82,7 @@ defmodule Geared.Outcomes do
 
     results =
       targets
-      |> Task.async_stream(&fetch/1,
+      |> Task.async_stream(Geared.Tenant.wrap(&fetch/1),
         max_concurrency: 4,
         timeout: 300_000,
         on_timeout: :kill_task,
@@ -89,7 +97,6 @@ defmodule Geared.Outcomes do
     fetched = for {:ok, attrs} <- results, do: attrs
     upsert(fetched)
     mark_authors()
-    Activity.broadcast("github")
 
     %{
       linked: length(linked),
@@ -198,7 +205,7 @@ defmodule Geared.Outcomes do
   """
   def status do
     cond do
-      is_nil(GitHub.token()) -> :no_token
+      not Geared.Integrations.github_configured?() -> :no_token
       not Repo.exists?(from e in Event, where: e.kind == "pull_request") -> :no_links
       true -> :ok
     end
@@ -368,19 +375,31 @@ defmodule Geared.Outcomes do
   def refresh_first_links([]), do: :ok
 
   def refresh_first_links(urls) do
-    Repo.query!(
-      """
-      UPDATE pull_requests p
-      SET first_session_id = l.session_id, first_agent = l.agent, first_linked_at = l.time
-      FROM (
-        SELECT DISTINCT ON (data->>'url') data->>'url' AS url, session_id, agent, time
-        FROM events WHERE kind = 'pull_request' AND data->>'url' = ANY($1)
-        ORDER BY data->>'url', time, id
-      ) l
-      WHERE p.url = l.url AND (p.first_linked_at IS NULL OR l.time < p.first_linked_at)
-      """,
-      [Enum.uniq(urls)]
+    first_links =
+      from e in Event,
+        where: e.kind == "pull_request" and fragment("?->>'url'", e.data) in ^Enum.uniq(urls),
+        distinct: fragment("?->>'url'", e.data),
+        order_by: [e.time, e.id],
+        select: %{
+          url: fragment("?->>'url'", e.data),
+          session_id: e.session_id,
+          agent: e.agent,
+          time: e.time
+        }
+
+    from(p in PullRequest,
+      join: link in subquery(first_links),
+      on: p.url == link.url,
+      where: is_nil(p.first_linked_at) or link.time < p.first_linked_at,
+      update: [
+        set: [
+          first_session_id: link.session_id,
+          first_agent: link.agent,
+          first_linked_at: link.time
+        ]
+      ]
     )
+    |> Repo.update_all([])
 
     :ok
   end
@@ -392,7 +411,7 @@ defmodule Geared.Outcomes do
     results =
       since
       |> pending_commits()
-      |> Task.async_stream(&{&1, commit_prs(&1)},
+      |> Task.async_stream(Geared.Tenant.wrap(&{&1, commit_prs(&1)}),
         max_concurrency: 4,
         timeout: 60_000,
         ordered: false

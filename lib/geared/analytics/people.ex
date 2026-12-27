@@ -14,8 +14,10 @@ defmodule Geared.Analytics.People do
   background task or an autonomous session, does not make a day active.
   """
 
+  import Ecto.Query
   alias Geared.{Repo, Rollups}
-  alias Geared.Analytics.{Overview, Practices, Query, Stages, Timing}
+  alias Geared.Accounts.Team
+  alias Geared.Analytics.{Calendar, Overview, Practices, Query, Stages, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
@@ -61,7 +63,7 @@ defmodule Geared.Analytics.People do
       people: rows,
       active: Enum.count(Map.keys(days), &(&1 != nil)),
       agent_only: Enum.count(known, &(&1.active_days == 0)),
-      weekly: weekly(filters, active, tz),
+      weekly: weekly(filters, active),
       teams:
         known
         |> Enum.group_by(& &1.team)
@@ -228,25 +230,30 @@ defmodule Geared.Analytics.People do
   # viewer with a person filter may read only their own data, so their
   # roster has only them.
   defp rosters(filters) do
-    teams = Query.team_keys(filters)
+    members =
+      from t in Team,
+        join: u in assoc(t, :users),
+        select: {t.name, fragment("lower(?)", u.email)}
 
-    Repo.query!(
-      """
-      SELECT t.name, lower(u.email) FROM teams t
-      JOIN team_members m ON m.team_id = t.id JOIN users u ON u.id = m.user_id
-      WHERE $1::text[] IS NULL OR lower(t.name) = ANY($1)
-      """,
-      [teams]
-    ).rows
-    |> Enum.filter(fn [_team, email] ->
-      is_nil(filters[:person]) or email == String.downcase(filters.person)
-    end)
-    |> Enum.group_by(&hd/1, &List.last/1)
+    members =
+      case Query.team_keys(filters) do
+        nil -> members
+        teams -> where(members, [t], fragment("lower(?)", t.name) in ^teams)
+      end
+
+    members =
+      if filters[:person] do
+        where(members, [_, u], fragment("lower(?)", u.email) == ^String.downcase(filters.person))
+      else
+        members
+      end
+
+    members |> Repo.all() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
   # The people with an active day in each week of the window, in the
   # dashboard time zone. A week starts on Monday, as `date_trunc`.
-  defp weekly(filters, active, tz) do
+  defp weekly(filters, active) do
     counts =
       active
       |> Enum.reject(fn {_team, person, _date} -> is_nil(person) end)
@@ -258,11 +265,8 @@ defmodule Geared.Analytics.People do
       )
       |> Map.new(fn {week, people} -> {week, people |> Enum.uniq() |> length()} end)
 
-    Repo.query!(
-      "SELECT generate_series(date_trunc('week', $1::timestamptz AT TIME ZONE $3), date_trunc('week', ($2::timestamptz - interval '1 microsecond') AT TIME ZONE $3), '1 week'::interval)",
-      [filters.since, filters.until, tz]
-    ).rows
-    |> Enum.map(fn [week] ->
+    Calendar.buckets(filters, "week")
+    |> Enum.map(fn week ->
       week = NaiveDateTime.truncate(week, :second)
       {week, Map.get(counts, week, 0)}
     end)
@@ -296,7 +300,7 @@ defmodule Geared.Analytics.People do
     window = Geared.Analytics.previous_window(filters)
     human = human || human_seconds(filters)
     # The two windows do not depend on each other, so they run at the same time.
-    current = Task.async(fn -> person_rows(filters, human) end)
+    current = Task.async(Geared.Tenant.wrap(fn -> person_rows(filters, human) end))
     before = if window, do: Map.new(person_rows(window, human), &{&1.person, &1}), else: %{}
 
     for row <- Task.await(current, :infinity) do

@@ -155,7 +155,7 @@ defmodule Geared.Analytics.SessionDrivers do
   def sessions(filters) do
     [base, signals, deliveries, skills, mcp] =
       [&base/1, &Practices.signals/1, &Skills.deliveries/1, &Skills.by_root/1, &Mcp.by_root/1]
-      |> Task.async_stream(& &1.(filters), timeout: :infinity)
+      |> Task.async_stream(Geared.Tenant.wrap(& &1.(filters)), timeout: :infinity)
       |> Enum.map(fn {:ok, result} -> result end)
 
     by_session = Enum.group_by(deliveries, & &1.session_id)

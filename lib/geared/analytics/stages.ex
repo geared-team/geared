@@ -29,7 +29,8 @@ defmodule Geared.Analytics.Stages do
   happened.
   """
 
-  alias Geared.{Holidays, Repo, Rollups}
+  alias Geared.{Holidays, Rollups}
+  alias Geared.Analytics.Calendar, as: ReportingCalendar
   alias Geared.Analytics.People
 
   @config Application.compile_env!(:geared, :adoption_stages)
@@ -138,9 +139,9 @@ defmodule Geared.Analytics.Stages do
   """
   def people(filters, rosters, extra \\ []) do
     tz = Geared.Analytics.timezone()
-    last = last_date(filters.until, tz)
+    [last] = ReportingCalendar.dates([DateTime.add(filters.until, -1, :microsecond)])
     holidays = Holidays.dates(Date.add(last, -365), last)
-    since = midnight(first_date(holidays, last), tz)
+    [since] = ReportingCalendar.midnights([first_date(holidays, last)])
 
     days = People.active_days(%{filters | since: since}, tz)
     by_person = Enum.group_by(days, &String.downcase(elem(&1, 1)))
@@ -179,21 +180,6 @@ defmodule Geared.Analytics.Stages do
 
   defp display([{_team, person, _date} | _], _key), do: person
   defp display([], key), do: key
-
-  defp last_date(until, tz) do
-    %{rows: [[date]]} =
-      Repo.query!("SELECT (($1::timestamptz - interval '1 microsecond') AT TIME ZONE $2)::date", [
-        until,
-        tz
-      ])
-
-    date
-  end
-
-  defp midnight(date, tz) do
-    %{rows: [[t]]} = Repo.query!("SELECT ($1::date::timestamp AT TIME ZONE $2)", [date, tz])
-    t
-  end
 
   # The set of the lower case emails of `emails` with an active day in the
   # filters before `until` of the filters, at any age: a human prompt in an

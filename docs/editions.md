@@ -1,12 +1,12 @@
-# Editions: what is open source, what is Enterprise and what is SaaS only
+# Geared editions
 
-Status: proposal. Nothing in this document is built yet.
+Community and Cloud use separate builds. The Enterprise edition is a proposal.
 
 Geared has three editions. They share one core. They differ only in the code that they add on top of the core.
 
 | Edition | Who runs it | How a team gets it |
 |---|---|---|
-| Community | The customer, on its own servers | Free, open source |
+| Community | The customer, on its own servers | Free for internal use under [FSL 1.1](../LICENSE) |
 | Enterprise | The customer, on its own servers | The Community build plus a paid license key |
 | Cloud (SaaS) | Geared | A paid plan |
 
@@ -20,7 +20,7 @@ Geared has three editions. They share one core. They differ only in the code tha
 
 ## Feature split
 
-### Community (open source)
+### Community
 
 - Ingest: OpenTelemetry (logs and metrics), agent hooks, the Rust client and the OpenCode plugin.
 - All analytics pages: overview with Leverage and Cost, people and person pages, delivery, outcomes, context and cost, usage, changes, permissions, practices and sessions.
@@ -51,20 +51,16 @@ Geared has three editions. They share one core. They differ only in the code tha
 
 ## The line on login
 
-Self-hosted installs must let people log in, so basic login is open source. The paid line is identity provider integration: SAML or OpenID Connect with an enterprise identity provider, required single sign-on and SCIM. Sign in with Google and GitHub stays free. This line gets the least objection from users, because a small team never needs the paid part.
+Self-hosted installs must let people log in, so Community includes basic login. The paid line is identity provider integration: SAML or OpenID Connect with an enterprise identity provider, required single sign-on and SCIM. Sign in with Google and GitHub stays free. This line gets the least objection from users, because a small team never needs the paid part.
+
+## License and builds
+
+The [Community license](../LICENSE) applies to the shared code. Each version gains an Apache 2.0 license two years after publication. The [Cloud code](../cloud/LICENSE) has separate terms. The CLI uses Apache 2.0.
+
+The default build includes Community. The Cloud build adds the code and migrations in `cloud/` when `GEARED_EDITION=cloud`.
 
 ## Open decisions
 
-- The mechanism that keeps Enterprise and Cloud code out of the Community build. The recommendation in `reports/Open source SaaS code separation.md`:
-  - One build variable, `GEARED_EDITION`, adds a separate directory (for example `saas/lib`) to `elixirc_paths`. Code reads it with `Application.compile_env`.
-  - One macro for edition-only code, used only in `router.ex` and `application.ex`.
-  - Behaviours for every other seam, for example `Geared.Entitlements`. The Community implementation allows everything.
-  - CI builds and tests both editions with all checks.
-  - No license key at first. The behaviours keep a license key or a private Hex package possible later.
 - The name of the SaaS billing unit. `Geared.Seats` already means the paid seats of each coding agent.
-- The license of the core and of the Enterprise and Cloud code. Enterprise and Cloud code uses a commercial license, and customers pay for it. There are two ways to ship it. A lawyer must decide the license text.
-  - Source available: the code is in the public repository, in its own directory, under a license that grants no rights without a paid key. Plausible (`extra/`), PostHog (`ee/`) and GitLab (`ee/`) do this. Customers can read and audit the code. One repository and one CI.
-  - Private: the code is in a private repository or a private Hex package, and only customers get it. Oban Pro, the Grafana Enterprise build and the Mattermost Enterprise build do this. Nobody outside can read it. Two repositories to keep in sync.
-- A contributor license agreement. If the core uses AGPL and Geared keeps Enterprise or Cloud code under another license, Geared needs the rights to every outside contribution. The agreement must be in place before the first outside pull request. A lawyer must decide this.
 - Whether the license key works offline. Self-hosted installs that cannot reach the internet need an offline key.
 - Whether Sign in with Google and GitHub need a public callback URL on self-hosted installs, and how the setup page explains this.

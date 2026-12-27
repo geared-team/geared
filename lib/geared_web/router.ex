@@ -10,12 +10,77 @@ defmodule GearedWeb.Router do
     plug :put_root_layout, html: {GearedWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+  end
+
+  pipeline :dashboard do
     plug :fetch_current_scope_for_user
+  end
+
+  if Application.compile_env(:geared, :cloud) do
+    post "/cloud/loops", GearedCloud.LoopsController, :create
+
+    scope "/setup" do
+      pipe_through [:browser, :dashboard, :require_authenticated_user]
+
+      live_session :organization_setup, on_mount: [{GearedWeb.UserAuth, :require_admin}] do
+        live "/organization", GearedCloud.OnboardingLive
+      end
+    end
+
+    scope "/github" do
+      pipe_through [:browser, :dashboard, :require_authenticated_user]
+      post "/install", GearedCloud.GitHubController, :start
+      get "/callback", GearedCloud.GitHubController, :callback
+      delete "/installation", GearedCloud.GitHubController, :disconnect
+    end
+
+    scope "/cloud" do
+      pipe_through :browser
+      get "/workos/invitation", GearedCloud.LoginController, :invitation
+      post "/workos", GearedCloud.LoginController, :workos
+      get "/workos/callback", GearedCloud.LoginController, :callback
+      get "/login", GearedCloud.LoginController, :show
+      post "/login", GearedCloud.LoginController, :create
+      post "/login/confirm", GearedCloud.LoginController, :redeem
+      delete "/logout", GearedCloud.LoginController, :delete
+      get "/member-invitation", GearedCloud.MemberInvitationController, :show
+      post "/member-invitation", GearedCloud.MemberInvitationController, :create
+      get "/invitation", GearedCloud.InvitationController, :show
+      post "/invitation", GearedCloud.InvitationController, :create
+    end
+
+    scope "/o" do
+      pipe_through :browser
+      get "/", GearedCloud.OrganizationController, :index
+      post "/:slug/invitations", GearedCloud.OrganizationController, :invite
+      post "/:slug/invitations/:id/resend", GearedCloud.OrganizationController, :resend
+      delete "/:slug/invitations/:id", GearedCloud.OrganizationController, :revoke
+      patch "/:slug/members/:id", GearedCloud.OrganizationController, :change_role
+      delete "/:slug/members/:id", GearedCloud.OrganizationController, :remove_member
+      post "/:slug/members/:id/transfer", GearedCloud.OrganizationController, :transfer_ownership
+      post "/:slug/open", GearedCloud.OrganizationController, :open
+      get "/:slug", GearedCloud.OrganizationController, :show
+    end
+
+    scope "/operator" do
+      pipe_through [:browser, :require_public_session, :dashboard, :require_authenticated_user]
+
+      live_session :operators,
+        on_mount: [
+          {GearedWeb.UserAuth, :public_only},
+          {GearedWeb.UserAuth, :require_authenticated},
+          {GearedCloud.OperatorAuth, :require_operator}
+        ] do
+        live "/operators", GearedCloud.OperatorsLive
+        live "/organizations", GearedCloud.OrganizationsLive
+        live "/requests", GearedCloud.RequestsLive
+      end
+    end
   end
 
   # Every page needs a login once the first person exists.
   scope "/", GearedWeb do
-    pipe_through [:browser, :require_authenticated_user]
+    pipe_through [:browser, :dashboard, :require_authenticated_user]
 
     live_session :pages, on_mount: [{GearedWeb.UserAuth, :require_authenticated}] do
       live "/", HomeLive
@@ -59,9 +124,13 @@ defmodule GearedWeb.Router do
       live "/admin/rollout", AdminLive, :rollout
       live "/settings", SettingsLive
       live "/settings/instance", InstanceLive, :general
-      live "/settings/system", InstanceLive, :system
       live "/settings/audit", InstanceLive, :audit
       live "/settings/integrations", IntegrationsLive
+    end
+
+    live_session :system,
+      on_mount: [{GearedWeb.UserAuth, :public_only}, {GearedWeb.UserAuth, :require_admin}] do
+      live "/settings/system", InstanceLive, :system
     end
 
     get "/review", ReviewController, :show
@@ -78,7 +147,7 @@ defmodule GearedWeb.Router do
   end
 
   scope "/", GearedWeb do
-    pipe_through [:browser]
+    pipe_through [:browser, :require_public_session, :dashboard]
 
     live_session :current_user, on_mount: [{GearedWeb.UserAuth, :mount_current_scope}] do
       live "/users/log-in", UserLive.Login, :new
@@ -86,11 +155,15 @@ defmodule GearedWeb.Router do
     end
 
     post "/users/log-in", UserSessionController, :create
-    delete "/users/log-out", UserSessionController, :delete
 
     get "/first-admin", FirstAdminController, :show
     get "/first-admin/:code", FirstAdminController, :new
     post "/first-admin/:code", FirstAdminController, :create
+  end
+
+  scope "/", GearedWeb do
+    pipe_through :browser
+    delete "/users/log-out", UserSessionController, :delete
   end
 
   # The client binaries and the install script, without a login.
@@ -126,7 +199,7 @@ defmodule GearedWeb.Router do
 
   if Application.compile_env(:geared, :dev_routes) do
     scope "/dev" do
-      pipe_through :browser
+      pipe_through [:browser, :require_public_session]
 
       forward "/mailbox", Plug.Swoosh.MailboxPreview
     end

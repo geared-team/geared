@@ -128,9 +128,12 @@ defmodule GearedWeb.DeliveryLive do
   @impl true
   def handle_event("sync", _params, socket) do
     task =
-      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn ->
-        Geared.Operations.exclusive(Geared.Outcomes.Scheduler, fn -> Geared.Outcomes.sync() end)
-      end)
+      Task.Supervisor.async_nolink(
+        Geared.TaskSupervisor,
+        Geared.Tenant.wrap(fn ->
+          Geared.Operations.exclusive(Geared.Outcomes.Scheduler, fn -> Geared.Outcomes.sync() end)
+        end)
+      )
 
     {:noreply, assign(socket, sync: task.ref, sync_result: nil)}
   end
@@ -202,6 +205,7 @@ defmodule GearedWeb.DeliveryLive do
       o: o,
       agents: data.agents,
       repos: o.rows |> Enum.map(& &1.repo) |> Enum.uniq() |> Enum.sort(),
+      breakdown: breakdown(rows, access, range.query["pr_cost"]),
       rows: rows,
       table: table,
       columns: columns(),
@@ -209,6 +213,14 @@ defmodule GearedWeb.DeliveryLive do
       merged: data.merged
     )
   end
+
+  defp breakdown(rows, %{visible: :all}, url) when is_binary(url) do
+    if row = Enum.find(rows, &(&1.url == url)) do
+      Outcomes.cost_breakdown(row)
+    end
+  end
+
+  defp breakdown(_, _, _), do: nil
 
   # The merged changes of the Delivered number, in the frame of the charts.
   defp merged(filters) do
@@ -442,6 +454,7 @@ defmodule GearedWeb.DeliveryLive do
           <p :if={@o.not_synced > 0} class="mb-3 text-sm text-muted-foreground">
             {@o.not_synced} pull requests have no GitHub data yet. Click "Sync with GitHub".
           </p>
+          <.cost_detail :if={@breakdown} detail={@breakdown} range={@range} />
           <div class="mb-3">
             <Table.tools
               for="pull-request-table"
@@ -501,7 +514,16 @@ defmodule GearedWeb.DeliveryLive do
                     {(row.pr && row.pr.deletions) || "–"}
                   </td>
                   <td data-summary class="py-2.5 text-right text-xs tabular-nums">
-                    {if row.cost, do: usd(row.cost), else: "–"}
+                    <.link
+                      :if={@access.visible == :all}
+                      id={"pr-cost-#{String.replace(row.repo, "/", "-")}-#{row.number}"}
+                      patch={Table.with_query(@range, pr_cost: row.url) <> "#pr-cost-detail"}
+                      aria-label={"Cost breakdown for #{row.repo}##{row.number}: #{usd(row.cost)}"}
+                      class="text-accent-ink underline underline-offset-4"
+                    >
+                      {usd(row.cost)}
+                    </.link>
+                    <span :if={@access.visible != :all}>{usd(row.cost)}</span>
                   </td>
                 </tr>
               </tbody>
@@ -610,6 +632,72 @@ defmodule GearedWeb.DeliveryLive do
     """
   end
 
+  defp cost_detail(assigns) do
+    ~H"""
+    <section id="pr-cost-detail" class="mb-4 scroll-mt-24 rounded-lg border border-border p-4 text-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="break-all font-semibold">
+          {@detail.row.repo}#{@detail.row.number} · {usd(@detail.row.cost)}
+        </h3>
+        <.link
+          id="close-pr-cost"
+          patch={Table.with_query(@range, pr_cost: nil) <> "#pull-request-table"}
+          class="text-accent-ink underline"
+        >Back to pull requests</.link>
+      </div>
+      <p class="mt-1 text-xs text-muted-foreground">
+        Each session contributes its full cost divided by all linked PRs, including those outside this period.
+        Prices can include estimates. Totals use unrounded amounts.
+      </p>
+      <div :if={@detail.agents != []} class="mt-3 grid gap-4 sm:grid-cols-2">
+        <div
+          :for={{label, rows} <- [{"Agent", @detail.agents}, {"Model", @detail.models}]}
+          id={"pr-cost-" <> String.downcase(label)}
+        >
+          <h4 class="font-medium">{label}</h4>
+          <dl>
+            <div :for={item <- rows} class="flex justify-between gap-2">
+              <dt class="min-w-0 break-all">
+                {if label == "Agent", do: agent_label(item.name), else: item.name || "Unknown model"}
+              </dt>
+              <dd class="shrink-0 tabular-nums">{usd(item.cost)}</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+      <div class="mt-2 divide-y divide-border">
+        <div :for={session <- @detail.sessions} class="py-3">
+          <div class="flex flex-wrap justify-between gap-2 font-medium">
+            <.link
+              navigate={~p"/sessions/#{session.id}?#{DateRange.query(@range)}"}
+              class="break-all text-accent-ink underline"
+            >
+              Session {session.id}
+            </.link>
+            <span class="tabular-nums">
+              <span :if={session.prs > 1} class="text-xs text-muted-foreground">1 of {session.prs} PRs · </span>
+              {usd(session.cost)}
+            </span>
+          </div>
+          <p :if={session.lines == []} class="mt-1 text-muted-foreground">
+            No model requests recorded.
+          </p>
+          <div
+            :for={line <- session.lines}
+            class="mt-1 flex justify-between gap-2 text-muted-foreground"
+          >
+            <span class="min-w-0 break-words">
+              {agent_label(line.agent)} · {line.model || "Unknown model"}
+              <span :if={line.missing > 0} class="text-xs"> · Unpriced requests: {line.missing}</span>
+            </span>
+            <span class="shrink-0 tabular-nums">{usd(line.cost)}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
   defp state_class("merged"), do: "bg-success/15 text-success"
   defp state_class("closed"), do: "bg-destructive/15 text-destructive"
   defp state_class(_), do: "bg-muted text-muted-foreground"
@@ -628,7 +716,11 @@ defmodule GearedWeb.DeliveryLive do
     do: "The cap of human pull requests for each sync left some out in #{Enum.join(repos, ", ")}."
 
   defp sync_errors([]), do: ""
-  defp sync_errors([{_url, :no_token} | _]), do: "No GitHub token. Set GEARED_GITHUB_TOKEN."
+
+  defp sync_errors([{_url, :no_token} | _]) do
+    GearedWeb.Answers.github_setup(Geared.Tenant.id())
+  end
+
   defp sync_errors(errors), do: "#{length(errors)} pull requests could not be read."
 
   defp dims, do: @dims

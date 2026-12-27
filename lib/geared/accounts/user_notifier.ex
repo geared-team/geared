@@ -6,6 +6,7 @@ defmodule Geared.Accounts.UserNotifier do
 
   import Swoosh.Email
 
+  require Ecto.Query
   alias Geared.{Analytics, Integrations, Mailer, Repo}
   alias Geared.Accounts.User
   alias GearedWeb.Emails
@@ -21,6 +22,15 @@ defmodule Geared.Accounts.UserNotifier do
 
       result ->
         result
+    end
+  end
+
+  def test_email(%User{email: email}) do
+    with {:ok, from, options} <- delivery(),
+         text = "Geared can send email from this server. You can now request a login link.",
+         {:ok, _} <-
+           deliver({from, options}, email, "Geared email test", nil, "<p>#{text}</p>", text) do
+      :ok
     end
   end
 
@@ -101,13 +111,12 @@ defmodule Geared.Accounts.UserNotifier do
   # login emails in one thread. Postgres converts the time, so Geared needs
   # no time zone database.
   defp now do
-    {:ok, time} =
-      Repo.transact(fn ->
-        Repo.query!("SELECT set_config('TimeZone', $1, true)", [Analytics.timezone()])
-        %{rows: [[time]]} = Repo.query!("SELECT to_char(now(), 'HH24:MI TZ')")
-        {:ok, time}
-      end)
-
-    time
+    Repo.one!(
+      Ecto.Query.from(zone in "pg_timezone_names",
+        where: zone.name == ^Analytics.timezone(),
+        select:
+          fragment("to_char(now() AT TIME ZONE ?, 'HH24:MI') || ' ' || ?", zone.name, zone.abbrev)
+      )
+    )
   end
 end

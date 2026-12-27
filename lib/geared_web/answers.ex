@@ -202,8 +202,14 @@ defmodule GearedWeb.Answers do
     )
   end
 
+  def github_setup(nil),
+    do: "Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged."
+
+  def github_setup(_organization),
+    do: "An admin can check the GitHub connection in Settings > Integrations."
+
   defp ratio(%{deliveries: 0}, _previous, %{github: :no_token}) do
-    answer("–", "Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged.")
+    answer("–", github_setup(Geared.Tenant.id()))
   end
 
   defp ratio(%{deliveries: 0}, _previous, %{github: :no_links}) do

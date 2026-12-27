@@ -191,12 +191,17 @@ defmodule GearedWeb.PeopleLive do
 
     # The per-person numbers and the previous window run next to the other
     # sections, so the page waits for the slowest part, not for the sum.
-    numbers = Task.async(fn -> People.numbers(filters) end)
-    previous = Task.async(fn -> PageAnswer.previous(filters, &Analytics.people(&1).active) end)
-    practices = Task.async(fn -> Practices.by_person(filters) end)
-    timeline = Task.async(fn -> if teams?, do: Timeline.teams(filters) end)
-    merged = Task.async(fn -> merged_lanes(filters) end)
-    week = Task.async(fn -> week_grid(filters) end)
+    numbers = Task.async(Geared.Tenant.wrap(fn -> People.numbers(filters) end))
+
+    previous =
+      Task.async(
+        Geared.Tenant.wrap(fn -> PageAnswer.previous(filters, &Analytics.people(&1).active) end)
+      )
+
+    practices = Task.async(Geared.Tenant.wrap(fn -> Practices.by_person(filters) end))
+    timeline = Task.async(Geared.Tenant.wrap(fn -> if teams?, do: Timeline.teams(filters) end))
+    merged = Task.async(Geared.Tenant.wrap(fn -> merged_lanes(filters) end))
+    week = Task.async(Geared.Tenant.wrap(fn -> week_grid(filters) end))
     p = Analytics.people(filters)
     adoption = Analytics.adoption(filters, for(r <- p.people, r.person, do: {r.person, r.team}))
     filter = people_filter(socket.assigns.params, filters, adoption)

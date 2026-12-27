@@ -1,7 +1,7 @@
 defmodule GearedWeb.ToolCharts do
   use GearedWeb, :html
 
-  alias Geared.{Analytics, Rollups}
+  alias Geared.Analytics
   alias Geared.Analytics.{Context, Health, Mcp, Skills}
   alias GearedWeb.Charts
 
@@ -120,15 +120,7 @@ defmodule GearedWeb.ToolCharts do
   end
 
   def load(id, filters, _) when id in ["T3", "T7"] do
-    # Use the same size precedence as Context.context_by_tool/1. Keep unsized calls in the denominator.
-    tools =
-      Rollups.all("session_hour_tools", filters, """
-      SELECT tool, sum(#{Mcp.calls_sql()}) AS calls,
-        sum(size_calls + CASE WHEN hooked THEN 0 ELSE result_calls END) AS sized,
-        sum(size_bytes + CASE WHEN hooked THEN 0 ELSE result_bytes END) AS bytes
-      FROM rows WHERE tool IS DISTINCT FROM 'Skill' GROUP BY tool
-      """)
-
+    tools = Context.tool_sizes(filters)
     skills = if id == "T7", do: skill_sizes(filters), else: []
 
     sources =
@@ -185,24 +177,8 @@ defmodule GearedWeb.ToolCharts do
 
   # Context.skills/1 reports a mean without the number of measured loads.
   defp skill_sizes(filters) do
-    rows =
-      Rollups.all("session_hour_tools", filters, """
-      SELECT session_id, skill, sum(calls) AS calls, sum(result_calls) AS results, sum(result_bytes) AS bytes
-      FROM rows WHERE tool = 'Skill' AND calls > 0 GROUP BY session_id, skill
-      """)
-
-    texts = Skills.session_text_bytes(Enum.map(rows, & &1.session_id))
-
-    for r <- rows do
-      result = if r.results > 0, do: div(r.bytes, r.results)
-      bytes = texts[{r.session_id, r.skill}] || Skills.result_text_bytes(result)
-      name = Geared.Ingest.Normalize.skill_name(r.skill)
-
-      source(1, name || "Unnamed skill", {:skill, name}, %{
-        calls: r.calls,
-        sized: if(bytes, do: r.calls, else: 0),
-        bytes: (bytes || 0) * r.calls
-      })
+    for r <- Context.skill_sizes(filters) do
+      source(1, r.name || "Unnamed skill", {:skill, r.name}, r)
     end
   end
 

@@ -15,6 +15,33 @@ defmodule GearedWeb.IntegrationsLiveTest do
     log_in_user(conn, user)
   end
 
+  if not Application.compile_env(:geared, :cloud) do
+    test "setup can skip mail and sends tests only to the current admin", %{conn: conn} do
+      conn = login(conn, "admin")
+      {:ok, setup, _} = live(conn, ~p"/settings/integrations?setup=1")
+      assert has_element?(setup, "#next-setup[href='/setup']")
+      refute has_element?(setup, "#github")
+      refute has_element?(setup, "#test-email")
+      {:ok, laptop, _} = live(conn, ~p"/setup")
+      assert has_element?(laptop, "#login-email-notice")
+
+      previous = Application.fetch_env!(:geared, Geared.Mailer)
+      on_exit(fn -> Application.put_env(:geared, Geared.Mailer, previous) end)
+
+      Application.put_env(
+        :geared,
+        Geared.Mailer,
+        Keyword.put(previous, :relay, "smtp.example.org")
+      )
+
+      {:ok, ready, _} = live(conn, ~p"/settings/integrations?setup=1")
+      ready |> element("#test-email") |> render_click(%{"to" => "other@example.org"})
+      assert_receive {:email, %{to: [{_, "viewer@example.com"}], subject: "Geared email test"}}
+      {:ok, laptop, _} = live(conn, ~p"/setup")
+      refute has_element?(laptop, "#login-email-notice")
+    end
+  end
+
   test "members cannot open the page", %{conn: conn} do
     assert {:error, {:redirect, %{to: "/"}}} =
              live(login(conn, "member"), ~p"/settings/integrations")

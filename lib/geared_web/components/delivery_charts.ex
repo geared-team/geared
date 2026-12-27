@@ -14,20 +14,7 @@ defmodule GearedWeb.DeliveryCharts do
   def load(id, filters, _params) when id in ["C7", "P4"] do
     buckets = Analytics.buckets(filters, "day")
 
-    spend =
-      Geared.Rollups.all(
-        "session_hours",
-        filters,
-        """
-        SELECT ((hour AT TIME ZONE 'UTC') AT TIME ZONE $9)::date AS day,
-          CASE WHEN sum(requests) = 0 THEN 0 ELSE sum(cost) END AS spend,
-          sum(priced) < sum(requests) AS incomplete
-        FROM rows WHERE events > 0 GROUP BY 1
-        """,
-        [Analytics.timezone()],
-        hours: true
-      )
-      |> Map.new(&{&1.day, &1})
+    spend = Overview.daily_spend(filters)
 
     merges =
       filters

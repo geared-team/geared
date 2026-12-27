@@ -1,8 +1,7 @@
 defmodule Geared.Outcomes.Scheduler do
   @moduledoc """
   Reads GitHub every hour, as the "Sync with GitHub" button of the
-  delivery page does: `Geared.Outcomes.sync/1`. It runs only with a GitHub
-  token.
+  delivery page does: `Geared.Outcomes.sync/1`. It runs when the organization configures a GitHub App or token.
 
   `config :geared, Geared.Outcomes.Scheduler, enabled: false` turns it off.
   `GEARED_GITHUB_SYNC=off` sets that, and the test configuration does it.
@@ -21,11 +20,8 @@ defmodule Geared.Outcomes.Scheduler do
       else: :ignore
   end
 
-  @doc "Whether the scheduled sync runs: it is not turned off and a GitHub token is set."
-  def run?(opts, token), do: Keyword.get(opts, :enabled, true) and is_binary(token)
-
   def last_run do
-    :ets.lookup_element(__MODULE__, :last_run, 2, :waiting)
+    :ets.lookup_element(__MODULE__, Geared.Tenant.id(), 2, :waiting)
   rescue
     ArgumentError ->
       if Application.get_env(:geared, __MODULE__, [])[:enabled] == false,
@@ -43,25 +39,26 @@ defmodule Geared.Outcomes.Scheduler do
 
   @impl true
   def handle_info(:tick, interval) do
-    try do
-      if run?([], Outcomes.GitHub.token()) do
-        Geared.Operations.exclusive(__MODULE__, fn ->
-          %{errors: errors} = result = Outcomes.sync()
-          record(length(errors))
-          result
-        end)
-      end
-    rescue
-      e ->
-        record(:failed)
-        Logger.error("Geared.Outcomes.Scheduler failed: #{Exception.message(e)}")
-    end
-
+    Geared.Tenant.each(&sync/0)
     Process.send_after(self(), :tick, interval)
     {:noreply, interval}
   end
 
+  defp sync do
+    if Geared.Integrations.github_configured?() do
+      Geared.Operations.exclusive(__MODULE__, fn ->
+        %{errors: errors} = result = Outcomes.sync()
+        record(length(errors))
+        result
+      end)
+    end
+  rescue
+    e ->
+      record(:failed)
+      Logger.error("Geared.Outcomes.Scheduler failed: #{Exception.message(e)}")
+  end
+
   defp record(result) do
-    :ets.insert(__MODULE__, {:last_run, {DateTime.utc_now(:second), result}})
+    :ets.insert(__MODULE__, {Geared.Tenant.id(), {DateTime.utc_now(:second), result}})
   end
 end

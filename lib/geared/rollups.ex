@@ -36,8 +36,10 @@ defmodule Geared.Rollups do
   the main session.
   """
 
+  import Ecto.Query
+  alias Geared.Rollups.{Queue, State}
   alias Geared.Repo
-  alias Geared.Activity.{Prices, SessionFacts}
+  alias Geared.Activity.{Event, MetricPoint, Prices, SessionFacts}
   alias Geared.Analytics.{Alerts, Attention, Health, Query, Savings}
 
   @session ~w(session_id root agent team person)
@@ -685,19 +687,24 @@ defmodule Geared.Rollups do
     refresh_turns(ids ++ Map.keys(turn_hours), boundaries, limit)
     refresh_savings(affected.(~w(request tool_result tool_size skill_list)), limit)
 
-    Repo.query!(
-      "UPDATE rollup_state SET refreshed_at = clock_timestamp() AT TIME ZONE 'UTC' WHERE id = 1"
-    )
+    State.mark_refreshed()
   end
 
   defp with_children([]), do: []
 
   defp with_children(ids) do
-    Repo.query!(
-      "SELECT DISTINCT unnest($1::text[]) UNION SELECT session_id FROM session_facts WHERE root = ANY($1)",
-      [ids]
-    ).rows
-    |> List.flatten()
+    children =
+      Repo.all(
+        from f in SessionFacts, where: f.root in ^ids, distinct: true, select: f.session_id
+      )
+
+    Enum.uniq(ids ++ children)
+  end
+
+  defp delete_from(table, ids, column, since, until \\ nil) do
+    rows = from r in table, where: r.session_id in ^ids and field(r, ^column) >= ^since
+    rows = if until, do: where(rows, [r], field(r, ^column) < ^until), else: rows
+    Repo.delete_all(rows)
   end
 
   defp refresh_hours(ids, since, until) do
@@ -706,20 +713,19 @@ defmodule Geared.Rollups do
     filter = "session_id = ANY($1) AND time >= $2 AND time < coalesce($3::timestamp, 'infinity')"
 
     for table <- ~w(session_hours session_hour_models session_hour_tools) do
-      Repo.query!(
-        "DELETE FROM #{table} WHERE session_id = ANY($1) AND hour >= $2 AND hour < coalesce($3::timestamp, 'infinity')",
-        params
-      )
-
+      delete_from(table, ids, :hour, since, until)
       insert(table, filter, params)
     end
   end
 
   # Always merge the complete day, including any hours before the retention limit.
   defp refresh_days(ids, since, until) do
-    Repo.query!(
-      "DELETE FROM session_days WHERE session_id = ANY($1) AND day >= $2 AND day < coalesce($3::date, 'infinity')",
-      [ids, DateTime.to_date(since), until && DateTime.to_date(until)]
+    delete_from(
+      "session_days",
+      ids,
+      :day,
+      DateTime.to_date(since),
+      until && DateTime.to_date(until)
     )
 
     Repo.query!(
@@ -731,16 +737,24 @@ defmodule Geared.Rollups do
   # Retention keeps the summaries but removes their raw rows. A later
   # change of owner must also move those older rows to the new owner.
   defp refresh_retained_owners(ids) do
+    owners =
+      from f in SessionFacts,
+        where: f.session_id in ^ids,
+        group_by: f.session_id,
+        select: %{
+          session_id: f.session_id,
+          person: coalesce(max(f.otel_person), max(f.person)),
+          team: coalesce(max(f.otel_team), max(f.team))
+        }
+
     for table <- @hour_tables ++ ~w(session_days session_turns session_spans session_savings) do
-      Repo.query!(
-        """
-        WITH f AS (#{SessionFacts.merged_sql("SELECT unnest($1::text[])")})
-        UPDATE #{table} s SET person = coalesce(f.otel_person, f.person), team = coalesce(f.otel_team, f.team)
-        FROM f WHERE f.session_id = s.session_id AND (s.person, s.team) IS DISTINCT FROM
-          (coalesce(f.otel_person, f.person), coalesce(f.otel_team, f.team))
-        """,
-        [ids]
+      from(s in table,
+        join: f in subquery(owners),
+        on: f.session_id == s.session_id,
+        where: fragment("(?, ?) IS DISTINCT FROM (?, ?)", s.person, s.team, f.person, f.team),
+        update: [set: [person: f.person, team: f.team]]
       )
+      |> Repo.update_all([])
     end
   end
 
@@ -757,7 +771,7 @@ defmodule Geared.Rollups do
     filter = "session_id = ANY($1) AND time >= $2"
 
     for table <- ~w(session_hour_decisions session_hour_prompts) do
-      Repo.query!("DELETE FROM #{table} WHERE session_id = ANY($1) AND hour >= $2", [ids, limit])
+      delete_from(table, ids, :hour, limit)
       insert(table, filter, [ids, limit])
     end
   end
@@ -802,10 +816,7 @@ defmodule Geared.Rollups do
     filter = "session_id = ANY($1) AND time >= $2"
 
     for {{first, changed}, batch} <- Enum.group_by(ids, &Map.get(checkpoints, &1, {limit, limit})) do
-      Repo.query!("DELETE FROM session_turns WHERE session_id = ANY($1) AND started_at >= $2", [
-        batch,
-        changed
-      ])
+      delete_from("session_turns", batch, :started_at, changed)
 
       Repo.query!(
         """
@@ -824,15 +835,12 @@ defmodule Geared.Rollups do
     # The limit cuts the spans: the stored part before it stays, and
     # the part from it comes again from the raw rows, so a span over
     # the limit does not overlap its new part.
-    Repo.query!(
-      "UPDATE session_spans SET ended_at = $2 WHERE session_id = ANY($1) AND started_at < $2 AND ended_at > $2",
-      [ids, limit]
+    from(s in "session_spans",
+      where: s.session_id in ^ids and s.started_at < ^limit and s.ended_at > ^limit
     )
+    |> Repo.update_all(set: [ended_at: limit])
 
-    Repo.query!("DELETE FROM session_spans WHERE session_id = ANY($1) AND started_at >= $2", [
-      ids,
-      limit
-    ])
+    delete_from("session_spans", ids, :started_at, limit)
 
     cols = columns("session_spans")
 
@@ -851,11 +859,7 @@ defmodule Geared.Rollups do
   defp refresh_savings([], _limit), do: :ok
 
   defp refresh_savings(ids, limit) do
-    Repo.query!("DELETE FROM session_savings WHERE session_id = ANY($1) AND hour >= $2", [
-      ids,
-      limit
-    ])
-
+    delete_from("session_savings", ids, :hour, limit)
     insert_savings(Savings.rows(ids, limit))
   end
 
@@ -895,45 +899,7 @@ defmodule Geared.Rollups do
   """
   def run(limit \\ 16) when is_integer(limit) and limit > 0 do
     locked(fn ->
-      # Older workers compact several hours into one dirty_since value. Treat
-      # their remaining entries as full refreshes during a rolling upgrade.
-      %{rows: rows} =
-        Repo.query!(
-          """
-          WITH pending AS (
-            SELECT session_id, min(id) AS first_id,
-              CASE WHEN bool_and(dirty_since IS NOT NULL) THEN min(dirty_since) END AS since
-            FROM rollup_queue GROUP BY session_id
-          ), batch AS (
-            SELECT session_id FROM (
-              SELECT session_id, first_id FROM pending
-              UNION ALL
-              (SELECT c.session_id, c.id FROM rollup_changes c
-               WHERE NOT EXISTS (SELECT FROM rollup_changes earlier
-                 WHERE earlier.session_id = c.session_id AND earlier.id < c.id)
-               ORDER BY c.id LIMIT $1)
-            ) q GROUP BY session_id ORDER BY min(first_id) LIMIT $1
-          ), compact AS (
-            UPDATE rollup_queue q SET dirty_since = p.since FROM pending p
-            WHERE q.id = p.first_id AND q.dirty_since IS DISTINCT FROM p.since
-              AND q.session_id NOT IN (SELECT session_id FROM batch)
-          ), full_rows AS (
-            DELETE FROM rollup_queue q USING pending p
-            WHERE q.session_id = p.session_id
-              AND (q.id <> p.first_id OR q.session_id IN (SELECT session_id FROM batch))
-            RETURNING q.session_id
-          ), changes AS (
-            DELETE FROM rollup_changes WHERE session_id IN (SELECT session_id FROM batch)
-            RETURNING session_id, hour, kinds
-          )
-          SELECT DISTINCT session_id, NULL::timestamp, NULL::text[] FROM full_rows JOIN batch USING (session_id)
-          UNION ALL
-          SELECT session_id, hour, coalesce(array_agg(DISTINCT kind) FILTER (WHERE kind IS NOT NULL), ARRAY[]::text[])
-          FROM changes LEFT JOIN LATERAL unnest(kinds) kind ON true GROUP BY session_id, hour
-          """,
-          [limit]
-        )
-
+      rows = Queue.take(limit)
       refresh_batch(rows)
       rows |> Enum.uniq_by(&hd/1) |> length()
     end) || 0
@@ -947,24 +913,12 @@ defmodule Geared.Rollups do
     locked(fn ->
       fingerprint = Prices.fingerprint()
 
-      case Repo.query!("SELECT prices FROM rollup_state WHERE id = 1").rows do
-        [[^fingerprint]] ->
-          0
-
-        _ ->
-          %{num_rows: count} =
-            Repo.query!(
-              """
-              INSERT INTO rollup_queue (session_id)
-              SELECT DISTINCT session_id FROM session_hours
-              WHERE estimated_cost > 0 OR priced < requests
-              """,
-              [],
-              timeout: :infinity
-            )
-
-          Repo.query!("UPDATE rollup_state SET prices = $1 WHERE id = 1", [fingerprint])
-          count
+      if Repo.one!(select(State.current(), [s], s.prices)) == fingerprint do
+        0
+      else
+        count = Queue.enqueue_unpriced()
+        Repo.update_all(State.current(), set: [prices: fingerprint])
+        count
       end
     end)
   end
@@ -979,9 +933,9 @@ defmodule Geared.Rollups do
   def version, do: @version
 
   def ready_for_reports? do
-    Repo.query!("SELECT version, backfill_before FROM rollup_state WHERE id = 1").rows == [
-      [@version, nil]
-    ]
+    Repo.exists?(
+      from s in State.current(), where: s.version == @version and is_nil(s.backfill_before)
+    )
   end
 
   @doc """
@@ -990,11 +944,11 @@ defmodule Geared.Rollups do
   """
   def upgrade do
     locked(fn ->
-      %{rows: [[stored]]} = Repo.query!("SELECT version FROM rollup_state WHERE id = 1")
+      stored = Repo.one!(select(State.current(), [s], s.version))
 
       if stored < @version do
         rebuild(stored, @version)
-        Repo.query!("UPDATE rollup_state SET version = $1 WHERE id = 1", [@version])
+        Repo.update_all(State.current(), set: [version: @version])
         true
       else
         false
@@ -1005,7 +959,7 @@ defmodule Geared.Rollups do
   # Stored turns retain the actions and waits even after raw events expire.
   defp rebuild(1, 2) do
     cols = Enum.join(columns("session_spans"), ", ")
-    Repo.query!("DELETE FROM session_spans", [], timeout: :infinity)
+    Repo.delete_all("session_spans", timeout: :infinity)
 
     Repo.query!(
       "INSERT INTO session_spans (#{cols}) #{spans("SELECT * FROM session_turns")}",
@@ -1014,11 +968,14 @@ defmodule Geared.Rollups do
     )
   end
 
-  defp rebuild(_, _) do
-    Repo.query!("""
-    UPDATE rollup_state SET backfill_before = date_trunc('hour', now() AT TIME ZONE 'UTC') + interval '1 hour'
-    WHERE id = 1 AND (EXISTS (SELECT 1 FROM events) OR EXISTS (SELECT 1 FROM metric_points))
-    """)
+  defp rebuild(_, _), do: State.restart_backfill()
+
+  # Public migrations use 4242001. Negative keys keep tenant locks separate.
+  @public_lock 4_242_001
+  if Application.compile_env(:geared, :cloud) do
+    defp lock_key, do: if(id = Geared.Tenant.id(), do: -id, else: @public_lock)
+  else
+    defp lock_key, do: @public_lock
   end
 
   # Runs `fun` in a transaction that holds the rollup lock, so only one
@@ -1028,8 +985,11 @@ defmodule Geared.Rollups do
     {:ok, result} =
       Repo.transaction(
         fn ->
-          %{rows: [[locked]]} = Repo.query!("SELECT pg_try_advisory_xact_lock(4242001)")
-          if locked, do: fun.()
+          lock =
+            from s in State.current(),
+              select: fragment("pg_try_advisory_xact_lock(?)", ^lock_key())
+
+          if Repo.one!(lock), do: fun.()
         end,
         timeout: :infinity
       )
@@ -1046,39 +1006,28 @@ defmodule Geared.Rollups do
   @doc "Build the hourly signals once for installations that already have data."
   def initialize_signals do
     locked(fn ->
-      if Repo.query!("SELECT signals_ready FROM rollup_state WHERE id = 1").rows == [[false]] do
-        ids = Repo.query!(@signal_sessions, [], timeout: :infinity).rows |> List.flatten()
-        refresh_signals(ids, retention_limit(), nil)
-        Repo.query!("UPDATE rollup_state SET signals_ready = true WHERE id = 1")
+      unless Repo.one!(select(State.current(), [s], s.signals_ready)) do
+        refresh_signals(raw_sessions(true), retention_limit(), nil)
+        Repo.update_all(State.current(), set: [signals_ready: true])
       end
     end)
   end
 
-  @doc "Record each affected UTC hour. Changes to session facts require a full refresh."
-  def enqueue_inserted(rows, changed) do
-    enqueue(changed)
-    full = MapSet.new(changed)
+  defp raw_sessions(window) do
+    sessions = fn schema ->
+      from r in schema, where: not is_nil(r.session_id), where: ^window, select: r.session_id
+    end
 
-    rows
-    |> Enum.reject(&(is_nil(&1.session_id) or MapSet.member?(full, &1.session_id)))
-    |> Enum.group_by(&{&1.session_id, floor_hour(&1.time)}, &Map.get(&1, :kind))
-    |> Enum.map(fn {{id, hour}, kinds} ->
-      %{session_id: id, hour: DateTime.to_naive(hour), kinds: Enum.uniq(kinds) -- [nil]}
-    end)
-    |> Enum.chunk_every(10000)
-    |> Enum.each(&Repo.insert_all("rollup_changes", &1))
+    sessions.(Event)
+    |> union(^sessions.(MetricPoint))
+    |> Repo.all(timeout: :infinity)
   end
+
+  @doc "Record each affected UTC hour. Changes to session facts require a full refresh."
+  defdelegate enqueue_inserted(rows, changed), to: Queue
 
   @doc "The last completed batch and whether any refresh is pending."
-  def status do
-    %{rows: [[at, pending]]} =
-      Repo.query!("""
-      SELECT refreshed_at, NOT signals_ready OR backfill_before IS NOT NULL OR EXISTS (SELECT FROM rollup_queue) OR EXISTS (SELECT FROM rollup_changes)
-      FROM rollup_state WHERE id = 1
-      """)
-
-    %{refreshed_at: at && DateTime.from_naive!(at, "Etc/UTC"), pending?: pending}
-  end
+  defdelegate status(), to: State
 
   @doc "Session IDs without usable signal summaries."
   def unbuilt_sessions do
@@ -1091,25 +1040,13 @@ defmodule Geared.Rollups do
   end
 
   @doc "Requests a full rebuild of the sessions and their threads."
-  def enqueue([]), do: :ok
-
-  def enqueue(session_ids) do
-    Repo.query!("INSERT INTO rollup_queue (session_id) SELECT DISTINCT unnest($1::text[])", [
-      Enum.uniq(session_ids)
-    ])
-
-    :ok
-  end
+  defdelegate enqueue(session_ids), to: Queue
 
   ## Backfill
 
   @doc "The time before which the backfill did not build the history yet, or nil when it is done."
   def backfill_before do
-    case Repo.query!("SELECT backfill_before FROM rollup_state WHERE id = 1").rows do
-      [[%NaiveDateTime{} = t]] -> DateTime.from_naive!(t, "Etc/UTC")
-      [[%DateTime{} = t]] -> t
-      _ -> nil
-    end
+    Repo.one(select(State.current(), [s], s.backfill_before))
   end
 
   def backfilled?, do: backfill_before() == nil
@@ -1132,29 +1069,14 @@ defmodule Geared.Rollups do
       before ->
         since = DateTime.add(before, -step)
 
-        %{rows: rows} =
-          Repo.query!(
-            "SELECT session_id FROM events WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL UNION SELECT session_id FROM metric_points WHERE time >= $1 AND time < $2 AND session_id IS NOT NULL",
-            [since, before],
-            timeout: :infinity
-          )
-
-        ids = Enum.map(rows, &hd/1)
+        ids = raw_sessions(dynamic([r], r.time >= ^since and r.time < ^before))
 
         # Facts that rows of an older release wrote during the deploy lack
         # the newer columns.
         SessionFacts.refresh(ids)
         refresh(ids)
 
-        %{rows: [[older]]} =
-          Repo.query!(
-            "SELECT EXISTS (SELECT 1 FROM events WHERE time < $1) OR EXISTS (SELECT 1 FROM metric_points WHERE time < $1)",
-            [since]
-          )
-
-        next = if older, do: since
-        Repo.query!("UPDATE rollup_state SET backfill_before = $1 WHERE id = 1", [next])
-        if older, do: :more, else: :done
+        State.advance_backfill(since)
     end
   end
 
@@ -1382,6 +1304,28 @@ defmodule Geared.Rollups do
   def session_costs([], _column), do: %{}
 
   def session_costs(ids, column) when column in ~w(cost estimated_cost) do
+    session_totals(ids, "session_hours", column)
+    |> Map.new(fn [id, cost] -> {id, cost} end)
+  end
+
+  def session_model_costs(ids) do
+    session_totals(ids, "session_hour_models", "cost")
+    |> Enum.map(fn [id, agent, model, cost, missing] ->
+      %{id: id, agent: agent, model: model, cost: cost, missing: missing}
+    end)
+  end
+
+  defp session_totals(ids, table, column) do
+    {keys, fields, extra, having} =
+      case table do
+        "session_hours" ->
+          {"root", "root", "", "HAVING sum(cost) IS NOT NULL"}
+
+        "session_hour_models" ->
+          {"root, agent, model", "root, agent, model, requests, priced",
+           ", sum(requests - priced)::bigint", ""}
+      end
+
     raw =
       if backfilled?(),
         do: invalidated(),
@@ -1393,18 +1337,17 @@ defmodule Geared.Rollups do
         SELECT unnest($1::text[]) AS session_id
         UNION SELECT session_id FROM session_facts WHERE root = ANY($1)
       ), u AS (#{raw})
-      SELECT root, sum(cost) FROM (
-        SELECT root, #{column} AS cost FROM session_hours
+      SELECT #{keys}, sum(cost)#{extra} FROM (
+        SELECT #{fields}, #{column} AS cost FROM #{table}
         WHERE session_id IN (SELECT session_id FROM t) AND session_id NOT IN (SELECT session_id FROM u)
         UNION ALL
-        SELECT root, #{column} AS cost FROM (#{build("session_hours", "session_id IN (SELECT session_id FROM t) AND session_id = ANY(ARRAY(SELECT session_id FROM u))")}) b(#{Enum.join(columns("session_hours"), ", ")})
+        SELECT #{fields}, #{column} AS cost FROM (#{build(table, "session_id IN (SELECT session_id FROM t) AND session_id = ANY(ARRAY(SELECT session_id FROM u))")}) b(#{Enum.join(columns(table), ", ")})
       ) c
       WHERE root = ANY($1)
-      GROUP BY root HAVING sum(cost) IS NOT NULL
+      GROUP BY #{keys} #{having}
       """,
       [ids]
     ).rows
-    |> Map.new(fn [id, cost] -> {id, cost} end)
   end
 
   @doc """

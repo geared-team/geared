@@ -259,8 +259,142 @@ defmodule GearedWeb.HealthLiveTest do
     assert has_element?(health, "#health-devices", "CLI 1.2.3")
     refute has_element?(health, "#health-devices", "CLI 4.5.6")
     refute has_element?(health, "#health-devices", "private-mac")
+    {:ok, setup, _} = live(conn, ~p"/setup")
+    assert has_element?(setup, "#setup-devices", "work-mac")
+    refute has_element?(setup, "#setup-devices", "private-mac")
+    refute has_element?(setup, "#setup-devices", "4.5.6")
+
     {:ok, session, _} = live(conn, ~p"/sessions/own-device")
     assert has_element?(session, "#session-devices", id)
     assert has_element?(session, "#session-devices", "work-mac")
+  end
+
+  test "only the matching session supplies telemetry even when installations share a host", %{
+    conn: conn
+  } do
+    paired = String.duplicate("a", 32)
+    missing = String.duplicate("b", 32)
+    now = System.os_time(:millisecond)
+
+    for {session, id} <- [{"bo-1", paired}, {"other", missing}] do
+      Ingest.hook(
+        %{"session_id" => session, "hook_event_name" => "Stop"},
+        %{
+          "x-geared-agent" => "claude_code",
+          "x-geared-device-id" => id,
+          "x-geared-hostname" => "shared",
+          "x-geared-time" => to_string(now - 600_000),
+          "x-geared-last-error" => "HTTP 401",
+          "x-geared-error-time" => to_string(now - 500_000)
+        },
+        %{"user.email" => "bo@example.com"}
+      )
+    end
+
+    {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/data-health")
+    first = ~s(#health-devices [data-installation="#{paired}"])
+    second = ~s(#health-devices [data-installation="#{missing}"])
+    assert has_element?(view, first, "Check the ingest token")
+    assert has_element?(view, first, "10 min after")
+    refute has_element?(view, first <> " a")
+    assert has_element?(view, second <> ~s( a[href="/setup/more#claude-settings"]))
+  end
+
+  test "a host name alone does not identify a CLI and OpenCode needs no telemetry exporter", %{
+    conn: conn
+  } do
+    Ingest.hook(
+      %{"session_id" => "plugin", "hook_event_name" => "Stop"},
+      %{"x-geared-agent" => "opencode", "x-geared-hostname" => "shared"}
+    )
+
+    {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/data-health")
+    assert has_element?(view, "#health-devices article", "Host name only")
+    refute has_element?(view, "#health-devices article[data-installation]")
+    refute has_element?(view, "#health-devices article a")
+  end
+
+  test "Setup updates the session finding when a hook without a host arrives", %{conn: conn} do
+    member = user_fixture(email: "setup-owner@example.com")
+    {:ok, view, _} = live(log_in_user(conn, member), ~p"/setup")
+    refute has_element?(view, "#setup-devices article")
+
+    Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                %{
+                  "timeUnixNano" => to_string(System.os_time(:nanosecond) - 60_000_000_000),
+                  "body" => %{"stringValue" => "claude_code.api_request"},
+                  "attributes" =>
+                    for {key, value} <- [
+                          {"session.id", "setup-test"},
+                          {"host.name", "desktop"},
+                          {"user.email", member.email}
+                        ] do
+                      %{"key" => key, "value" => %{"stringValue" => value}}
+                    end
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    })
+
+    send(view.pid, {:ingested, "otel"})
+    link = ~s(#setup-devices article a[href="/setup/more#claude-hooks"])
+    assert has_element?(view, link)
+
+    Ingest.hook(
+      %{"session_id" => "setup-test", "hook_event_name" => "Stop"},
+      %{"x-geared-agent" => "claude_code"},
+      %{"user.email" => member.email}
+    )
+
+    send(view.pid, {:ingested, "hook"})
+    assert has_element?(view, "#setup-devices article", "desktop")
+    refute has_element?(view, link)
+  end
+
+  test "only a CLI older than the bundled version gets an update instruction" do
+    Ingest.hook(
+      %{"session_id" => "version-check", "hook_event_name" => "Stop"},
+      %{
+        "x-geared-agent" => "codex",
+        "x-geared-device-id" => String.duplicate("c", 32),
+        "x-geared-client-version" => "1.9.0"
+      }
+    )
+
+    now = DateTime.utc_now()
+
+    [device] =
+      Geared.Activity.SessionDevices.health(%{
+        teams: :all,
+        since: DateTime.add(now, -60),
+        until: now
+      })
+
+    for {bundled, finding} <- [
+          {"v1.10.0", "Run geared update"},
+          {"1.9.0", "Matches"},
+          {"1.8.0", "Newer"},
+          {nil, "No bundled CLI"}
+        ] do
+      panel =
+        render_component(&GearedWeb.DeviceDiagnostics.panel/1,
+          id: "health-devices",
+          devices: [device],
+          cli_version: bundled
+        )
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+
+      assert panel =~ finding
+      if bundled != "v1.10.0", do: refute(panel =~ "geared update")
+    end
   end
 end

@@ -45,7 +45,7 @@ defmodule Geared.Operations.History do
           from r in "maintenance_runs", where: r.finished_at < ^DateTime.add(now, -30, :day)
         )
 
-        Local.disk(System.get_env("GEARED_DATA_DIR", "."))
+        if is_nil(Geared.Tenant.id()), do: Local.disk(System.get_env("GEARED_DATA_DIR", "."))
       end
 
     Repo.insert_all("maintenance_runs", [

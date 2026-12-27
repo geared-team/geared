@@ -11,7 +11,8 @@ primary_region = "iad"
 kill_signal = "SIGTERM"
 kill_timeout = 60
 
-[build]
+[build.args]
+  GEARED_EDITION = "cloud"
 
 # A concurrent index build scans all of events, which can take longer than
 # the default limit of 5 minutes for the release command.

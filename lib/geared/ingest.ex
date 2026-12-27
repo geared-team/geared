@@ -24,7 +24,7 @@ defmodule Geared.Ingest do
   """
 
   require Logger
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query
 
   alias Geared.{Activity, Repo}
   alias Geared.Activity.{Event, MetricPoint}
@@ -525,8 +525,6 @@ defmodule Geared.Ingest do
   # The attributes of the token win over the attributes that the client sent.
   defp stamp(row, stamp), do: update_in(row.attributes, &Map.merge(&1, stamp))
 
-  @allowed_sql "SELECT coalesce(jsonb_object_agg(key, value), '{}') FROM jsonb_each(attributes) WHERE key = ANY($1)"
-
   @doc """
   Removes from old rows and payloads what Geared no longer stores: the
   attributes that are not on the allowlist, and the error message of
@@ -535,65 +533,75 @@ defmodule Geared.Ingest do
   each table. A second run changes nothing.
   """
   def prune_stored(batch \\ 10_000) do
-    keys = Attributes.keys()
-
     %{
-      events:
-        prune_rows("events", batch, fn from, to ->
-          Repo.query!(
-            """
-            UPDATE events SET
-              attributes = (#{@allowed_sql}),
-              data = CASE WHEN kind = 'api_error' THEN data - 'error' ELSE data END
-            WHERE id > $2 AND id <= $3
-              AND (EXISTS (SELECT 1 FROM jsonb_object_keys(attributes) k WHERE k <> ALL($1))
-                OR (kind = 'api_error' AND data ? 'error'))
-            """,
-            [keys, from, to],
-            log: false
-          ).num_rows
-        end),
-      metric_points:
-        prune_rows("metric_points", batch, fn from, to ->
-          Repo.query!(
-            """
-            UPDATE metric_points SET attributes = (#{@allowed_sql})
-            WHERE id > $2 AND id <= $3
-              AND EXISTS (SELECT 1 FROM jsonb_object_keys(attributes) k WHERE k <> ALL($1))
-            """,
-            [keys, from, to],
-            log: false
-          ).num_rows
-        end),
-      otlp_payloads:
-        prune_rows("otlp_payloads", max(div(batch, 10), 1), fn from, to ->
-          Repo.query!(
-            "SELECT id, signal, body FROM otlp_payloads WHERE id > $1 AND id <= $2",
-            [from, to],
-            log: false
-          ).rows
-          |> Enum.count(fn [id, signal, body] ->
-            scrubbed = scrub(signal, body)
-
-            scrubbed != body and
-              Repo.query!("UPDATE otlp_payloads SET body = $2 WHERE id = $1", [id, scrubbed],
-                log: false
-              ).num_rows == 1
-          end)
-        end)
+      events: prune_rows(Event, batch),
+      metric_points: prune_rows(MetricPoint, batch),
+      otlp_payloads: prune_rows(Payload, max(div(batch, 10), 1))
     }
   end
 
-  # Calls `fun` with each range of `batch` IDs of `table`, and sums the
-  # results.
-  defp prune_rows(table, batch, fun) do
-    %{rows: [[first, last]]} =
-      Repo.query!("SELECT coalesce(min(id), 1) - 1, coalesce(max(id), 0) FROM #{table}")
+  defp prune_rows(schema, batch) do
+    {first, last} = Repo.one(from r in schema, select: {min(r.id), max(r.id)})
 
-    first
-    |> Stream.iterate(&(&1 + batch))
-    |> Stream.take_while(&(&1 < last))
-    |> Enum.sum_by(&fun.(&1, &1 + batch))
+    (first || 1)..(last || 0)//batch
+    |> Enum.sum_by(fn start ->
+      rows = from r in schema, where: r.id >= ^start and r.id < ^(start + batch)
+      prune_batch(schema, rows)
+    end)
+  end
+
+  defp prune_batch(Payload, rows) do
+    rows
+    |> select([p], {p.id, p.signal, p.body})
+    |> Repo.all(log: false)
+    |> Enum.sum_by(fn {id, signal, body} ->
+      scrubbed = scrub(signal, body)
+
+      if scrubbed == body do
+        0
+      else
+        payload = from p in Payload, where: p.id == ^id
+        {count, _} = Repo.update_all(payload, [set: [body: scrubbed]], log: false)
+        count
+      end
+    end)
+  end
+
+  defp prune_batch(schema, rows) do
+    keys = Attributes.keys()
+    private = dynamic([r], fragment("? - ?::text[] <> '{}'::jsonb", r.attributes, ^keys))
+
+    allowed =
+      dynamic(
+        [r],
+        fragment(
+          "? - ARRAY(SELECT jsonb_object_keys(? - ?::text[]))",
+          r.attributes,
+          r.attributes,
+          ^keys
+        )
+      )
+
+    {changed, fields} =
+      case schema do
+        Event ->
+          error =
+            dynamic([e], e.kind == "api_error" and fragment("jsonb_exists(?, 'error')", e.data))
+
+          data =
+            dynamic(
+              [e],
+              fragment("CASE WHEN ? THEN ? - 'error' ELSE ? END", ^error, e.data, e.data)
+            )
+
+          {dynamic(^private or ^error), [attributes: allowed, data: data]}
+
+        MetricPoint ->
+          {private, [attributes: allowed]}
+      end
+
+    {count, _} = Repo.update_all(where(rows, ^changed), [set: fields], log: false)
+    count
   end
 
   @doc """

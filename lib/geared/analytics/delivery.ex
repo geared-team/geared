@@ -319,4 +319,40 @@ defmodule Geared.Analytics.Delivery do
     |> Repo.all()
     |> Map.new(&{&1.url, &1})
   end
+
+  @doc "The roots with a merged pull request on any thread, and the sessions with a commit."
+  def session_outcomes(ids) do
+    facts = from s in Geared.Activity.SessionFacts, where: s.session_id in ^ids
+    first = Repo.aggregate(facts, :min, :first_at)
+    committed = Repo.all(from s in facts, where: s.committed, select: s.session_id)
+
+    delivered =
+      if first do
+        roots =
+          from r in fragment("SELECT unnest(?::text[]) AS id", ^ids),
+            select: %{id: r.id, root: r.id}
+
+        threads =
+          from s in Geared.Activity.SessionFacts,
+            where: s.root in ^ids,
+            select: %{id: s.session_id, root: s.root}
+
+        sessions = union_all(roots, ^threads)
+
+        Repo.all(
+          from s in subquery(sessions),
+            join: e in Event,
+            on: e.session_id == s.id,
+            join: p in PullRequest,
+            on: p.url == fragment("?->>'url'", e.data),
+            where: e.kind == "pull_request" and e.time >= ^first and p.state == "merged",
+            distinct: true,
+            select: s.root
+        )
+      else
+        []
+      end
+
+    {MapSet.new(delivered), MapSet.new(committed)}
+  end
 end

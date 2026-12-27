@@ -29,6 +29,24 @@ defmodule GearedWeb.UserAuth do
   # the reissuing of tokens completely.
   @session_reissue_age_in_days 7
 
+  if Application.compile_env(:geared, :cloud) do
+    defguardp organization_session?(session)
+              when is_map_key(session, "tenant_id") or is_map_key(session, "cloud_session")
+
+    defp logout_redirect(%{"workos_sid" => sid}),
+      do: [external: GearedCloud.WorkOS.logout_url(sid)]
+
+    defp logout_redirect(%{"cloud_session" => _}), do: [to: "/cloud/login"]
+    defp logout_redirect(_), do: [to: ~p"/"]
+
+    defp logout_cloud(session), do: GearedCloud.Login.logout(session)
+    defp activate_operator(user), do: GearedCloud.Operator.activate(user)
+  else
+    defp logout_redirect(_), do: [to: ~p"/"]
+    defp logout_cloud(_), do: :ok
+    defp activate_operator(_user), do: :ok
+  end
+
   @doc """
   Logs the user in.
 
@@ -36,6 +54,7 @@ defmodule GearedWeb.UserAuth do
   or falls back to the `signed_in_path/1`.
   """
   def log_in_user(conn, user, params \\ %{}) do
+    activate_operator(user)
     user_return_to = get_session(conn, :user_return_to)
 
     conn
@@ -44,12 +63,25 @@ defmodule GearedWeb.UserAuth do
     |> redirect(to: user_return_to || signed_in_path(conn))
   end
 
+  if Application.compile_env(:geared, :cloud) do
+    def login_cloud(conn, session) do
+      logout_cloud(get_session(conn, :cloud_session))
+
+      conn
+      |> renew_session(nil)
+      |> delete_resp_cookie(@remember_me_cookie, @remember_me_options)
+      |> put_session(:cloud_session, session)
+    end
+  end
+
   @doc """
   Logs the user out.
 
   It clears all session data for safety. See renew_session.
   """
   def log_out_user(conn) do
+    destination = logout_redirect(get_session(conn))
+    logout_cloud(get_session(conn, :cloud_session))
     user_token = get_session(conn, :user_token)
     user_token && Accounts.delete_user_session_token(user_token)
 
@@ -60,7 +92,7 @@ defmodule GearedWeb.UserAuth do
     conn
     |> renew_session(nil)
     |> delete_resp_cookie(@remember_me_cookie, @remember_me_options)
-    |> redirect(to: ~p"/")
+    |> redirect(destination)
   end
 
   @doc """
@@ -69,6 +101,27 @@ defmodule GearedWeb.UserAuth do
   Will reissue the session token if it is older than the configured age.
   """
   def fetch_current_scope_for_user(conn, _opts) do
+    fetch_scope(conn, get_session(conn))
+  end
+
+  if Application.compile_env(:geared, :cloud) do
+    def require_public_session(conn, _) do
+      if organization_session?(get_session(conn)),
+        do: conn |> redirect(to: "/o") |> halt(),
+        else: conn
+    end
+
+    defp fetch_scope(conn, session) when organization_session?(session) do
+      case GearedCloud.BrowserAuth.scope(session) do
+        nil -> conn |> redirect(to: "/o") |> halt()
+        scope -> assign(conn, :current_scope, scope)
+      end
+    end
+  else
+    def require_public_session(conn, _), do: conn
+  end
+
+  defp fetch_scope(conn, _session) do
     with {token, conn} <- ensure_user_token(conn),
          {user, token_inserted_at} <- Accounts.get_user_by_session_token(token) do
       conn
@@ -187,6 +240,8 @@ defmodule GearedWeb.UserAuth do
 
   ## `on_mount` arguments
 
+    * `:public_only` - Keeps organization sessions out of platform pages.
+
     * `:mount_current_scope` - Assigns current_scope to socket assigns, or
       nil when nobody is logged in.
 
@@ -200,26 +255,53 @@ defmodule GearedWeb.UserAuth do
       home page when the person is not an admin or a lead. These pages show
       team views, as the people page does for admins and leads.
   """
-  def on_mount(:mount_current_scope, _params, session, socket) do
-    {:cont, mount_current_scope(socket, session)}
-  end
+  def on_mount(stage, params, session, socket)
 
-  def on_mount(:require_authenticated, _params, session, socket) do
-    socket = mount_current_scope(socket, session)
+  if Application.compile_env(:geared, :cloud) do
+    def on_mount(:public_only, _, session, socket) when organization_session?(session),
+      do: {:halt, Phoenix.LiveView.redirect(socket, to: "/o")}
 
-    if socket.assigns.current_scope do
-      {:cont, socket}
-    else
-      {path, message} = anonymous_redirect()
+    def on_mount(:require_authenticated, _, session, socket)
+        when organization_session?(session) do
+      case GearedCloud.BrowserAuth.scope(session) do
+        nil ->
+          {:halt, Phoenix.LiveView.redirect(socket, to: "/o")}
 
-      socket =
-        socket
-        |> Phoenix.LiveView.put_flash(:error, message)
-        |> Phoenix.LiveView.redirect(to: path)
+        scope ->
+          check = fn socket ->
+            case GearedCloud.BrowserAuth.scope(session) do
+              ^scope -> {:cont, socket}
+              _ -> {:halt, Phoenix.LiveView.redirect(socket, to: "/o")}
+            end
+          end
 
-      {:halt, socket}
+          check_callback = fn _, _, socket -> check.(socket) end
+
+          socket =
+            socket
+            |> Phoenix.Component.assign(:current_scope, scope)
+            |> Phoenix.LiveView.attach_hook(:membership, :handle_event, check_callback)
+            |> Phoenix.LiveView.attach_hook(:membership, :handle_params, check_callback)
+            |> Phoenix.LiveView.attach_hook(:membership, :handle_async, check_callback)
+            |> Phoenix.LiveView.attach_hook(:membership, :handle_info, fn _, socket ->
+              check.(socket)
+            end)
+
+          {:cont, socket}
+      end
     end
   end
+
+  def on_mount(:public_only, _, _, socket), do: {:cont, socket}
+
+  def on_mount(:mount_current_scope, params, session, socket) do
+    with {:cont, socket} <- on_mount(:public_only, params, session, socket) do
+      {:cont, mount_current_scope(socket, session)}
+    end
+  end
+
+  def on_mount(:require_authenticated, _, session, socket),
+    do: mount_authenticated(socket, session)
 
   def on_mount(:require_admin, params, session, socket) do
     case on_mount(:require_authenticated, params, session, socket) do
@@ -256,6 +338,23 @@ defmodule GearedWeb.UserAuth do
 
       halt ->
         halt
+    end
+  end
+
+  defp mount_authenticated(socket, session) do
+    socket = mount_current_scope(socket, session)
+
+    if socket.assigns.current_scope do
+      {:cont, socket}
+    else
+      {path, message} = anonymous_redirect()
+
+      socket =
+        socket
+        |> Phoenix.LiveView.put_flash(:error, message)
+        |> Phoenix.LiveView.redirect(to: path)
+
+      {:halt, socket}
     end
   end
 

@@ -6,9 +6,14 @@ defmodule GearedWeb.IntegrationController do
   def create(conn, %{"smtp_secret" => params}), do: save(conn, :smtp, params)
 
   defp save(conn, service, params) do
+    path =
+      if service == :smtp and conn.query_params["setup"] == "1",
+        do: ~p"/settings/integrations?setup=1",
+        else: ~p"/settings/integrations"
+
     case Geared.Integrations.save(conn.assigns.current_scope.user, service, params) do
       {:ok, action} ->
-        conn |> put_flash(:info, action <> ".") |> redirect(to: ~p"/settings/integrations")
+        conn |> put_flash(:info, action <> ".") |> redirect(to: path)
 
       {:error, :forbidden} ->
         send_resp(conn, 403, "")
@@ -16,7 +21,7 @@ defmodule GearedWeb.IntegrationController do
       {:error, _} ->
         conn
         |> put_flash(:error, "Check the values and enter all required fields again.")
-        |> redirect(to: ~p"/settings/integrations")
+        |> redirect(to: path)
     end
   end
 end

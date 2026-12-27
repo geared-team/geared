@@ -3,8 +3,7 @@ defmodule Geared.Notify.Digest do
   The weekly digest of one team, or of the whole org when the team is nil.
   It follows the home page for the last 7 days:
 
-  1. The three totals, Delivered,
-     Spend and Human time, with their change from the 7 days before.
+  1. Delivered, Spend, Human time and Agent time, with their changes from the 7 days before.
   2. The ratios on one line: changes per human hour and cost per change,
      with their base counts.
   3. The focus findings of the home page (`Geared.Analytics.Trim.focus/1`),
@@ -23,7 +22,7 @@ defmodule Geared.Notify.Digest do
   alias Geared.Analytics.Trim
   alias GearedWeb.{DateRange, Metrics, PageAnswer, Review}
 
-  @totals [:deliveries, :spend, :human_hours]
+  @totals [:deliveries, :spend, :human_hours, :agent_time]
   @ratios [:lines_merged, :leverage, :cost_per_change]
 
   @doc "The digest as plain data."
@@ -65,7 +64,8 @@ defmodule Geared.Notify.Digest do
       totals:
         for m <- @totals do
           c = cells[m]
-          Map.merge(c, %{name: Metrics.name(m), value: Review.big(m, c)})
+          value = if is_nil(c.raw), do: "No data", else: Review.big(m, c)
+          Map.merge(c, %{name: Metrics.name(m), value: value})
         end,
       ratios:
         for(m <- @ratios, cells[m].value != "–", do: Map.put(cells[m], :name, Metrics.name(m))),

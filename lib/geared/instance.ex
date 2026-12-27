@@ -21,7 +21,7 @@ defmodule Geared.Instance do
   # settings on a running server, never a test sandbox's transaction.
   defp current do
     if Application.get_env(:geared, :boot_steps, true) do
-      :persistent_term.get(__MODULE__, nil) || refresh()
+      :persistent_term.get({__MODULE__, Geared.Tenant.id()}, nil) || refresh()
     else
       %__MODULE__{}
     end
@@ -29,7 +29,7 @@ defmodule Geared.Instance do
 
   defp refresh do
     row = setting()
-    :persistent_term.put(__MODULE__, row)
+    :persistent_term.put({__MODULE__, Geared.Tenant.id()}, row)
     row
   end
 
@@ -71,7 +71,7 @@ defmodule Geared.Instance do
     |> validate_address(:ingest_url)
     |> validate_change(:timezone, fn key, zone ->
       if byte_size(zone) <= 100 and not String.contains?(zone, <<0>>) and
-           Repo.query!("SELECT 1 FROM pg_timezone_names WHERE name = $1", [zone]).num_rows == 1,
+           Repo.exists?(from z in "pg_timezone_names", where: z.name == ^zone),
          do: [],
          else: [{key, "Use a time zone such as America/Sao_Paulo."}]
     end)

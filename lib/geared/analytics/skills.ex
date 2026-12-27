@@ -33,8 +33,8 @@ defmodule Geared.Analytics.Skills do
 
   import Ecto.Query
   alias Geared.{Repo, Rollups}
-  alias Geared.Activity.{Prices, SessionFacts}
-  alias Geared.Analytics.{Context, Query}
+  alias Geared.Activity.Prices
+  alias Geared.Analytics.{Context, Query, SessionScope}
   alias Geared.Ingest.Normalize
   alias Geared.Outcomes.PullRequest
 
@@ -159,44 +159,65 @@ defmodule Geared.Analytics.Skills do
   most session starts.
   """
   def installed(filters) do
-    teams = Query.team_keys(filters)
+    [keys, names] = Query.team_name_params(filters)
 
-    Repo.query!(
-      """
-      WITH c AS MATERIALIZED (
-        SELECT session_id, time, list FROM session_skills WHERE time >= $1 AND time < $2
-      ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")}),
-      g AS (
-        SELECT #{Query.team_name_sql("coalesce(f.otel_team, f.team)")} AS team,
-          coalesce(f.otel_person, f.person) AS person,
-          c.list, min(c.time) AS first, max(c.time) AS last
-        FROM c JOIN f USING (session_id) #{Query.team_name_join("coalesce(f.otel_team, f.team)", 5)}
-        WHERE f.agent = 'claude_code' AND ($7::text IS NULL OR f.agent = $7)
-          AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
-          AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
-        GROUP BY 1, 2, 3
-      ), l AS (
-        SELECT DISTINCT ON (list) list, skills FROM session_skills
-        WHERE time >= $1 AND time < $2 AND list IN (SELECT list FROM g)
-      )
-      SELECT team, person, s->>'name', s->>'scope', s->>'folder', min(first), max(last)
-      FROM g JOIN l USING (list) LEFT JOIN LATERAL jsonb_array_elements(l.skills) s ON true
-      GROUP BY 1, 2, 3, 4, 5
-      """,
-      [filters.since, filters.until, teams, filters[:person]] ++
-        Query.team_name_params(filters) ++ [filters[:agent]]
-    ).rows
-    |> Enum.map(fn [team, person, name, scope, folder, first, last] ->
-      %{
-        team: team,
-        person: person,
-        name: name,
-        scope: scope,
-        folder: folder,
-        first: utc(first),
-        last: utc(last)
+    groups =
+      from [c, f] in SessionScope.join_facts(skill_lists(filters), filters),
+        left_join:
+          n in fragment(
+            "SELECT * FROM unnest(?::text[], ?::text[]) AS t(key, name)",
+            ^keys,
+            ^names
+          ),
+        on: n.key == fragment("lower(?)", coalesce(f.otel_team, f.team)),
+        where: f.agent == "claude_code",
+        group_by: [
+          coalesce(n.name, coalesce(f.otel_team, f.team)),
+          coalesce(f.otel_person, f.person),
+          c.list
+        ],
+        select: %{
+          team: coalesce(n.name, coalesce(f.otel_team, f.team)),
+          person: coalesce(f.otel_person, f.person),
+          list: c.list,
+          first: min(c.time),
+          last: max(c.time)
+        }
+
+    from(g in "skill_groups",
+      join: l in subquery(list_contents(filters, "skill_groups")),
+      on: l.list == g.list,
+      left_lateral_join: s in fragment("jsonb_array_elements(?)", l.skills),
+      on: true,
+      group_by: [g.team, g.person, selected_as(:name), selected_as(:scope), selected_as(:folder)],
+      select: %{
+        team: g.team,
+        person: g.person,
+        name: selected_as(fragment("?->>'name'", s.value), :name),
+        scope: selected_as(fragment("?->>'scope'", s.value), :scope),
+        folder: selected_as(fragment("?->>'folder'", s.value), :folder),
+        first: type(min(g.first), :utc_datetime_usec),
+        last: type(max(g.last), :utc_datetime_usec)
       }
-    end)
+    )
+    |> with_cte("skill_groups", as: ^groups)
+    |> Repo.all()
+  end
+
+  defp skill_lists(filters) do
+    from l in "session_skills",
+      where: l.time >= ^filters.since and l.time < ^filters.until,
+      select: %{session_id: l.session_id, time: l.time, list: l.list}
+  end
+
+  defp list_contents(filters, source) do
+    lists = from k in source, select: k.list
+
+    from l in "session_skills",
+      where: l.time >= ^filters.since and l.time < ^filters.until,
+      where: l.list in subquery(lists),
+      distinct: l.list,
+      select: %{list: l.list, skills: l.skills}
   end
 
   defp long(filters), do: %{filters | since: DateTime.add(filters.until, -@weeks * @week)}
@@ -473,37 +494,46 @@ defmodule Geared.Analytics.Skills do
   # `ids`, and in the latest list of each person in `people` that has the
   # skill, from the #{@weeks} weeks before the end of the window.
   defp text_bytes(filters, ids, people) do
-    Repo.query!(
-      """
-      WITH k AS MATERIALIZED (
-        SELECT session_id, time, list FROM session_skills WHERE time >= $1 AND time < $2
-      ), f AS (#{SessionFacts.merged_sql("SELECT session_id FROM k")}),
-      keys AS (
-        (SELECT DISTINCT ON (session_id) 'session' AS kind, session_id AS key, list, time FROM k
-          WHERE session_id = ANY($3) ORDER BY session_id, time DESC)
-        UNION ALL
-        SELECT 'person', coalesce(f.otel_person, f.person), k.list, max(k.time) FROM k JOIN f USING (session_id)
-        WHERE coalesce(f.otel_person, f.person) = ANY($4) GROUP BY 2, 3
-      ), l AS (
-        SELECT DISTINCT ON (list) list, skills FROM session_skills
-        WHERE time >= $1 AND time < $2 AND list IN (SELECT list FROM keys)
-      )
-      SELECT DISTINCT ON (keys.kind, keys.key, e->>'name') keys.kind, keys.key, e->>'name',
-        (e->>'body_bytes')::bigint
-      FROM keys JOIN l USING (list) CROSS JOIN LATERAL jsonb_array_elements(l.skills) e
-      WHERE e ? 'body_bytes'
-      ORDER BY keys.kind, keys.key, e->>'name', keys.time DESC
-      """,
-      [
-        DateTime.add(filters.until, -@weeks * @week),
-        filters.until,
-        ids,
-        people |> Enum.reject(&is_nil/1) |> Enum.uniq()
-      ]
-    ).rows
-    |> Map.new(fn [kind, key, name, bytes] ->
-      {{kind, key, name}, bytes}
-    end)
+    filters = long(filters)
+    people = people(people)
+
+    by_person =
+      from k in "skill_lists",
+        join: f in subquery(SessionScope.merged_facts("skill_lists")),
+        on: f.session_id == k.session_id,
+        where: coalesce(f.otel_person, f.person) in ^people,
+        group_by: [coalesce(f.otel_person, f.person), k.list],
+        select: %{
+          kind: "person",
+          key: coalesce(f.otel_person, f.person),
+          list: k.list,
+          time: max(k.time)
+        }
+
+    latest =
+      from k in "skill_lists",
+        where: k.session_id in ^ids,
+        distinct: k.session_id,
+        order_by: [desc: k.time],
+        select: %{kind: "session", key: k.session_id, list: k.list, time: k.time}
+
+    keys = from k in subquery(latest), select: k, union_all: ^by_person
+
+    from(k in "skill_keys",
+      join: l in subquery(list_contents(filters, "skill_keys")),
+      on: l.list == k.list,
+      cross_lateral_join: e in fragment("jsonb_array_elements(?)", l.skills),
+      where: fragment("? \\? 'body_bytes'", e.value),
+      distinct: [k.kind, k.key, fragment("?->>'name'", e.value)],
+      order_by: [desc: k.time],
+      select:
+        {{k.kind, k.key, fragment("?->>'name'", e.value)},
+         fragment("(?->>'body_bytes')::bigint", e.value)}
+    )
+    |> with_cte("skill_lists", as: ^skill_lists(filters), materialized: true)
+    |> with_cte("skill_keys", as: ^keys)
+    |> Repo.all()
+    |> Map.new()
   end
 
   @doc """
@@ -515,19 +545,23 @@ defmodule Geared.Analytics.Skills do
   def session_text_bytes([]), do: %{}
 
   def session_text_bytes(ids) do
-    Repo.query!(
-      """
-      WITH l AS (
-        SELECT DISTINCT ON (session_id) session_id, skills FROM session_skills
-        WHERE session_id = ANY($1) ORDER BY session_id, time DESC
-      )
-      SELECT DISTINCT ON (l.session_id, e->>'name') l.session_id, e->>'name', (e->>'body_bytes')::bigint
-      FROM l CROSS JOIN LATERAL jsonb_array_elements(l.skills) e
-      WHERE e ? 'body_bytes'
-      """,
-      [Enum.uniq(ids)]
-    ).rows
-    |> Map.new(fn [id, name, bytes] -> {{id, name}, bytes} end)
+    latest =
+      from l in "session_skills",
+        where: l.session_id in ^Enum.uniq(ids),
+        distinct: l.session_id,
+        order_by: [desc: l.time],
+        select: %{session_id: l.session_id, skills: l.skills}
+
+    from(l in subquery(latest),
+      cross_lateral_join: e in fragment("jsonb_array_elements(?)", l.skills),
+      where: fragment("? \\? 'body_bytes'", e.value),
+      distinct: [l.session_id, fragment("?->>'name'", e.value)],
+      select:
+        {{l.session_id, fragment("?->>'name'", e.value)},
+         fragment("(?->>'body_bytes')::bigint", e.value)}
+    )
+    |> Repo.all()
+    |> Map.new()
   end
 
   @doc """

@@ -26,9 +26,10 @@ defmodule Geared.Analytics.Plugins do
     end of the window, or from the start of a longer window.
   """
 
+  import Ecto.Query
   alias Geared.{Repo, Rollups}
-  alias Geared.Activity.SessionFacts
-  alias Geared.Analytics.{Mcp, Query, Skills}
+  alias Geared.Activity.Event
+  alias Geared.Analytics.{Mcp, SessionScope, Skills}
 
   @weeks 13
   @day 86_400
@@ -86,23 +87,23 @@ defmodule Geared.Analytics.Plugins do
     %{filters | since: Enum.max([filters.since, weeks], DateTime)}
   end
 
-  defp lists_sql do
-    """
-    SELECT session_id, data->'plugins' AS list FROM events
-    WHERE kind = 'session_config' AND agent = 'claude_code' AND data ? 'plugins'
-      AND time >= $1 AND time < $2
-    """
+  defp lists(filters) do
+    from e in Event,
+      where:
+        e.kind == "session_config" and e.agent == "claude_code" and
+          fragment("? \\? 'plugins'", e.data),
+      where: e.time >= ^filters.since and e.time < ^filters.until,
+      select: %{session_id: e.session_id, list: e.data["plugins"]}
   end
 
-  # The plugin keys in the lists of all people, for the links by name.
   defp names(filters) do
-    %{since: since, until: until} = scan(filters)
-
-    Repo.query!(
-      "SELECT DISTINCT p FROM (#{lists_sql()}) c, jsonb_array_elements_text(c.list) p ORDER BY 1",
-      [since, until]
-    ).rows
-    |> Enum.map(&hd/1)
+    from(c in subquery(lists(scan(filters))),
+      cross_lateral_join: p in fragment("jsonb_array_elements_text(?)", c.list),
+      distinct: true,
+      order_by: p.value,
+      select: p.value
+    )
+    |> Repo.all()
   end
 
   @doc """
@@ -113,19 +114,12 @@ defmodule Geared.Analytics.Plugins do
   def installed(filters) do
     filters = scan(filters)
 
-    Repo.query!(
-      """
-      WITH c AS MATERIALIZED (#{lists_sql()}),
-      f AS (#{SessionFacts.merged_sql("SELECT session_id FROM c")})
-      SELECT DISTINCT coalesce(f.otel_person, f.person), p
-      FROM c JOIN f USING (session_id) LEFT JOIN LATERAL jsonb_array_elements_text(c.list) p ON true
-      WHERE ($5::text IS NULL OR f.agent = $5)
-        AND ($3::text[] IS NULL OR lower(coalesce(f.otel_team, f.team)) = ANY($3))
-        AND ($4::text IS NULL OR coalesce(f.otel_person, f.person) = $4)
-      """,
-      [filters.since, filters.until, Query.team_keys(filters), filters[:person], filters[:agent]]
-    ).rows
-    |> Enum.map(fn [person, plugin] -> %{person: person, plugin: plugin} end)
+    lists(filters)
+    |> SessionScope.join_facts(filters)
+    |> join(:left_lateral, [c], p in fragment("jsonb_array_elements_text(?)", c.list), on: true)
+    |> distinct(true)
+    |> select([_, f, p], %{person: coalesce(f.otel_person, f.person), plugin: p.value})
+    |> Repo.all()
   end
 
   # The uses of the plugins in `names`: one row for each plugin, person and
@@ -179,16 +173,20 @@ defmodule Geared.Analytics.Plugins do
   defp listed_skills(filters) do
     %{since: since, until: until} = scan(filters)
 
-    Repo.query!(
-      """
-      SELECT DISTINCT s->>'name'
-      FROM (SELECT DISTINCT ON (list) skills FROM session_skills WHERE time >= $1 AND time < $2) l,
-        jsonb_array_elements(l.skills) s
-      WHERE s->>'scope' = 'plugin'
-      """,
-      [since, until]
-    ).rows
-    |> MapSet.new(&hd/1)
+    lists =
+      from l in "session_skills",
+        where: l.time >= ^since and l.time < ^until,
+        distinct: l.list,
+        select: %{skills: l.skills}
+
+    from(l in subquery(lists),
+      cross_lateral_join: s in fragment("jsonb_array_elements(?)", l.skills),
+      where: fragment("?->>'scope'", s.value) == "plugin",
+      distinct: true,
+      select: fragment("?->>'name'", s.value)
+    )
+    |> Repo.all()
+    |> MapSet.new()
   end
 
   # The plugins with a skill in a skill list or an MCP server in a list of

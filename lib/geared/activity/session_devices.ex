@@ -3,7 +3,8 @@ defmodule Geared.Activity.SessionDevices do
   The latest event and receipt per session, agent and source. Host names
   can change or repeat. Only a CLI installation ID identifies an installation.
   """
-  alias Geared.Activity.{Event, SessionFacts}
+  import Ecto.Query
+  alias Geared.Activity.{Event, MetricPoint, SessionFacts}
   alias Geared.Analytics.Query
   alias Geared.Repo
 
@@ -46,44 +47,77 @@ defmodule Geared.Activity.SessionDevices do
   end
 
   def for_session(ids) do
-    Repo.query!(
-      """
-      SELECT DISTINCT hostname, CASE WHEN device_key NOT LIKE 'host:%' THEN device_key END AS device_id
-      FROM session_devices WHERE session_id = ANY($1)
-      ORDER BY 1, 2
-      """,
-      [ids]
-    ).rows
+    from(d in "session_devices",
+      where: d.session_id in ^ids,
+      distinct: true,
+      select: [
+        d.hostname,
+        selected_as(
+          fragment("CASE WHEN ? NOT LIKE 'host:%' THEN ? END", d.device_key, d.device_key),
+          :device_id
+        )
+      ],
+      order_by: [d.hostname, selected_as(:device_id)]
+    )
+    |> Repo.all()
   end
 
-  def health(filters) do
+  def health(filters, limit \\ nil) do
     access =
       if filters[:person] do
         candidates = "SELECT session_id FROM facts WHERE coalesce(otel_person, person) = $5"
         "AND d.session_id NOT IN (#{Query.conflicting_sessions_sql(candidates, "$5")})"
       end
 
-    Repo.query!(
-      """
-      WITH devices AS (
-        SELECT * FROM session_devices WHERE time >= $1 AND time < $2 AND ($3::text IS NULL OR agent = $3)
-      ), facts AS (#{SessionFacts.merged_sql("SELECT session_id FROM devices")})
-      SELECT d.agent, d.source, d.device_key,
-        (array_agg(d.hostname ORDER BY d.time DESC) FILTER (WHERE d.hostname IS NOT NULL))[1],
-        (array_agg(d.client_version ORDER BY d.time DESC))[1],
-        max(d.time), max(d.received_at),
-        (array_agg(d.error_code ORDER BY d.error_at DESC NULLS LAST))[1], max(d.error_at)
-      FROM devices d JOIN facts f USING(session_id)
-      WHERE ($4::text[] IS NULL OR lower(coalesce(f.otel_team,f.team)) = ANY($4))
-        AND ($5::text IS NULL OR coalesce(f.otel_person,f.person) = $5)
-        #{access}
-      GROUP BY 1,2,3 ORDER BY max(d.received_at) DESC, 1,2,3
-      """,
-      [filters.since, filters.until, filters[:agent], Query.team_keys(filters), filters[:person]]
-    ).rows
-    |> Enum.map(fn [agent, source, key, host, version, time, received, error, error_at] ->
+    rows =
+      Repo.query!(
+        """
+        WITH devices AS (
+          SELECT * FROM session_devices WHERE time >= $1 AND time < $2 AND ($3::text IS NULL OR agent = $3)
+        ), facts AS (#{SessionFacts.merged_sql("SELECT session_id FROM devices")})
+          SELECT d.agent, d.source, d.device_key,
+            (array_agg(d.hostname ORDER BY d.time DESC, d.received_at DESC, d.id DESC)
+              FILTER (WHERE d.hostname IS NOT NULL))[1] AS hostname,
+            (array_agg(d.client_version ORDER BY d.time DESC, d.received_at DESC, d.id DESC))[1] AS version,
+            max(d.time) AS time, max(d.received_at) AS received,
+            (array_agg(d.error_code ORDER BY d.error_at DESC NULLS LAST))[1] AS error,
+            max(d.error_at) AS error_at,
+            (array_agg(d.session_id ORDER BY d.time DESC, d.received_at DESC, d.id DESC))[1] AS session_id
+          FROM devices d JOIN facts f USING(session_id)
+          WHERE ($4::text[] IS NULL OR lower(coalesce(f.otel_team,f.team)) = ANY($4))
+            AND ($5::text IS NULL OR coalesce(f.otel_person,f.person) = $5)
+            #{access}
+          GROUP BY 1,2,3 ORDER BY received DESC, 1,2,3 LIMIT $6
+        """,
+        [
+          filters.since,
+          filters.until,
+          filters[:agent],
+          Query.team_keys(filters),
+          filters[:person],
+          limit
+        ]
+      ).rows
+
+    signals = signals(Enum.map(rows, &List.last/1), filters)
+
+    Enum.map(rows, fn [
+                        agent,
+                        source,
+                        key,
+                        host,
+                        version,
+                        time,
+                        received,
+                        error,
+                        error_at,
+                        session
+                      ] ->
+      other = if source == "hook", do: "otel", else: "hook"
+
       %{
         agent: agent,
+        paired?: MapSet.member?(signals, {session, agent, other}),
         source: source,
         id: unless(String.starts_with?(key, "host:"), do: key),
         hostname: host,
@@ -94,5 +128,19 @@ defmodule Geared.Activity.SessionDevices do
         error_at: error_at
       }
     end)
+  end
+
+  defp signals([], _filters), do: MapSet.new()
+
+  defp signals(ids, filters) do
+    events = signals_query(Event, ids, filters)
+    metrics = signals_query(MetricPoint, ids, filters)
+    events |> union(^metrics) |> Repo.all() |> MapSet.new()
+  end
+
+  defp signals_query(schema, ids, filters) do
+    from e in schema,
+      where: e.session_id in ^ids and e.time >= ^filters.since and e.time < ^filters.until,
+      select: {e.session_id, e.agent, e.source}
   end
 end

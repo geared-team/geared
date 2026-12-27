@@ -21,15 +21,14 @@ defmodule Geared.Analytics.Configs do
     ids = Enum.uniq(ids)
 
     skills =
-      Repo.query!(
-        """
-        SELECT DISTINCT ON (session_id) session_id,
-          ARRAY(SELECT s->>'name' FROM jsonb_array_elements(skills) s ORDER BY 1)
-        FROM session_skills WHERE session_id = ANY($1) ORDER BY session_id, time DESC
-        """,
-        [ids]
-      ).rows
-      |> Map.new(fn [id, names] -> {id, names} end)
+      from(s in "session_skills",
+        where: s.session_id in ^ids,
+        distinct: s.session_id,
+        order_by: [s.session_id, desc: s.time],
+        select: {s.session_id, s.skills}
+      )
+      |> Repo.all()
+      |> Map.new(fn {id, list} -> {id, list |> Enum.map(& &1["name"]) |> Enum.sort()} end)
 
     names = fn
       nil -> nil

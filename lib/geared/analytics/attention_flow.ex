@@ -57,7 +57,10 @@ defmodule Geared.Analytics.AttentionFlow do
   def flow(filters) do
     %{sessions: sessions} = read = read(filters)
     turns = Enum.sum_by(sessions, fn s -> Enum.count(s.turns, & &1.grp) end)
-    {delivered, committed} = sessions |> Enum.map(& &1.sid) |> outcomes()
+
+    {delivered, committed} =
+      sessions |> Enum.map(& &1.sid) |> Geared.Analytics.Delivery.session_outcomes()
+
     seconds = sweep(sessions)
     chart = chart(seconds, delivered, committed)
 
@@ -188,44 +191,6 @@ defmodule Geared.Analytics.AttentionFlow do
       autonomous_seconds: seconds,
       waits: %{flagged: waits, idle: idle}
     }
-  end
-
-  # The sessions in `ids` with a delivery at any time: a merged agent pull
-  # request through any link of the session or of its Codex threads. And
-  # the sessions with a commit. No row of a session is older
-  # than its first time, so the links come from that time on (as in
-  # `Geared.Analytics.Query.of_sessions/2`).
-  defp outcomes(ids) do
-    %{rows: [[first]]} =
-      Geared.Repo.query!(
-        "SELECT min(first_at) FROM session_facts WHERE session_id = ANY($1)",
-        [ids]
-      )
-
-    %{rows: rows} =
-      Geared.Repo.query!(
-        """
-        WITH ids AS (
-          SELECT unnest($1::text[]) AS sid, unnest($1::text[]) AS root
-          UNION
-          SELECT session_id, root FROM session_facts WHERE root = ANY($1)
-        )
-        SELECT DISTINCT session_id, false
-        FROM session_facts WHERE session_id = ANY($1) AND committed
-        UNION
-        SELECT l.root, true
-        FROM (
-          SELECT DISTINCT ids.root, e.data->>'url' AS url
-          FROM events e JOIN ids ON ids.sid = e.session_id
-          WHERE e.kind = 'pull_request' AND e.time >= $2
-        ) l
-        JOIN pull_requests p ON p.url = l.url AND p.state = 'merged'
-        """,
-        [ids, first]
-      )
-
-    {delivered, committed} = Enum.split_with(rows, &List.last/1)
-    {MapSet.new(delivered, &hd/1), MapSet.new(committed, &hd/1)}
   end
 
   @doc """
