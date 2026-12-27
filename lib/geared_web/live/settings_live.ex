@@ -54,6 +54,7 @@ defmodule GearedWeb.SettingsLive do
   def handle_event("save_retention", %{"retention" => params}, socket) do
     case Retention.save_setting(params) do
       {:ok, _setting} ->
+        Geared.Instance.audit(socket.assigns.current_scope.user, "Changed data retention")
         {:noreply, socket |> put_flash(:info, "Saved the retention setting.") |> retention_form()}
 
       {:error, changeset} ->
@@ -70,6 +71,11 @@ defmodule GearedWeb.SettingsLive do
   def handle_event("save", %{"setting" => params}, socket) do
     case Notify.save_setting(params) do
       {:ok, setting} ->
+        Geared.Instance.audit(
+          socket.assigns.current_scope.user,
+          "Changed budget or Slack settings"
+        )
+
         {:noreply,
          socket
          |> put_flash(:info, "Saved the setting for #{label(setting.team)}.")
@@ -95,6 +101,7 @@ defmodule GearedWeb.SettingsLive do
 
   def handle_event("remove_webhook", %{"team" => team}, socket) do
     {:ok, _} = team |> blank() |> Notify.get_setting() |> Notify.remove_webhook()
+    Geared.Instance.audit(socket.assigns.current_scope.user, "Removed a Slack webhook")
 
     {:noreply,
      socket |> put_flash(:info, "Removed the webhook of #{label(blank(team))}.") |> load()}
@@ -198,6 +205,7 @@ defmodule GearedWeb.SettingsLive do
           </.button>
         </:actions>
       </.page_header>
+      <Layouts.settings_tabs :if={@current_scope.user} active={:settings} />
 
       <details id="settings-rules" class="max-w-2xl text-sm text-muted-foreground">
         <summary class="cursor-pointer hover:text-foreground">

@@ -52,10 +52,16 @@ defmodule GearedWeb.Router do
       live "/practices", PracticesLive
     end
 
+    post "/settings/integrations", IntegrationController, :create
+
     live_session :admin, on_mount: [{GearedWeb.UserAuth, :require_admin}] do
       live "/admin", AdminLive, :people
       live "/admin/rollout", AdminLive, :rollout
       live "/settings", SettingsLive
+      live "/settings/instance", InstanceLive, :general
+      live "/settings/system", InstanceLive, :system
+      live "/settings/audit", InstanceLive, :audit
+      live "/settings/integrations", IntegrationsLive
     end
 
     get "/review", ReviewController, :show
@@ -82,12 +88,15 @@ defmodule GearedWeb.Router do
     post "/users/log-in", UserSessionController, :create
     delete "/users/log-out", UserSessionController, :delete
 
+    get "/first-admin", FirstAdminController, :show
     get "/first-admin/:code", FirstAdminController, :new
     post "/first-admin/:code", FirstAdminController, :create
   end
 
   # The client binaries and the install script, without a login.
   scope "/", GearedWeb do
+    get "/healthz", ProbeController, :live
+    get "/readyz", ProbeController, :ready
     get "/install.sh", ClientController, :install
     get "/client/latest.json", ClientController, :latest_json
     get "/client/:file", ClientController, :file
@@ -96,6 +105,13 @@ defmodule GearedWeb.Router do
   # Agents send data with an ingest token, not a browser session.
   pipeline :ingest do
     plug GearedWeb.IngestAuth
+
+    plug Plug.Parsers,
+      parsers: [:json],
+      pass: ["*/*"],
+      json_decoder: Phoenix.json_library(),
+      body_reader: {GearedWeb.BodyReader, :read_body, []},
+      length: 64_000_000
   end
 
   scope "/v1", GearedWeb do

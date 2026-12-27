@@ -1,29 +1,12 @@
 defmodule Geared.Ingest.Buffer do
   @moduledoc """
-  Holds the prepared OTLP bodies and hook calls of the endpoints
-  (`Geared.Ingest.prepare/3` and `Geared.Ingest.prepare_hook/3`) in memory
-  and stores them in batches (`Geared.Ingest.store/1`), so a request does
-  not wait for the database.
+  Batches prepared OTLP payloads and hook calls. Each caller waits for
+  its own transaction. A timeout or a buffer crash leaves the outcome
+  unknown, so the sender can retry.
 
-  - A flush runs every second, or as soon as the buffer holds 1,000 rows.
-    It runs in a task, so the buffer takes new bodies while it stores.
-  - A flush that fails keeps its bodies, and the next flush tries them
-    again. The bodies wait in memory while the database is slow or down.
-    A body that Postgres refuses with a transient error gets
-    `max_tries` tries (`Geared.Ingest.store/2`), so it cannot block the
-    bodies behind it.
-  - The buffer holds at most 50,000 rows. When it is full, `push/2` returns
-    `{:error, :full}` and the endpoint answers 503 with `Retry-After`, so
-    the agent sends the data again later.
-  - At shutdown the buffer stores what it holds before the Repo stops. The
-    Endpoint stops first, so no body arrives after the last flush.
-
-  A crash of the machine loses the bodies of the last second: the endpoint
-  answered 200 for them, so the agents do not send them again.
-
-  `config :geared, Geared.Ingest.Buffer, enabled: false` turns it off. The
-  test configuration does that, and the endpoints then store each body in
-  the request.
+  A task starts every second or when the buffer has 1,000 pending rows.
+  The buffer accepts new calls during a write. It keeps pending items
+  for retry and tries to drain them at shutdown.
   """
 
   use GenServer
@@ -52,8 +35,12 @@ defmodule Geared.Ingest.Buffer do
       else: :ignore
   end
 
-  @doc "Adds a prepared body. Returns `:ok`, or `{:error, :full}`."
-  def push(server \\ __MODULE__, item), do: GenServer.call(server, {:push, item})
+  @doc "Waits up to five seconds for a commit. A timeout does not cancel the write."
+  def push(server \\ __MODULE__, item) do
+    GenServer.call(server, {:push, item}, 5_000)
+  catch
+    :exit, _ -> {:error, :unavailable}
+  end
 
   @doc """
   Stores everything that the buffer holds now, after the flush that runs.
@@ -78,13 +65,14 @@ defmodule Geared.Ingest.Buffer do
   end
 
   @impl true
-  def handle_call({:push, item}, _from, state) do
+  def handle_call({:push, item}, from, state) do
     if state.rows >= state.opts.max_rows do
       {:reply, {:error, :full}, state}
     else
+      item = Map.put(item, :from, from)
       state = %{state | items: [item | state.items], rows: state.rows + rows(item)}
       state = if pending(state) >= state.opts.batch_rows, do: start_flush(state), else: state
-      {:reply, :ok, state}
+      {:noreply, state}
     end
   end
 
@@ -133,7 +121,6 @@ defmodule Geared.Ingest.Buffer do
 
   defp rows(item), do: max(length(item.rows), 1)
 
-  # `max_tries` (`Geared.Ingest.store/2`) when the options set it.
   defp store_opts(state), do: state.opts |> Map.take([:max_tries]) |> Map.to_list()
 
   defp pending(state), do: state.rows - Enum.sum_by(state.inflight, &rows/1)
@@ -146,7 +133,7 @@ defmodule Geared.Ingest.Buffer do
     opts = store_opts(state)
 
     task =
-      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn -> Ingest.store(batch, opts) end)
+      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn -> store_and_reply(batch, opts) end)
 
     %{state | task: task, inflight: batch, items: rest}
   end
@@ -166,11 +153,15 @@ defmodule Geared.Ingest.Buffer do
     {Enum.reverse(batch), rest}
   end
 
-  # `waiting` are the items of the batch that wait for the database
-  # (`Geared.Ingest.store/1`). They go back behind the newer items, so they
-  # are the oldest part of the next batch.
+  defp store_and_reply(batch, opts) do
+    {committed, dropped, waiting} = Ingest.store_batch(batch, opts)
+    Enum.each(committed, &GenServer.reply(&1.from, :ok))
+    Enum.each(dropped, &GenServer.reply(&1.from, {:error, :unavailable}))
+    waiting
+  end
+
   defp done(state, waiting) do
-    stored = Enum.sum_by(state.inflight, &rows/1) - Enum.sum_by(waiting, &rows/1)
+    finished = Enum.sum_by(state.inflight, &rows/1) - Enum.sum_by(waiting, &rows/1)
 
     if waiting != [],
       do: Logger.warning("Could not store #{length(waiting)} payloads yet, trying again.")
@@ -178,7 +169,7 @@ defmodule Geared.Ingest.Buffer do
     %{
       state
       | task: nil,
-        rows: state.rows - stored,
+        rows: state.rows - finished,
         items: state.items ++ Enum.reverse(waiting),
         inflight: []
     }
@@ -209,7 +200,9 @@ defmodule Geared.Ingest.Buffer do
 
   defp flush_now(state) do
     {batch, rest} = take_batch(state)
-    state = done(%{state | inflight: batch, items: rest}, Ingest.store(batch, store_opts(state)))
+
+    state =
+      done(%{state | inflight: batch, items: rest}, store_and_reply(batch, store_opts(state)))
 
     if state.items == rest,
       do: flush_now(state),

@@ -19,7 +19,7 @@ defmodule Geared.Ingest.AttributesTest do
   ]
 
   # Attributes that the real captures have and that Geared does not read.
-  @dropped ~w(host.name host.arch os.type os.version terminal.type user.account_uuid organization.id
+  @dropped ~w(host.id host.arch os.type os.version terminal.type user.account_uuid organization.id
               prompt prompt_text response arguments output)
 
   defp stored_keys(%{} = map) do
@@ -62,6 +62,7 @@ defmodule Geared.Ingest.AttributesTest do
     assert length(rows) > 50
     row_keys = rows |> Enum.flat_map(&Map.keys(&1.attributes)) |> Enum.uniq()
     assert row_keys -- Attributes.keys() == []
+    assert "host.name" in row_keys
     assert "team.name" in row_keys and "user.email" in row_keys
   end
 
@@ -167,7 +168,7 @@ defmodule Geared.Ingest.AttributesTest do
     Repo.query!("UPDATE otlp_payloads SET body = $2 WHERE id = $1", [payload.id, raw])
 
     Repo.query!(
-      "UPDATE events SET attributes = attributes || '{\"host.name\": \"ana-mbp\"}'",
+      "UPDATE events SET attributes = attributes || '{\"host.id\": \"ana-mbp\"}'",
       []
     )
 
@@ -194,5 +195,27 @@ defmodule Geared.Ingest.AttributesTest do
     assert Repo.get!(Geared.Ingest.Payload, payload.id).body == Ingest.scrub("logs", raw)
 
     assert Ingest.prune_stored(3) == %{events: 0, metric_points: 0, otlp_payloads: 0}
+  end
+
+  test "the host name survives OTLP logs and metrics without a hardware ID" do
+    for {signal, fixture, key, schema} <- [
+          {"logs", "claude_logs", "resourceLogs", Event},
+          {"metrics", "claude_metrics", "resourceMetrics", MetricPoint}
+        ] do
+      attrs =
+        for {k, v} <- [{"host.name", "laptop-01"}, {"host.id", "private-hardware"}],
+            do: %{"key" => k, "value" => %{"stringValue" => v}}
+
+      body =
+        update_in(otlp(fixture), [key, Access.all(), "resource", "attributes"], &(&1 ++ attrs))
+
+      payload = Ingest.ingest(signal, body)
+      assert "host.name" in stored_keys(payload.body)
+      refute JSON.encode!(payload.body) =~ "private-hardware"
+      assert Enum.any?(Repo.all(schema), &(&1.attributes["host.name"] == "laptop-01"))
+    end
+
+    assert [["laptop-01", nil]] =
+             Geared.Activity.SessionDevices.for_session(["00000000-0000-4000-8000-000000000001"])
   end
 end

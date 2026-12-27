@@ -231,4 +231,36 @@ defmodule GearedWeb.HealthLiveTest do
       assert has_element?(view, "#hook-coverage-base", "1 of 2 Claude Code sessions")
     end
   end
+
+  test "only the owner sees the installation of a personal session as a member", %{conn: conn} do
+    id = String.duplicate("ac", 16)
+    member = user_fixture(email: "device-owner@example.com", teams: ["platform"])
+
+    for {session, email, host} <- [
+          {"own-device", member.email, "work-mac"},
+          {"other-device", "bo@example.com", "private-mac"}
+        ] do
+      Ingest.hook(
+        %{"session_id" => session, "hook_event_name" => "Stop"},
+        %{
+          "x-geared-agent" => "codex",
+          "x-geared-device-id" => id,
+          "x-geared-client-version" => if(host == "work-mac", do: "1.2.3", else: "4.5.6"),
+          "x-geared-hostname" => host,
+          "x-geared-time" => to_string(System.os_time(:millisecond) - 60000)
+        },
+        %{"user.email" => email}
+      )
+    end
+
+    conn = log_in_user(conn, member)
+    {:ok, health, _} = live(conn, ~p"/data-health")
+    assert has_element?(health, "#health-devices", "work-mac")
+    assert has_element?(health, "#health-devices", "CLI 1.2.3")
+    refute has_element?(health, "#health-devices", "CLI 4.5.6")
+    refute has_element?(health, "#health-devices", "private-mac")
+    {:ok, session, _} = live(conn, ~p"/sessions/own-device")
+    assert has_element?(session, "#session-devices", id)
+    assert has_element?(session, "#session-devices", "work-mac")
+  end
 end

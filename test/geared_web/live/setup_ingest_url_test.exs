@@ -29,6 +29,12 @@ defmodule GearedWeb.SetupIngestUrlTest do
            )
 
     assert has_element?(admin, "#cursor-export", "https://ingest.example.com")
+    actor = Geared.Repo.one!(Geared.Accounts.User)
+
+    assert {:ok, row} =
+             Geared.Instance.save(actor, %{"ingest_url" => "https://other.example.com"})
+
+    assert is_nil(row.ingest_url)
   end
 
   test "the agent commands use 127.0.0.1 when the browser opened localhost" do

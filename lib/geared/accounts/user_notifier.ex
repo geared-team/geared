@@ -6,20 +6,33 @@ defmodule Geared.Accounts.UserNotifier do
 
   import Swoosh.Email
 
-  alias Geared.{Analytics, Mailer, Repo}
+  alias Geared.{Analytics, Integrations, Mailer, Repo}
   alias Geared.Accounts.User
   alias GearedWeb.Emails
+
+  def delivery do
+    case Integrations.smtp() do
+      :default ->
+        options = Application.fetch_env!(:geared, Mailer)
+
+        if options[:adapter],
+          do: {:ok, Application.fetch_env!(:geared, :mail_from), options},
+          else: {:error, :smtp_not_configured}
+
+      result ->
+        result
+    end
+  end
 
   @doc """
   Delivers a magic link. The first email of a person is the invitation,
   which names the admin who sent it (`inviter`, an email) when it is known.
   """
-  def deliver_login_instructions(user, url, inviter \\ nil)
-
-  def deliver_login_instructions(%User{confirmed_at: nil} = user, url, inviter) do
+  def deliver_login_instructions(%User{confirmed_at: nil} = user, url, inviter, delivery) do
     assigns = %{email: user.email, url: url, inviter: inviter}
 
     deliver(
+      delivery,
       user.email,
       "Your invitation to Geared",
       inviter,
@@ -38,10 +51,11 @@ defmodule Geared.Accounts.UserNotifier do
     )
   end
 
-  def deliver_login_instructions(%User{} = user, url, _inviter) do
+  def deliver_login_instructions(%User{} = user, url, _inviter, delivery) do
     assigns = %{email: user.email, url: url}
 
     deliver(
+      delivery,
       user.email,
       "Log in to Geared (#{now()})",
       nil,
@@ -60,11 +74,11 @@ defmodule Geared.Accounts.UserNotifier do
 
   # Replies go to the admin who sent the invitation, else to the first admin
   # of the install, so they reach a person.
-  defp deliver(recipient, subject, inviter, html, text) do
+  defp deliver({sender, options}, recipient, subject, inviter, html, text) do
     email =
       new()
+      |> from(sender)
       |> to(recipient)
-      |> from(Application.fetch_env!(:geared, :mail_from))
       |> subject(subject)
       |> html_body(html)
       |> text_body(text)
@@ -75,8 +89,10 @@ defmodule Geared.Accounts.UserNotifier do
         reply_to -> reply_to(email, reply_to)
       end
 
-    with {:ok, _metadata} <- Mailer.deliver(email) do
-      {:ok, email}
+    # The generated mailer includes the message and per-call options in telemetry.
+    case Swoosh.Mailer.deliver(email, options) do
+      {:ok, _metadata} -> {:ok, email}
+      {:error, _reason} -> {:error, :smtp_failed}
     end
   end
 

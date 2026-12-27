@@ -128,7 +128,9 @@ defmodule GearedWeb.DeliveryLive do
   @impl true
   def handle_event("sync", _params, socket) do
     task =
-      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn -> Geared.Outcomes.sync() end)
+      Task.Supervisor.async_nolink(Geared.TaskSupervisor, fn ->
+        Geared.Operations.exclusive(Geared.Outcomes.Scheduler, fn -> Geared.Outcomes.sync() end)
+      end)
 
     {:noreply, assign(socket, sync: task.ref, sync_result: nil)}
   end
@@ -139,6 +141,11 @@ defmodule GearedWeb.DeliveryLive do
   end
 
   @impl true
+  def handle_info({ref, :busy}, %{assigns: %{sync: ref}} = socket) do
+    Process.demonitor(ref, [:flush])
+    {:noreply, socket |> assign(sync: nil) |> put_flash(:info, "A GitHub sync is in progress.")}
+  end
+
   def handle_info({ref, result}, %{assigns: %{sync: ref}} = socket) do
     Process.demonitor(ref, [:flush])
     {:noreply, socket |> assign(sync: nil, sync_result: result) |> load()}

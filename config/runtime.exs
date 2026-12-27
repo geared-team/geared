@@ -2,15 +2,31 @@ import Config
 
 # An env var, or nil when it is not set or empty. Docker Compose passes
 # empty strings for variables that the shell does not set.
-env = fn name -> if System.get_env(name) not in [nil, ""], do: System.get_env(name) end
+env = fn name ->
+  case {System.get_env(name), System.get_env(name <> "_FILE")} do
+    {value, _} when value not in [nil, ""] -> value
+    {_, path} when path not in [nil, ""] -> path |> File.read!() |> String.trim_trailing()
+    _ -> nil
+  end
+end
 
 # The time zone for day and week buckets on the dashboard, for example
 # "America/Sao_Paulo". Postgres converts the times, so any name that
 # Postgres knows works.
-config :geared, timezone: System.get_env("GEARED_TIMEZONE", "Etc/UTC")
+quota = String.to_integer(env.("GEARED_INGEST_REQUESTS_PER_MINUTE") || "6000")
+if quota < 1, do: raise("GEARED_INGEST_REQUESTS_PER_MINUTE must be positive.")
 
-# The first admin. Geared adds this person at startup, or makes them an
-# admin when they exist. Geared needs a login once the first person exists.
+config :geared,
+  timezone: env.("GEARED_TIMEZONE"),
+  instance_name: env.("GEARED_INSTANCE_NAME"),
+  ingest_requests_per_minute: quota,
+  secure_setup: config_env() == :prod
+
+scheme = env.("PHX_URL_SCHEME") || if(env.("PHX_HOST"), do: "https", else: "http")
+default_port = if scheme == "https", do: "443", else: env.("GEARED_PORT") || "4000"
+port = String.to_integer(env.("PHX_URL_PORT") || default_port)
+
+# Only an empty installation can create the first admin at startup.
 if config_env() != :test do
   config :geared, :admin_email, env.("GEARED_ADMIN_EMAIL")
 end
@@ -18,7 +34,24 @@ end
 # The address that agents send to, when it differs from the address of the
 # pages (for example ingest.example.com next to app.example.com). Without
 # it, the setup page uses the address that the browser used.
-config :geared, :ingest_url, env.("GEARED_INGEST_URL")
+ingest_url = env.("GEARED_INGEST_URL")
+config :geared, :ingest_url, ingest_url
+
+if host = env.("PHX_HOST") do
+  ingest = URI.parse(ingest_url || "")
+  ingest_host = if ingest.host, do: String.downcase(ingest.host)
+
+  if scheme == "https" and ingest_url != nil and (ingest.scheme != "https" or is_nil(ingest_host)) do
+    raise "Set GEARED_INGEST_URL to an HTTPS address."
+  end
+
+  config :geared,
+    base_url: URI.to_string(%URI{host: host, scheme: scheme, port: port}),
+    public_origin: [
+      https: scheme == "https",
+      ingest_host: if(ingest_host != String.downcase(host), do: ingest_host)
+    ]
+end
 
 # GitHub access for pull request outcomes. The token needs read access to
 # pull requests and contents.
@@ -72,7 +105,10 @@ end
 
 if config_env() == :prod do
   database_url =
-    System.get_env("DATABASE_URL") ||
+    env.("DATABASE_URL") ||
+      if password = env.("GEARED_DB_PASSWORD") do
+        "ecto://geared:#{URI.encode_www_form(password)}@db/geared"
+      end ||
       raise """
       environment variable DATABASE_URL is missing.
       For example: ecto://USER:PASS@HOST/DATABASE
@@ -80,9 +116,48 @@ if config_env() == :prod do
 
   maybe_ipv6 = if System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: []
 
+  uri = URI.parse(database_url)
+
+  {modes, other} =
+    URI.query_decoder(uri.query || "")
+    |> Enum.split_with(fn {key, _} -> String.starts_with?(key, "ssl") end)
+
+  ca = env.("GEARED_DATABASE_CA")
+
+  verify? =
+    case {env.("GEARED_DATABASE_TLS"), modes} do
+      {nil, []} ->
+        ca != nil
+
+      {"verify-full", []} ->
+        true
+
+      {nil, [{"ssl", "true"}]} ->
+        true
+
+      {nil, [{"sslmode", mode}]} when mode in ["require", "verify-ca", "verify-full"] ->
+        true
+
+      {nil, [{"ssl", "false"}]} when is_nil(ca) ->
+        false
+
+      {nil, [{"sslmode", "disable"}]} when is_nil(ca) ->
+        false
+
+      _ ->
+        raise "Set GEARED_DATABASE_TLS=verify-full and remove SSL parameters from DATABASE_URL."
+    end
+
+  ssl =
+    if verify? and ca != nil,
+      do: [verify: :verify_peer, cacertfile: String.to_charlist(ca)],
+      else: verify?
+
+  query = if other != [], do: URI.encode_query(other, :rfc3986)
+
   config :geared, Geared.Repo,
-    # ssl: true,
-    url: database_url,
+    url: URI.to_string(%{uri | query: query}),
+    ssl: ssl,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
     # For machines with several cores, consider starting multiple pools of `pool_size`
     # pool_count: 4,
@@ -103,8 +178,9 @@ if config_env() == :prod do
         path = Path.join(dir, "secret_key_base")
 
         # :exclusive fails when the file exists, so a second start keeps the key.
-        if File.write(path, Base.encode64(:crypto.strong_rand_bytes(48)), [:write, :exclusive]) ==
-             :ok,
+        if System.get_env("GEARED_BACKUP_ACTION") not in ["backup", "list"] and
+             File.write(path, Base.encode64(:crypto.strong_rand_bytes(48)), [:write, :exclusive]) ==
+               :ok,
            do: File.chmod!(path, 0o600)
 
         case File.read(path) do
@@ -126,8 +202,7 @@ if config_env() == :prod do
 
   config :geared, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
-  # The login emails. With SMTP_HOST, Geared sends them over SMTP with
-  # STARTTLS. Without it, Geared writes them to the log, links included.
+  # Saved SMTP settings still work when the default mailer is disabled.
   if smtp_host = env.("SMTP_HOST") do
     config :geared, Geared.Mailer,
       adapter: Swoosh.Adapters.SMTP,
@@ -150,7 +225,7 @@ if config_env() == :prod do
         ]
       ]
   else
-    config :geared, Geared.Mailer, adapter: Swoosh.Adapters.Logger, log_full_email: true
+    config :geared, Geared.Mailer, adapter: nil
   end
 
   # The sender of the login emails: an address, or a name and an address
@@ -170,8 +245,8 @@ if config_env() == :prod do
     # GEARED_PORT.
     url: [
       host: host,
-      port: String.to_integer(env.("PHX_URL_PORT") || env.("GEARED_PORT") || "443"),
-      scheme: env.("PHX_URL_SCHEME") || "https"
+      port: port,
+      scheme: scheme
     ],
     http: [
       # Enable IPv6 and bind on all interfaces.

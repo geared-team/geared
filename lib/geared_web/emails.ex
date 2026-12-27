@@ -27,7 +27,7 @@ defmodule GearedWeb.Emails do
   end
 
   @doc "The public URL of Geared, without a slash at the end."
-  def base_url, do: GearedWeb.Endpoint.url()
+  def base_url, do: Geared.Instance.base_url()
 
   @doc "The host of Geared, with the port when it is not the default."
   def host, do: String.replace(base_url(), ~r{^https?://}, "")

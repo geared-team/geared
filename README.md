@@ -2,84 +2,83 @@
 
 Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
 
-Geared reports for the whole org and for each person. Teams are optional and off by default. Admins and leads see the numbers of every person. A member sees the org totals and only their own person page. The adoption page compares the people, and each person has a page with their own numbers for each week, their agent profile, their supervision load, their sessions and their pull requests (see "Per-person numbers"). People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). After the first person exists, everyone must log in, and each person sees only the data of their role (see "People, roles and login").
+Geared reports for the whole org and for each person. Teams are optional and off by default. Admins and leads see the numbers of every person. A member sees the org totals and only their own person page. The adoption page compares the people, and each person has a page with their own numbers for each week, their agent profile, their supervision load, their sessions and their pull requests (see "Per-person numbers"). People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). In production, everyone must log in, and each person sees only the data of their role (see "People, roles and login").
+
+See the [operator guide](docs/operations.md), [release procedures](docs/releases.md), [contribution guide](CONTRIBUTING.md) and [security policy](SECURITY.md).
 
 ## Run Geared
 
-### Try Geared on your laptop
-
-You need Docker or Podman with Compose. Three commands show your own Claude Code session on the Geared overview. You do not need the source code, an account or a token.
-
-1. Download the Compose file and start Geared:
-
-   ```sh
-   curl -fsSL https://geared.team/compose.yaml -o compose.yaml
-   docker compose up -d
-   ```
-
-2. Open http://localhost:4000/setup.
-3. Copy the Claude Code command from step 2 of the setup page into a terminal. Then give Claude Code a prompt. On this machine, the command is:
-
-   ```sh
-   CLAUDE_CODE_ENABLE_TELEMETRY=1 \
-   OTEL_METRICS_EXPORTER=otlp \
-   OTEL_LOGS_EXPORTER=otlp \
-   OTEL_LOG_TOOL_DETAILS=1 \
-   OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4000 \
-   claude
-   ```
-
-4. Open http://localhost:4000. The overview shows your session about 5 s after the first prompt.
-
-With Podman, write `podman compose` in place of `docker compose`. `podman compose` needs a Compose provider: `docker-compose` or `podman-compose`. The path worked with both, with Compose v2.23 and with podman-compose 1.2.0.
-
-- Nobody logs in, because Geared runs open until the first person exists. Every visitor has the access of an admin, so the overview shows the numbers of your team of one person. The port listens only on 127.0.0.1, so other machines cannot open Geared. To add a login, see "Add the first admin".
-- OpenTelemetry alone shows the session, its cost, tokens, prompts, tool calls and human attention. The Geared client adds commits and pull request links, so Leverage and Cost per change get numbers (see "What the Geared client adds").
-- To stop Geared, run `docker compose down`. To also delete all data, run `docker compose down -v`.
-
-The times of this path on a Mac, with Podman 4.8 in a QEMU machine with 4 CPUs and Compose v2.23, in three runs from empty volumes:
-
-| Step | Run 1 | Run 2 | Run 3 |
-|---|---|---|---|
-| `curl` downloads `compose.yaml` | 0.1 s | 0.1 s | 0.1 s |
-| `docker compose up -d` returns | 3.2 s | 3.1 s | 3.1 s |
-| The first page answers | 2.1 s | 2.1 s | 2.2 s |
-| A script posts a captured Claude Code session | 0.6 s | 0.5 s | 0.6 s |
-| The overview shows the session | 0.3 s | 0.2 s | 0.2 s |
-| Total | 6.4 s | 6.0 s | 6.2 s |
-
-- The images were already on the machine, so the pull is not in these times. The images are about 210 MB with gzip: Geared 51 MB and PostgreSQL 17 161 MB. At 100 Mbit/s, the pull adds about 17 s. This number is a calculation, not a measurement.
-- `curl` read `compose.yaml` from the disk, because https://geared.team/compose.yaml does not exist yet.
-- The agent step sent a real Claude Code capture (`test/support/fixtures/claude_interactive_*.json`) with new times and a new session ID, in place of a live Claude Code session. Claude Code sends its events about 5 s after each prompt, and its metrics every 60 s.
-- The check for the overview read the page through the LiveView socket, as a browser does, and looked for "Sessions 1".
-- The times do not include the time that a person needs to read and type.
-
 ### With Docker Compose
 
-1. Download `compose.yaml` (see "Try Geared on your laptop"), or use the file in this folder.
-2. Run `docker compose up -d`.
-3. Open http://localhost:4000. The overview links to the setup page.
-4. On the setup page, make a token, run the command for your agent, and wait for the first event (see "Connect an agent").
+Use Docker Compose v2 from the root of this checkout. The local build needs no environment variables.
 
-Compose pulls the image in `GEARED_IMAGE`. The default is `georgeguimaraes/geared:latest`. The "Image" workflow builds it for linux/amd64 and linux/arm64 at each version tag (`v1.2.3`), and pushes the tags `1.2.3`, `1.2` and `latest`. A manual run of the workflow pushes `edge` and the commit SHA. To use your own build, run `docker build -t georgeguimaraes/geared .` in this folder before `docker compose up -d`. The build took 94 s on 4 CPUs.
+1. Run `docker compose up -d --build --wait`.
+2. Run `docker compose exec geared bin/geared-server setup`.
+3. Open the private link within 15 minutes. Create the first admin account.
+4. Set the application URL and time zone. Set an ingestion URL only for a separate ingestion host.
+5. Open Setup. Create a token and follow the instructions for your agent.
 
-At the first start, Geared makes a random secret key and keeps it in the `data` volume. The key signs the login cookies, so keep the volume. To use your own key, set `SECRET_KEY_BASE`.
+The default address is http://localhost:4000. Compose binds to loopback and keeps PostgreSQL on the internal network. The source build can lack the client binaries. In that case, use the manual instructions in Setup.
 
-Set these variables before `docker compose up -d` when you need them:
+Compose uses `compose.override.yaml` to build the checkout. To use an existing image, run `GEARED_IMAGE=your-image:tag docker compose -f compose.yaml up -d --wait`. Use the same file and project name for subsequent commands.
 
-- `GEARED_BIND`: the host address of the port. The default is `127.0.0.1`, so only this machine can open Geared. On a team server, set `GEARED_BIND=0.0.0.0`, so the agents on other machines can send. Before other people can reach Geared, add the first admin and make an ingest token.
-- `GEARED_PORT`: the port on the host. The default is 4000.
-- `PHX_HOST`, `PHX_URL_PORT` and `PHX_URL_SCHEME`: the public URL in the login emails. The setup page shows the address that your browser used.
-  - Without `PHX_HOST`, the pages work by name and by IP address over plain HTTP.
-  - Without `PHX_URL_PORT`, the URL uses `GEARED_PORT`.
-  - Behind a TLS proxy, set `PHX_HOST` to the public host name. The pages then work only on that host.
-- `GEARED_ADMIN_EMAIL`: the first admin (see "Add the first admin").
-- `GEARED_INGEST_URL`: the address that agents send to, if it is not the address of the pages. For example `https://ingest.example.com` next to `https://app.example.com`. The setup page puts it into the agent commands.
-- `GEARED_GITHUB_TOKEN`: GitHub access for pull request outcomes. With a token, Geared reads GitHub every hour.
-- `GEARED_GITHUB_SYNC`: set it to `off` to stop the hourly GitHub sync. The "Sync with GitHub" button still works.
-- `GEARED_TIMEZONE` and the SMTP variables: see the sections below.
+### HTTPS with Caddy
 
-To change a variable later, set it and run `docker compose up -d` again. Compose starts Geared again with the new value in about 15 s.
+Use this option on a server without a reverse proxy. Use Docker Compose v2.23 or later. The Caddy file removes the published application port. Only Caddy publishes TCP ports 80 and 443.
+
+1. Point the application hostname at the server.
+2. Allow inbound TCP connections on ports 80 and 443.
+3. Add these lines to `.env` in the project directory. Replace the example hostname.
+
+   ```dotenv
+   COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.caddy.yaml
+   PHX_HOST=geared.example.com
+   ```
+
+4. Run `docker compose up -d --build --wait`.
+5. Check `https://geared.example.com/readyz` for the response `ok`.
+6. For a new installation, run `docker compose exec geared bin/geared-server setup`.
+7. Open the private link and connect the first agent.
+
+Caddy obtains and renews certificates for public domains. Keep the `caddy_data` volume across upgrades. Protect its private keys. Check `docker compose logs caddy` if certificate issuance fails.
+
+By default, agents use the application hostname. For a separate hostname, point a second DNS record at the server. Add `GEARED_INGEST_URL=https://ingest.example.com` to `.env` before startup. Use a different hostname without a path or port. Caddy accepts only POST requests to `/v1/logs`, `/v1/metrics`, `/v1/hooks` and `/v1/hooks/batch` on that hostname. Use the application hostname for sign-in and client downloads.
+
+### HTTPS with an existing proxy
+
+Omit `compose.caddy.yaml` when Fly or another proxy manages TLS. Forward WebSocket connections. Set `PHX_HOST` to the public hostname. Set `PHX_URL_PORT` for a nonstandard public port. Use `GEARED_BIND` and `GEARED_PORT` to change the private listener. Keep the HTTP listener private. Geared sets secure cookies when the public address uses HTTPS.
+
+### Configure the instance
+
+- **Settings > Instance** controls the workspace name, public addresses and time zone.
+- **Settings > Integrations** stores encrypted SMTP credentials and the GitHub token. Configure email before inviting people.
+- **Settings > System health** shows versions, database size, active tokens and rollup progress.
+- **Settings > Audit log** shows the last 50 recorded administrative changes.
+
+The same pages work on Fly. Environment values take priority over saved values. The corresponding fields show which settings the operator manages.
+
+- `GEARED_INSTANCE_NAME`, `PHX_HOST`, `GEARED_INGEST_URL` and `GEARED_TIMEZONE` control the workspace settings.
+- `GEARED_GITHUB_TOKEN` supplies GitHub access. Set `GEARED_GITHUB_SYNC=off` to disable hourly sync.
+- `SMTP_HOST` selects the operator's mail settings. See "Login emails".
+- For mounted secrets, pass the file path in the corresponding variable with the suffix `_FILE`. For example, use `SECRET_KEY_BASE_FILE`. Mount the file and pass its path to the container. A nonempty direct value takes priority.
+
+### Operate and upgrade the server
+
+Use `/healthz` for process checks and `/readyz` for database and migration checks. Run these commands on the running server.
+
+```sh
+docker compose exec geared bin/geared-server doctor
+docker compose exec geared bin/geared-server upgrade check
+docker compose exec geared bin/geared-server backup
+docker compose exec geared bin/geared-server backup list
+docker compose exec geared bin/geared-server retention preview
+```
+
+The preview shows the cutoff and retained event types. Review the policy before you run `retention run`. The command can delete raw data. Use `rollups backfill` for one backfill step and `github sync` for a manual sync.
+
+Back up PostgreSQL and the `data` and `db_password` volumes together. Preserve any external `SECRET_KEY_BASE`. The application key protects cookies and saved credentials. New databases get a random password. An upgrade from the original Compose file retains the old database password. Rotate it in PostgreSQL and the password volume together.
+
+Run `docker compose down` to stop the installation. Keep the volumes. After an update, run `docker compose up -d --build --wait` again. The server runs migrations before startup.
 
 ### With Elixir
 
@@ -93,32 +92,15 @@ Set `GEARED_TIMEZONE`, for example `America/Sao_Paulo`, to put the day and week 
 
 ## People, roles and login
 
-Geared runs open until the first person exists. Everyone who can open it sees all data, and nobody logs in. After the first person exists, every page needs a login.
+Production requires a login and a valid ingestion token from the start. Local development allows anonymous access until the first account exists.
 
 People log in with a magic link. A person enters their email on the login page, and Geared sends a link that works once, for 15 minutes. There is no registration: an admin invites each person by email.
 
 ### Add the first admin
 
-While no person exists, Geared writes a link with a setup code to its log at each start. The link opens the page "Create the first admin". This way needs no email:
+Run `docker compose exec geared bin/geared-server setup` to get a private setup link. The link expires after 15 minutes. After the first account exists, the setup page returns HTTP 404.
 
-1. Run `docker compose logs geared | grep first-admin`. Without Docker, read the log of `mix phx.server`.
-2. Open the link, for example `http://localhost:4000/first-admin/<code>`.
-3. Enter your email and click "Create the admin and log in".
-
-The page adds you as an admin and logs you in. After the first person exists, the page gives 404, also with the right code.
-
-The rules of the page:
-
-- The code comes from the secret key: 128 bits. It stays the same after a restart and on every machine of the instance. A wrong code gives 404.
-- Only a person who can read the log gets the code. The magic links of a server without `SMTP_HOST` also go to the log, so the log already needs this protection.
-- The page does not trust the address of the request. In a container, a request from the host comes from the container network, not from 127.0.0.1. Behind a proxy on the same machine, every request from the internet comes from 127.0.0.1. Geared ignores `X-Forwarded-For`, which a client can forge.
-
-You can also use `GEARED_ADMIN_EMAIL`:
-
-1. Set `GEARED_ADMIN_EMAIL` to your email, for example `GEARED_ADMIN_EMAIL=ana@acme.com mix phx.server`. With Docker Compose, export the variable before `docker compose up`.
-2. Start Geared. At each start, Geared adds this person as an admin, or makes the existing person an admin.
-3. Open http://localhost:4000/users/log-in and enter the email.
-4. Open the link in the email.
+For unattended setup, configure email and set `GEARED_ADMIN_EMAIL` before the first start. Geared creates the admin only if the database contains no users. Restarting the server cannot restore a revoked role. Assign another admin before you remove or demote the last admin.
 
 ### Roles
 
@@ -144,7 +126,7 @@ Geared compares the email of a member with `user.email` in the data. The two mus
   - `SMTP_USERNAME` and `SMTP_PASSWORD`: the login for the SMTP server.
   - `GEARED_MAIL_FROM`: the sender, as an address (`login@example.com`) or a name and an address (`Geared <login@example.com>`). The default is `Geared <geared@localhost>`.
 
-Without `SMTP_HOST`, production writes each email to the log, with the link. A person who can read the log can log in as the receiver of the email, so set `SMTP_HOST` on a shared server.
+Without SMTP, production does not send login links or write emails to the log. An operator can [recover an existing administrator account](docs/operations.md#recover-access).
 
 The two emails are the invitation and the login email:
 
@@ -217,30 +199,20 @@ Use the same token for OpenTelemetry and for the hooks. When OpenTelemetry sends
 
 When an admin removes a person, Geared revokes the tokens of that person.
 
-Until the first token exists, Geared accepts data without a token and keeps the `team.name` that the agent sends, so a single developer needs no token. After the first token exists, Geared refuses data without a valid token with status 401. This rule stays when you revoke all tokens.
+Production rejects requests without a valid ingestion token with HTTP 401. Revoking every token keeps ingestion closed.
 
-The Geared client moves an event that gets a 401 to `~/.geared/failed`. Add the token to the hook commands on all machines before you make the first token.
+Check the local queue with `geared status` before you change tokens. Keep the original credentials until the queue drains.
 
 Each agent sends the token in a different setting:
 
 - **Claude Code:** `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>"`.
 - **Codex:** `headers = { "Authorization" = "Bearer <token>" }` in the two `otlp-http` exporters.
 - **Gemini CLI:** `telemetry.otlpHeaders` in `~/.gemini/settings.json`.
-- **Hooks:** `geared hook ... --token <token>`. The OpenCode plugin reads `GEARED_TOKEN`.
+- **Hooks:** Install the client with the same server and token. Each hook uses the saved credentials for that server.
 
 ### Claude Code
 
-To test with one session, set the variables only for that process:
-
-```sh
-CLAUDE_CODE_ENABLE_TELEMETRY=1 \
-OTEL_METRICS_EXPORTER=otlp \
-OTEL_LOGS_EXPORTER=otlp \
-OTEL_LOG_TOOL_DETAILS=1 \
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000 \
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <token>" \
-claude
-```
+Use the temporary command in Setup for one session. Enter the token at the terminal prompt. Avoid putting credentials in shell history.
 
 To send data from every session, add the same variables to the `env` block in `~/.claude/settings.json`. To link pull requests to sessions, run the install command from the setup page. It installs the Geared client and adds the hooks (see "Install and update the client"). For every machine in a company, put both blocks in `managed-settings.json`, with an org token or a team token. The admin page shows the blocks under "Roll out to many laptops", with the token that the admin made last. A person token puts the email of its person on the data of every machine.
 
@@ -250,19 +222,7 @@ Claude Code exports metrics every 60 seconds and events every 5 seconds. Set `OT
 
 ### Codex
 
-To test with one run:
-
-```sh
-codex \
-  -c 'otel.log_user_prompt=false' \
-  -c 'otel.log_agent_responses=false' \
-  -c 'otel.log_guardian_assessments=false' \
-  -c 'otel.log_sse_deltas=false' \
-  -c 'otel.tool_result.max_bytes=0' \
-  -c 'otel.trace_exporter="none"' \
-  -c 'otel.exporter={ otlp-http = { endpoint = "http://localhost:4000/v1/logs", protocol = "binary", headers = { "Authorization" = "Bearer <token>" } } }' \
-  -c 'otel.metrics_exporter={ otlp-http = { endpoint = "http://localhost:4000/v1/metrics", protocol = "binary", headers = { "Authorization" = "Bearer <token>" } } }'
-```
+Install the client from Setup before starting an authenticated session. Keep the exporter headers in the local Codex configuration.
 
 Check `~/.codex/config.toml` after you run `geared install`. If it has no `[otel]` block, add the block from the setup page. Codex runs a new hook only after you trust it in `/hooks`.
 
@@ -293,7 +253,7 @@ Geared links a session to a pull request in these ways:
 
 Geared writes nothing into commits or repositories. A commit that a person rewrites before the push, for example with a rebase, loses its link.
 
-Claude Code does not pass `OTEL_*` variables to hooks, so the hook command has the token as `--token`. On a server without tokens, it has the team as `--team`. Without both, the team of a hook row comes from the OpenTelemetry rows of the same session.
+Use the same server address and token for hooks and OpenTelemetry. Provision the client on each machine before you distribute managed hooks.
 
 ### Human baseline
 
@@ -389,20 +349,20 @@ Install the client with Homebrew on macOS or Linux:
 
 ```sh
 brew install geared-team/tap/geared-cli
-geared install --server https://ingest.geared.team --token gt_...
+geared install --server https://ingest.example.com --token-stdin
 ```
 
 Run `brew upgrade geared-cli` to get a new version. For a Homebrew install, the hook command is `<prefix>/bin/geared` (for example `/opt/homebrew/bin/geared`), so the hooks still work after `brew upgrade`.
 
-Each Geared server also serves its own client, with no Homebrew and no GitHub login. The setup page shows the command with the token of the page:
+Use a client with `--token-stdin` support. Replace the example hostnames with your own. Enter the token at the hidden prompt. A server with bundled clients also provides an installer in Setup.
 
 ```sh
-curl -fsSL https://app.geared.team/install.sh | sh -s -- gt_...
+curl -fsSL https://app.example.com/install.sh | sh -s -- --token-stdin
 ```
 
 1. `/install.sh` is a POSIX sh script with the URL of the server in it. It finds the OS (`uname -s`) and the CPU (`uname -m`).
 2. It downloads `/client/geared-<target>` to `~/.local/bin/geared` and checks the SHA-256 from `latest.json`. The server puts the SHA-256 into the script.
-3. It runs `geared install --server <url> --token <token>`. This command saves the server and the token in `~/.geared/config.json` (mode 0600) and adds the hooks above to `~/.claude/settings.json`. When `~/.codex` exists, it also adds the Codex hooks to `~/.codex/hooks.json`.
+3. The installer reads the token in Bash and sends it to `geared install` through standard input. The client saves the server and token in its local configuration.
 4. Restart Claude Code to load the hooks.
 
 `geared install` keeps every other hook and key. It replaces only the hooks that run `geared hook`, so a second run gives the same file. The first run saves the old file as `settings.json.before-geared`. The hook command is the absolute path of the binary and `hook --agent <agent>`. It reads the server and the token from the config. The `--server` and `--token` flags of older installs still work.
@@ -416,7 +376,7 @@ The server serves `/install.sh`, `/client/latest.json` and `/client/geared-<targ
 - `geared-aarch64-apple-darwin` and `geared-x86_64-apple-darwin`, built on a macOS runner.
 - `geared-x86_64-unknown-linux-musl` and `geared-aarch64-unknown-linux-musl`, static Linux binaries built with `cargo-zigbuild`.
 
-On each version tag, the release workflow of [geared-team/geared-cli](https://github.com/geared-team/geared-cli) builds the four binaries and `latest.json` and puts them in a GitHub Release. The deploy job of Geared on a push to main and the "Image" workflow both run `.github/scripts/download-client.sh`. The script downloads them from the newest release, checks each SHA-256 and puts them in `priv/client` of the image. So a new client reaches the server with the next deploy. When the download or a check fails, the deploy goes on with no client, and the "Image" workflow stops. An image without them (a local `fly deploy`, a local `docker build` or a dev server) answers 404 on these routes, and the setup page shows the manual steps. To build the client from the source, run `cargo install --path .` in a clone of geared-team/geared-cli, then `geared install --server <url> --token <token>`.
+The [server release workflow](docs/releases.md) verifies a pinned [Geared CLI](https://github.com/geared-team/geared-cli) manifest before it bundles the four clients.
 
 To read the pull requests from GitHub:
 
@@ -947,7 +907,7 @@ The roles decide what each person sees (see "Roles"):
 
 - A member sees only their own person page and sessions. A member also sees the org totals. In an org of two people, these totals include the work of the other person.
 - A lead sees all data, every person page included.
-- An admin sees all data. An install without people has no login, and every visitor has the access of an admin.
+- An admin sees all data. Only local development allows anonymous admin access before setup.
 
 Some numbers need a minimum sample, because a ratio or a correlation from few data points changes too much to be useful. These minimums count turns, labels, sessions, deliveries, hours or team weeks, never people. Below a minimum, a value still shows with a low confidence label. Only a verdict waits: the color of a change, an effect, a quadrant or a correlation.
 
@@ -960,8 +920,11 @@ Some numbers need a minimum sample, because a ratio or a correlation from few da
 
 ## What Geared stores
 
-Geared stores only the OpenTelemetry attributes that it reads. The list is in `Geared.Ingest.Attributes`, with a comment for each key that names the code that reads it. Geared removes every other attribute before it writes a payload or a row, in resource, scope, log, metric point and exemplar attributes, and inside a `kvlistValue`. Examples of removed attributes are `prompt`, `prompt_text`, `response`, `arguments`, `tool_parameters`, `host.name`, `os.type`, `terminal.type`, `user.account_uuid` and `organization.id`.
+Geared stores only the OpenTelemetry attributes that it reads. The list is in `Geared.Ingest.Attributes`, with a comment for each key that names the code that reads it. Geared removes every other attribute before it writes a payload or a row, in resource, scope, log, metric point and exemplar attributes, and inside a `kvlistValue`. Examples of removed attributes are `prompt`, `prompt_text`, `response`, `arguments`, `tool_parameters`, `host.id`, `os.type`, `terminal.type`, `user.account_uuid` and `organization.id`.
 
+- Geared keeps `host.name` from OpenTelemetry logs and metrics. The CLI sends the current host name and a random installation ID with each new hook. A new name does not change the ID. A new queue database creates a new ID.
+- Data health groups CLI reports by installation ID and agent. It groups OpenTelemetry reports by host name and agent. Different machines can have the same name. The server does not use a name or ID for access control.
+- Data health shows the latest device event time and server receipt time in UTC. The CLI reports its version and last delivery error code and time after it reconnects. The server deletes device summaries on the raw event schedule.
 - The list keeps the person and the team: `user.email`, `user.account_id`, `user.id` and `team.name`. Geared uses `user.account_id` and `user.id` as the person when the agent sends no email.
 - For an API error, Geared keeps only the status code (`status_code`, `http.response.status_code`). It removes the error message, because the message is free text. For a tool call, it keeps the error type, for example `ShellError`. For an MCP server connection, it keeps `status`, `server_name` and `error_code`, and removes the error message (`error`).
 - A log body stays only when it is an event name, such as `claude_code.api_request`. Codex sends some log lines with free text as the body, and Geared removes that text.
@@ -994,7 +957,7 @@ Older versions of Geared stored all attributes except 7. Those rows keep the ext
 - `session_skills`: the installed skills of each session start, one row for each session and skill list: the names, the scopes and the folder names (see "Skills"). The skill numbers read this narrow table, not the `session_config` rows of the large `events` table. The MCP server lists come from the `session_config` rows, through the index on the kind and the time of `events`.
 - `session_facts`: the agent, the team, the person and the first time of each session, from its raw rows. Each insert of raw rows adds the facts of its sessions. The pages read the team and the person of a session from here, also after retention deleted its raw rows.
 
-The OTLP and hook endpoints need an ingest token after the first token exists. Before that, they have no authentication. Do not expose Geared to the internet without tokens and people. Geared does not redirect to HTTPS. Put TLS on a proxy in front of Geared, and set `PHX_HOST` to the public host name.
+Production authenticates ingestion requests before it parses the body. See [ingestion limits](docs/operations.md#control-ingestion) and [delivery guarantees](docs/delivery-guarantees.md).
 
 ## Retention
 
@@ -1067,7 +1030,7 @@ Drill pages have no entry of their own. The navigation shows them under their pa
 - **Tool failures (`/tool-failures`):** under Toolset. The failed calls of one tool or MCP server, by error kind.
 - **Waste (`/waste`):** under Context. The sessions behind one waste step of the spend waterfall, with the waste of each session.
 - **Labels (`/labels`):** under Attention. The opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
-- **First admin (`/first-admin/<code>`):** adds the first admin with the setup code from the log. It gives 404 after the first person exists.
+- **First admin (`/first-admin/<code>`):** adds the first admin with the private code from the setup command. It gives 404 after the first person exists.
 
 Old links still work: `/review` opens Home, `/usage` opens Spend, `/people` opens Adoption, `/outcomes` opens Delivery, `/drivers` and `/configs` open Practices, `/mcp` and `/skills` open Toolset, and `/health` opens Data health.
 

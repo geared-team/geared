@@ -1,0 +1,61 @@
+name: Test and stage one image
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      previous:
+        type: string
+        required: true
+    outputs:
+      digest:
+        value: ${{ jobs.build.outputs.digest }}
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    environment: release
+    outputs:
+      digest: ${{ steps.stage.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: .github/scripts/download-client.sh
+      - run: |
+          docker build --provenance=false --label "org.opencontainers.image.revision=$GITHUB_SHA" -t geared:local .
+          scripts/ci-assets "$RUNNER_TEMP/current" geared:local
+          scripts/ci-smoke "$RUNNER_TEMP/current"
+      - name: Upgrade the previous public release and restore its backup
+        if: inputs.previous != ''
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          old="$RUNNER_TEMP/previous"
+          mkdir "$old"
+          for file in SHA256SUMS compose.yaml client.json; do
+            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/$file" -o "$old/$file"
+          done
+          for file in compose.yaml client.json; do
+            (cd "$old" && grep -Fx "$(sha256sum "$file")" SHA256SUMS)
+          done
+          scripts/ci-smoke "$RUNNER_TEMP/current" "$old"
+      - id: stage
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | docker login -u georgeguimaraes --password-stdin
+          tag="georgeguimaraes/geared:stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RUNNER_ARCH"
+          docker tag geared:local "$tag"
+          docker push "$tag"
+          digest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2}')
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"

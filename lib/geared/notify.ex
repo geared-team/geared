@@ -470,7 +470,7 @@ defmodule Geared.Notify do
     query =
       URI.encode_query(Enum.reject([range: range, team: team] ++ dims, &is_nil(elem(&1, 1))))
 
-    url = GearedWeb.Endpoint.url() <> path <> "?" <> query
+    url = Geared.Instance.base_url() <> path <> "?" <> query
 
     %{
       text: text <> " " <> url,

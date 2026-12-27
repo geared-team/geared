@@ -39,8 +39,7 @@ defmodule GearedWeb.AgentConfig do
   so it never fails the tool call.
   """
   def hook_command(agent, c) do
-    token_flag = if c.token == "", do: "", else: " --token #{c.token}"
-    "geared hook --agent #{agent} --server #{c.url}#{token_flag}"
+    "geared hook --agent #{agent} --server #{c.url}"
   end
 
   @doc "The Claude Code telemetry variables, in order."

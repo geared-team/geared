@@ -1,9 +1,121 @@
 defmodule Geared.Release do
   @moduledoc """
-  Used for executing DB release tasks when run in production without Mix
-  installed.
+  Run migrations and administer the running release without Mix.
   """
+  alias Geared.{Accounts, Operations, Outcomes, Repo, Retention, Rollups}
+
   @app :geared
+
+  @doc "Run a geared-server command on the running node."
+  def server(task) do
+    unless Operations.ready?(), do: raise("Check the database connection and migrations.")
+
+    case execute(task) do
+      :busy ->
+        raise "The job is busy. Try again later."
+
+      :no_token ->
+        raise "Configure a GitHub token before the sync."
+
+      %{errors: count} = summary when count > 0 ->
+        IO.inspect(summary)
+        raise "The GitHub sync reported errors."
+
+      :ok ->
+        :ok
+
+      result ->
+        IO.inspect(result, pretty: true)
+    end
+  rescue
+    _ in [Postgrex.Error, DBConnection.ConnectionError] ->
+      raise "The database operation failed."
+  end
+
+  defp execute(:status), do: Operations.status()
+
+  defp execute({:admin_recover, email}) do
+    case Accounts.recover_admin(email) do
+      {:ok, url} -> IO.puts(url)
+      {:error, :not_admin} -> raise "Use the email address of an existing admin."
+    end
+  end
+
+  defp execute(:upgrade_check) do
+    migrations =
+      Ecto.Migrator.migrations(Repo, Ecto.Migrator.migrations_path(Repo),
+        skip_table_creation: true,
+        migration_lock: false
+      )
+
+    if Enum.any?(migrations, &match?({:up, _, "** FILE NOT FOUND **"}, &1)) do
+      raise "The database has migrations that this release does not include."
+    end
+
+    status = Operations.status()
+
+    update =
+      case Operations.compare_versions(status.app_version, status.available_version) do
+        :lt -> :update_available
+        :eq -> :current
+        :gt -> :running_newer_version
+        :unknown -> :unknown
+      end
+
+    status
+    |> Map.take([:app_version, :available_version, :cli_version, :devices, :last_backup, :disk])
+    |> Map.merge(%{update: update, applied_migrations: length(migrations)})
+  end
+
+  defp execute(:setup) do
+    GearedWeb.FirstAdminController.log_link() || IO.puts("This instance already has users.")
+  end
+
+  defp execute(:retention_preview) do
+    days = Retention.raw_days()
+
+    cond do
+      is_nil(days) ->
+        :keep_all
+
+      not Rollups.backfilled?() ->
+        :backfill_running
+
+      true ->
+        %{
+          raw_days: days,
+          before: DateTime.add(DateTime.utc_now(), -days, :day),
+          kept_event_kinds: Retention.kept_kinds()
+        }
+    end
+  end
+
+  defp execute(:retention_run) do
+    Operations.exclusive(Retention, fn -> Retention.run(DateTime.utc_now()) end)
+  end
+
+  defp execute(:rollups_backfill) do
+    case Rollups.backfill() do
+      :busy ->
+        :busy
+
+      result ->
+        Geared.Activity.broadcast(:rollups)
+        %{result: result, backfill_before: Rollups.backfill_before()}
+    end
+  end
+
+  defp execute(:github_sync) do
+    Operations.exclusive(Outcomes.Scheduler, fn ->
+      case Outcomes.sync() do
+        %{errors: [{:github, :no_token}]} ->
+          :no_token
+
+        result ->
+          %{fetched: result.fetched, errors: length(result.errors), capped: length(result.capped)}
+      end
+    end)
+  end
 
   def migrate do
     load_app()

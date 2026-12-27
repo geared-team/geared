@@ -99,7 +99,13 @@ defmodule Geared.Activity do
           end)
 
         if inserted != [] do
-          changed = SessionFacts.add_inserted(schema, Enum.map(inserted, & &1.id))
+          ids = Enum.map(inserted, & &1.id)
+          changed = SessionFacts.add_inserted(schema, ids)
+
+          if Enum.any?(rows, &(&1.attributes["host.name"] || &1[:data]["device_id"])) do
+            Geared.Activity.SessionDevices.record(schema, ids)
+          end
+
           Rollups.enqueue_inserted(inserted, changed)
           Geared.Outcomes.refresh_first_links(links(rows))
         end

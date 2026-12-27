@@ -1,8 +1,6 @@
 defmodule GearedWeb.UserAuth do
   @moduledoc """
-  Login sessions for the browser. Every page needs a login once the first
-  person exists. Before that, the scope is open (see
-  `Geared.Accounts.scope_for/1`).
+  Browser sessions and access checks for controllers and LiveViews.
   """
 
   use GearedWeb, :verified_routes
@@ -212,10 +210,12 @@ defmodule GearedWeb.UserAuth do
     if socket.assigns.current_scope do
       {:cont, socket}
     else
+      {path, message} = anonymous_redirect()
+
       socket =
         socket
-        |> Phoenix.LiveView.put_flash(:error, "You must log in to access this page.")
-        |> Phoenix.LiveView.redirect(to: ~p"/users/log-in")
+        |> Phoenix.LiveView.put_flash(:error, message)
+        |> Phoenix.LiveView.redirect(to: path)
 
       {:halt, socket}
     end
@@ -224,7 +224,12 @@ defmodule GearedWeb.UserAuth do
   def on_mount(:require_admin, params, session, socket) do
     case on_mount(:require_authenticated, params, session, socket) do
       {:cont, %{assigns: %{current_scope: %{role: "admin"}}} = socket} ->
-        {:cont, socket}
+        {:cont,
+         Phoenix.LiveView.attach_hook(socket, :check_admin, :handle_event, fn _, _, socket ->
+           if Accounts.admin?(socket.assigns.current_scope.user),
+             do: {:cont, socket},
+             else: {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/")}
+         end)}
 
       {:cont, socket} ->
         {:halt,
@@ -275,11 +280,21 @@ defmodule GearedWeb.UserAuth do
     if conn.assigns.current_scope do
       conn
     else
+      {path, message} = anonymous_redirect()
+
       conn
-      |> put_flash(:error, "You must log in to access this page.")
+      |> put_flash(:error, message)
       |> maybe_store_return_to()
-      |> redirect(to: ~p"/users/log-in")
+      |> redirect(to: path)
       |> halt()
+    end
+  end
+
+  defp anonymous_redirect do
+    if Accounts.secure_setup?() and not Accounts.users?() do
+      {~p"/first-admin", "Create the first admin to open the dashboard."}
+    else
+      {~p"/users/log-in", "You must log in to access this page."}
     end
   end
 

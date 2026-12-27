@@ -6,7 +6,7 @@ defmodule Geared.Retention do
   Rules:
 
   - Raw rows are `events`, `metric_points`, `session_skills`,
-    `session_contexts` and `otlp_payloads`. An event, a metric point, a
+    `session_contexts`, `session_devices` and `otlp_payloads`. An event, a metric point, a
     skill list or a context row is old when its `time` is before the limit. A payload is
     old when Geared received it before the limit and no row comes from it
     any more.
@@ -72,6 +72,11 @@ defmodule Geared.Retention do
         ),
       metric_points:
         batches(from(p in "metric_points", where: p.time < ^limit, select: p.id), "metric_points"),
+      session_devices:
+        batches(
+          from(d in "session_devices", where: d.time < ^limit, select: d.id),
+          "session_devices"
+        ),
       session_skills:
         batches(
           from(s in "session_skills", where: s.time < ^limit, select: s.id),
@@ -125,7 +130,8 @@ defmodule Geared.Retention do
   @impl true
   def handle_info(:tick, interval) do
     try do
-      with %{} = counts <- run(DateTime.utc_now()),
+      with %{} = counts <-
+             Geared.Operations.exclusive(__MODULE__, fn -> run(DateTime.utc_now()) end),
            do: Logger.info("Retention deleted #{inspect(counts)}")
     rescue
       e -> Logger.error("Geared.Retention.run failed: #{Exception.message(e)}")

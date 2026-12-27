@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run only on a disposable Docker host. Ignore the caller's application settings.
+candidate=$(cd "$1" && pwd)
+previous=${2:-$candidate}
+root=$(mktemp -d)
+project=geared-$(openssl rand -hex 8)
+bundle=$previous
+compose() {
+  env -i PATH="$PATH" HOME="$HOME" docker compose --env-file /dev/null -p "$project" -f "$bundle/compose.yaml" "$@"
+}
+cleanup() {
+  compose down -v --remove-orphans
+  cd /
+  rm -rf "$root"
+}
+trap cleanup EXIT
+cd "$root"
+url=http://127.0.0.1:4000
+
+start() {
+  compose up -d --wait --wait-timeout 180
+  for endpoint in healthz readyz; do
+    test "$(curl -fsS "$url/$endpoint")" = ok
+  done
+  compose exec -T geared bin/geared-server doctor >/dev/null
+  compose exec -T geared bin/geared-server upgrade check >/dev/null
+  if [[ -f $bundle/client.json ]]; then
+    curl -fsS "$url/client/latest.json" | cmp - "$bundle/client.json"
+    target=$(uname -m)-unknown-linux-musl
+    curl -fsS "$url/client/geared-$target" -o geared
+    echo "$(jq -er --arg t "$target" '.targets[$t].sha256' "$bundle/client.json")  geared" | sha256sum -c -
+    chmod +x geared
+    test "$(./geared version)" = "$(jq -r .version "$bundle/client.json")"
+    curl -fsS "$url/install.sh" | grep -F -- --token-stdin >/dev/null
+    echo gt_smoke | env -i PATH="$PATH" HOME="$root" ./geared install --server "$url" --token-stdin --dry-run
+  else
+    test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/install.sh")" = 404
+  fi
+}
+
+rpc() {
+  compose exec -T geared bin/geared rpc "$1"
+}
+read_token() {
+  awk '
+    { sub(/\r$/, "") }
+    /^gt_[A-Za-z0-9_-]+$/ && length == 46 { token = $0; count++ }
+    END { if (count != 1) exit 1; print token }
+  '
+}
+send_hook() {
+  printf 'Authorization: Bearer %s\n' "$token" |
+    curl -sS -o /dev/null -w '%{http_code}' -H @- \
+    -H 'Content-Type: application/json' -H 'x-geared-agent: claude_code' \
+    -d '{"session_id":"release-smoke","hook_event_name":"Stop"}' "$url/v1/hooks"
+}
+check_history() {
+  test "$(compose exec -T db psql -U geared -Atc "SELECT count(*) FROM events WHERE session_id='release-smoke'")" = 1
+  test "$(compose exec -T geared sha256sum /var/lib/geared/secret_key_base)" = "$key"
+  test "$(send_hook)" = 401
+}
+
+start
+compose exec -T geared bin/geared-server setup | grep '/first-admin/' >/dev/null
+key=$(compose exec -T geared sha256sum /var/lib/geared/secret_key_base)
+token=$(rpc '
+  {:ok, admin} = Geared.Accounts.create_first_admin("admin@example.invalid")
+  true = Geared.Accounts.admin?(admin)
+  {:ok, token, _} = Geared.Accounts.create_ingest_token(admin, %{name: "smoke"})
+  IO.puts(token)' | read_token)
+test "$(send_hook)" = 200
+rpc '[record] = Geared.Accounts.list_ingest_tokens(); Geared.Accounts.revoke_ingest_token(record.id)'
+compose down
+start
+check_history
+compose down
+
+# Save all three stopped volumes together. Restore into fresh volumes.
+snapshot() {
+  docker run --rm --network none -v "${project}_db:/snapshot/db" \
+    -v "${project}_db_password:/snapshot/db_password" -v "${project}_data:/snapshot/data" \
+    -i postgres:17 tar -C /snapshot "$@"
+}
+snapshot -cf - db db_password data > backup.tar
+bundle=$candidate
+start
+check_history
+compose down -v
+bundle=$previous
+compose create
+snapshot -xpf - < backup.tar
+start
+check_history

@@ -39,14 +39,18 @@ defmodule Geared.AccountsTest do
   end
 
   describe "ensure_admin/1" do
-    test "adds the admin once and promotes an existing person" do
-      Accounts.ensure_admin("boss@example.com")
-      Accounts.ensure_admin("boss@example.com")
-      assert [%User{role: "admin"}] = Repo.all(User)
+    test "the configured email cannot restore admin access or add another person" do
+      assert {:ok, admin} = Accounts.ensure_admin(" boss@example.com ")
+      assert admin.role == "admin"
+      assert {:error, :last_admin} = Accounts.update_user_role(admin, "member")
+      assert {:error, :last_admin} = Accounts.delete_user(admin)
+      user_fixture(role: "admin")
+      assert {:ok, _} = Accounts.update_user_role(admin, "member")
 
-      member = user_fixture(role: "member")
-      Accounts.ensure_admin(member.email)
-      assert Accounts.get_user_by_email(member.email).role == "admin"
+      assert {:error, :exists} = Accounts.ensure_admin("boss@example.com")
+      assert {:error, :exists} = Accounts.ensure_admin("new@example.com")
+      assert Accounts.get_user!(admin.id).role == "member"
+      assert Repo.aggregate(User, :count) == 2
     end
   end
 

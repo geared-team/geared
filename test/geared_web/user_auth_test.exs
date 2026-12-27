@@ -291,6 +291,7 @@ defmodule GearedWeb.UserAuthTest do
         |> get_session()
 
       socket = %LiveView.Socket{
+        private: %{lifecycle: %Phoenix.LiveView.Lifecycle{}, live_temp: %{}},
         endpoint: GearedWeb.Endpoint,
         assigns: %{__changed__: %{}, flash: %{}}
       }

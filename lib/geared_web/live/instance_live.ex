@@ -1,0 +1,265 @@
+defmodule GearedWeb.InstanceLive do
+  use GearedWeb, :live_view
+  alias Geared.{Instance, Operations}
+
+  @impl true
+  def mount(params, _session, socket) do
+    if socket.assigns.current_scope.user do
+      {:ok, load(socket, socket.assigns.live_action, params)}
+    else
+      {:ok, redirect(socket, to: ~p"/")}
+    end
+  end
+
+  defp load(socket, :general, params) do
+    row = Instance.setting()
+    managed = Instance.overrides()
+    values = for {key, value} <- managed, into: %{}, do: {key, value || Map.fetch!(row, key)}
+
+    assign(socket,
+      setup: params["setup"] == "1",
+      managed: managed,
+      form: to_form(Instance.change(struct(row, values), %{}), as: :instance),
+      default_url: GearedWeb.Endpoint.url()
+    )
+  end
+
+  defp load(socket, :system, _), do: assign(socket, stats: Operations.status())
+
+  defp load(socket, :audit, _) do
+    entries = Instance.recent()
+    socket |> assign(empty: entries == []) |> stream(:entries, entries)
+  end
+
+  @impl true
+  def handle_event("save", %{"instance" => attrs}, socket) do
+    case Instance.save(socket.assigns.current_scope.user, attrs) do
+      {:ok, _} when socket.assigns.setup ->
+        {:noreply, push_navigate(socket, to: ~p"/setup")}
+
+      {:ok, _} ->
+        {:noreply, socket |> load(:general, %{}) |> put_flash(:info, "Saved instance settings.")}
+
+      {:error, :forbidden} ->
+        {:noreply, redirect(socket, to: ~p"/")}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, form: to_form(changeset, as: :instance, action: :validate))}
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/settings"}>
+      <.page_header>
+        Settings
+        <:line>
+          {%{general: "Instance", system: "System health", audit: "Audit log"}[@live_action]}
+        </:line>
+      </.page_header>
+      <Layouts.settings_tabs active={@live_action} />
+      <div
+        :if={@live_action == :general}
+        class="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(16rem,2fr)]"
+      >
+        <.card id="instance" title={if @setup, do: "Set up your workspace", else: "Workspace"}>
+          <.form for={@form} id="instance-form" phx-submit="save" class="space-y-4">
+            <input type="hidden" name="instance[submitted]" value="1" />
+            <div :for={
+              {key, label, hint, env} <- [
+                {:name, "Workspace name", "Your team", "GEARED_INSTANCE_NAME"},
+                {:base_url, "Application URL", @default_url, "PHX_HOST"},
+                {:ingest_url, "Ingestion URL", "Use the application URL", "GEARED_INGEST_URL"},
+                {:timezone, "Time zone", "Etc/UTC", "GEARED_TIMEZONE"}
+              ]
+            }>
+              <.input
+                field={@form[key]}
+                label={label}
+                type={if key in [:base_url, :ingest_url], do: "url", else: "text"}
+                disabled={!!@managed[key]}
+                placeholder={hint}
+                maxlength="255"
+              />
+              <p :if={@managed[key]} class="text-xs text-muted-foreground">Managed by {env}</p>
+            </div>
+            <p class="text-sm text-muted-foreground">
+              The application URL sets the address in login links. Agents use the same address unless you set an ingestion URL.
+              If you change the destination, update existing agents too.
+            </p>
+            <.button id="instance-save" variant="primary" type="submit" phx-disable-with="Saving…">
+              {if @setup, do: "Save and connect a laptop", else: "Save changes"}
+            </.button>
+          </.form>
+        </.card>
+        <.card id="instance-access" title="Access and data">
+          <div class="divide-y divide-border text-sm">
+            <.link
+              :for={
+                {label, path} <- [
+                  {"People and roles", ~p"/admin"},
+                  {"Ingestion tokens", ~p"/admin/rollout"},
+                  {"Login email and GitHub", ~p"/settings/integrations"},
+                  {"Data retention", ~p"/settings#retention"},
+                  {"Connect a laptop", ~p"/setup"}
+                ]
+              }
+              navigate={path}
+              class="flex items-center justify-between gap-2 py-3 hover:text-accent-ink"
+            >
+              {label}<.icon name="hero-chevron-right-micro" class="size-4" />
+            </.link>
+          </div>
+        </.card>
+      </div>
+      <div :if={@live_action == :system} class="grid items-start gap-6 lg:grid-cols-2">
+        <.card id="system-health" title="Server">
+          <.readings rows={[
+            {"Running Geared version", @stats.app_version},
+            {"Available Geared version", available(@stats)},
+            {"Bundled CLI", @stats.cli_version || "Not bundled"},
+            {"PostgreSQL", size_label(@stats.db_size_bytes)},
+            {"Data disk", disk(@stats.disk)},
+            {"Last backup file", backup(@stats.last_backup)},
+            {"TLS certificate dates", certificate(@stats.certificate)},
+            {"Runtime memory", size_label(@stats.vm.memory_bytes)},
+            {"Uptime", "#{div(@stats.vm.uptime_seconds, 60)} min"}
+          ]} />
+        </.card>
+        <.card id="system-ingest" title="Ingestion and analytics">
+          <.readings rows={[
+            {"Active ingestion tokens", @stats.active_tokens},
+            {"Last OpenTelemetry payload", timestamp(@stats.last_payload_at)},
+            {"Last hook with device data", timestamp(@stats.last_hook_device_at)},
+            {"Analytics", if(@stats.rollups.pending?, do: "Pending", else: "Up to date")},
+            {"Rollup queue",
+             "#{@stats.queued_sessions} sessions, #{@stats.queued_changes} hour changes"},
+            {"Last rollup refresh", timestamp(@stats.rollups.refreshed_at)},
+            {"History backfill", backfill(@stats.rollups.backfill_before)},
+            {"CLI installations", installations(@stats.devices)}
+          ]} />
+          <.link
+            class="mt-4 inline-block text-sm underline"
+            navigate={~p"/data-health#health-devices"}
+          >
+            Check agents and device versions
+          </.link>
+        </.card>
+        <.card id="system-integrations" title="Integrations">
+          <.readings rows={[
+            {"SMTP configuration", configuration(@stats.smtp)},
+            {"GitHub token", configuration(@stats.github)},
+            {"Scheduled GitHub sync", sync(@stats.scheduled_sync)},
+            {"Last pull request update", timestamp(@stats.last_pull_request_at)}
+          ]} />
+          <.link class="mt-4 inline-block text-sm underline" navigate={~p"/settings/integrations"}>
+            Manage integrations
+          </.link>
+        </.card>
+        <.card id="maintenance" title="Maintenance">
+          <p class="text-sm text-muted-foreground">Run these commands inside the server container.</p>
+          <div
+            :for={
+              {label, command} <- [
+                {"Check the server", "doctor"},
+                {"Check for an upgrade", "upgrade check"},
+                {"Back up the database and settings", "backup"},
+                {"List backups", "backup list"},
+                {"Preview retention", "retention preview"},
+                {"Update pull requests", "github sync"},
+                {"Resume the analytics backfill", "rollups backfill"}
+              ]
+            }
+            class="mt-4"
+          >
+            <p class="text-sm font-medium">{label}</p>
+            <code class="mt-1 block break-words rounded-lg bg-muted p-3 text-xs">bin/geared-server {command}</code>
+          </div>
+        </.card>
+      </div>
+      <.card :if={@live_action == :audit} id="audit" title="Last 50 administrative changes">
+        <p :if={@empty} class="text-sm text-muted-foreground">No changes recorded yet.</p>
+        <div id="audit-entries" phx-update="stream" class="divide-y divide-border">
+          <div
+            :for={{id, row} <- @streams.entries}
+            id={id}
+            class="grid gap-1 py-3 text-sm md:grid-cols-3"
+          >
+            <span class="font-medium">{String.replace(row.action, "_", " ")}</span>
+            <span class="break-all">{row.email || "No linked account"}</span>
+            <time class="text-muted-foreground md:text-right">{Calendar.strftime(
+              row.time,
+              "%Y-%m-%d %H:%M UTC"
+            )}</time>
+          </div>
+        </div>
+      </.card>
+    </Layouts.app>
+    """
+  end
+
+  defp readings(assigns) do
+    ~H"""
+    <dl class="divide-y divide-border text-sm">
+      <div :for={{label, value} <- @rows} class="flex flex-wrap justify-between gap-2 py-3">
+        <dt class="text-muted-foreground">{label}</dt>
+        <dd class="break-words font-medium tabular-nums">{value}</dd>
+      </div>
+    </dl>
+    """
+  end
+
+  defp available(stats) do
+    case Operations.compare_versions(stats.app_version, stats.available_version) do
+      :lt -> "#{stats.available_version} (update available)"
+      :eq -> "#{stats.available_version} (current)"
+      :gt -> "#{stats.available_version} (running a newer version)"
+      :unknown -> "Unknown (GEARED_AVAILABLE_VERSION)"
+    end
+  end
+
+  defp installations(%{total: 0}), do: "None reported"
+
+  defp installations(devices),
+    do: "#{devices.total} total, #{devices.outdated} outdated, #{devices.unknown} unknown"
+
+  defp timestamp(nil), do: "None recorded"
+  defp timestamp(time), do: Calendar.strftime(time, "%Y-%m-%d %H:%M:%S UTC")
+
+  defp backfill(nil), do: "Complete"
+  defp backfill(time), do: "Pending before #{timestamp(time)}"
+
+  defp disk(:unavailable), do: "Unavailable"
+  defp disk(data), do: "#{size_label(data.free_bytes)} free of #{size_label(data.total_bytes)}"
+
+  defp backup(:none), do: "No nonempty archives"
+  defp backup(:missing), do: "Directory missing"
+  defp backup(:unavailable), do: "Directory unavailable"
+  defp backup(time), do: "#{timestamp(time)} (#{ago(time)})"
+
+  defp certificate(:unknown), do: "Unknown (GEARED_TLS_CERT_FILE)"
+  defp certificate(:unavailable), do: "Cannot read certificate dates"
+
+  defp certificate(cert) do
+    label = %{future: "Not yet valid. Expires", expired: "Expired", in_date: "Expires"}
+    "#{label[cert.state]} · #{timestamp(cert.expires_at)}"
+  end
+
+  defp configuration(:environment), do: "Configured by environment"
+  defp configuration(:saved), do: "Saved"
+  defp configuration(:unset), do: "Not configured"
+  defp configuration(:unreadable), do: "Cannot decrypt settings"
+
+  defp sync(:waiting), do: "No runs since startup"
+  defp sync(:disabled), do: "Disabled"
+  defp sync(:unavailable), do: "Scheduler unavailable"
+  defp sync({at, :failed}), do: "Failed · #{timestamp(at)}"
+  defp sync({at, 0}), do: "Succeeded · #{timestamp(at)}"
+  defp sync({at, count}), do: "#{count} errors · #{timestamp(at)}"
+
+  defp size_label(bytes) when bytes >= 1_073_741_824,
+    do: "#{Float.round(bytes / 1_073_741_824, 1)} GiB"
+
+  defp size_label(bytes), do: "#{Float.round(bytes / 1_048_576, 1)} MiB"
+end

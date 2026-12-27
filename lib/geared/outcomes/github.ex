@@ -2,8 +2,7 @@ defmodule Geared.Outcomes.GitHub do
   @moduledoc """
   A read-only client for the GitHub REST API.
 
-  The token comes from `GEARED_GITHUB_TOKEN`. Geared never stores or logs
-  the token.
+  The environment token takes priority over the encrypted instance token.
   """
 
   @api "https://api.github.com"
@@ -54,6 +53,5 @@ defmodule Geared.Outcomes.GitHub do
     )
   end
 
-  @doc "The GitHub token from `GEARED_GITHUB_TOKEN`, or nil."
-  def token, do: Application.get_env(:geared, :github, [])[:token]
+  defdelegate token(), to: Geared.Integrations, as: :github_token
 end

@@ -1,0 +1,14 @@
+Geared server
+
+This project includes the following third-party components.
+
+Heroicons by Tailwind Labs, Inc. uses the MIT License.
+See priv/static/heroicons-LICENSE.txt.
+
+Topbar 3.0.0 by Buu Nguyen uses the MIT License.
+See priv/static/topbar-LICENSE.txt.
+
+Azeret Mono, Familjen Grotesk, Inter and Manrope use the SIL Open Font License.
+The corresponding copyright and license files are in priv/static/fonts.
+
+The optional Geared CLI has its own license in the geared-team/geared-cli repository.

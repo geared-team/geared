@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+dest=${1:?Specify an empty output directory}
+image=${2:?Specify the image}
+[[ $image == geared:local || $image =~ ^georgeguimaraes/geared@sha256:[a-f0-9]{64}$ ]]
+mkdir "$dest"
+sed "s|^    image: .*GEARED_IMAGE.*|    image: $image|" compose.yaml > "$dest/compose.yaml"
+grep -Fx "    image: $image" "$dest/compose.yaml"
+cp compose.caddy.yaml Caddyfile CHANGELOG.md docs/releases.md "$dest"
+if [[ -f priv/client/latest.json ]]; then
+  cp priv/client/latest.json "$dest/client.json"
+else
+  test "$image" = geared:local
+fi
+(
+  cd "$dest"
+  files=(*)
+  sha256sum "${files[@]}" > SHA256SUMS
+  sha256sum -c SHA256SUMS
+)

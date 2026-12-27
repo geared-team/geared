@@ -134,4 +134,48 @@ defmodule GearedWeb.HookControllerTest do
     assert json_response(batch(hundred), 200)["accepted"] == Enum.map(hundred, & &1["id"])
     assert Repo.aggregate(Event, :count) == 100
   end
+
+  test "a delayed batch preserves the latest hostname and timestamp for the installation" do
+    id = "abcdef0123456789abcdef0123456789"
+    now = System.os_time(:millisecond) - 30_000
+
+    send_event = fn key, offset, host, error ->
+      e = event(key)
+
+      headers =
+        Map.merge(e["headers"], %{
+          "x-geared-time" => to_string(now - offset),
+          "x-geared-device-id" => id,
+          "x-geared-hostname" => host,
+          "x-geared-client-version" => "0.5.1",
+          "x-geared-last-error" => error,
+          "x-geared-error-time" => to_string(now - 120_000)
+        })
+
+      e = put_in(e, ["body", "session_id"], "session-abc")
+      assert json_response(batch([%{e | "headers" => headers}]), 200)["accepted"] == [key]
+    end
+
+    filters = %{
+      since: DateTime.add(DateTime.utc_now(), -3600),
+      until: DateTime.utc_now(),
+      teams: ["claimed"]
+    }
+
+    send_event.("new", 0, "laptop", "HTTP 401")
+    assert [first] = Geared.Activity.SessionDevices.health(filters)
+    send_event.("old", 60_000, "old-name", "token=secret")
+    assert [device] = Geared.Activity.SessionDevices.health(filters)
+    assert device.id == id and device.hostname == "laptop"
+    assert device.version == "0.5.1" and device.error == "HTTP 401"
+    assert device.time == first.time
+    assert NaiveDateTime.compare(device.received, first.received) != :lt
+    assert NaiveDateTime.compare(device.received, device.time) == :gt
+    refute Enum.any?(Repo.all(Event), &(&1.data["send_error"] == "token=secret"))
+    assert [] == Geared.Activity.SessionDevices.health(%{filters | teams: ["another"]})
+    send_event.("old", 60_000, "old-name", "token=secret")
+    assert [device] == Geared.Activity.SessionDevices.health(filters)
+    assert %{session_devices: 1} = Geared.Retention.delete_before(DateTime.utc_now())
+    assert Geared.Activity.SessionDevices.health(filters) == []
+  end
 end

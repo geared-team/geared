@@ -44,7 +44,7 @@ defmodule Geared.Notify.Digest do
     filters = DateRange.filters(range, access, now: now)
 
     range_query = DateRange.query(range)
-    base = GearedWeb.Endpoint.url()
+    base = Geared.Instance.base_url()
 
     %{period: period, extras: extras} =
       Analytics.concurrently(%{

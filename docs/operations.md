@@ -1,0 +1,81 @@
+# Operate a Geared server
+
+## Check the installation
+
+Run these commands in the Compose project directory. On another platform, run the same executable in the application container.
+
+```sh
+docker compose exec geared bin/geared-server doctor
+docker compose exec geared bin/geared-server upgrade check
+```
+
+The upgrade check compares the installed migrations with the running release. It does not apply migrations. Set `GEARED_AVAILABLE_VERSION` to compare the running version with an approved version. Geared does not contact an update server.
+
+Open **Settings > System health** for the latest receipts, pending rollups, database size, disk space and backup time. Use **Data health** for individual machines. A receipt time shows when the server received data. It cannot show events still on a laptop. Run `geared status` on the laptop to check its local queue.
+
+The SMTP indicator shows the configuration state. The last scheduled GitHub result resets when the application restarts. The TLS indicator reads the validity dates of a public certificate from `GEARED_TLS_CERT_FILE`. Mount only the public certificate, without its private key. Check certificates on Fly or Caddy separately if the file is unavailable. A date check cannot verify the certificate that a remote client receives.
+
+## Recover access
+
+Run this command with the address of an existing administrator.
+
+```sh
+docker compose exec geared bin/geared-server admin recover admin@example.com
+```
+
+Open the private link within 15 minutes. Each link works once. A new request cancels the previous recovery link. The audit log records the request. The command cannot promote a member.
+
+## Back up the installation
+
+Run the backup while the server is online. The release includes PostgreSQL 17 client tools. Use a matching client for a newer external database.
+
+```sh
+docker compose exec geared bin/geared-server backup
+docker compose exec geared bin/geared-server backup list
+```
+
+The default directory is `/var/lib/geared/backups`. Use `GEARED_BACKUP_DIR` to select another writable volume. Allow space for the dump and archive. Each archive contains a PostgreSQL dump, a checksum manifest and the local application key when Geared manages it.
+
+**The local archive is not encrypted.** Restrict access and encrypt each copy before you store it off the server. Keep an external `SECRET_KEY_BASE` in a separate secret store. The archive records its fingerprint. Save your Compose files, environment settings, mounted secrets and proxy configuration separately.
+
+Copy a completed archive to protected storage. Replace the example filename with a name from the backup list.
+
+```sh
+umask 077
+docker compose cp geared:/var/lib/geared/backups/geared-EXAMPLE.tar.gz ./geared-EXAMPLE.tar.gz
+```
+
+Schedule backups outside the application. Check the last successful copy daily. Repeat the restore test before upgrades. A local file date alone does not prove recovery works.
+
+## Restore a backup
+
+Use only a trusted archive. [PostgreSQL explains the risks of restoring a dump](https://www.postgresql.org/docs/17/app-pgrestore.html). Checksums detect damage. They do not identify the sender.
+
+Use a separate host or an isolated Compose project. Use an empty database and a fresh data volume. Block outbound webhooks and email during verification. Use the same release that made the backup. Remove external database overrides before a local restore. Supply the original external application key if the source used one.
+
+The following commands assume the default Compose database. Use a new project name. Set `ARCHIVE` to the absolute path of the archive.
+
+```sh
+export COMPOSE_PROJECT_NAME=geared-recovery
+export ARCHIVE="$PWD/geared-EXAMPLE.tar.gz"
+docker compose up -d --wait db
+docker compose run --rm --no-deps -T geared bin/geared-server restore - < "$ARCHIVE"
+docker compose exec db psql -U geared -c 'SELECT count(*) FROM users'
+docker compose exec db psql -U geared -c 'SELECT count(*) FROM events'
+```
+
+Compare the counts with the source. The restore rejects an occupied public schema and a different application key. It loads the database in one transaction. It does not replace the production database.
+
+Start the restored server only after you isolate its network and check its settings. Verify login, integration settings, historical totals and a synthetic event. Follow [the release guide](releases.md) to upgrade or roll back.
+
+## Connect to external PostgreSQL
+
+Use `DATABASE_URL` in the server environment. The Compose file maps `GEARED_DATABASE_URL` to this setting. The default Compose project still starts the bundled database.
+
+Set `GEARED_DATABASE_TLS=verify-full` for a remote database. Use the database hostname from its certificate. Remove SSL parameters from the URL when you use this setting. Geared also accepts `sslmode=verify-full` alone. It upgrades `require` and `verify-ca` to full hostname verification. Use `GEARED_DATABASE_CA` for a mounted CA certificate file when the issuer is private. See [PostgreSQL certificate verification](https://www.postgresql.org/docs/17/libpq-ssl.html).
+
+## Control ingestion
+
+Production requires a token before JSON parsing. The default quota is 6,000 requests per token per minute on each server. Agents that share a token share its quota. Set `GEARED_INGEST_REQUESTS_PER_MINUTE` to change the quota. HTTP 429 includes a retry delay in seconds. The body limit is 64,000,000 bytes before and after gzip decompression. Apply network limits for unauthenticated traffic at your proxy.
+
+Read [delivery guarantees](delivery-guarantees.md) before changing client retry settings. Preserve local queues during token rotation. A queue associated with old credentials can require those credentials to resume delivery.

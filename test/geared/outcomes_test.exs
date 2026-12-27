@@ -1,6 +1,6 @@
 defmodule Geared.OutcomesTest do
   @moduledoc """
-  The responses come from the public GitHub API (test/support/fixtures/github).
+  The fixtures keep selected fields from public GitHub responses. They use sample names, text and commit IDs.
   Sessions, costs and links come in through the real ingest paths. No test
   here calls GitHub: see `Geared.Outcomes.ExternalTest` for that.
   """
@@ -14,6 +14,7 @@ defmodule Geared.OutcomesTest do
 
   @fixtures "test/support/fixtures/github"
   @nx "https://github.com/elixir-nx/nx/pull"
+  @sha "abc12345abc12345abc12345abc12345abc12345"
 
   @all %{
     since: ~U[1970-01-01 00:00:00Z],
@@ -102,10 +103,11 @@ defmodule Geared.OutcomesTest do
       assert %{
                state: "merged",
                author_kind: "human",
-               commit_shas: ["68a7bb416c8073a52f92682cddf9cc32cd27a610"],
+               author: "example-author",
+               commit_shas: [@sha],
                commits_after_open: 0,
                reviews: 1,
-               reviewers: ["josevalim"],
+               reviewers: ["example-reviewer"],
                changes_requested: 0,
                # exla/test/exla/memory_tracking_test.exs
                test_files: true,
@@ -123,7 +125,8 @@ defmodule Geared.OutcomesTest do
     test "a pull request without reviews or readable check runs has no rubber stamp and no CI result" do
       pr = fixture("lv_pr_3335.json")
       # check_runs is nil when the token cannot read check runs.
-      responses = %{pr: pr, commits: [], reviews: [], files: [], check_runs: nil}
+      reviews = fixture("lv_pr_3335_reviews.json")
+      responses = %{pr: pr, commits: [], reviews: reviews, files: [], check_runs: nil}
 
       attrs =
         Outcomes.pull_request_attrs(
@@ -187,16 +190,14 @@ defmodule Geared.OutcomesTest do
 
       kafka = Map.new(fixture("kafka_pulls.json"), &{&1["number"], keys.(&1, "apache/kafka")})
 
-      # "KAFKA-21658: ..." with branch "lucliu/KAFKA-21658", and a reference
-      # to another pull request in the body.
+      # The title and branch share a key. The body refers to another pull request.
       assert kafka[24398] == ["KAFKA-21658", "apache/kafka#24379"]
       assert kafka[24390] == ["KAFKA-21659"]
-      # "MINOR: ..." with branch "sticky_rack".
       assert kafka[24397] == []
 
-      # A bare #1865 gets the repository, owner/repo#1865 stays.
+      # Only the bare reference needs a repository.
       assert keys.(listed(1880), "elixir-nx/nx") == ["elixir-nx/nx#1865", "elixir-nx/nx#1881"]
-      # Branches such as "zero-size-3" and "pv-feat/upgrade-to-xla-0.11" have no key.
+      # Numbers in a branch name or a version do not imply an issue key.
       assert keys.(listed(1887), "elixir-nx/nx") == ["elixir-nx/nx#1647", "elixir-nx/nx#1886"]
       assert keys.(listed(1878), "elixir-nx/nx") == []
 
@@ -205,7 +206,7 @@ defmodule Geared.OutcomesTest do
                "a/b",
                "Use UTF-8 and SHA-256",
                "&#123; fixes #9",
-               "george/eng-42-fix"
+               "feature/eng-42-fix"
              ) ==
                ["ENG-42", "a/b#9"]
 
@@ -216,8 +217,10 @@ defmodule Geared.OutcomesTest do
 
   describe "the human baseline" do
     test "picks human pull requests of the window, without bots, linked or merged ones, under a cap" do
-      listed = fixture("nx_pulls.json") ++ [fixture("phoenix_pr_6893.json")]
+      bot = fixture("phoenix_pr_6893.json")
+      listed = fixture("nx_pulls.json") ++ [bot]
       linked = MapSet.new(["#{@nx}/1904"])
+      assert is_nil(Signals.author_kind(bot, linked))
 
       stored = fn number, state, tests ->
         {"#{@nx}/#{number}",
@@ -276,8 +279,6 @@ defmodule Geared.OutcomesTest do
   end
 
   test "an agent commit gets a link to the pull request that GitHub gives for it" do
-    sha = "68a7bb416c8073a52f92682cddf9cc32cd27a610"
-
     Ingest.hook(
       %{
         "session_id" => "s1",
@@ -285,19 +286,19 @@ defmodule Geared.OutcomesTest do
         "tool_name" => "Bash",
         "tool_use_id" => "t1",
         "tool_input" => %{"command" => "git commit -m x"},
-        "tool_response" => %{"stdout" => "[exla-allocator-limit 68a7bb4] x\n"}
+        "tool_response" => %{"stdout" => "[main abc1234] x\n"}
       },
       %{
         "x-geared-agent" => "claude_code",
         "x-geared-repo" => "git@github.com:elixir-nx/nx.git",
-        "x-geared-head" => sha
+        "x-geared-head" => @sha
       },
       %{"team.name" => "platform"}
     )
 
     since = DateTime.add(DateTime.utc_now(), -86_400)
     assert [commit] = Outcomes.pending_commits(since)
-    assert %{sha: ^sha, repo: "elixir-nx/nx"} = commit
+    assert %{sha: @sha, repo: "elixir-nx/nx"} = commit
 
     links = Enum.map(fixture("nx_commit_pulls.json"), &Outcomes.commit_link(commit, &1))
     Activity.insert(Event, links)
@@ -309,7 +310,7 @@ defmodule Geared.OutcomesTest do
              "url" => "#{@nx}/1904",
              "repo" => "elixir-nx/nx",
              "number" => 1904,
-             "sha" => sha
+             "sha" => @sha
            }
 
     # A linked commit is not asked for again.
@@ -390,13 +391,13 @@ defmodule Geared.OutcomesTest do
         "session_id" => "s3",
         "tool_use_id" => "t-s3",
         "tool_input" => %{"command" => "git commit -m x"},
-        "tool_response" => %{"stdout" => "[main 68a7bb4] x\n"}
+        "tool_response" => %{"stdout" => "[main abc1234] x\n"}
       },
       %{
         "x-geared-agent" => "codex",
         "x-geared-time" => "#{DateTime.to_unix(committed_at)}",
         "x-geared-repo" => "git@github.com:elixir-nx/nx.git",
-        "x-geared-head" => "68a7bb416c8073a52f92682cddf9cc32cd27a610"
+        "x-geared-head" => @sha
       }
     )
 

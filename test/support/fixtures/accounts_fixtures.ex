@@ -35,8 +35,8 @@ defmodule Geared.AccountsFixtures do
   end
 
   def extract_user_token(fun) do
-    {:ok, captured_email} = fun.(&"[TOKEN]#{&1}[TOKEN]")
-    [_, token | _] = String.split(captured_email.text_body, "[TOKEN]")
+    {:ok, captured_email} = fun.(&"https://geared.test/users/log-in/#{&1}")
+    [_, token] = Regex.run(~r{/users/log-in/confirm\?secret=(\S+)}, captured_email.text_body)
     token
   end
 

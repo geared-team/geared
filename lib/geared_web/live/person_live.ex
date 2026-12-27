@@ -264,7 +264,7 @@ defmodule GearedWeb.PersonLive do
   """
   def markdown(assigns) do
     %{person: person, cells: cells, medians: medians, team: team} = assigns
-    base = GearedWeb.Endpoint.url()
+    base = Geared.Instance.base_url()
 
     totals =
       for m <- @totals ++ if(assigns.outcomes, do: @ratios, else: []) do

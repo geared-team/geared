@@ -8,6 +8,8 @@ defmodule GearedWeb.Telemetry do
 
   @impl true
   def init(_arg) do
+    GearedWeb.IngestAuth.init_limits()
+
     children = [
       # Telemetry poller will execute the given period measurements
       # every 10_000ms. Learn more here: https://telemetry-metrics.hexdocs.pm
@@ -84,10 +86,6 @@ defmodule GearedWeb.Telemetry do
   end
 
   defp periodic_measurements do
-    [
-      # A module, function and arguments to be invoked periodically.
-      # This function must call :telemetry.execute/3 and a metric must be added above.
-      # {GearedWeb, :count_users, []}
-    ]
+    [{GearedWeb.IngestAuth, :expire_limits, []}]
   end
 end

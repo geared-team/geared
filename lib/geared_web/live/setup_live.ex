@@ -4,8 +4,7 @@ defmodule GearedWeb.SetupLive do
   (`/setup`): their own ingest token, one command, and the first event.
   More (`/setup/more`): the configuration that keeps telemetry on, the
   client and the hooks by hand, and the other agents. The tabs are one
-  LiveView, so the token that the person made or pasted stays in every
-  command. The person lists and revokes
+  LiveView, so the token that the person made or pasted stays in the telemetry settings. The person lists and revokes
   their tokens on the account page (`GearedWeb.AccountLive`). The rollout
   to many laptops (org and team tokens, managed settings, the Cursor team
   export) and the GitHub access are on the Rollout tab of the admin page
@@ -41,7 +40,12 @@ defmodule GearedWeb.SetupLive do
     url = uri |> URI.parse() |> ClientController.server_url()
 
     cfg = Map.merge(%{token: ""}, socket.assigns[:cfg] || %{})
-    {:noreply, assign(socket, url: url, cfg: Map.put(cfg, :url, url))}
+
+    {:noreply,
+     assign(socket,
+       url: url,
+       cfg: Map.merge(cfg, %{url: url, download: ClientController.download_url(URI.parse(uri))})
+     )}
   end
 
   @impl true
@@ -103,6 +107,13 @@ defmodule GearedWeb.SetupLive do
 
   @impl true
   def render(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :auth?,
+        assigns.tokens? or Accounts.secure_setup?() or assigns.cfg.token != ""
+      )
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/setup"}>
       <.page_header>
@@ -148,7 +159,7 @@ defmodule GearedWeb.SetupLive do
             class="mt-3 rounded-xl border border-primary/40 bg-primary/5 p-4 text-sm"
           >
             <p>
-              Copy your token now. Geared shows it only once and includes it in the commands below.
+              Copy your token now. Geared shows it only once. Keep it private.
             </p>
             <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{@new_token}</code></pre>
           </div>
@@ -193,7 +204,10 @@ defmodule GearedWeb.SetupLive do
           <.form for={@form} id="token-paste-form" phx-change="change" class="mt-3 max-w-md">
             <.input
               field={@form[:token]}
-              label={if @tokens?, do: "Paste a token (required)", else: "Or paste a token (optional)"}
+              label={
+                if @tokens?, do: "Paste a token for manual setup", else: "Or paste a token (optional)"
+              }
+              type="password"
               placeholder="gt_..."
               autocomplete="off"
               phx-debounce="200"
@@ -201,7 +215,7 @@ defmodule GearedWeb.SetupLive do
           </.form>
           <p class="text-sm text-muted-foreground">
             <%= if @tokens? do %>
-              Paste a valid token to include it in the commands.
+              Paste a token here to fill in the telemetry settings on the other tab.
               <span :if={@current_scope.role == "admin"}>
                 For a rollout to many laptops, use an org token or a team token on the <.link
                   navigate={~p"/admin/rollout"}
@@ -209,15 +223,16 @@ defmodule GearedWeb.SetupLive do
                 >Rollout tab of the admin page</.link>.
               </span>
             <% else %>
-              This server has no tokens yet, so it accepts data without a token.
+              Create a token before you connect an agent.
             <% end %>
           </p>
 
           <div :if={@client?} id="install-client" class="mt-4">
             <p class="text-sm">
-              Then run this command on each laptop. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry. If the client did not add [otel] to ~/.codex/config.toml, use step 2 for Codex.
+              Run this command on each laptop to send events to {@url}. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry.
+              <span :if={@auth?}>Paste your token at the terminal prompt. The terminal hides your input.</span>
             </p>
-            <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg)}</code></pre>
+            <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg.download, @auth?)}</code></pre>
             <p class="mt-2 text-sm text-muted-foreground">
               Restart Claude Code after the command. Run <code>geared update</code>
               to get the newest client from GitHub.
@@ -228,16 +243,28 @@ defmodule GearedWeb.SetupLive do
         <.snippet
           id="claude-session"
           title="2. Start Claude Code with telemetry"
-          code={claude_env(@cfg)}
+          code={claude_env(@cfg, @auth?)}
         >
           <:help>
-            Run this command and give Claude Code a prompt. Only this session sends data to {@url}.
+            Run this command and give Claude Code a prompt.
+            <span :if={@auth?}>Enter your token at the terminal prompt.</span>
+            Only this session sends data to {@url}.
           </:help>
         </.snippet>
 
-        <.snippet id="codex-session" title="Or start Codex with telemetry" code={codex_flags(@cfg)}>
+        <.snippet
+          id="codex-session"
+          title="Or start Codex with telemetry"
+          code={if @auth?, do: "codex", else: codex_flags(@cfg)}
+        >
           <:help>
-            Run this command and give Codex a prompt. Only this session sends data to {@url}.
+            <%= if @auth? do %>
+              First run the installer or add the
+              <.link patch={~p"/setup/more#codex-config"} class="underline">Codex settings</.link>
+              to ~/.codex/config.toml. These settings apply to every session.
+            <% else %>
+              Run this command and give Codex a prompt. Only this session sends data to {@url}.
+            <% end %>
           </:help>
         </.snippet>
 
@@ -247,7 +274,7 @@ defmodule GearedWeb.SetupLive do
               Waiting for the first event. Claude Code sends events about 5 seconds after each prompt.
             </p>
             <p class="mt-2 text-sm text-muted-foreground">
-              Nothing after a minute? Make sure that the machine of the agent can open {@url}. When this server has tokens, make sure that the command has the token.
+              Nothing after a minute? Make sure that the machine of the agent can open {@url}. When this server has tokens, check the token in your agent settings.
             </p>
           <% else %>
             <p id="received" class="flex items-center gap-2 text-sm">
@@ -317,7 +344,7 @@ defmodule GearedWeb.SetupLive do
           <summary class="mt-4 cursor-pointer text-base font-semibold">
             Install the client and the hooks by hand
           </summary>
-          <.snippet id="client" title="The Geared client" code={client_install()}>
+          <.snippet id="client" title="The Geared client" code={client_install(@url, @auth?)}>
             <:help>
               The agent hooks call the <code>geared</code>
               client. It queues each event on the machine and sends it to Geared in the background. When Geared is down, the events wait in
@@ -328,6 +355,7 @@ defmodule GearedWeb.SetupLive do
               it sends only the commit SHA and the pull request URL, and for other tool calls only sizes.
             </:help>
             <:help>
+              <span :if={@auth?}>Enter your token at the terminal prompt. All hooks use the token that the client saves for {@url}.</span>
               Install it with Homebrew on macOS or Linux, or download the binary for your system from the releases of
               <a href="https://github.com/geared-team/geared-cli" class="underline">geared-team/geared-cli</a>
               and put it on the PATH. The source is in the same repository. Run
@@ -382,8 +410,7 @@ defmodule GearedWeb.SetupLive do
           <:help>
             Save this as <code>~/.config/opencode/plugins/geared.ts</code>
             and set <code>GEARED_SERVER</code>
-            to {@url}, and <code>GEARED_TOKEN</code>
-            to the ingest token. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. It also sends the prompts of a person, so OpenCode sessions get turns and human hours. The client keeps only the length and fixed features of a prompt. The plugin follows the OpenCode documentation and is not tested yet.
+            to {@url}. The plugin uses the token from the Geared client. OpenCode has no OpenTelemetry metrics, so the plugin sends tokens and cost itself. It also sends the prompts of a person, so OpenCode sessions get turns and human hours. The client keeps only the length and fixed features of a prompt. The plugin follows the OpenCode documentation and is not tested yet.
           </:help>
         </.snippet>
       <% end %>
@@ -419,12 +446,19 @@ defmodule GearedWeb.SetupLive do
     """
   end
 
-  defp install_command(%{url: url, token: ""}), do: "curl -fsSL #{url}/install.sh | sh"
-  defp install_command(c), do: "curl -fsSL #{c.url}/install.sh | sh -s -- #{c.token}"
+  defp install_command(url, auth?) do
+    "curl -fsSL #{url}/install.sh | sh" <> if(auth?, do: " -s -- --token-stdin", else: "")
+  end
 
-  defp client_install do
+  defp client_install(url, auth?) do
+    install =
+      if auth?,
+        do: ClientController.token_install("geared", url),
+        else: "geared install --server #{url}"
+
     """
-    brew install geared-team/tap/geared-cli
+    brew install geared-team/tap/geared-cli &&
+    #{install} &&
     geared status\
     """
   end
@@ -463,7 +497,17 @@ defmodule GearedWeb.SetupLive do
     })
   end
 
-  defp claude_env(c) do
+  defp claude_env(c, true) do
+    command = claude_env(%{c | token: "$token"}, false)
+
+    """
+    bash -c 'IFS= read -rs -p "Geared token: " token </dev/tty || exit 1
+    echo >&2
+    #{command}'\
+    """
+  end
+
+  defp claude_env(c, false) do
     vars = Enum.map(AgentConfig.claude_vars(c), fn {k, v} -> "#{k}=#{shell(v)} \\" end)
     Enum.join(vars ++ ["claude"], "\n")
   end

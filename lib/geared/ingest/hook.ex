@@ -18,6 +18,9 @@ defmodule Geared.Ingest.Hook do
 
   The hook command adds headers that the JSON does not have:
 
+  - `x-geared-device-id` and `x-geared-hostname`: installation ID and host name.
+  - `x-geared-client-version`: the CLI version.
+  - `x-geared-last-error` and `x-geared-error-time`: the last delivery error code and time.
   - `x-geared-agent`: `claude_code` or `codex`.
   - `x-geared-repo`: the `origin` remote of the repository. The client
     sends it as `host/owner/name`, without a user name, a token or a path.
@@ -148,8 +151,16 @@ defmodule Geared.Ingest.Hook do
       agent: agent,
       session_id: session,
       time: time,
-      attributes: Map.merge(team(headers["x-geared-team"]), person(body["user_email"])),
-      data: thread |> Map.merge(fields(body, @every)) |> Map.merge(repo(headers))
+      attributes:
+        team(headers["x-geared-team"])
+        |> Map.merge(person(body["user_email"]))
+        |> Map.put("host.name", headers["x-geared-hostname"])
+        |> Map.reject(fn {_, v} -> is_nil(v) end),
+      data:
+        thread
+        |> Map.merge(fields(body, @every))
+        |> Map.merge(repo(headers))
+        |> Map.merge(device(headers))
     }
 
     event = body["hook_event_name"]
@@ -754,6 +765,32 @@ defmodule Geared.Ingest.Hook do
     case github_repo(headers["x-geared-repo"]) do
       nil -> %{}
       repo -> %{"repo" => repo}
+    end
+  end
+
+  defp device(headers) do
+    id = headers["x-geared-device-id"]
+    version = headers["x-geared-client-version"]
+    code = headers["x-geared-last-error"]
+    time = headers["x-geared-error-time"]
+
+    if is_binary(id) and id =~ ~r/\A[0-9a-f]{32}\z/ do
+      data = %{"device_id" => id}
+
+      data =
+        if is_binary(version) and byte_size(version) <= 64 and
+             version =~ ~r/\A\d+\.\d+\.\d+([-+][a-zA-Z0-9.+-]+)?\z/,
+           do: Map.put(data, "client_version", version),
+           else: data
+
+      if is_binary(time) and time =~ ~r/\A\d{13}\z/ and is_binary(code) and
+           code =~ ~r/\A(HTTP [45]\d\d|network|timeout|rejected|other)\z/ do
+        Map.merge(data, %{"send_error" => code, "send_error_at" => String.to_integer(time)})
+      else
+        data
+      end
+    else
+      %{}
     end
   end
 

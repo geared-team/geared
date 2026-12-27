@@ -49,7 +49,14 @@ defmodule GearedWeb.UserLive.Confirmation do
   end
 
   @impl true
-  def mount(%{"token" => token}, _session, socket) do
+  def mount(%{"token" => "confirm", "secret" => token}, _session, socket) when is_binary(token) do
+    confirm(token, socket)
+  end
+
+  # Links sent before the upgrade have the token in the path.
+  def mount(%{"token" => token}, _session, socket), do: confirm(token, socket)
+
+  defp confirm(token, socket) do
     if user = Accounts.get_user_by_magic_link_token(token) do
       form = to_form(%{"token" => token}, as: "user")
 

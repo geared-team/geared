@@ -1,22 +1,35 @@
-# Geared and PostgreSQL. This file works alone, without the source code:
-#
-#   curl -fsSL https://geared.team/compose.yaml -o compose.yaml
-#   docker compose up -d
-#
-# Geared makes its secret key at the first start and keeps it in the data
-# volume. The port listens only on this machine (127.0.0.1). On a team
-# server, set GEARED_BIND=0.0.0.0, so the agents on other machines can send,
-# and put TLS on a proxy in front of Geared. See "Run Geared" in the README.
+# Run docker compose up -d and open http://localhost:4000.
+# Use a private listener behind a TLS proxy for a team.
 services:
   db:
     image: postgres:17
     restart: unless-stopped
     environment:
       POSTGRES_USER: geared
-      POSTGRES_PASSWORD: geared
+      POSTGRES_PASSWORD_FILE: /run/geared-db/password
       POSTGRES_DB: geared
     volumes:
       - db:/var/lib/postgresql/data
+      - db_password:/run/geared-db
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        file="$$POSTGRES_PASSWORD_FILE"
+        if [ ! -s "$$file" ]; then
+          umask 077
+          if [ -s "$$PGDATA/PG_VERSION" ]; then
+            echo "Existing database. Keep the original Compose password until you rotate it." >&2
+            printf %s geared > "$$file.tmp"
+          else
+            od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$$file.tmp"
+            test "$$(wc -c < "$$file.tmp")" -eq 64
+          fi
+          chown postgres:65534 "$$file.tmp"
+          chmod 0440 "$$file.tmp"
+          mv "$$file.tmp" "$$file"
+        fi
+        exec docker-entrypoint.sh postgres
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "geared"]
       interval: 2s
@@ -33,14 +46,23 @@ services:
       - "${GEARED_BIND:-127.0.0.1}:${GEARED_PORT:-4000}:4000"
     volumes:
       - data:/var/lib/geared
+      - db_password:/run/geared-db:ro
     environment:
-      DATABASE_URL: ecto://geared:geared@db/geared
+      DATABASE_URL: ${GEARED_DATABASE_URL:-}
+      GEARED_DATABASE_TLS: ${GEARED_DATABASE_TLS:-}
+      GEARED_DATABASE_CA: ${GEARED_DATABASE_CA:-}
+      GEARED_INGEST_REQUESTS_PER_MINUTE: ${GEARED_INGEST_REQUESTS_PER_MINUTE:-}
+      GEARED_DB_PASSWORD_FILE: /run/geared-db/password
+      GEARED_AVAILABLE_VERSION: ${GEARED_AVAILABLE_VERSION:-}
+      GEARED_TLS_CERT_FILE: ${GEARED_TLS_CERT_FILE:-}
+      GEARED_BACKUP_DIR: ${GEARED_BACKUP_DIR:-/var/lib/geared/backups}
+      GEARED_INSTANCE_NAME: ${GEARED_INSTANCE_NAME:-}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:-}
       PHX_HOST: ${PHX_HOST:-}
       PHX_URL_PORT: ${PHX_URL_PORT:-}
       GEARED_PORT: ${GEARED_PORT:-4000}
-      PHX_URL_SCHEME: ${PHX_URL_SCHEME:-http}
-      GEARED_TIMEZONE: ${GEARED_TIMEZONE:-Etc/UTC}
+      PHX_URL_SCHEME: ${PHX_URL_SCHEME:-}
+      GEARED_TIMEZONE: ${GEARED_TIMEZONE:-}
       GEARED_ADMIN_EMAIL: ${GEARED_ADMIN_EMAIL:-}
       GEARED_INGEST_URL: ${GEARED_INGEST_URL:-}
       GEARED_GITHUB_TOKEN: ${GEARED_GITHUB_TOKEN:-}
@@ -50,8 +72,15 @@ services:
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4000/readyz"]
+      interval: 15s
+      timeout: 4s
+      start_period: 30s
+      retries: 4
     command: ["sh", "-c", "/app/bin/migrate && /app/bin/server"]
 
 volumes:
   db:
   data:
+  db_password:

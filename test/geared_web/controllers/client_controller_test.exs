@@ -56,6 +56,16 @@ defmodule GearedWeb.ClientControllerTest do
     path = Path.join(dir, "install.sh")
     File.write!(path, script.resp_body)
     assert {_, 0} = System.cmd("sh", ["-n", path])
+    assert script.resp_body =~ ~s("$bin" install --server "$server" --token-stdin)
+    refute script.resp_body =~ "--token "
+
+    assert {failure, 1} =
+             System.cmd("sh", [path, "unexpected"],
+               env: [{"HOME", dir}, {"PATH", dir}],
+               stderr_to_stdout: true
+             )
+
+    assert failure =~ "Use --token-stdin"
 
     behind_proxy =
       build_conn() |> put_req_header("x-forwarded-proto", "https") |> get("/install.sh")
@@ -81,11 +91,26 @@ defmodule GearedWeb.ClientControllerTest do
            )
 
     lv |> form("#token-paste-form", %{"token" => "gt_abc"}) |> render_change()
-    assert has_element?(lv, "#install-client", "install.sh | sh -s -- gt_abc")
+    assert has_element?(lv, "#install-client", "install.sh | sh -s -- --token-stdin")
+    refute has_element?(lv, "#install-client", "gt_abc")
+
+    lv |> element("#make-token") |> render_click()
+    [token] = Regex.run(~r/gt_[A-Za-z0-9_-]+/, render(element(lv, "#new-token")))
+    refute has_element?(lv, "#install-client", token)
+
+    lv |> form("#token-paste-form", %{"token" => ""}) |> render_change()
+    assert has_element?(lv, "#install-client", "--token-stdin")
 
     lv |> element("#setup-tab-more") |> render_click()
     refute has_element?(lv, "#manual-client[open]")
     assert has_element?(lv, "#manual-client #claude-hooks")
+
+    Application.put_env(:geared, :ingest_url, "https://ingest.example.org")
+    on_exit(fn -> Application.delete_env(:geared, :ingest_url) end)
+    split = build_conn() |> get("/install.sh") |> response(200)
+    assert split =~ "server='https://ingest.example.org'"
+    assert split =~ "http://www.example.com/client/geared-$target"
+    refute split =~ "ingest.example.org/client/"
   end
 
   @tag :tmp_dir

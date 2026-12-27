@@ -1,96 +1,104 @@
-# Builds the Geared image for linux/amd64 and linux/arm64 and pushes it to
-# Docker Hub as georgeguimaraes/geared. A version tag (v1.2.3) pushes 1.2.3,
-# 1.2 and latest. A manual run pushes the tag "edge" and the commit SHA, and
-# does not move latest.
-#
-# Each platform builds on a runner of that platform, because Erlang under
-# QEMU is slow and can crash. Each build pushes by digest, and the last job
-# joins the two digests into one tag.
-#
-# The DOCKERHUB_TOKEN secret is a Docker Hub access token of georgeguimaraes
-# with read and write access.
-name: Image
-
+name: Release
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
 
 permissions:
   contents: read
 
-env:
-  IMAGE: docker.io/georgeguimaraes/geared
+concurrency: geared-release
 
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+  check:
+    if: >-
+      github.repository == 'geared-team/geared' && !github.event.repository.private &&
+      github.ref_protected && !github.event.deleted && vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    outputs:
+      previous: ${{ steps.verify.outputs.previous }}
     steps:
-      - uses: actions/checkout@v4
-      # A published image must serve the client, so a failed download stops
-      # the build.
-      - name: Download the Geared client
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: verify
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/download-client.sh
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          username: georgeguimaraes
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: ${{ matrix.platform }}
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
-      - run: |
-          mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
-          touch "/tmp/digests/${digest#sha256:}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: digest-${{ matrix.runner }}
-          path: /tmp/digests/*
-          retention-days: 1
-
-  merge:
-    needs: build
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: /tmp/digests
-          pattern: digest-*
-          merge-multiple: true
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          username: georgeguimaraes
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.IMAGE }}
-          flavor: latest=false
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=edge,enable=${{ github.event_name == 'workflow_dispatch' }}
-            type=sha
-      - working-directory: /tmp/digests
         run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.IMAGE }}@sha256:%s ' *)
-      - run: docker buildx imagetools inspect ${{ env.IMAGE }}:${{ steps.meta.outputs.version }}
+          [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha)" = "$GITHUB_SHA"
+          grep -Fx "## $GITHUB_REF_NAME" CHANGELOG.md
+          grep -F "version: \"${GITHUB_REF_NAME#v}\"" mix.exs
+          jq -e '.manifest_sha256 | test("^[0-9a-f]{64}$")' .github/client.json
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [[ -n $previous ]]; then
+            [[ $previous =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            printf '%s\n' "$previous" "$GITHUB_REF_NAME" | sort -V -C -u
+          fi
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  amd64:
+    needs: [ci, check]
+    uses: ./.github/workflows/platform.yml
+    with:
+      runner: ubuntu-24.04
+      previous: ${{ needs.check.outputs.previous }}
+
+  arm64:
+    needs: [ci, check]
+    uses: ./.github/workflows/platform.yml
+    with:
+      runner: ubuntu-24.04-arm
+      previous: ${{ needs.check.outputs.previous }}
+
+  publish:
+    needs: [amd64, arm64]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    env:
+      IMAGE: georgeguimaraes/geared
+      AMD: ${{ needs.amd64.outputs.digest }}
+      ARM: ${{ needs.arm64.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: .github/scripts/download-client.sh
+      - name: Verify the staged image and bundle before tagging the version
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | docker login -u georgeguimaraes --password-stdin
+          tag="$IMAGE:stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-index"
+          docker buildx imagetools create -t "$tag" "$IMAGE@$AMD" "$IMAGE@$ARM"
+          digest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2}')
+          docker buildx imagetools inspect "$IMAGE@$digest" --raw |
+            jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+          scripts/ci-assets "$RUNNER_TEMP/assets" "$IMAGE@$digest"
+          cd "$RUNNER_TEMP/assets"
+          docker compose config -q
+          PHX_HOST=example.invalid docker compose -f compose.yaml -f compose.caddy.yaml config -q
+          {
+            echo "Image $IMAGE@$digest"
+            echo "CLI $(jq -r .version client.json)"
+            awk -v title="## $GITHUB_REF_NAME" '/^## / {show = ($0 == title)} show' CHANGELOG.md
+            echo 'See releases.md for installation, upgrade and rollback instructions.'
+          } > ../notes
+          version="$IMAGE:${GITHUB_REF_NAME#v}"
+          docker buildx imagetools create -t "$version" "$IMAGE@$digest"
+          test "$(docker buildx imagetools inspect "$version" | awk '/^Digest:/ {print $2}')" = "$digest"
+      - name: Attach the verified Compose bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes" "$RUNNER_TEMP/assets/"*

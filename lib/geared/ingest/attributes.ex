@@ -3,7 +3,7 @@ defmodule Geared.Ingest.Attributes do
   The OpenTelemetry attributes that Geared stores: a closed list of the
   keys that the code reads. Geared drops every other attribute before it
   writes a payload (`Geared.Ingest.scrub/2`) or a row
-  (`Geared.Activity.insert/3`), for example the host name, the operating
+  (`Geared.Activity.insert/3`), for example the host ID, the operating
   system, the terminal type, organization and account UUIDs, and error
   messages.
 
@@ -25,6 +25,8 @@ defmodule Geared.Ingest.Attributes do
     # The person when the agent sends no email (person_sql/1, SessionFacts).
     "user.account_id",
     "user.id",
+    # Device names on the session and data health pages.
+    "host.name",
     # Codex auto-review coverage (Geared.Activity.Prices).
     "auth_mode",
 
@@ -166,15 +168,28 @@ defmodule Geared.Ingest.Attributes do
   @doc "The attribute keys that Geared stores."
   def keys, do: @keys
 
-  @doc "Whether Geared stores the attribute `key`."
-  def keep?(key), do: MapSet.member?(@set, key)
+  def keep?(%{"key" => "host.name", "value" => %{"stringValue" => name} = v}),
+    do: map_size(v) == 1 and hostname?(name)
+
+  def keep?(%{"key" => "host.name"}), do: false
+  def keep?(kv), do: MapSet.member?(@set, kv["key"])
+
+  def hostname?(name) when is_binary(name) and byte_size(name) in 1..255,
+    do:
+      String.valid?(name) and String.trim(name) != "" and
+        not Regex.match?(~r/[\p{Cc}\p{Cf}]/u, name)
+
+  def hostname?(_), do: false
 
   @doc """
   The attributes of a row, without the keys that Geared does not store. The
   team name loses the spaces at its ends, and a team name of only spaces is
   no team.
   """
-  def take(attributes), do: attributes |> Map.take(@keys) |> trim_team()
+  def take(attributes) do
+    kept = attributes |> Map.take(@keys) |> trim_team()
+    if hostname?(kept["host.name"]), do: kept, else: Map.delete(kept, "host.name")
+  end
 
   defp trim_team(%{"team.name" => team} = attributes) when is_binary(team) do
     case String.trim(team) do

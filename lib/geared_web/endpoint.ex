@@ -15,6 +15,26 @@ defmodule GearedWeb.Endpoint do
     websocket: [connect_info: [session: @session_options]],
     longpoll: [connect_info: [session: @session_options]]
 
+  plug :public_origin
+
+  defp public_origin(conn, _) do
+    origin = Application.get_env(:geared, :public_origin, [])
+    host = conn.host |> String.downcase() |> String.trim_trailing(".")
+
+    cond do
+      host == origin[:ingest_host] and not ingestion?(conn) ->
+        conn |> send_resp(404, "") |> halt()
+
+      origin[:https] ->
+        # Plug sets Secure on session and remember-me cookies for HTTPS requests.
+        %{conn | scheme: :https}
+        |> put_resp_header("strict-transport-security", "max-age=31536000")
+
+      true ->
+        conn
+    end
+  end
+
   # Serve at "/" the static files from "priv/static" directory.
   #
   # When code reloading is disabled (e.g., in production),
@@ -39,12 +59,23 @@ defmodule GearedWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
-  plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
-    pass: ["*/*"],
-    json_decoder: Phoenix.json_library(),
-    body_reader: {GearedWeb.BodyReader, :read_body, []},
-    length: 64_000_000
+  @browser_parsers Plug.Parsers.init(
+                     parsers: [:urlencoded, :multipart, :json],
+                     pass: ["*/*"],
+                     json_decoder: Phoenix.json_library(),
+                     body_reader: {GearedWeb.BodyReader, :read_body, []},
+                     length: 64_000_000
+                   )
+
+  plug :parse_browser_body
+
+  # Ingestion parses the body in its own pipeline after authentication.
+  defp parse_browser_body(conn, _) do
+    if ingestion?(conn), do: conn, else: Plug.Parsers.call(conn, @browser_parsers)
+  end
+
+  defp ingestion?(%{method: "POST", path_info: [segment | _]}), do: URI.decode(segment) == "v1"
+  defp ingestion?(_), do: false
 
   plug Plug.MethodOverride
   plug Plug.Head

@@ -185,6 +185,7 @@ config :geared, :cheaper_models, %{
 # Hook calls carry the command and its output. Keep them out of the logs.
 config :phoenix, :filter_parameters, [
   "password",
+  "token",
   "secret",
   "webhook",
   "tool_input",

@@ -187,6 +187,7 @@ defmodule Geared.Analytics.Sessions do
       else:
         %{summary | tokens: to_number(summary.tokens), team: owner.team || summary.team}
         |> Map.merge(%{
+          devices: Geared.Activity.SessionDevices.for_session(ids),
           cost: costs.cost,
           estimated: costs.estimated,
           list: events,

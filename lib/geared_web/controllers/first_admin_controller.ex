@@ -1,16 +1,7 @@
 defmodule GearedWeb.FirstAdminController do
   @moduledoc """
-  Adds the first admin of an instance without people, without an email.
-
-  The page needs the setup code that Geared writes to its log at each start
-  while no person exists, so only a person who can read the log can use
-  it. After the first person exists, the page is gone (404).
-
-  The rule does not trust the address of the request. In a container, a
-  request from the host comes from the container network, not from
-  127.0.0.1. Behind a proxy on the same machine, every request from the
-  internet comes from 127.0.0.1. So the address tells nothing about who
-  sends the request, and `X-Forwarded-For` can be forged.
+  The operator can create the first admin without email delivery.
+  The setup link expires after 15 minutes or when the first user exists.
   """
 
   use GearedWeb, :controller
@@ -18,18 +9,29 @@ defmodule GearedWeb.FirstAdminController do
   import Phoenix.Component, only: [to_form: 2]
   require Logger
   alias Geared.Accounts
-  alias GearedWeb.UserAuth
+  alias GearedWeb.{Endpoint, UserAuth}
 
-  plug :require_code
+  @salt "geared first admin"
+  @max_age 15 * 60
+
+  plug :require_empty_instance
+  plug :require_code when action in [:new, :create]
+
+  def show(conn, _params), do: render(conn, :show)
 
   def new(conn, _params), do: render_form(conn, to_form(%{"email" => ""}, as: :admin))
 
   def create(conn, %{"admin" => %{"email" => email}}) do
     case Accounts.create_first_admin(email) do
       {:ok, user} ->
-        conn
-        |> put_flash(:info, "You are the admin. Invite other people on the admin page.")
-        |> UserAuth.log_in_user(user, %{"remember_me" => "true"})
+        conn =
+          if Accounts.secure_setup?() do
+            put_session(conn, :user_return_to, ~p"/settings/instance?setup=1")
+          else
+            put_flash(conn, :info, "You are the admin. Invite other people on the admin page.")
+          end
+
+        UserAuth.log_in_user(conn, user, %{"remember_me" => "true"})
 
       {:error, :exists} ->
         not_found(conn)
@@ -39,35 +41,46 @@ defmodule GearedWeb.FirstAdminController do
     end
   end
 
-  @doc """
-  The setup code: 128 bits from the secret key. It stays the same after a
-  restart and on every machine of the instance.
-  """
-  def code do
-    GearedWeb.Endpoint.config(:secret_key_base)
-    |> Plug.Crypto.KeyGenerator.generate("geared first admin", length: 16)
-    |> Base.url_encode64(padding: false)
-  end
+  def code, do: Phoenix.Token.sign(Endpoint, @salt, :first_admin)
 
-  @doc "Writes the link of the page to the log while no person exists."
+  @doc "Prints a short-lived link to the operator who runs the release command."
   def log_link do
-    if not Accounts.users?() do
-      Logger.info(
-        "No admin exists yet. To add login, open #{url(~p"/first-admin/#{code()}")} and create the first admin."
-      )
+    unless Accounts.users?() do
+      IO.puts(Phoenix.VerifiedRoutes.unverified_url(Endpoint, setup_path(code())))
     end
   rescue
-    # Before the migrations, the users table does not exist. A log line
-    # must not stop the start.
     e in Postgrex.Error -> Logger.warning("No first admin link: #{Exception.message(e)}")
   end
 
-  defp render_form(conn, form), do: render(conn, :new, form: form, code: code())
+  # Phoenix logs request paths and filters parameters named "secret".
+  defp setup_path(code), do: ~p"/first-admin/setup?secret=#{code}"
+
+  defp render_form(conn, form),
+    do: render(conn, :new, form: form, action: setup_path(conn.assigns.code))
+
+  defp require_empty_instance(conn, _opts) do
+    if Accounts.users?() do
+      not_found(conn)
+    else
+      conn
+      |> put_resp_header("cache-control", "no-store")
+      |> put_resp_header("referrer-policy", "no-referrer")
+    end
+  end
 
   defp require_code(conn, _opts) do
-    if not Accounts.users?() and Plug.Crypto.secure_compare(conn.path_params["code"], code()),
-      do: conn,
-      else: not_found(conn)
+    code =
+      case conn.path_params["code"] do
+        "setup" -> conn.params["secret"]
+        code -> code
+      end
+
+    with true <- is_binary(code),
+         {:ok, :first_admin} <- Phoenix.Token.verify(Endpoint, @salt, code, max_age: @max_age) do
+      assign(conn, :code, code)
+    else
+      _ -> not_found(conn)
+    end
   end
 
   defp not_found(conn) do

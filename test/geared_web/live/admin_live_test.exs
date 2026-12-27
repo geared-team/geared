@@ -85,8 +85,8 @@ defmodule GearedWeb.AdminLiveTest do
     managed = snippet_json(lv, "#claude-managed")
     assert managed["env"]["OTEL_EXPORTER_OTLP_HEADERS"] == "Authorization=Bearer #{token}"
 
-    assert managed["hooks"]["Stop"] |> hd() |> get_in(["hooks", Access.at(0), "command"]) =~
-             "--token #{token}"
+    refute JSON.encode!(managed["hooks"]) =~ token
+    refute JSON.encode!(managed["hooks"]) =~ "--token"
   end
 
   test "the token of a removed person keeps its kind, not the org label", %{conn: conn} do

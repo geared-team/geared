@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+usage() {
+  echo "Usage: geared-server {doctor|status|setup|admin recover <email>|backup|backup list|restore <archive>|upgrade check|retention preview|retention run|rollups backfill|github sync}"
+}
+
+cd -P -- "$(dirname -- "$0")"
+case "$#:$*" in
+  "1:doctor"|"1:status") task=status ;;
+  "1:setup") task=setup ;;
+  "3:admin recover "?*)
+    # Only base64 data can enter the RPC expression.
+    email=$(printf '%s' "$3" | base64 | tr -d '\n')
+    exec ./geared rpc "Geared.Release.server({:admin_recover, Base.decode64!(\"$email\")})"
+    ;;
+  "1:backup"|"2:backup list"|"2:restore "?*) exec ./geared-backup "$@" ;;
+  "2:upgrade check") task=upgrade_check ;;
+  "2:retention preview") task=retention_preview ;;
+  "2:retention run") task=retention_run ;;
+  "2:rollups backfill") task=rollups_backfill ;;
+  "2:github sync") task=github_sync ;;
+  "1:--help"|"1:help") usage; exit 0 ;;
+  *) usage >&2; exit 64 ;;
+esac
+
+exec ./geared rpc "Geared.Release.server(:$task)"

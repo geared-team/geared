@@ -7,7 +7,7 @@ defmodule GearedWeb.SetupLiveTest do
   alias Geared.{Accounts, Repo}
   alias Geared.Activity.Event
 
-  test "puts the ingest token into every agent configuration", %{conn: conn} do
+  test "keeps pasted tokens in telemetry settings and out of commands", %{conn: conn} do
     {:ok, lv, _html} = live(conn, ~p"/setup")
     refute has_element?(lv, "#claude-session", "Authorization")
     # The address of the page, not the configured endpoint URL.
@@ -19,18 +19,27 @@ defmodule GearedWeb.SetupLiveTest do
 
     lv |> form("#token-paste-form", %{"token" => "gt_abc"}) |> render_change()
 
-    assert has_element?(
-             lv,
-             "#claude-session",
-             ~s(OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer gt_abc")
-           )
+    assert has_element?(lv, "#claude-session", "read -rs")
+    refute has_element?(lv, "#claude-session", "gt_abc")
+    refute has_element?(lv, "#codex-session", "gt_abc")
 
-    # The More tab is the same LiveView, so its commands keep the token.
     lv |> element("#setup-tab-more") |> render_click()
-    assert has_element?(lv, "#claude-hooks", "--token gt_abc")
+    assert has_element?(lv, "#client", "--token-stdin")
+    refute has_element?(lv, "#client", "gt_abc")
+    assert has_element?(lv, "#claude-settings", "Authorization=Bearer gt_abc")
     assert has_element?(lv, "#codex-config", ~s(headers = { "Authorization" = "Bearer gt_abc" }))
-    assert has_element?(lv, "#gemini", "otlpHeaders")
-    assert has_element?(lv, "#cursor", "--token gt_abc")
+
+    assert snippet_json(lv, "#gemini")["telemetry"]["otlpHeaders"]["Authorization"] ==
+             "Bearer gt_abc"
+
+    for id <- ~w(#claude-hooks #codex-hooks #gemini #cursor) do
+      hooks = snippet_json(lv, id)["hooks"] |> JSON.encode!()
+      assert hooks =~ "geared hook"
+      refute hooks =~ "gt_abc"
+      refute hooks =~ "--token"
+    end
+
+    refute has_element?(lv, "#opencode", "--token")
   end
 
   test "every Claude Code environment block asks for tool details", %{conn: conn} do
@@ -75,13 +84,13 @@ defmodule GearedWeb.SetupLiveTest do
                 postToolUseFailure sessionEnd sessionStart stop)
   end
 
-  test "the first token from the setup page is in the command, and data without it is refused",
+  test "the first token authenticates events and data without it is refused",
        %{conn: conn} do
     {:ok, lv, _html} = live(conn, ~p"/setup")
     assert has_element?(lv, "#waiting")
 
     lv |> element("#make-token") |> render_click()
-    [_, token] = Regex.run(~r/Bearer (gt_[A-Za-z0-9_-]+)/, render(element(lv, "#claude-session")))
+    [_, token] = Regex.run(~r/(gt_[A-Za-z0-9_-]+)/, render(element(lv, "#new-token")))
 
     assert post_logs(nil).status == 401
     assert post_logs(token).status == 200
@@ -109,17 +118,17 @@ defmodule GearedWeb.SetupLiveTest do
     assert user_id == admin.id
   end
 
-  test "a member makes their own token, sees it once, and the commands have it", %{conn: conn} do
+  test "a member sees their new token once and the hooks omit it", %{conn: conn} do
     {:ok, _, _} = Accounts.create_ingest_token(nil, %{name: "org"})
     ana = user_fixture(role: "member", email: "ana@acme.com")
     {:ok, lv, _html} = live(log_in_user(conn, ana), ~p"/setup")
     refute has_element?(lv, "#make-token")
 
     lv |> form("#own-token-form") |> render_submit()
-    [_, token] = Regex.run(~r/Bearer (gt_[A-Za-z0-9_-]+)/, render(element(lv, "#claude-session")))
+    [_, token] = Regex.run(~r/(gt_[A-Za-z0-9_-]+)/, render(element(lv, "#new-token")))
     assert has_element?(lv, "#new-token", token)
     lv |> element("#setup-tab-more") |> render_click()
-    assert has_element?(lv, "#claude-hooks", "--token #{token}")
+    refute has_element?(lv, "#claude-hooks", token)
     assert Accounts.ingest_stamp(token) == {:ok, %{"user.email" => "ana@acme.com"}}
 
     {:ok, lv, _html} = live(log_in_user(build_conn(), ana), ~p"/setup")

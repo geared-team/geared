@@ -44,13 +44,9 @@ defmodule GearedWeb.ClientController do
   `localhost` becomes 127.0.0.1: an agent can try ::1 first, and Docker
   Compose publishes the port only on 127.0.0.1.
   """
-  def server_url(%URI{} = uri) do
-    Application.get_env(:geared, :ingest_url) ||
-      uri
-      |> Map.merge(%{path: nil, query: nil, fragment: nil, userinfo: nil})
-      |> then(&if(&1.host == "localhost", do: %{&1 | host: "127.0.0.1"}, else: &1))
-      |> URI.to_string()
-  end
+  def server_url(uri), do: Geared.Instance.server_url(uri)
+
+  def download_url(uri), do: Geared.Instance.download_url(uri)
 
   def latest_json(conn, _params) do
     if latest(),
@@ -77,19 +73,31 @@ defmodule GearedWeb.ClientController do
       |> server_url()
       |> String.trim_trailing("/")
 
+    download = download_url(URI.parse(request_url(conn)))
+
     case latest() do
       nil ->
         missing(conn)
 
       latest ->
-        if url =~ @plain_url do
-          conn |> put_resp_content_type("text/plain") |> send_resp(200, script(url, latest))
+        if url =~ @plain_url and download =~ @plain_url do
+          conn
+          |> put_resp_content_type("text/plain")
+          |> send_resp(200, script(url, download, latest))
         else
           conn
           |> put_resp_content_type("text/plain")
           |> send_resp(400, "The server URL #{inspect(url)} cannot go into a script.\n")
         end
     end
+  end
+
+  def token_install(binary, server) do
+    """
+    bash -c 'IFS= read -rs -p "Geared token: " token </dev/tty || exit 1
+    echo >&2
+    builtin printf "%s\\n" "$token" | "$@"' sh #{binary} install --server #{server} --token-stdin\
+    """
   end
 
   defp path(file), do: Path.join(dir(), file)
@@ -100,7 +108,7 @@ defmodule GearedWeb.ClientController do
 
   # The file name and the SHA-256 of each target in `latest.json`. A value
   # that is not 64 hex digits never goes into the script.
-  defp script(url, latest) do
+  defp script(url, download, latest) do
     cases =
       for target <- @targets,
           sum = get_in(latest, ["targets", target, "sha256"]),
@@ -110,14 +118,17 @@ defmodule GearedWeb.ClientController do
 
     """
     #!/bin/sh
-    # Installs the Geared client from #{url} to ~/.local/bin/geared and adds
+    # Installs the Geared client from #{download} to ~/.local/bin/geared and adds
     # its hooks to Claude Code, and to Codex when ~/.codex exists.
-    # Usage: curl -fsSL #{url}/install.sh | sh -s -- <ingest token>
+    # Usage: curl -fsSL #{download}/install.sh | sh -s -- --token-stdin
     set -eu
 
     main() {
       server='#{url}'
-      token="${1:-}"
+      case "$#:${1:-}" in
+        0: | 1:--token-stdin) ;;
+        *) fail "Use --token-stdin to enter a token." ;;
+      esac
       case "$(uname -s)" in
         Darwin) os=apple-darwin ;;
         Linux) os=unknown-linux-musl ;;
@@ -138,13 +149,13 @@ defmodule GearedWeb.ClientController do
       tmp="$dir/.geared-download.$$"
       mkdir -p "$dir"
       trap 'rm -f "$tmp"' EXIT
-      curl -fsSL "$server/client/geared-$target" -o "$tmp"
+      curl -fsSL "#{download}/client/geared-$target" -o "$tmp"
       [ "$(sha256 "$tmp")" = "$sum" ] || fail "The SHA-256 of the download is wrong. Nothing changed."
       chmod 755 "$tmp"
       mv -f "$tmp" "$bin"
 
-      if [ -n "$token" ]; then
-        "$bin" install --server "$server" --token "$token"
+      if [ "$#" -eq 1 ]; then
+        #{token_install(~s("$bin"), ~s("$server"))}
       else
         "$bin" install --server "$server"
       fi

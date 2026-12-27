@@ -13,6 +13,31 @@ defmodule GearedWeb.Layouts do
 
   # The pages without a group, above the groups, each with its icon for the
   # collapsed sidebar.
+  attr :active, :atom, required: true
+
+  def settings_tabs(assigns) do
+    ~H"""
+    <nav id="settings-tabs" aria-label="Settings">
+      <.pill_group>
+        <.link
+          :for={
+            {key, label, path} <- [
+              {:general, "Instance", ~p"/settings/instance"},
+              {:settings, "Budgets and retention", ~p"/settings"},
+              {:integrations, "Integrations", ~p"/settings/integrations"},
+              {:system, "System health", ~p"/settings/system"},
+              {:audit, "Audit log", ~p"/settings/audit"}
+            ]
+          }
+          navigate={path}
+          aria-current={@active == key && "page"}
+          class={pill_class()}
+        >{label}</.link>
+      </.pill_group>
+    </nav>
+    """
+  end
+
   @nav_top [{"Home", "/", "hero-home"}, {"Delivery", "/delivery", "hero-rocket-launch"}]
 
   # The icon of each group in the collapsed sidebar. A group without an
@@ -259,6 +284,9 @@ defmodule GearedWeb.Layouts do
 
         <div class="flex items-center gap-1 border-t border-border p-3 collapsed:flex-col collapsed:px-0">
           <div id="sidebar-account" class="min-w-0 flex-1 space-y-2 collapsed:hidden">
+            <div :if={name = Geared.Instance.name()} class="truncate px-1 text-xs font-semibold">
+              {name}
+            </div>
             <.link
               :if={@current_scope.user}
               id="current-user"

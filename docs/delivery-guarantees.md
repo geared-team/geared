@@ -1,0 +1,26 @@
+# Ingestion delivery guarantees
+
+Geared waits for PostgreSQL to confirm a commit before it acknowledges data. Keep PostgreSQL synchronous commits and disk synchronization enabled. The guarantee depends on the database and its storage.
+
+## What HTTP 200 means
+
+- For OpenTelemetry Protocol (OTLP) requests to `/v1/logs` and `/v1/metrics`, PostgreSQL committed the scrubbed payload. This rule applies to JSON and protobuf. If Geared cannot derive or insert the activity rows, it can store the payload alone. A later derivation can use only the fields that Geared kept.
+- For `/v1/hooks`, PostgreSQL committed the hook transaction. Geared stores selected facts and discards the original body. A replay or a hook with no supported facts can add zero rows.
+- For `/v1/hooks/batch`, check each ID in the response. Geared acknowledges only the IDs in `accepted`, including replays. Keep the events in `rejected` for correction. The batch endpoint writes directly to PostgreSQL. It can split a failed batch into separate transactions.
+
+## When to retry
+
+Keep the data until Geared acknowledges it. Retry after a connection failure, a timeout or HTTP 503. For `Retry-After: 2`, wait at least 2 seconds. Use increasing delays for repeated failures. Check the server logs if the same payload fails repeatedly.
+
+By default, Geared groups OTLP requests and single hooks for up to 1 second before a write. A batch can start sooner when 1,000 rows are ready. A busy database can delay the write. Geared returns HTTP 503 if the buffer is full, the write fails permanently or the caller waits 5 seconds without confirmation.
+
+The buffer retries pending writes. A timeout does not cancel a write. An abrupt stop can lose requests that remain only in memory. If the sender discards those requests, Geared cannot recover them.
+
+## Replays
+
+PostgreSQL can commit before the sender receives a response. Part of a hook batch can also commit before another part fails. Retry unconfirmed events with the original data.
+
+- Keep the original ID and `x-geared-time` for each batch event. For single hooks, supply the original event time. Without it, Geared can assign a new time on each attempt.
+- Resend the same OTLP body. A replay can add another scrubbed payload. Geared skips activity records with hashes it already sees. Concurrent transactions can both insert the same record.
+
+Delivery can include duplicates. Acknowledgement does not guarantee that a dashboard already shows the data or that retention will keep it indefinitely.

@@ -5,11 +5,10 @@ defmodule Geared.Ingest do
 
   Geared stores only the fields of the OTLP schema, the attributes on the
   allowlist (`Geared.Ingest.Attributes`), and a log body only when it is an
-  event name (`scrub/2`). Everything else, such as unknown keys, such as prompt text, tool arguments, the host name
-  and error messages, is removed before Geared stores anything. The
-  scrubbed payload is stored first and on its own, so derivation can fail
-  on an unknown shape without losing data, and `derive/1` can run again
-  later.
+  event name (`scrub/2`). Geared removes prompt text, tool arguments, hardware IDs
+  and error messages before storage.
+  Geared normally stores the scrubbed payload and its rows together.
+  If derivation fails, Geared can keep the payload alone for `derive/1`.
 
   The rows come from the request body before scrubbing, so a derived field
   such as a command prefix survives. The rows read only the fields of the
@@ -52,26 +51,21 @@ defmodule Geared.Ingest do
   end
 
   @doc """
-  Takes an OTLP body from the endpoints. The body goes to the buffer
-  (`Geared.Ingest.Buffer`), which stores it within about a second, so the
-  request does not wait for the database. Returns `{:error, :full}` when the
-  buffer is full. Without the buffer (the test configuration turns it off),
-  the body is stored in the request.
+  Waits for PostgreSQL to commit the scrubbed OTLP payload. Returns
+  `:ok`, `{:error, :full}` or `{:error, :unavailable}`.
   """
   def accept(signal, body, stamp \\ %{}) when signal in ["metrics", "logs"] and is_map(stamp) do
     signal |> prepare(body, stamp) |> enqueue()
   end
 
   defp enqueue(item) do
-    cond do
-      Process.whereis(Buffer) ->
-        Buffer.push(item)
-
-      store([item]) == [] ->
-        :ok
-
-      true ->
-        raise DBConnection.ConnectionError, "The database did not store the payload. Try again."
+    if Process.whereis(Buffer) do
+      Buffer.push(item)
+    else
+      case store_batch([item]) do
+        {[_], [], []} -> :ok
+        _ -> {:error, :unavailable}
+      end
     end
   end
 
@@ -100,66 +94,67 @@ defmodule Geared.Ingest do
   end
 
   @doc """
-  Stores prepared items (`prepare/3` and `prepare_hook/3`) in one
-  transaction: the OTLP payloads and their rows first, then the hook rows,
-  which can take their team from those rows. Returns the items that wait
-  for the database, so the caller can try them again: `[]` when all are
-  stored.
-
-  When the database does not answer, all items wait. When the batch fails
-  with any other error, each item is stored on its own (`store_item/2`), so
-  one bad item does not lose or block the others. Each item is stored in one
-  step, so an item is never stored twice.
-
-  An item that Postgres refuses with a transient error (`transient?/1`)
-  waits for the next try. After `max_tries` such tries (default
-  #{@max_tries}), the item is a fault: it keeps its payload without rows,
-  else it is dropped. A database that does not answer does not count as a
-  try, so an outage never drops an item.
+  Returns the prepared items that still need a retry. A permanent failure
+  removes an item from the retry list. Use `store_batch/2` for receipts.
   """
-  def store(items, opts \\ [])
-  def store([], _opts), do: []
+  def store(items, opts \\ []) do
+    {_, _, waiting} = store_batch(items, opts)
+    waiting
+  end
 
-  def store(items, opts) do
+  @doc """
+  Returns `{committed, dropped, waiting}`. Each list contains prepared items.
+  The transaction stores OTLP data first so hooks can use its session teams.
+  A failed batch falls back to individual transactions. After `max_tries`
+  transient failures, Geared tries to store the OTLP payload alone.
+  Connection failures do not count against this limit.
+  """
+  def store_batch(items, opts \\ []) do
+    {stored, dropped, waiting} = write_batch(items, Keyword.get(opts, :max_tries, @max_tries))
+    broadcast(stored)
+    {stored, dropped, waiting}
+  end
+
+  defp write_batch([], _max_tries), do: {[], [], []}
+
+  defp write_batch(items, max_tries) do
     {hooks, otlp} = Enum.split_with(items, &(&1.signal == "hook"))
 
-    Repo.transaction(fn ->
-      insert_otlp(otlp)
-      insert_hooks(hooks)
-    end)
-
-    broadcast(items)
-    []
+    case Repo.transaction(fn ->
+           insert_otlp(otlp)
+           insert_hooks(hooks)
+         end) do
+      {:ok, _} -> {items, [], []}
+      {:error, _} -> {[], [], items}
+    end
   rescue
-    # The transaction stored nothing.
     DBConnection.ConnectionError ->
-      items
+      {[], [], items}
 
     e ->
       Logger.warning(
         "Could not store a batch of #{length(items)} payloads: #{Exception.message(e)}"
       )
 
-      store_each(items, Keyword.get(opts, :max_tries, @max_tries))
+      store_each(items, max_tries, {[], [], []})
   end
 
-  # Stores the items one by one. An item that Postgres refuses with a
-  # transient error waits with one more try, and the items after it go on.
-  # When the database does not answer, the rest waits without a try.
-  defp store_each(items, max_tries) do
-    {retry, stored, rest} =
-      items
-      |> Enum.with_index()
-      |> Enum.reduce_while({[], [], []}, fn {item, i}, {retry, stored, []} ->
-        case store_item(item, max_tries) do
-          :wait -> {:halt, {retry, stored, Enum.drop(items, i)}}
-          :retry -> {:cont, {[%{item | tries: item.tries + 1} | retry], stored, []}}
-          _stored_or_dropped -> {:cont, {retry, [item | stored], []}}
-        end
-      end)
+  defp store_each([], _, {stored, dropped, retry}), do: {stored, dropped, Enum.reverse(retry)}
 
-    broadcast(stored)
-    Enum.reverse(retry, rest)
+  defp store_each([item | rest] = items, max_tries, {stored, dropped, retry}) do
+    case store_item(item, max_tries) do
+      :wait ->
+        {stored, dropped, Enum.reverse(retry, items)}
+
+      :retry ->
+        store_each(rest, max_tries, {stored, dropped, [%{item | tries: item.tries + 1} | retry]})
+
+      :dropped ->
+        store_each(rest, max_tries, {stored, [item | dropped], retry})
+
+      {:ok, _} ->
+        store_each(rest, max_tries, {[item | stored], dropped, retry})
+    end
   end
 
   defp insert_otlp([]), do: :ok
@@ -249,7 +244,7 @@ defmodule Geared.Ingest do
   # and `:retry` when Postgres refused the item and the item has tries left,
   # so the same item is stored again later with its rows.
   defp store_item(%{signal: "hook"} = item, max_tries) do
-    case attempt(fn -> Repo.transaction(fn -> insert_hooks([item]) end) end, item, max_tries) do
+    case attempt(fn -> insert_hooks([item]) end, item, max_tries) do
       {:error, e} ->
         Logger.error("Dropped hook rows that do not store: #{Exception.message(e)}")
         :dropped
@@ -280,18 +275,16 @@ defmodule Geared.Ingest do
   end
 
   defp insert_item(item, rows) do
-    {:ok, payload} =
-      Repo.transaction(fn ->
-        payload = Repo.insert!(%Payload{signal: item.signal, body: item.body, stamp: item.stamp})
-        Activity.insert(item.schema, Enum.map(rows, &Map.put(&1, :payload_id, payload.id)))
-        payload
-      end)
-
+    payload = Repo.insert!(%Payload{signal: item.signal, body: item.body, stamp: item.stamp})
+    Activity.insert(item.schema, Enum.map(rows, &Map.put(&1, :payload_id, payload.id)))
     payload
   end
 
   defp attempt(fun, item, max_tries) do
-    {:ok, fun.()}
+    case Repo.transaction(fun) do
+      {:ok, _} = result -> result
+      {:error, _} -> :wait
+    end
   rescue
     DBConnection.ConnectionError ->
       :wait
@@ -390,14 +383,10 @@ defmodule Geared.Ingest do
   end
 
   @doc """
-  Takes a hook call from the endpoint, through the buffer as `accept/3`.
-  Returns `:ok`, or `{:error, :full}` when the buffer is full.
+  Waits for the hook transaction. The return values match `accept/3`.
   """
   def accept_hook(body, headers, stamp \\ %{}) when is_map(stamp) do
-    case prepare_hook(body, headers, stamp) do
-      %{rows: [], skills: [], contexts: []} -> :ok
-      item -> enqueue(item)
-    end
+    body |> prepare_hook(headers, stamp) |> enqueue()
   end
 
   @doc """
@@ -640,8 +629,7 @@ defmodule Geared.Ingest do
   defp keep_value?(_key, _value), do: true
 
   defp scrub_field({:msg, :key_value}, list) when is_list(list),
-    do:
-      {:ok, for(%{} = kv <- list, Attributes.keep?(kv["key"]), do: scrub_message(kv, :key_value))}
+    do: {:ok, for(%{} = kv <- list, Attributes.keep?(kv), do: scrub_message(kv, :key_value))}
 
   defp scrub_field({:msg, message}, list) when is_list(list),
     do: {:ok, for(%{} = value <- list, do: scrub_message(value, message))}

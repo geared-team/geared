@@ -61,7 +61,11 @@ defmodule GearedWeb.AdminLive do
   def handle_event("invite", %{"invite" => params}, socket) do
     inviter = socket.assigns.current_scope.user.email
 
-    case Accounts.invite_user(params, &url(~p"/users/log-in/#{&1}"), inviter) do
+    case Accounts.invite_user(
+           params,
+           &(Geared.Instance.base_url() <> ~p"/users/log-in/#{&1}"),
+           inviter
+         ) do
       {:ok, user} ->
         {:noreply,
          socket
@@ -102,8 +106,21 @@ defmodule GearedWeb.AdminLive do
   end
 
   def handle_event("set_role", %{"row" => %{"user_id" => id, "role" => role}}, socket) do
-    {:ok, _} = Accounts.update_user_role(Accounts.get_user!(id), role)
-    {:noreply, load(socket)}
+    case Accounts.update_user_role(Accounts.get_user!(id), role) do
+      {:ok, _} ->
+        Geared.Instance.audit(
+          socket.assigns.current_scope.user,
+          "Changed the role of user #{id} to #{role}"
+        )
+
+        {:noreply, load(socket)}
+
+      {:error, :last_admin} ->
+        {:noreply, put_flash(socket, :error, "Assign another admin first.")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Could not update this account.")}
+    end
   end
 
   def handle_event("add_member", %{"row" => %{"user_id" => _, "team_id" => ""}}, socket),
@@ -120,8 +137,17 @@ defmodule GearedWeb.AdminLive do
   end
 
   def handle_event("delete_user", %{"id" => id}, socket) do
-    {:ok, _} = Accounts.delete_user(Accounts.get_user!(id))
-    {:noreply, load(socket)}
+    case Accounts.delete_user(Accounts.get_user!(id)) do
+      {:ok, _} ->
+        Geared.Instance.audit(socket.assigns.current_scope.user, "Removed user #{id}")
+        {:noreply, load(socket)}
+
+      {:error, :last_admin} ->
+        {:noreply, put_flash(socket, :error, "Assign another admin first.")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Could not update this account.")}
+    end
   end
 
   def handle_event("create_token", %{"token" => params}, socket) do
@@ -129,6 +155,11 @@ defmodule GearedWeb.AdminLive do
 
     case Accounts.create_ingest_token(team, params) do
       {:ok, token, record} ->
+        Geared.Instance.audit(
+          socket.assigns.current_scope.user,
+          "Created ingestion token #{record.id}"
+        )
+
         {:noreply,
          socket
          |> assign(new_token: {record, token}, token_form: token_form())
@@ -141,6 +172,7 @@ defmodule GearedWeb.AdminLive do
 
   def handle_event("revoke_token", %{"id" => id}, socket) do
     Accounts.revoke_ingest_token(id)
+    Geared.Instance.audit(socket.assigns.current_scope.user, "Revoked ingestion token #{id}")
     {:noreply, socket |> assign(new_token: nil) |> load()}
   end
 

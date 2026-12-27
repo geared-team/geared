@@ -136,6 +136,11 @@ defmodule GearedWeb.SessionLive do
             {@session.team}
           </span>
           <span class="block font-mono text-xs">{@id}</span>
+          <span :if={@session.devices != []} id="session-devices" class="mt-1 block text-sm">
+            <span :for={[name, id] <- @session.devices} class="block break-all">
+              {name || "Unnamed device"} <code :if={id} class="text-xs">{id}</code>
+            </span>
+          </span>
         </:subtitle>
         <:actions>
           <.button

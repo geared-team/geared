@@ -14,7 +14,7 @@ defmodule GearedWeb.OtlpController do
       ["application/json" <> _] ->
         case Ingest.accept(signal, conn.body_params, conn.assigns.ingest_stamp) do
           :ok -> json(conn, %{})
-          {:error, :full} -> busy(conn)
+          {:error, reason} when reason in [:full, :unavailable] -> busy(conn)
         end
 
       [type] when type in ["application/x-protobuf", "application/protobuf"] ->
@@ -38,13 +38,11 @@ defmodule GearedWeb.OtlpController do
       |> send_resp(200, "")
     else
       {:more, _partial, conn} -> send_resp(conn, 413, "")
-      {:error, :full} -> busy(conn)
+      {:error, reason} when reason in [:full, :unavailable] -> busy(conn)
       _ -> send_resp(conn, 400, "")
     end
   end
 
-  # The buffer is full: the OTLP exporters send the data again after
-  # `Retry-After` seconds.
   defp busy(conn) do
     conn
     |> put_resp_header("retry-after", "2")

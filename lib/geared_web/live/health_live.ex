@@ -22,6 +22,7 @@ defmodule GearedWeb.HealthLive do
 
   on_mount {GearedWeb.DateRange, "30d"}
 
+  alias Geared.Operations
   alias Geared.Analytics.{Delivery, Health, Readiness}
   alias GearedWeb.{Freshness, PageAnswer}
 
@@ -33,6 +34,11 @@ defmodule GearedWeb.HealthLive do
     authorize(socket, params, :person, &load/1)
   end
 
+  defp version_label(:lt), do: "Outdated"
+  defp version_label(:eq), do: "Matches bundled CLI"
+  defp version_label(:gt), do: "Newer than bundled CLI"
+  defp version_label(:unknown), do: "Cannot compare versions"
+
   defp load(socket) do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
     rows = Health.rows(filters)
@@ -40,6 +46,8 @@ defmodule GearedWeb.HealthLive do
     coverage = hook_coverage(filters)
 
     assign(socket,
+      cli_version: Operations.cli_version(),
+      devices: Geared.Activity.SessionDevices.health(filters),
       pricing: Readiness.pricing(filters),
       synced: Freshness.pull_requests(),
       github: Geared.Outcomes.status(),
@@ -235,6 +243,75 @@ defmodule GearedWeb.HealthLive do
           </details>
         </.card>
       </div>
+
+      <.card :if={@devices != []} id="health-devices" title="Devices">
+        <p class="mb-3 text-sm text-muted-foreground">
+          Each row shows one agent and source for a device in this period. All times are UTC.
+          <span :if={@cli_version}>The bundled CLI version is {@cli_version}.</span>
+        </p>
+        <dl
+          :for={device <- @devices}
+          class="grid gap-3 border-t border-border py-4 text-sm sm:grid-cols-2 xl:grid-cols-[1.6fr_1fr_1fr_1fr_1fr]"
+        >
+          <div class="min-w-0">
+            <dt class="sr-only">Device</dt>
+            <dd class="break-all font-semibold">
+              {device.hostname || "Unnamed device"}
+              <code :if={device.id} class="block text-xs font-normal text-muted-foreground">{device.id}</code>
+            </dd>
+          </div>
+          <div>
+            <dt class="sr-only">Agent and source</dt>
+            <dd>
+              {agent_label(device.agent)}
+              <span class="text-xs text-muted-foreground sm:block">
+                {if device.source == "otel",
+                  do: "OpenTelemetry",
+                  else: "CLI #{device.version || "version unknown"}"}
+              </span>
+              <span
+                :if={device.source == "hook" && device.version && @cli_version}
+                class="block text-xs font-medium"
+              >
+                {version_label(Operations.compare_versions(device.version, @cli_version))}
+              </span>
+            </dd>
+          </div>
+          <div
+            :for={
+              {label, time, age} <- [
+                {"Last event", device.time, nil},
+                {"Last received", device.received,
+                 ago(DateTime.from_naive!(device.received, "Etc/UTC"))}
+              ]
+            }
+            class="flex items-baseline justify-between gap-2 sm:block"
+          >
+            <dt class="text-xs text-muted-foreground">{label}</dt>
+            <dd class="tabular-nums">
+              {Calendar.strftime(time, "%Y-%m-%d %H:%M:%S")}
+              <span :if={age} class="block text-xs text-muted-foreground">{age}</span>
+            </dd>
+          </div>
+          <div :if={device.source == "hook"}>
+            <dt class="text-xs text-muted-foreground">Last reported error</dt>
+            <dd>
+              {device.error || "None reported"}
+              <span :if={device.error_at} class="block text-xs tabular-nums text-muted-foreground">
+                {Calendar.strftime(device.error_at, "%Y-%m-%d %H:%M:%S")}
+              </span>
+            </dd>
+          </div>
+        </dl>
+        <.how id="device-how" summary="How do I read these times?">
+          <p>
+            Last event uses the device clock. Last received uses the server clock. Delayed events can arrive after newer events.
+          </p>
+          <p>
+            The CLI reports a send error when it reconnects. OpenTelemetry reports host names without installation IDs. Machines can share a name.
+          </p>
+        </.how>
+      </.card>
 
       <.card id="health-people" title="Signals of each person">
         <div class="overflow-x-auto">

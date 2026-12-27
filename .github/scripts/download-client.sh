@@ -1,18 +1,26 @@
-#!/bin/sh
-# Puts the Geared client of the newest release of geared-team/geared-cli in
-# priv/client: the binaries and latest.json, after a check of each SHA-256.
-# The image serves them at /install.sh and /client/. Exits 1 when a step
-# fails, and then priv/client stays empty. Needs GH_TOKEN.
-set -eu
+#!/usr/bin/env bash
+set -euo pipefail
 
-dl="$(mktemp -d)"
+version=$(jq -er .version .github/client.json)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[a-f0-9]{12}$ ]]
+base=https://github.com/geared-team/geared-cli/releases/download/v${version%+*}
+manifest=$(jq -er .manifest_sha256 .github/client.json) || { echo "Pin the CLI manifest checksum before release." >&2; exit 1; }
+[[ $manifest =~ ^[a-f0-9]{64}$ ]]
+mkdir -p priv
+test ! -e priv/client
+dl=$(mktemp -d priv/.client.XXXXXXXX)
 trap 'rm -rf "$dl"' EXIT
 
-gh release download --repo geared-team/geared-cli --dir "$dl" \
-  --pattern latest.json --pattern 'geared-*-apple-darwin' --pattern 'geared-*-linux-musl'
-[ "$(jq '.targets | length' "$dl/latest.json")" -eq 4 ]
-(cd "$dl" && jq -r '.targets[] | "\(.sha256)  \(.file)"' latest.json | sha256sum --check --strict)
-
-mkdir -p priv/client
-mv "$dl"/latest.json "$dl"/geared-* priv/client/
-jq -r .version priv/client/latest.json
+(
+  cd "$dl"
+  curl -fsSL --retry 3 "$base/latest.json" -o latest.json
+  echo "$manifest  latest.json" | sha256sum -c -
+  jq -e --arg version "$version" '.version == $version and (.targets | length == 4)' latest.json >/dev/null
+  for target in {aarch64,x86_64}-{apple-darwin,unknown-linux-musl}; do
+    file=geared-$target
+    sum=$(jq -er --arg t "$target" '.targets[$t] | select(.file == "geared-" + $t) | .sha256' latest.json)
+    curl -fsSL --retry 3 "$base/$file" -o "$file"
+    echo "$sum  $file" | sha256sum -c -
+  done
+)
+mv "$dl" priv/client

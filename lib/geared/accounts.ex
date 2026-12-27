@@ -3,26 +3,23 @@ defmodule Geared.Accounts do
   People, teams and login.
 
   People log in with a magic link. There is no open registration: an admin
-  invites each person by email. Before the first person exists, Geared runs
-  open (see `Geared.Accounts.Scope.open/0`).
+  invites each person by email. Secure setup requires a login from the start.
   """
 
   import Ecto.Query, warn: false
-  alias Geared.Repo
+  alias Geared.{Instance, Repo}
 
   alias Geared.Accounts.{IngestToken, PageView, PracticeHelper, Scope, Team, User}
   alias Geared.Accounts.{UserNotifier, UserToken}
 
   ## Scopes
 
-  @doc """
-  The scope for a request. A logged-in user gets their own scope. Without a
-  user, the scope is open while nobody exists, and nil after that.
-  """
+  @doc "Only an instance without secure setup or users allows anonymous access."
   def scope_for(%User{} = user), do: Scope.for_user(user)
-  def scope_for(nil), do: if(users?(), do: nil, else: Scope.open())
+  def scope_for(nil), do: if(secure_setup?() or users?(), do: nil, else: Scope.open())
 
-  @doc "Whether a person exists. Before that, Geared runs open."
+  def secure_setup?, do: Application.get_env(:geared, :secure_setup, false)
+
   def users?, do: Repo.exists?(User)
 
   ## Authorization
@@ -104,8 +101,7 @@ defmodule Geared.Accounts do
   def change_invite(attrs \\ %{}), do: User.invite_changeset(%User{}, attrs)
 
   @doc """
-  Adds a person and sends them a magic link. `url_fun` makes the link URL
-  from the token. The invitation names `inviter`, the email of the admin.
+  Adds a person and sends them a magic link. `url_fun` builds the confirmation page URL. The invitation names `inviter`, the email of the admin.
   """
   def invite_user(attrs, url_fun, inviter \\ nil) when is_function(url_fun, 1) do
     with {:ok, user} <- %User{} |> User.invite_changeset(attrs) |> Repo.insert() do
@@ -114,13 +110,8 @@ defmodule Geared.Accounts do
     end
   end
 
-  @doc "Makes the person with `email` an admin, and adds them first when needed."
-  def ensure_admin(email) when is_binary(email) do
-    Repo.insert!(%User{email: String.trim(email), role: "admin"},
-      on_conflict: [set: [role: "admin"]],
-      conflict_target: :email
-    )
-  end
+  @doc "Uses the configured admin email only when the instance has no users."
+  def ensure_admin(email) when is_binary(email), do: create_first_admin(String.trim(email))
 
   @doc """
   Adds the first person as an admin. Returns `{:error, :exists}` when a
@@ -137,8 +128,26 @@ defmodule Geared.Accounts do
     end)
   end
 
-  def update_user_role(%User{} = user, role),
-    do: user |> User.role_changeset(role) |> Repo.update()
+  def admin?(nil), do: not secure_setup?() and not users?()
+
+  def admin?(%User{id: id}),
+    do: Repo.exists?(from u in User, where: u.id == ^id and u.role == "admin")
+
+  def update_user_role(%User{} = user, role) do
+    Repo.transact(fn ->
+      if role != "admin", do: protect_last_admin(user)
+      user |> User.role_changeset(role) |> Repo.update()
+    end)
+  end
+
+  defp protect_last_admin(user) do
+    admins =
+      Repo.all(
+        from u in User, where: u.role == "admin", order_by: u.id, lock: "FOR UPDATE", select: u.id
+      )
+
+    if admins == [user.id], do: Repo.rollback(:last_admin)
+  end
 
   @doc """
   Removes a person and revokes their ingest tokens. The database removes
@@ -148,6 +157,7 @@ defmodule Geared.Accounts do
   """
   def delete_user(%User{} = user) do
     Repo.transact(fn ->
+      protect_last_admin(user)
       Repo.all(from u in User, where: u.id == ^user.id, lock: "FOR UPDATE", select: u.id)
 
       Repo.update_all(
@@ -490,15 +500,13 @@ defmodule Geared.Accounts do
 
   - An org token gives `{:ok, %{}}`, a team token `{:ok, %{"team.name" =>
     name}}` and a person token `{:ok, %{"user.email" => email}}`.
-  - A missing token gives `{:ok, %{}}` while no token was ever made, so a
-    single developer needs no token. After the first token, also a revoked
-    one, it gives `:error`.
+  - A missing token gives `:error` if secure setup is on or a token exists, even a revoked one.
   - An unknown or revoked token gives `:error`.
 
   A valid token also gets `last_used_at`, at most once in 5 minutes, because
   an agent sends a request every few seconds.
   """
-  def ingest_stamp(nil), do: if(ingest_tokens?(), do: :error, else: {:ok, %{}})
+  def ingest_stamp(nil), do: if(secure_setup?() or ingest_tokens?(), do: :error, else: {:ok, %{}})
 
   def ingest_stamp(token) when is_binary(token) do
     from(t in IngestToken,
@@ -572,19 +580,24 @@ defmodule Geared.Accounts do
   """
   def login_user_by_magic_link(token) do
     with {:ok, query} <- UserToken.verify_magic_link_token_query(token) do
-      case Repo.one(query) do
-        {%User{confirmed_at: nil} = user, _token} ->
-          user
-          |> User.confirm_changeset()
-          |> update_user_and_delete_all_tokens()
+      Repo.transact(fn ->
+        case Repo.one(lock(query, "FOR UPDATE")) do
+          {%User{confirmed_at: nil} = user, _token} ->
+            with {:ok, user} <- Repo.update(User.confirm_changeset(user)) do
+              {_, expired} =
+                Repo.delete_all(from t in UserToken, where: t.user_id == ^user.id, select: t)
 
-        {user, token} ->
-          Repo.delete!(token)
-          {:ok, {user, []}}
+              {:ok, {user, expired}}
+            end
 
-        nil ->
-          {:error, :not_found}
-      end
+          {user, token} ->
+            Repo.delete!(token)
+            {:ok, {user, []}}
+
+          nil ->
+            {:error, :not_found}
+        end
+      end)
     else
       :error -> {:error, :not_found}
     end
@@ -593,26 +606,42 @@ defmodule Geared.Accounts do
   @doc "Delivers the magic link login instructions to the given user."
   def deliver_login_instructions(%User{} = user, magic_link_url_fun, inviter \\ nil)
       when is_function(magic_link_url_fun, 1) do
-    {encoded_token, user_token} = UserToken.build_email_token(user, "login")
-    Repo.insert!(user_token)
-    UserNotifier.deliver_login_instructions(user, magic_link_url_fun.(encoded_token), inviter)
+    with {:ok, sender, options} <- UserNotifier.delivery() do
+      url = login_url(magic_link_url_fun.("confirm"), user, "login")
+      UserNotifier.deliver_login_instructions(user, url, inviter, {sender, options})
+    end
+  end
+
+  @doc "Issues a private login link for an existing admin without sending email."
+  def recover_admin(email) do
+    Repo.transact(fn ->
+      case Repo.one(
+             from u in User, where: u.email == ^email and u.role == "admin", lock: "FOR UPDATE"
+           ) do
+        nil ->
+          {:error, :not_admin}
+
+        user ->
+          Repo.delete_all(
+            from t in UserToken, where: t.user_id == ^user.id and t.context == "recovery"
+          )
+
+          Instance.audit(nil, "Issued a recovery link for admin ID #{user.id}")
+          {:ok, login_url(Instance.base_url() <> "/users/log-in/confirm", user, "recovery")}
+      end
+    end)
+  end
+
+  # Phoenix logs the request path and filters the secret parameter.
+  defp login_url(page, user, context) do
+    {token, row} = UserToken.build_email_token(user, context)
+    Repo.insert!(row)
+    page <> "?secret=" <> token
   end
 
   @doc "Deletes the signed token with the given context."
   def delete_user_session_token(token) do
     Repo.delete_all(from(UserToken, where: [token: ^token, context: "session"]))
     :ok
-  end
-
-  defp update_user_and_delete_all_tokens(changeset) do
-    Repo.transact(fn ->
-      with {:ok, user} <- Repo.update(changeset) do
-        tokens_to_expire = Repo.all_by(UserToken, user_id: user.id)
-
-        Repo.delete_all(from(t in UserToken, where: t.id in ^Enum.map(tokens_to_expire, & &1.id)))
-
-        {:ok, {user, tokens_to_expire}}
-      end
-    end)
   end
 end

@@ -1,17 +1,20 @@
-# Checks every push and pull request. A push to main that passes deploys
-# the app to Fly.io. Fly builds the image on its remote builders and runs
-# the migrations as the release command (see fly.toml).
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:17
@@ -24,42 +27,37 @@ jobs:
     env:
       MIX_ENV: test
     steps:
-      - uses: actions/checkout@v4
-      - uses: erlef/setup-beam@v1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
         with:
           otp-version: "29.1.2"
           elixir-version: "1.20.5"
-      - uses: actions/cache@v4
-        with:
-          path: |
-            deps
-            _build
-          key: ${{ runner.os }}-mix-${{ hashFiles('mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-
-      - run: mix deps.get
+      - run: mix deps.get --check-locked
       - run: mix deps.unlock --check-unused
       - run: mix compile --warnings-as-errors
       - run: mix format --check-formatted
       - run: mix test
 
-  deploy:
-    needs: test
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    concurrency:
-      group: deploy-geared
-      cancel-in-progress: false
+  checkout:
+    env:
+      GEARED_IMAGE: geared:local
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      # When the download fails, the image has no client and the Setup page
-      # shows the manual steps.
-      - name: Download the Geared client
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: |
+          test -z "$(git status --porcelain)"
+          test ! -e priv/client
+          docker compose build geared
+          scripts/ci-assets "$RUNNER_TEMP/assets" "$GEARED_IMAGE"
+          scripts/ci-smoke "$RUNNER_TEMP/assets"
+      - name: Restore a disposable installation
+        run: bash scripts/test-restore.sh "$GEARED_IMAGE"
+      - name: Check the client when the manifest has a pin
         run: |
-          .github/scripts/download-client.sh ||
-            echo "::warning::The Geared client release could not be downloaded, so this image has no client."
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-      - run: flyctl deploy --remote-only
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          if jq -e '.manifest_sha256 != null' .github/client.json >/dev/null; then
+            .github/scripts/download-client.sh
+          fi

@@ -55,7 +55,7 @@ RUN mix deps.compile
 RUN mix assets.setup
 
 # The deploy job of CI puts the Geared client binaries and latest.json from
-# the newest release of geared-team/geared-cli in priv/client, and the
+# the pinned release of geared-team/geared-cli in priv/client, and the
 # server serves them at /install.sh and /client/. A build without them works
 # too: the Setup page then shows the manual steps. The Setup page reads the
 # OpenCode plugin in priv/opencode at compile time.
@@ -82,7 +82,7 @@ RUN mix release
 FROM ${RUNNER_IMAGE} AS final
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses6 locales ca-certificates \
+  && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses6 locales ca-certificates curl postgresql-client-17 \
   && rm -rf /var/lib/apt/lists/*
 
 # Set the locale

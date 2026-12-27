@@ -480,7 +480,7 @@ defmodule Geared.Analytics do
     end
   end
 
-  def timezone, do: Application.get_env(:geared, :timezone, "Etc/UTC")
+  def timezone, do: Geared.Instance.timezone()
 
   @doc """
   The UTC times `times` as naive times in the dashboard time zone, in the

@@ -94,7 +94,7 @@ defmodule Geared.Accounts.UserToken do
 
   The given token is valid if it matches its hashed counterpart in the
   database. This function also checks whether the token has expired. The context
-  of a magic link token is always "login".
+  of a recovery link also requires the current admin role.
   """
   def verify_magic_link_token_query(token) do
     case Base.url_decode64(token, padding: false) do
@@ -102,8 +102,11 @@ defmodule Geared.Accounts.UserToken do
         hashed_token = :crypto.hash(@hash_algorithm, decoded_token)
 
         query =
-          from token in by_token_and_context_query(hashed_token, "login"),
+          from token in UserToken,
             join: user in assoc(token, :user),
+            where: token.token == ^hashed_token,
+            where:
+              token.context == "login" or (token.context == "recovery" and user.role == "admin"),
             where: token.inserted_at > ago(^@magic_link_validity_in_minutes, "minute"),
             where: token.sent_to == user.email,
             select: {user, token}

@@ -364,7 +364,7 @@ defmodule GearedWeb.Review do
   are absolute.
   """
   def markdown(review, title) do
-    base = GearedWeb.Endpoint.url()
+    base = Geared.Instance.base_url()
     link = fn href -> "#{base}#{href}" end
 
     signals =

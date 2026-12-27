@@ -21,13 +21,16 @@ defmodule Geared.Ingest.BufferTest do
     name
   end
 
-  test "a push stores the body in the background, with its rows" do
+  # Send a call without blocking the test that controls the flush.
+  defp push(buffer, item), do: :gen_server.send_request(buffer, {:push, item})
+
+  defp reply(request), do: :gen_server.wait_response(request, 0)
+
+  test "a push waits for the background task to store the body and its rows" do
     buffer = start_buffer(batch_rows: 1)
     expected = length(item().rows)
 
     assert :ok = Buffer.push(buffer, item())
-    # The push started the flush task. flush/1 waits for it.
-    assert :ok = Buffer.flush(buffer)
 
     assert Repo.aggregate(Payload, :count) == 1
     assert Repo.aggregate(Event, :count) == expected
@@ -36,21 +39,41 @@ defmodule Geared.Ingest.BufferTest do
   test "a full buffer refuses the next body" do
     buffer = start_buffer(max_rows: 1)
 
-    assert :ok = Buffer.push(buffer, item())
+    request = push(buffer, item())
     assert {:error, :full} = Buffer.push(buffer, item())
+    assert :timeout = reply(request)
+    assert :ok = Buffer.flush(buffer)
+    assert {:reply, :ok} = reply(request)
+  end
+
+  test "an abrupt stop loses only an unacknowledged body" do
+    buffer = start_buffer([])
+    first = push(buffer, item())
+    assert :ok = Buffer.flush(buffer)
+    assert {:reply, :ok} = reply(first)
+
+    request = push(buffer, item())
+    _ = :sys.get_state(buffer)
+    pid = Process.whereis(buffer)
+    Process.exit(pid, :kill)
+    assert {:error, {:killed, _}} = :gen_server.wait_response(request, 1_000)
+    assert {:error, :unavailable} = Buffer.push(pid, item())
+    assert Repo.aggregate(Payload, :count) == 1
   end
 
   test "a flush that waits for the database keeps the bodies, and the next flush stores them" do
     # A database that does not answer does not use up the tries.
     buffer = start_buffer(max_tries: 1)
-    Buffer.push(buffer, item())
+    request = push(buffer, item())
 
     # The test holds the shared connection, so the store of the buffer waits
     # in the pool queue until it gives up, as with a database that is down.
     Repo.transaction(fn -> assert {:error, :unavailable} = Buffer.flush(buffer) end)
     assert Repo.aggregate(Payload, :count) == 0
+    assert :timeout = reply(request)
 
     assert :ok = Buffer.flush(buffer)
+    assert {:reply, :ok} = reply(request)
     assert Repo.aggregate(Payload, :count) == 1
     assert Repo.aggregate(Event, :count) == length(item().rows)
   end
@@ -80,12 +103,14 @@ defmodule Geared.Ingest.BufferTest do
     assert_receive :held, 5_000
     Repo.query!("SET LOCAL lock_timeout = '50ms'")
     buffer = start_buffer(max_tries: 3)
-    Buffer.push(buffer, stuck)
-    Buffer.push(buffer, good)
+    first = push(buffer, stuck)
+    second = push(buffer, good)
 
     assert {:error, :unavailable} = Buffer.flush(buffer)
     assert Repo.aggregate(Payload, :count) == 1
     assert Repo.aggregate(Event, :count) == length(good.rows)
+    assert {:reply, :ok} = reply(second)
+    assert :timeout = reply(first)
 
     assert {:error, :unavailable} = Buffer.flush(buffer)
     assert Repo.aggregate(Payload, :count) == 1
@@ -95,18 +120,19 @@ defmodule Geared.Ingest.BufferTest do
     assert Repo.aggregate(Payload, :count) == 2
     assert Repo.aggregate(Event, :count) == length(good.rows)
 
+    assert {:reply, :ok} = reply(first)
     send(holder, :release)
     assert_receive :released, 5_000
   end
 
   test "a stop stores what the buffer holds, batch after batch" do
     buffer = start_buffer(batch_rows: 1)
-    for _ <- 1..3, do: Buffer.push(buffer, item())
-    Buffer.flush(buffer)
-    Buffer.push(buffer, item())
+    requests = for _ <- 1..4, do: push(buffer, item())
+    _ = :sys.get_state(buffer)
 
     stop_supervised!(buffer)
 
+    for request <- requests, do: assert({:reply, :ok} = reply(request))
     assert Repo.aggregate(Payload, :count) == 4
   end
 
@@ -125,10 +151,12 @@ defmodule Geared.Ingest.BufferTest do
     # Postgres refuses a NUL character in a string.
     poison = %{good | body: put_in(good.body, ["resourceLogs"], [%{"schemaUrl" => "a\u0000b"}])}
     buffer = start_buffer([])
-    Buffer.push(buffer, good)
-    Buffer.push(buffer, poison)
+    first = push(buffer, good)
+    second = push(buffer, poison)
 
     assert :ok = Buffer.flush(buffer)
+    assert {:reply, :ok} = reply(first)
+    assert {:reply, {:error, :unavailable}} = reply(second)
     assert :ok = Buffer.flush(buffer)
 
     assert Repo.aggregate(Payload, :count) == 1

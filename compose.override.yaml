@@ -1,0 +1,5 @@
+# Build the server from this checkout. Use -f compose.yaml for a published image.
+services:
+  geared:
+    build: .
+    image: ${GEARED_IMAGE:-geared:local}

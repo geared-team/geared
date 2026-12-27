@@ -47,7 +47,9 @@ defmodule Geared.Application do
       if email = Application.get_env(:geared, :admin_email),
         do: retry(fn -> Geared.Accounts.ensure_admin(email) end)
 
-      retry(&GearedWeb.FirstAdminController.log_link/0)
+      unless Geared.Accounts.secure_setup?() do
+        retry(&GearedWeb.FirstAdminController.log_link/0)
+      end
     end
   end
 

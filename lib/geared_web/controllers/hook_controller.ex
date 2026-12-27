@@ -33,8 +33,7 @@ defmodule GearedWeb.HookController do
       :ok ->
         json(conn, %{})
 
-      # The buffer is full (`Geared.Ingest.Buffer`).
-      {:error, :full} ->
+      {:error, reason} when reason in [:full, :unavailable] ->
         conn |> put_resp_header("retry-after", "2") |> send_resp(503, "")
     end
   end
