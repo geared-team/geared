@@ -1,48 +1,48 @@
 # Publication review
 
-This review covers tracked working files and Git objects reachable from local references. It excludes untracked files, unreachable objects and the separate Gitleaks review.
+Keep the existing Git history private until the owner approves the material below. A source release without Git history excludes the earlier files and commit records.
 
-## Completed checks
+## Scope
 
-- Gitleaks scanned local history with merge diffs and a clean source snapshot. Both scans reported only development and test keys. Production reads a separate key.
-- The two prototype scripts read `GEARED_GIT_AUTHOR` instead of using a personal author filter.
-- The GitHub test samples now use synthetic identifiers and minimal fields. The tests still cover reviews, check results, commit links and human baselines.
-- The project includes a `NOTICE` file. The `priv/static` directory contains the MIT notices for topbar and Heroicons.
-- The source build and restore test ran without a hosted account, production credentials or a bundled client.
+The local review on 2026-12-27 covered the tracked working files and all 843 reachable commits. At revision `a2278de`, 792 commits belonged to the history of `main`. The checkout had 142 local branches, seven remote references and no tags. Fourteen local branches contained 51 additional commits in total.
 
-## Review before publication
+The review used pattern searches across reachable files and commit messages, plus targeted checks of samples, documents and workflow definitions. It excluded untracked files, unreachable objects and remote changes absent from the checkout. Repeat the checks on the final release files and references.
 
-| Path | Category | Remaining check |
-| --- | --- | --- |
-| `docs/spikes/analytics-study.md` | Production observation times, small group activity, session volumes and database capacity | Approve the measurements for publication or replace them with results from generated data. |
-| `fly.toml`, `README.md` | Deployment identity and service hostnames | Confirm which deployment details belong in public examples. |
+## Current source
 
-## Verify fixture provenance
+- Gitleaks scanned the tracked source and Git history, including merge diffs. It flagged only the development and test keys. Production uses a separate key.
+- The [analytics study](spikes/analytics-study.md) now reports only local tests with generated data. The two prototype author filters use `GEARED_GIT_AUTHOR`. Keep prototype output private because the scripts read local sessions and repositories.
+- The GitHub samples use synthetic identifiers. The [Claude tool study](spikes/mcp-context-cost.md) describes the scratch project and test tools. The capture now uses example identifiers and shifted timestamps.
+- The Codex shell example runs `git status --short` in `/workspace/example`. The OpenTelemetry library confirmed that all four binary samples match their source and decoded JSON files.
+- The tracked images contain icons and no dashboard screenshots. The raster icons retain file timestamps. The project includes notices for topbar, Heroicons and all four font families.
 
-These checks concern possible links to actual activity. A realistic identifier alone does not establish that a fixture identifies a person.
+## Decisions before a source release
 
-| Path | Category | Remaining check |
-| --- | --- | --- |
-| `test/support/fixtures/claude*.json`, `test/support/fixtures/codex*.json` | Recorded telemetry, stable identifiers, timestamps, usage, platform versions and tool names | Verify that the remaining identifiers cannot link the samples to private sessions. |
-| `test/support/fixtures/claude_mcp_capture.json`, `test/support/fixtures/claude_skill_logs.json` | Account fields, skill names, tool inputs and tool parameters | Confirm that the account details and nested tool data are synthetic or safe to share. |
-| `test/support/fixtures/codex_logs.json`, `test/support/fixtures/codex_logs.pb`, `test/support/fixtures/codex_logs.pb.json` | Shell arguments and a local project path | Confirm that the example path and command came from a safe capture. |
-| `test/support/fixtures/*.pb`, `test/support/fixtures/*.pb.json` | Binary and decoded copies of telemetry | Regenerate both copies after any redaction. All four binary files decoded to their companion JSON during review. |
+1. Approve the remaining recorded telemetry in `test/support/fixtures/claude*` and `test/support/fixtures/codex*`, or replace it with generated samples. Exact times, usage, platform versions and tool sequences can identify a session in other logs. Some ingestion tests check exact times and costs.
+2. Confirm the deployment names in `fly.toml`, the image owner in `compose.yaml` and the reporting address in `SECURITY.md`. Confirm that the product and commercial plans in `docs/plan.md`, `docs/vision.md` and `docs/editions.md` can become public.
+3. Add the server license before publication. Keep `NOTICE` and the license files in `priv/static` with the source.
 
-## Review the history intended for release
+The Heroicons notice matches the [v2.2.0 license](https://github.com/tailwindlabs/heroicons/blob/0435d4ca364a608cc75e2f8683d374e55abbae26/LICENSE). The Tailwind plugin in `assets/vendor/heroicons.js` matches the [Phoenix 1.8.17 template](https://github.com/phoenixframework/phoenix/blob/v1.8.17/installer/templates/phx_assets/heroicons.js.eex) for a project outside an umbrella. `NOTICE` includes the [Phoenix MIT license](https://github.com/phoenixframework/phoenix/blob/v1.8.17/LICENSE.md).
 
-Changes to current files leave earlier versions in Git history.
+## Additional checks before publishing the existing repository
 
-| Path or Git object | Category | Remaining check |
-| --- | --- | --- |
-| Git commit headers and messages | Author and committer identities, contact details, time zones and personal references | Confirm consent for the identities and contact details in the history intended for release. |
-| `docs/design/clickhouse.md`, earlier versions of `docs/design/ux-fixes.md`, `fly.toml` | Personal references, deployment details and operational measurements | Check older versions separately from the current documents. |
-| `client/tests/fixtures/*_hooks.jsonl`, `test/support/fixtures/transcripts/**/*.jsonl` | Historical hook and transcript samples, prompt fields, working directories, commands and output | Confirm that the example data and embedded text contain no private activity. |
+- Approve the author and committer identity, contact details, time zones and personal references in commit messages. The local history has one distinct name and email pair.
+- Earlier commits on `main` retain production observations in the analytics study, original telemetry identifiers, personal prototype filters and deployment addresses. Older GitHub samples include contributor profiles and commit metadata. Review the embedded prompts, commands and output in `client/tests/fixtures/*_hooks.jsonl` and `test/support/fixtures/transcripts/**/*.jsonl`.
+- The histories of `clickhouse`, `clickhouse-foundation`, `clickhouse-overview` and `parallel-overview` include `docs/design/clickhouse.md`. This document contains personal references and operational measurements. Versions of `docs/design/ux-fixes.md` outside `main` also contain personal references.
 
-## Images and third-party notices
+## GitHub review
 
-| Path | Category | Status or remaining check |
-| --- | --- | --- |
-| `priv/static/*.png`, `priv/static/favicon.ico`, `priv/static/favicon.svg` | Application icons and image metadata | The raster icons contain file timestamps. Decide whether to strip them. The tracked image inventory contains no dashboard screenshots. |
-| `priv/static/fonts/*.woff2`, `priv/static/fonts/*-OFL.txt` | Font copyright and SIL Open Font License notices | All four current font families have notices with license text. Keep these files with the fonts. |
-| `assets/vendor/heroicons.js` | Icon integration | Verify the provenance of the Tailwind integration script. |
-| `LICENSE` | Project license | Confirm the server license before publication. |
+On 2026-12-27, the GitHub API reported that `geared-team/geared` was private. Hosted `main` ended at `9624f5e6`, two commits behind the local review.
+
+- All 6 branch tips and all 134 workflow runs referenced commits in the 790 commits on hosted `main`. GitHub listed no tags, releases, forks, issues or pull requests.
+- GitHub reported no protected branches. The rulesets request returned HTTP 403. The single environment had no protection rules or branch restrictions. GitHub listed 1 deployment.
+- GitHub listed 4 active workflows. Pushes started 131 CI runs and 2 deployment runs. A manual trigger started 1 image run. The platform workflow runs when another workflow calls it.
+- One run retained 5 client artifacts (8,541,125 bytes). GitHub listed their expiry date as 2027-03-01. Actions also held 1 cache.
+
+[Changing visibility to public](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility) exposes Actions history and logs. The review covered metadata only. Log output, artifact contents and cache contents remain unverified. Review these records and deployment details before any visibility change. Artifact expiry alone leaves the Git history and workflow records.
+
+## Recommended publication path
+
+Keep the existing repository private. After the source decisions above, export only the approved files to a new repository without Git history. Scan the exact export before publication. Check the initial commit identity and the repository permissions.
+
+Keep Actions disabled during import. A push to `main` triggers a Fly.io deployment. A `v*` tag triggers image and release publication. Review these triggers, destinations and environment protections before enabling workflows or adding credentials.

@@ -15,8 +15,11 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  security:
+    uses: ./.github/workflows/security.yml
+
   deploy:
-    needs: ci
+    needs: [ci, security]
     if: github.repository == 'geared-team/geared' && (github.event.repository.private && vars.FLY_DEPLOY_ENABLED != 'false' || github.ref_protected && vars.FLY_DEPLOY_ENABLED == 'true')
     environment: production
     runs-on: ubuntu-24.04

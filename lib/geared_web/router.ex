@@ -95,6 +95,7 @@ defmodule GearedWeb.Router do
 
   # The client binaries and the install script, without a login.
   scope "/", GearedWeb do
+    get "/metrics", MetricsController, :show
     get "/healthz", ProbeController, :live
     get "/readyz", ProbeController, :ready
     get "/install.sh", ClientController, :install

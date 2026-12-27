@@ -46,8 +46,9 @@ defmodule Geared.Outcomes.Scheduler do
     try do
       if run?([], Outcomes.GitHub.token()) do
         Geared.Operations.exclusive(__MODULE__, fn ->
-          %{errors: errors} = Outcomes.sync()
+          %{errors: errors} = result = Outcomes.sync()
           record(length(errors))
+          result
         end)
       end
     rescue

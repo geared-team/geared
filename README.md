@@ -6,6 +6,8 @@ Geared reports for the whole org and for each person. Teams are optional and off
 
 See the [operator guide](docs/operations.md), [release procedures](docs/releases.md), [contribution guide](CONTRIBUTING.md) and [security policy](SECURITY.md).
 
+Start with the [local trial](docs/quickstart.md). See [monitoring](docs/monitoring.md), [diagnostics](docs/diagnostics.md) and [personal data](docs/person-data.md).
+
 ## Run Geared
 
 ### With Docker Compose

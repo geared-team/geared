@@ -4,14 +4,18 @@ defmodule Geared.Backup do
   def run do
     root = System.fetch_env!("GEARED_BACKUP_ROOT")
     dir = System.get_env("GEARED_BACKUP_DIR", Path.join(root, "backups"))
-    File.mkdir_p!(dir)
     key_path = Path.join(root, "secret_key_base")
 
     case System.fetch_env!("GEARED_BACKUP_ACTION") do
       "list" ->
         for name <- archives(dir), do: IO.puts(name)
 
+      "verify" ->
+        verify!(archive(dir), System.fetch_env!("GEARED_DATA_DIR"))
+        IO.puts("The backup passed verification.")
+
       action ->
+        File.mkdir_p!(dir)
         id = Base.url_encode64(:crypto.strong_rand_bytes(9))
         tmp = Path.join(dir, ".work-" <> id)
         File.mkdir!(tmp)
@@ -59,10 +63,16 @@ defmodule Geared.Backup do
     IO.puts(target)
   end
 
-  defp restore(tmp, dir, key_path) do
+  defp archive(dir) do
     path = System.fetch_env!("GEARED_ARCHIVE")
     archive = if Path.type(path) == :absolute, do: path, else: Path.join(dir, path)
     unless File.regular?(archive), do: raise("Cannot find the backup archive.")
+
+    archive
+  end
+
+  defp restore(tmp, dir, key_path) do
+    archive = archive(dir)
 
     occupied = """
     SELECT EXISTS (
@@ -77,20 +87,7 @@ defmodule Geared.Backup do
       raise "Restore requires an empty database."
     end
 
-    %{"format" => 1, "key" => fingerprint, "database" => checksum, "bundled" => bundled} =
-      extract(archive, "manifest.json") |> JSON.decode!()
-
-    key = if bundled, do: extract(archive, "secret_key_base"), else: secret()
-    unless digest([key]) == fingerprint, do: raise("Supply the original SECRET_KEY_BASE.")
-
-    if external_key?() and secret() != key,
-      do: raise("The configured key differs from the backup.")
-
-    dump = Path.join(tmp, "database.dump")
-    command!("tar", ["-xOzf", archive, "database.dump"], into: File.stream!(dump))
-
-    unless digest(File.stream!(dump, 65536)) == checksum,
-      do: raise("The database checksum differs.")
+    {dump, bundled, key} = checked_dump!(archive, tmp)
 
     if bundled and not external_key?() do
       case File.write(key_path, key, [:exclusive]) do
@@ -116,6 +113,32 @@ defmodule Geared.Backup do
     ])
 
     IO.puts("Restored the database. Start the server to apply pending migrations.")
+  end
+
+  def verify!(archive, tmp) do
+    {dump, _, _} = checked_dump!(archive, tmp)
+    command!("pg_restore", ["--file=/dev/null", dump])
+    :ok
+  end
+
+  defp checked_dump!(archive, tmp) do
+    %{"format" => 1, "key" => fingerprint, "database" => checksum, "bundled" => bundled} =
+      extract(archive, "manifest.json") |> JSON.decode!()
+
+    unless is_boolean(bundled), do: raise("Invalid backup manifest.")
+    key = if bundled, do: extract(archive, "secret_key_base"), else: secret()
+    unless digest([key]) == fingerprint, do: raise("Supply the original SECRET_KEY_BASE.")
+
+    if external_key?() and secret() != key,
+      do: raise("The configured key differs from the backup.")
+
+    dump = Path.join(tmp, "database.dump")
+    command!("tar", ["-xOzf", archive, "database.dump"], into: File.stream!(dump))
+
+    unless digest(File.stream!(dump, 65536)) == checksum,
+      do: raise("The database checksum differs.")
+
+    {dump, bundled, key}
   end
 
   defp external_key?,

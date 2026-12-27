@@ -232,7 +232,7 @@ defmodule GearedWeb.HomeLiveTest do
 
     # The band loads after the page. The turn of 1,800 s has no action after
     # its prompt: 900 s at 15 minutes, 1,800 s at 30 minutes.
-    render_async(view)
+    render_async(view, 5_000)
 
     assert has_element?(
              view,

@@ -24,3 +24,15 @@ PostgreSQL can commit before the sender receives a response. Part of a hook batc
 - Resend the same OTLP body. A replay can add another scrubbed payload. Geared skips activity records with hashes it already sees. Concurrent transactions can both insert the same record.
 
 Delivery can include duplicates. Acknowledgement does not guarantee that a dashboard already shows the data or that retention will keep it indefinitely.
+
+## Rotate an ingestion token
+
+1. Create a second token for the same owner and team. Keep the old token active.
+2. Pause the agents. Run `geared status` on each device.
+3. Let the queue drain with the original credentials. Resolve errors before you change the token.
+4. Run `geared install --server https://ingest.example.org --token-stdin < /private/new-token` with your actual destination.
+5. Restart the agents. Check the destination with `geared doctor`.
+6. Send a new event. Verify its receipt in Geared for each device.
+7. Revoke the old token after all devices switch.
+
+CLI 0.6.1 keeps the saved server on reinstall. A new installation without an explicit server uses Geared Cloud. Queued events stay with their original credentials. Restore those credentials to drain an old queue before revocation. If a token leaks, revoke it immediately and preserve the queue for review.

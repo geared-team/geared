@@ -9,6 +9,7 @@ defmodule GearedWeb.Telemetry do
   @impl true
   def init(_arg) do
     GearedWeb.IngestAuth.init_limits()
+    GearedWeb.MetricsController.init_counters()
 
     children = [
       # Telemetry poller will execute the given period measurements

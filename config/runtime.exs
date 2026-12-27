@@ -10,13 +10,11 @@ env = fn name ->
   end
 end
 
-# The time zone for day and week buckets on the dashboard, for example
-# "America/Sao_Paulo". Postgres converts the times, so any name that
-# Postgres knows works.
 quota = String.to_integer(env.("GEARED_INGEST_REQUESTS_PER_MINUTE") || "6000")
 if quota < 1, do: raise("GEARED_INGEST_REQUESTS_PER_MINUTE must be positive.")
 
 config :geared,
+  metrics_token: env.("GEARED_METRICS_TOKEN"),
   timezone: env.("GEARED_TIMEZONE"),
   instance_name: env.("GEARED_INSTANCE_NAME"),
   ingest_requests_per_minute: quota,

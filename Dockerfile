@@ -83,6 +83,7 @@ FROM ${RUNNER_IMAGE} AS final
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses6 locales ca-certificates curl postgresql-client-17 \
+     libzstd1 login.defs passwd libsctp1 \
   && rm -rf /var/lib/apt/lists/*
 
 # Set the locale

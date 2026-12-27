@@ -2,21 +2,26 @@
 set -eu
 umask 077
 export GEARED_BACKUP_ROOT="${GEARED_DATA_DIR:-/var/lib/geared}"
-case "$#:$1" in
+case "$#:${1:-}" in
   1:backup) export GEARED_BACKUP_ACTION=backup ;;
   2:backup) [ "$2" = list ] || exit 64
     export GEARED_BACKUP_ACTION=list ;;
-  2:restore)
-    export GEARED_BACKUP_ACTION=restore GEARED_ARCHIVE="$2"
+  2:restore|3:backup)
+    if [ "$1" = backup ]; then
+      [ "$2" = verify ] || exit 64
+      export GEARED_BACKUP_ACTION=verify GEARED_ARCHIVE="$3"
+    else
+      export GEARED_BACKUP_ACTION=restore GEARED_ARCHIVE="$2"
+    fi
     # Evaluate runtime configuration without creating a key in the destination.
     GEARED_DATA_DIR=$(mktemp -d)
     export GEARED_DATA_DIR
     trap 'rm -rf "$GEARED_DATA_DIR"' EXIT
-    if [ "$2" = - ]; then
+    if [ "$GEARED_ARCHIVE" = - ]; then
       GEARED_ARCHIVE="$GEARED_DATA_DIR/backup.tar.gz"
       cat > "$GEARED_ARCHIVE"
     fi
     ;;
-  *) echo "Usage: geared-server backup [list] | restore ARCHIVE" >&2; exit 64 ;;
+  *) echo "Usage: geared-server backup [list|verify ARCHIVE] | restore ARCHIVE" >&2; exit 64 ;;
 esac
 "$(dirname "$0")/geared" eval 'Geared.Backup.run()'

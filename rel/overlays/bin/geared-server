@@ -2,20 +2,55 @@
 set -eu
 
 usage() {
-  echo "Usage: geared-server {doctor|status|setup|admin recover <email>|backup|backup list|restore <archive>|upgrade check|retention preview|retention run|rollups backfill|github sync}"
+  echo "Usage: geared-server {doctor [--json]|status|config validate|support-bundle|maintenance status|setup|admin recover <email>|person preview <email>|person export <email>|person delete <email> --confirm <token>|backup|backup list|backup verify <archive>|restore <archive>|upgrade check|retention preview|retention run|rollups backfill|github sync}"
+}
+
+encoded() {
+  printf '%s' "$1" | base64 | tr -d '\n'
 }
 
 cd -P -- "$(dirname -- "$0")"
 case "$#:$*" in
   "1:doctor"|"1:status") task=status ;;
+  "2:doctor --json"|"1:support-bundle")
+    task=doctor_json
+    if [ "$1" = support-bundle ]; then task=support_bundle; fi
+    if report=$(./geared rpc "Geared.Release.server(:$task)" 2>/dev/null); then
+      # Reject extra output from the runtime, including log lines.
+      case "$report" in
+        *[[:cntrl:]]*) ;;
+        '{"ready":false}') echo "$report"; exit 1 ;;
+        '{'*'"ready":true'*'}') printf '%s\n' "$report"; exit 0 ;;
+      esac
+    fi
+    echo '{"ready":false,"error":"report_unavailable"}'
+    exit 1
+    ;;
+  "2:config validate")
+    # Use the read-only key lookup from backup list.
+    if GEARED_BACKUP_ACTION=list ./geared eval 'Geared.Diagnostics.validate!()' >/dev/null 2>&1; then
+      echo "The server configuration passed validation."
+      exit 0
+    fi
+    echo "Check the runtime settings, database URL and application key." >&2
+    exit 1
+    ;;
   "1:setup") task=setup ;;
   "3:admin recover "?*)
-    # Only base64 data can enter the RPC expression.
-    email=$(printf '%s' "$3" | base64 | tr -d '\n')
-    exec ./geared rpc "Geared.Release.server({:admin_recover, Base.decode64!(\"$email\")})"
+    exec ./geared rpc "Geared.Release.server({:admin_recover, Base.decode64!(\"$(encoded "$3")\")})"
     ;;
-  "1:backup"|"2:backup list"|"2:restore "?*) exec ./geared-backup "$@" ;;
+  "3:person preview "?*|"3:person export "?*|"5:person delete "?*)
+    [ "$1" = person ] || exit 64
+    case "$#:$2" in
+      3:preview|3:export) ;;
+      5:delete) [ "$4" = --confirm ] && [ -n "$5" ] || exit 64 ;;
+      *) exit 64 ;;
+    esac
+    exec ./geared rpc "Geared.Release.server({:person, :$2, Base.decode64!(\"$(encoded "$3")\"), Base.decode64!(\"$(encoded "${5:-}")\")})"
+    ;;
+  "1:backup"|"2:backup list"|"3:backup verify "?*|"2:restore "?*) exec ./geared-backup "$@" ;;
   "2:upgrade check") task=upgrade_check ;;
+  "2:maintenance status") task=maintenance_status ;;
   "2:retention preview") task=retention_preview ;;
   "2:retention run") task=retention_run ;;
   "2:rollups backfill") task=rollups_backfill ;;

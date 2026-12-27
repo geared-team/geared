@@ -55,7 +55,7 @@ services:
       retries: 30
 
   migrate:
-    image: ${GEARED_IMAGE:-georgeguimaraes/geared:latest}
+    image: ${GEARED_IMAGE:-geared:local}
     depends_on:
       db:
         condition: service_healthy
@@ -109,7 +109,7 @@ services:
 
   geared:
     # To run your own build: docker build -t georgeguimaraes/geared .
-    image: ${GEARED_IMAGE:-georgeguimaraes/geared:latest}
+    image: ${GEARED_IMAGE:-geared:local}
     restart: unless-stopped
     depends_on:
       migrate:
@@ -124,6 +124,7 @@ services:
       DATABASE_URL: ${GEARED_DATABASE_URL:-}
       GEARED_DATABASE_TLS: ${GEARED_DATABASE_TLS:-}
       GEARED_DATABASE_CA: ${GEARED_DATABASE_CA:-}
+      GEARED_METRICS_TOKEN: ${GEARED_METRICS_TOKEN:-}
       GEARED_TRUSTED_PROXIES: ${GEARED_TRUSTED_PROXIES:-}
       GEARED_INGEST_REQUESTS_PER_MINUTE: ${GEARED_INGEST_REQUESTS_PER_MINUTE:-}
       GEARED_DB_USER: geared_runtime

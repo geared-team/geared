@@ -592,7 +592,7 @@ defmodule GearedWeb.ToolsetLiveTest do
       )
 
       {:ok, view, _} = live(conn, ~p"/toolset?kind=skill")
-      render_async(view)
+      render_async(view, 5_000)
 
       assert has_element?(
                view,

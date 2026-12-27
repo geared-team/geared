@@ -13,6 +13,27 @@ defmodule GearedWeb.InstanceLiveTest do
     refute has_element?(view, "#system-ingest", "private-session")
   end
 
+  test "onboarding saves retention and the instance together only once", %{conn: conn} do
+    conn = log_in_user(conn, user_fixture(role: "admin"))
+    {:ok, view, _} = live(conn, ~p"/settings/instance?setup=1")
+
+    submit = fn days, url ->
+      view
+      |> form("#instance-form", instance: %{name: "Team", raw_days: days, base_url: url})
+      |> render_submit()
+    end
+
+    submit.("7", "https://example.org")
+    assert is_nil(Instance.setting().name)
+    submit.("60", "bad")
+    assert is_nil(Geared.Retention.raw_days())
+    submit.("60", "https://example.org")
+    assert_redirect(view, "/setup")
+    assert Geared.Retention.raw_days() == 60
+    {:ok, again, _} = live(conn, ~p"/settings/instance?setup=1")
+    refute has_element?(again, "#instance_raw_days")
+  end
+
   test "invalid addresses and zones do not overwrite the workspace", %{conn: conn} do
     user = user_fixture(role: "admin")
     conn = log_in_user(conn, user)

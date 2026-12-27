@@ -21,6 +21,7 @@ defmodule GearedWeb.IngestAuth do
   def init(opts), do: opts
 
   def call(conn, opts) do
+    conn = register_before_send(conn, &GearedWeb.MetricsController.count/1)
     token = bearer(conn)
 
     case Geared.Accounts.ingest_stamp(token) do

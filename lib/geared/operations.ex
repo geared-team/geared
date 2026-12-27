@@ -7,7 +7,15 @@ defmodule Geared.Operations do
   alias Geared.{Integrations, Outcomes, Repo, Rollups}
 
   def exclusive(worker, run) do
-    case :global.trans({worker, self()}, run, [node() | Node.list()], 0) do
+    job =
+      case worker do
+        Geared.Retention -> "retention"
+        Geared.Outcomes.Scheduler -> "github"
+      end
+
+    task = fn -> Geared.Operations.History.track(job, run) end
+
+    case :global.trans({worker, self()}, task, [node() | Node.list()], 0) do
       :aborted -> :busy
       result -> result
     end

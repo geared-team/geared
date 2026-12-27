@@ -90,7 +90,7 @@ defmodule Geared.Accounts.UserNotifier do
       end
 
     # The generated mailer includes the message and per-call options in telemetry.
-    case Swoosh.Mailer.deliver(email, options) do
+    case Geared.Operations.History.track("email", fn -> Swoosh.Mailer.deliver(email, options) end) do
       {:ok, _metadata} -> {:ok, email}
       {:error, _reason} -> {:error, :smtp_failed}
     end

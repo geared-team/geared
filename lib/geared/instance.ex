@@ -7,6 +7,7 @@ defmodule Geared.Instance do
 
   @primary_key {:id, :integer, default: 1}
   schema "instance_settings" do
+    field :raw_days, :integer, virtual: true
     field :name, :string
     field :base_url, :string
     field :ingest_url, :string
@@ -103,7 +104,8 @@ defmodule Geared.Instance do
         Repo.query!("LOCK TABLE instance_settings IN SHARE ROW EXCLUSIVE MODE")
         changeset = change(setting(), attrs)
 
-        with {:ok, row} <- Repo.insert_or_update(changeset) do
+        with {:ok, changeset} <- initial_retention(changeset, attrs),
+             {:ok, row} <- Repo.insert_or_update(changeset) do
           fields = changeset.changes |> Map.keys() |> Enum.sort()
           if fields != [], do: audit(actor, "Changed " <> Enum.join(fields, ", "))
           {:ok, row}
@@ -113,6 +115,32 @@ defmodule Geared.Instance do
     if match?({:ok, _}, result) and Application.get_env(:geared, :boot_steps, true), do: refresh()
     result
   end
+
+  defp initial_retention(changeset, %{"raw_days" => days}) do
+    setting = Geared.Retention.setting()
+
+    if setting.id || days in [nil, ""] do
+      {:ok, changeset}
+    else
+      case Geared.Retention.save_setting(%{"raw_days" => days}) do
+        {:ok, row} ->
+          {:ok, put_change(changeset, :raw_days, row.raw_days)}
+
+        {:error, invalid} ->
+          {message, opts} = Keyword.fetch!(invalid.errors, :raw_days)
+
+          {:error,
+           add_error(
+             %{changeset | params: Map.put(changeset.params, "raw_days", days)},
+             :raw_days,
+             message,
+             opts
+           )}
+      end
+    end
+  end
+
+  defp initial_retention(changeset, _), do: {:ok, changeset}
 
   def audit(actor, action) do
     Repo.insert_all("instance_audit", [

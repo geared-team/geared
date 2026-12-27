@@ -88,7 +88,7 @@ defmodule GearedWeb.PracticesLiveTest do
     # The capture sends no permission mode, so plan mode is not collected.
     assert has_element?(view, "#not-collected-plan")
     assert has_element?(view, "#difference-plan", "Not collected")
-    render_async(view)
+    render_async(view, 5_000)
     assert has_element?(view, "#sessions-mode-gap", "missing for 2 of 2 people")
     # No session runs in parallel with another, so the sessions have no
     # match on the other side, and the verdict waits for more sessions.

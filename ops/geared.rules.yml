@@ -1,0 +1,19 @@
+groups:
+  - name: geared
+    rules:
+      - alert: GearedUnavailable
+        expr: up{job="geared"} == 0 or geared_ready{job="geared"} == 0 or absent(up{job="geared"})
+        for: 2m
+      - alert: GearedIngestErrors
+        expr: increase(geared_ingest_requests_total{job="geared",status="5xx"}[5m]) > 0
+      - alert: GearedIngestRejected
+        expr: increase(geared_ingest_requests_total{job="geared",status="4xx"}[5m]) >= 10
+      - alert: GearedLowDiskSpace
+        expr: geared_disk_free_bytes / geared_disk_total_bytes < 0.1 or geared_disk_days_left < 7
+      - alert: GearedMaintenanceFailed
+        expr: geared_maintenance_failed == 1
+      - alert: GearedLocalBackupLate
+        expr: geared_local_backup_timestamp_seconds > 0 and time() - geared_local_backup_timestamp_seconds > 93600
+      - alert: GearedOffsiteBackupLate
+        expr: up{job="geared-backup"} unless on(instance) (time() - geared_offsite_backup_timestamp_seconds{job="geared-backup"} < 93600)
+        for: 5m

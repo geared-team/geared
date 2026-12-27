@@ -35,7 +35,7 @@ Rule for Codex: listed bytes of a server = the byte length of its line `- mcp__<
 
 ## Live capture
 
-Date: 2026-12-03. Claude Code 2.1.335 and geared-cli 0.2.0, `claude -p` in a scratch project with the 83-tool test server, a project skill and a custom agent `notes-checker`. The hooks and OpenTelemetry went to a local capture server. test/support/fixtures/claude_mcp_capture.json keeps the capture, with fake account fields.
+Date: 2026-12-03. Claude Code 2.1.335 and geared-cli 0.2.0, `claude -p` in a scratch project with the 83-tool test server, a project skill and a custom agent `notes-checker`. The hooks and OpenTelemetry went to a local capture server. The sample in `test/support/fixtures/claude_mcp_capture.json` uses example identifiers and account details. Its timestamps preserve the intervals between events.
 
 1. Hooks: `PostToolUse` has the full name `mcp__spike__gamma` and a field `mcp_server`. A hook from a subagent also has `agent_id` and `agent_type`.
 2. OpenTelemetry: `tool_result` and `tool_decision` have the tool name `mcp_tool`. With `OTEL_LOG_TOOL_DETAILS=1`, `tool_parameters` has `mcp_server_name` and `mcp_tool_name`. Geared makes the same name from the hook and from OpenTelemetry.

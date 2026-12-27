@@ -51,13 +51,14 @@ read_token() {
   '
 }
 send_hook() {
-  printf 'Authorization: Bearer %s\n' "$token" |
+  printf 'Authorization: Bearer %s\n' "${1:-$token}" |
     curl -sS -o /dev/null -w '%{http_code}' -H @- \
     -H 'Content-Type: application/json' -H 'x-geared-agent: claude_code' \
-    -d '{"session_id":"release-smoke","hook_event_name":"Stop"}' "$url/v1/hooks"
+    -d '{"session_id":"release-smoke'"${2:-}"'","hook_event_name":"Stop"}' "$url/v1/hooks"
 }
 check_history() {
   test "$(compose exec -T db psql -U geared -Atc "SELECT count(*) FROM events WHERE session_id='release-smoke'")" = 1
+  test "$(compose exec -T db psql -U geared -Atc "SELECT count(DISTINCT session_id) FROM events WHERE session_id IN ('release-smoke-new','release-smoke-old','release-smoke-rotated')")" = 3
   test "$(compose exec -T geared sha256sum /var/lib/geared/secret_key_base)" = "$key"
   test "$(send_hook)" = 401
 }
@@ -71,7 +72,15 @@ token=$(rpc '
   {:ok, token, _} = Geared.Accounts.create_ingest_token(admin, %{name: "smoke"})
   IO.puts(token)' | read_token)
 test "$(send_hook)" = 200
-rpc '[record] = Geared.Accounts.list_ingest_tokens(); Geared.Accounts.revoke_ingest_token(record.id)'
+replacement=$(rpc '
+  admin = Geared.Accounts.get_user_by_email("admin@example.invalid")
+  {:ok, token, _} = Geared.Accounts.create_ingest_token(admin, %{name: "replacement"})
+  IO.puts(token)' | read_token)
+test "$(send_hook "$replacement" -new)" = 200
+test "$(send_hook "$token" -old)" = 200
+rpc 'record = Enum.find(Geared.Accounts.list_ingest_tokens(), &(&1.name == "smoke")); Geared.Accounts.revoke_ingest_token(record.id)'
+test "$(send_hook)" = 401
+test "$(send_hook "$replacement" -rotated)" = 200
 compose down
 start
 check_history

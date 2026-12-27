@@ -2,11 +2,15 @@ defmodule Geared.Release do
   @moduledoc """
   Run migrations and administer the running release without Mix.
   """
-  alias Geared.{Accounts, Operations, Outcomes, Repo, Retention, Rollups}
+  alias Geared.{Accounts, Diagnostics, Operations, Outcomes, Repo, Retention, Rollups}
 
   @app :geared
 
   @doc "Run a geared-server command on the running node."
+  def server(task) when task in [:doctor_json, :support_bundle] do
+    task |> Diagnostics.report() |> JSON.encode!() |> IO.puts()
+  end
+
   def server(task) do
     unless Operations.ready?(), do: raise("Check the database connection and migrations.")
 
@@ -32,12 +36,36 @@ defmodule Geared.Release do
       raise "The database operation failed."
   end
 
+  defp execute(:maintenance_status), do: Diagnostics.maintenance()
   defp execute(:status), do: Operations.status()
 
   defp execute({:admin_recover, email}) do
     case Accounts.recover_admin(email) do
       {:ok, url} -> IO.puts(url)
       {:error, :not_admin} -> raise "Use the email address of an existing admin."
+    end
+  end
+
+  defp execute({:person, action, email, token}) do
+    result =
+      case action do
+        :preview -> Geared.PersonData.preview(email)
+        :export -> Geared.PersonData.export(email)
+        :delete -> Geared.PersonData.delete(email, token)
+      end
+
+    case result do
+      {:ok, data} ->
+        IO.puts(JSON.encode!(data))
+
+      {:error, :invalid_email} ->
+        raise "Use an exact telemetry email address."
+
+      {:error, :conflicting_owners} ->
+        raise "The data has conflicting owners."
+
+      {:error, :invalid_confirmation} ->
+        raise "Run person preview again and use its confirmation token."
     end
   end
 
@@ -95,7 +123,7 @@ defmodule Geared.Release do
   end
 
   defp execute(:rollups_backfill) do
-    case Rollups.backfill() do
+    case Operations.History.track("backfill", fn -> Rollups.backfill() end) do
       :busy ->
         :busy
 

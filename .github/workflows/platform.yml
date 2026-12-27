@@ -49,12 +49,19 @@ jobs:
             (cd "$old" && grep -Fx "$(sha256sum "$file")" SHA256SUMS)
           done
           scripts/ci-smoke "$RUNNER_TEMP/current" "$old"
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+      - name: Scan the tested image before staging
+        run: scripts/scan-vulnerabilities image --image-src docker geared:local
       - id: stage
         env:
+          IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/geared
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          echo "$DOCKERHUB_TOKEN" | docker login -u georgeguimaraes --password-stdin
-          tag="georgeguimaraes/geared:stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RUNNER_ARCH"
+          echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          tag="$IMAGE:stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RUNNER_ARCH"
           docker tag geared:local "$tag"
           docker push "$tag"
           digest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2}')

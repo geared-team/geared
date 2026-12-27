@@ -1,6 +1,7 @@
 defmodule GearedWeb.InstanceLive do
   use GearedWeb, :live_view
   alias Geared.{Instance, Operations}
+  alias Geared.Operations.History
 
   @impl true
   def mount(params, _session, socket) do
@@ -18,13 +19,21 @@ defmodule GearedWeb.InstanceLive do
 
     assign(socket,
       setup: params["setup"] == "1",
+      initial_retention: params["setup"] == "1" and is_nil(Geared.Retention.setting().id),
       managed: managed,
       form: to_form(Instance.change(struct(row, values), %{}), as: :instance),
       default_url: GearedWeb.Endpoint.url()
     )
   end
 
-  defp load(socket, :system, _), do: assign(socket, stats: Operations.status())
+  defp load(socket, :system, _) do
+    stats = Operations.status()
+    runs = History.recent(10)
+
+    socket
+    |> assign(stats: stats, days_left: History.days_left(stats.disk), no_runs: runs == [])
+    |> stream(:runs, runs)
+  end
 
   defp load(socket, :audit, _) do
     entries = Instance.recent()
@@ -33,6 +42,8 @@ defmodule GearedWeb.InstanceLive do
 
   @impl true
   def handle_event("save", %{"instance" => attrs}, socket) do
+    attrs = if socket.assigns.initial_retention, do: attrs, else: Map.delete(attrs, "raw_days")
+
     case Instance.save(socket.assigns.current_scope.user, attrs) do
       {:ok, _} when socket.assigns.setup ->
         {:noreply, push_navigate(socket, to: ~p"/setup")}
@@ -88,6 +99,19 @@ defmodule GearedWeb.InstanceLive do
               The application URL sets the address in login links. Agents use the same address unless you set an ingestion URL.
               If you change the destination, update existing agents too.
             </p>
+            <div :if={@initial_retention}>
+              <.input
+                field={@form[:raw_days]}
+                type="number"
+                min="32"
+                step="1"
+                label="Raw data retention (days)"
+                placeholder="Keep all raw data"
+              />
+              <p class="text-sm text-muted-foreground">
+                Leave blank to keep all data. A limit permanently deletes older events, metrics, device records and payloads each hour. Summaries and pull request links remain.
+              </p>
+            </div>
             <.button id="instance-save" variant="primary" type="submit" phx-disable-with="Saving…">
               {if @setup, do: "Save and connect a laptop", else: "Save changes"}
             </.button>
@@ -123,6 +147,11 @@ defmodule GearedWeb.InstanceLive do
             {"Database TLS", database_tls(@stats.database_security)},
             {"Database role", database_role(@stats.database_security)},
             {"Data disk", disk(@stats.disk)},
+            {"Estimated time until disk is full",
+             if(is_integer(@days_left),
+               do: "#{@days_left} days at recent usage",
+               else: "Needs at least 24 hours of growth"
+             )},
             {"Last backup file", backup(@stats.last_backup)},
             {"TLS certificate dates", certificate(@stats.certificate)},
             {"Runtime memory", size_label(@stats.vm.memory_bytes)},
@@ -159,12 +188,35 @@ defmodule GearedWeb.InstanceLive do
             Manage integrations
           </.link>
         </.card>
+        <.card id="maintenance-runs" title="Recent maintenance">
+          <p :if={@no_runs} class="text-sm text-muted-foreground">No runs recorded yet.</p>
+          <div id="maintenance-history" phx-update="stream" class="divide-y divide-border">
+            <div
+              :for={{id, row} <- @streams.runs}
+              id={id}
+              class="flex flex-wrap justify-between gap-2 py-3 text-sm"
+            >
+              <span>{Map.get(
+                %{"github" => "GitHub sync", "email" => "Login email"},
+                row.job,
+                String.capitalize(row.job)
+              )}</span>
+              <span class={
+                if row.outcome == "failed", do: "text-destructive", else: "text-muted-foreground"
+              }>{String.capitalize(row.outcome)} · {row.duration_ms} ms</span>
+              <time class="w-full text-xs text-muted-foreground">{timestamp(row.finished_at)}</time>
+            </div>
+          </div>
+        </.card>
         <.card id="maintenance" title="Maintenance">
           <p class="text-sm text-muted-foreground">Run these commands inside the server container.</p>
           <div
             :for={
               {label, command} <- [
                 {"Check the server", "doctor"},
+                {"Check configuration", "config validate"},
+                {"Check scheduled work", "maintenance status"},
+                {"Collect diagnostics", "support-bundle"},
                 {"Check for an upgrade", "upgrade check"},
                 {"Back up the database and settings", "backup"},
                 {"List backups", "backup list"},

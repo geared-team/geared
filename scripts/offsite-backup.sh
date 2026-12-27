@@ -44,3 +44,10 @@ cat "$work/encrypted" > "$partial"
 cmp "$work/encrypted" "$partial"
 mv -- "$partial" "$destination/$name"
 printf '%s\n' "$destination/$name"
+
+if [[ -n ${GEARED_BACKUP_METRICS_FILE:-} ]]; then
+  partial=$(mktemp "$GEARED_BACKUP_METRICS_FILE.XXXXXXXX")
+  printf 'geared_offsite_backup_timestamp_seconds %s\n' "$(date +%s)" > "$partial"
+  chmod 644 "$partial"
+  mv -- "$partial" "$GEARED_BACKUP_METRICS_FILE"
+fi
