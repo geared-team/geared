@@ -18,6 +18,49 @@ defmodule GearedCloud.OrganizationsLiveTest do
     %{manager: manager, grant: grant, scope: Accounts.scope_for(manager), id: org.id}
   end
 
+  test "activation, chart use and quiet reports use the selected organization's activity", %{
+    conn: conn,
+    manager: manager,
+    id: id,
+    scope: scope
+  } do
+    alias GearedCloud.{OrganizationActivity, Invitation, AuditEvent}
+    now = DateTime.utc_now(:second)
+    old = DateTime.add(now, -8, :day)
+    request_id = Repo.get!(Organization, id).request_id
+
+    for revoked <- [old, nil] do
+      Repo.insert!(%Invitation{
+        request_id: request_id,
+        sent_by: manager.email,
+        delivery: :submitted,
+        expires_at: now,
+        token_hash: :crypto.strong_rand_bytes(32),
+        revoked_at: revoked,
+        accepted_at: if(is_nil(revoked), do: old)
+      })
+    end
+
+    AuditEvent.opened!(id, manager.email)
+    assert %{invited: 1, accepted: 1, opened: 1, activated: 0} = OrganizationAdmin.funnel(scope)
+    OrganizationActivity.record(id, "report", 1, 0, old)
+    OrganizationActivity.record(id, "activation", 1, 0, old)
+    OrganizationActivity.record(id, "chart:delivery/costs", 0, 1, now)
+    OrganizationActivity.record(id, "chart:delivery/costs", 1, 0, old)
+    assert %{activated: 1} = OrganizationAdmin.funnel(scope)
+    assert {:ok, %{activity: %{quiet?: false}}} = OrganizationAdmin.details(scope, id)
+    Tenant.run(id, fn -> Ingest.ingest("logs", Geared.Fixtures.request_log("active")) end)
+    {:ok, view, _} = live(log_in_user(conn, manager), "/operator/organizations")
+    view |> element("#inspect-#{id}") |> render_click()
+    assert has_element?(view, "#quiet-reports")
+    assert has_element?(view, "#chart-usage", "delivery/costs")
+    OrganizationActivity.record(id, "report", 1, 0, now)
+    OrganizationActivity.record(id, "report", 1, 0, old)
+
+    assert {:ok, %{activity: %{quiet?: false, charts: [%{visits: 1, drills: 1}]}}} =
+             OrganizationAdmin.details(scope, id)
+  end
+
   test "inspection returns only the selected organization's aggregate usage", %{
     id: id,
     scope: scope

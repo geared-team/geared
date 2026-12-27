@@ -16,6 +16,10 @@ defmodule GearedCloud.OrganizationAdmin do
     from o in Organization, where: o.slug != "original"
   end
 
+  def funnel(scope) do
+    with :ok <- authorize(scope), do: GearedCloud.OrganizationActivity.funnel()
+  end
+
   def list(scope) do
     with :ok <- authorize(scope) do
       query =
@@ -51,7 +55,13 @@ defmodule GearedCloud.OrganizationAdmin do
             from c in OrganizationStatusChange, where: c.org_id == ^id, order_by: [desc: c.id]
           )
 
-        {:ok, %{organization: org, usage: usage, history: history}}
+        {:ok,
+         %{
+           organization: org,
+           usage: usage,
+           history: history,
+           activity: GearedCloud.OrganizationActivity.details(org.id, usage)
+         }}
       else
         nil -> {:error, :unavailable}
         error -> error

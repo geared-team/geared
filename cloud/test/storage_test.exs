@@ -14,7 +14,7 @@ defmodule GearedCloud.StorageTest do
     org = Repo.get_by!(Organization, slug: slug)
 
     control =
-      ~w(github_installations github_sync_health organization_database_roles tenant_schema_versions organization_audit_events organization_status_changes organizations organization_storage memberships cloud_waitlist cloud_access_requests
+      ~w(github_installations github_sync_health organization_database_roles tenant_schema_versions organization_audit_events organization_activity_totals organization_status_changes organizations organization_storage memberships cloud_waitlist cloud_access_requests
       cloud_operators cloud_invitations member_invitations cloud_login_tokens)
 
     assert tables(Storage.prefix(org.id)) == tables("public") -- control

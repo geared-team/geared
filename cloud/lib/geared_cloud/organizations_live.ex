@@ -59,6 +59,7 @@ defmodule GearedCloud.OrganizationsLive do
     {issues, others} = Enum.split_with(organizations, &(&1.suspended_at || &1.sync_issue))
 
     socket
+    |> assign(:funnel, OrganizationAdmin.funnel(socket.assigns.current_scope))
     |> assign(total: length(organizations), issues: length(issues))
     |> stream(:organizations, issues ++ others, reset: true)
   end
@@ -77,6 +78,8 @@ defmodule GearedCloud.OrganizationsLive do
          socket
          |> select_organization(details.organization)
          |> assign(:usage, details.usage)
+         |> assign(:activity, details.activity)
+         |> stream(:chart_usage, details.activity.charts, reset: true)
          |> stream(:history, details.history, reset: true)}
 
       {:error, _} ->
@@ -102,6 +105,24 @@ defmodule GearedCloud.OrganizationsLive do
       current_path={~p"/operator/organizations"}
     >
       <.page_header>Cloud organizations</.page_header>
+      <.card id="activation" title="From invitation to first report">
+        <dl class="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+          <div :for={
+            {label, value} <- [
+              {"Invited", @funnel.invited},
+              {"Accepted", @funnel.accepted},
+              {"Opened workspace", @funnel.opened},
+              {"Viewed data", @funnel.activated}
+            ]
+          }>
+            <dt class="text-muted-foreground">{label}</dt>
+            <dd class="text-2xl font-semibold tabular-nums">{value}</dd>
+          </div>
+        </dl>
+        <p class="mt-3 text-xs text-muted-foreground">
+          Each invitation request counts once. The last step requires a session in Home, Spend, Delivery, Sessions or a person report. Tracking starts at rollout.
+        </p>
+      </.card>
       <.card id="directory" title="Organizations">
         <p id="overview" class="mb-2 text-sm text-muted-foreground">
           Suspension or GitHub sync issue in {@issues} of {@total} organizations. Inspect an organization to check ingestion and growth.
@@ -190,6 +211,43 @@ defmodule GearedCloud.OrganizationsLive do
           </div>
         </dl>
         <p :if={!@usage} class="py-5 text-sm">Usage is unavailable during suspension.</p>
+        <section :if={@usage} id="report-use" class="mb-5 space-y-2 text-sm">
+          <h3 class="font-semibold">Report use</h3>
+          <p :if={@activity.quiet?} id="quiet-reports" class="text-warning">
+            Data arrived in the last 48 hours. Nobody opened a report in the last 7 days.
+          </p>
+          <p>
+            First report with data · {if @activity.first,
+              do: date(@activity.first),
+              else: "None recorded"}
+          </p>
+          <p>
+            Last report visit · {if @activity.last, do: date(@activity.last), else: "None recorded"}
+          </p>
+          <h3 class="pt-2 font-semibold">Chart use</h3>
+          <div
+            class="grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1 tabular-nums"
+            id="chart-usage"
+            phx-update="stream"
+          >
+            <div id="chart-columns" class="contents text-muted-foreground">
+              <span>Chart</span><span>Used</span><span>Opened details</span>
+            </div>
+            <div :for={{id, row} <- @streams.chart_usage} id={id} class="contents">
+              <span class="break-all">{row.metric
+              |> String.replace_prefix("chart:", "")
+              |> String.replace("-", " ")}</span>
+              <span class="text-right">{row.visits}</span>
+              <span class="text-right">{row.drills}</span>
+            </div>
+          </div>
+          <p :if={@activity.charts == []} class="text-muted-foreground">
+            No chart interactions recorded.
+          </p>
+          <p :if={@activity.charts != []} class="text-xs text-muted-foreground">
+            Each visit counts once per chart. Opening details means following a chart link.
+          </p>
+        </section>
         <.form for={@limit_form} id="ingest-limit" phx-submit="save_limit" class="mb-5">
           <input type="hidden" name="org_id" value={@selected.id} />
           <.input

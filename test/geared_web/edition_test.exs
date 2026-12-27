@@ -13,7 +13,7 @@ defmodule GearedWeb.EditionTest do
     end
 
     for table <-
-          ~w(cloud_access_requests cloud_operators cloud_invitations member_invitations cloud_login_tokens organizations memberships organization_storage organization_audit_events organization_status_changes organization_database_roles github_installations github_sync_health tenant_schema_versions) do
+          ~w(cloud_access_requests cloud_operators cloud_invitations member_invitations cloud_login_tokens organizations memberships organization_storage organization_audit_events organization_activity_totals organization_status_changes organization_database_roles github_installations github_sync_health tenant_schema_versions) do
       exists =
         Geared.Repo.exists?(
           from t in "tables",
