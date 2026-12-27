@@ -27,7 +27,15 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#client", "--token-stdin")
     refute has_element?(lv, "#client", "gt_abc")
     assert has_element?(lv, "#claude-settings", "Authorization=Bearer gt_abc")
-    assert has_element?(lv, "#codex-config", ~s(headers = { "Authorization" = "Bearer gt_abc" }))
+    assert Map.keys(snippet_json(lv, "#claude-settings")) == ["env"]
+
+    for signal <- ~w(logs metrics) do
+      assert has_element?(
+               lv,
+               "#codex-config",
+               ~s(/v1/#{signal}", protocol = "binary", headers = { "Authorization" = "Bearer gt_abc" })
+             )
+    end
 
     assert snippet_json(lv, "#gemini")["telemetry"]["otlpHeaders"]["Authorization"] ==
              "Bearer gt_abc"
@@ -50,6 +58,13 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#claude-settings", ~s("OTEL_LOG_TOOL_DETAILS": "1"))
   end
 
+  test "an admin can open the console settings before creating a personal token", %{conn: conn} do
+    {:ok, lv, _html} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/setup")
+
+    assert has_element?(lv, ~s(#setup-rollout-link[href="/admin/rollout#rollout"]))
+    assert has_element?(lv, "#own-token-form")
+  end
+
   test "a member sees only the steps for their own laptop", %{conn: conn} do
     {:ok, _, _} = Accounts.create_ingest_token(nil, %{name: "org"})
     conn = log_in_user(conn, user_fixture(role: "member"))
@@ -58,7 +73,7 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#own-token-form")
     refute has_element?(lv, "#claude-managed")
     refute has_element?(lv, "#github")
-    refute has_element?(lv, ~s(a[href="/admin/rollout"]))
+    refute has_element?(lv, ~s(a[href^="/admin/rollout"]))
   end
 
   test "each agent gets the hooks that its documentation lists, with a timeout of 3 s",

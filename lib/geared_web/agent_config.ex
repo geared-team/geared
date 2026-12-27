@@ -49,6 +49,8 @@ defmodule GearedWeb.AgentConfig do
       {"OTEL_METRICS_EXPORTER", "otlp"},
       {"OTEL_LOGS_EXPORTER", "otlp"},
       {"OTEL_LOG_TOOL_DETAILS", "1"},
+      {"OTEL_LOG_USER_PROMPTS", "0"},
+      {"OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf"},
       {"OTEL_EXPORTER_OTLP_ENDPOINT", c.url}
     ] ++ token_var(c.token)
   end
@@ -56,9 +58,51 @@ defmodule GearedWeb.AgentConfig do
   defp token_var(""), do: []
   defp token_var(token), do: [{"OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer #{token}"}]
 
+  @doc "The Claude Code OpenTelemetry settings without hooks."
+  def claude_settings(c), do: pretty_json(%{"env" => claude_vars(c)})
+
   @doc "The `env` and `hooks` blocks of `managed-settings.json`."
   def claude_managed(c),
     do: pretty_json([{"env", claude_vars(c)}, {"hooks", hooks("claude_code", c)}])
+
+  def codex_hooks(c), do: pretty_json(%{"hooks" => hooks("codex", c)})
+
+  # The Codex exporter settings, with the token header when there is one.
+  defp codex_exporter(c, signal) do
+    headers =
+      if c.token == "", do: "", else: ~s(, headers = { "Authorization" = "Bearer #{c.token}" })
+
+    ~s({ otlp-http = { endpoint = "#{c.url}/v1/#{signal}", protocol = "binary"#{headers} } })
+  end
+
+  def codex_flags(c) do
+    """
+    codex \\
+      -c 'otel.log_user_prompt=false' \\
+      -c 'otel.log_agent_responses=false' \\
+      -c 'otel.log_guardian_assessments=false' \\
+      -c 'otel.log_sse_deltas=false' \\
+      -c 'otel.tool_result.max_bytes=0' \\
+      -c 'otel.trace_exporter="none"' \\
+      -c 'otel.exporter=#{codex_exporter(c, "logs")}' \\
+      -c 'otel.metrics_exporter=#{codex_exporter(c, "metrics")}'\
+    """
+  end
+
+  @doc "The Codex OpenTelemetry settings for logs and metrics."
+  def codex_toml(c) do
+    """
+    [otel]
+    log_user_prompt = false
+    log_agent_responses = false
+    log_guardian_assessments = false
+    log_sse_deltas = false
+    tool_result.max_bytes = 0
+    trace_exporter = "none"
+    exporter = #{codex_exporter(c, "logs")}
+    metrics_exporter = #{codex_exporter(c, "metrics")}\
+    """
+  end
 
   @doc """
   `term` as indented JSON. A list of `{key, value}` pairs is an object with

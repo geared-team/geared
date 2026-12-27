@@ -182,6 +182,8 @@ defmodule GearedWeb.AdminLive do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :rollout, rollout(assigns.url, assigns.new_token))
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/admin"}>
       <.page_header>
@@ -334,6 +336,72 @@ defmodule GearedWeb.AdminLive do
         </div>
       </.card>
 
+      <.card :if={@live_action == :rollout} id="rollout" title="OpenTelemetry from the admin consoles">
+        <p class="max-w-3xl text-sm">
+          Collect logs and metrics without installing the Geared client or hooks. Create an <a
+            href="#tokens"
+            class="underline"
+          >org or team ingest token</a>. Use the same token for both agents. Users can see this token. Never share a personal token.
+        </p>
+        <p :if={!@new_token} class="mt-2 text-sm text-muted-foreground">
+          If you already have a token, replace every <code>{"<org or team token>"}</code>
+          in the settings.
+        </p>
+
+        <h3 class="mt-4 text-sm font-semibold">Claude Code on Team or Enterprise</h3>
+        <ol class="mt-1 max-w-3xl list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>
+            As an owner, open Organization settings &gt; Claude Code &gt; Managed settings. See the <a
+              href="https://code.claude.com/docs/en/server-managed-settings"
+              class="underline"
+              target="_blank"
+              rel="noreferrer"
+            >Claude Code guide</a>.
+          </li>
+          <li>Merge these keys into one <code>env</code> object. Keep unrelated settings.</li>
+          <li>
+            Check for separate endpoints, protocols or headers for logs and metrics. If the Enterprise console sets a collector, check its destination first.
+          </li>
+          <li>Save the settings.</li>
+        </ol>
+        <pre
+          id="claude-console"
+          class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
+        ><code>{AgentConfig.claude_settings(@rollout)}</code></pre>
+
+        <h3 class="mt-4 text-sm font-semibold">Codex in supported ChatGPT workspaces</h3>
+        <ol class="mt-1 max-w-3xl list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>
+            Open Admin Console &gt; Agent security &gt; Edit as TOML. Select Global <code>requirements.toml</code>. Check the
+            <a
+              href="https://learn.chatgpt.com/docs/enterprise/managed-configuration"
+              class="underline"
+              target="_blank"
+              rel="noreferrer"
+            >supported settings</a>
+            for your workspace.
+          </li>
+          <li>
+            Merge these keys into one <code>[otel]</code>
+            block. Keep unrelated requirements. Do not duplicate keys.
+          </li>
+          <li>
+            Apply the policy. Only supported Codex clients receive it when users sign in to the workspace.
+          </li>
+        </ol>
+        <pre
+          id="codex-console"
+          class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
+        ><code>{AgentConfig.codex_toml(@rollout)}</code></pre>
+
+        <p class="mt-3 max-w-3xl text-sm">
+          Restart each agent on a test laptop. Send a prompt to each agent. In <.link
+            navigate={~p"/setup#first-event"}
+            class="underline"
+          >Setup</.link>, check for a new OpenTelemetry time in each row. The Hook column requires a separate installation.
+        </p>
+      </.card>
+
       <.card :if={@live_action == :rollout} id="tokens" title="Ingest tokens">
         <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
           Org and team tokens are for a rollout to many laptops. People make their own tokens on the setup page. After the first token, Geared refuses data without one.
@@ -346,7 +414,9 @@ defmodule GearedWeb.AdminLive do
         >
           <p class="text-sm">
             The token <strong>{elem(@new_token, 0).name}</strong>{if team = elem(@new_token, 0).team,
-              do: " for the team #{team.name}"}. Copy it now. Geared shows it only once.
+              do: " for the team #{team.name}"}. Copy it now. Geared shows it only once. Return to the
+            <a href="#rollout" class="underline">console settings</a>
+            to copy the updated blocks.
           </p>
           <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{elem(@new_token, 1)}</code></pre>
         </div>
@@ -411,24 +481,69 @@ defmodule GearedWeb.AdminLive do
         </div>
       </.card>
 
-      <.card :if={@live_action == :rollout} id="rollout" title="Agent configuration">
-        <p class="max-w-3xl text-sm text-muted-foreground">
-          Use an org or team token here, never a person token.
+      <.card :if={@live_action == :rollout} id="managed-devices" title="Device management and hooks">
+        <ol class="max-w-3xl list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>
+            Use your device management tool to install <code>geared</code>
+            on each laptop. Put it on each user's PATH.
+          </li>
+          <li>
+            For local settings, run <code>geared install --server {@url} --token-stdin</code>
+            as each user. Supply the same ingest token through standard input.
+          </li>
+          <li>
+            The client configures hooks and OpenTelemetry for Claude Code. It also configures Codex if
+            <code>~/.codex</code>
+            exists.
+          </li>
+        </ol>
+        <p class="mt-3 max-w-3xl text-sm text-muted-foreground">
+          For managed files, skip the install command. Back up the files before you distribute the blocks below. In each user's <code>~/.geared/config.json</code>, set
+          <code>server</code>
+          to <code>{@url}</code>. Set <code>token</code>
+          to the same ingest token. Restrict access to that user.
+        </p>
+        <p class="mt-2 max-w-3xl text-sm text-muted-foreground">
+          Keep unrelated settings and hooks. Add each Geared hook only once.
         </p>
 
         <h3 class="mt-4 text-sm font-semibold">Claude Code: managed-settings.json</h3>
         <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-          In <code>/Library/Application Support/ClaudeCode/</code>
-          (macOS), <code>/etc/claude-code/</code>
-          (Linux) or <code>C:\Program Files\ClaudeCode\</code>
-          (Windows). Each machine also needs the Geared client.
+          Merge the <code>env</code>
+          keys and <code>hooks</code>
+          lists into <code>managed-settings.json</code>. If the console supplies OpenTelemetry, merge only the hooks. Use
+          <code>/Library/Application Support/ClaudeCode/</code>
+          on macOS, <code>/etc/claude-code/</code>
+          on Linux or <code>C:\Program Files\ClaudeCode\</code>
+          on Windows.
         </p>
         <pre
           id="claude-managed"
           class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
-        ><code>{AgentConfig.claude_managed(rollout(@url, @new_token))}</code></pre>
+        ><code>{AgentConfig.claude_managed(@rollout)}</code></pre>
 
-        <h3 class="mt-4 text-sm font-semibold">Cursor: team export</h3>
+        <h3 class="mt-4 text-sm font-semibold">Codex: config.toml and hooks.json</h3>
+        <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
+          If the console does not supply OpenTelemetry, merge the
+          <a href="#codex-console" class="underline">[otel] block</a>
+          into <code>~/.codex/config.toml</code>. Merge these hook lists into
+          <code>~/.codex/hooks.json</code>
+          or <code>/etc/codex/hooks.json</code>
+          for all users.
+        </p>
+        <pre
+          id="codex-managed"
+          class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
+        ><code>{AgentConfig.codex_hooks(@rollout)}</code></pre>
+        <p class="mt-3 max-w-3xl text-sm">
+          Ask users to restart each agent. In Codex, open <code>/hooks</code>. Trust the Geared hooks. Send a prompt to each agent. In <.link
+            navigate={~p"/setup#first-event"}
+            class="underline"
+          >Setup</.link>, check for new times under OpenTelemetry and Hook for each agent.
+        </p>
+      </.card>
+
+      <.card :if={@live_action == :rollout} id="cursor" title="Cursor">
         <p id="cursor-export" class="mt-1 max-w-3xl text-sm text-muted-foreground">
           Enterprise plan: in the Cursor team settings, point the OpenTelemetry export at
           <code>{@url}</code>
@@ -443,7 +558,9 @@ defmodule GearedWeb.AdminLive do
           class="font-semibold text-primary hover:underline"
         >Check GitHub access and linked pull requests</.link>
         <p :if={@public?} class="max-w-3xl text-sm text-muted-foreground">
-          Set this variable on the server and start Geared again. The token needs read access to pull requests and contents.
+          <.link :if={@current_scope.user} navigate={~p"/settings/integrations"} class="underline">Save a GitHub token in Integrations</.link><span :if={
+            @current_scope.user
+          }> or use the server variable below. </span>Give the token read access to Pull requests and Contents. Restart Geared if you change the variable.
         </p>
         <pre
           :if={@public?}

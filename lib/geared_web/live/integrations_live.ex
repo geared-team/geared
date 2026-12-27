@@ -31,6 +31,7 @@ defmodule GearedWeb.IntegrationsLive do
   defp load(socket) do
     assign(socket,
       community: @community,
+      organization?: not is_nil(Geared.Tenant.id()),
       github_app: github_app(),
       github: Integrations.status(:github),
       smtp: Integrations.status(:smtp),
@@ -109,12 +110,17 @@ defmodule GearedWeb.IntegrationsLive do
       </.page_header>
       <.page_header :if={!@setup}>
         Integrations
-        <:line>These settings apply to everyone on this instance.</:line>
+        <:line>
+          {if @organization?,
+            do: "These settings apply to your organization.",
+            else: "These settings apply to everyone on this instance."}
+        </:line>
         <:actions>
           <.button id="slack-settings" navigate={~p"/settings"} variant="outline">Slack settings</.button>
         </:actions>
       </.page_header>
       <Layouts.settings_tabs :if={!@setup} active={:integrations} />
+      <.agent_setup :if={!@setup} />
       <div
         id={"integration-fields-#{@revision}"}
         class={if @setup, do: "max-w-xl", else: "grid max-w-5xl items-start gap-6 lg:grid-cols-2"}
@@ -124,10 +130,14 @@ defmodule GearedWeb.IntegrationsLive do
           id="github-app"
           class="rounded-xl border border-border bg-card p-5"
         >
-          <h2 class="font-semibold">GitHub</h2>
+          <h2 class="font-semibold">GitHub App</h2>
+          <p class="mt-3 text-sm text-muted-foreground">
+            Geared Cloud uses the GitHub App to read pull requests, reviews and checks in the repositories you select.
+          </p>
           <%= if @github_app == :available do %>
             <p class="my-3 text-sm text-muted-foreground">
-              Choose the repositories Geared can read to sync pull requests, reviews and checks.
+              Connect the app for your organization. Select the repositories on GitHub.
+              Then check the repository list in <.link href="/setup/organization" class="underline">Organization setup</.link>.
             </p>
             <.link
               id="install-github"
@@ -137,11 +147,14 @@ defmodule GearedWeb.IntegrationsLive do
             >Connect GitHub</.link>
           <% else %>
             <p class="my-3 text-sm text-muted-foreground">
-              Connected to <strong>{@github_app.account}</strong>.
+              Geared uses the installation for <strong>{@github_app.account}</strong>.
             </p>
-            <.link href="/setup/organization" class="mb-3 block text-sm underline">Check repositories and sync status</.link>
+            <p class="mb-3 text-sm">
+              Open <.link href="/setup/organization" class="underline">Organization setup</.link>.
+              Check the repository list and the last successful sync.
+            </p>
             <p :if={@github == :saved} class="mb-3 text-sm">
-              Disconnecting will resume sync with the saved token.
+              If you disconnect the app, Geared uses the saved token again.
             </p>
             <.link
               id="disconnect-github"
@@ -155,10 +168,20 @@ defmodule GearedWeb.IntegrationsLive do
         <.integration
           :if={!@setup and (is_nil(@github_app) or (@github_app == :available and @github != :unset))}
           service="github"
-          title="GitHub"
+          title={if @community, do: "GitHub token for Geared Community", else: "GitHub token"}
           state={@github}
           env="GEARED_GITHUB_TOKEN"
         >
+          <:help>
+            <p :if={@organization?} class="mb-2 text-sm">
+              Without a GitHub App installation, Geared Cloud uses a token that you save for this organization.
+            </p>
+            <p :if={!@organization? and @github != :environment} class="mb-2 text-sm">
+              Save a token here or set <code>GEARED_GITHUB_TOKEN</code>
+              on the server. Restart Geared after you change the variable. The variable takes priority.
+            </p>
+            <.token_access />
+          </:help>
           <.form
             for={@github_form}
             id="github-form"
@@ -167,7 +190,7 @@ defmodule GearedWeb.IntegrationsLive do
           >
             <.input
               field={@github_form[:token]}
-              label="Token with read access to pull requests and contents"
+              label="GitHub token"
               type="password"
               autocomplete="new-password"
               required
@@ -241,6 +264,40 @@ defmodule GearedWeb.IntegrationsLive do
     """
   end
 
+  def agent_setup(assigns) do
+    ~H"""
+    <section id="agent-setup" class="space-y-1 text-sm">
+      <h2 class="font-semibold">OpenTelemetry for Claude Code and Codex</h2>
+      <div class="flex flex-wrap gap-x-5 gap-y-2">
+        <.link id="agent-rollout" href={~p"/admin/rollout#rollout"} class="underline">Set up multiple laptops</.link>
+        <.link id="personal-setup" href={~p"/setup"} class="underline">Set up your laptop</.link>
+      </div>
+    </section>
+    """
+  end
+
+  def token_access(assigns) do
+    ~H"""
+    <div id="github-access" class="mb-3 space-y-2 text-sm text-muted-foreground">
+      <p>
+        Give the token read access to Pull requests and Contents for each repository.
+        Without read access to Checks, Geared syncs pull requests but cannot show check results.
+      </p>
+      <p>
+        Open <.link href={~p"/delivery"} class="text-foreground underline">Delivery</.link>.
+        Select “Sync with GitHub”. Check the state of a pull request from an agent session.
+      </p>
+    </div>
+    """
+  end
+
+  slot :help
+  slot :inner_block, required: true
+  attr :service, :string, required: true
+  attr :title, :string, required: true
+  attr :state, :atom, required: true
+  attr :env, :string, required: true
+
   defp integration(assigns) do
     ~H"""
     <section id={@service} class="rounded-xl border border-border bg-card p-5">
@@ -258,6 +315,7 @@ defmodule GearedWeb.IntegrationsLive do
             No saved settings.
         <% end %>
       </p>
+      {render_slot(@help)}
       {if @state != :environment, do: render_slot(@inner_block)}
       <.button
         :if={@state in [:saved, :unreadable]}

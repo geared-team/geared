@@ -9,6 +9,7 @@ defmodule GearedWeb.SettingsLive do
   use GearedWeb, :live_view
 
   alias Geared.{Accounts, Analytics, Holidays, Notify, Retention}
+  alias GearedWeb.IntegrationsLive
 
   @impl true
   def mount(_params, _session, socket) do
@@ -206,6 +207,22 @@ defmodule GearedWeb.SettingsLive do
         </:actions>
       </.page_header>
       <Layouts.settings_tabs :if={@current_scope.user} active={:settings} />
+
+      <IntegrationsLive.agent_setup />
+      <section id="github-access-settings" class="max-w-2xl space-y-2 text-sm">
+        <h2 class="font-semibold">GitHub access</h2>
+        <%= if @current_scope.user do %>
+          <p>
+            Open <.link navigate={~p"/settings/integrations"} class="underline">Integrations</.link>
+            to configure GitHub access and check the pull request sync.
+          </p>
+        <% else %>
+          <p>
+            Set <code>GEARED_GITHUB_TOKEN</code> on the server. Restart Geared.
+          </p>
+          <IntegrationsLive.token_access />
+        <% end %>
+      </section>
 
       <details id="settings-rules" class="max-w-2xl text-sm text-muted-foreground">
         <summary class="cursor-pointer hover:text-foreground">

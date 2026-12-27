@@ -161,6 +161,23 @@ defmodule GearedWeb.SetupLive do
 
       <%= if @live_action == :laptop do %>
         <.card
+          :if={@current_scope.role == "admin"}
+          id="setup-rollout"
+          title="Set up OpenTelemetry for your organization"
+        >
+          <p class="max-w-3xl text-sm">
+            Use the Claude Code and Codex admin consoles to collect logs and metrics without the Geared client. Users can see the org or team token. Never share a personal token.
+          </p>
+          <.link
+            id="setup-rollout-link"
+            navigate={~p"/admin/rollout#rollout"}
+            class="mt-2 inline-block text-sm font-medium underline"
+          >
+            Get the console settings and rollout steps
+          </.link>
+        </.card>
+
+        <.card
           id="step-token"
           title={
             if @cli_version,
@@ -168,6 +185,20 @@ defmodule GearedWeb.SetupLive do
               else: "1. Make an ingest token"
           }
         >
+          <details
+            :if={
+              @current_scope.organization_name && @url == "https://ingest.geared.team" &&
+                (@tokens? or @current_scope.role == "admin")
+            }
+            id="cli-browser"
+            class="mb-4 text-sm"
+          >
+            <summary class="cursor-pointer font-medium">Install with browser sign-in</summary>
+            <p class="mt-2">
+              If <code>geared install --help</code>
+              lists <code>--browser</code>, run <code>geared install --browser</code>. Select your organization and enter the code from your terminal. The CLI saves a new personal token. Skip the manual token step below.
+            </p>
+          </details>
           <p :if={!@current_scope.user} class="text-sm text-muted-foreground">
             Create a token before you share this server. After you create the first token, every agent must send a valid token.
           </p>
@@ -238,12 +269,6 @@ defmodule GearedWeb.SetupLive do
           <p class="text-sm text-muted-foreground">
             <%= if @tokens? do %>
               Paste a token here to fill in the telemetry settings on the other tab.
-              <span :if={@current_scope.role == "admin"}>
-                For a rollout to many laptops, use an org token or a team token on the <.link
-                  navigate={~p"/admin/rollout"}
-                  class="underline"
-                >Rollout tab of the admin page</.link>.
-              </span>
             <% else %>
               Create a token before you connect an agent.
             <% end %>
@@ -251,46 +276,53 @@ defmodule GearedWeb.SetupLive do
 
           <div :if={@cli_version} id="install-client" class="mt-4">
             <p class="text-sm">
-              Run this command on each laptop to send events to {@url}. It installs the Geared client, adds its hooks to Claude Code and to Codex when Codex is installed, and turns on Claude Code telemetry.
+              Run this command on your laptop. The Geared client configures hooks and OpenTelemetry logs and metrics for Claude Code. If
+              <code>~/.codex</code>
+              exists, it also configures Codex. Both agents send data to {@url}.
               <span :if={@auth?}>Paste your token at the terminal prompt. The terminal hides your input.</span>
             </p>
             <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg.download, @auth?)}</code></pre>
             <p class="mt-2 text-sm text-muted-foreground">
-              Restart Claude Code after the command. Run <code>geared update</code>
-              to get the newest client from GitHub.
+              Restart each agent. In Codex, open <code>/hooks</code>. Trust the Geared hooks. Send a prompt to each agent. Skip the session commands below. <a
+                href="#first-event"
+                class="underline"
+              >Check OpenTelemetry and hooks</a>.
             </p>
           </div>
         </.card>
 
         <.snippet
           id="claude-session"
-          title="2. Start Claude Code with telemetry"
+          title="2. Try Claude Code for one session"
           code={claude_env(@cfg, @auth?)}
         >
           <:help>
-            Run this command and give Claude Code a prompt.
+            Run this command without the installer.
             <span :if={@auth?}>Enter your token at the terminal prompt.</span>
-            Only this session sends data to {@url}.
+            Send a prompt to Claude Code. This command enables OpenTelemetry for this session only.
           </:help>
         </.snippet>
 
         <.snippet
           id="codex-session"
           title="Or start Codex with telemetry"
-          code={if @auth?, do: "codex", else: codex_flags(@cfg)}
+          code={if @auth?, do: "codex", else: AgentConfig.codex_flags(@cfg)}
         >
           <:help>
             <%= if @auth? do %>
-              First run the installer or add the
+              If the client did not configure Codex, merge the
               <.link patch={~p"/setup/more#codex-config"} class="underline">Codex settings</.link>
-              to ~/.codex/config.toml. These settings apply to every session.
+              into <code>~/.codex/config.toml</code>. Restart Codex. Send a prompt.
             <% else %>
-              Run this command and give Codex a prompt. Only this session sends data to {@url}.
+              Run this command for one session. Send a prompt to Codex.
             <% end %>
           </:help>
         </.snippet>
 
-        <.card id="first-event" title="3. See the first event">
+        <.card id="first-event" title="3. Check OpenTelemetry and hooks">
+          <p class="mb-2 text-sm">
+            Check the Claude Code and Codex rows after each prompt. With the full installation, both the OpenTelemetry and Hook times should update. A session command alone only tests OpenTelemetry.
+          </p>
           <%= if @seen == %{} do %>
             <p id="waiting" class="flex items-center gap-2 text-sm">
               Waiting for the first event. Claude Code sends events about 5 seconds after each prompt.
@@ -341,29 +373,41 @@ defmodule GearedWeb.SetupLive do
 
       <%= if @live_action == :more do %>
         <h2 class="mt-4 text-base font-semibold">
-          Keep telemetry on
+          OpenTelemetry for every session
         </h2>
+        <p class="text-sm text-muted-foreground">
+          <code>geared install</code>
+          configures hooks and OpenTelemetry for Claude Code. It also configures Codex if
+          <code>~/.codex</code>
+          exists. Skip the manual steps for agents that the client configured.
+        </p>
+        <p class="text-sm text-muted-foreground">
+          For manual setup, back up your files first. Keep unrelated settings. Use the same ingest token for the client and both agents. Update all three when you replace the token.
+          <span :if={@auth? and @cfg.token == ""}>
+            Paste your token on <.link patch={~p"/setup"} class="underline">This laptop</.link>
+            before you copy these settings.
+          </span>
+        </p>
 
         <.snippet
           id="claude-settings"
           title="Claude Code: every session on this machine"
-          code={claude_settings(@cfg)}
+          code={AgentConfig.claude_settings(@cfg)}
         >
           <:help>
-            Add the <code>env</code>
-            block to <code>~/.claude/settings.json</code>. Merge it with an <code>env</code>
-            block that the file already has. This change applies to every new session.
+            Merge these keys into one <code>env</code>
+            block in <code>~/.claude/settings.json</code>. Check for separate log or metric endpoints and headers. They override the shared settings.
           </:help>
         </.snippet>
 
         <.snippet
           id="codex-config"
           title="Codex: every run on this machine"
-          code={codex_toml(@cfg)}
+          code={AgentConfig.codex_toml(@cfg)}
         >
           <:help>
-            Use one <code>[otel]</code>
-            block in <code>~/.codex/config.toml</code>. Restart Codex after you change the file. After you make a new token, put the new token into this block. Use the same token as the hooks, so OpenTelemetry and the hooks name the same person.
+            Merge these keys into one <code>[otel]</code>
+            block in <code>~/.codex/config.toml</code>. Do not duplicate keys. Resolve conflicts with existing exporters or header helpers first.
           </:help>
         </.snippet>
 
@@ -375,7 +419,7 @@ defmodule GearedWeb.SetupLive do
           class="space-y-4"
         >
           <summary class="mt-4 cursor-pointer text-base font-semibold">
-            Install the client and the hooks by hand
+            Install the client or merge hooks by hand
           </summary>
           <.snippet id="client" title="The Geared client" code={client_install(@url, @auth?)}>
             <:help>
@@ -399,9 +443,8 @@ defmodule GearedWeb.SetupLive do
 
           <.snippet id="claude-hooks" title="Claude Code: the hook" code={claude_hooks(@cfg)}>
             <:help>
-              Add the <code>hooks</code>
-              block to <code>~/.claude/settings.json</code>
-              after you install the client. Merge it with the hooks that the file already has. The hooks send tool calls, turns, permission prompts, interrupts, notifications and session ends. Geared keeps only the pull request URL of
+              Merge the Geared entries into the <code>hooks</code>
+              lists in <code>~/.claude/settings.json</code>. Keep other hooks. Add each Geared hook only once. The hooks send tool calls, turns, permission prompts, interrupts, notifications and session ends. Geared keeps only the pull request URL of
               <code>gh pr create</code>
               and the SHA of <code>git commit</code>. It drops the command output.
             </:help>
@@ -410,18 +453,20 @@ defmodule GearedWeb.SetupLive do
             </:help>
           </.snippet>
 
-          <.snippet id="codex-hooks" title="Codex: the hook" code={codex_hooks(@cfg)}>
+          <.snippet id="codex-hooks" title="Codex: the hook" code={AgentConfig.codex_hooks(@cfg)}>
             <:help>
-              Add this block to <code>~/.codex/hooks.json</code>, or to
-              <code>/etc/codex/hooks.json</code>
-              for every user of a machine. Merge it with the hooks that the file already has.
-            </:help>
-            <:help>
-              Codex runs a new hook only after you trust it. Open <code>/hooks</code>
-              in Codex once and trust the Geared hook.
+              Merge the Geared entries into the <code>hooks</code>
+              lists in <code>~/.codex/hooks.json</code>. Keep other hooks. Add each Geared hook only once.
             </:help>
           </.snippet>
         </details>
+
+        <p class="text-sm text-muted-foreground">
+          Restart each agent. In Codex, open <code>/hooks</code>. Trust the Geared hooks. Send a prompt to each agent. In <.link
+            patch={~p"/setup#first-event"}
+            class="underline"
+          >Setup</.link>, check for new times under OpenTelemetry and Hook for each agent.
+        </p>
 
         <h2 class="mt-4 text-base font-semibold">
           Other agents
@@ -545,50 +590,10 @@ defmodule GearedWeb.SetupLive do
     Enum.join(vars ++ ["claude"], "\n")
   end
 
-  defp claude_settings(c), do: AgentConfig.pretty_json(%{"env" => AgentConfig.claude_vars(c)})
-
   defp claude_hooks(c),
     do: AgentConfig.pretty_json(%{"hooks" => AgentConfig.hooks("claude_code", c)})
-
-  defp codex_hooks(c), do: AgentConfig.pretty_json(%{"hooks" => AgentConfig.hooks("codex", c)})
 
   defp auth_header(c), do: %{"Authorization" => "Bearer #{c.token}"}
 
   defp shell(value), do: if(value =~ " ", do: ~s("#{value}"), else: value)
-
-  # The Codex exporter settings, with the token header when there is one.
-  defp codex_exporter(c, signal) do
-    headers =
-      if c.token == "", do: "", else: ~s(, headers = { "Authorization" = "Bearer #{c.token}" })
-
-    ~s({ otlp-http = { endpoint = "#{c.url}/v1/#{signal}", protocol = "binary"#{headers} } })
-  end
-
-  defp codex_flags(c) do
-    """
-    codex \\
-      -c 'otel.log_user_prompt=false' \\
-      -c 'otel.log_agent_responses=false' \\
-      -c 'otel.log_guardian_assessments=false' \\
-      -c 'otel.log_sse_deltas=false' \\
-      -c 'otel.tool_result.max_bytes=0' \\
-      -c 'otel.trace_exporter="none"' \\
-      -c 'otel.exporter=#{codex_exporter(c, "logs")}' \\
-      -c 'otel.metrics_exporter=#{codex_exporter(c, "metrics")}'\
-    """
-  end
-
-  defp codex_toml(c) do
-    """
-    [otel]
-    log_user_prompt = false
-    log_agent_responses = false
-    log_guardian_assessments = false
-    log_sse_deltas = false
-    tool_result.max_bytes = 0
-    trace_exporter = "none"
-    exporter = #{codex_exporter(c, "logs")}
-    metrics_exporter = #{codex_exporter(c, "metrics")}\
-    """
-  end
 end

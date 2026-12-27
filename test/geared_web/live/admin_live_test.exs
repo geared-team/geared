@@ -72,6 +72,8 @@ defmodule GearedWeb.AdminLiveTest do
     {:ok, lv, _html} = live(conn, ~p"/admin/rollout")
 
     managed = snippet_json(lv, "#claude-managed")
+    assert snippet_json(lv, "#claude-console") == %{"env" => managed["env"]}
+    assert has_element?(lv, "#codex-console", "Bearer <org or team token>")
     assert managed["env"]["OTEL_LOG_TOOL_DETAILS"] == "1"
 
     assert managed["env"]["OTEL_EXPORTER_OTLP_HEADERS"] ==
@@ -85,8 +87,26 @@ defmodule GearedWeb.AdminLiveTest do
     managed = snippet_json(lv, "#claude-managed")
     assert managed["env"]["OTEL_EXPORTER_OTLP_HEADERS"] == "Authorization=Bearer #{token}"
 
-    refute JSON.encode!(managed["hooks"]) =~ token
-    refute JSON.encode!(managed["hooks"]) =~ "--token"
+    assert snippet_json(lv, "#claude-console") == %{"env" => managed["env"]}
+
+    codex = snippet_text(lv, "#codex-console")
+    assert String.starts_with?(codex, "[otel]")
+    assert codex =~ ~s(trace_exporter = "none")
+    assert codex =~ "log_user_prompt = false"
+    refute codex =~ "geared hook"
+
+    for signal <- ~w(logs metrics) do
+      assert codex =~
+               ~s(endpoint = "#{managed["env"]["OTEL_EXPORTER_OTLP_ENDPOINT"]}/v1/#{signal}", protocol = "binary", headers = { "Authorization" = "Bearer #{token}" })
+    end
+
+    hooks = snippet_json(lv, "#codex-managed")
+    assert hooks == snippet_json(setup, "#codex-hooks pre")
+
+    for entries <- [managed["hooks"], hooks["hooks"]] do
+      refute JSON.encode!(entries) =~ token
+      refute JSON.encode!(entries) =~ "--token"
+    end
   end
 
   test "the token of a removed person keeps its kind, not the org label", %{conn: conn} do
@@ -103,12 +123,13 @@ defmodule GearedWeb.AdminLiveTest do
     assert has_element?(lv, "#token-#{org_token.id}", "Whole org")
   end
 
-  defp snippet_json(lv, selector) do
+  defp snippet_json(lv, selector), do: JSON.decode!(snippet_text(lv, selector))
+
+  defp snippet_text(lv, selector) do
     lv
     |> element(selector)
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
-    |> JSON.decode!()
   end
 end
