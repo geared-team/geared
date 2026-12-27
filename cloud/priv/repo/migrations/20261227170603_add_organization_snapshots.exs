@@ -1,5 +1,6 @@
 defmodule Geared.Repo.Migrations.AddOrganizationSnapshots do
   use Ecto.Migration
+  import Ecto.Query
 
   def up do
     create table(:organization_teams, primary_key: false) do
@@ -29,11 +30,23 @@ defmodule Geared.Repo.Migrations.AddOrganizationSnapshots do
     ) t WHERE o.slug = 'original'
     """
 
-    execute """
-    INSERT INTO organization_sessions (org_id, session_id, team, agent, first_at)
-    SELECT o.id, s.session_id, s.team, s.agent, s.first_at FROM organizations o
-    CROSS JOIN session_facts s WHERE o.slug = 'original'
-    """
+    flush()
+
+    sessions =
+      from(s in "session_facts",
+        cross_join: o in "organizations",
+        where: o.slug == "original",
+        group_by: [o.id, s.session_id],
+        select: %{
+          org_id: o.id,
+          session_id: s.session_id,
+          team: max(s.team),
+          agent: max(s.agent),
+          first_at: min(s.first_at)
+        }
+      )
+
+    repo().insert_all("organization_sessions", sessions)
 
     for table <- ~w(organization_teams organization_sessions) do
       execute "ALTER TABLE #{table} ENABLE ROW LEVEL SECURITY"
