@@ -12,7 +12,7 @@ Enable Magic Auth and Google in AuthKit. Configure Google credentials for Produc
 
 Set `GEARED_WORKOS_CLIENT_ID` and `GEARED_WORKOS_API_KEY` from the same environment. Store the API key in Fly secrets. Never pass it as a Docker build argument.
 
-The Fly build selects the Cloud edition. The production release rejects missing credentials, the known Staging client ID and keys without the live prefix. These checks cannot confirm that the credentials belong to the same environment.
+The Fly build selects the Cloud edition. The Fly app requires the Geared Production client ID and a secret key that starts with `sk_`. It rejects `sk_test_` keys. Check the environment in WorkOS because the prefix alone cannot identify it.
 
 Send invitations from Geared. Invitations from the WorkOS dashboard have no matching Geared membership grant. Geared requires the verified recipient address and a valid invitation at sign-in. Each link expires after 48 hours. Revocation in Geared blocks membership even if WorkOS still accepts the link.
 

@@ -18,9 +18,11 @@ if Application.fetch_env!(:geared, :cloud) do
   api_key = env.("GEARED_WORKOS_API_KEY")
 
   if config_env() == :prod and System.get_env("FLY_APP_NAME") == "geared" do
-    unless is_binary(client_id) and String.starts_with?(client_id, "client_") and
-             client_id != staging_id and is_binary(api_key) and
-             String.starts_with?(api_key, "sk_live_") do
+    production_id = "client_01MAWC4JJ37D24ZZ9WKZRW3DXB"
+
+    unless client_id == production_id and is_binary(api_key) and
+             Regex.match?(~r/\Ask_[a-zA-Z0-9_-]+\z/, api_key) and
+             not String.starts_with?(api_key, "sk_test_") do
       raise "Configure the WorkOS Production client ID and API key for Geared on Fly."
     end
   end
