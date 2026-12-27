@@ -45,10 +45,10 @@ An older image can fail against a newer schema. A snapshot restore loses writes 
 
 ## Release checks for maintainers
 
-- Protect `main` and the `v*` tags. Restrict tag creation to release maintainers. Prevent tag changes and deletion.
+- Protect `main` and the `v*` tags. Require the pull request checks `test` and `checkout` on main. Block force pushes and branch deletion. Restrict tag creation to release maintainers. Prevent tag changes and deletion.
 - Require review for the `production` and `release` environments. Restrict production to `main` and release to version tags. Store the app-specific `FLY_API_TOKEN` only in production. Store the repository-specific `DOCKERHUB_TOKEN` only in release. Make numeric version tags immutable on Docker Hub.
 - Review the compatible CLI build and its four binaries. Record its full version and the SHA-256 of `latest.json` in `.github/client.json`. A null checksum blocks deployment and release. The downloader selects the exact CLI tag and checks all four files.
-- The private Geared repository deploys from main after CI passes. Set `FLY_DEPLOY_ENABLED=false` to stop automatic deployments. Public deployments require a protected main branch and `FLY_DEPLOY_ENABLED=true`. Set `RELEASE_ENABLED=true` only after you configure the public release environment. Private repositories cannot publish a server release through this workflow.
+- Private deployments require a normal push, a verified signature on the current main commit and successful CI checks. These checks run inside the workflow. Anyone who can change the workflow can remove them. Set `FLY_DEPLOY_ENABLED=false` to stop automatic deployments. Public deployments require a protected main branch and `FLY_DEPLOY_ENABLED=true`. Set `RELEASE_ENABLED=true` only after you configure the public release environment. Private repositories cannot publish a server release through this workflow.
 - Add a changelog heading such as `## v1.2.3`. Include the CLI build, migration impact and recovery requirements. Match the application version in `mix.exs`. Release only a reviewed commit from main.
 - Public CI tests a clean source build without a client and runs the restore script on a disposable Linux runner. The main workflow requires CI before a Fly deployment.
 - Both native release runners test a fresh installation, a synthetic event, token revocation, restart and recovery. After the first release, each runner also upgrades the previous public bundle and restores its stopped volumes.

@@ -13,7 +13,15 @@ The upgrade check compares the installed migrations with the running release. It
 
 Open **Settings > System health** for the latest receipts, pending rollups, database size, disk space and backup time. Use **Data health** for individual machines. A receipt time shows when the server received data. It cannot show events still on a laptop. Run `geared status` on the laptop to check its local queue.
 
+The database TLS row shows the app setting and the protocol that PostgreSQL reports for the current connection. A proxy can use different settings on each connection. The role row checks superuser status and permission to create objects in the public schema. These checks do not list all grants.
+
 The SMTP indicator shows the configuration state. The last scheduled GitHub result resets when the application restarts. The TLS indicator reads the validity dates of a public certificate from `GEARED_TLS_CERT_FILE`. Mount only the public certificate, without its private key. Check certificates on Fly or Caddy separately if the file is unavailable. A date check cannot verify the certificate that a remote client receives.
+
+## Limit login requests
+
+Each server allows 30 attempts per minute per address for each login operation. Each email address can receive up to three login links in five minutes. A restart clears the counters.
+
+By default, clients behind a proxy share its quota. List only fixed proxy IP addresses in `GEARED_TRUSTED_PROXIES`. Separate addresses with commas. Each trusted proxy must replace `X-Forwarded-For` or append the address of its peer. Geared reads that list from the right and stops at the first untrusted address. Leave the setting empty if proxy addresses can change owners.
 
 ## Recover access
 
@@ -45,13 +53,13 @@ umask 077
 docker compose cp geared:/var/lib/geared/backups/geared-EXAMPLE.tar.gz ./geared-EXAMPLE.tar.gz
 ```
 
-Schedule backups outside the application. Check the last successful copy daily. Repeat the restore test before upgrades. A local file date alone does not prove recovery works.
+Use the [encrypted backup job](offsite-backups.md) to schedule copies outside the application. Check the last successful copy daily. Repeat the restore test before upgrades. A local file date alone does not prove recovery works.
 
 ## Restore a backup
 
 Use only a trusted archive. [PostgreSQL explains the risks of restoring a dump](https://www.postgresql.org/docs/17/app-pgrestore.html). Checksums detect damage. They do not identify the sender.
 
-Use a separate host or an isolated Compose project. Use an empty database and a fresh data volume. Block outbound webhooks and email during verification. Use the same release that made the backup. Remove external database overrides before a local restore. Supply the original external application key if the source used one.
+Use a separate host or an isolated Compose project. Use an empty database and a fresh data volume. Block outbound webhooks and email during verification. Use the same release that made the backup. Unset both `GEARED_DATABASE_URL` and `GEARED_MIGRATION_DATABASE_URL` before a local restore. Supply the original external application key if the source used one.
 
 The following commands assume the default Compose database. Use a new project name. Set `ARCHIVE` to the absolute path of the archive.
 
@@ -59,7 +67,7 @@ The following commands assume the default Compose database. Use a new project na
 export COMPOSE_PROJECT_NAME=geared-recovery
 export ARCHIVE="$PWD/geared-EXAMPLE.tar.gz"
 docker compose up -d --wait db
-docker compose run --rm --no-deps -T geared bin/geared-server restore - < "$ARCHIVE"
+docker compose run --rm --no-deps -T migrate bin/geared-server restore - < "$ARCHIVE"
 docker compose exec db psql -U geared -c 'SELECT count(*) FROM users'
 docker compose exec db psql -U geared -c 'SELECT count(*) FROM events'
 ```

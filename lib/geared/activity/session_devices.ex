@@ -57,6 +57,12 @@ defmodule Geared.Activity.SessionDevices do
   end
 
   def health(filters) do
+    access =
+      if filters[:person] do
+        candidates = "SELECT session_id FROM facts WHERE coalesce(otel_person, person) = $5"
+        "AND d.session_id NOT IN (#{Query.conflicting_sessions_sql(candidates, "$5")})"
+      end
+
     Repo.query!(
       """
       WITH devices AS (
@@ -70,6 +76,7 @@ defmodule Geared.Activity.SessionDevices do
       FROM devices d JOIN facts f USING(session_id)
       WHERE ($4::text[] IS NULL OR lower(coalesce(f.otel_team,f.team)) = ANY($4))
         AND ($5::text IS NULL OR coalesce(f.otel_person,f.person) = $5)
+        #{access}
       GROUP BY 1,2,3 ORDER BY max(d.received_at) DESC, 1,2,3
       """,
       [filters.since, filters.until, filters[:agent], Query.team_keys(filters), filters[:person]]

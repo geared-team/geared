@@ -1,0 +1,41 @@
+# Access by role
+
+The [role policy](../README.md#roles) applies to pages, direct links and CSV downloads. A team filter selects data. Team membership does not grant or limit access.
+
+| Data or action | Admin | Lead | Member |
+| --- | --- | --- | --- |
+| Organization and team totals, including teams with one person | All | All | All |
+| Person pages and personal charts | Everyone | Everyone | Self only |
+| Adoption and charts that compare people | Yes | Yes | Geared redirects Adoption to the member's page and blocks comparison charts. |
+| Practices | Yes | Yes | No |
+| Spend by person and supervision by person | Everyone | Everyone | No |
+| Sessions, timelines, spend outcomes, waste and tool failures | Everyone | Everyone | Self only |
+| Data health rows, device names and installation IDs | Everyone | Everyone | Self only |
+| Context savings estimates | All | All | All |
+| Session links in Context savings | All | All | Only on the member's personal view |
+| Delivery pull requests | All with session links | All with session links | All without session links or person names |
+| Changes | Read and edit | Read and edit | Read shared changes and own changes |
+| Person page view history | Everyone | Self only | Self only |
+| Account, personal tokens and turn labels | Self only | Self only | Self only |
+| Admin, rollout, settings, integrations and audit log | Yes | No | No |
+
+A member's email must match the recorded email exactly, including case. Geared redirects a member who opens another person's page or session to the home page.
+
+Geared checks the main session and its linked subagent threads together. If the records show conflicting owners, Geared hides the sessions and their devices from the member. A row without an email does not establish ownership. Device names and installation IDs do not grant access.
+
+Geared keeps session facts after it deletes old events and metrics. These facts preserve links between sessions and can identify different owners on separate threads. When Geared deletes events and metrics, it keeps one email digest per session or a permanent conflict marker. Treat this digest as personal data. Geared cannot recover evidence that an earlier version already deleted.
+
+See [ingest tokens](../README.md#ingest-tokens) for the identity rules. Personal tokens set the email. Team tokens set the team and accept the reported email. Organization tokens accept both values from the client.
+
+## CSV downloads
+
+| Path under `/export/` | Admin and lead | Member |
+| --- | --- | --- |
+| `sessions`, `outcomes`, `waste`, `tool-failures` | Everyone | Self only |
+| `people`, `supervision`, `practices`, `cost-lines`, `spend?split=person` | Yes | No |
+| `spend` by model, agent, repository, issue, plan or enabled team | Yes | Yes |
+| `toolset`, `permissions`, `pull-requests` | Yes | Yes |
+
+The default Spend export groups rows by person. A member must select an aggregate breakdown, such as `/export/spend?split=model`. The pull request file omits person names and session IDs for all roles.
+
+Geared returns HTTP 403 for a restricted export or a request for another person on a personal export. Aggregate exports ignore the `person` parameter.

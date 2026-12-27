@@ -29,6 +29,26 @@ defmodule GearedWeb.ContextLiveTest do
     :ok
   end
 
+  test "organization savings show session links only to admins and leads" do
+    member = Geared.AccountsFixtures.user_fixture(role: "member", email: "ana@acme.dev")
+    conn = log_in_user(build_conn(), member)
+    {:ok, org, _} = live(conn, ~p"/context")
+    render_async(org, 5_000)
+    assert has_element?(org, "#savings-model", "$1.25")
+    refute has_element?(org, ~s(#savings-model a[href^="/sessions/"]))
+
+    {:ok, own, _} = live(conn, ~p"/context?person=ana@acme.dev")
+    render_async(own, 5_000)
+    assert has_element?(own, ~s(#savings-model a[href="/sessions/m1"]))
+
+    for role <- ["admin", "lead"] do
+      user = Geared.AccountsFixtures.user_fixture(role: role)
+      {:ok, view, _} = live(log_in_user(build_conn(), user), ~p"/context")
+      render_async(view, 5_000)
+      assert has_element?(view, ~s(#savings-model a[href="/sessions/m1"]))
+    end
+  end
+
   test "a trim finding links to the savings of the same person and period", %{conn: conn} do
     {:ok, person, _html} = live(conn, ~p"/people/ana@acme.dev")
 

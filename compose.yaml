@@ -11,48 +11,111 @@ services:
     volumes:
       - db:/var/lib/postgresql/data
       - db_password:/run/geared-db
+      - runtime_password:/run/geared-runtime
     entrypoint:
       - /bin/sh
       - -ec
       - |
+        umask 077
+        generate_password() {
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$$1.tmp"
+          test "$$(wc -c < "$$1.tmp")" -eq 64
+          chown postgres:65534 "$$1.tmp"
+          chmod 0440 "$$1.tmp"
+          mv "$$1.tmp" "$$1"
+        }
+        runtime=/run/geared-runtime/password
+        if [ ! -s "$$runtime" ]; then generate_password "$$runtime"; fi
         file="$$POSTGRES_PASSWORD_FILE"
-        if [ ! -s "$$file" ]; then
-          umask 077
+        if [ ! -s "$$file" ] || [ "$$(cat "$$file")" = geared ]; then
+          generate_password "$$file.new"
           if [ -s "$$PGDATA/PG_VERSION" ]; then
-            echo "Existing database. Keep the original Compose password until you rotate it." >&2
-            printf %s geared > "$$file.tmp"
-          else
-            od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$$file.tmp"
-            test "$$(wc -c < "$$file.tmp")" -eq 64
+            # Replace the original public password before accepting network connections.
+            gosu postgres pg_ctl -o "-c listen_addresses=''" -w start
+            gosu postgres psql -X -v ON_ERROR_STOP=1 -U geared -d geared <<'SQL'
+        SELECT format('ALTER ROLE geared PASSWORD %L', pg_read_file('/run/geared-db/password.new')) \gexec
+        SQL
+            gosu postgres pg_ctl -m fast -w stop
           fi
-          chown postgres:65534 "$$file.tmp"
-          chmod 0440 "$$file.tmp"
-          mv "$$file.tmp" "$$file"
+          mv "$$file.new" "$$file"
         fi
         exec docker-entrypoint.sh postgres
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "geared"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "geared"]
       interval: 2s
       retries: 30
+
+  migrate:
+    image: ${GEARED_IMAGE:-georgeguimaraes/geared:latest}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - data:/var/lib/geared
+      - db_password:/run/geared-db:ro
+    environment:
+      DATABASE_URL: ${GEARED_MIGRATION_DATABASE_URL:-${GEARED_DATABASE_URL:-}}
+      GEARED_DATABASE_TLS: ${GEARED_DATABASE_TLS:-}
+      GEARED_DATABASE_CA: ${GEARED_DATABASE_CA:-}
+      GEARED_DB_PASSWORD_FILE: /run/geared-db/password
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:-}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        /app/bin/migrate
+        if [ -n "$$DATABASE_URL" ]; then exit 0; fi
+        export PGPASSWORD="$$(cat "$$GEARED_DB_PASSWORD_FILE")"
+        psql -X -1 -v ON_ERROR_STOP=1 -h db -U geared -d geared -f - <<'SQL'
+        SELECT 'CREATE ROLE geared_runtime LOGIN'
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'geared_runtime') \gexec
+        REVOKE ALL ON DATABASE geared FROM geared_runtime;
+        REVOKE ALL ON SCHEMA public FROM geared_runtime;
+        REVOKE ALL ON ALL TABLES IN SCHEMA public FROM geared_runtime;
+        REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM geared_runtime;
+        DO $$$$
+        BEGIN
+          IF EXISTS (
+            SELECT FROM pg_roles WHERE rolname = 'geared_runtime' AND (
+              NOT rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls
+              OR EXISTS (SELECT FROM pg_auth_members WHERE member = pg_roles.oid)
+              OR EXISTS (SELECT FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+                         AND refobjid = pg_roles.oid AND deptype IN ('o', 'a', 'i'))
+            )
+          ) THEN
+            RAISE EXCEPTION 'geared_runtime has elevated privileges, role memberships or owned objects';
+          END IF;
+          EXECUTE format('ALTER ROLE geared_runtime PASSWORD %L', pg_read_file('/run/geared-runtime/password'));
+        END $$$$;
+        REVOKE CREATE, TEMPORARY ON DATABASE geared FROM PUBLIC;
+        REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+        GRANT CONNECT ON DATABASE geared TO geared_runtime;
+        GRANT USAGE ON SCHEMA public TO geared_runtime;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO geared_runtime;
+        REVOKE INSERT, UPDATE, DELETE ON schema_migrations FROM geared_runtime;
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO geared_runtime;
+        SQL
 
   geared:
     # To run your own build: docker build -t georgeguimaraes/geared .
     image: ${GEARED_IMAGE:-georgeguimaraes/geared:latest}
     restart: unless-stopped
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "${GEARED_BIND:-127.0.0.1}:${GEARED_PORT:-4000}:4000"
     volumes:
       - data:/var/lib/geared
-      - db_password:/run/geared-db:ro
+      - runtime_password:/run/geared-runtime:ro
     environment:
       DATABASE_URL: ${GEARED_DATABASE_URL:-}
       GEARED_DATABASE_TLS: ${GEARED_DATABASE_TLS:-}
       GEARED_DATABASE_CA: ${GEARED_DATABASE_CA:-}
+      GEARED_TRUSTED_PROXIES: ${GEARED_TRUSTED_PROXIES:-}
       GEARED_INGEST_REQUESTS_PER_MINUTE: ${GEARED_INGEST_REQUESTS_PER_MINUTE:-}
-      GEARED_DB_PASSWORD_FILE: /run/geared-db/password
+      GEARED_DB_USER: geared_runtime
+      GEARED_DB_PASSWORD_FILE: /run/geared-runtime/password
       GEARED_AVAILABLE_VERSION: ${GEARED_AVAILABLE_VERSION:-}
       GEARED_TLS_CERT_FILE: ${GEARED_TLS_CERT_FILE:-}
       GEARED_BACKUP_DIR: ${GEARED_BACKUP_DIR:-/var/lib/geared/backups}
@@ -78,9 +141,10 @@ services:
       timeout: 4s
       start_period: 30s
       retries: 4
-    command: ["sh", "-c", "/app/bin/migrate && /app/bin/server"]
+    command: ["/app/bin/server"]
 
 volumes:
   db:
   data:
   db_password:
+  runtime_password:

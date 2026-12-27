@@ -76,7 +76,7 @@ docker compose exec geared bin/geared-server retention preview
 
 The preview shows the cutoff and retained event types. Review the policy before you run `retention run`. The command can delete raw data. Use `rollups backfill` for one backfill step and `github sync` for a manual sync.
 
-Back up PostgreSQL and the `data` and `db_password` volumes together. Preserve any external `SECRET_KEY_BASE`. The application key protects cookies and saved credentials. New databases get a random password. An upgrade from the original Compose file retains the old database password. Rotate it in PostgreSQL and the password volume together.
+Back up PostgreSQL and the `data` and `db_password` volumes together. Preserve any external `SECRET_KEY_BASE`. The application key protects cookies and saved credentials. Compose generates separate passwords for migrations and the running app. It replaces the original default database password during the upgrade. See [database roles](docs/database-roles.md) and [encrypted backups](docs/offsite-backups.md).
 
 Run `docker compose down` to stop the installation. Keep the volumes. After an update, run `docker compose up -d --build --wait` again. The server runs migrations before startup.
 
@@ -103,6 +103,8 @@ Run `docker compose exec geared bin/geared-server setup` to get a private setup 
 For unattended setup, configure email and set `GEARED_ADMIN_EMAIL` before the first start. Geared creates the admin only if the database contains no users. Restarting the server cannot restore a revoked role. Assign another admin before you remove or demote the last admin.
 
 ### Roles
+
+See the [access matrix](docs/access.md) for each page, download and token type.
 
 - **admin:** sees all data. Invites people, sets their roles, makes ingest tokens and manages the optional teams on `/admin`.
 - **lead:** sees all data: the adoption page, every person page and every session.

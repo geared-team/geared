@@ -27,6 +27,7 @@ defmodule Geared.Application do
        enabled:
          Keyword.get(Application.get_env(:geared, Geared.Rollups.Worker, []), :enabled, true)},
       Geared.Outcomes.Scheduler,
+      GearedWeb.LoginLimit,
       GearedWeb.Endpoint,
       Supervisor.child_spec({Task, &boot_steps/0}, id: :boot_steps)
     ]

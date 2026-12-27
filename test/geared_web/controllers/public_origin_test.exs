@@ -27,10 +27,27 @@ defmodule GearedWeb.PublicOriginTest do
   end
 
   test "an HTTPS proxy protects login cookies on its HTTP upstream" do
-    Geared.AccountsFixtures.user_fixture()
+    user = Geared.AccountsFixtures.user_fixture()
     conn = get(build_conn(), "http://app.example.org/users/log-in")
     assert conn.status == 200
     assert get_resp_header(conn, "strict-transport-security") == ["max-age=31536000"]
     assert conn.resp_cookies["_geared_key"].secure
+    {token, _} = Geared.AccountsFixtures.generate_user_magic_link_token(user)
+
+    conn =
+      post(recycle(conn), "http://app.example.org/users/log-in",
+        user: %{token: token, remember_me: "true"}
+      )
+
+    assert get_session(conn, :user_token)
+
+    for name <- ["_geared_key", "_geared_web_user_remember_me"] do
+      cookie =
+        Enum.find(get_resp_header(conn, "set-cookie"), &String.starts_with?(&1, name <> "="))
+
+      assert cookie =~ "secure"
+      assert cookie =~ "HttpOnly"
+      assert cookie =~ "SameSite=Lax"
+    end
   end
 end

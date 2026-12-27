@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Login operations have separate limits per address. Clients behind a proxy share a quota unless you configure trusted proxy addresses.
+- The bundled database now uses a separate migration service. Use `migrate` for restores. The upgrade replaces the original default administrator password.
+- A migration adds an empty table for session ownership checks. Future retention runs keep an email digest or a conflict marker when they delete raw data.
+- Member views and exports exclude sessions with conflicting ownership. The system page shows database TLS and role checks.
+
 - The source checkout builds a local image without bundled client binaries.
 - The release workflow builds Linux images for AMD64 and ARM64. Each Compose bundle selects the image by its SHA-256 digest.
 - Setup requires a CLI that reads tokens from standard input. The target is Geared CLI 0.6.0+6d0e9ca0328d. Version 0.5.0 lacks this option.

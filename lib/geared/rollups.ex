@@ -1227,19 +1227,33 @@ defmodule Geared.Rollups do
     access =
       "($5::text[] IS NULL OR lower(a.team) = ANY($5)) AND ($6::text IS NULL OR a.person = $6) AND ($7::text IS NULL OR a.agent = $7)"
 
+    {blocked, exclude} =
+      case filters do
+        %{visible: [_], person: person} when is_binary(person) ->
+          candidates = "SELECT DISTINCT session_id FROM src"
+          conflicts = Query.conflicting_sessions_sql(candidates, "$6")
+
+          {"blocked AS MATERIALIZED (#{conflicts}),",
+           "AND a.session_id NOT IN (SELECT session_id FROM blocked)"}
+
+        _ ->
+          {"", ""}
+      end
+
     # The parameters of the team names (`Geared.Analytics.Query.team_name_join/2`).
     n = length(params) + length(days) + 9
 
     also =
       for {name, t} <- Keyword.get(opts, :also, []),
-          do: ", #{name} AS (#{named(source(t), columns(t), n)} WHERE #{access})"
+          do: ", #{name} AS (#{named(source(t), columns(t), n)} WHERE #{access} #{exclude})"
 
     query = """
-    WITH src AS (#{source}),
+    WITH src AS (SELECT * FROM (#{source}) a WHERE #{access}),
+    #{blocked}
     rows AS (
       #{named("SELECT * FROM src", cols, n)}
-      WHERE #{access}
-        AND ($1::timestamp, $2::timestamp, $3::timestamp, $4::timestamp, $8::timestamp) IS NOT NULL
+      WHERE ($1::timestamp, $2::timestamp, $3::timestamp, $4::timestamp, $8::timestamp) IS NOT NULL
+        #{exclude}
     )
     #{also}
     #{sql}

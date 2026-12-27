@@ -66,6 +66,25 @@ defmodule Geared.Operations do
     end)
   end
 
+  def database_security do
+    sql = """
+    SELECT ssl, version, current_setting('is_superuser')::boolean,
+           has_schema_privilege(current_user, 'public', 'CREATE')
+    FROM pg_stat_ssl WHERE pid = pg_backend_pid()
+    """
+
+    with {:ok, %{rows: [[ssl, version, superuser, create]]}} <- Repo.query(sql, [], log: false) do
+      %{
+        client_tls: Repo.config()[:ssl] not in [false, nil],
+        backend_tls: if(ssl, do: version, else: :off),
+        superuser: superuser,
+        create_in_public: create
+      }
+    else
+      _ -> :unknown
+    end
+  end
+
   def status do
     %{rows: [[bytes]]} = Repo.query!("SELECT pg_database_size(current_database())")
 
@@ -98,6 +117,7 @@ defmodule Geared.Operations do
       scheduled_sync: Outcomes.Scheduler.last_run(),
       last_pull_request_at: Outcomes.last_synced_at(),
       db_size_bytes: bytes,
+      database_security: database_security(),
       active_tokens: Repo.aggregate(from(t in IngestToken, where: is_nil(t.revoked_at)), :count),
       rollups: Map.put(Rollups.status(), :backfill_before, Rollups.backfill_before()),
       vm: %{

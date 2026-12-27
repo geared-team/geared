@@ -7,6 +7,7 @@ defmodule GearedWeb.UserLive.Confirmation do
   use GearedWeb, :live_view
 
   alias Geared.Accounts
+  alias GearedWeb.LoginLimit
 
   @impl true
   def render(assigns) do
@@ -57,17 +58,20 @@ defmodule GearedWeb.UserLive.Confirmation do
   def mount(%{"token" => token}, _session, socket), do: confirm(token, socket)
 
   defp confirm(token, socket) do
-    if user = Accounts.get_user_by_magic_link_token(token) do
+    with true <- LoginLimit.allow?(:preview, LoginLimit.client(socket)),
+         %{} = user <- Accounts.get_user_by_magic_link_token(token) do
       form = to_form(%{"token" => token}, as: "user")
 
       {:ok, assign(socket, user: user, form: form, trigger_submit: false),
        temporary_assigns: [form: nil]}
     else
-      {:ok,
-       socket
-       |> put_flash(:error, "The link is invalid or it has expired.")
-       |> push_navigate(to: ~p"/users/log-in")}
+      false -> reject(socket, "Too many attempts. Try again in one minute.")
+      nil -> reject(socket, "The link is invalid or it has expired.")
     end
+  end
+
+  defp reject(socket, message) do
+    {:ok, socket |> put_flash(:error, message) |> push_navigate(to: ~p"/users/log-in")}
   end
 
   @impl true

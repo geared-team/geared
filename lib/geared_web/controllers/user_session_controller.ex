@@ -4,7 +4,11 @@ defmodule GearedWeb.UserSessionController do
   alias Geared.Accounts
   alias GearedWeb.UserAuth
 
-  def create(conn, %{"user" => %{"token" => token} = user_params}) do
+  import GearedWeb.LoginLimit, only: [limit_login: 2]
+
+  plug :limit_login, :redeem when action == :create
+
+  def create(conn, %{"user" => %{"token" => token} = user_params}) when is_binary(token) do
     case Accounts.login_user_by_magic_link(token) do
       {:ok, {user, tokens_to_disconnect}} ->
         UserAuth.disconnect_sessions(tokens_to_disconnect)
@@ -19,6 +23,8 @@ defmodule GearedWeb.UserSessionController do
         |> redirect(to: ~p"/users/log-in")
     end
   end
+
+  def create(conn, _params), do: send_resp(conn, 400, "")
 
   def delete(conn, _params) do
     conn

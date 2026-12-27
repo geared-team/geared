@@ -58,6 +58,37 @@ defmodule Geared.Analytics.Query do
     |> access(filters)
   end
 
+  # Check the root and its threads together, even outside the selected period.
+  # Facts survive pruning. The raw rows can still name a second email that
+  # the maximum in the facts lost, or an email sent only with a metric.
+  def conflicting_sessions_sql(candidates, person) do
+    """
+    WITH roots AS (
+      SELECT DISTINCT coalesce(f.root, c.session_id) AS root
+      FROM (#{candidates}) c LEFT JOIN session_facts f USING (session_id)
+    ), family AS (
+      SELECT root, root AS session_id FROM roots
+      UNION
+      SELECT root, session_id FROM session_facts JOIN roots USING (root)
+    ), owners AS (
+      SELECT session_id, coalesce(otel_person, person) AS owner FROM session_facts
+      WHERE session_id = ANY(ARRAY(SELECT session_id FROM family))
+      UNION ALL
+      SELECT session_id, attributes->>'user.email' FROM events
+      WHERE session_id = ANY(ARRAY(SELECT session_id FROM family))
+      UNION ALL
+      SELECT session_id, attributes->>'user.email' FROM metric_points
+      WHERE session_id = ANY(ARRAY(SELECT session_id FROM family))
+    )
+    SELECT session_id FROM family WHERE root IN (
+      SELECT root FROM family JOIN owners USING (session_id) WHERE owner <> #{person}
+      UNION ALL
+      SELECT root FROM family JOIN pruned_session_owners USING (session_id)
+      WHERE email_digest IS DISTINCT FROM sha256(convert_to(#{person}::text, 'UTF8'))
+    )
+    """
+  end
+
   @doc "Restricts a query to the `teams`, `agent` and `person` filters, at any time."
   def access(query, filters) do
     query

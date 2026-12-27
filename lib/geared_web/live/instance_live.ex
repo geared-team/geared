@@ -120,6 +120,8 @@ defmodule GearedWeb.InstanceLive do
             {"Available Geared version", available(@stats)},
             {"Bundled CLI", @stats.cli_version || "Not bundled"},
             {"PostgreSQL", size_label(@stats.db_size_bytes)},
+            {"Database TLS", database_tls(@stats.database_security)},
+            {"Database role", database_role(@stats.database_security)},
             {"Data disk", disk(@stats.disk)},
             {"Last backup file", backup(@stats.last_backup)},
             {"TLS certificate dates", certificate(@stats.certificate)},
@@ -237,6 +239,18 @@ defmodule GearedWeb.InstanceLive do
   defp backup(:missing), do: "Directory missing"
   defp backup(:unavailable), do: "Directory unavailable"
   defp backup(time), do: "#{timestamp(time)} (#{ago(time)})"
+
+  defp database_tls(:unknown), do: "Unknown"
+
+  defp database_tls(db) do
+    client = if db.client_tls, do: "TLS enabled", else: "TLS off"
+    "App: #{client} · PostgreSQL: #{db.backend_tls}"
+  end
+
+  defp database_role(:unknown), do: "Unknown"
+  defp database_role(%{superuser: true}), do: "Superuser"
+  defp database_role(%{create_in_public: true}), do: "Can create objects in public"
+  defp database_role(_), do: "Cannot create objects in public"
 
   defp certificate(:unknown), do: "Unknown (GEARED_TLS_CERT_FILE)"
   defp certificate(:unavailable), do: "Cannot read certificate dates"

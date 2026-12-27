@@ -107,7 +107,8 @@ if config_env() == :prod do
   database_url =
     env.("DATABASE_URL") ||
       if password = env.("GEARED_DB_PASSWORD") do
-        "ecto://geared:#{URI.encode_www_form(password)}@db/geared"
+        user = env.("GEARED_DB_USER") || "geared"
+        "ecto://#{URI.encode_www_form(user)}:#{URI.encode_www_form(password)}@db/geared"
       end ||
       raise """
       environment variable DATABASE_URL is missing.

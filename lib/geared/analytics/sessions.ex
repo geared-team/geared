@@ -23,12 +23,14 @@ defmodule Geared.Analytics.Sessions do
   """
   def session(session_id, filters, limit \\ 500, offset \\ 0, only \\ nil) do
     ids = ids(session_id)
-    rows = from(e in Event, where: e.session_id in ^ids and not is_nil(e.kind))
+    rows = from(e in Event, where: e.session_id in ^ids)
 
     # A row of another team or person hides the session, so a token holder
     # cannot open a foreign session by sending one row with its ID.
     visible? =
-      Repo.exists?(access(rows, filters)) and not Repo.exists?(foreign(rows, filters))
+      Repo.exists?(access(where(rows, [e], not is_nil(e.kind)), filters)) and
+        not Repo.exists?(foreign_team(rows, filters)) and
+        not conflicting_person?(session_id, filters[:person])
 
     if visible?, do: timeline(session_id, ids, limit, offset, only)
   end
@@ -59,31 +61,18 @@ defmodule Geared.Analytics.Sessions do
   defp only(query, nil), do: query
   defp only(query, :failed), do: where(query, ^failed_or_approval())
 
-  defp foreign(rows, filters) do
-    team =
-      case team_keys(filters) do
-        nil ->
-          dynamic(false)
+  defp conflicting_person?(_session_id, nil), do: false
 
-        keys ->
-          dynamic(
-            [e],
-            not is_nil(team_sql(e.attributes)) and
-              fragment("lower(?)", team_sql(e.attributes)) not in ^keys
-          )
-      end
+  defp conflicting_person?(session_id, person) do
+    conflicts = conflicting_sessions_sql("SELECT $1::text AS session_id", "$2")
+    Repo.query!("SELECT EXISTS (#{conflicts})", [session_id, person]).rows == [[true]]
+  end
 
-    person =
-      if filters[:person],
-        do:
-          dynamic(
-            [e],
-            not is_nil(e.attributes["user.email"]) and
-              e.attributes["user.email"] != ^filters.person
-          ),
-        else: dynamic(false)
-
-    where(rows, ^dynamic(^team or ^person))
+  defp foreign_team(rows, filters) do
+    case team_keys(filters) do
+      nil -> where(rows, false)
+      keys -> where(rows, [e], fragment("lower(?)", team_sql(e.attributes)) not in ^keys)
+    end
   end
 
   # The command of a permission decision, as in the permissions page

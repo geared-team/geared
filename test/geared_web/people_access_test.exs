@@ -108,6 +108,110 @@ defmodule GearedWeb.PeopleAccessTest do
     |> List.flatten()
   end
 
+  test "a conflicting email hides the session and its device from a member", ctx do
+    Ingest.hook(
+      %{"session_id" => "w1", "hook_event_name" => "Stop"},
+      %{"x-geared-agent" => "codex", "x-geared-hostname" => "private-mac"},
+      %{"user.email" => "arno@acme.com"}
+    )
+
+    conn = log_in_user(build_conn(), ctx.member)
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/sessions/w1")
+    {:ok, health, _} = live(conn, ~p"/data-health")
+    refute has_element?(health, "#health-devices", "private-mac")
+    {:ok, sessions, _} = live(conn, ~p"/sessions")
+    refute has_element?(sessions, ~s(a[href^="/sessions/w1"]))
+    refute conn |> get(~p"/export/sessions") |> response(200) =~ "w1"
+
+    for user <- [ctx.admin, ctx.lead] do
+      conn = log_in_user(build_conn(), user)
+      {:ok, health, _} = live(conn, ~p"/data-health")
+      assert has_element?(health, "#health-devices", "private-mac")
+      {:ok, session, _} = live(conn, ~p"/sessions/w1")
+      assert has_element?(session, "#session-devices", "private-mac")
+      assert conn |> get(~p"/export/sessions") |> response(200) =~ "w1"
+    end
+  end
+
+  test "a metric from another person cannot add a device to a member's session", ctx do
+    point = %{
+      "timeUnixNano" => "#{System.os_time(:nanosecond) - 60_000_000_000}",
+      "asInt" => "1",
+      "attributes" => [
+        attr("session.id", "w1"),
+        attr("user.email", "arno@acme.com"),
+        attr("host.name", "metric-mac")
+      ]
+    }
+
+    metric = %{
+      "name" => "claude_code.commit.count",
+      "sum" => %{"aggregationTemporality" => 1, "dataPoints" => [point]}
+    }
+
+    Ingest.ingest("metrics", %{
+      "resourceMetrics" => [%{"scopeMetrics" => [%{"metrics" => [metric]}]}]
+    })
+
+    conn = log_in_user(build_conn(), ctx.member)
+    assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, ~p"/sessions/w1")
+    {:ok, health, _} = live(conn, ~p"/data-health")
+    refute has_element?(health, "#health-devices", "metric-mac")
+    {:ok, session, _} = live(log_in_user(build_conn(), ctx.lead), ~p"/sessions/w1")
+    assert has_element?(session, "#session-devices", "metric-mac")
+  end
+
+  test "a member cannot open either side of a conflict between a root and a child", ctx do
+    for {root, child} <- [{"w1", "a1"}, {"w2", "own-child"}] do
+      Ingest.hook(
+        %{"session_id" => root, "hook_event_name" => "SubagentStart", "agent_id" => child},
+        %{"x-geared-agent" => "codex", "x-geared-hostname" => "private-root"}
+      )
+    end
+
+    session("web", "own-child", ctx.member.email, 2.0)
+    conn = log_in_user(build_conn(), ctx.member)
+
+    for id <- ["w1", "own-child"] do
+      assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, "/sessions/" <> id)
+    end
+
+    {:ok, health, _} = live(conn, ~p"/data-health")
+    refute has_element?(health, "#health-devices", "private-root")
+
+    csv = conn |> get(~p"/export/sessions") |> response(200)
+    refute csv =~ "w1"
+    refute csv =~ "w2"
+    lead_csv = build_conn() |> log_in_user(ctx.lead) |> get(~p"/export/sessions") |> response(200)
+    assert lead_csv =~ "w1"
+    assert lead_csv =~ "w2"
+  end
+
+  test "direct links and exports apply the same role rules", ctx do
+    conn = log_in_user(build_conn(), ctx.member)
+
+    for user <- [ctx.member, ctx.lead],
+        path <- ~w(/admin /admin/rollout /settings /settings/audit /settings/integrations) do
+      assert {:error, {:redirect, %{to: "/"}}} = live(log_in_user(build_conn(), user), path)
+    end
+
+    for path <- ~w(/context /data-health /sessions /spend/outcomes /waste /tool-failures) do
+      assert {:error, {:live_redirect, %{to: "/"}}} = live(conn, path <> "?person=Wendy@acme.com")
+    end
+
+    for table <- ~w(sessions outcomes waste tool-failures) do
+      assert conn |> get("/export/#{table}?person=wally@acme.com") |> response(403)
+    end
+
+    for table <- ~w(people practices supervision cost-lines spend?split=person) do
+      assert conn |> get("/export/#{table}") |> response(403)
+
+      for user <- [ctx.admin, ctx.lead] do
+        assert build_conn() |> log_in_user(user) |> get("/export/#{table}") |> response(200)
+      end
+    end
+  end
+
   test "a member gets only their own numbers and their own person page", %{member: member} do
     assert people(People.numbers(filters(member))) == ["wendy@acme.com"]
     # Another person in the params changes nothing.

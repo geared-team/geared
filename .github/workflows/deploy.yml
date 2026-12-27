@@ -32,10 +32,13 @@ jobs:
           curl -fsSL --retry 3 https://github.com/superfly/flyctl/releases/download/v0.5.42/flyctl_0.5.42_Linux_x86_64.tar.gz -o fly.tgz
           echo 'd6f84b79fc986403c0f569b55164e59348d80d2a6645ca618a507b7e3c658493  fly.tgz' | sha256sum -c -
           tar xzf fly.tgz flyctl
-      - name: Check the current main commit
+      - name: Check the push and the signature of the current main commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+        run: |
+          jq -e '.forced == false and .deleted == false' "$GITHUB_EVENT_PATH"
+          gh api "repos/$GITHUB_REPOSITORY/commits/main" |
+            jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and .commit.verification.verified == true'
       - run: '"$RUNNER_TEMP/flyctl" deploy --remote-only'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

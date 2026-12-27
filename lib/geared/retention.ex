@@ -107,11 +107,36 @@ defmodule Geared.Retention do
   end
 
   defp batches(ids, table, total \\ 0) do
-    {count, _} =
-      Repo.delete_all(from(t in table, where: t.id in subquery(limit(ids, @batch))))
+    rows = from(t in table, where: t.id in subquery(limit(ids, @batch)))
+    count = delete_batch(table, rows)
 
     if count < @batch, do: total + count, else: batches(ids, table, total + count)
   end
+
+  # Preserve ownership in the same statement as deletion. NULL marks a
+  # permanent conflict, including conflicts between separate batches.
+  defp delete_batch(table, rows) when table in ["events", "metric_points"] do
+    {delete, params} = Repo.to_sql(:delete_all, rows)
+
+    sql = """
+    WITH removed AS (
+      #{delete} RETURNING session_id, attributes->>'user.email' AS email
+    ), saved AS (
+      INSERT INTO pruned_session_owners AS prior (session_id, email_digest)
+      SELECT session_id, CASE WHEN min(email) = max(email) THEN sha256(convert_to(min(email), 'UTF8')) END
+      FROM removed WHERE session_id IS NOT NULL AND email IS NOT NULL
+      GROUP BY session_id ORDER BY session_id
+      ON CONFLICT (session_id) DO UPDATE SET email_digest = NULL
+      WHERE prior.email_digest IS NOT NULL AND prior.email_digest IS DISTINCT FROM excluded.email_digest
+    )
+    SELECT count(*) FROM removed
+    """
+
+    [[count]] = Repo.query!(sql, params).rows
+    count
+  end
+
+  defp delete_batch(_, rows), do: elem(Repo.delete_all(rows), 0)
 
   def start_link(opts) do
     opts = Keyword.merge(Application.get_env(:geared, __MODULE__, []), opts)

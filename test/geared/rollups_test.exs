@@ -338,6 +338,77 @@ defmodule Geared.RollupsTest do
   defp stored(table),
     do: Repo.query!("SELECT count(*) FROM #{table}").rows |> hd() |> hd()
 
+  test "pruning cannot restore access to a session with two owners" do
+    at = ~U[2026-05-01 12:00:00Z]
+    email = "zoe@acme.dev"
+    claude("own", email, "web", at)
+    claude("shared", email, "web", at)
+
+    log("claude_code.user_prompt", "shared", DateTime.add(at, -1, :day), "web",
+      "user.email": "ana@acme.dev",
+      prompt_length: 20
+    )
+
+    assert Rollups.run() == 2
+
+    filters = %{
+      since: at,
+      until: DateTime.add(at, 1, :day),
+      teams: :all,
+      person: email,
+      visible: [email]
+    }
+
+    sql = "SELECT DISTINCT session_id FROM rows ORDER BY session_id"
+
+    for cutoff <- [-2, 0, 1] do
+      Geared.Retention.delete_before(DateTime.add(at, cutoff, :day))
+      assert [%{session_id: "own"}] = Rollups.all("session_hours", filters, sql)
+    end
+
+    assert [[nil]] =
+             Repo.query!(
+               "SELECT email_digest FROM pruned_session_owners WHERE session_id = 'shared'"
+             ).rows
+  end
+
+  test "a member cannot read a root with a foreign thread after raw rows expire" do
+    at = ~U[2026-05-01 12:00:00Z]
+    email = "ana@acme.dev"
+    claude("own", email, "web", at)
+    claude("mixed", email, "web", at)
+    log("codex.user_prompt", "child", at, "web", "user.email": "bo@acme.dev", prompt_length: 50)
+
+    hook(
+      "codex",
+      %{"session_id" => "mixed", "hook_event_name" => "SubagentStart", "agent_id" => "child"},
+      at
+    )
+
+    assert Rollups.run() == 3
+    assert %{events: count} = Geared.Retention.delete_before(DateTime.add(at, 1, :day))
+    assert count > 0
+    assert [[0]] = Repo.query!("SELECT count(*) FROM events WHERE session_id = 'child'").rows
+
+    filters = %{
+      since: DateTime.add(at, -1, :day),
+      until: DateTime.add(at, 1, :day),
+      teams: :all,
+      person: email,
+      visible: [email]
+    }
+
+    sql = "SELECT DISTINCT session_id FROM rows ORDER BY session_id"
+
+    for table <-
+          ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_hour_prompts session_turns session_spans session_savings) do
+      assert [%{session_id: "own"}] = Rollups.all(table, filters, sql)
+    end
+
+    assert [%{session_id: "mixed"}, %{session_id: "own"}] =
+             Rollups.all("session_hours", %{filters | visible: :all}, sql)
+  end
+
   test "batches combine duplicate work without losing later events or starving older sessions" do
     now = DateTime.utc_now()
     claude("a", "a@acme.dev", "api", now)

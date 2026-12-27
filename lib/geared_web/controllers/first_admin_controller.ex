@@ -14,6 +14,9 @@ defmodule GearedWeb.FirstAdminController do
   @salt "geared first admin"
   @max_age 15 * 60
 
+  import GearedWeb.LoginLimit, only: [limit_login: 2]
+
+  plug :limit_login, :setup when action in [:new, :create]
   plug :require_empty_instance
   plug :require_code when action in [:new, :create]
 

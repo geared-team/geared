@@ -108,6 +108,8 @@ defmodule Geared.Analytics.Savings do
     columns =
       for k <- ~w(session_id rule label usd entries)a, do: Enum.map(edge, &Map.fetch!(&1, k))
 
+    show_sessions = not match?(%{visible: [_], person: nil}, filters)
+
     rules =
       Rollups.all(
         "session_savings",
@@ -146,7 +148,7 @@ defmodule Geared.Analytics.Savings do
             id: id,
             usd: r.usd,
             sessions: r.sessions,
-            top: pairs(r[:top_keys], r[:top_usd]),
+            top: if(show_sessions, do: pairs(r[:top_keys], r[:top_usd]), else: []),
             labels: pairs(r[:label_keys], r[:label_usd])
           }
         end,

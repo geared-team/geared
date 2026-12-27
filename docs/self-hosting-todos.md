@@ -6,7 +6,7 @@ Start with one organization per installation, one Geared instance and PostgreSQL
 
 ## Verification record
 
-See [operations](operations.md), [delivery guarantees](delivery-guarantees.md) and [release checks](releases.md). The source build and restore test use disposable PostgreSQL databases. Publication still requires a released CLI manifest, repository protection settings and a review of the public history.
+See [operations](operations.md), [delivery guarantees](delivery-guarantees.md) and [release checks](releases.md). The source build and restore test use disposable PostgreSQL databases. Publication still requires repository protection settings and a review of the public history.
 
 ## What works today
 
@@ -21,7 +21,7 @@ See [operations](operations.md), [delivery guarantees](delivery-guarantees.md) a
 - [ ] **A1. Choose the server license.** Add LICENSE and verify third-party licenses for code, fonts, icons and bundled binaries. Document how the server license relates to the Apache-2.0 CLI.
 - [ ] **A2. Review the full public history.** Scan branches, tags, fixtures, screenshots, prototypes and workflow artifacts for credentials and private data. Revoke exposed credentials before publication. Review internal planning files separately.
 - [x] **A3. Add SECURITY.md and CONTRIBUTING.md.** Give maintainers a private reporting channel. State which versions receive fixes and how users learn about security updates.
-- [x] **A4. Separate public tests from deployment.** Give pull requests read-only access and no production credentials. Restrict Fly and image publication to protected environments. Pin actions by commit and verify the Fly installer checksum.
+- [ ] **A4. Separate public tests from deployment.** Give pull requests read-only access and no production credentials. Restrict Fly and image publication to protected environments. Pin actions by commit and verify the Fly installer checksum.
 - [x] **A5. Test the public checkout.** Build and test from a clean clone without private repositories, production credentials or a Geared Cloud account. Document the build without bundled clients.
 
 See [GitHub licensing](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository) and [repository security](https://docs.github.com/en/code-security/getting-started/securing-your-repository).
@@ -43,10 +43,10 @@ See [GitHub licensing](https://docs.github.com/en/repositories/managing-your-rep
 
 ### Security and data handling
 
-- [ ] **B11. Generate unique secrets.** New installations generate a random password and support mounted secret files. Use a restricted runtime database role. Test database TLS with certificate validation for external PostgreSQL.
-- [ ] **B12. Protect login and sessions.** Require HTTPS for team deployments. Verify secure cookies and trusted proxy settings. Rate-limit login requests. Keep login links out of team logs. Test recovery without working SMTP.
+- [x] **B11. Generate unique secrets.** New installations generate a random password and support mounted secret files. Use a restricted runtime database role. Test database TLS with certificate validation for external PostgreSQL.
+- [x] **B12. Protect login and sessions.** Require HTTPS for team deployments. Verify secure cookies and trusted proxy settings. Rate-limit login requests. Keep login links out of team logs. Test recovery without working SMTP.
 - [ ] **B13. Bound ingestion work.** Authenticate before parsing large JSON bodies. Limit request size, decompressed size, concurrency and per-token traffic. Verify 401, 413, 429 and 503 handling with the CLI and OTLP exporters.
-- [ ] **B14. Document access boundaries.** Leads currently see all teams. Test admin, lead and member access across pages, exports, device names and direct session links. Explain which token types establish person and team identity.
+- [x] **B14. Document access boundaries.** Leads currently see all teams. Test admin, lead and member access across pages, exports, device names and direct session links. Explain which token types establish person and team identity.
 - [ ] **B15. Make retention explicit.** Show the raw-data limit during setup. List records that survive pruning, including PR links and session facts. Verify deletion and export for one person across raw data, device summaries, rollups and backups.
 - [ ] **B16. Define delivery guarantees.** The OTLP buffer can acknowledge data before PostgreSQL commits it. Test abrupt shutdown, database downtime and replay. Document the loss window and offer durable receipt before promising lossless delivery. Test the separate hook batch path independently.
 - [x] **B17. Test credential rotation.** Preserve queued events when the token or destination changes. Report which events need the original credentials. Never resend old events to another organization automatically.
@@ -57,7 +57,7 @@ See [Docker port publishing](https://docs.docker.com/engine/network/port-publish
 
 - [x] **C1. Add liveness and readiness endpoints.** Keep the existing /health redirect for people. Check the process separately from database connectivity, schema readiness and initialization. Add an app health check to Compose. Return no private data.
 - [ ] **C2. Add server diagnostics to the release.** Report versions, migrations, active token count, last receipts, queue pressure, rollup lag and failed jobs. Run without Mix or source files. Redact secrets and personal identifiers.
-- [ ] **C3. Provide backup and restore procedures.** Back up PostgreSQL, configuration and the data volume or external secret key. Store encrypted copies off the host. Restore into an isolated instance with outbound notifications disabled. Verify login, webhook decryption, event counts and spend totals.
+- [ ] **C3. Verify recovery off site.** See the [encrypted backup job](offsite-backups.md). Back up PostgreSQL, configuration and the data volume or external secret key. Store encrypted copies off the host. Restore into an isolated instance with outbound notifications disabled. Verify login, webhook decryption, event counts and spend totals.
 - [ ] **C4. Test upgrades and recovery.** Upgrade the previous release with populated volumes and an older CLI. Verify migration results and historical totals. Document when rollback requires restoring the database and matching keys.
 - [ ] **C5. Expose maintenance tasks.** Give operators release commands for retention previews, rollup backfill, GitHub resync and administrator recovery. Show progress, prevent duplicate jobs and test restart after interruption.
 - [ ] **C6. Publish capacity measurements.** Measure events per day, disk growth, peak memory, ingestion latency and dashboard latency with retention enabled. Record the hardware and workload. State the tested limit for one instance.

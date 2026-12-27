@@ -4,6 +4,7 @@ defmodule GearedWeb.UserLive.Login do
   use GearedWeb, :live_view
 
   alias Geared.Accounts
+  alias GearedWeb.LoginLimit
 
   @impl true
   def render(assigns) do
@@ -53,12 +54,17 @@ defmodule GearedWeb.UserLive.Login do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, form: to_form(%{"email" => nil}, as: "user"))}
+    {:ok,
+     assign(socket,
+       address: LoginLimit.client(socket),
+       form: to_form(%{"email" => nil}, as: "user")
+     )}
   end
 
   @impl true
   def handle_event("submit_magic", %{"user" => %{"email" => email}}, socket) do
-    if user = Accounts.get_user_by_email(email) do
+    with true <- LoginLimit.send_link?(socket.assigns.address, email),
+         %{} = user <- Accounts.get_user_by_email(email) do
       Accounts.deliver_login_instructions(
         user,
         &(Geared.Instance.base_url() <> ~p"/users/log-in/#{&1}")
