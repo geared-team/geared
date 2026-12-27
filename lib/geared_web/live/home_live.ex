@@ -213,10 +213,18 @@ defmodule GearedWeb.HomeLive do
       </.page_header>
 
       <.card :if={@no_data?} id="connect-first" title="No agent data yet">
-        <p class="text-sm">
-          Connect an agent to see its sessions here.
-          <.link navigate={~p"/setup"} class="font-medium underline">Connect this laptop</.link>
+        <p :if={@current_scope.role == "admin"} class="text-sm">
+          Connect Claude Code or Codex from your admin console. Geared checks each connection as data arrives.
         </p>
+        <div class="mt-3 flex flex-wrap items-center gap-4 text-sm">
+          <.button
+            :if={@current_scope.role == "admin"}
+            id="home-rollout"
+            href={~p"/admin/rollout#rollout"}
+            variant="primary"
+          >Set up your organization</.button>
+          <.link navigate={~p"/setup"} class="font-medium underline">Connect this laptop</.link>
+        </div>
       </.card>
 
       <.card :if={@connect_me?} id="connect-me" title="Connect your laptop">

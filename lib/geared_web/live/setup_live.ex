@@ -173,7 +173,7 @@ defmodule GearedWeb.SetupLive do
             navigate={~p"/admin/rollout#rollout"}
             class="mt-2 inline-block text-sm font-medium underline"
           >
-            Get the console settings and rollout steps
+            Start guided setup
           </.link>
         </.card>
 

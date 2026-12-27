@@ -269,7 +269,7 @@ defmodule GearedWeb.IntegrationsLive do
     <section id="agent-setup" class="space-y-1 text-sm">
       <h2 class="font-semibold">OpenTelemetry for Claude Code and Codex</h2>
       <div class="flex flex-wrap gap-x-5 gap-y-2">
-        <.link id="agent-rollout" href={~p"/admin/rollout#rollout"} class="underline">Set up multiple laptops</.link>
+        <.link id="agent-rollout" href={~p"/admin/rollout#rollout"} class="underline">Start guided setup for your organization</.link>
         <.link id="personal-setup" href={~p"/setup"} class="underline">Set up your laptop</.link>
       </div>
     </section>

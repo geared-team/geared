@@ -11,7 +11,7 @@ defmodule GearedWeb.AdminLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.Accounts
+  alias Geared.{Accounts, Ingest}
   alias GearedWeb.{AgentConfig, ClientController}
 
   @impl true
@@ -21,7 +21,7 @@ defmodule GearedWeb.AdminLive do
      |> assign(:public?, is_nil(Geared.Tenant.id()))
      |> assign(invite_form: to_form(Accounts.change_invite(), as: :invite))
      |> assign(team_form: to_form(Accounts.change_team(), as: :team))
-     |> assign(token_form: token_form(), new_token: nil)
+     |> assign(token_form: token_form(), new_token: nil, agents: "both", signals: MapSet.new())
      |> load()}
   end
 
@@ -53,7 +53,8 @@ defmodule GearedWeb.AdminLive do
   defp owner(%{team: %{name: name}}), do: "Team #{name}"
   defp owner(_token), do: "Whole org"
 
-  defp token_form, do: to_form(%{"team_id" => "", "name" => ""}, as: :token)
+  defp token_form,
+    do: to_form(%{"team_id" => "", "name" => "OpenTelemetry", "agents" => "both"}, as: :token)
 
   # Names in quotes, so a space at the end shows.
   defp quoted(names), do: Enum.map_join(names, ", ", &~s("#{&1}"))
@@ -154,7 +155,9 @@ defmodule GearedWeb.AdminLive do
     end
   end
 
-  def handle_event("create_token", %{"token" => params}, socket) do
+  def handle_event("finish_rollout", _, socket), do: {:noreply, reset_rollout(socket)}
+
+  def handle_event("create_token", %{"token" => params}, %{assigns: %{new_token: nil}} = socket) do
     team = if params["team_id"] in [nil, ""], do: nil, else: Accounts.get_team!(params["team_id"])
 
     case Accounts.create_ingest_token(team, params) do
@@ -164,9 +167,15 @@ defmodule GearedWeb.AdminLive do
           "Created ingestion token #{record.id}"
         )
 
+        Phoenix.PubSub.subscribe(Geared.PubSub, Ingest.rollout_topic(record.token_hash))
+
         {:noreply,
          socket
-         |> assign(new_token: {record, token}, token_form: token_form())
+         |> assign(
+           new_token: {record, token},
+           agents: Map.get(params, "agents", "both"),
+           token_form: token_form()
+         )
          |> load()}
 
       {:error, _changeset} ->
@@ -174,11 +183,43 @@ defmodule GearedWeb.AdminLive do
     end
   end
 
+  def handle_event("create_token", _, socket), do: {:noreply, socket}
+
   def handle_event("revoke_token", %{"id" => id}, socket) do
     Accounts.revoke_ingest_token(id)
     Geared.Instance.audit(socket.assigns.current_scope.user, "Revoked ingestion token #{id}")
-    {:noreply, socket |> assign(new_token: nil) |> load()}
+
+    socket =
+      case socket.assigns.new_token do
+        {%{id: current}, _} ->
+          if(to_string(current) == id, do: reset_rollout(socket), else: socket)
+
+        _ ->
+          socket
+      end
+
+    {:noreply, load(socket)}
   end
+
+  defp reset_rollout(socket) do
+    if current = socket.assigns.new_token do
+      {record, _} = current
+      Phoenix.PubSub.unsubscribe(Geared.PubSub, Ingest.rollout_topic(record.token_hash))
+    end
+
+    assign(socket, new_token: nil, agents: "both", signals: MapSet.new())
+  end
+
+  @impl true
+  def handle_info(
+        {:rollout, hash, signal, agents},
+        %{assigns: %{new_token: {%{token_hash: hash}, _}}} = socket
+      ) do
+    signals = Enum.reduce(agents, socket.assigns.signals, &MapSet.put(&2, {&1, signal}))
+    {:noreply, assign(socket, signals: signals)}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
   def render(assigns) do
@@ -336,99 +377,35 @@ defmodule GearedWeb.AdminLive do
         </div>
       </.card>
 
-      <.card :if={@live_action == :rollout} id="rollout" title="OpenTelemetry from the admin consoles">
+      <.card :if={@live_action == :rollout} id="rollout" title="Set up OpenTelemetry">
         <p class="max-w-3xl text-sm">
-          Collect logs and metrics without installing the Geared client or hooks. Create an <a
-            href="#tokens"
-            class="underline"
-          >org or team ingest token</a>. Use the same token for both agents. Users can see this token. Never share a personal token.
+          Collect logs and metrics without installing the Geared client. Members can see shared settings. Use an organization or team token.
         </p>
-        <p :if={!@new_token} class="mt-2 text-sm text-muted-foreground">
-          If you already have a token, replace every <code>{"<org or team token>"}</code>
-          in the settings.
+        <h3 id="tokens" class="mt-4 font-semibold">1. Choose agents and create an ingest token</h3>
+        <p :if={!@new_token} class="my-2 text-sm text-muted-foreground">
+          Leave the team blank for organization-wide settings. After you create the first token, Geared rejects requests without a token.
         </p>
-
-        <h3 class="mt-4 text-sm font-semibold">Claude Code on Team or Enterprise</h3>
-        <ol class="mt-1 max-w-3xl list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>
-            As an owner, open Organization settings &gt; Claude Code &gt; Managed settings. See the <a
-              href="https://code.claude.com/docs/en/server-managed-settings"
-              class="underline"
-              target="_blank"
-              rel="noreferrer"
-            >Claude Code guide</a>.
-          </li>
-          <li>Merge these keys into one <code>env</code> object. Keep unrelated settings.</li>
-          <li>
-            Check for separate endpoints, protocols or headers for logs and metrics. If the Enterprise console sets a collector, check its destination first.
-          </li>
-          <li>Save the settings.</li>
-        </ol>
-        <pre
-          id="claude-console"
-          class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
-        ><code>{AgentConfig.claude_settings(@rollout)}</code></pre>
-
-        <h3 class="mt-4 text-sm font-semibold">Codex in supported ChatGPT workspaces</h3>
-        <ol class="mt-1 max-w-3xl list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>
-            Open Admin Console &gt; Agent security &gt; Edit as TOML. Select Global <code>requirements.toml</code>. Check the
-            <a
-              href="https://learn.chatgpt.com/docs/enterprise/managed-configuration"
-              class="underline"
-              target="_blank"
-              rel="noreferrer"
-            >supported settings</a>
-            for your workspace.
-          </li>
-          <li>
-            Merge these keys into one <code>[otel]</code>
-            block. Keep unrelated requirements. Do not duplicate keys.
-          </li>
-          <li>
-            Apply the policy. Only supported Codex clients receive it when users sign in to the workspace.
-          </li>
-        </ol>
-        <pre
-          id="codex-console"
-          class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
-        ><code>{AgentConfig.codex_toml(@rollout)}</code></pre>
-
-        <p class="mt-3 max-w-3xl text-sm">
-          Restart each agent on a test laptop. Send a prompt to each agent. In <.link
-            navigate={~p"/setup#first-event"}
-            class="underline"
-          >Setup</.link>, check for a new OpenTelemetry time in each row. The Hook column requires a separate installation.
-        </p>
-      </.card>
-
-      <.card :if={@live_action == :rollout} id="tokens" title="Ingest tokens">
-        <p class="mb-4 max-w-3xl text-sm text-muted-foreground">
-          Org and team tokens are for a rollout to many laptops. People make their own tokens on the setup page. After the first token, Geared refuses data without one.
-        </p>
-
-        <div
-          :if={@new_token}
-          id="new-token"
-          class="mb-4 rounded-xl border border-ring bg-background p-4"
-        >
-          <p class="text-sm">
-            The token <strong>{elem(@new_token, 0).name}</strong>{if team = elem(@new_token, 0).team,
-              do: " for the team #{team.name}"}. Copy it now. Geared shows it only once. Return to the
-            <a href="#rollout" class="underline">console settings</a>
-            to copy the updated blocks.
-          </p>
-          <pre class="mt-2 select-all overflow-x-auto font-mono text-xs"><code>{elem(@new_token, 1)}</code></pre>
-        </div>
-
         <.form
+          :if={!@new_token}
           for={@token_form}
           id="token-form"
           phx-submit="create_token"
           class="flex flex-wrap items-end gap-2"
         >
+          <div>
+            <.input
+              type="select"
+              field={@token_form[:agents]}
+              label="Agents"
+              options={[
+                {"Claude Code and Codex", "both"},
+                {"Claude Code", "claude_code"},
+                {"Codex", "codex"}
+              ]}
+            />
+          </div>
           <div class="w-64">
-            <.input field={@token_form[:name]} label="Name" placeholder="laptops" />
+            <.input field={@token_form[:name]} label="Name" required />
           </div>
           <div :if={@teams != []} class="w-48">
             <.input
@@ -438,10 +415,146 @@ defmodule GearedWeb.AdminLive do
               options={[{"No team", ""}] ++ Enum.map(@teams, &{&1.name, &1.id})}
             />
           </div>
-          <.button variant="primary" class="mb-2">Make a token</.button>
+          <.button variant="primary" class="mb-2" phx-disable-with="Creating…">Create token and settings</.button>
         </.form>
 
-        <div :if={@tokens != []} class="mt-4 overflow-x-auto">
+        <details :if={@new_token} id="new-token" class="mt-3 text-sm">
+          <summary class="cursor-pointer">
+            Show token for {elem(@new_token, 0).name} · {owner(elem(@new_token, 0))}
+          </summary>
+          <pre class="mt-2 select-all overflow-x-auto"><code>{elem(@new_token, 1)}</code></pre>
+        </details>
+        <p :if={@new_token} class="mt-2 text-sm">
+          Keep this page open. Reloading hides the token and stops this check.
+        </p>
+        <details
+          id={if @new_token, do: "rollout-settings", else: "rollout-preview"}
+          open={@new_token != nil}
+          class="mt-5"
+        >
+          <summary class="cursor-pointer font-semibold">
+            {if @new_token,
+              do: "2. Apply the settings",
+              else: "Preview the settings or use an existing token"}
+          </summary>
+          <p :if={!@new_token} class="mt-2 text-sm text-muted-foreground">
+            Create a token above to fill the templates and start verification. For an existing token, replace each placeholder manually.
+          </p>
+          <section
+            :if={@agents in ["both", "claude_code"]}
+            id="claude-guide"
+            class="border-b border-border pb-5"
+          >
+            <h3 class="mt-4 text-sm font-semibold">Claude Code on Team or Enterprise</h3>
+            <ol class="mt-1 max-w-3xl list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+              <li>
+                As an owner, open Organization settings &gt; Claude Code &gt; Managed settings. See the <a
+                  href="https://code.claude.com/docs/en/server-managed-settings"
+                  class="underline"
+                  target="_blank"
+                  rel="noreferrer"
+                >Claude Code guide</a>.
+              </li>
+              <li>Merge these keys into one <code>env</code> object. Keep unrelated settings.</li>
+              <li>
+                Check for separate endpoints, protocols or headers for logs and metrics. If the Enterprise console sets a collector, check its destination first.
+              </li>
+              <li>Save the settings.</li>
+            </ol>
+            <pre
+              id="claude-console"
+              class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
+            ><code>{AgentConfig.claude_settings(@rollout)}</code></pre>
+
+            <div :if={@new_token} class="mt-3 flex flex-wrap gap-3">
+              <GearedWeb.Table.copy
+                id={"copy-claude-#{elem(@new_token, 0).id}"}
+                text="claude-console"
+              />
+              <a
+                href="https://claude.ai/admin-settings/claude-code"
+                target="_blank"
+                rel="noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-primary underline hover:no-underline"
+              >Open Claude Code settings
+              <.icon name="hero-arrow-top-right-on-square-micro" class="size-4" /></a>
+            </div>
+          </section>
+          <section :if={@agents in ["both", "codex"]} id="codex-guide">
+            <h3 class="mt-4 text-sm font-semibold">Codex in supported ChatGPT workspaces</h3>
+            <ol class="mt-1 max-w-3xl list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+              <li>
+                Open Admin Console &gt; Agent security &gt; Edit as TOML. Select Global <code>requirements.toml</code>. Check the
+                <a
+                  href="https://learn.chatgpt.com/docs/enterprise/managed-configuration"
+                  class="underline"
+                  target="_blank"
+                  rel="noreferrer"
+                >supported settings</a>
+                for your workspace.
+              </li>
+              <li>
+                Merge these keys into one <code>[otel]</code>
+                block. Keep unrelated requirements. Do not duplicate keys.
+              </li>
+              <li>
+                Apply the policy. Only supported Codex clients receive it when users sign in to the workspace.
+              </li>
+            </ol>
+            <pre
+              id="codex-console"
+              class="mt-3 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs leading-relaxed"
+            ><code>{AgentConfig.codex_toml(@rollout)}</code></pre>
+
+            <div :if={@new_token} class="mt-3 flex flex-wrap gap-3">
+              <GearedWeb.Table.copy id={"copy-codex-#{elem(@new_token, 0).id}"} text="codex-console" />
+              <a
+                href="https://admin.openai.com/"
+                target="_blank"
+                rel="noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-primary underline hover:no-underline"
+              >Open OpenAI Admin Console
+              <.icon name="hero-arrow-top-right-on-square-micro" class="size-4" /></a>
+            </div>
+          </section>
+        </details>
+        <section :if={@new_token} id="verify-rollout" class="mt-6 border-t border-border pt-4">
+          <h3 class="font-semibold">3. Verify the connection</h3>
+          <p class="my-2 text-sm">
+            Restart each agent on a test computer. Send a prompt. Metrics can take a minute. This check only counts data sent with the new token while this page is open.
+          </p>
+          <div aria-live="polite">
+            <div
+              :for={{agent, label} <- [{"claude_code", "Claude Code"}, {"codex", "Codex"}]}
+              :if={@agents in ["both", agent]}
+              id={"verify-#{agent}"}
+              class="grid gap-2 py-2 text-sm sm:grid-cols-3"
+            >
+              <strong>{label}</strong>
+              <span
+                :for={signal <- ["logs", "metrics"]}
+                id={"verify-#{agent}-#{signal}"}
+                class={
+                  if MapSet.member?(@signals, {agent, signal}),
+                    do: "font-semibold text-primary",
+                    else: "text-muted-foreground"
+                }
+              >
+                {if MapSet.member?(@signals, {agent, signal}),
+                  do: "#{String.capitalize(signal)} received",
+                  else: "Waiting for #{signal}"}
+              </span>
+            </div>
+          </div>
+          <p class="my-3 text-sm text-muted-foreground">
+            If nothing arrives, check the workspace, endpoint and token. A single connection does not confirm every laptop.
+          </p>
+          <.button id="finish-rollout" phx-click="finish_rollout">Finish and hide token</.button>
+        </section>
+      </.card>
+
+      <.card :if={@live_action == :rollout and @tokens != []} id="ingest-tokens" title="Ingest tokens">
+        <div class="mt-4 overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
               <tr>

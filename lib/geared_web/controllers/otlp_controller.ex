@@ -16,7 +16,12 @@ defmodule GearedWeb.OtlpController do
   defp ingest(conn, signal) do
     case get_req_header(conn, "content-type") do
       ["application/json" <> _] ->
-        case Ingest.accept(signal, conn.body_params, conn.assigns.ingest_stamp) do
+        case Ingest.accept(
+               signal,
+               conn.body_params,
+               conn.assigns.ingest_stamp,
+               conn.assigns.ingest_token_hash
+             ) do
           :ok -> json(conn, %{})
           {:error, reason} when reason in [:full, :unavailable] -> busy(conn)
         end
@@ -36,7 +41,8 @@ defmodule GearedWeb.OtlpController do
   defp ingest_protobuf(conn, signal) do
     with {:ok, binary, conn} <- GearedWeb.BodyReader.read_body(conn),
          {:ok, body} <- Protobuf.decode(signal, binary),
-         :ok <- Ingest.accept(signal, body, conn.assigns.ingest_stamp) do
+         :ok <-
+           Ingest.accept(signal, body, conn.assigns.ingest_stamp, conn.assigns.ingest_token_hash) do
       conn
       |> put_resp_content_type("application/x-protobuf", nil)
       |> send_resp(200, "")

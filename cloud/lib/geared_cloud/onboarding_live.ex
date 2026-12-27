@@ -157,18 +157,10 @@ defmodule GearedCloud.OnboardingLive do
         <p class="max-w-3xl text-sm">
           Send logs and metrics from supported agents without installing Geared on each laptop. Hooks need the Geared client.
         </p>
-        <ol class="mt-3 list-decimal space-y-2 pl-5 text-sm">
-          <li>
-            Create an <.link href={~p"/admin/rollout#tokens"} class="underline">organization or team token</.link>. Keep the tab open. Members can read shared settings, so never use a personal token.
-          </li>
-          <li>
-            Use the settings for each agent in <.link
-              href={~p"/admin/rollout#rollout"}
-              class="underline"
-            >Rollout</.link>. Merge them with existing settings.
-          </li>
-          <li>Restart each agent on a test computer. Send a prompt and check the times below.</li>
-        </ol>
+        <p class="my-3 text-sm">
+          Choose Claude Code, Codex or both. Geared creates an ingest token and checks each connection while you apply the settings.
+        </p>
+        <.button id="start-rollout" href={~p"/admin/rollout#rollout"} variant="primary">Start guided setup</.button>
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <div
             :for={

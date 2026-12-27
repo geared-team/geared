@@ -123,6 +123,64 @@ defmodule GearedWeb.AdminLiveTest do
     assert has_element?(lv, "#token-#{org_token.id}", "Whole org")
   end
 
+  test "the guide verifies only the selected agent and new token", %{conn: conn} do
+    {:ok, other, _} = Accounts.create_ingest_token(nil, %{name: "Existing"})
+    {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/admin/rollout")
+    view |> form("#token-form", token: %{agents: "claude_code"}) |> render_submit()
+
+    assert has_element?(
+             view,
+             "#claude-guide a[href='https://claude.ai/admin-settings/claude-code']"
+           )
+
+    refute has_element?(view, "#codex-guide")
+    refute has_element?(view, "#verify-codex")
+
+    "Authorization=Bearer " <> token =
+      snippet_json(view, "#claude-console")["env"]["OTEL_EXPORTER_OTLP_HEADERS"]
+
+    send_data = fn token, path, body ->
+      build_conn()
+      |> put_req_header("content-type", "application/json")
+      |> put_req_header("authorization", "Bearer " <> token)
+      |> post(path, JSON.encode!(body))
+      |> response(200)
+    end
+
+    send_data.(other, "/v1/logs", Geared.Fixtures.request_log("old"))
+    send_data.(token, "/v1/logs", %{"resourceLogs" => []})
+    assert has_element?(view, "#verify-claude_code-logs", "Waiting")
+    send_data.(token, "/v1/logs", Geared.Fixtures.request_log("new"))
+    assert has_element?(view, "#verify-claude_code-logs", "Logs received")
+    assert has_element?(view, "#verify-claude_code-metrics", "Waiting")
+
+    metrics =
+      File.read!("test/support/fixtures/claude_interactive_metrics.json") |> JSON.decode!()
+
+    send_data.(token, "/v1/metrics", metrics)
+    assert has_element?(view, "#verify-claude_code-metrics", "Metrics received")
+    view |> element("#finish-rollout") |> render_click()
+    refute has_element?(view, "#verify-rollout")
+    refute has_element?(view, "pre", token)
+    assert Accounts.ingest_stamp(token) == {:ok, %{}}
+
+    view |> form("#token-form", token: %{agents: "codex"}) |> render_submit()
+    refute has_element?(view, "#claude-guide")
+    assert has_element?(view, "#codex-guide a[href='https://admin.openai.com/']")
+    [new_token] = Regex.run(~r/gt_[A-Za-z0-9_-]+/, snippet_text(view, "#codex-console"))
+
+    codex =
+      Geared.Fixtures.request_log("codex")
+      |> JSON.encode!()
+      |> String.replace("claude_code.api_request", "codex.sse_event")
+      |> JSON.decode!()
+
+    send_data.(token, "/v1/logs", codex)
+    assert has_element?(view, "#verify-codex-logs", "Waiting")
+    send_data.(new_token, "/v1/logs", codex)
+    assert has_element?(view, "#verify-codex-logs", "Logs received")
+  end
+
   defp snippet_json(lv, selector), do: JSON.decode!(snippet_text(lv, selector))
 
   defp snippet_text(lv, selector) do

@@ -54,9 +54,27 @@ defmodule Geared.Ingest do
   Waits for PostgreSQL to commit the scrubbed OTLP payload. Returns
   `:ok`, `{:error, :full}` or `{:error, :unavailable}`.
   """
-  def accept(signal, body, stamp \\ %{}) when signal in ["metrics", "logs"] and is_map(stamp) do
-    signal |> prepare(body, stamp) |> enqueue()
+  def accept(signal, body, stamp \\ %{}, token_hash \\ nil)
+      when signal in ["metrics", "logs"] and is_map(stamp) do
+    item = prepare(signal, body, stamp)
+
+    with :ok <- enqueue(item) do
+      if token_hash && item.rows != [] do
+        agents = item.rows |> Enum.map(& &1.agent) |> Enum.uniq()
+
+        Phoenix.PubSub.broadcast(
+          Geared.PubSub,
+          rollout_topic(token_hash),
+          {:rollout, token_hash, signal, agents}
+        )
+      end
+
+      :ok
+    end
   end
+
+  def rollout_topic(token_hash),
+    do: Activity.topic() <> ":rollout:" <> Base.url_encode64(token_hash)
 
   defp enqueue(item) do
     if Process.whereis(Buffer) do

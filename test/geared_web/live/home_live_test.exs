@@ -375,6 +375,12 @@ defmodule GearedWeb.HomeLiveTest do
     Geared.Repo.delete_all(Geared.Activity.Event)
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, ~s(#connect-first a[href="/setup"]))
+    assert has_element?(view, ~s(#home-rollout[href="/admin/rollout#rollout"]))
+
+    member = Geared.AccountsFixtures.user_fixture(role: "member")
+    {:ok, personal, _} = live(log_in_user(build_conn(), member), ~p"/")
+    assert has_element?(personal, ~s(#connect-first a[href="/setup"]))
+    refute has_element?(personal, "#home-rollout")
   end
 
   test "a person without agent sessions is asked to connect their laptop", %{conn: conn} do

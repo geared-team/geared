@@ -41,7 +41,10 @@ defmodule GearedWeb.IngestAuth do
         minute = Integer.floor_div(now, 60)
 
         if allowed?({minute, client}, limit) and organization_allowed?(minute, id) do
-          conn |> assign(:ingest_stamp, stamp) |> assign(:ingest_tenant, id)
+          conn
+          |> assign(:ingest_token_hash, if(token, do: client))
+          |> assign(:ingest_stamp, stamp)
+          |> assign(:ingest_tenant, id)
         else
           wait = 60 - Integer.mod(now, 60)
 
