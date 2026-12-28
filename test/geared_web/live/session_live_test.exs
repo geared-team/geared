@@ -105,6 +105,7 @@ defmodule GearedWeb.SessionLiveTest do
 
   test "pages through a long session and keeps the running cost" do
     conn = build_conn()
+    session = Ecto.UUID.generate()
     attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
 
     records =
@@ -113,9 +114,9 @@ defmodule GearedWeb.SessionLiveTest do
           "timeUnixNano" => "#{1_795_611_950_000_000_000 + i * 1_000_000_000}",
           "body" => %{"stringValue" => "claude_code.api_request"},
           "attributes" => [
-            attr.("session.id", "long"),
+            attr.("session.id", session),
             attr.("cost_usd", "0.01"),
-            attr.("request_id", "r#{i}")
+            attr.("request_id", "#{session}-#{i}")
           ]
         }
       end
@@ -124,12 +125,12 @@ defmodule GearedWeb.SessionLiveTest do
       "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]
     })
 
-    {:ok, view, _html} = live(conn, ~p"/sessions/long")
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session}")
     assert has_element?(view, "#pages", "Page 1 of 2")
 
-    {:ok, last, _html} = live(conn, ~p"/sessions/long?page=99999999999999999999")
+    {:ok, last, _html} = live(conn, ~p"/sessions/#{session}?page=99999999999999999999")
     assert has_element?(last, "#pages", "Page 2 of 2")
-    {:ok, first, _html} = live(conn, ~p"/sessions/long?page=abc")
+    {:ok, first, _html} = live(conn, ~p"/sessions/#{session}?page=abc")
     assert has_element?(first, "#pages", "Page 1 of 2")
 
     view |> element("#next-page") |> render_click()
