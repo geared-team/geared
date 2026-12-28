@@ -1,14 +1,20 @@
 # Publication review
 
-Keep the existing repository private. The current source still needs an owner review. Removing history alone leaves recorded telemetry, Cloud code and release workflows in the export.
+Keep the repository private until the owner approves publication. The source includes the Cloud directory under its [separate license](../cloud/LICENSE).
+
+## Review on 28 December 2026
+
+The remote repository has one branch, `main`. The 17 Claude Code and Codex test files now use synthetic telemetry. The review found none of the old sample email addresses or request identifiers in the rewritten history.
+
+The authenticated GitHub API still returned older objects by identifier. Those objects include recorded telemetry and third-party email addresses from public GitHub responses. Review this residual exposure before changing repository visibility. Keep old clones and backups private.
+
+The review of 148 earlier workflow logs found no matches for the selected telemetry markers. The scans cannot exclude every disclosure.
 
 ## History cleanup
 
 The 27 December 2026 rewrite preserved the parent relationships of all 855 local commits. The seven remote branches kept their commit counts. The main tree stayed identical across the rewrite. GitHub now uses the author’s no-reply email in these commits. The original signatures no longer apply.
 
 The rewrite removed historical hook captures, transcripts and obsolete GitHub samples. It replaced earlier personal filters, production observations and selected recorded samples with the reviewed versions. The scan of the rewritten history reported only the development and test keys.
-
-Keep older clones and backups private. Review retained CI logs and artifacts separately. The current telemetry samples still need review.
 
 ## Local evidence before the rewrite
 
@@ -38,9 +44,9 @@ The following observations come from the earlier source review.
 
 ## Decisions before a source release
 
-1. Review the 17 Claude Code and Codex fixture files. Approve the remaining recorded telemetry in `test/support/fixtures/claude*` and `test/support/fixtures/codex*`, or replace it with generated samples. Exact times, usage, platform versions and tool sequences can identify a session in other logs. Some ingestion tests check exact times and costs.
+1. Decide whether to accept the residual exposure of older objects and the author address in the rewritten history.
 2. Confirm the deployment names in `fly.toml`, the image owner in `compose.yaml` and the reporting address in `SECURITY.md`. Confirm that the product and commercial plans in `docs/plan.md`, `docs/vision.md` and `docs/editions.md` can become public.
-3. Decide whether to publish any Cloud code. The 95 files under `cloud/` include a separate license. A Community build does not remove those files from a source archive.
+3. Review the Cloud files under `cloud/` before publication. A Community build does not remove those files from a source archive.
 4. Keep `LICENSE`, `NOTICE` and the six license files under `priv/static`. Keep `cloud/LICENSE` with any approved Cloud source.
 5. Review internal agent instructions, prototype scripts and this review document before distributing them.
 

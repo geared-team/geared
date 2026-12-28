@@ -1,22 +1,27 @@
 # Changelog
 
-## Unreleased
+## v0.1.0
 
-- Community administrators can download the server and client inventories and license notices under Settings > Instance > About.
-- The Helm chart mounts separate temporary volumes for migrations and the server. Both containers use read-only root filesystems.
+Geared Community is a self-hosted dashboard for teams that use AI coding agents. It links sessions to GitHub pull requests and tracks token costs, developer time and agent time.
 
-- Administrators can set raw data retention during setup and review maintenance results in System health.
-- Operators can export or delete telemetry for one email address. Review the maintenance requirements in docs/person-data.md.
-- Set GEARED_METRICS_TOKEN to enable Prometheus metrics. See docs/monitoring.md.
+### Installation
 
-- The bundled PostgreSQL server requires TLS. Keep `postgres-tls.sh` with the Compose file for automatic certificate renewal.
-- Login operations have separate limits per address. Clients behind a proxy share a quota unless you configure trusted proxy addresses.
-- The bundled database now uses a separate migration service. Use `migrate` for restores. The upgrade replaces the original default administrator password.
-- A migration adds an empty table for session ownership checks. Future retention runs keep an email digest or a conflict marker when they delete raw data.
-- Member views and exports exclude sessions with conflicting ownership. The system page shows database TLS and role checks.
+- Use Docker Compose to run Geared and PostgreSQL on Linux AMD64 or ARM64. The release bundle pins the server image by digest.
+- Run `docker compose exec geared bin/setup` to create the first administrator. Open the private link within 15 minutes.
+- Connect a developer laptop from Setup. The release includes Geared CLI `0.6.2+eea4c76b17cf`, which reads tokens from standard input. Source builds omit the CLI by default.
+- Configure HTTPS and email before inviting your team. See the [installation guide](https://github.com/geared-team/geared/blob/v0.1.0/docs/quickstart.md).
 
-- The source checkout builds a local image without bundled client binaries.
-- The release workflow builds Linux images for AMD64 and ARM64. Each Compose bundle selects the image by its SHA-256 digest.
-- Setup requires a CLI that reads tokens from standard input. The target is Geared CLI 0.6.2+eea4c76b17cf. Version 0.5.0 lacks this option.
-- The server applies database migrations at startup. Back up the stopped database, password and server key together before an upgrade.
-- Restore the previous backup and its matching release files for rollback. The server does not reverse migrations.
+### Operations and privacy
+
+- Set the retention period for raw data during setup. Review maintenance results, database roles and TLS status in System health.
+- Members cannot view or export sessions with conflicting ownership. Retention keeps an email digest or a conflict marker after it deletes raw data.
+- Operators can export or delete telemetry for one email address. See the [personal data guide](https://github.com/geared-team/geared/blob/v0.1.0/docs/person-data.md).
+- Login operations have separate limits per address. Configure trusted proxy addresses if a reverse proxy serves multiple clients.
+- Set `GEARED_METRICS_TOKEN` to enable Prometheus metrics. Administrators can download software inventories and license notices from Settings > Instance > About.
+
+### Upgrading from an earlier checkout
+
+- Stop the services and back up the `db`, `db_password` and `data` volumes together. To roll back, restore the backup with its matching release files. Geared does not reverse migrations.
+- Compose runs migrations in the `migrate` service. Use that service for restores. The bundled database replaces the original default administrator password on upgrade.
+- The bundled PostgreSQL server requires TLS. The release Compose file includes the certificate renewal script. Source builds need `postgres-tls.sh` beside the Compose file.
+- The Helm chart uses separate temporary volumes for migrations and the server. Both containers use read-only root filesystems.

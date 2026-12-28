@@ -1,6 +1,6 @@
 # Start a private Geared installation
 
-For a public release, use the [single Compose file](releases.md#try-a-public-release-locally). To build from source, use Docker Compose v2 in the checkout. Allow time for the first build. Keep the default loopback address for this trial.
+For a public release, use the [single Compose file](releases.md#try-a-public-release-locally). To build from source, use Docker Compose v2.23 or later in the checkout. Allow time for the first build. Keep the default loopback address for this trial.
 
 1. Run `docker compose up -d --build --wait` in the checkout.
 2. Run `docker compose exec -T geared bin/geared-server doctor --json`. Check that `ready` is true.

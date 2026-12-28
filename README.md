@@ -1,28 +1,28 @@
 # Geared
 
-Geared is self-hosted analytics for people and teams that use coding agents. It receives the OpenTelemetry data that Claude Code and Codex export. It shows sessions, tokens, cost, output, edit decisions, active time, tool errors and permission prompts.
+Geared Community shows how much your team spends on AI coding agents and which sessions contribute to GitHub pull requests. Compare opened and merged pull requests, token costs, developer hours and agent hours.
 
-Geared reports for the whole org and for each person. Teams are optional and off by default. Admins and leads see the numbers of every person. A member sees the org totals and only their own person page. The adoption page compares the people, and each person has a page with their own numbers for each week, their agent profile, their supervision load, their sessions and their pull requests (see "Per-person numbers"). People are identified by the email that the agent sends. The stored rows keep only the attributes that Geared reads, including `user.email` and the account ID that identifies a person without an email (see "What Geared stores"). In production, everyone must log in, and each person sees only the data of their role (see "People, roles and login").
+Run Geared and PostgreSQL on your own server. Connect Claude Code or Codex with OpenTelemetry. Install the Geared CLI to link sessions to commits and pull requests.
 
-See the [operator guide](docs/operations.md), [release procedures](docs/releases.md), [contribution guide](CONTRIBUTING.md) and [security policy](SECURITY.md).
+Each installation serves one organization. Admins and leads can see individual reports. Members see organization totals and their own sessions. Team filters change the report scope. See [access by role](docs/access.md) and [personal data](docs/person-data.md).
 
-Start with the [local trial](docs/quickstart.md). See [monitoring](docs/monitoring.md), [diagnostics](docs/diagnostics.md) and [personal data](docs/person-data.md).
+Start with the [local trial](docs/quickstart.md) or the [demo with synthetic data](docs/demo.md).
+
+See the [operator guide](docs/operations.md), [monitoring](docs/monitoring.md), [diagnostics](docs/diagnostics.md), [contribution guide](CONTRIBUTING.md) and [security policy](SECURITY.md).
 
 ## License
 
 Geared Community uses the [Functional Source License 1.1](LICENSE). You can run it for your own team and modify it. The license restricts competing commercial products and services. Each version also becomes available under Apache 2.0 two years after its publication.
 
-The [Cloud directory](cloud/LICENSE) has separate terms. The Geared CLI uses Apache 2.0. See [NOTICE](NOTICE) for third-party licenses.
+The [Cloud directory](cloud/LICENSE) has separate terms. The Community image excludes Cloud code. The [Geared CLI](https://github.com/geared-team/geared-cli/blob/v0.6.2/LICENSE) uses Apache 2.0. See [NOTICE](NOTICE) for third-party licenses.
 
 ## Run Geared
-
-Try the [isolated demo](docs/demo.md) to explore reports with synthetic data.
 
 ### With Docker Compose
 
 For a public release, use the [single Compose file](docs/releases.md#try-a-public-release-locally). The following steps build Geared from source.
 
-Use Docker Compose v2 from the root of this checkout. The local build needs no environment variables.
+Run Docker Compose v2.23 or later from the repository root. The local build needs no environment variables.
 
 1. Run `docker compose up -d --build --wait`.
 2. Run `docker compose exec geared bin/setup`.
@@ -32,7 +32,7 @@ Use Docker Compose v2 from the root of this checkout. The local build needs no e
 
 The default address is http://localhost:4000. Compose binds to loopback and keeps PostgreSQL on the internal network. The bundled PostgreSQL server requires TLS. Compose manages [certificates and renewal](docs/operations.md#bundled-postgresql-tls). Use encrypted storage for Docker volumes.
 
-The source build can lack the client binaries. In that case, use the manual instructions in Setup.
+Source builds omit the CLI by default. On macOS, run `brew install geared-team/tap/geared-cli`. Follow the instructions in Setup to connect the CLI to your server.
 
 Compose uses `compose.override.yaml` to build the checkout. To use an existing image, run `GEARED_IMAGE=your-image:tag docker compose -f compose.yaml up -d --wait`. Use the same file and project name for subsequent commands.
 
@@ -140,7 +140,7 @@ Geared compares the email of a member with `user.email` in the data. The two mus
 
 - **Dev:** Geared keeps the emails in memory. Open http://localhost:4000/dev/mailbox to see them. The login page shows a link to the mailbox.
 - **Tests:** the Swoosh test adapter keeps the emails in the test process. No email leaves the machine.
-- **Production:** set the variables below. Geared sends the emails over SMTP with STARTTLS.
+- **Production:** Configure SMTP under Settings > Integrations or set the variables below. Geared uses STARTTLS.
   - `SMTP_HOST`: the SMTP server, for example `smtp.example.com`.
   - `SMTP_PORT`: the port. The default is 587.
   - `SMTP_USERNAME` and `SMTP_PASSWORD`: the login for the SMTP server.

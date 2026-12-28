@@ -1,13 +1,11 @@
 # Geared editions
 
-Community and Cloud use separate builds. The Enterprise edition is a proposal.
-
-Geared has three editions. They share one core. They differ only in the code that they add on top of the core.
+Community and Cloud share a core and use separate builds. The Enterprise edition is a proposal.
 
 | Edition | Who runs it | How a team gets it |
 |---|---|---|
 | Community | The customer, on its own servers | Free for internal use under [FSL 1.1](../LICENSE) |
-| Enterprise | The customer, on its own servers | The Community build plus a paid license key |
+| Enterprise (proposed) | The customer, on its own servers | The Community build plus a paid license key |
 | Cloud (SaaS) | Geared | A paid plan |
 
 ## Rules
