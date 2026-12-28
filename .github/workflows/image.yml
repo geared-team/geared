@@ -117,9 +117,9 @@ jobs:
           scripts/ci-assets "$RUNNER_TEMP/assets" "$IMAGE@$digest"
           trivy fs --format cyclonedx --output "$RUNNER_TEMP/assets/hex.cdx.json" mix.lock
           cd "$RUNNER_TEMP/assets"
-          trivy image --image-src remote --format cyclonedx --output amd64.cdx.json "$IMAGE@$AMD"
-          trivy image --image-src remote --format cyclonedx --output arm64.cdx.json "$IMAGE@$ARM"
-          sha256sum -- SHA256SUMS *.cdx.json > RELEASE-SHA256SUMS
+          "$GITHUB_WORKSPACE/scripts/image-sbom" amd64 "$IMAGE@$AMD"
+          "$GITHUB_WORKSPACE/scripts/image-sbom" arm64 "$IMAGE@$ARM"
+          sha256sum -- SHA256SUMS *.cdx.json *.NOTICES.txt > RELEASE-SHA256SUMS
           "$GITHUB_WORKSPACE/scripts/check-release-assets" "$IMAGE@$digest"
           echo "checksum=$(sha256sum RELEASE-SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
           {
@@ -133,6 +133,12 @@ jobs:
           verify=(--certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com)
           cosign sign --yes "$IMAGE@$digest"
           cosign verify "${verify[@]}" "$IMAGE@$digest"
+          for arch in amd64 arm64; do
+            ref="$IMAGE@$AMD"
+            if [[ $arch == arm64 ]]; then ref="$IMAGE@$ARM"; fi
+            cosign attest --yes --type cyclonedx --predicate "$arch.cdx.json" "$ref"
+            cosign verify-attestation "${verify[@]}" --type cyclonedx "$ref" >/dev/null
+          done
           cosign sign-blob --yes --bundle release.sigstore.json RELEASE-SHA256SUMS
           cosign verify-blob "${verify[@]}" --bundle release.sigstore.json RELEASE-SHA256SUMS
           echo "digest=$digest" >> "$GITHUB_OUTPUT"

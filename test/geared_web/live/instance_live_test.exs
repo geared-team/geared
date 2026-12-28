@@ -86,7 +86,7 @@ defmodule GearedWeb.InstanceLiveTest do
 
       refute has_element?(view, "#instance-nav")
 
-      for path <- ~w(storage updates backups network) do
+      for path <- ~w(storage updates backups network about about/LICENSE) do
         assert :error ==
                  Phoenix.Router.route_info(
                    GearedWeb.Router,
@@ -107,7 +107,8 @@ defmodule GearedWeb.InstanceLiveTest do
             {"storage", "#system-storage"},
             {"backups", "#backup-state"},
             {"updates", "#check-updates"},
-            {"network", "#instance-network"}
+            {"network", "#instance-network"},
+            {"about", "#instance-about"}
           ] do
         target = "/settings/instance/" <> path
         assert has_element?(view, "#instance-nav a[href='#{target}']")

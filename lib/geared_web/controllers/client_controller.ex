@@ -16,8 +16,10 @@ defmodule GearedWeb.ClientController do
   @targets ~w(aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl
               aarch64-unknown-linux-musl)
 
+  def targets, do: @targets
+
   # The only file names that `/client/:file` serves.
-  @files Enum.map(@targets, &"geared-#{&1}")
+  @files Enum.flat_map(@targets, &["geared-#{&1}", "#{&1}.NOTICES.txt"])
 
   # The URL goes into the script, so only a plain address passes.
   @plain_url ~r"\Ahttps?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?\z"
@@ -112,8 +114,10 @@ defmodule GearedWeb.ClientController do
     cases =
       for target <- @targets,
           sum = get_in(latest, ["targets", target, "sha256"]),
-          is_binary(sum) and sum =~ ~r/\A[0-9a-f]{64}\z/ do
-        "    #{target}) sum=#{sum} ;;\n"
+          notices = get_in(latest, ["targets", target, "notices_sha256"]) || "",
+          is_binary(sum) and sum =~ ~r/\A[0-9a-f]{64}\z/,
+          is_binary(notices) and notices =~ ~r/\A(?:[0-9a-f]{64})?\z/ do
+        "    #{target}) notices=#{notices}; sum=#{sum} ;;\n"
       end
 
     """
@@ -146,11 +150,17 @@ defmodule GearedWeb.ClientController do
 
       dir="$HOME/.local/bin"
       bin="$dir/geared"
-      tmp="$dir/.geared-download.$$"
       mkdir -p "$dir"
-      trap 'rm -f "$tmp"' EXIT
+      tmp=$(mktemp "$dir/.geared-download.XXXXXXXX")
+      trap 'rm -f "$tmp" "$tmp.notices"' EXIT
       curl -fsSL "#{download}/client/geared-$target" -o "$tmp"
       [ "$(sha256 "$tmp")" = "$sum" ] || fail "The SHA-256 of the download is wrong. Nothing changed."
+      if [ -n "$notices" ]; then
+        curl -fsSL "#{download}/client/$target.NOTICES.txt" -o "$tmp.notices"
+        [ "$(sha256 "$tmp.notices")" = "$notices" ] || fail "The license notices failed verification."
+        mkdir -p "$HOME/.local/share/geared"
+        mv -f "$tmp.notices" "$HOME/.local/share/geared/NOTICES.txt"
+      fi
       chmod 755 "$tmp"
       mv -f "$tmp" "$bin"
 

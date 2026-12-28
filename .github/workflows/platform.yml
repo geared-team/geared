@@ -41,6 +41,8 @@ jobs:
           docker run --rm --entrypoint sh geared:local -ec 'test -z "$(find /app -name "Elixir.GearedCloud*.beam")"'
           scripts/ci-assets "$RUNNER_TEMP/current" geared:local
           scripts/ci-smoke "$RUNNER_TEMP/current"
+      - name: Verify an isolated installation and replay offline events
+        run: scripts/test-isolated-install.sh
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: inputs.previous != ''
         with:
@@ -53,10 +55,14 @@ jobs:
           old="$RUNNER_TEMP/previous"
           scripts/download-release "$PREVIOUS" "$old"
           scripts/ci-smoke "$RUNNER_TEMP/current" "$old"
-      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - id: trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.77.0
+      - name: Scan release image secrets and configuration before staging
+        run: scripts/scan-security image geared:local
       - name: Scan the tested image before staging
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
         run: scripts/scan-vulnerabilities image --image-src docker geared:local
       - id: stage
         env:

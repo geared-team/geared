@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+arch=${1:?Specify the architecture}
+ref=${2:?Specify the platform image by digest}
+[[ $arch == amd64 || $arch == arm64 ]]
+if [[ $ref != geared:local ]]; then
+  [[ $ref =~ @sha256:[a-f0-9]{64}$ ]]
+  docker pull --platform "linux/$arch" "$ref"
+fi
+[[ $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref") == "linux/$arch" ]]
+scripts=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'if [[ -n ${id:-} ]]; then docker rm "$id"; fi; rm -rf "$tmp"' EXIT
+
+id=$(docker create --platform "linux/$arch" "$ref")
+docker cp "$id:/app/releases/start_erl.data" "$tmp/start_erl.data"
+version=$(awk '{print $2}' "$tmp/start_erl.data")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+docker cp "$id:/app/lib/geared-$version/priv/distribution" "$tmp/app"
+docker cp "$id:/usr/share/doc" "$tmp/doc"
+docker cp "$id:/usr/share/common-licenses" "$tmp/common"
+docker cp "$id:/var/lib/dpkg/status" "$tmp/status"
+trivy image --platform "linux/$arch" --image-src docker --pkg-types os --format cyclonedx --output "$tmp/deb.json" "$ref"
+python3 "$scripts/image-sbom.py" "$tmp" "$arch" "$ref"

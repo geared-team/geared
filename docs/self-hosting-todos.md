@@ -33,7 +33,7 @@ See [GitHub licensing](https://docs.github.com/en/repositories/managing-your-rep
 - [x] **B7. Keep telemetry on the selected server.** CLI 0.6.1 preserves a custom server on reinstall and rejects invalid saved settings. Specify the server on first installation.
 - [x] **B8. Remove tokens from generated commands.** The generated installer and Homebrew command read the token from standard input. Protect credentials in managed agent configuration files.
 - [ ] **B9. Verify the first event.** Setup and System health report receipts. Check the actual agents on each supported platform before release.
-- [ ] **B10. Test an isolated installation.** Block outbound network access after staging the release. Send synthetic events from both agents. Confirm local charts work and no telemetry goes to Geared Cloud. Document optional requests to GitHub, SMTP, webhooks and update servers.
+- [ ] **B10. Test an isolated installation.** The isolated ARM64 test queued four events from synthetic Claude Code and Codex hooks. Each event arrived once after reconnection. The administrator exported both sessions and downloaded the inventory. Verify interactive charts on both platforms. Document optional requests to GitHub, SMTP, webhooks and update servers.
 
 ### Security and data handling
 

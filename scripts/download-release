@@ -11,7 +11,7 @@ cd "$dest"
 repo=geared-team/geared
 identity="https://github.com/$repo/.github/workflows/image.yml@refs/tags/$tag"
 verify=(--certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com)
-for file in RELEASE-SHA256SUMS release.sigstore.json SHA256SUMS {amd64,arm64,hex}.cdx.json \
+for file in RELEASE-SHA256SUMS release.sigstore.json SHA256SUMS {amd64,arm64,hex}.cdx.json {amd64,arm64}.NOTICES.txt \
   compose.yaml compose.caddy.yaml Caddyfile postgres-tls.sh client.json CHANGELOG.md releases.md; do
   curl -q -fsSL --retry 3 --retry-all-errors "https://github.com/$repo/releases/download/$tag/$file" -o "$file"
 done

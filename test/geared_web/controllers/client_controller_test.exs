@@ -27,6 +27,7 @@ defmodule GearedWeb.ClientControllerTest do
        %{conn: conn, tmp_dir: dir} do
     Application.put_env(:geared, :client_dir, dir)
     on_exit(fn -> Application.delete_env(:geared, :client_dir) end)
+    notices = :crypto.hash(:sha256, "terms") |> Base.encode16(case: :lower)
     sum = :crypto.hash(:sha256, "linux binary") |> Base.encode16(case: :lower)
 
     File.write!(
@@ -36,7 +37,8 @@ defmodule GearedWeb.ClientControllerTest do
         "targets" => %{
           "x86_64-unknown-linux-musl" => %{
             "file" => "geared-x86_64-unknown-linux-musl",
-            "sha256" => sum
+            "sha256" => sum,
+            "notices_sha256" => notices
           },
           "aarch64-apple-darwin" => %{"file" => "geared-aarch64-apple-darwin", "sha256" => "bad"}
         }
@@ -44,14 +46,19 @@ defmodule GearedWeb.ClientControllerTest do
     )
 
     File.write!(Path.join(dir, "geared-x86_64-unknown-linux-musl"), "linux binary")
+    File.write!(Path.join(dir, "x86_64-unknown-linux-musl.NOTICES.txt"), "terms")
+
+    assert get(build_conn(), "/client/x86_64-unknown-linux-musl.NOTICES.txt") |> response(200) ==
+             "terms"
+
     File.write!(Path.join(dir, "notes.txt"), "not a client")
 
     script = get(build_conn(), "/install.sh")
     assert script.status == 200
     assert script.resp_body =~ "server='http://www.example.com'"
-    assert script.resp_body =~ "x86_64-unknown-linux-musl) sum=#{sum} ;;"
+    assert script.resp_body =~ "x86_64-unknown-linux-musl) notices=#{notices}; sum=#{sum} ;;"
     # A checksum that is not 64 hex digits stays out of the script.
-    refute script.resp_body =~ "aarch64-apple-darwin) sum="
+    refute script.resp_body =~ "aarch64-apple-darwin) "
 
     path = Path.join(dir, "install.sh")
     File.write!(path, script.resp_body)

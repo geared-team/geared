@@ -143,7 +143,12 @@ defmodule GearedWeb.Router do
         live "/settings/instance/backups", InstanceLive, :backups
         live "/settings/instance/updates", InstanceLive, :updates
         live "/settings/instance/network", InstanceLive, :network
+        live "/settings/instance/about", InstanceLive, :about
       end
+    end
+
+    unless Application.compile_env(:geared, :cloud) do
+      get "/settings/instance/about/:file", DistributionController, :download
     end
 
     get "/review", ReviewController, :show

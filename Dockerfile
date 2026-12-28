@@ -87,6 +87,21 @@ COPY config/runtime.exs config/
 COPY LICENSE NOTICE ./
 COPY rel rel
 RUN mix release --path /app/release
+COPY scripts/beam-sbom.exs scripts/browser-sbom.exs scripts/
+COPY scripts/licenses/ scripts/licenses/
+COPY scripts/browser-licenses/ scripts/browser-licenses/
+RUN if [ "$GEARED_EDITION" = community ]; then \
+      set -eu; \
+      set -- /app/release/lib/geared-*/priv; \
+      dest="$1/distribution"; \
+      mkdir "$dest"; \
+      cp LICENSE NOTICE "$dest/"; \
+      elixir scripts/beam-sbom.exs /app/release "$dest"; \
+      elixir scripts/browser-sbom.exs "$dest"; \
+      if [ -f "$1/client/CLI-LICENSE" ]; then \
+        ln "$1/client/CLI-LICENSE" "$1"/client/*.cdx.json "$1"/client/*.NOTICES.txt "$dest/"; \
+      fi; \
+    fi
 
 # start a new build stage so that the final image will only contain
 # the compiled release and other runtime necessities

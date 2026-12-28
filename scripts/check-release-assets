@@ -5,11 +5,21 @@ set -euo pipefail
 image=${1:?Specify the expected image digest reference}
 [[ $image =~ ^ghcr\.io/geared-team/geared@sha256:[a-f0-9]{64}$ ]]
 boms=(amd64.cdx.json arm64.cdx.json hex.cdx.json)
-sha256sum SHA256SUMS "${boms[@]}" | sort | diff -u <(sort RELEASE-SHA256SUMS) -
+sha256sum SHA256SUMS "${boms[@]}" {amd64,arm64}.NOTICES.txt | sort | diff -u <(sort RELEASE-SHA256SUMS) -
 sha256sum compose.yaml compose.caddy.yaml Caddyfile postgres-tls.sh client.json CHANGELOG.md releases.md |
   sort | diff -u <(sort SHA256SUMS) -
 for file in "${boms[@]}"; do
   jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' "$file" >/dev/null
+done
+for arch in amd64 arm64; do
+  test -s "$arch.NOTICES.txt"
+  jq -e --slurpfile cli client.json '
+    any(.metadata.component.hashes[]; .alg == "SHA-256" and (.content | test("^[a-f0-9]{64}$"))) and
+    ([.components[] | select(.type == "application" and .properties) |
+      {key: (.properties[] | select(.name == "geared:target").value),
+       value: (.hashes[] | select(.alg == "SHA-256").content)}] | from_entries) ==
+    ($cli[0].targets | map_values(.sha256))
+  ' "$arch.cdx.json" >/dev/null
 done
 docker compose -f compose.yaml config --format json |
   jq -e --arg image "$image" '.services | .geared.image == $image and .migrate.image == $image' >/dev/null

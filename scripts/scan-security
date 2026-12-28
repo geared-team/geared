@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in
+  fs)
+    # The chart requires a hostname and a digest before Trivy can render it.
+    args=(fs --helm-set-string "host=geared.example.com,image=ghcr.io/geared-team/geared@sha256:$(printf '%064d' 0)" .)
+    expected=(Dockerfile charts/geared/templates/deployment.yaml charts/geared/templates/service.yaml)
+    ;;
+  image)
+    image=${2:?Specify a local image}
+    args=(image --image-src docker --image-config-scanners secret,misconfig "$image")
+    expected=("$image")
+    ;;
+  *)
+    echo "Usage: scripts/scan-security fs | image <local-image>" >&2
+    exit 2
+    ;;
+esac
+
+# Keep source lines and matched secrets out of the build log.
+trivy "${args[@]}" --scanners secret,misconfig --format json \
+  --config "" --ignorefile "" --secret-config "" |
+  jq -er --args '
+    [.Results[] | select(.Class == "config" and
+      (.MisconfSummary.Successes + .MisconfSummary.Failures > 0)) | .Target] as $checked |
+    ($ARGS.positional - $checked) as $missing |
+    [.Results[] | .Target as $path |
+      (.Secrets[]? | {path: $path, line: .StartLine, id: .RuleID, title: "Secret", blocking: true, severity: .Severity}),
+      (.Misconfigurations[]? | select(.Status == "FAIL") |
+        {path: $path, line: .CauseMetadata.StartLine, id: .ID, title: .Title, severity: .Severity,
+         blocking: (.Severity != "LOW" and .Severity != "MEDIUM")})
+    ] as $issues |
+    ($issues[] | [.severity, .id, .path, .line, .title] | @tsv),
+    if ($missing | length) > 0 then error("Missing configuration checks: \($missing | join(", "))")
+    elif any($issues[]; .blocking)
+    then error("Resolve all secrets and HIGH, CRITICAL or unclassified configuration findings.")
+    else "No blocking findings. Trivy checked \($checked | length) configuration targets."
+    end
+  ' "${expected[@]}"

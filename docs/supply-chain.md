@@ -19,10 +19,34 @@ cosign verify "${verify[@]}" "$image"
 
 Stop if any command fails. Follow the installation steps in [Geared releases](releases.md) with the verified files. Keep the digest in Compose. The signed index identifies the exact Linux amd64 and arm64 images.
 
-The signed checksum file covers the Compose bundle checksums and three CycloneDX software bills of materials (SBOMs).
+## Inspect the software bill of materials
 
-- `amd64.cdx.json` and `arm64.cdx.json` list the packages that Trivy detects in each image.
-- `hex.cdx.json` lists dependencies from `mix.lock`. The final images omit this file. The Hex scan does not check Git dependencies against their source commits.
+The signed checksum file covers the Compose bundle checksums, three CycloneDX inventories and two notice files.
+
+- `amd64.cdx.json` and `arm64.cdx.json` identify each platform image by digest. Each file lists the installed Debian packages, server dependencies, browser assets and four bundled CLI builds.
+- `amd64.NOTICES.txt` and `arm64.NOTICES.txt` contain the license texts and notices for the corresponding image.
+- `hex.cdx.json` lists dependencies from `mix.lock`. The lock file also contains packages that the release excludes. The Hex scan does not verify Git dependencies against their source commits.
+
+Community administrators can open **Settings > Instance > About**. This page shows the installed version and the local server, browser and bundled CLI files. A checkout without CLI binaries has no CLI files.
+
+The release workflow attaches a signed CycloneDX attestation to each platform digest in GHCR. Use the verified image index from the previous procedure. Run these commands with Docker Buildx and jq.
+
+```bash
+docker buildx imagetools inspect "$image" --raw > index.json
+for arch in amd64 arm64; do
+  digest=$(jq -er --arg arch "$arch" '.manifests[] | select(.platform.architecture == $arch).digest' index.json)
+  jq -e --arg sha "${digest#sha256:}" 'any(.metadata.component.hashes[]; .alg == "SHA-256" and .content == $sha)' "$arch.cdx.json"
+  cosign verify-attestation "${verify[@]}" --type cyclonedx "${image%@*}@$digest" >/dev/null
+done
+```
+
+## Review dependency changes
+
+The Community build checks the release manifest against the installed applications. It checks browser inputs against reviewed sources and license files. The image check compares the Trivy package list with the Debian package database.
+
+Review any new terms before changing the license lists or checksums. For Debian, compare the changed copyright file with the previous text in `/usr/share/doc/<package>/copyright`. Update `scripts/debian-copyright.sha256` after review. Check the [distribution review](distribution-review.md) for separate source and attribution requirements.
+
+Use Geared CLI 0.6.2 or later. Verify its signature and checksums with the CLI release instructions. Pin its version and manifest checksum in `.github/client.json`. The downloader rejects builds without inventory and notice checksums. The server installer verifies the notices and saves them in `~/.local/share/geared/NOTICES.txt`.
 
 ## Configure publication
 
@@ -42,10 +66,14 @@ The workflow serializes releases and checks all package versions before tagging.
 
 Pull requests, pushes to main, daily runs and manual branch runs scan Hex dependencies and a local checkout image. These scans work in private repositories without release credentials. Release tags run the dependency check and scan each native image before staging. The daily build checks current source and base packages. It does not rescan previous releases.
 
+Trivy scans the source and the Community image for secrets and configuration errors. The checks stop for detected secrets and configuration findings with high, critical or unknown severity. Review lower severity findings in the job log.
+
 Trivy fails the check for high or critical vulnerabilities with an available fix. Review the affected package and fixed version in the job log. Update the dependency or base image and repeat the scan. To repeat the checks locally, use Trivy 0.77.0 and Docker.
 
 ```bash
+scripts/scan-security fs
 scripts/scan-vulnerabilities fs mix.lock
 docker build -t geared:local .
+scripts/scan-security image geared:local
 scripts/scan-vulnerabilities image --image-src docker geared:local
 ```

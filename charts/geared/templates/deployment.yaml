@@ -28,6 +28,7 @@ spec:
           image: {{ .Values.image | quote }}
           securityContext: &restricted
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           command: ["/app/bin/geared", "eval"]
@@ -56,6 +57,9 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.existingSecret | quote }}
                   key: secret-key-base
+            - &releaseTmp
+              name: RELEASE_TMP
+              value: /tmp
             - &tls
               name: GEARED_DATABASE_TLS
               value: verify-full
@@ -63,8 +67,13 @@ spec:
             - &ca
               name: GEARED_DATABASE_CA
               value: /run/geared-ca/ca.crt
-          volumeMounts: &trust
-            - name: database-ca
+            {{- end }}
+          volumeMounts:
+            - name: migrate-tmp
+              mountPath: /tmp
+            {{- if .Values.databaseCASecret }}
+            - &trust
+              name: database-ca
               mountPath: /run/geared-ca
               readOnly: true
             {{- end }}
@@ -85,10 +94,16 @@ spec:
                   name: {{ .Values.existingSecret | quote }}
                   key: runtime-url
             - *key
+            - *releaseTmp
             - *tls
             {{- if .Values.databaseCASecret }}
             - *ca
-          volumeMounts: *trust
+            {{- end }}
+          volumeMounts:
+            - name: server-tmp
+              mountPath: /tmp
+            {{- if .Values.databaseCASecret }}
+            - *trust
             {{- end }}
           startupProbe:
             httpGet:
@@ -106,12 +121,16 @@ spec:
               path: /readyz
               port: http
             timeoutSeconds: 5
-      {{- if .Values.databaseCASecret }}
       volumes:
+        - name: migrate-tmp
+          emptyDir: {}
+        - name: server-tmp
+          emptyDir: {}
+        {{- if .Values.databaseCASecret }}
         - name: database-ca
           secret:
             secretName: {{ .Values.databaseCASecret | quote }}
             items:
               - key: ca.crt
                 path: ca.crt
-      {{- end }}
+        {{- end }}

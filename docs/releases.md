@@ -27,7 +27,7 @@ repo=geared-team/geared
 base="https://github.com/$repo/releases/download/${TAG:?Set TAG}"
 identity="https://github.com/$repo/.github/workflows/image.yml@refs/tags/$TAG"
 verify=(--certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com)
-for file in RELEASE-SHA256SUMS release.sigstore.json SHA256SUMS {amd64,arm64,hex}.cdx.json \
+for file in RELEASE-SHA256SUMS release.sigstore.json SHA256SUMS {amd64,arm64,hex}.cdx.json {amd64,arm64}.NOTICES.txt \
   compose.yaml compose.caddy.yaml Caddyfile postgres-tls.sh client.json CHANGELOG.md releases.md; do
   curl -fsSL "$base/$file" -o "$file"
 done
@@ -81,6 +81,7 @@ The official Community image is `ghcr.io/geared-team/geared`. Follow the [packag
 - Add a changelog heading such as `## v1.2.3`. Include the CLI build, migration impact and recovery requirements. Match the application version in `mix.exs`. Release only a reviewed commit from main.
 - Public CI tests a clean source build without a client and runs the restore script on a disposable Linux runner. The main workflow requires CI and vulnerability scans before a Fly deployment.
 - Both native release runners test a fresh installation, a synthetic event, token revocation, restart and recovery. After the first release, each runner also upgrades the previous public bundle and restores its stopped volumes.
+- Both runners also test an isolated installation. They configure the CLI for Claude Code and Codex and queue four synthetic events offline. They check that each event arrives once after reconnection. They verify that the administrator can export both sessions.
 - Each runner pushes a staging tag after its checks pass. The final job combines the two digests and checks the Linux platforms. It publishes the numeric version and attaches the bundle to GitHub. It leaves `latest` unchanged.
 - After publication, wait for both `public` jobs before you announce the release. Each job downloads the GitHub assets and pulls the native GHCR image without release credentials.
 - The jobs check the signatures, both Linux architectures, the numeric image tag and the CLI manifest. They compare all asset checksums with the signed list from the publish job.

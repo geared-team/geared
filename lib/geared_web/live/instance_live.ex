@@ -9,7 +9,8 @@ defmodule GearedWeb.InstanceLive do
     storage: {"Storage", "/settings/instance/storage"},
     backups: {"Backups", "/settings/instance/backups"},
     updates: {"Updates", "/settings/instance/updates"},
-    network: {"Network", "/settings/instance/network"}
+    network: {"Network", "/settings/instance/network"},
+    about: {"About", "/settings/instance/about"}
   ]
 
   @next_setup if Application.compile_env(:geared, :cloud),
@@ -54,6 +55,14 @@ defmodule GearedWeb.InstanceLive do
   defp load(socket, :storage, _), do: assign(socket, report: Operations.Storage.report())
 
   defp load(socket, :network, _), do: assign(socket, connections: Operations.connections())
+
+  defp load(socket, :about, _) do
+    groups = GearedWeb.DistributionController.available()
+
+    socket
+    |> assign(version: Updates.current(), no_downloads: groups == [])
+    |> stream(:distribution, groups)
+  end
 
   defp load(socket, :backups, _) do
     dir = Backups.directory()
@@ -139,6 +148,35 @@ defmodule GearedWeb.InstanceLive do
       </nav>
       <GearedWeb.InstanceUpdates.updates :if={@live_action == :updates} update={@update} />
       <GearedWeb.InstanceStorage.storage :if={@live_action == :storage} report={@report} />
+      <.card :if={@live_action == :about} id="instance-about" title="About Geared Community">
+        <p class="text-sm">Server version <strong id="about-version">{@version}</strong></p>
+        <p :if={@no_downloads} id="about-empty" class="mt-4 text-sm text-muted-foreground">
+          This build includes no downloadable inventories or license files.
+        </p>
+        <dl id="distribution" phx-update="stream" class="mt-4 divide-y divide-border text-sm">
+          <div
+            :for={{id, group} <- @streams.distribution}
+            id={id}
+            class="flex flex-wrap items-baseline justify-between gap-2 py-3"
+          >
+            <dt class="font-medium">{group.name}</dt>
+            <dd class="flex flex-wrap gap-x-4 gap-y-2">
+              <a
+                :for={{file, label} <- group.files}
+                id={"download-#{String.replace(file, ".", "-")}"}
+                href={"/settings/instance/about/#{file}"}
+                download
+                aria-label={"#{group.name} · #{label}"}
+                class="text-accent-ink underline underline-offset-4 hover:text-foreground"
+              >{label}</a>
+            </dd>
+          </div>
+        </dl>
+        <p class="mt-4 text-sm text-muted-foreground">
+          The full container image software bill of materials (SBOM) is available only in GitHub Releases.
+          This page reads local files and does not contact GitHub.
+        </p>
+      </.card>
       <.card :if={@live_action == :network} id="instance-network" title="Outbound connections">
         <p class="text-sm text-muted-foreground">
           These settings show which services Geared can contact. They do not record network traffic.

@@ -1,54 +1,105 @@
-# Internal review of third-party material
+# Geared Community distribution review
 
-**27 December 2026.** I reviewed the tracked files and local build inputs in the main checkout before the history rewrite. Keep item A1 in [the self-hosting checklist](self-hosting-todos.md) open. The Manrope dates differ, and the packaging scripts leave gaps in the evidence for the CLI and runtime dependencies.
+Keep [A1](self-hosting-todos.md) open. Fix the missing notices before publishing the Community image. Review the license choice and the distribution of third-party components separately.
 
-This review covers the current source tree and packaging instructions. I did not inspect published images, remote CLI files or earlier revisions. The findings describe files and metadata. They do not establish license compliance or permission to publish.
+## Scope
 
-## Source files
+The review on 27 December 2026 covered the server files at `f4083915`, site files at `d9c422c` and CLI v0.6.1 at `c33687c2d461`. The local Linux ARM64 image ID was `sha256:83fe6cdab09f1637658d8de19a8722290a9ad939223a4bfb848561ac61a8002f`. This image had no bundled CLI. The review checked the four CLI downloads separately. It did not inspect a final signed image or the AMD64 server image.
 
-[NOTICE](../NOTICE) identifies the Community server, the separate [Cloud terms](../cloud/LICENSE), the CLI and the following third-party assets.
+The [inventory procedure](supply-chain.md#inspect-the-software-bill-of-materials) describes the subsequent build changes. Repeat this review on both signed images. The inventory alone cannot establish compliance with all distribution terms.
 
-| Material | Evidence | Finding |
-| --- | --- | --- |
-| Heroicons | [MIT text](../priv/static/heroicons-LICENSE.txt) and [mix.lock](../mix.lock) | The text matches the license in the local Heroicons checkout at `0435d4c` byte for byte. Mix pins v2.2.0. |
-| Phoenix plugin for Heroicons | [Plugin](../assets/vendor/heroicons.js) and NOTICE | NOTICE attributes the plugin to Phoenix 1.8.17 and includes the MIT text with Chris McCord's 2014 copyright. |
-| Topbar | [Source](../assets/vendor/topbar.js) and [MIT text](../priv/static/topbar-LICENSE.txt) | The header identifies version 3.0.0. The author and 2024 date match the separate text. |
-| Site icons | [Static directory](../priv/static) | The tree contains an SVG, an ICO and three PNG files. I found no separate attribution for these files. Confirm their origin before classifying them as third-party material. |
+## Checks after the review
 
-The tracked file inventory contains no native CLI executable. The four binary files under `test/support/fixtures` with the `.pb` extension contain telemetry test data. The Docker build excludes the test directory.
+The [CLI 0.6.2 release](https://github.com/geared-team/geared-cli/releases/tag/v0.6.2) includes four inventories and notice files. Cosign verified the signature on the checksum list. All 18 checksums matched the downloaded files.
 
-## Font files
+The local ARM64 Community image uses the published CLI. An isolated installation verified the client notices and the administrator download of the server inventory. The server inventory covers 37 Hex packages, 15 runtime applications and the Erlang runtime. The build includes the five license sections from package README files and the Dayoff, IDNA, Telemetry and Telemetry Poller notices.
 
-I compared the seven WOFF2 files in [the font directory](../priv/static/fonts) with the references in [app.css](../assets/css/app.css). Each file has a CSS reference. Each family has a separate SIL Open Font License 1.1 text. I read the embedded family, version and copyright records with FontTools.
+The Debian package lists matched 119 installed packages on each architecture. The AMD64 check covered the operating system layer only. Verify both published images and corresponding source access before closing the review.
 
-| Family | Files | Embedded version | Embedded year | Year in the accompanying file |
-| --- | ---: | --- | ---: | ---: |
-| Azeret Mono | 2 | 1.002 | 2021 | 2021 |
-| Familjen Grotesk | 2 | 2.002 | 2021 | 2021 |
-| Inter | 2 | 4.001, revision `9221beed3` | 2016 | 2016 |
-| Manrope | 1 | 4.505 | 2019 | 2018 |
+The following findings describe the earlier builds.
 
-**Manrope needs a source check.** The six-glyph `manrope-logo.woff2` names the same project as [manrope-OFL.txt](../priv/static/fonts/manrope-OFL.txt). The years differ. The font has no embedded license description or license URL. Locate the exact input font and its notice. Record the source revision and the steps that produced the logo subset before changing either date.
+## Project licenses
 
-The Azeret Mono and Familjen Grotesk notices repeat the copyright line with an italic TTF filename. Compare those headers with the original packages. The CSS comment calls Inter 4.1. Record the upstream release that corresponds to the embedded version before treating those labels as different releases.
+- [LICENSE](../LICENSE) matches the [FSL 1.1 template](https://fsl.software/FSL-1.1-ALv2.template.md) except for the copyright line. Each version receives an additional Apache 2.0 license on its second anniversary. Record the first availability date for each version. Describe Community as Fair Source.
+- [Cloud terms](../cloud/LICENSE) reserve the rights to the Cloud directory. Confirm that each Community image excludes Cloud code. Review which source files will be visible before changing repository access.
+- The [CLI](https://github.com/geared-team/geared-cli/blob/v0.6.1/LICENSE) uses Apache 2.0. The website repository has no root distribution license. Decide whether to grant reuse rights before making that repository public.
+- The [contributor agreement](../CLA.md) covers all three projects. Only the server had the agreement, contribution guide and pull request template on the remote main branch. The other two projects had local drafts.
 
-## What the builds distribute
+## Server image
 
-**Browser assets.** [app.js](../assets/js/app.js) imports Phoenix 1.8.17, Phoenix HTML 4.4.0 and Phoenix LiveView 1.2.15. The local dependency licenses credit Chris McCord in 2014, 2014 and 2018, respectively. NOTICE identifies only the Phoenix plugin. It does not identify the three browser libraries or the Tailwind CSS output. Inspect the production bundles for retained notices, including the LiveView 2018 credit.
+The image contained 53 applications. These included Geared, 15 runtime applications and 37 Hex packages. All 37 versions matched local Hex metadata. The packages declare 20 Apache 2.0, 15 MIT, one ISC and one BSD 2-Clause license.
 
-The [static path list](../lib/geared_web.ex) includes `fonts`. It omits the two top-level Heroicons and Topbar license filenames. The [endpoint](../lib/geared_web/endpoint.ex) uses that list, so the static plug does not serve those two paths directly. Their presence in the source tree is a separate check.
+The image included the root LICENSE and NOTICE. None of the 37 packages had a root license file in the release. Include the applicable license texts, copyright notices and attributions for Elixir, Erlang and the packages below. Check the [Apache redistribution conditions](https://www.apache.org/licenses/LICENSE-2.0#redistribution) and the [MIT conditions](https://opensource.org/license/mit).
 
-**CLI downloads.** [The pin](../.github/client.json) selects `0.6.1+c33687c2d461`. The [download script](../.github/scripts/download-client.sh) verifies the manifest and four binaries for macOS and Linux on ARM64 and x86-64. It fetches no separate license, notice or dependency list. The [platform build](../.github/workflows/platform.yml) runs this script before Docker copies `priv`. A local build can omit the client.
+Four package notices were absent. Dayoff includes holiday data under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Its data license refers to a missing ISC notice. IDNA credits Ericsson separately for one module. Preserve the notices for Telemetry and Telemetry Poller too.
 
-NOTICE names Apache 2.0 and refers to the CLI repository. The [download controller](../lib/geared_web/controllers/client_controller.ex) serves the manifest and four executable names without a license download. The checkout had no `priv/client` directory. Embedded notices and linked libraries remain unverified. Inspect all four pinned artifacts and compare them with the matching CLI source, license and dependency notices.
+All 119 Debian packages had readable copyright files. They represent 81 source package and version pairs. Verify access to corresponding sources for the exact shipped binaries, including Bash, Coreutils and glibc. Review [GPLv3 section 6](https://spdx.org/licenses/GPL-3.0-only.html) and [LGPL 2.1](https://spdx.org/licenses/LGPL-2.1-only.html) against the actual distribution method.
 
-**Server and image.** [Mix](../mix.exs) copies LICENSE and NOTICE into both releases and adds `cloud/LICENSE` to Cloud. [The edition check](../scripts/test-editions.sh) compares those files. It does not compare the font or vendor notices. The [Dockerfile](../Dockerfile) copies the release into a Debian image with runtime packages, including PostgreSQL client 17. The root notices do not inventory the runtime, Mix dependencies or Debian packages.
+## Browser and fonts
 
-**Release downloads.** [The asset script](../scripts/ci-assets) stages Compose files, supporting files, release notes and the client manifest. It does not stage LICENSE or NOTICE. [The release workflow](../.github/workflows/image.yml) adds CycloneDX inventories for the lockfile and both image architectures. [The validation script](../scripts/check-release-assets) checks hashes, format and nonempty component lists. It does not check license fields or notice coverage.
+The production JavaScript retained the Topbar credit. I found no Chris McCord credit or full MIT permission text in that bundle. The CSS identified Tailwind 4.3.3 and MIT. Include notices for Phoenix, Phoenix HTML, LiveView, Heroicons, Topbar and Tailwind. The static file allowlist excludes the two top-level vendor license text files.
 
-## Evidence needed to finish A1
+The two projects ship 14 font files in total. Keep the [OFL notices](https://openfontlicense.org/open-font-license-official-text/) with the fonts.
 
-1. Record the font and icon sources. Resolve the Manrope date difference against the exact input files.
-2. Inspect both final images and the minified browser assets. Compare the shipped components with their license texts and credits.
-3. Check the four CLI binaries separately. Record where recipients can find the corresponding notices for each download.
-4. Save the results by artifact digest. Add release checks for the notice files that maintainers select for each distribution.
+- Manrope 4.505 has five mapped letters. The upstream font contains the 2019 copyright. The [upstream notice](https://github.com/google/fonts/blob/main/ofl/manrope/OFL.txt) uses 2018. Keep both intact. The exact subset command remains unknown.
+- Inter matches the [4.1 release](https://github.com/rsms/inter/blob/v4.1/LICENSE.txt). Azeret Mono, Familjen Grotesk and Bitter match Fontsource 5.3.0 files.
+- The website Bitter notice omits the reserved name in the [upstream notice](https://github.com/google/fonts/blob/main/ofl/bitter/OFL.txt). Restore that notice. The website uses Bitter, not the reserved name Bitter Pro.
+
+## CLI
+
+The [pinned manifest](../.github/client.json) and all four executables passed checksum verification. Each [release archive](https://github.com/geared-team/geared-cli/releases/tag/v0.6.1) contained the matching executable, README and Apache license. The archives had no separate dependency notices. A text search of the executable files did not find the tested license texts.
+
+The four targets each have 55 normal dependency candidates after excluding procedural macros. The build graph alone cannot prove which code reached a binary. Review aws-lc-sys, webpki-roots, subtle and the remaining permissive dependencies. Include the [CDLA agreement](https://cdla.dev/permissive-2-0/) with covered certificate data. Check the [BSD 3-Clause conditions](https://opensource.org/license/bsd-3-clause) for binary distribution.
+
+The [server downloader](../.github/scripts/download-client.sh) gets raw executables without license files. Check direct downloads, Homebrew and the server installer separately.
+
+## Release checks
+
+1. Collect notices from the exact source versions. Resolve the five missing package texts below.
+2. Include the notices with each distribution. Make browser and CLI notices accessible to recipients.
+3. Include the applicable terms and notices in the signed release checksums. Check both image architectures and the four CLI targets.
+4. Verify corresponding source access and review the final artifacts with counsel.
+
+## Hex inventory
+
+The last two columns describe the source package. They do not describe the final image.
+
+| Package | Version | Declared license | License file | NOTICE file |
+| --- | --- | --- | --- | --- |
+| bandit | 1.15.0 | MIT | LICENSE | Absent |
+| dayoff | 0.2.2 | Apache-2.0 | LICENSE | NOTICE |
+| db_connection | 2.10.3 | Apache-2.0 | Absent | Absent |
+| decimal | 3.2.0 | Apache-2.0 | LICENSE.txt | Absent |
+| dns_cluster | 0.2.0 | MIT | LICENSE.md | Absent |
+| ecto | 3.14.3 | Apache-2.0 | Absent | Absent |
+| ecto_sql | 3.14.0 | Apache-2.0 | Absent | Absent |
+| finch | 0.25.0 | MIT | LICENSE.md | Absent |
+| gen_smtp | 1.3.0 | BSD-2-Clause | LICENSE | Absent |
+| hpax | 1.1.0 | Apache-2.0 | LICENSE.txt | Absent |
+| idna | 8.0.0 | MIT | LICENSE | NOTICE |
+| jason | 1.4.5 | Apache-2.0 | LICENSE | Absent |
+| jose | 1.11.13 | MIT | LICENSE.md | Absent |
+| mime | 2.0.7 | Apache-2.0 | LICENSE | Absent |
+| mint | 1.11.0 | Apache-2.0 | LICENSE.txt | Absent |
+| nimble_options | 1.2.0 | Apache-2.0 | LICENSE.md | Absent |
+| nimble_pool | 1.2.0 | Apache-2.0 | Absent | Absent |
+| oidcc | 3.9.2 | Apache-2.0 | LICENSE, LICENSES | Absent |
+| phoenix | 1.8.17 | MIT | LICENSE.md | Absent |
+| phoenix_ecto | 4.7.0 | MIT | LICENSE | Absent |
+| phoenix_html | 4.4.0 | MIT | LICENSE | Absent |
+| phoenix_live_view | 1.2.15 | MIT | LICENSE.md | Absent |
+| phoenix_pubsub | 2.4.1 | MIT | LICENSE.md | Absent |
+| phoenix_template | 1.1.0 | MIT | LICENSE.md | Absent |
+| plug | 1.20.4 | Apache-2.0 | LICENSE | Absent |
+| plug_crypto | 2.2.1 | Apache-2.0 | LICENSE | Absent |
+| postgrex | 0.23.0 | Apache-2.0 | Absent | Absent |
+| ranch | 2.4.0 | ISC | LICENSE | Absent |
+| req | 0.7.5 | Apache-2.0 | LICENSE.md | Absent |
+| swoosh | 1.30.0 | MIT | LICENSE.txt | Absent |
+| telemetry | 1.4.3 | Apache-2.0 | LICENSE | NOTICE |
+| telemetry_metrics | 1.2.0 | Apache-2.0 | LICENSE | Absent |
+| telemetry_poller | 1.3.0 | Apache-2.0 | LICENSE | NOTICE |
+| telemetry_registry | 0.3.2 | Apache-2.0 | LICENSE | Absent |
+| thousand_island | 1.6.0 | MIT | LICENSE | Absent |
+| websock | 0.5.3 | MIT | LICENSE | Absent |
+| websock_adapter | 0.7.2 | MIT | LICENSE | Absent |
