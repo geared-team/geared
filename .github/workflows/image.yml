@@ -19,7 +19,8 @@ jobs:
   check:
     if: >-
       github.repository == 'geared-team/geared' && !github.event.repository.private &&
-      github.ref_protected && !github.event.deleted && vars.RELEASE_ENABLED == 'true'
+      github.ref_protected && github.event.created && !github.event.forced &&
+      !github.event.deleted && vars.RELEASE_ENABLED == 'true'
     runs-on: ubuntu-24.04
     outputs:
       previous: ${{ steps.verify.outputs.previous }}
@@ -32,6 +33,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" |
+            jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and .commit.verification.verified == true'
           test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha)" = "$GITHUB_SHA"
           grep -Fx "## $GITHUB_REF_NAME" CHANGELOG.md
           grep -F "version: \"${GITHUB_REF_NAME#v}\"" mix.exs
@@ -142,25 +145,37 @@ jobs:
           cosign sign-blob --yes --bundle release.sigstore.json RELEASE-SHA256SUMS
           cosign verify-blob "${verify[@]}" --bundle release.sigstore.json RELEASE-SHA256SUMS
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Publish a new numeric tag
+      - name: Publish the verified image and attach the Compose bundle
         env:
           GH_TOKEN: ${{ github.token }}
           digest: ${{ steps.sign.outputs.digest }}
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" |
+            jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and .commit.verification.verified == true'
           version="$IMAGE:${GITHUB_REF_NAME#v}"
-          gh api --paginate --slurp 'orgs/geared-team/packages/container/geared/versions?per_page=100' |
-            jq -e --arg tag "${GITHUB_REF_NAME#v}" '
-              flatten(1) | length > 0 and all(.[];
-                .metadata.container.tags | type == "array" and index($tag) == null
-              )' || { echo "Cannot confirm $version is unused." >&2; exit 1; }
-          docker buildx imagetools create -t "$version" "$IMAGE@$digest"
+          existing=$(gh api --paginate --slurp 'orgs/geared-team/packages/container/geared/versions?per_page=100' |
+            jq -er --arg tag "${GITHUB_REF_NAME#v}" '
+              flatten(1) |
+              if length == 0 or any(.[]; .metadata.container.tags | type != "array") then
+                error("Cannot verify the published versions")
+              else
+                [.[] | select(.metadata.container.tags | index($tag)) | .name] |
+                if length == 0 then "unused" elif length == 1 then .[0] else error("Duplicate version") end
+              end')
+          if [[ $existing == unused ]]; then
+            docker buildx imagetools create -t "$version" "$IMAGE@$digest"
+          elif [[ $existing != "$digest" ]]; then
+            echo "The published image for $version has a different digest." >&2
+            exit 1
+          fi
           test "$(docker buildx imagetools inspect "$version" | awk '/^Digest:/ {print $2}')" = "$digest"
-      - name: Attach the verified Compose bundle
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes" "$RUNNER_TEMP/assets/"*
+          if gh release view "$GITHUB_REF_NAME" >/dev/null; then
+            scripts/download-release "$GITHUB_REF_NAME" "$RUNNER_TEMP/published"
+            cmp "$RUNNER_TEMP/assets/RELEASE-SHA256SUMS" "$RUNNER_TEMP/published/RELEASE-SHA256SUMS"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes-file "$RUNNER_TEMP/notes" "$RUNNER_TEMP/assets/"*
+          fi
 
   public:
     needs: [check, publish]

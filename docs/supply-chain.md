@@ -68,6 +68,8 @@ Pull requests, pushes to main, daily runs and manual branch runs scan Hex depend
 
 CI also runs `mix hex.audit` to check for retired packages and Hex security advisories. Run this check when you update the lock file.
 
+Gitleaks 8.30.1 scans the changes and commit messages in the history of the current branch. Run `gitleaks git --log-opts="HEAD -m" --redact=100 --ignore-gitleaks-allow .` in a full clone. To check messages, run `git log --format=%B HEAD | gitleaks stdin --redact=100 --ignore-gitleaks-allow`. The two fingerprints in `.gitleaksignore` cover only the original Phoenix keys for development and tests. The scan still checks later changes to both files. For pull requests, CI uses the exclusions from the target branch.
+
 Trivy scans the source and the Community image for secrets and configuration errors. The checks stop for detected secrets and configuration findings with high, critical or unknown severity. Review lower severity findings in the job log.
 
 Trivy fails the check for high or critical vulnerabilities with an available fix. Review the affected package and fixed version in the job log. Update the dependency or base image and repeat the scan. To repeat the checks locally, use Trivy 0.77.0 and Docker.
