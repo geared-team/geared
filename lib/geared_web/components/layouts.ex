@@ -1007,14 +1007,21 @@ defmodule GearedWeb.Layouts do
     defp login_email_notice(assigns), do: ~H""
   else
     defp login_email_notice(assigns) do
+      assigns = assign(assigns, :smtp, Geared.Integrations.status(:smtp))
+
       ~H"""
       <p
-        :if={Geared.Integrations.status(:smtp) in [:unset, :unreadable]}
+        :if={@smtp in [:unset, :unreadable]}
         id="login-email-notice"
-        class="mb-4 rounded-lg border border-border bg-card p-3 text-sm"
+        class="mb-4 text-sm text-muted-foreground"
       >
-        Geared cannot send login links.
-        <.link navigate={~p"/settings/integrations?setup=1"} class="font-semibold underline">Set up email before you log out.</.link>
+        <%= if @smtp == :unreadable do %>
+          Geared cannot read the saved email settings.
+          <.link navigate={~p"/settings/integrations?setup=1"} class="font-medium underline">Review email settings</.link>
+        <% else %>
+          Admins can sign in from the server.
+          <.link navigate={~p"/settings/integrations?setup=1"} class="font-medium underline">Set up email or see the command</.link>
+        <% end %>
       </p>
       """
     end

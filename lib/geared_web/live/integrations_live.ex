@@ -106,21 +106,22 @@ defmodule GearedWeb.IntegrationsLive do
     >
       <.page_header :if={@setup}>
         Set up login email
+        <:line>
+          <%= if @smtp in [:saved, :environment] do %>
+            Send yourself a test email to check delivery.
+          <% else %>
+            You can set up email later. Admins with server access can sign in from the terminal.
+          <% end %>
+        </:line>
       </.page_header>
-      <div
-        :if={@setup}
-        id="login-email-warning"
-        role="alert"
-        class="flex max-w-xl items-start gap-3 rounded-xl border border-warning/50 bg-warning/10 p-4 text-sm"
-      >
-        <.icon name="hero-exclamation-triangle" class="size-5 shrink-0 text-warning" />
-        <div>
-          <p class="font-semibold">Keep this window open until you receive a test email.</p>
-          <p>
-            Geared sends a link each time you sign in. Without email, you need server access to recover your account.
-          </p>
-        </div>
-      </div>
+      <details :if={@setup} id="login-without-email" class="max-w-xl space-y-2 text-sm">
+        <summary class="cursor-pointer font-medium">Sign in without email</summary>
+        <p>
+          Run this command on the server from the Compose directory. Replace the example address with your admin email.
+        </p>
+        <pre class="select-all overflow-x-auto rounded-lg bg-muted p-3 text-xs"><code>docker compose exec geared bin/geared-server admin recover admin@example.com</code></pre>
+        <p>Open the private link within 15 minutes. You can use it once.</p>
+      </details>
       <.page_header :if={!@setup}>
         Integrations
         <:line>
