@@ -48,6 +48,38 @@ defmodule Geared.Activity.SessionDevices do
     )
   end
 
+  # An acknowledged hook can carry a new queue report after a lost response.
+  def refresh_reports(rows) do
+    reports =
+      for %{data: %{"queue_snapshot" => snapshot, "device_id" => device}} = row <- rows do
+        %{
+          device: device,
+          agent: row.agent || "unknown",
+          session: row.session_id,
+          snapshot: snapshot
+        }
+      end
+
+    if reports != [] do
+      latest = reports |> Enum.reverse() |> Enum.uniq_by(&{&1.device, &1.agent, &1.session})
+      types = %{device: :string, agent: :string, session: :string, snapshot: :map}
+
+      from(d in "session_devices",
+        join: r in values(latest, types),
+        on: d.session_id == r.session and d.device_key == r.device and d.agent == r.agent,
+        where:
+          d.source == "hook" and fragment("? IS DISTINCT FROM ?", d.queue_snapshot, r.snapshot),
+        update: [
+          set: [
+            queue_snapshot: r.snapshot,
+            received_at: fragment("statement_timestamp() AT TIME ZONE 'UTC'")
+          ]
+        ]
+      )
+      |> Repo.update_all([])
+    end
+  end
+
   def for_session(ids) do
     from(d in "session_devices",
       where: d.session_id in ^ids,

@@ -3,6 +3,13 @@ defmodule Geared.Repo.Migrations.EnforceUniqueRecordHashes do
   import Ecto.Query
 
   def up do
+    # Keep older servers from inserting duplicates during the index rebuild.
+    schema = String.replace(prefix() || "public", ~s("), ~s(""))
+
+    execute ~s(LOCK TABLE "#{schema}".events, "#{schema}".metric_points IN SHARE ROW EXCLUSIVE MODE)
+
+    flush()
+
     for name <- [:events, :metric_points] do
       source = Atom.to_string(name)
 

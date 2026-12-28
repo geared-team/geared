@@ -181,6 +181,9 @@ defmodule GearedWeb.HookControllerTest do
     assert [] == Geared.Activity.SessionDevices.health(%{filters | teams: ["another"]})
     send_event.("old", 60_000, "old-name", "token=secret")
     assert [device] == Geared.Activity.SessionDevices.health(filters)
+    send_event.("new", 0, "laptop", "HTTP 401")
+    assert [%{snapshot: %{"pending" => 1}}] = Geared.Operations.cli_queues()
+    assert Repo.aggregate(Event, :count) == 2
     assert %{session_devices: 1} = Geared.Retention.delete_before(DateTime.utc_now())
     assert Geared.Activity.SessionDevices.health(filters) == []
   end

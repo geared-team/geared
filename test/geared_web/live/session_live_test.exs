@@ -26,7 +26,7 @@ defmodule GearedWeb.SessionLiveTest do
         "attributes" =>
           Enum.map(
             [
-              {"session.id", "long"},
+              {"session.id", "session-range-test"},
               {"request_id", id},
               {"model", "claude-opus-5-5"},
               {"cost_usd", "#{cost}"}
@@ -38,22 +38,31 @@ defmodule GearedWeb.SessionLiveTest do
 
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
-        %{"scopeLogs" => [%{"logRecords" => [request.("r1", 10, 4.0), request.("r2", 2, 1.0)]}]}
+        %{
+          "scopeLogs" => [
+            %{
+              "logRecords" => [
+                request.("session-range-old", 10, 4.0),
+                request.("session-range-new", 2, 1.0)
+              ]
+            }
+          ]
+        }
       ]
     })
 
-    {:ok, view, _html} = live(conn, ~p"/sessions/long?range=7d")
+    {:ok, view, _html} = live(conn, ~p"/sessions/session-range-test?range=7d")
     assert has_element?(view, "#session-summary", "$5.00")
     assert has_element?(view, "#session-in-range", "cost $1.00")
 
-    {:ok, view, _html} = live(conn, ~p"/sessions/long?range=30d")
+    {:ok, view, _html} = live(conn, ~p"/sessions/session-range-test?range=30d")
     refute has_element?(view, "#session-in-range")
 
     # The trailing ranges end at the newest event, so a custom range misses
     # the session.
     from = Date.utc_today() |> Date.add(-20) |> Date.to_iso8601()
     to = Date.utc_today() |> Date.add(-15) |> Date.to_iso8601()
-    {:ok, view, _html} = live(conn, ~p"/sessions/long?#{%{from: from, to: to}}")
+    {:ok, view, _html} = live(conn, ~p"/sessions/session-range-test?#{%{from: from, to: to}}")
     assert has_element?(view, "#session-in-range", "None of this session")
   end
 
