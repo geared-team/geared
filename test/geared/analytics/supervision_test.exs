@@ -140,7 +140,7 @@ defmodule Geared.Analytics.SupervisionTest do
   end
 
   test "the internal thread of the Codex terminal UI is not a parallel session" do
-    # The real capture has the session and an internal thread with its own ID.
+    # The fixture has the session and an internal thread with its own ID.
     Ingest.ingest("logs", Geared.Fixtures.otlp("codex_tui_logs"))
 
     filters = %{

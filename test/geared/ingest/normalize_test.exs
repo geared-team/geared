@@ -18,12 +18,11 @@ defmodule Geared.Ingest.NormalizeTest do
     assert sum(requests, "cache_read_tokens") == 20_224
     assert sum(requests, "output_tokens") == 216
 
-    # `codex exec` printed "tokens used 21,939" for this run. The 2 extra
-    # tokens come from a warm-up request outside the turn.
+    # A warm-up request adds two tokens outside the turn.
     assert sum(requests, "input_tokens") + sum(requests, "output_tokens") == 21_939 + 2
   end
 
-  # A real capture of Claude Code 2.1.332 with OTEL_LOG_TOOL_DETAILS=1: the
+  # A synthetic example for Claude Code 2.1.332 with OTEL_LOG_TOOL_DETAILS=1: the
   # project skill in the folder `hello-dir` has `name: hello`. One session ran
   # `/hello`, and one asked Claude to use the skill through the Skill tool.
   test "Claude Code skill runs keep the skill name from each signal" do

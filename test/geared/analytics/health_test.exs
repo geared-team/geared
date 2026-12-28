@@ -29,7 +29,7 @@ defmodule Geared.Analytics.HealthTest do
     })
   end
 
-  test "reads the signals of real Claude Code captures as present, missing or unknown" do
+  test "reads the signals of synthetic Claude Code events as present, missing or unknown" do
     # A Bash call without tool details, and a Skill call with the skill name.
     Ingest.ingest("logs", otlp("claude_logs"))
     Ingest.ingest("logs", otlp("claude_skill_logs"))
@@ -301,7 +301,7 @@ defmodule Geared.Analytics.HealthTest do
 
   test "the gap of each signal reads only its rows and agrees with the summary" do
     roster_person("rita@example.com")
-    # Tool results and OpenTelemetry prompts of real captures, in their own window.
+    # Tool results and OpenTelemetry prompts of synthetic fixtures, in their own window.
     Ingest.ingest("logs", otlp("claude_logs"))
     Ingest.ingest("logs", otlp("claude_skill_logs"))
     Ingest.ingest("logs", otlp("codex_logs"))

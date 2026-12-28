@@ -1,6 +1,6 @@
 defmodule Geared.Fixtures do
   @moduledoc """
-  Real Claude Code and Codex OTLP payloads with identifiers redacted.
+  Synthetic OTLP payloads for Claude Code and Codex.
 
   `name.json` is the OTLP/JSON body. `name.pb` is the same body encoded with
   the official OpenTelemetry protobuf library, and `name.pb.json` is that

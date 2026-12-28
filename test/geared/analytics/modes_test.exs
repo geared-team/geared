@@ -24,7 +24,7 @@ defmodule Geared.Analytics.ModesTest do
     end
   end
 
-  describe "of/1 with real captures" do
+  describe "of/1 with synthetic fixtures" do
     test "claude -p and codex exec are autonomous, the terminal UIs are interactive" do
       for name <- ~w(claude_logs codex_logs claude_interactive_logs codex_tui_logs),
           do: Ingest.ingest("logs", Fixtures.otlp(name))

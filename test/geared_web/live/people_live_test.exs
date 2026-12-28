@@ -5,7 +5,7 @@ defmodule GearedWeb.PeopleLiveTest do
   import Phoenix.LiveViewTest
 
   setup do
-    # The real captures of an interactive Claude Code session and of claude -p.
+    # The synthetic fixtures of an interactive Claude Code session and of claude -p.
     for name <- ~w(claude_interactive_logs claude_logs) do
       body =
         Geared.Fixtures.otlp(name)

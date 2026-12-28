@@ -6,14 +6,17 @@ defmodule GearedWeb.PracticesLiveTest do
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
-  # The real capture of an interactive Claude Code session for each team
+  # The synthetic fixture for an interactive Claude Code session for each team
   # and person, two weeks ago, with its own request IDs.
   defp sessions(people) do
     at = DateTime.to_unix(DateTime.add(DateTime.utc_now(), -14 * 86_400), :nanosecond)
-    first = "1795661257160000000" |> String.to_integer()
+    logs = Geared.Fixtures.otlp("claude_interactive_logs")
+
+    first = logs |> Geared.Ingest.Otlp.events() |> Enum.min_by(& &1.time, DateTime)
+    start = DateTime.to_unix(first.time, :nanosecond)
 
     for {team, email} <- people do
-      Geared.Fixtures.otlp("claude_interactive_logs")
+      logs
       |> update_in(["resourceLogs", Access.all()], fn r ->
         r
         |> update_in(["resource", "attributes"], &[attr("team.name", team) | &1])
@@ -26,7 +29,7 @@ defmodule GearedWeb.PracticesLiveTest do
               a -> a
             end)
 
-          offset = String.to_integer(l["timeUnixNano"]) - first
+          offset = String.to_integer(l["timeUnixNano"]) - start
           %{l | "timeUnixNano" => "#{at + offset}", "attributes" => attributes}
         end)
       end)

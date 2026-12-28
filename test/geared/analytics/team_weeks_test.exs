@@ -48,7 +48,7 @@ defmodule Geared.Analytics.TeamWeeksTest do
     })
   end
 
-  # The real capture of an interactive Claude Code session (prompts at 0,
+  # The synthetic fixture for an interactive Claude Code session (prompts at 0,
   # 10.8 and 16.9 s), moved to `at`, with its own session ID, person and
   # team. The capture has one redacted request ID for all requests, so each
   # request gets its own, or ingest keeps only the first one.

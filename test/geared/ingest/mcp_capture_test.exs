@@ -7,13 +7,8 @@ defmodule Geared.Ingest.McpCaptureTest do
   alias Geared.Analytics.{Mcp, Subagents}
   alias Geared.Ingest
 
-  # test/support/fixtures/claude_mcp_capture.json: one real `claude -p`
-  # session of Claude Code 2.1.335 with geared-cli 0.2.0, 2026-12-03. The
-  # session ran a project skill, found `mcp__spike__gamma` with tool search
-  # (a test MCP server with 83 tools), called it, and started the custom
-  # agent `notes-checker`, which called the tool again. The fixture keeps
-  # the OpenTelemetry logs of the MCP calls, the requests and the subagent,
-  # and every hook body that the client sent. The account fields are fake.
+  # The synthetic session uses tool_parameters in OpenTelemetry and full MCP names in hooks.
+  # The main agent and a custom subagent each call the same tool once.
   @capture "test/support/fixtures/claude_mcp_capture.json" |> File.read!() |> JSON.decode!()
 
   defp filters do
@@ -65,16 +60,16 @@ defmodule Geared.Ingest.McpCaptureTest do
              {"tool_result", "Agent", 1},
              {"tool_result", "Skill", 1},
              {"tool_result", "ToolSearch", 1},
-             {"tool_result", "mcp__spike__gamma", 2},
+             {"tool_result", "mcp__sample__lookup", 2},
              {"tool_size", "Agent", 1},
              {"tool_size", "Skill", 1},
              {"tool_size", "ToolSearch", 1},
-             {"tool_size", "mcp__spike__gamma", 2}
+             {"tool_size", "mcp__sample__lookup", 2}
            ]
 
     page = Mcp.page(filters())
 
-    assert [%{server: "spike", calls: 2, people: 1, installed: 1, context_cost: cost}] =
+    assert [%{server: "sample", calls: 2, people: 1, installed: 1, context_cost: cost}] =
              page.servers
 
     assert cost > 0
@@ -92,9 +87,9 @@ defmodule Geared.Ingest.McpCaptureTest do
       )
       |> Repo.all()
 
-    assert rows == [{"connected", "spike"}, {"disconnected", "spike"}]
+    assert rows == [{"connected", "sample"}, {"disconnected", "sample"}]
 
-    assert [%{server: "spike", connect_failures: 0, connect_people: 0}] =
+    assert [%{server: "sample", connect_failures: 0, connect_people: 0}] =
              Mcp.page(filters()).servers
 
     assert Mcp.connection_failures(filters()) == %{}
@@ -150,7 +145,7 @@ defmodule Geared.Ingest.McpCaptureTest do
     page = Mcp.page(filters())
     servers = Map.new(page.servers, &{&1.server, &1})
 
-    assert %{calls: 2, connect_failures: 1, connect_people: 1} = servers["spike"]
+    assert %{calls: 2, connect_failures: 1, connect_people: 1} = servers["sample"]
     # The server part of a tool name changes `-` to `_`, so the failures
     # of `my-notes` belong to the server `my_notes`.
     assert %{calls: 0, installed: 0, connect_failures: 2, connect_people: 1} =
@@ -175,6 +170,6 @@ defmodule Geared.Ingest.McpCaptureTest do
   test "a custom agent keeps its name in OpenTelemetry and in the hooks" do
     ingest_capture()
 
-    assert [%{agent_type: "notes-checker", runs: 1, requests: 2}] = Subagents.rows(filters())
+    assert [%{agent_type: "synthetic-reviewer", runs: 1, requests: 2}] = Subagents.rows(filters())
   end
 end

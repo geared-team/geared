@@ -18,7 +18,7 @@ defmodule Geared.Ingest.AttributesTest do
     {"metrics", "codex_metrics"}
   ]
 
-  # Attributes that the real captures have and that Geared does not read.
+  # Attributes that the synthetic fixtures have and that Geared does not read.
   @dropped ~w(host.id host.arch os.type os.version terminal.type user.account_uuid organization.id
               prompt prompt_text response arguments output)
 

@@ -15,7 +15,7 @@ defmodule Geared.Ingest.OtlpTest do
     assert cost.value == 0.0069684199999999995
     assert cost.temporality == 1
     assert cost.session_id == @session
-    assert cost.time == DateTime.from_unix!(1_795_611_951_666_000, :microsecond)
+    assert cost.time == DateTime.from_unix!(1_795_611_915_000_000, :microsecond)
     assert cost.attributes["model"] == "claude-haiku-5-5"
     assert cost.attributes["service.name"] == "claude-code"
 
@@ -38,7 +38,7 @@ defmodule Geared.Ingest.OtlpTest do
 
     api = Enum.find(events, &(&1.name == "claude_code.api_request"))
     assert api.session_id == @session
-    assert api.time == DateTime.from_unix!(1_795_611_950_742_000, :microsecond)
+    assert api.time == DateTime.from_unix!(1_795_611_907_000_000, :microsecond)
     assert api.attributes["input_tokens"] == 2
     assert api.attributes["cost_usd"] == 0.0069684199999999995
 
