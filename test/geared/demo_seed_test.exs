@@ -1,6 +1,3 @@
-Code.require_file("../../priv/repo/seed_session.exs", __DIR__)
-Code.require_file("../../priv/repo/seed_pull_request.exs", __DIR__)
-
 defmodule Geared.DemoSeedTest do
   use Geared.DataCase, async: true
 

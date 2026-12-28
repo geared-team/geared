@@ -126,6 +126,9 @@ defmodule GearedWeb.DeliveryLive do
   end
 
   @impl true
+  def handle_event("sync", _, %{assigns: %{current_scope: %{demo?: true}}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("sync", _params, socket) do
     task =
       Task.Supervisor.async_nolink(
@@ -237,7 +240,13 @@ defmodule GearedWeb.DeliveryLive do
       <.page_header>
         Delivery
         <:actions>
-          <.button id="sync-button" phx-click="sync" disabled={@sync != nil} variant="primary">
+          <.button
+            :if={!@current_scope.demo?}
+            id="sync-button"
+            phx-click="sync"
+            disabled={@sync != nil}
+            variant="primary"
+          >
             {if @sync, do: "Reading GitHub…", else: "Sync with GitHub"}
           </.button>
         </:actions>
@@ -451,7 +460,10 @@ defmodule GearedWeb.DeliveryLive do
           />
         </div>
         <div>
-          <p :if={@o.not_synced > 0} class="mb-3 text-sm text-muted-foreground">
+          <p
+            :if={@o.not_synced > 0 and !@current_scope.demo?}
+            class="mb-3 text-sm text-muted-foreground"
+          >
             {@o.not_synced} pull requests have no GitHub data yet. Click "Sync with GitHub".
           </p>
           <.cost_detail :if={@breakdown} detail={@breakdown} range={@range} />

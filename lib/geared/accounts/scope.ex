@@ -9,10 +9,12 @@ defmodule Geared.Accounts.Scope do
 
   alias Geared.Accounts.User
 
-  defstruct user: nil, role: nil, organization_name: nil
+  defstruct user: nil, role: nil, organization_name: nil, demo?: false
 
   @doc "The scope of a person."
   def for_user(%User{} = user), do: %__MODULE__{user: user, role: user.role}
+
+  def demo, do: %__MODULE__{role: "lead", organization_name: "Sample workspace", demo?: true}
 
   @doc "The scope of an install that has no people yet."
   def open, do: %__MODULE__{user: nil, role: "admin"}

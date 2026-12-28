@@ -316,6 +316,12 @@ defmodule GearedWeb.Table do
     """
   end
 
+  def export_path(table, query) do
+    query = Map.drop(query, ["page", "sample"])
+    query = if Geared.Tenant.id() == :demo, do: Map.put(query, "sample", "1"), else: query
+    "/export/#{table}?" <> URI.encode_query(query)
+  end
+
   @doc """
   "Export CSV" and "Copy as text" for the table with the DOM ID `for`.
   The export link has the query of the page, so the CSV has the same
@@ -331,7 +337,7 @@ defmodule GearedWeb.Table do
     <div class="flex flex-wrap items-center gap-2">
       <.button
         id={"#{@for}-export"}
-        href={"/export/#{@export}?" <> URI.encode_query(Map.delete(@range.query, "page"))}
+        href={export_path(@export, @range.query)}
       >
         <.icon name="hero-arrow-down-tray-micro" class="size-4" />
         Export {count(@total)} {if @total == 1, do: "row", else: "rows"} as CSV

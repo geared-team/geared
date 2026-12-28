@@ -975,7 +975,7 @@ defmodule Geared.Rollups do
   if Application.compile_env(:geared, :cloud) do
     defp lock_key, do: if(id = Geared.Tenant.id(), do: -id, else: @public_lock)
   else
-    defp lock_key, do: @public_lock
+    defp lock_key, do: if(Geared.Tenant.id() == :demo, do: 4_242_002, else: @public_lock)
   end
 
   # Runs `fun` in a transaction that holds the rollup lock, so only one

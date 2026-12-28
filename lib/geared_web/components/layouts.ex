@@ -314,6 +314,7 @@ defmodule GearedWeb.Layouts do
             </div>
           </div>
           <.link
+            :if={Geared.Tenant.id() != :demo}
             id="nav-account-button"
             navigate={~p"/account"}
             aria-label="Account"
@@ -382,6 +383,19 @@ defmodule GearedWeb.Layouts do
           class="px-4 py-5 sm:px-6 lg:px-8 lg:py-6"
         >
           <div class="mx-auto max-w-7xl space-y-5">
+            <div
+              :if={Geared.Tenant.id() == :demo}
+              id="demo-banner"
+              class="flex items-center justify-between gap-3 rounded-lg bg-muted px-4 py-2 text-sm font-medium text-accent-ink"
+            >
+              <span>Viewing sample data</span>
+              <.link
+                id="exit-demo"
+                href="/setup/demo"
+                method="delete"
+                class="rounded-md px-2 py-1 underline underline-offset-4"
+              >Exit demo</.link>
+            </div>
             <p
               :if={@ignored_teams}
               id="teams-off"
@@ -876,6 +890,8 @@ defmodule GearedWeb.Layouts do
   def answer_paths(scope), do: nav_paths(scope) -- @forms
 
   # The settings and admin pages are for admins (`GearedWeb.UserAuth`).
+  defp nav_tail(%{demo?: true}), do: [{"Data health", "/data-health"}]
+
   defp nav_tail(scope) do
     admin = if admin?(scope), do: [{"Settings", "/settings"}, {"Admin", "/admin"}], else: []
     [{"Setup", "/setup"}, {"Data health", "/data-health"} | admin] ++ operator_pages(scope)

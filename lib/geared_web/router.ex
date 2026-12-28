@@ -88,6 +88,11 @@ defmodule GearedWeb.Router do
   scope "/", GearedWeb do
     pipe_through [:browser, :dashboard, :require_authenticated_user]
 
+    unless Application.compile_env(:geared, :cloud) do
+      post "/setup/demo", DemoController, :create
+      delete "/setup/demo", DemoController, :delete
+    end
+
     live_session :pages, on_mount: [{GearedWeb.UserAuth, :require_authenticated}] do
       live "/", HomeLive
       live "/spend", DashboardLive

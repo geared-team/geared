@@ -7,88 +7,116 @@
 
 <h1 align="center">Agents multiply your team.<br>Measure the multiplier. And its cost.</h1>
 
-Geared connects AI coding sessions to GitHub pull requests. See how much your team spends on tokens, how long agents run and how much time developers spend guiding them.
+<p align="center">
+  <a href="https://github.com/geared-team/geared/releases/latest"><img src="https://img.shields.io/github/v/release/geared-team/geared" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-FSL--1.1--ALv2-7c3aed" alt="Community license: FSL-1.1-ALv2"></a>
+  <a href="https://github.com/geared-team/geared/actions/workflows/ci.yml"><img src="https://github.com/geared-team/geared/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+Geared links AI coding sessions to GitHub pull requests. Compare merged pull requests, agent hours, developer time and token costs.
+
+**Geared Community is free to self-host.** You run the server and database on your infrastructure.
+
+[Explore the sample reports](#try-the-demo) without installing the CLI or connecting GitHub.
+
+<p align="center">
+  <a href="https://geared.team/agents#claude-code"><img src="docs/images/claudecode.svg" width="20" alt=""> Claude Code</a> · <a href="https://geared.team/agents#codex"><img src="docs/images/codex.svg" width="20" alt=""> Codex</a> · <a href="https://geared.team/agents#gemini-cli"><img src="docs/images/geminicli.svg" width="20" alt=""> Gemini CLI</a> · <a href="https://geared.team/agents#cursor"><img src="docs/images/cursor.svg" width="20" alt=""> Cursor</a> · <a href="https://geared.team/agents#opencode"><img src="docs/images/opencode.svg" width="20" alt=""> OpenCode</a>
+</p>
 
 <p align="center">
   <a href="#run-geared-community">Get started</a> ·
-  <a href="docs/demo.md">Try the demo</a> ·
   <a href="https://geared.team/docs">Documentation</a> ·
   <a href="https://geared.team">Website</a>
 </p>
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/images/mobile.png">
-  <img src="docs/images/overview.png" alt="131 merged PRs, $1,019 in token spend, 501.1 developer hours and 1,343.1 agent hours">
+  <img src="docs/images/overview.png" alt="Home shows 69 merged pull requests, $674.92 in token spend, 299.5 human hours and 801.3 agent hours.">
 </picture>
 
-*All figures come from a local demo with synthetic data for four teams. [Run the same demo locally](docs/demo.md) without connecting a GitHub account.*
-
-## What did your team ship?
-
-The demo links 134 sessions to 131 merged pull requests (PRs). Geared counts each merged PR once, even when several agents worked on it.
-
-Compare the PRs your team opened with the ones it merged. Each dot below represents one merged PR. Follow a high-cost PR back to the sessions that contributed to it.
-
-![Session cost per merged PR for Claude Code and Codex](docs/images/delivery.png)
-
-## Where did the budget go?
-
-Geared estimates token costs at API list prices. The demo total was $1,018.81. Sessions linked to merged PRs accounted for $217.57. Another $288.77 went to work still in progress.
-
-![Token spend by outcome, including merged PRs, work in progress and code without a commit](docs/images/spend.png)
-
-## How much attention did agents need?
-
-In the demo, agents ran for 1,343 hours. Developers spent an estimated 501 hours working with them. Two agents can run in parallel while one developer supervises both.
-
-Geared counts overlapping sessions once per developer. It applies a [five-minute inactivity limit](docs/attention.md#human-hours) when estimating developer time.
-
-![How developer hours split by activity and session outcome](docs/images/attention.png)
+*All screenshots show the same Community demo with 10 developers across 3 teams.*
 
 ## Run Geared Community
 
-Use Git and Docker Compose v2.23 or later. These commands build Geared from source and start PostgreSQL on your machine.
+Use Docker Compose v2.23 or later. The demo is not in v0.1.0. To try it, [build from source](docs/installation.md#with-docker-compose).
+
+These commands download the published release and start Geared and PostgreSQL locally.
 
 ```sh
-git clone https://github.com/geared-team/geared.git
-cd geared
-docker compose up -d --build --wait
+mkdir geared && cd geared
+curl -fsSLO https://geared.team/compose.yaml
+docker compose up -d --wait
 docker compose exec geared bin/setup
 ```
 
-Open the private link from the last command within 15 minutes. Create your admin account. The local dashboard runs at [localhost:4000](http://localhost:4000).
+Open the private link within 15 minutes and create your admin account. Geared runs at [localhost:4000](http://localhost:4000).
 
-For [HTTPS with Caddy](docs/installation.md#https-with-caddy), run `HOST=geared.company.com docker compose up -d --build --wait` with your hostname.
+### Try the demo
+
+Open **Setup** and select **Explore demo**. You can filter 28 days of activity by team and open the sessions behind each pull request.
+
+Select **Exit demo** to return to Setup. Geared [keeps sample data separate](docs/demo.md) from your team's data.
 
 ### Connect your first agent
 
-<a href="https://geared.team/agents#claude-code"><img src="docs/images/claudecode.svg" width="20" alt=""> Claude Code</a> · <a href="https://geared.team/agents#codex"><img src="docs/images/codex.svg" width="20" alt=""> Codex</a> · <a href="https://geared.team/agents#gemini-cli"><img src="docs/images/geminicli.svg" width="20" alt=""> Gemini CLI</a> · <a href="https://geared.team/agents#cursor"><img src="docs/images/cursor.svg" width="20" alt=""> Cursor</a> · <a href="https://geared.team/agents#opencode"><img src="docs/images/opencode.svg" width="20" alt=""> OpenCode</a>
-
-On macOS, install the Geared CLI with Homebrew.
+On macOS, install the Geared command-line tool with Homebrew.
 
 ```sh
 brew install geared-team/tap/geared-cli
 ```
 
-Open **Setup** in Geared. Create a personal token and follow the instructions for your agent. Restart the agent and start a session. Setup confirms when the first event arrives.
+1. Open **Setup** in Geared and create a personal token.
+2. Follow the instructions for your agent.
+3. Restart the agent and start a session.
+4. Check **Setup** for the first event.
 
-Connect GitHub with a read-only token to track merges. [Compare the data available from each agent](https://geared.team/agents).
+Connect GitHub with a read-only token to track pull requests and merges.
 
-### Before you invite your team
+Before you invite your team, configure [HTTPS](docs/installation.md#https-with-caddy), [login emails](docs/installation.md#login-emails) and [backups](docs/offsite-backups.md).
 
-Each Community installation serves one organization. You control the server, database and retention period. Configure [HTTPS](docs/installation.md#https-with-caddy), [login emails](docs/installation.md#login-emails) and [backups](docs/offsite-backups.md). Review [what Geared stores](docs/data-reference.md#what-geared-stores) and [who can see individual reports](docs/access.md).
+## What data does Geared store?
+
+Geared records token counts, session activity and pull request details. It removes prompt and response attributes from OpenTelemetry data before storage.
+
+You control [how long to keep the data](docs/data-reference.md) and [who can see individual reports](docs/access.md). [See what each agent sends](https://geared.team/data-collection).
+
+## What did your team ship?
+
+The team merged 69 pull requests (PRs) with help from agents. Each dot represents one merged PR. Geared counts each PR once, even when several agents contributed.
+
+![Session cost per merged PR for 52 Claude Code changes and 17 Codex changes](docs/images/delivery.png)
+
+## Where did the budget go?
+
+Geared priced 360 of 376 sessions at $674.92 using API list prices. On December 18, spend reached $64.01. Select **View sessions** to see what drove that day's cost.
+
+![Daily token spend by agent with an average of $22.50 per day](docs/images/spend.png)
+
+## How much attention did agents need?
+
+Agents ran for 801.3 hours. Developers spent an estimated 299.5 hours working with them, including 57.6 hours giving instructions. Geared counts overlapping time once per developer and applies a [five-minute inactivity limit](docs/attention.md#human-hours).
+
+![Human hours by activity and session outcome](docs/images/attention.png)
+
+## Community and Cloud
+
+Both editions include the same reports.
+
+- **Community** runs on your infrastructure. Each installation supports one organization with any number of teams.
+- **Cloud** runs on infrastructure that Geared manages for you. [Join the Cloud waitlist](https://geared.team/pricing#cloud).
 
 ## Documentation
 
-| Goal | Guides |
-| --- | --- |
-| Set up Geared | [Quickstart](docs/quickstart.md) · [Server](docs/installation.md) · [Agents and CLI](docs/agents.md) |
-| Understand the numbers | [Reports](docs/reports.md) · [Delivery](docs/delivery.md) · [Attention](docs/attention.md) · [Agent activity](docs/agent-activity.md) · [Charts](docs/charts.md) |
-| Run the server | [Operations](docs/operations.md) · [Monitoring](docs/monitoring.md) · [Diagnostics](docs/diagnostics.md) · [Upgrades](docs/releases.md) |
-| Contribute | [Local development](docs/development.md) · [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) |
+[Server installation](docs/installation.md) · [Agents and CLI](docs/agents.md) · [Reports](docs/reports.md) · [Operations](docs/operations.md) · [Upgrades](docs/releases.md)
+
+## Contributing
+
+[Report a bug or suggest a feature](https://github.com/geared-team/geared/issues/new/choose). To submit a change, read the [contribution guide](CONTRIBUTING.md) and [set up a development environment](docs/development.md).
+
+[Report security issues privately](SECURITY.md).
 
 ## License
 
-Geared Community uses the [Functional Source License 1.1](LICENSE). You can run it for your team and modify it. The license restricts competing commercial products and services. Each version also becomes available under Apache 2.0 two years after its publication.
+[Geared Community](LICENSE) uses FSL 1.1. You can run and modify it for your team. The license restricts competing commercial products and services. Each version becomes available under Apache 2.0 two years after publication.
 
-The [Cloud directory](cloud/LICENSE) has separate terms. The Community image excludes Cloud code. The [Geared CLI](https://github.com/geared-team/geared-cli/blob/v0.6.2/LICENSE) uses Apache 2.0. See [NOTICE](NOTICE) for third-party licenses.
+The Community image excludes [Cloud code](cloud/LICENSE), which has separate terms. The [Geared CLI](https://github.com/geared-team/geared-cli/blob/main/LICENSE) uses Apache 2.0. See [NOTICE](NOTICE) for third-party licenses.

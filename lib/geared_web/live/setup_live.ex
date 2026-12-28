@@ -37,6 +37,8 @@ defmodule GearedWeb.SetupLive do
      socket
      |> assign(
        checklist?: checklist?,
+       demo: :idle,
+       demo_form: to_form(%{}, as: :demo),
        show_star?: @community and System.get_env("GEARED_PUBLIC_RELEASE") == "true"
      )
      |> assign(form: to_form(%{"token" => ""}), new_token: nil, own_form: own_form())
@@ -64,6 +66,19 @@ defmodule GearedWeb.SetupLive do
   end
 
   @impl true
+  if @community do
+    def handle_event("prepare-demo", _, %{assigns: %{checklist?: true, demo: :idle}} = socket) do
+      if Accounts.admin?(socket.assigns.current_scope.user) do
+        {:noreply,
+         socket |> assign(:demo, :loading) |> start_async(:demo, &Geared.Demo.prepare/0)}
+      else
+        {:noreply, redirect(socket, to: ~p"/")}
+      end
+    end
+
+    def handle_event("prepare-demo", _, socket), do: {:noreply, socket}
+  end
+
   def handle_event("change", %{"token" => token}, socket) do
     token = token |> String.trim() |> String.replace(~r/[^A-Za-z0-9_-]/, "")
 
@@ -105,6 +120,17 @@ defmodule GearedWeb.SetupLive do
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, "An admin must make the first token.")}
     end
+  end
+
+  @impl true
+  def handle_async(:demo, {:ok, {:ok, :ready}}, socket),
+    do: {:noreply, assign(socket, :demo, :ready)}
+
+  def handle_async(:demo, _, socket) do
+    {:noreply,
+     socket
+     |> assign(:demo, :idle)
+     |> put_flash(:error, "Could not prepare the sample data. Try again.")}
   end
 
   @impl true
@@ -203,6 +229,33 @@ defmodule GearedWeb.SetupLive do
       </nav>
 
       <%= if @live_action == :laptop do %>
+        <section
+          :if={@checklist?}
+          id="setup-demo"
+          class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-5"
+        >
+          <div class="space-y-1">
+            <h2 class="font-semibold">Explore sample data</h2>
+            <p class="text-sm text-muted-foreground">
+              See 28 days of activity from 10 developers across 3 teams. Your data stays separate.
+            </p>
+          </div>
+          <.form
+            for={@demo_form}
+            id="demo-form"
+            action="/setup/demo"
+            method="post"
+            phx-submit="prepare-demo"
+            phx-trigger-action={@demo == :ready}
+            class="flex flex-wrap items-center gap-2"
+          >
+            <.button id="start-demo" type="submit" disabled={@demo != :idle}>
+              {if @demo == :idle, do: "Explore demo", else: "Preparing reports…"}
+            </.button>
+            <.button :if={!@active_token?} href="#step-token" variant="primary">Connect your first agent</.button>
+          </.form>
+        </section>
+
         <.card :if={@checklist?} id="setup-checklist" title="Set up Geared Community">
           <ol class="divide-y divide-border text-sm">
             <.step id="admin" label="Create an admin account" href={~p"/admin"} done={true} />

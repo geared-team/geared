@@ -86,15 +86,11 @@ defmodule GearedWeb.Endpoint do
   plug Plug.Head
   plug Plug.Session, @session_options
 
-  if Application.compile_env(:geared, :cloud) do
-    plug :scoped_router
+  plug :scoped_router
 
-    defp scoped_router(conn, _) do
-      Geared.Tenant.run(nil, fn ->
-        GearedWeb.Router.call(conn, GearedWeb.Router.init([]))
-      end)
-    end
-  else
-    plug GearedWeb.Router
+  defp scoped_router(conn, _) do
+    Geared.Tenant.run(nil, fn ->
+      GearedWeb.Router.call(conn, GearedWeb.Router.init([]))
+    end)
   end
 end

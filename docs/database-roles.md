@@ -35,6 +35,8 @@ The last command applies pending migrations and grants access to the restored ta
 
 Compose passes `GEARED_DATABASE_URL` to the server as `DATABASE_URL`. Only the migration service receives `GEARED_MIGRATION_DATABASE_URL` as its `DATABASE_URL`. If you omit the migration URL, both services use the existing external URL. Compose skips bundled role management for external databases.
 
+Community migrations recreate the tables in the `geared_demo` schema. External database owners must apply the grants below after each upgrade or restore. Cloud does not use this schema.
+
 Outside Compose, each process uses its own `DATABASE_URL`. On Fly, supply the owner URL to the release command and the runtime URL to the server through separate environments. A shared application secret gives both processes the same credentials.
 
 1. Create a dedicated database and an owner login that can install the `citext` extension.
@@ -48,10 +50,12 @@ Outside Compose, each process uses its own `DATABASE_URL`. On Fly, supply the ow
 REVOKE CREATE, TEMPORARY ON DATABASE geared FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT CONNECT ON DATABASE geared TO geared_runtime;
-GRANT USAGE ON SCHEMA public TO geared_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO geared_runtime;
+REVOKE EXECUTE ON FUNCTION public.refresh_geared_demo() FROM PUBLIC;
+GRANT USAGE ON SCHEMA public, geared_demo TO geared_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public, geared_demo TO geared_runtime;
+GRANT TRUNCATE ON ALL TABLES IN SCHEMA geared_demo TO geared_runtime;
 REVOKE INSERT, UPDATE, DELETE ON schema_migrations FROM geared_runtime;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO geared_runtime;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public, geared_demo TO geared_runtime;
 ```
 
 The revocations from `PUBLIC` affect all users of the database. Check other grants from your provider before you start the server.

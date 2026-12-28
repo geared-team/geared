@@ -52,20 +52,39 @@ defmodule Geared.Tenant do
           end
       end
     end
-
-    def wrap(fun) when is_function(fun, 0) do
-      org = id()
-      fn -> run(org, fun) end
-    end
-
-    def wrap(fun) when is_function(fun, 1) do
-      org = id()
-      fn arg -> run(org, fn -> fun.(arg) end) end
-    end
   else
-    def id, do: nil
-    def run(nil, fun), do: fun.()
-    def each(fun), do: [fun.()]
-    def wrap(fun), do: fun
+    alias Geared.Repo
+
+    def id, do: if(Repo.get_dynamic_repo() == Geared.Demo.Pool, do: :demo)
+
+    def select(:demo) do
+      Geared.Demo.ensure_pool!()
+      Repo.put_dynamic_repo(Geared.Demo.Pool)
+    end
+
+    def select(nil), do: Repo.put_dynamic_repo(Repo)
+
+    def run(id, fun) do
+      previous = Repo.get_dynamic_repo()
+
+      try do
+        if id != id(), do: select(id)
+        fun.()
+      after
+        Repo.put_dynamic_repo(previous)
+      end
+    end
+
+    def each(fun), do: [run(nil, fun)]
+  end
+
+  def wrap(fun) when is_function(fun, 0) do
+    org = id()
+    fn -> run(org, fun) end
+  end
+
+  def wrap(fun) when is_function(fun, 1) do
+    org = id()
+    fn arg -> run(org, fn -> fun.(arg) end) end
   end
 end

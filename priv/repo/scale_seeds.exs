@@ -21,14 +21,10 @@
 # Change the size with GEARED_SEED_PEOPLE, GEARED_SEED_TEAMS and
 # GEARED_SEED_DAYS.
 
-alias Geared.{Activity, Ingest, Repo}
+alias Geared.{Activity, Ingest, Repo, SeedPullRequest, SeedSession}
 alias Geared.Activity.Event
 alias Geared.Ingest.Hook
 alias Geared.Outcomes.{DirectDelivery, PullRequest}
-
-Code.require_file("seed_session.exs", __DIR__)
-Code.require_file("seed_pull_request.exs", __DIR__)
-alias Geared.{SeedSession, SeedPullRequest}
 
 Logger.configure(level: :warning)
 

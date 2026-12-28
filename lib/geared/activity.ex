@@ -14,15 +14,11 @@ defmodule Geared.Activity do
 
   @topic "telemetry"
 
-  if Application.compile_env(:geared, :cloud) do
-    def topic do
-      case Geared.Tenant.id() do
-        nil -> @topic
-        id -> "#{@topic}:#{id}"
-      end
+  def topic do
+    case Geared.Tenant.id() do
+      nil -> @topic
+      id -> "#{@topic}:#{id}"
     end
-  else
-    def topic, do: @topic
   end
 
   @doc """

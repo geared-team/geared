@@ -50,19 +50,24 @@ defmodule Geared.MixProject do
     end
   end
 
-  defp migration_aliases(false), do: []
-
-  defp migration_aliases(true) do
-    paths = "--migrations-path priv/repo/migrations --migrations-path cloud/priv/repo/migrations"
+  defp migration_aliases(cloud?) do
+    paths =
+      if cloud?,
+        do: "--migrations-path priv/repo/migrations --migrations-path cloud/priv/repo/migrations",
+        else: ""
 
     [
       "ecto.migrate": fn args ->
         Mix.Task.run("loadpaths")
         Mix.Tasks.Ecto.Migrate.run(String.split(paths) ++ args, &Geared.Repo.migrate/4)
-      end,
-      "ecto.rollback": ["ecto.rollback #{paths}"],
-      "ecto.migrations": ["ecto.migrations #{paths}"]
-    ]
+      end
+    ] ++ cloud_paths(paths)
+  end
+
+  defp cloud_paths(""), do: []
+
+  defp cloud_paths(paths) do
+    ["ecto.rollback": ["ecto.rollback #{paths}"], "ecto.migrations": ["ecto.migrations #{paths}"]]
   end
 
   defp copy_notices(release) do

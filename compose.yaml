@@ -82,9 +82,9 @@ services:
         SELECT 'CREATE ROLE geared_runtime LOGIN'
           WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'geared_runtime') \gexec
         REVOKE ALL ON DATABASE geared FROM geared_runtime;
-        REVOKE ALL ON SCHEMA public FROM geared_runtime;
-        REVOKE ALL ON ALL TABLES IN SCHEMA public FROM geared_runtime;
-        REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM geared_runtime;
+        REVOKE ALL ON SCHEMA public, geared_demo FROM geared_runtime;
+        REVOKE ALL ON ALL TABLES IN SCHEMA public, geared_demo FROM geared_runtime;
+        REVOKE ALL ON ALL SEQUENCES IN SCHEMA public, geared_demo FROM geared_runtime;
         DO $$$$
         BEGIN
           IF EXISTS (
@@ -102,10 +102,12 @@ services:
         REVOKE CREATE, TEMPORARY ON DATABASE geared FROM PUBLIC;
         REVOKE CREATE ON SCHEMA public FROM PUBLIC;
         GRANT CONNECT ON DATABASE geared TO geared_runtime;
-        GRANT USAGE ON SCHEMA public TO geared_runtime;
-        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO geared_runtime;
+        REVOKE EXECUTE ON FUNCTION public.refresh_geared_demo() FROM PUBLIC;
+        GRANT USAGE ON SCHEMA public, geared_demo TO geared_runtime;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public, geared_demo TO geared_runtime;
+        GRANT TRUNCATE ON ALL TABLES IN SCHEMA geared_demo TO geared_runtime;
         REVOKE INSERT, UPDATE, DELETE ON schema_migrations FROM geared_runtime;
-        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO geared_runtime;
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public, geared_demo TO geared_runtime;
         SQL
 
   geared:

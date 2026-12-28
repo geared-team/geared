@@ -96,7 +96,7 @@ defmodule GearedWeb.Freshness do
 
   @doc "The newest pull request sync at `now`, and whether it is `late`."
   def pull_requests(now \\ DateTime.utc_now()) do
-    at = Geared.Outcomes.last_synced_at()
+    at = unless Geared.Tenant.id() == :demo, do: Geared.Outcomes.last_synced_at()
     %{at: at, late: late_pull_requests?(at, now)}
   end
 

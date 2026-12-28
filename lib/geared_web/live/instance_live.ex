@@ -131,6 +131,8 @@ defmodule GearedWeb.InstanceLive do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :community, @community)
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} current_path={~p"/settings"}>
       <.page_header>
@@ -140,6 +142,16 @@ defmodule GearedWeb.InstanceLive do
         </:line>
       </.page_header>
       <Layouts.settings_tabs active={if @sections == [], do: @live_action, else: :general} />
+      <p
+        :if={@community and @live_action == :general and @setup}
+        class="text-sm text-muted-foreground"
+      >
+        To preview reports before you connect an agent, <.link
+          id="preview-demo"
+          navigate={~p"/setup#setup-demo"}
+          class="font-medium text-accent-ink underline"
+        >explore sample data in Setup</.link>.
+      </p>
       <nav
         :if={@sections != []}
         aria-label="Instance"

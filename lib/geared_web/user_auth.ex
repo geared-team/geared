@@ -101,7 +101,12 @@ defmodule GearedWeb.UserAuth do
   Will reissue the session token if it is older than the configured age.
   """
   def fetch_current_scope_for_user(conn, _opts) do
-    fetch_scope(conn, get_session(conn))
+    conn = fetch_scope(conn, get_session(conn))
+
+    if get_session(conn, :demo) &&
+         !match?(%{role: "admin", user: %{}}, conn.assigns[:current_scope]),
+       do: delete_session(conn, :demo),
+       else: conn
   end
 
   if Application.compile_env(:geared, :cloud) do
@@ -297,6 +302,27 @@ defmodule GearedWeb.UserAuth do
   def on_mount(:mount_current_scope, params, session, socket) do
     with {:cont, socket} <- on_mount(:public_only, params, session, socket) do
       {:cont, mount_current_scope(socket, session)}
+    end
+  end
+
+  unless Application.compile_env(:geared, :cloud) do
+    def on_mount(:require_authenticated, _, %{"demo" => true} = session, socket) do
+      with {:cont, socket} <- mount_authenticated(socket, session) do
+        cond do
+          not match?(%{role: "admin"}, socket.assigns.current_scope.user) ->
+            {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/users/log-in")}
+
+          socket.view in [GearedWeb.SetupLive, GearedWeb.AccountLive] ->
+            {:halt,
+             socket
+             |> Phoenix.LiveView.put_flash(:info, "Exit the demo to open this page.")
+             |> Phoenix.LiveView.redirect(to: ~p"/")}
+
+          true ->
+            Geared.Tenant.select(:demo)
+            {:cont, Phoenix.Component.assign(socket, :current_scope, Accounts.Scope.demo())}
+        end
+      end
     end
   end
 

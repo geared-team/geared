@@ -97,7 +97,7 @@ defmodule Geared.Annotations do
   def scoped(annotation, false), do: %{annotation | team: nil}
 
   @doc "Whether the scope may add, change and remove annotations."
-  def can_manage?(%Scope{role: role}), do: role in ["admin", "lead"]
+  def can_manage?(%Scope{role: role, demo?: demo?}), do: role in ["admin", "lead"] and not demo?
 
   def change(annotation \\ %Annotation{}, attrs \\ %{}),
     do: Annotation.changeset(annotation, attrs)

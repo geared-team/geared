@@ -20,7 +20,14 @@ defmodule Geared.Repo do
     end
   else
     def migrate(repo, paths, :up, opts) do
-      Ecto.Migrator.run(repo, paths, :up, opts)
+      migrated = Ecto.Migrator.run(repo, paths, :up, opts)
+
+      # The first migration builds the sample tables. Rebuild them once after later upgrades.
+      if is_nil(opts[:prefix]) and Enum.any?(migrated, &(&1 > 20_261_228_201_111)) do
+        repo.query!("SELECT public.refresh_geared_demo()", [], timeout: :infinity)
+      end
+
+      migrated
     end
   end
 end

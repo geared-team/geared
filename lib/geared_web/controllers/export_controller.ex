@@ -36,7 +36,22 @@ defmodule GearedWeb.ExportController do
   @doc "The names of the tables that export."
   def tables, do: Map.keys(@tables)
 
-  def show(conn, %{"table" => name} = params) do
+  def show(conn, params) do
+    case {get_session(conn, :demo), params["sample"], conn.assigns.current_scope} do
+      {true, "1", %{user: %{role: "admin"}}} ->
+        Geared.Tenant.run(:demo, fn ->
+          export(assign(conn, :current_scope, Geared.Accounts.Scope.demo()), params)
+        end)
+
+      {nil, nil, _} ->
+        export(conn, params)
+
+      _ ->
+        send_resp(conn, :forbidden, "Reload the report before you export it.")
+    end
+  end
+
+  defp export(conn, %{"table" => name} = params) do
     with {:ok, {page, level, default}} <- Map.fetch(@tables, name),
          {:access, {:ok, access}} <-
            {:access, Geared.Accounts.analytics_filters(conn.assigns.current_scope, params, level)},

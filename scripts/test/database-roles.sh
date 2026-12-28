@@ -78,7 +78,9 @@ compose exec -T geared sh -ec '
   export PGUSER=geared_runtime PGHOST=db PGDATABASE=geared
   test "$(psql -XAtc "SELECT value FROM existing")" = 27
   psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO existing VALUES (1); UPDATE existing SET value=2 WHERE value=1; DELETE FROM existing WHERE value=2"
+  psql -X -v ON_ERROR_STOP=1 -c "BEGIN; INSERT INTO geared_demo.teams (name, inserted_at, updated_at) VALUES (current_user, now(), now()); SELECT geared_demo.reset_data(); ROLLBACK"
   for sql in "SET ROLE geared" "CREATE TABLE t(i int)" "CREATE TEMP TABLE t(i int)" \
+    "CREATE TABLE geared_demo.t(i int)" "ALTER TABLE geared_demo.teams ADD COLUMN n int" \
     "TRUNCATE existing" "DELETE FROM schema_migrations" "ALTER TABLE existing ADD COLUMN n int"; do
     if error=$(psql -X -v VERBOSITY=verbose -c "$sql" 2>&1); then exit 1; fi
     echo "$error" | grep -F 42501

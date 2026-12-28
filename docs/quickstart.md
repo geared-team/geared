@@ -6,10 +6,11 @@ For a public release, use the [single Compose file](releases.md#try-a-public-rel
 2. Run `docker compose exec -T geared bin/geared-server doctor --json`. Check that `ready` is true.
 3. Run `docker compose exec geared bin/setup`. Open the private link within 15 minutes.
 4. Create the administrator account. Set the time zone and raw data limit. An empty limit keeps all data.
-5. Open Setup and create a personal token. Use the displayed address for your server.
-6. Install the client with `brew install geared-team/tap/geared-cli`. Follow the instructions under Setup for secure token input.
-7. Restart the agents. Run `geared doctor` and start a session.
-8. Check Setup for the receipt. Check `geared status` on the device for pending events.
+5. Open **Setup**. To preview reports, select [**Explore demo**](demo.md). Select **Exit demo** to return.
+6. Create a personal token. Use the displayed address for your server.
+7. Install the client with `brew install geared-team/tap/geared-cli`. Follow the instructions under Setup for secure token input.
+8. Restart the agents. Run `geared doctor` and start a session.
+9. Check Setup for the receipt. Check `geared status` on the device for pending events.
 
 Run `docker compose down` to stop the trial. Keep the volumes for the next start.
 

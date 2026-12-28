@@ -205,6 +205,7 @@ defmodule Geared.Outcomes do
   """
   def status do
     cond do
+      Geared.Tenant.id() == :demo -> :ok
       not Geared.Integrations.github_configured?() -> :no_token
       not Repo.exists?(from e in Event, where: e.kind == "pull_request") -> :no_links
       true -> :ok

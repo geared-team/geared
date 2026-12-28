@@ -699,7 +699,7 @@ defmodule GearedWeb.DashboardLive do
           </.link>
           <.button
             id="cost-lines-export"
-            href={"/export/cost-lines?" <> URI.encode_query(Map.drop(@range.query, ~w(page split sort dir view)))}
+            href={Table.export_path("cost-lines", Map.drop(@range.query, ~w(split sort dir view)))}
           >
             <.icon name="hero-arrow-down-tray-micro" class="size-4" /> Export cost lines as CSV
           </.button>
