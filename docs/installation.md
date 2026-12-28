@@ -18,33 +18,30 @@ The default address is http://localhost:4000. Compose binds to loopback and keep
 
 Source builds omit the CLI by default. On macOS, run `brew install geared-team/tap/geared-cli`. Follow the instructions in Setup to connect the CLI to your server.
 
-Compose uses `compose.override.yaml` to build the checkout. To use an existing image, run `GEARED_IMAGE=your-image:tag docker compose -f compose.yaml up -d --wait`. Use the same file and project name for subsequent commands.
+To use a local image, run `GEARED_IMAGE=your-image:tag docker compose up -d --no-build --wait`. Pull the image first.
 
 ### HTTPS with Caddy
 
-Use this option on a server without a reverse proxy. Use Docker Compose v2.23 or later. The Caddy file removes the published application port. Only Caddy publishes TCP ports 80 and 443.
-
-1. Point the application hostname at the server.
+1. Point your hostname to the server.
 2. Allow inbound TCP connections on ports 80 and 443.
-3. Add these lines to `.env` in the project directory. Replace the example hostname.
+3. Replace the example hostname in the command below.
 
-   ```dotenv
-   COMPOSE_FILE=compose.yaml:compose.override.yaml:ops/caddy/compose.caddy.yaml
-   PHX_HOST=geared.example.com
-   ```
+```sh
+HOST=geared.company.com docker compose up -d --build --wait
+docker compose exec geared bin/setup
+```
 
-4. Run `docker compose up -d --build --wait`.
-5. Check `https://geared.example.com/readyz` for the response `ok`.
-6. For a new installation, run `docker compose exec geared bin/setup`.
-7. Open the private link and connect the first agent.
+For a downloaded release, omit `--build`. Repeat the same variables each time you run `docker compose up`. If your shell exports `HOST`, use `HOST=` for a local trial.
+
+Check that `https://geared.company.com/readyz` returns `ok`. Open the private setup link within 15 minutes.
 
 Caddy obtains and renews certificates for public domains. Keep the `caddy_data` volume across upgrades. Protect its private keys. Check `docker compose logs caddy` if certificate issuance fails.
 
-By default, agents use the application hostname. For a separate hostname, point a second DNS record at the server. Add `GEARED_INGEST_URL=https://ingest.example.com` to `.env` before startup. Use a different hostname without a path or port. Caddy accepts only POST requests to `/v1/logs`, `/v1/metrics`, `/v1/hooks` and `/v1/hooks/batch` on that hostname. Use the application hostname for sign-in and client downloads.
+By default, agents use the application hostname. For a separate hostname, point a second DNS record at the server. Add `GEARED_INGEST_URL=https://ingest.company.com` before `docker compose up` in the same command. Use a different hostname without a path or port. Caddy accepts only POST requests to `/v1/logs`, `/v1/metrics`, `/v1/hooks` and `/v1/hooks/batch` on that hostname. Use the application hostname for sign-in and client downloads.
 
 ### HTTPS with an existing proxy
 
-Omit `ops/caddy/compose.caddy.yaml` when Fly or another proxy manages TLS. Forward WebSocket connections. Set `PHX_HOST` to the public hostname. Set `PHX_URL_PORT` for a nonstandard public port. Use `GEARED_BIND` and `GEARED_PORT` to change the private listener. Keep the HTTP listener private. Geared sets secure cookies when the public address uses HTTPS.
+Leave `HOST` unset. Run `PHX_HOST=geared.company.com docker compose up -d --build --wait` from the checkout. Forward HTTP requests and WebSocket connections to `http://127.0.0.1:4000`. Set `PHX_URL_PORT` for a nonstandard public port. Use `GEARED_BIND` and `GEARED_PORT` to change the private listener. Keep the HTTP listener private. Geared sets secure cookies when the public address uses HTTPS.
 
 ### Configure the instance
 
@@ -55,7 +52,7 @@ Omit `ops/caddy/compose.caddy.yaml` when Fly or another proxy manages TLS. Forwa
 
 In Community, open **Settings > Instance** for [storage, backups, updates and network settings](operations.md#inspect-the-instance). Use the checklist in **Setup** to verify the first connection.
 
-Optional Community tools include [OpenID Connect](oidc.md), [team configuration](team-config.md), [historical imports](historical-import.md), the [analytics API](analytics-api.md) and [operational alerts](alerts.md). See the [Helm chart](../ops/helm/geared/README.md) for Kubernetes. Use one application replica. See the [two-node test results](replicas.md).
+Optional Community tools include [OpenID Connect](oidc.md), [team configuration](team-config.md), [historical imports](historical-import.md), the [analytics API](analytics-api.md) and [external monitoring](monitoring.md). Use one application replica. See the [two-node test results](replicas.md).
 
 Environment values take priority over saved values. The corresponding fields show which settings the operator manages.
 

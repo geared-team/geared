@@ -7,6 +7,8 @@ project=geared-roles-$(openssl rand -hex 8)
 root=$(mktemp -d)
 cat > "$root/test.yaml" <<'YAML'
 services:
+  caddy:
+    profiles: [disabled]
   geared:
     ports: !reset []
 networks:

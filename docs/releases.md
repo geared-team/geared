@@ -17,7 +17,7 @@ The file includes PostgreSQL and pins the application image by digest. The serve
 
 ## Verify and install a specific version
 
-Use a Linux AMD64 or ARM64 host with Docker Engine and Docker Compose that supports `!reset`. Install Bash, curl, GNU sha256sum and Cosign 3. Start in an empty directory.
+Use a Linux AMD64 or ARM64 host with Docker Engine and Docker Compose v2.23 or later. Install Bash, curl, GNU sha256sum and Cosign 3. Start in an empty directory.
 
 Get the release tag from a trusted source. Set `TAG` to the exact tag, including the initial `v`. Run these commands in Bash.
 
@@ -28,13 +28,13 @@ base="https://github.com/$repo/releases/download/${TAG:?Set TAG}"
 identity="https://github.com/$repo/.github/workflows/image.yml@refs/tags/$TAG"
 verify=(--certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com)
 for file in RELEASE-SHA256SUMS release.sigstore.json SHA256SUMS {amd64,arm64,hex}.cdx.json {amd64,arm64}.NOTICES.txt \
-  compose.yaml compose.caddy.yaml Caddyfile postgres-tls.sh client.json CHANGELOG.md releases.md; do
+  compose.yaml postgres-tls.sh client.json CHANGELOG.md releases.md; do
   curl -fsSL "$base/$file" -o "$file"
 done
 cosign verify-blob "${verify[@]}" --bundle release.sigstore.json RELEASE-SHA256SUMS
 sha256sum -c RELEASE-SHA256SUMS
 sha256sum -c SHA256SUMS
-image=$(sed -n 's/^    image: \(.*@sha256:.*\)$/\1/p' compose.yaml | sort -u)
+image=$(sed -n 's/^    image: \(ghcr\.io\/geared-team\/geared@sha256:.*\)$/\1/p' compose.yaml | sort -u)
 test "${image%@*}" = ghcr.io/geared-team/geared
 [[ ${image##*@} =~ ^sha256:[a-f0-9]{64}$ ]]
 cosign verify "${verify[@]}" "$image"
@@ -51,7 +51,7 @@ docker compose -p geared -f compose.yaml exec geared bin/setup
 
 Open the private setup link on the host. Create the administrator account. Make a token in Setup. Use the installer from this server. Send a test event and check its receipt in Setup.
 
-The release file includes `postgres-tls.sh`. The database uses the script at startup and for certificate renewal. The default listener accepts local connections only. For HTTPS, configure DNS and set `PHX_HOST` in a private `.env` file. Add `-f compose.caddy.yaml` after `-f compose.yaml` in every Compose command. Keep the application and database ports private.
+The release file includes `postgres-tls.sh`. The database uses the script at startup and for certificate renewal. The default listener accepts local connections only. For HTTPS, point your hostname to the server. Open TCP ports 80 and 443. Prefix each `docker compose up` command with `HOST=geared.company.com`, including upgrades. Replace the example hostname. Keep the application and database ports private.
 
 ## Upgrade
 

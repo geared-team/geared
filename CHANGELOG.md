@@ -9,7 +9,7 @@ Geared Community is a self-hosted dashboard for teams that use AI coding agents.
 - Use Docker Compose to run Geared and PostgreSQL on Linux AMD64 or ARM64. The release bundle pins the server image by digest.
 - Run `docker compose exec geared bin/setup` to create the first administrator. Open the private link within 15 minutes.
 - Connect a developer laptop from Setup. The release includes Geared CLI `0.6.2+eea4c76b17cf`, which reads tokens from standard input. Source builds omit the CLI by default.
-- Configure HTTPS and email before inviting your team. See the [installation guide](https://github.com/geared-team/geared/blob/v0.1.0/docs/quickstart.md).
+- Set `HOST` in the startup command to enable HTTPS with Caddy. Configure email before inviting your team. See the [installation guide](https://github.com/geared-team/geared/blob/v0.1.0/docs/quickstart.md).
 
 ### Operations and privacy
 
@@ -24,4 +24,3 @@ Geared Community is a self-hosted dashboard for teams that use AI coding agents.
 - Stop the services and back up the `db`, `db_password` and `data` volumes together. To roll back, restore the backup with its matching release files. Geared does not reverse migrations.
 - Compose runs migrations in the `migrate` service. Use that service for restores. The bundled database replaces the original default administrator password on upgrade.
 - The bundled PostgreSQL server requires TLS. The release Compose file includes the certificate renewal script. Source builds need `postgres-tls.sh` beside the Compose file.
-- The Helm chart uses separate temporary volumes for migrations and the server. Both containers use read-only root filesystems.

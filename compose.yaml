@@ -1,5 +1,5 @@
-# Run docker compose up -d and open http://localhost:4000.
-# Use a private listener behind a TLS proxy for a team.
+# Local: docker compose up -d
+# HTTPS: HOST=geared.company.com docker compose up -d
 services:
   db:
     image: postgres:17
@@ -55,6 +55,7 @@ services:
       retries: 30
 
   migrate:
+    pull_policy: never
     image: ${GEARED_IMAGE:-geared:local}
     depends_on:
       db:
@@ -108,7 +109,7 @@ services:
         SQL
 
   geared:
-    # To run your own build: docker build -t georgeguimaraes/geared .
+    build: .
     image: ${GEARED_IMAGE:-geared:local}
     restart: unless-stopped
     depends_on:
@@ -135,10 +136,10 @@ services:
       GEARED_BACKUP_DIR: ${GEARED_BACKUP_DIR:-/var/lib/geared/backups}
       GEARED_INSTANCE_NAME: ${GEARED_INSTANCE_NAME:-}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:-}
-      PHX_HOST: ${PHX_HOST:-}
-      PHX_URL_PORT: ${PHX_URL_PORT:-}
+      PHX_HOST: ${HOST:-${PHX_HOST:-}}
+      PHX_URL_PORT: ${PHX_URL_PORT:-${HOST:+443}}
       GEARED_PORT: ${GEARED_PORT:-4000}
-      PHX_URL_SCHEME: ${PHX_URL_SCHEME:-}
+      PHX_URL_SCHEME: ${PHX_URL_SCHEME:-${HOST:+https}}
       GEARED_TIMEZONE: ${GEARED_TIMEZONE:-}
       GEARED_OIDC_ISSUER: ${GEARED_OIDC_ISSUER:-}
       GEARED_OIDC_CLIENT_ID: ${GEARED_OIDC_CLIENT_ID:-}
@@ -161,7 +162,52 @@ services:
       retries: 4
     command: ["/app/bin/server"]
 
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    # Compose reads 0 without HOST and 01 (one replica) with HOST.
+    deploy:
+      replicas: 0${HOST:+1}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        exec caddy run --adapter caddyfile --config - <<'CADDY'
+        {$$PHX_HOST} {$$GEARED_INGEST_URL} {
+          header ?Strict-Transport-Security "max-age=31536000"
+
+          @app host {$$PHX_HOST}
+          handle @app {
+            reverse_proxy geared:4000
+          }
+
+          @ingest {
+            method POST
+            path /v1/logs /v1/metrics /v1/hooks /v1/hooks/batch
+          }
+          handle @ingest {
+            reverse_proxy geared:4000
+          }
+
+          respond 404
+        }
+        CADDY
+    depends_on:
+      geared:
+        condition: service_healthy
+    environment:
+      PHX_HOST: ${HOST:-}
+      GEARED_INGEST_URL: ${GEARED_INGEST_URL:-}
+    ports:
+      - "${CADDY_BIND:-0.0.0.0}:80:80"
+      - "${CADDY_BIND:-0.0.0.0}:443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
 volumes:
+  caddy_data:
+  caddy_config:
   db:
   data:
   db_password:

@@ -1,5 +1,0 @@
-apiVersion: v2
-name: geared
-description: A single Geared Community instance with external PostgreSQL
-type: application
-version: 0.1.0

@@ -29,6 +29,8 @@ if [[ -x /Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose 
 fi
 cat > "$root/test.yaml" <<'YAML'
 services:
+  caddy:
+    profiles: [disabled]
   db:
     healthcheck:
       interval: 2s

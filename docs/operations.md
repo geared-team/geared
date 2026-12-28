@@ -17,7 +17,7 @@ Open **Settings > System health** for the latest receipts, pending rollups, data
 
 The database TLS row shows the app setting and the protocol that PostgreSQL reports for the current connection. A proxy can use different settings on each connection. The role row checks superuser status and permission to create objects in the public schema. These checks do not list all grants.
 
-The SMTP indicator shows the configuration state. The scheduled GitHub indicator resets on restart. The maintenance history keeps completed results across restarts. See [monitoring](monitoring.md) for alerts and disk estimates. The TLS indicator reads the validity dates of a public certificate from `GEARED_TLS_CERT_FILE`. Mount only the public certificate, without its private key. Check certificates on Fly or Caddy separately if the file is unavailable. A date check cannot verify the certificate that a remote client receives.
+The SMTP indicator shows the configuration state. The scheduled GitHub indicator resets on restart. The maintenance history keeps completed results across restarts. See [monitoring](monitoring.md) for metrics and disk estimates. The TLS indicator reads the validity dates of a public certificate from `GEARED_TLS_CERT_FILE`. Mount only the public certificate, without its private key. Check certificates on Fly or Caddy separately if the file is unavailable. A date check cannot verify the certificate that a remote client receives.
 
 ## Limit login requests
 

@@ -7,6 +7,8 @@ image=${2:?Specify the image}
 mkdir "$dest"
 # A downloaded Compose file must start without a source checkout or a host script.
 awk -v image="$image" '
+  /^    build: [.]$/ { builds++; next }
+  /^    pull_policy: never$/ { policies++; next }
   /^    image: .*GEARED_IMAGE/ { print "    image: " image; images++; next }
   /^      - [.]\/ops\/postgres\/postgres-tls[.]sh:/ { mounts++; next }
   /^        generate_password[(][)]/ {
@@ -19,10 +21,9 @@ awk -v image="$image" '
     print "        GEARED_TLS"
   }
   { print }
-  END { if (images != 2 || mounts != 1 || !lines) exit 1 }
+  END { if (builds != 1 || policies != 1 || images != 2 || mounts != 1 || !lines) exit 1 }
 ' compose.yaml > "$dest/compose.yaml"
-sed 's|[.]/ops/caddy/Caddyfile:|./Caddyfile:|' ops/caddy/compose.caddy.yaml > "$dest/compose.caddy.yaml"
-cp ops/caddy/Caddyfile ops/postgres/postgres-tls.sh CHANGELOG.md docs/releases.md "$dest"
+cp ops/postgres/postgres-tls.sh CHANGELOG.md docs/releases.md "$dest"
 if [[ -f priv/client/latest.json ]]; then
   cp priv/client/latest.json "$dest/client.json"
 else

@@ -6,7 +6,7 @@ image=${1:?Specify the expected image digest reference}
 [[ $image =~ ^ghcr\.io/geared-team/geared@sha256:[a-f0-9]{64}$ ]]
 boms=(amd64.cdx.json arm64.cdx.json hex.cdx.json)
 sha256sum SHA256SUMS "${boms[@]}" {amd64,arm64}.NOTICES.txt | sort | diff -u <(sort RELEASE-SHA256SUMS) -
-sha256sum compose.yaml compose.caddy.yaml Caddyfile postgres-tls.sh client.json CHANGELOG.md releases.md |
+sha256sum compose.yaml postgres-tls.sh client.json CHANGELOG.md releases.md |
   sort | diff -u <(sort SHA256SUMS) -
 for file in "${boms[@]}"; do
   jq -e '.bomFormat == "CycloneDX" and (.components | type == "array" and length > 0)' "$file" >/dev/null
@@ -21,6 +21,7 @@ for arch in amd64 arm64; do
     ($cli[0].targets | map_values(.sha256))
   ' "$arch.cdx.json" >/dev/null
 done
-docker compose -f compose.yaml config --format json |
-  jq -e --arg image "$image" '.services | .geared.image == $image and .migrate.image == $image' >/dev/null
-PHX_HOST=example.invalid docker compose -f compose.yaml -f compose.caddy.yaml config -q
+HOST= docker compose -f compose.yaml config --format json |
+  jq -e --arg image "$image" '.services | .geared.image == $image and .migrate.image == $image and .caddy.deploy.replicas == 0' >/dev/null
+HOST=geared.example.com docker compose -f compose.yaml config --format json |
+  jq -e '.services | .caddy.deploy.replicas == 1 and .geared.environment.PHX_HOST == "geared.example.com" and (.geared | has("build") | not)' >/dev/null

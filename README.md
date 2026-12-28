@@ -58,6 +58,8 @@ docker compose exec geared bin/setup
 
 Open the private link from the last command within 15 minutes. Create your admin account. The local dashboard runs at [localhost:4000](http://localhost:4000).
 
+For [HTTPS with Caddy](docs/installation.md#https-with-caddy), run `HOST=geared.company.com docker compose up -d --build --wait` with your hostname.
+
 ### Connect your first agent
 
 <a href="https://geared.team/agents#claude-code"><img src="docs/images/claudecode.svg" width="20" alt=""> Claude Code</a> · <a href="https://geared.team/agents#codex"><img src="docs/images/codex.svg" width="20" alt=""> Codex</a> · <a href="https://geared.team/agents#gemini-cli"><img src="docs/images/geminicli.svg" width="20" alt=""> Gemini CLI</a> · <a href="https://geared.team/agents#cursor"><img src="docs/images/cursor.svg" width="20" alt=""> Cursor</a> · <a href="https://geared.team/agents#opencode"><img src="docs/images/opencode.svg" width="20" alt=""> OpenCode</a>

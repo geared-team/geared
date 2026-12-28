@@ -11,7 +11,7 @@ gh release download "$TAG" --repo "$repo"
 cosign verify-blob "${verify[@]}" --bundle release.sigstore.json RELEASE-SHA256SUMS
 sha256sum -c RELEASE-SHA256SUMS
 sha256sum -c SHA256SUMS
-image=$(sed -n 's/^    image: \(.*@sha256:.*\)$/\1/p' compose.yaml | sort -u)
+image=$(sed -n 's/^    image: \(ghcr\.io\/geared-team\/geared@sha256:.*\)$/\1/p' compose.yaml | sort -u)
 test "${image%@*}" = ghcr.io/geared-team/geared
 [[ ${image##*@} =~ ^sha256:[a-f0-9]{64}$ ]]
 cosign verify "${verify[@]}" "$image"

@@ -3,9 +3,8 @@ set -euo pipefail
 
 case "${1:-}" in
   fs)
-    # The chart requires a hostname and a digest before Trivy can render it.
-    args=(fs --helm-set-string "host=geared.example.com,image=ghcr.io/geared-team/geared@sha256:$(printf '%064d' 0)" .)
-    expected=(Dockerfile ops/helm/geared/templates/deployment.yaml ops/helm/geared/templates/service.yaml)
+    args=(fs .)
+    expected=(Dockerfile)
     ;;
   image)
     image=${2:?Specify a local image}
