@@ -242,7 +242,7 @@ defmodule Geared.Ingest.Normalize do
 
   # Claude Code logs `skill_activated` when the Skill tool or a slash command
   # runs a skill. A slash command reports the folder name of a skill, the
-  # Skill tool its front matter name (seen in the capture in
+  # Skill tool its front matter name (see the example in
   # test/support/fixtures/claude_skill_logs.json).
   defp event_kind("claude_code.skill_activated", a) do
     {"skill", compact(%{"skill" => skill_name(a["skill.name"]), "prompt_id" => a["prompt.id"]})}
@@ -267,7 +267,7 @@ defmodule Geared.Ingest.Normalize do
   # the characters of the server part of a tool name (`mcp_name/2`), and
   # Claude Code sends it only with OTEL_LOG_TOOL_DETAILS=1. Geared keeps
   # `error_code` and drops `error`, which is free text.
-  # test/support/fixtures/claude_mcp_capture.json is a real capture.
+  # test/support/fixtures/claude_mcp_capture.json shows a synthetic example.
   defp event_kind("claude_code.mcp_server_connection", a) do
     server = a["server_name"]
 
@@ -385,7 +385,7 @@ defmodule Geared.Ingest.Normalize do
   The server and the tool keep letters, digits, `_` and `-`, and the other
   characters become `_`, as Claude Code does, so the names of the hooks
   and of OpenTelemetry match. test/support/fixtures/claude_mcp_capture.json
-  is a real capture of Claude Code 2.1.335 with both names.
+  shows both names for Claude Code 2.1.335.
   """
   def tool_name(a) do
     with json when is_binary(json) <- a["tool_parameters"],
@@ -412,7 +412,7 @@ defmodule Geared.Ingest.Normalize do
 
   # The name of a skill that the Skill tool loaded, from `tool_parameters`,
   # which Claude Code sends with OTEL_LOG_TOOL_DETAILS=1. The key is
-  # `skill_name` in the Claude Code monitoring docs and in a real capture
+  # `skill_name` in the Claude Code monitoring docs and in the synthetic example
   # (test/support/fixtures/claude_skill_logs.json).
   defp skill(%{"tool_name" => "Skill"} = a) do
     with json when is_binary(json) <- a["tool_parameters"],

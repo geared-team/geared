@@ -482,7 +482,7 @@ The rules:
 Claude Code reports a run of a skill in three ways. Geared reads all three and counts a session once for each skill:
 
 - The `skill_activated` event, with `skill.name`. Claude Code sends it for the Skill tool and for a slash command.
-- A `tool_result` of the Skill tool, with `skill_name` in `tool_parameters`. The key comes from the Claude Code monitoring documentation and from a real capture of Claude Code 2.1.332 in `test/support/fixtures/claude_skill_logs.json`.
+- A `tool_result` of the Skill tool, with `skill_name` in `tool_parameters`. The Claude Code monitoring documentation describes this key. See the synthetic example in `test/support/fixtures/claude_skill_logs.json`.
 - A prompt with `command_source` `custom` and a `command_name`, for a slash command. A command of `.claude/commands` has the same source, so a command counts only when a skill list has its name.
 
 Without `OTEL_LOG_TOOL_DETAILS=1`, Claude Code sends a placeholder (`custom_skill`) instead of the name of a skill of a person, a project or a plugin. The page counts these runs as runs without a name. A slash command with the placeholder `custom` does not count, because it can be a command that is not a skill.
@@ -540,7 +540,7 @@ Geared marks each session as interactive (a person works in it) or autonomous (a
    - Cursor sends `is_background_agent` `true` in its session hooks for a background agent.
 3. Without a signal, the session is interactive.
 
-Geared reads the mode from the stored attributes, so the rule also works for rows that arrived earlier. The signals come from real captures of Claude Code 2.1.332 and Codex 0.171.0 in `test/support/fixtures`.
+Geared reads the mode from the stored attributes, so the rule also works for rows that arrived earlier. Synthetic examples show the signals for Claude Code 2.1.332 and Codex 0.171.0 in `test/support/fixtures`.
 
 Limits:
 
@@ -1064,7 +1064,7 @@ Old links still work: `/review` opens Home, `/usage` opens Spend, `/people` open
 
 ## Tests
 
-The tests use no stubs, fakes or mocks. The decisions are in functions that the tests call with real data: rows in Postgres, real files, responses that were recorded from the public GitHub API (in `test/support/fixtures/github`) and real Slack response shapes. Only a thin network layer talks to GitHub, Slack or the Geared server, and the external tests below cover it.
+The tests use Postgres, synthetic telemetry, Slack response formats and recorded public GitHub responses in `test/support/fixtures/github`. Only a thin network layer talks to GitHub, Slack or the Geared server, and the external tests below cover it.
 
 - **Server:** Run `mix test` to test Community and Cloud in sequence. Use `mix test.community` or `mix test.cloud` to test one edition. Cloud also runs the tests in `cloud/test/`.
 - **Client:** run `cargo test` in a clone of geared-team/geared-cli. The tests use a temporary queue folder and a closed port for a server that is down.
