@@ -6,7 +6,7 @@ defmodule GearedWeb.Metrics do
   - `name` and `base`: the label says both, for example "Human time: time
     people spent with agents, counted once when two sessions run at the
     same time". The name and the base use plain words, not jargon (rule 10
-    of `docs/vision.md`). `short` is the base for a table header.
+    of `docs/archive/vision.md`). `short` is the base for a table header.
   - `format`: the one formatter of the value. A value that Geared cannot
     know, such as a ratio with a base of 0, is nil and shows "–".
   - `direction`: `:up` when a rise is better, `:down` when a fall is

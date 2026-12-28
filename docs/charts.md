@@ -18,7 +18,7 @@ Geared follows the spend, the agent pull requests and the human hours of a perio
 
 Geared splits all spend of the period in dollars (`Geared.Analytics.CostFlow`) by:
 
-1. The work type (code, research, operations, reading or chat), the team and the agent. A split by thread is not there, because it made the query about twice as slow (see `docs/rollups.md`).
+1. The work type (code, research, operations, reading or chat), the team and the agent. A split by thread is not there, because it made the query about twice as slow (see `docs/research/rollups.md`).
 2. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
 
 "Spend that never reached main" is the waste. Waste needs the intent to write code:

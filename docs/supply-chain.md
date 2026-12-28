@@ -44,9 +44,25 @@ done
 
 The Community build checks the release manifest against the installed applications. It checks browser inputs against reviewed sources and license files. The image check compares the Trivy package list with the Debian package database.
 
-Review any new terms before changing the license lists or checksums. For Debian, compare the changed copyright file with the previous text in `/usr/share/doc/<package>/copyright`. Update `scripts/debian-copyright.sha256` after review. Check the [distribution review](distribution-review.md) for separate source and attribution requirements.
+Review any new terms before changing the license lists or checksums. For Debian, compare the changed copyright file with the previous text in `/usr/share/doc/<package>/copyright`. Update `scripts/debian-copyright.sha256` after review.
 
 Use Geared CLI 0.6.2 or later. Verify its signature and checksums with the CLI release instructions. Pin its version and manifest checksum in `.github/client.json`. The downloader rejects builds without inventory and notice checksums. The server installer verifies the notices and saves them in `~/.local/share/geared/NOTICES.txt`.
+
+## Review the distribution
+
+Review the files that recipients receive. A package inventory alone cannot show whether recipients have the required notices and source access.
+
+1. Record the version, first publication date, signed image digests and CLI version. Check the [edition licenses](editions.md#build-and-license).
+2. Inspect both signed Community images. Check the server license, notices and CLI license. Confirm that neither image contains compiled Cloud modules or Cloud migrations.
+3. Compare the server notices with the exact Erlang, Elixir and Hex sources. Check license text in README files and separate data notices. Include the Dayoff data terms and the IDNA, Telemetry and Telemetry Poller credits.
+4. Check the browser notices for Phoenix, Phoenix HTML, LiveView, Heroicons, Topbar and Tailwind. Keep the font notices with the distributed fonts.
+5. Match each Debian binary to its source package and version. Verify that recipients can obtain the corresponding source for the shipped versions. Include Bash, Coreutils and glibc in the review.
+6. Check all four CLI builds against the pinned manifest. Check notices for certificate data and binary dependencies. Verify the notices for direct downloads, Homebrew and the server installer separately.
+7. Verify the signed checksums and platform inventories with the procedures above. Record the evidence for each architecture. Review unresolved license and source questions with counsel before publication.
+
+The [December distribution review](archive/distribution-review.md) records the package list, missing notices and later local checks. It did not verify both signed release images.
+
+Repository visibility requires a separate decision. A Community image excludes Cloud code, but a source archive can still contain it. Review the [publication record](archive/publication-review.md) for earlier Git objects, workflow logs and artifacts. Get the repository owner's approval before changing visibility.
 
 ## Configure publication
 

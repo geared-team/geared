@@ -4,7 +4,7 @@ Read [SECURITY.md](SECURITY.md) before reporting a security issue. Use synthetic
 
 ## Contributor License Agreement
 
-Read the [Geared Contributor License Agreement](CLA.md) before you submit a contribution. By submitting a contribution, you agree to its terms. You keep your rights and allow Geared to use and sublicense your work, including in commercial products.
+Read the [Geared Contributor License Agreement](docs/legal/CLA.md) before you submit a contribution. By submitting a contribution, you agree to its terms. You keep your rights and allow Geared to use and sublicense your work, including in commercial products.
 
 Check the agreement box in the pull request. Each additional contributor must confirm the same version in a separate comment from their own account. If you submit work for an organization, name it and confirm your authority to represent it.
 
@@ -19,7 +19,7 @@ When you change the agreement, give it a new version and update the pull request
 
 ## Run the application
 
-1. Install Elixir, Erlang and PostgreSQL. See [CI](.github/workflows/ci.yml) for the tested versions.
+1. Install [Elixir, Erlang and PostgreSQL](docs/development.md#run-geared-with-elixir). See [CI](.github/workflows/ci.yml) for the tested versions.
 2. Run `mix setup`.
 3. Run `mix phx.server`.
 4. Open http://localhost:4000.

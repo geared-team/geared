@@ -17,7 +17,7 @@ defmodule Geared.Analytics.Trim do
 
   The `detail` of a finding has at most two sentences. A longer note is in
   `more`, else nil, and the pages show it behind a detail (rule 10 of
-  `docs/vision.md`).
+  `docs/archive/vision.md`).
 
   Every link to data opens the period, the team and the person of the
   filters (`view/4`). For a person, a finding opens a page that filters by

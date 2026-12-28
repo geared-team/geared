@@ -1,6 +1,6 @@
 defmodule GearedWeb.PageAnswer do
   @moduledoc """
-  The answer of a page, step 2 of the page anatomy in `docs/vision.md`:
+  The answer of a page, step 2 of the page anatomy in `docs/archive/vision.md`:
   one sentence with the headline number, its change and its base, then one
   freshness line for the whole page. The words of the window and of the
   change come from here and from `GearedWeb.Metrics.change_words/4`, so

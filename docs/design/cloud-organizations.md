@@ -95,9 +95,9 @@ mix phx.server
 
 Run the bootstrap command once. The reviewer address is optional. Geared stores grants in `cloud_operators`. Each operator must sign in with a confirmed account that matches the grant. Managers can grant and revoke access at `/operator/operators`.
 
-Open `/operator/requests` to approve or decline a request. Send an invitation after approval. The link expires after 48 hours. Resending an invitation invalidates the previous link.
+Open `/operator/requests` to review a request. Select **Approve and invite** to send an owner invitation. The link expires after 48 hours. Resending an invitation invalidates the previous link.
 
-Acceptance creates the organization and its owner. The Dockerfile still builds Community. The Cloud changes require a separate deployment.
+Acceptance creates the organization and its owner. The Dockerfile defaults to Community. The [Fly configuration](../../cloud/deploy/fly.toml) selects Cloud at build time.
 
 ### Invite a member
 
@@ -124,25 +124,19 @@ mix test test/geared_web/edition_test.exs:4 --seed 33
 mix test.cloud cloud/test/operators_live_test.exs
 ```
 
-The `mix precommit` command runs both editions. CI runs one job per edition. Run `scripts/test-editions.sh` to compare the packaged modules and migrations.
+The `mix precommit` command runs both editions. CI runs one job per edition. Run `scripts/test/editions.sh` to compare the packaged modules and migrations.
 
-## Planned approval and identity flow
+## Sign-in and invitation checks
 
-1. The operator selects a Cloud request and checks the organization name and intended owner. Keep Loops as the source of marketing consent. Record the access decision in Geared.
-2. The operator approves or declines the request. Approval reserves the URL name and creates one pending organization. Use a unique request key so retries cannot create duplicates.
-3. Create the matching WorkOS organization and record its ID. Verify that automatic domain membership and automatic SSO provisioning are off before issuing an invitation.
-4. Send one invitation to the owner. Record the provider invitation ID and local expiration. Resending invalidates the previous grant. Support revocation and failed delivery.
-5. Verify the callback, invitation, organization, provider identity and exact verified recipient. Check the role from the original grant. Atomically consume the grant and activate the owner and organization. A mismatch grants no local access.
-6. The owner connects GitHub, creates teams and issues a token. Show the first received event, last successful sync and any missing permissions.
-7. Owners and admins can invite members to their own organization within the beta limit. Only Geared operators can approve another organization.
+The hosted service uses WorkOS AuthKit. Follow the [Cloud authentication guide](../../cloud/README.md) for configuration and the waitlist. Geared stores memberships and roles. A WorkOS invitation alone cannot grant access.
 
-Use WorkOS AuthKit in Cloud for Google login and invitation delivery if the prototype passes. Keep application roles and access decisions in Geared. Disable public signup. A provider membership alone cannot activate a local grant. Resolve one provider organization per customer. Bind each callback to the original browser request and intended organization.
+Geared checks the browser request and the verified recipient address before it accepts an invitation. Revocation in Geared blocks acceptance even if the provider still accepts the link. When WorkOS is configured, the local login routes do not provide a fallback.
 
-Test an existing user joining a second organization, two simultaneous tabs, a forwarded corporate invitation, expired grants and revoked sessions. Reconcile provider events with local state. Verify event authenticity, deduplicate, tolerate reordering and reconcile missed removals. Revoke local sessions and disconnect affected LiveViews on removal. A provider outage must not enable a fallback login.
+Test an existing user joining a second organization, two simultaneous tabs, a forwarded invitation and a revoked invitation. Check that a failed sign-in grants no access.
 
-If the prototype fails, use the current magic links with local invitation checks for the beta. Defer enterprise single sign-on and directory provisioning until a customer needs them. Price those connections separately.
+## Operator console design goals
 
-## Planned operator console
+The following table includes proposed controls. See [organization management](#organization-management) for the controls that managers can use today.
 
 Require individual staff accounts, multifactor authentication and a separate permission check. Record staff actions. Avoid default impersonation.
 

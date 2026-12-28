@@ -332,7 +332,7 @@ defmodule GearedWeb.CoreComponents do
 
   @doc """
   Renders the long explanation of a card behind a native `<details>`, so
-  the card shows only its short lines (rule 10 of `docs/vision.md`).
+  the card shows only its short lines (rule 10 of `docs/archive/vision.md`).
   """
   attr :id, :string, default: nil
   attr :summary, :string, default: "How is this counted?"

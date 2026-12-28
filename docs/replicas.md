@@ -7,13 +7,13 @@ Keep one application replica in the bundled Compose installation. Two connected 
 Use Bash, OpenSSL and a local Docker engine. Run the script from the repository root.
 
 ```sh
-scripts/test-replicas.sh
+scripts/test/replicas.sh
 ```
 
 The script builds the Community image from the checkout. To skip the build, supply a current local Community image.
 
 ```sh
-GEARED_REPLICA_IMAGE=geared:local scripts/test-replicas.sh
+GEARED_REPLICA_IMAGE=geared:local scripts/test/replicas.sh
 ```
 
 The build and image pulls can require network access. The test creates an internal Docker network and a PostgreSQL 17 database in memory. It runs migrations once. It publishes no ports and mounts no host files or installation volumes. It generates a new application key and Erlang cookie for each run. It removes the containers and network on exit.

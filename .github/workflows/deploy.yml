@@ -42,6 +42,6 @@ jobs:
           jq -e '.forced == false and .deleted == false' "$GITHUB_EVENT_PATH"
           gh api "repos/$GITHUB_REPOSITORY/commits/main" |
             jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and .commit.verification.verified == true'
-      - run: '"$RUNNER_TEMP/flyctl" deploy --remote-only'
+      - run: '"$RUNNER_TEMP/flyctl" deploy --config cloud/deploy/fly.toml --remote-only'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

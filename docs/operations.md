@@ -80,7 +80,7 @@ Start the restored server only after you isolate its network and check its setti
 
 ## Bundled PostgreSQL TLS
 
-Source builds need `postgres-tls.sh` beside `compose.yaml`. The release file includes the script. The database runs this script as root. Restrict write access to the deployment directory.
+Source builds use `ops/postgres/postgres-tls.sh`. The release file includes the script. The database runs this script as root. Restrict write access to the deployment directory.
 
 Compose creates a private certificate authority (CA) on first use. PostgreSQL rejects unencrypted TCP connections. The app, migrations, backups and restores verify the CA and the name `db`. Local PostgreSQL administration can still use a Unix socket.
 
@@ -129,3 +129,15 @@ The backup command records its duration next to the archive. The verification co
 Set `GEARED_BACKUP_METRICS_FILE` on the backup host to write `offsite.prom`. Set `GEARED_RESTORE_METRICS_FILE` on the recovery host to write `restore.prom`. The scripts update each report only after success.
 
 Copy only the two timestamp files to a dedicated directory on the application host. Mount the directory read-only on the Geared container. Set `GEARED_BACKUP_REPORT_DIR` to the path inside the container. The default is the backup directory. Keep the recovery key and backup storage separate from the application host.
+
+## Suggested operating schedule
+
+| When | Operator check | Expected result |
+|---|---|---|
+| Continuously | Watch readiness, error rates, buffer pressure, disk capacity and job lag. | Alerts identify the failing service. Quiet teams do not trigger outage alerts by themselves. |
+| Daily | Check backup age, retention runs, PostgreSQL growth and failed integrations. | The latest backup meets the agreed recovery point. Failed jobs have a reason and a retry procedure. |
+| Weekly | Review inactive clients, rejected events, database maintenance and pending security updates. | Each exception has an owner. PostgreSQL autovacuum keeps up with deletes. |
+| Monthly and before major upgrades | Restore to a separate host and time the process. Review privileged accounts and active tokens. | Recovery meets the agreed time limit. Disabled users cannot log in or send new events. |
+| Each release | Publish change notes, supported CLI versions, image digests and migration instructions. | An operator can upgrade or recover without repository access. |
+
+See [PostgreSQL backup methods](https://www.postgresql.org/docs/current/backup.html) and [GitLab restore prerequisites](https://docs.gitlab.com/administration/backup_restore/restore_gitlab/).

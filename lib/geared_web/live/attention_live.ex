@@ -1,7 +1,7 @@
 defmodule GearedWeb.AttentionLive do
   @moduledoc """
   Where do people spend their time with the agents? The page follows the page anatomy of
-  `docs/vision.md`: the human time with its change, the flow of the human
+  `docs/archive/vision.md`: the human time with its change, the flow of the human
   hours (`Geared.Analytics.AttentionFlow`), the prompts and waits
   (`Geared.Analytics.Attention`), and the agent work of each person as the
   rows. A member sees no row of another person.

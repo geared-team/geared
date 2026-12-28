@@ -15,7 +15,7 @@ services:
       - db_ca:/run/geared-ca
       - db_tls:/run/geared-tls
       - db_trust:/run/geared-trust
-      - ./postgres-tls.sh:/postgres-tls.sh:ro
+      - ./ops/postgres/postgres-tls.sh:/postgres-tls.sh:ro
     entrypoint:
       - /bin/sh
       - -ec

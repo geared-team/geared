@@ -22,7 +22,7 @@ Use Ecto schemas and changesets for records. Use `Ecto.Query` for filters, joins
 
 Use a small Ecto fragment for a PostgreSQL expression when necessary. Bind values as parameters. Keep SQL for operations that require PostgreSQL features such as transaction settings and table locks.
 
-Existing rollup reports use `Geared.Rollups.all/5`. The query combines stored aggregates with raw rows at the window boundaries and pending changes. Preserve these rules and the access checks when you replace a report. A query on the aggregate table alone can omit recent activity.
+Existing rollup reports use `Geared.Rollups.all/5`. The query uses raw events for partial hours and invalidated sessions. Other pending changes can leave complete hours at their last totals. See [how Geared updates reports](../rollups.md). Preserve these rules and the access checks when you replace a report. A query on the aggregate table alone can omit recent activity.
 
 ## Verify a change
 

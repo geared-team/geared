@@ -8,10 +8,10 @@ mkdir "$dest"
 # A downloaded Compose file must start without a source checkout or a host script.
 awk -v image="$image" '
   /^    image: .*GEARED_IMAGE/ { print "    image: " image; images++; next }
-  /^      - [.]\/postgres-tls[.]sh:/ { mounts++; next }
+  /^      - [.]\/ops\/postgres\/postgres-tls[.]sh:/ { mounts++; next }
   /^        generate_password[(][)]/ {
     print "        cat > /postgres-tls.sh <<\047GEARED_TLS\047"
-    while ((getline line < "postgres-tls.sh") > 0) {
+    while ((getline line < "ops/postgres/postgres-tls.sh") > 0) {
       gsub(/[$]/, "$$", line)
       print "        " line
       lines++
@@ -21,7 +21,8 @@ awk -v image="$image" '
   { print }
   END { if (images != 2 || mounts != 1 || !lines) exit 1 }
 ' compose.yaml > "$dest/compose.yaml"
-cp compose.caddy.yaml Caddyfile postgres-tls.sh CHANGELOG.md docs/releases.md "$dest"
+sed 's|[.]/ops/caddy/Caddyfile:|./Caddyfile:|' ops/caddy/compose.caddy.yaml > "$dest/compose.caddy.yaml"
+cp ops/caddy/Caddyfile ops/postgres/postgres-tls.sh CHANGELOG.md docs/releases.md "$dest"
 if [[ -f priv/client/latest.json ]]; then
   cp priv/client/latest.json "$dest/client.json"
 else

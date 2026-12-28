@@ -838,7 +838,7 @@ defmodule GearedWeb.Layouts do
     """
   end
 
-  # The pages, grouped by the step of the loop in `docs/vision.md`. Each
+  # The pages, grouped by the step of the loop in `docs/archive/vision.md`. Each
   # group is a branch of the tree and each page is a leaf. Home and
   # Delivery are above the groups (`@nav_top`). The practices page is for
   # admins and leads (`GearedWeb.UserAuth`).
@@ -865,7 +865,7 @@ defmodule GearedWeb.Layouts do
   end
 
   # The Workspace pages that are forms, not answers to a question. They do
-  # not follow the page anatomy of `docs/vision.md`.
+  # not follow the page anatomy of `docs/archive/vision.md`.
   @forms ~w(/setup /settings /admin /o /operator/requests /operator/organizations /operator/operators)
 
   @doc """

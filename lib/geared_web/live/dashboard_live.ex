@@ -1,7 +1,7 @@
 defmodule GearedWeb.DashboardLive do
   @moduledoc """
   The spend page at `/spend`: what do we spend, and do we stay in budget?
-  It follows the page anatomy of `docs/vision.md`:
+  It follows the page anatomy of `docs/archive/vision.md`:
 
   1. The question, as the title.
   2. The answer: the spend with its change, and the forecast of the month

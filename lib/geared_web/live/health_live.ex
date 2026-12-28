@@ -1,7 +1,7 @@
 defmodule GearedWeb.HealthLive do
   @moduledoc """
   The data health page answers one question: can we trust the numbers?
-  It follows the page anatomy of `docs/vision.md`:
+  It follows the page anatomy of `docs/archive/vision.md`:
 
   1. The question, as the title.
   2. The answer: one sentence with how many people send OpenTelemetry

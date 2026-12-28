@@ -42,7 +42,7 @@ An earlier version produced the following sample on a laptop with 10 cores. Gene
 
 The database is 8.8 GB, and 10.5 GB with the indexes and the session facts. The events table is 8 GB of it.
 
-The timings of each page and a design for faster pages are in `docs/rollups.md`. At this size, most pages take seconds, and some pages pass the 15 s query timeout at 90 and 180 days.
+The timings of each page and a design for faster pages are in `docs/research/rollups.md`. At this size, most pages take seconds, and some pages pass the 15 s query timeout at 90 and 180 days.
 
 Geared sets `work_mem` to 64 MB for its database connections, so Postgres keeps the sorts of the pages in memory. Each connection can use this amount for each sort, so make sure that the database server has the memory for the pool size (10 connections by default).
 
@@ -60,7 +60,3 @@ The external tests send real requests. They do not run by default.
 - **GitHub:** run `mix test.community --only external`. The tests call the public GitHub API without a token. GitHub allows 60 anonymous requests an hour, and one run makes 12.
 - **Slack:** make an incoming webhook for a test channel. Then run `GEARED_SLACK_TEST_WEBHOOK=<webhook URL> mix test.community --include external`. The channel gets two digests. Without the variable, the test is skipped.
 - **Client and server:** start a Geared server. Then run `GEARED_TEST_SERVER=http://localhost:4000 cargo test -- --ignored` in a clone of geared-team/geared-cli. If the server has ingest tokens, also set `GEARED_TEST_TOKEN`. The test sends one turn end in the session `geared-client-test`.
-
-## Prototype scripts
-
-The `prototype/` folder has Python scripts that read local Claude Code transcripts in `~/.claude/projects`. They compute session time, human attention, skill context use and the outcomes of pull requests that agents opened. Run them with `uv run prototype/<script>.py`.

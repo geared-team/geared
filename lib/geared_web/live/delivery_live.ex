@@ -1,7 +1,7 @@
 defmodule GearedWeb.DeliveryLive do
   @moduledoc """
   The delivery page answers one question: which agent changes merged?
-  It follows the page anatomy of `docs/vision.md`:
+  It follows the page anatomy of `docs/archive/vision.md`:
 
   1. The question, as the title.
   2. The answer: the delivered changes with their change from the period

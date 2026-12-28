@@ -62,9 +62,9 @@ jobs:
           scripts/ci-assets "$RUNNER_TEMP/assets" "$GEARED_IMAGE"
           scripts/ci-smoke "$RUNNER_TEMP/assets"
       - name: Check database privileges after an upgrade
-        run: bash scripts/test-database-roles.sh "$GEARED_IMAGE"
+        run: bash scripts/test/database-roles.sh "$GEARED_IMAGE"
       - name: Restore a disposable installation
-        run: bash scripts/test-restore.sh "$GEARED_IMAGE"
+        run: bash scripts/test/restore.sh "$GEARED_IMAGE"
       - name: Check the client when the manifest has a pin
         run: |
           if jq -e '.manifest_sha256 != null' .github/client.json >/dev/null; then

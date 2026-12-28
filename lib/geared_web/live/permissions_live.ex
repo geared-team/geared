@@ -1,7 +1,7 @@
 defmodule GearedWeb.PermissionsLive do
   @moduledoc """
   Which tool calls wait for an approval by hand? The page follows the page anatomy of
-  `docs/vision.md`: the approvals by hand with their change, the decisions
+  `docs/archive/vision.md`: the approvals by hand with their change, the decisions
   by hand and by rule, the time that agents waited for the decisions
   (`Geared.Analytics.Permissions.waits/1`), the
   findings of the area (allow rules for frequent prompts, by the minutes

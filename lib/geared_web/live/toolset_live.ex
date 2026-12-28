@@ -2,7 +2,7 @@ defmodule GearedWeb.ToolsetLive do
   @moduledoc """
   The toolset page answers one question: which skills, MCP servers and
   tools help, fail or cost too much? It has the page anatomy of
-  `docs/vision.md`:
+  `docs/archive/vision.md`:
 
   1. The question as the title.
   2. The answer follows the kind. Tools (`answer/2`): the tool with the

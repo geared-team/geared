@@ -1,6 +1,6 @@
 # Send operational alerts from Geared Community
 
-The optional [Compose overlay](../compose.alerts.yaml) runs Prometheus and Alertmanager on the Geared host. Prometheus checks Geared every 30 seconds. Alertmanager sends new alerts and recovery notices to each configured destination. It repeats active alerts every 4 hours.
+The optional [Compose overlay](../ops/monitoring/compose.alerts.yaml) runs Prometheus and Alertmanager on the Geared host. Prometheus checks Geared every 30 seconds. Alertmanager sends new alerts and recovery notices to each configured destination. It repeats active alerts every 4 hours.
 
 Use this setup on a trusted host. The services use HTTP inside Docker. The overlay publishes no monitoring ports. Use [remote monitoring](monitoring.md) to detect a host or Docker outage.
 
@@ -13,7 +13,7 @@ export GEARED_ALERTS_DIR="$HOME/.geared-alerts"
 mkdir -m 700 "$GEARED_ALERTS_DIR"
 mkdir -m 755 "$GEARED_ALERTS_DIR/receiver"
 openssl rand -hex 32 > "$GEARED_ALERTS_DIR/geared.token"
-cp ops/alertmanager.example.yml "$GEARED_ALERTS_DIR/receiver/alertmanager.yml"
+cp ops/monitoring/alertmanager.example.yml "$GEARED_ALERTS_DIR/receiver/alertmanager.yml"
 ```
 
 Edit the private copy of `alertmanager.yml`. Delete each unused configuration block. Keep at least one destination. Put each secret on one line in the specified file under `receiver/`.
@@ -40,7 +40,7 @@ Use the same Compose project and files as the running installation. Add the aler
 export GEARED_ALERTS_DIR="$HOME/.geared-alerts"
 export GEARED_METRICS_TOKEN="$(cat "$GEARED_ALERTS_DIR/geared.token")"
 alerts_compose() {
-  docker compose -f compose.yaml -f compose.override.yaml -f compose.alerts.yaml "$@"
+  docker compose -f compose.yaml -f compose.override.yaml -f ops/monitoring/compose.alerts.yaml "$@"
 }
 alerts_compose run --rm --no-deps --entrypoint /bin/amtool alertmanager check-config /etc/alertmanager/alertmanager.yml
 alerts_compose up -d
@@ -50,7 +50,7 @@ Keep both variables and the same Compose files for future updates. Geared reads 
 
 ## Check the installation
 
-Run `scripts/test-alerts.sh` to check the example, the rules and the route without sending notifications. The script uses Docker Compose and OpenSSL.
+Run `scripts/test/alerts.sh` to check the example, the rules and the route without sending notifications. The script uses Docker Compose and OpenSSL.
 
 After one minute, check the active target and receiver. The target should report `"health":"up"`. The receiver list should include `http://alertmanager:9093/api/v2/alerts`.
 

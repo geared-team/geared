@@ -29,7 +29,7 @@ Use this option on a server without a reverse proxy. Use Docker Compose v2.23 or
 3. Add these lines to `.env` in the project directory. Replace the example hostname.
 
    ```dotenv
-   COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.caddy.yaml
+   COMPOSE_FILE=compose.yaml:compose.override.yaml:ops/caddy/compose.caddy.yaml
    PHX_HOST=geared.example.com
    ```
 
@@ -44,7 +44,7 @@ By default, agents use the application hostname. For a separate hostname, point 
 
 ### HTTPS with an existing proxy
 
-Omit `compose.caddy.yaml` when Fly or another proxy manages TLS. Forward WebSocket connections. Set `PHX_HOST` to the public hostname. Set `PHX_URL_PORT` for a nonstandard public port. Use `GEARED_BIND` and `GEARED_PORT` to change the private listener. Keep the HTTP listener private. Geared sets secure cookies when the public address uses HTTPS.
+Omit `ops/caddy/compose.caddy.yaml` when Fly or another proxy manages TLS. Forward WebSocket connections. Set `PHX_HOST` to the public hostname. Set `PHX_URL_PORT` for a nonstandard public port. Use `GEARED_BIND` and `GEARED_PORT` to change the private listener. Keep the HTTP listener private. Geared sets secure cookies when the public address uses HTTPS.
 
 ### Configure the instance
 
@@ -55,7 +55,7 @@ Omit `compose.caddy.yaml` when Fly or another proxy manages TLS. Forward WebSock
 
 In Community, open **Settings > Instance** for [storage, backups, updates and network settings](operations.md#inspect-the-instance). Use the checklist in **Setup** to verify the first connection.
 
-Optional Community tools include [OpenID Connect](oidc.md), [team configuration](team-config.md), [historical imports](historical-import.md), the [analytics API](analytics-api.md) and [operational alerts](alerts.md). See the [Helm chart](../charts/geared/README.md) for Kubernetes. Use one application replica. See the [two-node test results](replicas.md).
+Optional Community tools include [OpenID Connect](oidc.md), [team configuration](team-config.md), [historical imports](historical-import.md), the [analytics API](analytics-api.md) and [operational alerts](alerts.md). See the [Helm chart](../ops/helm/geared/README.md) for Kubernetes. Use one application replica. See the [two-node test results](replicas.md).
 
 Environment values take priority over saved values. The corresponding fields show which settings the operator manages.
 

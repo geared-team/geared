@@ -16,12 +16,12 @@ config :geared,
 
 # The pages group and sort many rows. With the default work_mem of 4 MB,
 # Postgres writes those sorts to disk. At 200 people and 30 days, 64 MB made
-# the home page about 30% faster (docs/rollups.md).
+# the home page about 30% faster (docs/research/rollups.md).
 #
 # Unnamed statements: Postgres plans each query with its parameters. A named
 # statement gets a generic plan after 5 runs, and that plan assumes that a
 # list of session IDs has about 10 items: it reads 60,000 sessions one at a
-# time and searches the list for each row (docs/rollups.md, section 10).
+# time and searches the list for each row (docs/research/rollups.md, section 10).
 config :geared, Geared.Repo, parameters: [work_mem: "64MB"], prepare: :unnamed
 
 # Configure the endpoint

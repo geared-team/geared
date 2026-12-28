@@ -1,7 +1,7 @@
 defmodule GearedWeb.PeopleLive do
   @moduledoc """
   The adoption page at `/adoption`: who uses the agents, and how? It
-  follows the page anatomy of `docs/vision.md`:
+  follows the page anatomy of `docs/archive/vision.md`:
 
   1. The question, as the title.
   2. The answer: the active people with their change, and the people in

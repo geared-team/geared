@@ -1,6 +1,6 @@
 defmodule GearedWeb.PageAnatomyTest do
   @moduledoc """
-  "How we know it works" in `docs/vision.md`: every page in the navigation
+  "How we know it works" in `docs/archive/vision.md`: every page in the navigation
   and every drill page that a number opens has an answer line and a
   freshness line (the page anatomy), and no page uses the old names of the
   ratios or the jargon words that the persona review found (rule 10). When the data stops more

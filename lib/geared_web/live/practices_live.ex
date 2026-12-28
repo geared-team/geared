@@ -1,7 +1,7 @@
 defmodule GearedWeb.PracticesLive do
   @moduledoc """
   Which ways of working go with more delivered changes or a lower cost? The page follows the page anatomy of
-  `docs/vision.md`:
+  `docs/archive/vision.md`:
 
   1. The question, as the title.
   2. The answer in plain words (`answer/1`) with the clearest difference

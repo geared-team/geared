@@ -1,7 +1,7 @@
 defmodule GearedWeb.PersonLive do
   @moduledoc """
   One person, as a coaching page. It follows the page anatomy of
-  `docs/vision.md`:
+  `docs/archive/vision.md`:
 
   1. The answer: the adoption stage of the person and its change from the
      previous window, then the delivered changes, the spend and the human

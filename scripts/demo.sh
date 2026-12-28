@@ -8,7 +8,7 @@ fi
 
 project="geared-demo-$(openssl rand -hex 8)"
 compose() {
-  docker compose --env-file /dev/null -p "$project" -f compose.demo.yaml "$@"
+  docker compose --env-file /dev/null -p "$project" -f ops/demo/compose.demo.yaml "$@"
 }
 
 trap 'compose down' EXIT
