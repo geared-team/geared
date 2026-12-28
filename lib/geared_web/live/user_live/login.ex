@@ -26,8 +26,7 @@ defmodule GearedWeb.UserLive.Login do
           <.icon name="hero-information-circle" class="size-5 shrink-0 text-accent-ink" />
           <p>
             This server keeps emails in memory. Open
-            <.link href="/dev/mailbox" class="underline">the mailbox</.link>
-            to see the link.
+            <.link href="/dev/mailbox" class="underline">the mailbox</.link> to see the link.
           </p>
         </div>
 

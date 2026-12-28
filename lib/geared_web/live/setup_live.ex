@@ -479,8 +479,7 @@ defmodule GearedWeb.SetupLive do
         <p class="text-sm text-muted-foreground">
           <code>geared install</code>
           configures hooks and OpenTelemetry for Claude Code. It also configures Codex if
-          <code>~/.codex</code>
-          exists. Skip the manual steps for agents that the client configured.
+          <code>~/.codex</code> exists. Skip the manual steps for agents that the client configured.
         </p>
         <p class="text-sm text-muted-foreground">
           For manual setup, back up your files first. Keep unrelated settings. Use the same ingest token for the client and both agents. Update all three when you replace the token.
@@ -537,8 +536,7 @@ defmodule GearedWeb.SetupLive do
               Install it with Homebrew on macOS or Linux, or download the binary for your system from the releases of
               <a href="https://github.com/geared-team/geared-cli" class="underline">geared-team/geared-cli</a>
               and put it on the PATH. The source is in the same repository. Run
-              <code>geared status</code>
-              to see the queue.
+              <code>geared status</code> to see the queue.
             </:help>
           </.snippet>
 

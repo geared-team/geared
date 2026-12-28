@@ -490,8 +490,7 @@ defmodule GearedWeb.AdminLive do
                   class="underline"
                   target="_blank"
                   rel="noreferrer"
-                >supported settings</a>
-                for your workspace.
+                >supported settings</a> for your workspace.
               </li>
               <li>
                 Merge these keys into one <code>[otel]</code>
@@ -606,8 +605,7 @@ defmodule GearedWeb.AdminLive do
           </li>
           <li>
             The client configures hooks and OpenTelemetry for Claude Code. It also configures Codex if
-            <code>~/.codex</code>
-            exists.
+            <code>~/.codex</code> exists.
           </li>
         </ol>
         <p class="mt-3 max-w-3xl text-sm text-muted-foreground">
@@ -627,8 +625,7 @@ defmodule GearedWeb.AdminLive do
           lists into <code>managed-settings.json</code>. If the console supplies OpenTelemetry, merge only the hooks. Use
           <code>/Library/Application Support/ClaudeCode/</code>
           on macOS, <code>/etc/claude-code/</code>
-          on Linux or <code>C:\Program Files\ClaudeCode\</code>
-          on Windows.
+          on Linux or <code>C:\Program Files\ClaudeCode\</code> on Windows.
         </p>
         <pre
           id="claude-managed"
@@ -641,8 +638,7 @@ defmodule GearedWeb.AdminLive do
           <a href="#codex-console" class="underline">[otel] block</a>
           into <code>~/.codex/config.toml</code>. Merge these hook lists into
           <code>~/.codex/hooks.json</code>
-          or <code>/etc/codex/hooks.json</code>
-          for all users.
+          or <code>/etc/codex/hooks.json</code> for all users.
         </p>
         <pre
           id="codex-managed"
@@ -659,8 +655,7 @@ defmodule GearedWeb.AdminLive do
       <.card :if={@live_action == :rollout} id="cursor" title="Cursor">
         <p id="cursor-export" class="mt-1 max-w-3xl text-sm text-muted-foreground">
           Enterprise plan: in the Cursor team settings, point the OpenTelemetry export at
-          <code>{@url}</code>
-          with an org or team token as the bearer header. It adds tokens and cost.
+          <code>{@url}</code> with an org or team token as the bearer header. It adds tokens and cost.
         </p>
       </.card>
 

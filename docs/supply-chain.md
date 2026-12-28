@@ -66,6 +66,8 @@ The workflow serializes releases and checks all package versions before tagging.
 
 Pull requests, pushes to main, daily runs and manual branch runs scan Hex dependencies and a local checkout image. These scans work in private repositories without release credentials. Release tags run the dependency check and scan each native image before staging. The daily build checks current source and base packages. It does not rescan previous releases.
 
+CI also runs `mix hex.audit` to check for retired packages and Hex security advisories. Run this check when you update the lock file.
+
 Trivy scans the source and the Community image for secrets and configuration errors. The checks stop for detected secrets and configuration findings with high, critical or unknown severity. Review lower severity findings in the job log.
 
 Trivy fails the check for high or critical vulnerabilities with an available fix. Review the affected package and fixed version in the job log. Update the dependency or base image and repeat the scan. To repeat the checks locally, use Trivy 0.77.0 and Docker.

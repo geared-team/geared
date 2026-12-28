@@ -60,7 +60,7 @@ defmodule GearedWeb.Endpoint do
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
   @browser_parsers Plug.Parsers.init(
-                     parsers: [:urlencoded, :multipart, :json],
+                     parsers: [:urlencoded, {:multipart, file_length: 0}, :json],
                      pass: ["*/*"],
                      json_decoder: Phoenix.json_library(),
                      body_reader: {GearedWeb.BodyReader, :read_body, []},

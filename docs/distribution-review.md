@@ -14,7 +14,7 @@ The [CLI 0.6.2 release](https://github.com/geared-team/geared-cli/releases/tag/v
 
 The local ARM64 Community image uses the published CLI. An isolated installation verified the client notices and the administrator download of the server inventory. The server inventory covers 37 Hex packages, 15 runtime applications and the Erlang runtime. The build includes the five license sections from package README files and the Dayoff, IDNA, Telemetry and Telemetry Poller notices.
 
-The Debian package lists matched 119 installed packages on each architecture. The AMD64 check covered the operating system layer only. Verify both published images and corresponding source access before closing the review.
+The Debian package lists matched 119 installed packages on each architecture. The local AMD64 build used emulation. Both image inventories passed CycloneDX schema validation. Verify both published images and corresponding source access before closing the review.
 
 The following findings describe the earlier builds.
 

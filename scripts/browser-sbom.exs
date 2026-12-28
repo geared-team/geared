@@ -2,9 +2,9 @@ defmodule BrowserSBOM do
   @moduledoc false
 
   @phoenix [
-    {"phoenix", "1.8.17", "LICENSE.md"},
+    {"phoenix", "1.8.19", "LICENSE.md"},
     {"phoenix_html", "4.4.0", "LICENSE"},
-    {"phoenix_live_view", "1.2.15", "LICENSE.md"}
+    {"phoenix_live_view", "1.2.18", "LICENSE.md"}
   ]
   @fonts [
     {"Azeret Mono", "1.002", "azeret-mono", ~w(latin latin-ext)},

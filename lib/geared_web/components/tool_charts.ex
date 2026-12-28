@@ -263,8 +263,7 @@ defmodule GearedWeb.ToolCharts do
       />
       <p :if={@skills} class="flex items-center gap-2 text-xs">
         <span class="size-3 rounded-full border-2 border-chart-1"></span>
-        Installed <span class="ml-3 size-2 rounded-full bg-chart-2"></span>
-        Ran
+        Installed <span class="ml-3 size-2 rounded-full bg-chart-2"></span> Ran
       </p>
       <div class="overflow-x-auto">
         <div class="min-w-[540px]">

@@ -86,8 +86,7 @@ defmodule GearedWeb.InstanceUpdates do
             </li>
             <li>
               Start the new bundle with the same Compose project and options. Startup applies migrations. Run
-              <code>bin/geared-server doctor</code>
-              in the server container.
+              <code>bin/geared-server doctor</code> in the server container.
             </li>
             <li>
               Check historical totals and a test event before you resume ingestion. To roll back, restore the snapshot and matching release together.

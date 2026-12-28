@@ -210,8 +210,7 @@ defmodule GearedWeb.AttentionLive do
             </ul>
             <p>
               The rules use the shape of the prompt, so they are a heuristic. No study validates them yet. A flow with fewer than {TurnClasses.min_turns()} classified human turns is low confidence. Geared applies the rules when the page loads, so a change of a rule also changes all the earlier data. You can label your own turns on the
-              <.link navigate={~p"/labels"} class="underline">Labels page</.link>
-              to check the rules.
+              <.link navigate={~p"/labels"} class="underline">Labels page</.link> to check the rules.
             </p>
           </div>
         </.how>
