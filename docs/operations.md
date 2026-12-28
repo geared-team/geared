@@ -2,21 +2,6 @@
 
 For a new server, start with the [installation guide](releases.md). Use the [historical import guide](historical-import.md) to load existing OpenTelemetry requests.
 
-## Optional shortcut for server commands
-
-The server tools run inside the container. You do not need the Geared CLI on the server.
-
-In Bash or Zsh, define this function once per terminal session. Run it from the Compose project directory.
-
-```sh
-geared_server() { docker compose exec -T geared bin/geared-server "$@"; }
-
-geared_server doctor
-geared_server backup list
-```
-
-For a restore, use the full command with the migration container.
-
 ## Check the installation
 
 Run these commands in the Compose project directory. On another platform, run the same executable in the application container.
