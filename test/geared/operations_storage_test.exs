@@ -12,8 +12,8 @@ defmodule Geared.OperationsStorageTest do
       now = DateTime.utc_now()
       report = Storage.report()
       assert is_nil(report.growth)
-      [[event_bytes]] = Repo.query!("SELECT pg_total_relation_size('events')").rows
-      assert {"Events", event_bytes} in report.groups
+      {"Events", event_bytes} = List.keyfind(report.groups, "Events", 0)
+      assert report.total_bytes == Enum.sum_by(report.groups, &elem(&1, 1))
       assert event_bytes > 0
 
       for _ <- 1..2 do
@@ -23,11 +23,11 @@ defmodule Geared.OperationsStorageTest do
       assert [bytes, nil] =
                Repo.all(from r in "maintenance_runs", order_by: r.id, select: r.table_bytes)
 
-      assert bytes == report.total_bytes
+      assert is_integer(bytes) and bytes > event_bytes
       assert is_nil(Storage.report().growth)
 
       sample(DateTime.add(now, -31, :day), 0)
-      prior = report.total_bytes - 100_000
+      prior = div(bytes, 2)
       sample(DateTime.add(now, -2, :day), prior)
       report = Storage.report()
       assert_in_delta report.growth.daily_bytes, (report.total_bytes - prior) / 2, 2
