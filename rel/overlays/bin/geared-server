@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-  echo "Usage: geared-server {doctor [--json]|status|config validate|support bundle|support-bundle|maintenance status|setup|admin recover <email>|person preview <email>|person export <email>|person delete <email> --confirm <token>|backup|backup list|backup verify <archive>|restore <archive>|upgrade check|retention preview|retention run|rollups backfill|github sync}"
+  echo "Usage: geared-server {doctor [--json]|status|config validate|support bundle|support-bundle|maintenance status|setup|admin list|admin recover [email]|person preview <email>|person export <email>|person delete <email> --confirm <token>|backup|backup list|backup verify <archive>|restore <archive>|upgrade check|retention preview|retention run|rollups backfill|github sync}"
 }
 
 encoded() {
@@ -36,6 +36,8 @@ case "$#:$*" in
     exit 1
     ;;
   "1:setup") task=setup ;;
+  "2:admin list") task=admin_list ;;
+  "2:admin recover") task=admin_recover ;;
   "3:admin recover "?*)
     exec ./geared rpc "Geared.Release.server({:admin_recover, Base.decode64!(\"$(encoded "$3")\")})"
     ;;

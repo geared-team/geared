@@ -116,9 +116,11 @@ defmodule GearedWeb.IntegrationsLive do
       </.page_header>
       <details :if={@setup} id="login-without-email" class="max-w-xl space-y-2 text-sm">
         <summary class="cursor-pointer font-medium">Sign in without email</summary>
-        <p>
-          Run this command on the server from the Compose directory. Replace the example address with your admin email.
-        </p>
+        <p>For a single admin, run this command in the Compose directory on the server.</p>
+        <pre class="select-all overflow-x-auto rounded-lg bg-muted p-3 text-xs"><code>docker compose exec geared bin/geared-server admin recover</code></pre>
+        <p>For multiple admins, list the addresses first.</p>
+        <pre class="select-all overflow-x-auto rounded-lg bg-muted p-3 text-xs"><code>docker compose exec geared bin/geared-server admin list</code></pre>
+        <p>Replace the example address with yours.</p>
         <pre class="select-all overflow-x-auto rounded-lg bg-muted p-3 text-xs"><code>docker compose exec geared bin/geared-server admin recover admin@example.com</code></pre>
         <p>Open the private link within 15 minutes. You can use it once.</p>
       </details>

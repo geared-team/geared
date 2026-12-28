@@ -31,7 +31,7 @@ defmodule GearedWeb.UserLive.RecoveryTest do
     Logger.configure(level: :info)
 
     {url, logs} =
-      with_log(fn -> capture_io(fn -> Release.server({:admin_recover, admin.email}) end) end)
+      with_log(fn -> capture_io(fn -> Release.server(:admin_recover) end) end)
 
     url = String.trim(url)
     assert String.starts_with?(url, Instance.base_url() <> "/users/log-in/confirm?secret=")
@@ -54,6 +54,26 @@ defmodule GearedWeb.UserLive.RecoveryTest do
     assert {%{id: id}, _} = Accounts.get_user_by_session_token(get_session(conn, :user_token))
     assert id == admin.id
     assert {:error, :not_found} = Accounts.login_user_by_magic_link(token)
+  end
+
+  test "recovery needs an address when multiple admins exist", %{admin: admin} do
+    unconfirmed_user_fixture(role: "member", email: "member@example.com")
+    unconfirmed_user_fixture(role: "admin", email: "another@example.com")
+
+    assert capture_io(fn -> Release.server(:admin_list) end) ==
+             "admin@example.com\nanother@example.com\n"
+
+    assert_raise RuntimeError, ~r/admin list/, fn -> Release.server(:admin_recover) end
+    refute Repo.exists?(UserToken)
+    url = capture_io(fn -> Release.server({:admin_recover, admin.email}) end)
+    token = URI.decode_query(URI.parse(String.trim(url)).query)["secret"]
+    assert Accounts.get_user_by_magic_link_token(token).id == admin.id
+  end
+
+  test "an empty instance cannot issue a recovery link", %{admin: admin} do
+    Repo.delete!(admin)
+    assert_raise RuntimeError, ~r/No admin accounts/, fn -> Release.server(:admin_recover) end
+    refute Repo.exists?(UserToken)
   end
 
   test "a new link replaces the previous one and expires after 15 minutes", %{admin: admin} do

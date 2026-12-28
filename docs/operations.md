@@ -27,13 +27,29 @@ By default, clients behind a proxy share its quota. List only fixed proxy IP add
 
 ## Recover access
 
-Run this command with the address of an existing administrator.
+Run these commands on the server in the Compose directory. You do not need SMTP.
+
+If the server has one administrator, generate a private login link without an email address.
+
+```sh
+docker compose exec geared bin/geared-server admin recover
+```
+
+If the server has multiple administrators, the command stops without issuing a link. List the administrator addresses.
+
+```sh
+docker compose exec geared bin/geared-server admin list
+```
+
+Replace the example address with yours.
 
 ```sh
 docker compose exec geared bin/geared-server admin recover admin@example.com
 ```
 
-Open the private link within 15 minutes. Each link works once. A new request cancels the previous recovery link. The audit log records the request. The command cannot promote a member.
+Open the private link within 15 minutes. Each link works once. A new link cancels the previous recovery link for that administrator. The audit log records each issued link.
+
+Recovery cannot create an account or promote a member. On a new server without users, run `docker compose exec geared bin/setup` to create the first administrator.
 
 ## Back up the installation
 

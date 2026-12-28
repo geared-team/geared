@@ -633,16 +633,29 @@ defmodule Geared.Accounts do
     end
   end
 
-  @doc "Issues a private login link for an existing admin without sending email."
+  def list_admin_emails do
+    Repo.all(from u in User, where: u.role == "admin", order_by: u.email, select: u.email)
+  end
+
+  @doc "Issues a private link for the specified admin or the only admin on the server."
   def recover_admin(email) do
+    admins =
+      from u in User, where: u.role == "admin", order_by: u.id, limit: 2, lock: "FOR UPDATE"
+
+    candidates = if is_nil(email), do: admins, else: where(admins, [u], u.email == ^email)
+
     Repo.transact(fn ->
-      case Repo.one(
-             from u in User, where: u.email == ^email and u.role == "admin", lock: "FOR UPDATE"
-           ) do
-        nil ->
+      case Repo.all(candidates) do
+        [] when is_nil(email) ->
+          {:error, :no_admin}
+
+        [] ->
           {:error, :not_admin}
 
-        user ->
+        [_, _] ->
+          {:error, :multiple_admins}
+
+        [user] ->
           Repo.delete_all(
             from t in UserToken, where: t.user_id == ^user.id and t.context == "recovery"
           )

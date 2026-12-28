@@ -43,10 +43,28 @@ defmodule Geared.Release do
   defp execute(:maintenance_status), do: Diagnostics.maintenance()
   defp execute(:status), do: Operations.status()
 
+  defp execute(:admin_list) do
+    case Accounts.list_admin_emails() do
+      [] -> IO.puts("No admin accounts found.")
+      emails -> Enum.each(emails, &IO.puts/1)
+    end
+  end
+
+  defp execute(:admin_recover), do: execute({:admin_recover, nil})
+
   defp execute({:admin_recover, email}) do
     case Accounts.recover_admin(email) do
-      {:ok, url} -> IO.puts(url)
-      {:error, :not_admin} -> raise "Use the email address of an existing admin."
+      {:ok, url} ->
+        IO.puts(url)
+
+      {:error, :no_admin} ->
+        raise "No admin accounts found. On a new instance, run bin/setup."
+
+      {:error, :multiple_admins} ->
+        raise "Multiple admins found. Run admin list, then admin recover <email>."
+
+      {:error, :not_admin} ->
+        raise "Use the email address of an existing admin."
     end
   end
 
