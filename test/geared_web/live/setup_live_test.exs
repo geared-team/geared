@@ -156,6 +156,7 @@ defmodule GearedWeb.SetupLiveTest do
        %{conn: conn} do
     {:ok, lv, _html} = live(conn, ~p"/setup")
     assert has_element?(lv, "#waiting")
+    refute has_element?(lv, "#setup-github-star")
 
     lv |> element("#make-token") |> render_click()
     [_, token] = Regex.run(~r/(gt_[A-Za-z0-9_-]+)/, render(element(lv, "#new-token")))
@@ -168,6 +169,10 @@ defmodule GearedWeb.SetupLiveTest do
 
     send(lv.pid, {:ingested, "otel"})
     assert has_element?(lv, "#received")
+
+    assert has_element?(lv, "#setup-github-star") ==
+             (not Application.fetch_env!(:geared, :cloud) and
+                System.get_env("GEARED_PUBLIC_RELEASE") == "true")
   end
 
   test "a member cannot make the first token, and an admin can", %{conn: conn} do

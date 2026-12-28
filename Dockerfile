@@ -115,6 +115,8 @@ RUN install -d -m 0700 -o nobody /var/lib/geared
 # set runner ENV
 ENV MIX_ENV="prod"
 ENV GEARED_DATA_DIR=/var/lib/geared
+ARG GEARED_PUBLIC_RELEASE=false
+ENV GEARED_PUBLIC_RELEASE=${GEARED_PUBLIC_RELEASE}
 
 # Only copy the final release from the build stage
 COPY --from=builder --chown=nobody:root /app/release ./

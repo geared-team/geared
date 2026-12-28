@@ -35,7 +35,10 @@ defmodule GearedWeb.SetupLive do
 
     {:ok,
      socket
-     |> assign(checklist?: checklist?)
+     |> assign(
+       checklist?: checklist?,
+       show_star?: @community and System.get_env("GEARED_PUBLIC_RELEASE") == "true"
+     )
      |> assign(form: to_form(%{"token" => ""}), new_token: nil, own_form: own_form())
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
      |> load_own_tokens()
@@ -425,6 +428,15 @@ defmodule GearedWeb.SetupLive do
               <.link navigate={~p"/"} class="font-medium underline">Open the home page</.link>
               to see sessions.
             </p>
+            <a
+              :if={@show_star?}
+              id="setup-github-star"
+              href="https://github.com/geared-team/geared"
+              rel="noreferrer"
+              class="mt-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
+            >
+              <.icon name="hero-star" class="size-4" /> Star Geared on GitHub
+            </a>
           <% end %>
 
           <table class="mt-3 w-full text-sm">

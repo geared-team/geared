@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
       - run: .github/scripts/download-client.sh
       - run: |
-          docker build --build-arg GEARED_EDITION=community --provenance=false \
+          docker build --build-arg GEARED_EDITION=community --build-arg GEARED_PUBLIC_RELEASE=true --provenance=false \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" -t geared:local .
           docker run --rm --entrypoint sh geared:local -ec 'test -z "$(find /app -name "Elixir.GearedCloud*.beam")"'
