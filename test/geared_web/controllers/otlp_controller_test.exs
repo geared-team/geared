@@ -1,5 +1,5 @@
 defmodule GearedWeb.OtlpControllerTest do
-  use GearedWeb.ConnCase, async: true
+  use GearedWeb.ConnCase, async: true, group: :shared_keys
 
   import Ecto.Query
   import Geared.Fixtures

@@ -148,6 +148,9 @@ defmodule GearedWeb.HookControllerTest do
           "x-geared-device-id" => id,
           "x-geared-hostname" => host,
           "x-geared-client-version" => "0.5.1",
+          "x-geared-queue-pending" => to_string(offset + 1),
+          "x-geared-queue-failed" => "2",
+          "x-geared-queue-age-ms" => "invalid",
           "x-geared-last-error" => error,
           "x-geared-error-time" => to_string(now - 120_000)
         })
@@ -168,6 +171,9 @@ defmodule GearedWeb.HookControllerTest do
     assert [device] = Geared.Activity.SessionDevices.health(filters)
     assert device.id == id and device.hostname == "laptop"
     assert device.version == "0.5.1" and device.error == "HTTP 401"
+    assert device.snapshot == %{"pending" => 60_001, "failed" => 2, "age_ms" => nil}
+    assert [%{snapshot: snapshot}] = Geared.Operations.cli_queues()
+    assert snapshot == device.snapshot
     assert device.time == first.time
     assert NaiveDateTime.compare(device.received, first.received) != :lt
     assert NaiveDateTime.compare(device.received, device.time) == :gt
@@ -175,6 +181,9 @@ defmodule GearedWeb.HookControllerTest do
     assert [] == Geared.Activity.SessionDevices.health(%{filters | teams: ["another"]})
     send_event.("old", 60_000, "old-name", "token=secret")
     assert [device] == Geared.Activity.SessionDevices.health(filters)
+    send_event.("new", 0, "laptop", "HTTP 401")
+    assert [%{snapshot: %{"pending" => 1}}] = Geared.Operations.cli_queues()
+    assert Repo.aggregate(Event, :count) == 2
     assert %{session_devices: 1} = Geared.Retention.delete_before(DateTime.utc_now())
     assert Geared.Activity.SessionDevices.health(filters) == []
   end

@@ -16,12 +16,20 @@ By default, Geared groups OTLP requests and single hooks for up to 1 second befo
 
 The buffer retries pending writes. A timeout does not cancel a write. An abrupt stop can lose requests that remain only in memory. If the sender discards those requests, Geared cannot recover them.
 
+## Check a client queue
+
+Community administrators can check **System health**. Cloud administrators can check **Data health**. Each report shows the queue for one destination before the client sent the batch. The pending count includes that batch and delayed events. The report can be stale if the client loses its connection.
+
+Run `geared status` on the machine for current counts. Run `geared doctor` to check local writes. A hook that cannot save an event tries to record the loss locally. Older clients can omit the queue report.
+
+Claude Code and Codex send native OpenTelemetry requests directly. The CLI queue protects hook events only. A temporary worker cannot receive requests after it exits.
+
 ## Replays
 
 PostgreSQL can commit before the sender receives a response. Part of a hook batch can also commit before another part fails. Retry unconfirmed events with the original data.
 
 - Keep the original ID and `x-geared-time` for each batch event. For single hooks, supply the original event time. Without it, Geared can assign a new time on each attempt.
-- Resend the same OTLP body. A replay can add another scrubbed payload. Geared skips activity records with hashes it already sees. Concurrent transactions can both insert the same record.
+- Resend the same OTLP body. A replay can add another scrubbed payload. PostgreSQL accepts each record hash once per table, even when requests overlap. The upgrade keeps historical duplicates and their totals.
 
 Delivery can include duplicates. Acknowledgement does not guarantee that a dashboard already shows the data or that retention will keep it indefinitely.
 

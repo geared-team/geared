@@ -1,5 +1,5 @@
 defmodule Geared.IngestTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :shared_keys
   @moduletag :capture_log
 
   alias Ecto.Adapters.SQL.Sandbox
@@ -67,6 +67,11 @@ defmodule Geared.IngestTest do
 
       Ingest.ingest(signal, body)
       assert Repo.aggregate(schema, :count) == count, fixture
+
+      # Another writer can prepare the same records before the first transaction commits.
+      rows = Ingest.prepare(signal, body, %{}).rows
+      assert rows != []
+      assert {0, _} = Repo.insert_all(schema, rows, on_conflict: :nothing)
     end
   end
 

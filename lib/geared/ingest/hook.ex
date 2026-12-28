@@ -775,7 +775,7 @@ defmodule Geared.Ingest.Hook do
     time = headers["x-geared-error-time"]
 
     if is_binary(id) and id =~ ~r/\A[0-9a-f]{32}\z/ do
-      data = %{"device_id" => id}
+      data = Map.put(queue_snapshot(headers), "device_id", id)
 
       data =
         if is_binary(version) and byte_size(version) <= 64 and
@@ -792,6 +792,26 @@ defmodule Geared.Ingest.Hook do
     else
       %{}
     end
+  end
+
+  defp queue_snapshot(headers) do
+    with pending when is_integer(pending) <- queue_number(headers["x-geared-queue-pending"]),
+         failed when is_integer(failed) <- queue_number(headers["x-geared-queue-failed"]) do
+      %{
+        "queue_snapshot" => %{
+          "pending" => pending,
+          "failed" => failed,
+          "age_ms" => queue_number(headers["x-geared-queue-age-ms"])
+        }
+      }
+    else
+      _ -> %{}
+    end
+  end
+
+  defp queue_number(value) do
+    if is_binary(value) and byte_size(value) <= 15 and value =~ ~r/\A[0-9]+\z/,
+      do: String.to_integer(value)
   end
 
   defp person(email) when is_binary(email) and email != "", do: %{"user.email" => email}

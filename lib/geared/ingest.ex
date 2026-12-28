@@ -200,6 +200,7 @@ defmodule Geared.Ingest do
   defp insert_hooks(items) do
     rows = items |> Enum.flat_map(& &1.rows) |> put_session_teams()
     count = Activity.insert(Event, rows)
+    if count < length(rows), do: Activity.SessionDevices.refresh_reports(rows)
 
     {_, lists} =
       Repo.insert_all("session_skills", Enum.flat_map(items, & &1.skills),
