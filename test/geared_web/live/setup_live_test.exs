@@ -65,12 +65,65 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#own-token-form")
   end
 
+  if Application.compile_env(:geared, :cloud) do
+    test "Cloud admins do not see the Community checklist", %{conn: conn} do
+      {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/setup")
+      refute has_element?(view, "#setup-checklist")
+    end
+  else
+    test "the checklist follows active tokens and incoming events independently", %{conn: conn} do
+      {:ok, view, _} = live(log_in_user(conn, user_fixture(role: "admin")), ~p"/setup")
+      assert has_element?(view, "#check-token[data-done=false]")
+      assert has_element?(view, "#check-event[data-done=false]")
+      refute has_element?(view, "#skip-token")
+
+      view |> form("#own-token-form") |> render_submit()
+      assert has_element?(view, "#check-token[data-done=true]")
+      [_, token] = Regex.run(~r/(gt_[A-Za-z0-9_-]+)/, render(element(view, "#new-token")))
+      assert post_logs(token).status == 200
+      send(view.pid, {:ingested, "otel"})
+      assert has_element?(view, "#check-event[data-done=true]")
+
+      [record] = Accounts.list_ingest_tokens()
+      Accounts.revoke_ingest_token(record.id)
+      send(view.pid, :refresh_checklist)
+      assert has_element?(view, "#check-token[data-done=false]")
+      assert has_element?(view, "#check-event[data-done=true]")
+    end
+
+    test "optional steps follow changes from another tab", %{conn: conn} do
+      admin = user_fixture(role: "admin")
+      {:ok, view, _} = live(log_in_user(conn, admin), ~p"/setup")
+      assert has_element?(view, "#skip-invite[data-user='#{admin.id}']")
+      assert has_element?(view, "#skip-smtp")
+      assert has_element?(view, "#check-github[data-done=true]")
+
+      unconfirmed_user_fixture()
+
+      {:ok, _} =
+        Geared.Integrations.save(admin, :smtp, %{
+          "host" => "smtp.example.com",
+          "port" => "587",
+          "username" => "admin",
+          "password" => "private-password",
+          "from" => "admin@example.com"
+        })
+
+      send(view.pid, :refresh_checklist)
+      assert has_element?(view, "#check-invite[data-done=true]")
+      assert has_element?(view, "#check-smtp[data-done=true]")
+      refute has_element?(view, "#skip-smtp")
+      refute has_element?(view, "#setup-checklist", "private-password")
+    end
+  end
+
   test "a member sees only the steps for their own laptop", %{conn: conn} do
     {:ok, _, _} = Accounts.create_ingest_token(nil, %{name: "org"})
     conn = log_in_user(conn, user_fixture(role: "member"))
     {:ok, lv, _html} = live(conn, ~p"/setup")
 
     assert has_element?(lv, "#own-token-form")
+    refute has_element?(lv, "#setup-checklist")
     refute has_element?(lv, "#claude-managed")
     refute has_element?(lv, "#github")
     refute has_element?(lv, ~s(a[href^="/admin/rollout"]))

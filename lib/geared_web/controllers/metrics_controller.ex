@@ -33,7 +33,7 @@ defmodule GearedWeb.MetricsController do
 
   defp render_metrics do
     disk = Local.disk(System.get_env("GEARED_DATA_DIR", "."))
-    backup = Local.last_backup(System.get_env("GEARED_BACKUP_DIR", "/var/lib/geared/backups"))
+    backup = Local.last_backup(Geared.Operations.Backups.directory())
 
     [
       "# HELP geared_ingest_requests_total Completed ingestion requests by HTTP status class since startup.\n# TYPE geared_ingest_requests_total counter\n",

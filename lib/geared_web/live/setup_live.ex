@@ -13,8 +13,13 @@ defmodule GearedWeb.SetupLive do
 
   use GearedWeb, :live_view
 
-  alias Geared.{Accounts, Activity}
+  import Ecto.Query, only: [from: 2]
+
+  alias Geared.{Accounts, Activity, Integrations, Repo}
+  alias Geared.Accounts.{IngestToken, User}
   alias GearedWeb.{AgentConfig, ClientController}
+
+  @community not Application.compile_env(:geared, :cloud)
 
   @plugin_path Path.expand("../../../priv/opencode/geared.ts", __DIR__)
   @external_resource @plugin_path
@@ -24,8 +29,13 @@ defmodule GearedWeb.SetupLive do
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
 
+    scope = socket.assigns.current_scope
+    checklist? = @community and match?(%User{role: "admin"}, scope.user)
+    if checklist? and connected?(socket), do: schedule_refresh()
+
     {:ok,
      socket
+     |> assign(checklist?: checklist?)
      |> assign(form: to_form(%{"token" => ""}), new_token: nil, own_form: own_form())
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
      |> load_own_tokens()
@@ -43,6 +53,7 @@ defmodule GearedWeb.SetupLive do
     {:noreply,
      socket
      |> load_seen()
+     |> load_checklist()
      |> assign(
        url: url,
        cfg: Map.merge(cfg, %{url: url, download: ClientController.download_url(URI.parse(uri))})
@@ -82,7 +93,8 @@ defmodule GearedWeb.SetupLive do
            cfg: %{socket.assigns.cfg | token: token},
            form: to_form(%{"token" => token})
          )
-         |> load_own_tokens()}
+         |> load_own_tokens()
+         |> load_checklist()}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign(socket, own_form: to_form(changeset, as: :own_token))}
@@ -94,6 +106,33 @@ defmodule GearedWeb.SetupLive do
 
   @impl true
   def handle_info({:ingested, _}, socket), do: {:noreply, load_seen(socket)}
+
+  def handle_info(:refresh_checklist, socket) do
+    schedule_refresh()
+    {:noreply, load_checklist(socket)}
+  end
+
+  defp schedule_refresh, do: Process.send_after(self(), :refresh_checklist, 30_000)
+
+  defp load_checklist(%{assigns: %{checklist?: true, live_action: :laptop}} = socket) do
+    admin = socket.assigns.current_scope.user
+
+    assign(socket,
+      url_ready?: !!(Geared.Instance.overrides().base_url || Geared.Instance.setting().base_url),
+      backup?:
+        match?(
+          %DateTime{},
+          Geared.Operations.Local.last_backup(Geared.Operations.Backups.directory())
+        ) or
+          match?(%DateTime{}, Geared.Operations.Backups.external_reports().offsite),
+      active_token?: Repo.exists?(from t in IngestToken, where: is_nil(t.revoked_at)),
+      invited?: Repo.exists?(from u in User, where: u.id != ^admin.id),
+      smtp: Integrations.status(:smtp),
+      github: Integrations.status(:github)
+    )
+  end
+
+  defp load_checklist(socket), do: socket
 
   defp load_seen(%{assigns: %{live_action: :more}} = socket), do: socket
 
@@ -160,6 +199,56 @@ defmodule GearedWeb.SetupLive do
       </nav>
 
       <%= if @live_action == :laptop do %>
+        <.card :if={@checklist?} id="setup-checklist" title="Set up Geared Community">
+          <ol class="divide-y divide-border text-sm">
+            <.step id="admin" label="Create an admin account" href={~p"/admin"} done={true} />
+            <.step
+              id="url"
+              label="Set the application URL"
+              href={~p"/settings/instance"}
+              done={@url_ready?}
+            />
+            <.step id="token" label="Make an ingest token" href="#step-token" done={@active_token?} />
+            <.step
+              id="event"
+              label="Send the first agent event"
+              href="#first-event"
+              done={@seen != %{}}
+            />
+            <.step
+              id="smtp"
+              label="Set up login email"
+              href={~p"/settings/integrations#smtp"}
+              done={@smtp in [:saved, :environment]}
+              optional_for={@current_scope.user.id}
+            />
+            <.step
+              id="invite"
+              label="Invite another person"
+              href={~p"/admin#people"}
+              done={@invited?}
+              optional_for={@current_scope.user.id}
+            />
+            <.step
+              id="github"
+              label="Set up GitHub access for pull requests"
+              href={~p"/settings/integrations#github"}
+              done={@github in [:saved, :environment]}
+              optional_for={@current_scope.user.id}
+            />
+            <.step
+              id="backup"
+              label="Create the first backup"
+              href="/settings/instance/backups"
+              done={@backup?}
+              optional_for={@current_scope.user.id}
+            />
+          </ol>
+          <p class="mt-2 text-xs text-muted-foreground">
+            This checklist covers all laptops. Your browser remembers which optional steps you skip.
+          </p>
+        </.card>
+
         <.card
           :if={@current_scope.role == "admin"}
           id="setup-rollout"
@@ -497,6 +586,54 @@ defmodule GearedWeb.SetupLive do
         Geared removes prompt text, model responses, tool arguments and tool output before it stores anything. Claude Code exports metrics every 60 seconds and events every 5 seconds.
       </p>
     </Layouts.app>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+  attr :href, :string, required: true
+  attr :done, :boolean, required: true
+  attr :optional_for, :integer, default: nil
+
+  defp step(assigns) do
+    ~H"""
+    <li id={"check-#{@id}"} class="flex items-center gap-3 py-2" data-done={to_string(@done)}>
+      <.icon
+        name={if @done, do: "hero-check-circle", else: "hero-minus-circle"}
+        class={["size-5 shrink-0", if(@done, do: "text-primary", else: "text-muted-foreground")]}
+      />
+      <.link href={@href} class="grow underline underline-offset-4 hover:text-primary">{@label}</.link>
+      <span :if={@done || !@optional_for} class="text-xs text-muted-foreground">{if @done,
+        do: "Done",
+        else: "Pending"}</span>
+      <button
+        :if={@optional_for && !@done}
+        id={"skip-#{@id}"}
+        type="button"
+        phx-hook=".SkipStep"
+        phx-update="ignore"
+        data-user={@optional_for}
+        aria-label={"Skip optional step: #{@label}"}
+        aria-pressed="false"
+        class="group shrink-0 rounded-md px-2 py-1 text-xs hover:bg-muted"
+      >
+        <span class="group-aria-pressed:hidden">Skip (optional)</span>
+        <span class="hidden group-aria-pressed:inline">Skipped · Undo</span>
+      </button>
+    </li>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".SkipStep">
+      export default {
+        mounted() {
+          const key = `geared:setup:${this.el.dataset.user}:${this.el.id}`
+          try { this.el.ariaPressed = String(localStorage.getItem(key) === "1") } catch {}
+          this.el.onclick = () => {
+            const skip = this.el.ariaPressed !== "true"
+            this.el.ariaPressed = String(skip)
+            try { skip ? localStorage.setItem(key, "1") : localStorage.removeItem(key) } catch {}
+          }
+        }
+      }
+    </script>
     """
   end
 

@@ -72,6 +72,8 @@ jobs:
     needs: [amd64, arm64]
     runs-on: ubuntu-24.04
     environment: release
+    outputs:
+      checksum: ${{ steps.sign.outputs.checksum }}
     permissions:
       contents: write
       id-token: write
@@ -94,6 +96,7 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
       - name: Verify and sign the staged index and release files before tagging the version
+        id: sign
         run: |
           tag="$IMAGE:stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-index"
           docker buildx imagetools create -t "$tag" "$IMAGE@$AMD" "$IMAGE@$ARM"
@@ -107,12 +110,9 @@ jobs:
           cd "$RUNNER_TEMP/assets"
           trivy image --image-src remote --format cyclonedx --output amd64.cdx.json "$IMAGE@$AMD"
           trivy image --image-src remote --format cyclonedx --output arm64.cdx.json "$IMAGE@$ARM"
-          for file in *.cdx.json; do
-            jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$file"
-          done
-          sha256sum SHA256SUMS *.cdx.json > RELEASE-SHA256SUMS
-          docker compose config -q
-          PHX_HOST=example.invalid docker compose -f compose.yaml -f compose.caddy.yaml config -q
+          sha256sum -- SHA256SUMS *.cdx.json > RELEASE-SHA256SUMS
+          "$GITHUB_WORKSPACE/scripts/check-release-assets" "$IMAGE@$digest"
+          echo "checksum=$(sha256sum RELEASE-SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
           {
             echo "Image $IMAGE@$digest"
             echo "CLI $(jq -r .version client.json)"
@@ -135,3 +135,33 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes" "$RUNNER_TEMP/assets/"*
+
+  public:
+    needs: [check, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - name: Install the signed public release without registry credentials
+        env:
+          CHECKSUM: ${{ needs.publish.outputs.checksum }}
+          PREVIOUS: ${{ needs.check.outputs.previous }}
+        run: |
+          current="$RUNNER_TEMP/current"
+          scripts/download-release "$GITHUB_REF_NAME" "$current"
+          echo "$CHECKSUM  $current/RELEASE-SHA256SUMS" | sha256sum -c -
+          echo "$(jq -er .manifest_sha256 .github/client.json)  $current/client.json" | sha256sum -c -
+          scripts/ci-smoke "$current"
+          if [[ -n $PREVIOUS ]]; then
+            old="$RUNNER_TEMP/previous"
+            scripts/download-release "$PREVIOUS" "$old"
+            scripts/ci-smoke "$current" "$old"
+          fi

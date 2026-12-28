@@ -137,6 +137,13 @@ defmodule GearedWeb.Router do
     live_session :system,
       on_mount: [{GearedWeb.UserAuth, :public_only}, {GearedWeb.UserAuth, :require_admin}] do
       live "/settings/system", InstanceLive, :system
+
+      unless Application.compile_env(:geared, :cloud) do
+        live "/settings/instance/storage", InstanceLive, :storage
+        live "/settings/instance/backups", InstanceLive, :backups
+        live "/settings/instance/updates", InstanceLive, :updates
+        live "/settings/instance/network", InstanceLive, :network
+      end
     end
 
     get "/review", ReviewController, :show
@@ -162,6 +169,11 @@ defmodule GearedWeb.Router do
 
     post "/users/log-in", UserSessionController, :create
 
+    unless Application.compile_env(:geared, :cloud) do
+      post "/users/oidc", OIDCController, :start
+      get "/users/oidc/callback", OIDCController, :callback
+    end
+
     get "/first-admin", FirstAdminController, :show
     get "/first-admin/:code", FirstAdminController, :new
     post "/first-admin/:code", FirstAdminController, :create
@@ -174,6 +186,10 @@ defmodule GearedWeb.Router do
 
   # The client binaries and the install script, without a login.
   scope "/", GearedWeb do
+    unless Application.compile_env(:geared, :cloud) do
+      get "/api/v1/analytics/totals", AnalyticsController, :totals
+    end
+
     get "/metrics", MetricsController, :show
     get "/healthz", ProbeController, :live
     get "/readyz", ProbeController, :ready

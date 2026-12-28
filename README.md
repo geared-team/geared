@@ -16,12 +16,16 @@ The [Cloud directory](cloud/LICENSE) has separate terms. The Geared CLI uses Apa
 
 ## Run Geared
 
+Try the [isolated demo](docs/demo.md) to explore reports with synthetic data.
+
 ### With Docker Compose
+
+For a public release, use the [single Compose file](docs/releases.md#try-a-public-release-locally). The following steps build Geared from source.
 
 Use Docker Compose v2 from the root of this checkout. The local build needs no environment variables.
 
 1. Run `docker compose up -d --build --wait`.
-2. Run `docker compose exec geared bin/geared-server setup`.
+2. Run `docker compose exec geared bin/setup`.
 3. Open the private link within 15 minutes. Create the first admin account.
 4. Set the application URL and time zone. Set an ingestion URL only for a separate ingestion host.
 5. Open Setup. Create a token and follow the instructions for your agent.
@@ -47,7 +51,7 @@ Use this option on a server without a reverse proxy. Use Docker Compose v2.23 or
 
 4. Run `docker compose up -d --build --wait`.
 5. Check `https://geared.example.com/readyz` for the response `ok`.
-6. For a new installation, run `docker compose exec geared bin/geared-server setup`.
+6. For a new installation, run `docker compose exec geared bin/setup`.
 7. Open the private link and connect the first agent.
 
 Caddy obtains and renews certificates for public domains. Keep the `caddy_data` volume across upgrades. Protect its private keys. Check `docker compose logs caddy` if certificate issuance fails.
@@ -65,7 +69,11 @@ Omit `compose.caddy.yaml` when Fly or another proxy manages TLS. Forward WebSock
 - **Settings > System health** shows versions, database size, active tokens and rollup progress.
 - **Settings > Audit log** shows the last 50 recorded administrative changes.
 
-The same pages work on Fly. Environment values take priority over saved values. The corresponding fields show which settings the operator manages.
+In Community, open **Settings > Instance** for [storage, backups, updates and network settings](docs/operations.md#inspect-the-instance). Use the checklist in **Setup** to verify the first connection.
+
+Optional Community tools include [OpenID Connect](docs/oidc.md), [team configuration](docs/team-config.md), [historical imports](docs/historical-import.md), the [analytics API](docs/analytics-api.md) and [operational alerts](docs/alerts.md). See the [Helm chart](charts/geared/README.md) for Kubernetes. Use one application replica. See the [two-node test results](docs/replicas.md).
+
+Environment values take priority over saved values. The corresponding fields show which settings the operator manages.
 
 - `GEARED_INSTANCE_NAME`, `PHX_HOST`, `GEARED_INGEST_URL` and `GEARED_TIMEZONE` control the workspace settings.
 - `GEARED_GITHUB_TOKEN` supplies GitHub access. Set `GEARED_GITHUB_SYNC=off` to disable hourly sync.
@@ -108,7 +116,7 @@ People log in with a magic link. A person enters their email on the login page, 
 
 ### Add the first admin
 
-Run `docker compose exec geared bin/geared-server setup` to get a private setup link. The link expires after 15 minutes. After the first account exists, the setup page returns HTTP 404.
+Run `docker compose exec geared bin/setup` to get a private setup link. The link expires after 15 minutes. After the first account exists, the setup page returns HTTP 404.
 
 For unattended setup, configure email and set `GEARED_ADMIN_EMAIL` before the first start. Geared creates the admin only if the database contains no users. Restarting the server cannot restore a revoked role. Assign another admin before you remove or demote the last admin.
 

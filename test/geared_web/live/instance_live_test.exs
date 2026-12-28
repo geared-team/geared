@@ -78,4 +78,43 @@ defmodule GearedWeb.InstanceLiveTest do
     assert {:error, :forbidden} = Instance.save(user, %{"name" => "Other"})
     assert {:error, {:redirect, %{to: "/"}}} = live(conn, ~p"/settings/system")
   end
+
+  if Application.compile_env(:geared, :cloud) do
+    test "Cloud has no Community maintenance routes", %{conn: conn} do
+      {:ok, view, _} =
+        live(log_in_user(conn, user_fixture(role: "admin")), ~p"/settings/instance")
+
+      refute has_element?(view, "#instance-nav")
+
+      for path <- ~w(storage updates backups network) do
+        assert :error ==
+                 Phoenix.Router.route_info(
+                   GearedWeb.Router,
+                   "GET",
+                   "/settings/instance/#{path}",
+                   "localhost"
+                 )
+      end
+    end
+  else
+    test "only admins can inspect the server", %{conn: conn} do
+      admin = log_in_user(conn, user_fixture(role: "admin"))
+      member = log_in_user(conn, user_fixture(role: "member"))
+      {:ok, view, _} = live(admin, ~p"/settings/instance")
+      assert has_element?(view, "#instance-overview")
+
+      for {path, selector} <- [
+            {"storage", "#system-storage"},
+            {"backups", "#backup-state"},
+            {"updates", "#check-updates"},
+            {"network", "#instance-network"}
+          ] do
+        target = "/settings/instance/" <> path
+        assert has_element?(view, "#instance-nav a[href='#{target}']")
+        assert {:error, {:redirect, _}} = live(member, target)
+        assert {:ok, panel, _} = live(admin, target)
+        assert has_element?(panel, selector)
+      end
+    end
+  end
 end

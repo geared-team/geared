@@ -3,10 +3,24 @@ set -euo pipefail
 
 dest=${1:?Specify an empty output directory}
 image=${2:?Specify the image}
-[[ $image == geared:local || $image =~ ^[a-z0-9][a-z0-9_-]*/geared@sha256:[a-f0-9]{64}$ ]]
+[[ $image == geared:local || $image =~ ^(ghcr\.io/)?[a-z0-9][a-z0-9_-]*/geared@sha256:[a-f0-9]{64}$ ]]
 mkdir "$dest"
-sed "s|^    image: .*GEARED_IMAGE.*|    image: $image|" compose.yaml > "$dest/compose.yaml"
-grep -Fx "    image: $image" "$dest/compose.yaml"
+# A downloaded Compose file must start without a source checkout or a host script.
+awk -v image="$image" '
+  /^    image: .*GEARED_IMAGE/ { print "    image: " image; images++; next }
+  /^      - [.]\/postgres-tls[.]sh:/ { mounts++; next }
+  /^        generate_password[(][)]/ {
+    print "        cat > /postgres-tls.sh <<\047GEARED_TLS\047"
+    while ((getline line < "postgres-tls.sh") > 0) {
+      gsub(/[$]/, "$$", line)
+      print "        " line
+      lines++
+    }
+    print "        GEARED_TLS"
+  }
+  { print }
+  END { if (images != 2 || mounts != 1 || !lines) exit 1 }
+' compose.yaml > "$dest/compose.yaml"
 cp compose.caddy.yaml Caddyfile postgres-tls.sh CHANGELOG.md docs/releases.md "$dest"
 if [[ -f priv/client/latest.json ]]; then
   cp priv/client/latest.json "$dest/client.json"

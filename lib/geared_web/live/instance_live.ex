@@ -1,7 +1,16 @@
 defmodule GearedWeb.InstanceLive do
   use GearedWeb, :live_view
   alias Geared.{Instance, Operations}
-  alias Geared.Operations.History
+  alias Geared.Operations.{Backups, History, Updates}
+
+  @community not Application.compile_env(:geared, :cloud)
+  @sections [
+    general: {"Overview", "/settings/instance"},
+    storage: {"Storage", "/settings/instance/storage"},
+    backups: {"Backups", "/settings/instance/backups"},
+    updates: {"Updates", "/settings/instance/updates"},
+    network: {"Network", "/settings/instance/network"}
+  ]
 
   @next_setup if Application.compile_env(:geared, :cloud),
                 do: "/setup",
@@ -10,7 +19,16 @@ defmodule GearedWeb.InstanceLive do
   @impl true
   def mount(params, _session, socket) do
     if socket.assigns.current_scope.user do
-      {:ok, load(socket, socket.assigns.live_action, params)}
+      action = socket.assigns.live_action
+
+      show_sections =
+        @community and Keyword.has_key?(@sections, action) and
+          not (action == :general and params["setup"] == "1")
+
+      {:ok,
+       socket
+       |> assign(sections: if(show_sections, do: @sections, else: []))
+       |> load(action, params)}
     else
       {:ok, redirect(socket, to: ~p"/")}
     end
@@ -22,12 +40,40 @@ defmodule GearedWeb.InstanceLive do
     values = for {key, value} <- managed, into: %{}, do: {key, value || Map.fetch!(row, key)}
 
     assign(socket,
+      overview: if(socket.assigns.sections != [], do: Operations.overview()),
       setup: params["setup"] == "1",
       initial_retention: params["setup"] == "1" and is_nil(Geared.Retention.setting().id),
       managed: managed,
       form: to_form(Instance.change(struct(row, values), %{}), as: :instance),
       default_url: GearedWeb.Endpoint.url()
     )
+  end
+
+  defp load(socket, :updates, _), do: assign(socket, update: nil)
+
+  defp load(socket, :storage, _), do: assign(socket, report: Operations.Storage.report())
+
+  defp load(socket, :network, _), do: assign(socket, connections: Operations.connections())
+
+  defp load(socket, :backups, _) do
+    dir = Backups.directory()
+    rows = Backups.history(dir)
+    files = if is_list(rows), do: rows, else: []
+    latest = List.first(files)
+    %{offsite: offsite, restored: restored} = Backups.external_reports()
+
+    socket
+    |> assign(
+      count: length(files),
+      unavailable: rows == :unavailable,
+      offsite: offsite,
+      restored: restored,
+      late: latest != nil and DateTime.diff(DateTime.utc_now(), latest.time, :hour) >= 24
+    )
+    |> stream_configure(:archives,
+      dom_id: fn row -> "backup-" <> Base.url_encode64(row.name, padding: false) end
+    )
+    |> stream(:archives, Enum.take(files, 30))
   end
 
   defp load(socket, :system, _) do
@@ -45,7 +91,11 @@ defmodule GearedWeb.InstanceLive do
   end
 
   @impl true
-  def handle_event("save", %{"instance" => attrs}, socket) do
+  def handle_event("check-updates", _, %{assigns: %{live_action: :updates}} = socket) do
+    {:noreply, assign(socket, update: Updates.check())}
+  end
+
+  def handle_event("save", %{"instance" => attrs}, %{assigns: %{live_action: :general}} = socket) do
     attrs = if socket.assigns.initial_retention, do: attrs, else: Map.delete(attrs, "raw_days")
 
     case Instance.save(socket.assigns.current_scope.user, attrs) do
@@ -70,10 +120,111 @@ defmodule GearedWeb.InstanceLive do
       <.page_header>
         Settings
         <:line>
-          {%{general: "Instance", system: "System health", audit: "Audit log"}[@live_action]}
+          {Map.get(%{system: "System health", audit: "Audit log"}, @live_action, "Instance")}
         </:line>
       </.page_header>
-      <Layouts.settings_tabs active={@live_action} />
+      <Layouts.settings_tabs active={if @sections == [], do: @live_action, else: :general} />
+      <nav
+        :if={@sections != []}
+        aria-label="Instance"
+        id="instance-nav"
+        class="flex flex-wrap gap-x-3 gap-y-2 text-xs sm:gap-x-5 sm:text-sm"
+      >
+        <.link
+          :for={{action, {title, path}} <- @sections}
+          navigate={path}
+          aria-current={action == @live_action && "page"}
+          class="border-b-2 border-transparent py-1 text-muted-foreground hover:text-foreground aria-[current=page]:border-accent-ink aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
+        >{title}</.link>
+      </nav>
+      <GearedWeb.InstanceUpdates.updates :if={@live_action == :updates} update={@update} />
+      <GearedWeb.InstanceStorage.storage :if={@live_action == :storage} report={@report} />
+      <.card :if={@live_action == :network} id="instance-network" title="Outbound connections">
+        <p class="text-sm text-muted-foreground">
+          These settings show which services Geared can contact. They do not record network traffic.
+        </p>
+        <.readings rows={[
+          {"GitHub · Pull requests", configuration(@connections.github)},
+          {"SMTP · Email", configuration(@connections.smtp)},
+          {"Slack · Digests and budgets",
+           if(@connections.slack, do: "Configured", else: "Not configured")},
+          {"GitHub · Release checks",
+           if(Updates.approved() == "", do: "Only on request", else: "Offline")},
+          {"OpenID Connect · Sign-in",
+           if(Geared.OIDC.config(), do: "Configured", else: "Not configured")},
+          {"Geared Cloud · Product analytics", "Off in Community"}
+        ]} />
+        <p class="mt-4 text-sm text-muted-foreground">
+          Agents contact their own providers. The reverse proxy and backup jobs run separately.
+        </p>
+        <.link navigate={~p"/settings/integrations"} class="mt-3 inline-block text-sm underline">Manage integrations</.link>
+      </.card>
+      <div :if={@live_action == :backups} class="space-y-6">
+        <.card id="backup-state" title="Recovery status">
+          <.readings rows={[
+            {"Local archives", if(@unavailable, do: "Cannot read the directory", else: @count)},
+            {"Last off-site copy", timestamp(@offsite)},
+            {"Last isolated restore test", timestamp(@restored)}
+          ]} />
+          <p :if={@late} class="mt-3 text-sm font-medium text-destructive">
+            The latest local archive is at least 24 hours old.
+          </p>
+          <p class="mt-3 text-sm text-muted-foreground">
+            An integrity check reads the dump. Only a restore test loads it into another database. External jobs must supply their own reports.
+          </p>
+        </.card>
+        <.card id="backup-files" title="Latest local backups">
+          <p :if={@count == 0} class="text-sm">No local archives to show.</p>
+          <p :if={@count > 30} class="text-sm">Showing the 30 most recent files.</p>
+          <div id="backup-history" phx-update="stream" class="divide-y divide-border text-sm">
+            <div
+              :for={{id, file} <- @streams.archives}
+              id={id}
+              class="flex flex-wrap justify-between gap-2 py-3"
+            >
+              <div>
+                <span class="break-all font-medium">{file.name}</span><p class="text-muted-foreground">
+                  {timestamp(file.time)} · {size_label(file.bytes)}<span :if={file.duration}> · {file.duration} ms</span>
+                </p>
+              </div>
+              <span>{if file.verified,
+                do: "Verified " <> timestamp(DateTime.from_unix!(file.verified)),
+                else: "No verification recorded"}</span>
+            </div>
+          </div>
+        </.card>
+        <.card id="backup-commands" title="Back up and verify">
+          <div class="space-y-3 text-sm">
+            <p>
+              Run these commands on the Compose host. Replace the example filename with the new archive name.
+            </p>
+            <code class="block break-all rounded-lg bg-muted p-3">docker compose exec geared bin/geared-server backup</code>
+            <code class="block break-all rounded-lg bg-muted p-3">docker compose exec geared bin/geared-server backup verify geared-EXAMPLE.tar.gz</code>
+            <p>
+              Store an encrypted copy off site. Test recovery on an isolated host with an empty database and the same release.
+            </p>
+            <a href="https://geared.team/docs/operations#backups" class="underline" rel="noreferrer">Read the recovery instructions</a>
+          </div>
+        </.card>
+      </div>
+      <.card
+        :if={@live_action == :general && @overview}
+        id="instance-overview"
+        title="Server overview"
+      >
+        <.readings rows={[
+          {"Geared", @overview.app_version},
+          {"Approved version",
+           if(Updates.approved() == "", do: "Not set", else: available(@overview))},
+          {"PostgreSQL", @overview.postgres},
+          {"Database size", size_label(@overview.db_size_bytes)},
+          {"Application disk", disk(@overview.disk)},
+          {"CLI installations", installations(@overview.devices)},
+          {"Raw data retention",
+           if(@overview.retention, do: "#{@overview.retention} days", else: "Keep all")},
+          {"Latest local backup", backup(@overview.last_backup)}
+        ]} />
+      </.card>
       <div
         :if={@live_action == :general}
         class="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(16rem,2fr)]"
@@ -327,9 +478,4 @@ defmodule GearedWeb.InstanceLive do
   defp sync({at, :failed}), do: "Failed · #{timestamp(at)}"
   defp sync({at, 0}), do: "Succeeded · #{timestamp(at)}"
   defp sync({at, count}), do: "#{count} errors · #{timestamp(at)}"
-
-  defp size_label(bytes) when bytes >= 1_073_741_824,
-    do: "#{Float.round(bytes / 1_073_741_824, 1)} GiB"
-
-  defp size_label(bytes), do: "#{Float.round(bytes / 1_048_576, 1)} MiB"
 end

@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-  echo "Usage: geared-server {doctor [--json]|status|config validate|support-bundle|maintenance status|setup|admin recover <email>|person preview <email>|person export <email>|person delete <email> --confirm <token>|backup|backup list|backup verify <archive>|restore <archive>|upgrade check|retention preview|retention run|rollups backfill|github sync}"
+  echo "Usage: geared-server {doctor [--json]|status|config validate|support bundle|support-bundle|maintenance status|setup|admin recover <email>|person preview <email>|person export <email>|person delete <email> --confirm <token>|backup|backup list|backup verify <archive>|restore <archive>|upgrade check|retention preview|retention run|rollups backfill|github sync}"
 }
 
 encoded() {
@@ -12,9 +12,9 @@ encoded() {
 cd -P -- "$(dirname -- "$0")"
 case "$#:$*" in
   "1:doctor"|"1:status") task=status ;;
-  "2:doctor --json"|"1:support-bundle")
+  "2:doctor --json"|"2:support bundle"|"1:support-bundle")
     task=doctor_json
-    if [ "$1" = support-bundle ]; then task=support_bundle; fi
+    if [ "$1" != doctor ]; then task=support_bundle; fi
     if report=$(./geared rpc "Geared.Release.server(:$task)" 2>/dev/null); then
       # Reject extra output from the runtime, including log lines.
       case "$report" in

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd -P -- "$(dirname -- "$0")"
+case "$#" in
+  0) exec ./geared eval 'Geared.HistoricalImport.main(:preview)' ;;
+  1) if [ "$1" = "--apply" ]; then
+       exec ./geared eval 'Geared.HistoricalImport.main(:apply)'
+     fi ;;
+esac
+echo "Usage: bin/geared-import [--apply] < request.json" >&2
+exit 64

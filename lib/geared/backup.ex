@@ -1,6 +1,8 @@
 defmodule Geared.Backup do
   @moduledoc "Offline restore and online backup for the server release."
 
+  alias Geared.Operations.Backups
+
   def run do
     root = System.fetch_env!("GEARED_BACKUP_ROOT")
     dir = System.get_env("GEARED_BACKUP_DIR", Path.join(root, "backups"))
@@ -11,7 +13,13 @@ defmodule Geared.Backup do
         for name <- archives(dir), do: IO.puts(name)
 
       "verify" ->
-        verify!(archive(dir), System.fetch_env!("GEARED_DATA_DIR"))
+        path = archive(dir)
+        verify!(path, System.fetch_env!("GEARED_DATA_DIR"))
+
+        if Path.dirname(Path.expand(path)) == Path.expand(dir) do
+          Backups.record(path, "verified", System.system_time(:second))
+        end
+
         IO.puts("The backup passed verification.")
 
       action ->
@@ -34,6 +42,7 @@ defmodule Geared.Backup do
   defp archives(dir), do: Path.wildcard(Path.join(dir, "geared-*.tar.gz")) |> Enum.sort(:desc)
 
   defp backup(tmp, dir, key_path, id) do
+    started = System.monotonic_time(:millisecond)
     stamp = Calendar.strftime(DateTime.utc_now(), "%Y%m%dT%H%M%SZ")
     target = Path.join(dir, "geared-#{stamp}-#{id}.tar.gz")
     dump = Path.join(tmp, "database.dump")
@@ -60,6 +69,7 @@ defmodule Geared.Backup do
     archive = Path.join(tmp, "archive")
     command!("tar", ["-czf", archive, "-C", tmp, "manifest.json", "database.dump" | files])
     File.rename!(archive, target)
+    Backups.record(target, "duration", System.monotonic_time(:millisecond) - started)
     IO.puts(target)
   end
 

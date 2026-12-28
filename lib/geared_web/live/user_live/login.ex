@@ -31,6 +31,10 @@ defmodule GearedWeb.UserLive.Login do
           </p>
         </div>
 
+        <.form :if={@oidc_form} for={@oidc_form} id="login-oidc" action="/users/oidc" method="post">
+          <.button type="submit" class="w-full justify-center">Log in with OpenID Connect</.button>
+        </.form>
+
         <.card id="login" title="Magic link">
           <.form for={@form} id="login_form_magic" phx-submit="submit_magic">
             <.input
@@ -57,6 +61,7 @@ defmodule GearedWeb.UserLive.Login do
     {:ok,
      assign(socket,
        address: LoginLimit.client(socket),
+       oidc_form: if(Geared.OIDC.config(), do: to_form(%{}, as: :oidc)),
        form: to_form(%{"email" => nil}, as: "user")
      )}
   end

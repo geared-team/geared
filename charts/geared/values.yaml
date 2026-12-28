@@ -1,0 +1,7 @@
+# Set the verified image reference, including @sha256: and the digest.
+image: ""
+# Set the public HTTPS hostname without a scheme or port.
+host: ""
+existingSecret: geared
+# Leave empty to use the system trust store.
+databaseCASecret: ""

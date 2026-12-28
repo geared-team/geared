@@ -105,6 +105,33 @@ defmodule Geared.Operations do
     end
   end
 
+  def overview do
+    {version, bytes} =
+      Repo.one!(
+        from d in "pg_database",
+          where: d.datname == fragment("current_database()"),
+          select:
+            {fragment("current_setting('server_version')"),
+             fragment("pg_database_size(current_database())")}
+      )
+
+    %{
+      postgres: version,
+      db_size_bytes: bytes,
+      disk: Local.disk(System.get_env("GEARED_DATA_DIR", ".")),
+      app_version: to_string(Application.spec(:geared, :vsn)),
+      available_version: System.get_env("GEARED_AVAILABLE_VERSION"),
+      devices: device_versions(cli_version()),
+      retention: Geared.Retention.raw_days(),
+      last_backup: Local.last_backup(Geared.Operations.Backups.directory())
+    }
+  end
+
+  def connections do
+    slack = Repo.exists?(from s in "notify_settings", where: not is_nil(s.slack_webhook))
+    %{slack: slack, smtp: Integrations.status(:smtp), github: Integrations.status(:github)}
+  end
+
   def status do
     latest_payload =
       from p in Geared.Ingest.Payload, select: type(max(p.inserted_at), :naive_datetime_usec)
@@ -135,8 +162,7 @@ defmodule Geared.Operations do
       queued_sessions: sessions,
       queued_changes: changes,
       disk: Local.disk(System.get_env("GEARED_DATA_DIR", ".")),
-      last_backup:
-        Local.last_backup(System.get_env("GEARED_BACKUP_DIR", "/var/lib/geared/backups")),
+      last_backup: Local.last_backup(Geared.Operations.Backups.directory()),
       certificate: Local.certificate(System.get_env("GEARED_TLS_CERT_FILE")),
       smtp: Integrations.status(:smtp),
       github: Integrations.status(:github),

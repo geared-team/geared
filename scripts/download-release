@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+tag=${1:?Specify the release tag}
+dest=${2:?Specify a new directory}
+image=${IMAGE:?Set IMAGE to the expected image repository}
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $image =~ ^(ghcr\.io/)?[a-z0-9][a-z0-9_-]*/geared$ ]]
+scripts=$(cd "$(dirname "$0")" && pwd)
+mkdir "$dest"
+cd "$dest"
+repo=geared-team/geared
+identity="https://github.com/$repo/.github/workflows/image.yml@refs/tags/$tag"
+verify=(--certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com)
+for file in RELEASE-SHA256SUMS release.sigstore.json SHA256SUMS {amd64,arm64,hex}.cdx.json \
+  compose.yaml compose.caddy.yaml Caddyfile postgres-tls.sh client.json CHANGELOG.md releases.md; do
+  curl -q -fsSL --retry 3 --retry-all-errors "https://github.com/$repo/releases/download/$tag/$file" -o "$file"
+done
+cosign verify-blob "${verify[@]}" --bundle release.sigstore.json RELEASE-SHA256SUMS
+digest=$(docker buildx imagetools inspect "$image:${tag#v}" | awk '/^Digest:/ {print $2}')
+[[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+"$scripts/check-release-assets" "$image@$digest"
+cosign verify "${verify[@]}" "$image@$digest"
+docker buildx imagetools inspect "$image@$digest" --raw |
+  jq -e '[.manifests[] | [.platform.os, .platform.architecture]] | sort == [["linux","amd64"],["linux","arm64"]]'
+docker pull "$image@$digest"

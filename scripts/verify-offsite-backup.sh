@@ -29,3 +29,10 @@ mkdir "$GEARED_DATA_DIR"
 "$release/bin/geared-server" restore "$work/archive"
 psql -X -h 127.0.0.1 -p "$port" -U geared -d postgres -v ON_ERROR_STOP=1 \
   -c 'SELECT count(*) AS migrations FROM schema_migrations'
+
+if [[ -n ${GEARED_RESTORE_METRICS_FILE:-} ]]; then
+  report=$(mktemp "$GEARED_RESTORE_METRICS_FILE.XXXXXXXX")
+  printf 'geared_restore_test_timestamp_seconds %s\n' "$(date +%s)" > "$report"
+  chmod 644 "$report"
+  mv -- "$report" "$GEARED_RESTORE_METRICS_FILE"
+fi

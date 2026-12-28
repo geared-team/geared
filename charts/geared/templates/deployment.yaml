@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: geared-{{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: geared
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: geared
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: {{ .Values.image | quote }}
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command: ["/app/bin/geared", "eval"]
+          args:
+            - |
+              Geared.Release.migrate()
+              {:ok, {:ok, _}, _} = Ecto.Migrator.with_repo(Geared.Repo, fn repo ->
+                repo.transaction(fn ->
+                  for sql <- [
+                    "GRANT USAGE ON SCHEMA public TO geared_runtime",
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO geared_runtime",
+                    "REVOKE INSERT, UPDATE, DELETE ON public.schema_migrations FROM geared_runtime",
+                    "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO geared_runtime"
+                  ], do: repo.query!(sql)
+                end)
+              end)
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret | quote }}
+                  key: migration-url
+            - &key
+              name: SECRET_KEY_BASE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret | quote }}
+                  key: secret-key-base
+            - &tls
+              name: GEARED_DATABASE_TLS
+              value: verify-full
+            {{- if .Values.databaseCASecret }}
+            - &ca
+              name: GEARED_DATABASE_CA
+              value: /run/geared-ca/ca.crt
+          volumeMounts: &trust
+            - name: database-ca
+              mountPath: /run/geared-ca
+              readOnly: true
+            {{- end }}
+      containers:
+        - name: geared
+          image: {{ .Values.image | quote }}
+          securityContext: *restricted
+          command: ["/app/bin/server"]
+          ports:
+            - name: http
+              containerPort: 4000
+          env:
+            - name: PHX_HOST
+              value: {{ .Values.host | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret | quote }}
+                  key: runtime-url
+            - *key
+            - *tls
+            {{- if .Values.databaseCASecret }}
+            - *ca
+          volumeMounts: *trust
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            timeoutSeconds: 5
+      {{- if .Values.databaseCASecret }}
+      volumes:
+        - name: database-ca
+          secret:
+            secretName: {{ .Values.databaseCASecret | quote }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+      {{- end }}

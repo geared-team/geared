@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files: [geared.rules.yml]
+
+scrape_configs:
+  - job_name: geared
+    authorization:
+      credentials_file: /run/secrets/geared.token
+    static_configs:
+      - targets: ["geared:4000"]
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]

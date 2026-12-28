@@ -113,4 +113,13 @@ defmodule GearedWeb.Format do
       true -> "#{div(seconds, 86_400)} d ago"
     end
   end
+
+  def size_label(bytes) when bytes < 0, do: "-" <> size_label(-bytes)
+
+  def size_label(bytes) when bytes >= 1_073_741_824,
+    do: "#{Float.round(bytes / 1_073_741_824, 1)} GiB"
+
+  def size_label(bytes) when bytes >= 1_048_576, do: "#{Float.round(bytes / 1_048_576, 1)} MiB"
+  def size_label(bytes) when bytes >= 1024, do: "#{Float.round(bytes / 1024, 1)} KiB"
+  def size_label(bytes), do: "#{bytes} B"
 end

@@ -1,5 +1,7 @@
 # Operate a Geared server
 
+For a new server, start with the [installation guide](releases.md). Use the [historical import guide](historical-import.md) to load existing OpenTelemetry requests.
+
 ## Check the installation
 
 Run these commands in the Compose project directory. On another platform, run the same executable in the application container.
@@ -78,7 +80,7 @@ Start the restored server only after you isolate its network and check its setti
 
 ## Bundled PostgreSQL TLS
 
-Keep `postgres-tls.sh` beside `compose.yaml`. The database runs this script as root. Restrict write access to the deployment directory.
+Source builds need `postgres-tls.sh` beside `compose.yaml`. The release file includes the script. The database runs this script as root. Restrict write access to the deployment directory.
 
 Compose creates a private certificate authority (CA) on first use. PostgreSQL rejects unencrypted TCP connections. The app, migrations, backups and restores verify the CA and the name `db`. Local PostgreSQL administration can still use a Unix socket.
 
@@ -109,3 +111,21 @@ Set `GEARED_DATABASE_TLS=verify-full` for a remote database. Use the database ho
 Production requires a token before JSON parsing. The default quota is 6,000 requests per token per minute on each server. Agents that share a token share its quota. Set `GEARED_INGEST_REQUESTS_PER_MINUTE` to change the quota. HTTP 429 includes a retry delay in seconds. The body limit is 64,000,000 bytes before and after gzip decompression. Apply network limits for unauthenticated traffic at your proxy.
 
 Read [delivery guarantees](delivery-guarantees.md) before changing client retry settings. Preserve local queues during token rotation. A queue associated with old credentials can require those credentials to resume delivery.
+
+## Inspect the instance
+
+In Community, sign in as an administrator and open **Settings > Instance**.
+
+- **Overview** shows the running version, database size and free space on the application volume. External PostgreSQL can use a different disk. The device count covers reported CLI installations, including inactive clients.
+- **Storage** groups tables and indexes by purpose. The retention job records a daily sample. The 30-day projection requires at least 24 hours of history. Deleting rows can free space inside PostgreSQL without reducing the database file size.
+- **Backups** shows the latest 30 nonempty archives and warns when the newest local copy is at least 24 hours old. Check the separate off-site date if your backup job uses temporary local storage.
+- **Updates** contacts GitHub only when you select **Check for updates**. Set `GEARED_AVAILABLE_VERSION` to a specific version for offline checks. See the [release procedure](releases.md) before changing versions.
+- **Network** shows configured application connections. The page does not inspect traffic from other containers or agent devices. See the [network requirements](quickstart.md#network-access).
+
+The backup command records its duration next to the archive. The verification command records the time after it checks a local archive in the backup directory. Keep the `.duration` and `.verified` files with the corresponding archive. Remove them when you remove the archive. These files provide history only. Verify the archive again before a restore.
+
+### Report recovery tests
+
+Set `GEARED_BACKUP_METRICS_FILE` on the backup host to write `offsite.prom`. Set `GEARED_RESTORE_METRICS_FILE` on the recovery host to write `restore.prom`. The scripts update each report only after success.
+
+Copy only the two timestamp files to a dedicated directory on the application host. Mount the directory read-only on the Geared container. Set `GEARED_BACKUP_REPORT_DIR` to the path inside the container. The default is the backup directory. Keep the recovery key and backup storage separate from the application host.

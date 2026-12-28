@@ -1,0 +1,60 @@
+services:
+  demo-db:
+    networks: [private]
+    image: postgres:17
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "demo"]
+      interval: 2s
+      retries: 30
+
+  demo:
+    image: ${GEARED_DEMO_IMAGE:-geared:demo}
+    depends_on:
+      demo-db:
+        condition: service_healthy
+    networks: [private]
+    environment:
+      DATABASE_URL: ecto://demo:demo@demo-db/geared_demo
+      GEARED_INSTANCE_NAME: Geared demo
+      GEARED_GITHUB_SYNC: "off"
+      GEARED_ADMIN_EMAIL: demo@example.invalid
+      PHX_HOST: 127.0.0.1
+      PHX_URL_SCHEME: http
+      PHX_URL_PORT: "4400"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        PGPASSWORD=demo createdb -h demo-db -U demo geared_demo
+        bin/migrate
+        bin/geared eval '
+          {:ok, _} = Application.ensure_all_started(:geared)
+          Code.require_file(Application.app_dir(:geared, "priv/repo/demo_seeds.exs"))
+          :ok = Geared.Ingest.Buffer.flush()
+        '
+        exec bin/server
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4000/readyz"]
+      interval: 3s
+      start_period: 5m
+      retries: 5
+
+  preview:
+    image: caddy:2-alpine
+    networks: [default, private]
+    depends_on:
+      demo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4400:4000"
+    tmpfs: [/data, /config]
+    command: ["caddy", "reverse-proxy", "--from", ":4000", "--to", "demo:4000"]
+
+networks:
+  private:
+    internal: true

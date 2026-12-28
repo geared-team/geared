@@ -1,5 +1,7 @@
 # Monitor Geared
 
+Use the [optional alert services](alerts.md) to send email, Slack or webhook notifications from Compose.
+
 Use Settings > System health for recent job results. Geared removes results older than 30 days during retention runs. Job history excludes arguments and error messages.
 
 ## Configure Prometheus

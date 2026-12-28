@@ -2,7 +2,7 @@ defmodule Geared.Operations.History do
   @moduledoc "Maintenance results without credentials, job arguments or error text."
   import Ecto.Query
   require Logger
-  alias Geared.Operations.Local
+  alias Geared.Operations.{Local, Storage}
   alias Geared.Repo
 
   def track(job, run) do
@@ -39,18 +39,26 @@ defmodule Geared.Operations.History do
       duration_ms: System.monotonic_time(:millisecond) - start
     }
 
-    sample =
+    row =
       if job == "retention" do
         Repo.delete_all(
           from r in "maintenance_runs", where: r.finished_at < ^DateTime.add(now, -30, :day)
         )
 
-        if is_nil(Geared.Tenant.id()), do: Local.disk(System.get_env("GEARED_DATA_DIR", "."))
+        row =
+          if Application.fetch_env!(:geared, :cloud),
+            do: row,
+            else: Map.put(row, :table_bytes, Storage.snapshot_bytes(now))
+
+        disk =
+          if is_nil(Geared.Tenant.id()), do: Local.disk(System.get_env("GEARED_DATA_DIR", "."))
+
+        if is_map(disk), do: Map.merge(row, disk), else: row
+      else
+        row
       end
 
-    Repo.insert_all("maintenance_runs", [
-      if(is_map(sample), do: Map.merge(row, sample), else: row)
-    ])
+    Repo.insert_all("maintenance_runs", [row])
   rescue
     _ -> Logger.warning("Could not record the maintenance result.")
   end

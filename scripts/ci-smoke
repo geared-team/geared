@@ -64,7 +64,12 @@ check_history() {
 }
 
 start
-compose exec -T geared bin/geared-server setup | grep '/first-admin/' >/dev/null
+if [[ $bundle == "$candidate" ]]; then
+  compose exec -T geared bin/setup | grep '/first-admin/' >/dev/null
+  compose exec -T db cat /postgres-tls.sh | cmp - "$candidate/postgres-tls.sh"
+else
+  compose exec -T geared bin/geared-server setup | grep '/first-admin/' >/dev/null
+fi
 key=$(compose exec -T geared sha256sum /var/lib/geared/secret_key_base)
 token=$(rpc '
   {:ok, admin} = Geared.Accounts.create_first_admin("admin@example.invalid")

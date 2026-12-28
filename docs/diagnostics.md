@@ -50,7 +50,7 @@ Check the 10 most recent job results, queue counts, rollup progress, retention p
 
 ```sh
 umask 077
-docker compose exec -T geared bin/geared-server support-bundle > geared-support.json
+docker compose exec -T geared bin/geared-server support bundle > geared-support.json
 ```
 
 The bundle contains one JSON object. Geared includes only these fields.

@@ -34,20 +34,18 @@ jobs:
           docker build --provenance=false --label "org.opencontainers.image.revision=$GITHUB_SHA" -t geared:local .
           scripts/ci-assets "$RUNNER_TEMP/current" geared:local
           scripts/ci-smoke "$RUNNER_TEMP/current"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: inputs.previous != ''
+        with:
+          cosign-release: v3.1.5
       - name: Upgrade the previous public release and restore its backup
         if: inputs.previous != ''
         env:
+          IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/geared
           PREVIOUS: ${{ inputs.previous }}
         run: |
           old="$RUNNER_TEMP/previous"
-          mkdir "$old"
-          curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/SHA256SUMS" -o "$old/SHA256SUMS"
-          files=(compose.yaml client.json)
-          if grep -q '  postgres-tls\.sh$' "$old/SHA256SUMS"; then files+=(postgres-tls.sh); fi
-          for file in "${files[@]}"; do
-            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/$file" -o "$old/$file"
-            (cd "$old" && grep -Fx "$(sha256sum "$file")" SHA256SUMS)
-          done
+          scripts/download-release "$PREVIOUS" "$old"
           scripts/ci-smoke "$RUNNER_TEMP/current" "$old"
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
