@@ -8,6 +8,7 @@ defmodule GearedWeb.DeviceDiagnostics do
   attr :devices, :list, required: true
   attr :cli_version, :string, required: true
   attr :personal, :boolean, default: false
+  attr :show_queue, :boolean, default: false
   attr :setup, :boolean, default: false
 
   def panel(assigns) do
@@ -58,6 +59,7 @@ defmodule GearedWeb.DeviceDiagnostics do
           </span>
         </div>
         <div class="space-y-1">
+          <p :if={@show_queue && device.snapshot}>{queue_summary(device.snapshot)}</p>
           <p :if={device.error}>
             Last reported error <strong>{device.error}</strong>
             at {timestamp(device.error_at)}. {error_action(device.error)}
@@ -80,6 +82,19 @@ defmodule GearedWeb.DeviceDiagnostics do
       </p>
     </.card>
     """
+  end
+
+  def queue_summary(%{"pending" => pending, "failed" => failed, "age_ms" => age}) do
+    oldest =
+      cond do
+        is_nil(age) -> "unknown"
+        age < 1000 -> "under 1 s"
+        age < 60_000 -> "#{div(age, 1000)} s"
+        age < 3_600_000 -> "#{div(age, 60_000)} min"
+        true -> "#{div(age, 3_600_000)} h"
+      end
+
+    "Before sending this batch, the CLI had #{pending} pending and #{failed} failed. Oldest pending event age was #{oldest}."
   end
 
   defp timestamp(time), do: Calendar.strftime(time, "%Y-%m-%d %H:%M:%S")

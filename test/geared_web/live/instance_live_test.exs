@@ -4,6 +4,23 @@ defmodule GearedWeb.InstanceLiveTest do
   import Geared.AccountsFixtures
   alias Geared.{Accounts, Instance}
 
+  test "an administrator sees the queue at the last send", %{conn: conn} do
+    conn = log_in_user(conn, user_fixture(role: "admin"))
+
+    headers = %{
+      "x-geared-agent" => "codex",
+      "x-geared-device-id" => String.duplicate("a", 32),
+      "x-geared-queue-pending" => "7",
+      "x-geared-queue-failed" => "2",
+      "x-geared-queue-age-ms" => "120000"
+    }
+
+    Geared.Ingest.hook(%{"session_id" => "queue", "hook_event_name" => "Stop"}, headers)
+    {:ok, view, _} = live(conn, ~p"/settings/system")
+    assert has_element?(view, "#queue-reports article", "7 pending and 2 failed")
+    assert has_element?(view, "#queue-reports article", "2 min")
+  end
+
   test "the system page reports pending work without naming sessions", %{conn: conn} do
     conn = log_in_user(conn, user_fixture(role: "admin"))
     Geared.Rollups.enqueue(["private-session", "another-session"])

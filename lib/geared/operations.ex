@@ -86,6 +86,28 @@ defmodule Geared.Operations do
     end)
   end
 
+  def cli_queues do
+    latest =
+      from d in "session_devices",
+        where: d.source == "hook" and not like(d.device_key, "host:%"),
+        distinct: d.device_key,
+        order_by: [desc: d.received_at, desc: d.id],
+        select: %{
+          id: d.device_key,
+          hostname: d.hostname,
+          received: d.received_at,
+          snapshot: type(d.queue_snapshot, :map),
+          error: d.error_code,
+          error_at: d.error_at
+        }
+
+    from(d in subquery(latest),
+      where: not is_nil(d.snapshot) or not is_nil(d.error),
+      order_by: [desc: d.received]
+    )
+    |> Repo.all()
+  end
+
   def database_security do
     sql = """
     SELECT ssl, version, current_setting('is_superuser')::boolean,

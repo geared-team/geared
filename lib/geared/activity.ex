@@ -93,9 +93,10 @@ defmodule Geared.Activity do
 
     {:ok, count} =
       Repo.transaction(fn ->
+        # Concurrent batches must acquire the same unique keys in the same order.
         inserted =
-          schema
-          |> new_rows(rows)
+          rows
+          |> Enum.sort_by(& &1[:record_hash])
           |> Enum.map(fn row ->
             Map.update!(row, :attributes, &Geared.Ingest.Attributes.take/1)
           end)
@@ -126,29 +127,6 @@ defmodule Geared.Activity do
       end)
 
     count
-  end
-
-  # The rows without a stored `record_hash` (`Geared.Ingest.put_hashes/1`),
-  # each hash once. The hash has a plain index, not a unique one: an
-  # exporter sends a batch again seconds after the first one, when its rows
-  # are stored, and a unique index would make concurrent inserts of the
-  # same rows wait for each other.
-  defp new_rows(schema, rows) do
-    {hashed, other} = Enum.split_with(rows, &is_integer(&1[:record_hash]))
-    hashes = Enum.map(hashed, & &1.record_hash)
-
-    stored =
-      if hashes == [],
-        do: MapSet.new(),
-        else:
-          from(r in schema, where: r.record_hash in ^hashes, select: r.record_hash)
-          |> Repo.all()
-          |> MapSet.new()
-
-    hashed
-    |> Enum.reject(&MapSet.member?(stored, &1.record_hash))
-    |> Enum.uniq_by(& &1.record_hash)
-    |> Enum.concat(other)
   end
 
   defp links(rows) do

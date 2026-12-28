@@ -291,6 +291,7 @@ defmodule GearedWeb.HealthLive do
 
       <GearedWeb.DeviceDiagnostics.panel
         id="health-devices"
+        show_queue={@current_scope.role == "admin"}
         devices={@devices}
         cli_version={@cli_version}
       />

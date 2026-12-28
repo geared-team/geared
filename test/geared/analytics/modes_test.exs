@@ -1,5 +1,5 @@
 defmodule Geared.Analytics.ModesTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :shared_keys
 
   alias Geared.{Fixtures, Ingest}
   alias Geared.Analytics.Modes

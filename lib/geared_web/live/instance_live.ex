@@ -97,6 +97,7 @@ defmodule GearedWeb.InstanceLive do
 
     socket
     |> assign(stats: stats, days_left: History.days_left(stats.disk), no_runs: runs == [])
+    |> stream(:queues, Operations.cli_queues())
     |> stream(:runs, runs)
   end
 
@@ -387,6 +388,23 @@ defmodule GearedWeb.InstanceLive do
           <.link class="mt-4 inline-block text-sm underline" navigate={~p"/settings/integrations"}>
             Manage integrations
           </.link>
+        </.card>
+        <.card id="system-queues" title="CLI delivery">
+          <p class="text-sm text-muted-foreground">
+            Each installation reports its queue for this destination. Run <code>geared status</code>
+            on the machine for current counts.
+          </p>
+          <div id="queue-reports" phx-update="stream" class="divide-y divide-border text-sm">
+            <p id="no-queue-reports" class="hidden only:block py-3">No queue reports yet.</p>
+            <article :for={{id, row} <- @streams.queues} id={id} class="space-y-1 py-3 wrap-anywhere">
+              <h3 class="font-semibold">
+                {row.hostname || "Unnamed host"} · {String.slice(row.id, 0, 8)}
+              </h3>
+              <p class="text-xs text-muted-foreground">Received {timestamp(row.received)}</p>
+              <p :if={row.snapshot}>{GearedWeb.DeviceDiagnostics.queue_summary(row.snapshot)}</p>
+              <p :if={row.error}>Last reported error {row.error} at {timestamp(row.error_at)}.</p>
+            </article>
+          </div>
         </.card>
         <.card id="maintenance-runs" title="Recent maintenance">
           <p :if={@no_runs} class="text-sm text-muted-foreground">No runs recorded yet.</p>

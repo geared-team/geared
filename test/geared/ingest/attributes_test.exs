@@ -1,5 +1,5 @@
 defmodule Geared.Ingest.AttributesTest do
-  use Geared.DataCase, async: true
+  use Geared.DataCase, async: true, group: :shared_keys
 
   import Geared.Fixtures
 

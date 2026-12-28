@@ -26,18 +26,20 @@ defmodule Geared.Activity.SessionDevices do
         FROM inputs
       )
       INSERT INTO session_devices AS d
-        (session_id, agent, source, device_key, hostname, client_version, time, received_at, error_code, error_at)
+        (session_id, agent, source, device_key, hostname, client_version, time, received_at, error_code, error_at, queue_snapshot)
       SELECT session_id, agent, source, device_key,
         (array_agg(hostname ORDER BY time DESC) FILTER (WHERE hostname IS NOT NULL))[1],
         (array_agg(data->>'client_version' ORDER BY time DESC))[1],
         max(time), max(received_at),
-        (array_agg(data->>'send_error' ORDER BY error_at DESC NULLS LAST))[1], max(error_at)
+        (array_agg(data->>'send_error' ORDER BY error_at DESC NULLS LAST))[1], max(error_at),
+        (array_agg(data->'queue_snapshot' ORDER BY received_at DESC))[1]
       FROM devices WHERE device_key IS NOT NULL
       GROUP BY 1,2,3,4 ORDER BY 1,2,3,4
       ON CONFLICT (session_id, agent, source, device_key) DO UPDATE SET
         hostname = CASE WHEN excluded.time >= d.time THEN coalesce(excluded.hostname,d.hostname) ELSE d.hostname END,
         client_version = CASE WHEN excluded.time >= d.time THEN excluded.client_version ELSE d.client_version END,
         time = greatest(excluded.time,d.time),
+        queue_snapshot = CASE WHEN excluded.received_at >= d.received_at THEN excluded.queue_snapshot ELSE d.queue_snapshot END,
         received_at = greatest(excluded.received_at,d.received_at),
         error_code = CASE WHEN d.error_at IS NULL OR excluded.error_at > d.error_at THEN excluded.error_code ELSE d.error_code END,
         error_at = greatest(d.error_at,excluded.error_at)
@@ -82,6 +84,7 @@ defmodule Geared.Activity.SessionDevices do
             max(d.time) AS time, max(d.received_at) AS received,
             (array_agg(d.error_code ORDER BY d.error_at DESC NULLS LAST))[1] AS error,
             max(d.error_at) AS error_at,
+            (array_agg(d.queue_snapshot ORDER BY d.received_at DESC, d.id DESC))[1] AS snapshot,
             (array_agg(d.session_id ORDER BY d.time DESC, d.received_at DESC, d.id DESC))[1] AS session_id
           FROM devices d JOIN facts f USING(session_id)
           WHERE ($4::text[] IS NULL OR lower(coalesce(f.otel_team,f.team)) = ANY($4))
@@ -111,6 +114,7 @@ defmodule Geared.Activity.SessionDevices do
                         received,
                         error,
                         error_at,
+                        snapshot,
                         session
                       ] ->
       other = if source == "hook", do: "otel", else: "hook"
@@ -124,6 +128,7 @@ defmodule Geared.Activity.SessionDevices do
         version: version,
         time: time,
         received: received,
+        snapshot: snapshot,
         error: error,
         error_at: error_at
       }
