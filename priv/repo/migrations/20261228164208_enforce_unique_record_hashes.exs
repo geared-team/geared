@@ -30,16 +30,12 @@ defmodule Geared.Repo.Migrations.EnforceUniqueRecordHashes do
                name: "#{name}_unique_record_hash",
                where: "record_hash IS NOT NULL"
              )
-
-      # PostgreSQL assigns a different name when Cloud copies a table with LIKE.
-      drop_if_exists index(name, [:record_hash])
-      drop_if_exists index(name, [:record_hash], name: "#{name}_record_hash_idx")
     end
   end
 
   def down do
     for name <- [:events, :metric_points] do
-      create index(name, [:record_hash], where: "record_hash IS NOT NULL")
+      create_if_not_exists index(name, [:record_hash], where: "record_hash IS NOT NULL")
       drop index(name, [:record_hash], name: "#{name}_unique_record_hash")
     end
   end
