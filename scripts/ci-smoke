@@ -60,7 +60,9 @@ check_history() {
   test "$(compose exec -T db psql -U geared -Atc "SELECT count(*) FROM events WHERE session_id='release-smoke'")" = 1
   test "$(compose exec -T db psql -U geared -Atc "SELECT count(DISTINCT session_id) FROM events WHERE session_id IN ('release-smoke-new','release-smoke-old','release-smoke-rotated')")" = 3
   test "$(compose exec -T geared sha256sum /var/lib/geared/secret_key_base)" = "$key"
+  rpc 'true = Geared.Accounts.admin?(Geared.Accounts.get_user_by_email("admin@example.invalid"))'
   test "$(send_hook)" = 401
+  test "$(send_hook "$replacement" "-check-$1")" = 200
 }
 
 start
@@ -88,7 +90,7 @@ test "$(send_hook)" = 401
 test "$(send_hook "$replacement" -rotated)" = 200
 compose down
 start
-check_history
+check_history restart
 compose down
 
 # Save all three stopped volumes together. Restore into fresh volumes.
@@ -100,10 +102,10 @@ snapshot() {
 snapshot -cf - db db_password data > backup.tar
 bundle=$candidate
 start
-check_history
+check_history upgrade
 compose down -v
 bundle=$previous
 compose create
 snapshot -xpf - < backup.tar
 start
-check_history
+check_history restore

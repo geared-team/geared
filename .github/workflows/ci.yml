@@ -61,6 +61,19 @@ jobs:
           docker compose build geared
           scripts/ci-assets "$RUNNER_TEMP/assets" "$GEARED_IMAGE"
           scripts/ci-smoke "$RUNNER_TEMP/assets"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - name: Upgrade the latest Community release and restore its backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo geared-team/geared --json tagName --jq .tagName)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git fetch --depth=1 --no-tags https://github.com/geared-team/geared.git "refs/tags/$tag"
+          git diff --exit-code --no-renames --diff-filter=a FETCH_HEAD HEAD -- priv/repo/migrations
+          scripts/download-release "$tag" "$RUNNER_TEMP/previous"
+          scripts/ci-smoke "$RUNNER_TEMP/assets" "$RUNNER_TEMP/previous"
       - name: Check database privileges after an upgrade
         run: bash scripts/test/database-roles.sh "$GEARED_IMAGE"
       - name: Restore a disposable installation
