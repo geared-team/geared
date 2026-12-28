@@ -55,6 +55,8 @@ The release file includes `postgres-tls.sh`. The database uses the script at sta
 
 ## Upgrade
 
+Each pull request tests an upgrade from the latest published Community release. CI checks the administrator account, saved events, application key and active and revoked tokens. It also restores the previous version from a snapshot. Add a new migration for each schema change. CI rejects changes to published Community migrations.
+
 1. Download the next bundle into a separate directory. Verify it as above. Read its migration notes.
 2. Record the current project name, image digest and CLI version. Keep the old bundle and private settings.
 3. Pause ingestion. Run `docker compose -p geared -f compose.yaml down` in the old directory. Never add `-v` here.
