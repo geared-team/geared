@@ -1,6 +1,6 @@
 # Access by role
 
-The [role policy](../README.md#roles) applies to pages, direct links and CSV downloads. A team filter selects data. Team membership does not grant or limit access.
+The [role policy](installation.md#roles) applies to pages, direct links and CSV downloads. A team filter selects data. Team membership does not grant or limit access.
 
 | Data or action | Admin | Lead | Member |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ Geared checks the main session and its linked subagent threads together. If the 
 
 Geared keeps session facts after it deletes old events and metrics. These facts preserve links between sessions and can identify different owners on separate threads. When Geared deletes events and metrics, it keeps one email digest per session or a permanent conflict marker. Treat this digest as personal data. Geared cannot recover evidence that an earlier version already deleted.
 
-See [ingest tokens](../README.md#ingest-tokens) for the identity rules. Personal tokens set the email. Team tokens set the team and accept the reported email. Organization tokens accept both values from the client.
+See [ingest tokens](agents.md#ingest-tokens) for the identity rules. Personal tokens set the email. Team tokens set the team and accept the reported email. Organization tokens accept both values from the client.
 
 ## CSV downloads
 

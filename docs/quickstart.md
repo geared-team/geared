@@ -15,7 +15,7 @@ Run `docker compose down` to stop the trial. Keep the volumes for the next start
 
 ## Before you invite the team
 
-Configure [HTTPS and email](../README.md#https-with-caddy), [backups](offsite-backups.md) and [monitoring](monitoring.md). Review [access](access.md), [data removal](person-data.md) and [capacity](capacity.md). Run one application replica.
+Configure [HTTPS](installation.md#https-with-caddy), [email](installation.md#login-emails), [backups](offsite-backups.md) and [monitoring](monitoring.md). Review [access](access.md), [data removal](person-data.md) and [capacity](capacity.md). Run one application replica.
 
 ## Network access
 

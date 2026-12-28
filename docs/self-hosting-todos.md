@@ -28,7 +28,7 @@ See [GitHub licensing](https://docs.github.com/en/repositories/managing-your-rep
 - [ ] **B2. Pin each release.** The workflow pins the image digest and CLI manifest. Verify the signed release bundle after the first publication.
 - [x] **B3. Separate local and team setup.** Only development and tests allow anonymous use before setup. In team mode, block dashboard access and ingestion until each has its own credentials. Test first boot, restart, removal of the last user and revocation of the last token.
 - [x] **B4. Make first setup repeatable.** Create the first admin once. Replace reusable setup links in logs with an expiring, single-use code. Support unattended setup from mounted secrets. Restarting must not restore a revoked role or token.
-- [x] **B5. Document both network layouts.** See the [Caddy and reverse proxy examples](../README.md#https-with-caddy).
+- [x] **B5. Document both network layouts.** See the [Caddy and reverse proxy examples](installation.md#https-with-caddy).
 - [x] **B6. Separate downloads from ingestion.** The application host serves downloads. Caddy limits the dedicated ingestion host to the four telemetry POST paths.
 - [x] **B7. Keep telemetry on the selected server.** CLI 0.6.1 preserves a custom server on reinstall and rejects invalid saved settings. Specify the server on first installation.
 - [x] **B8. Remove tokens from generated commands.** The generated installer and Homebrew command read the token from standard input. Protect credentials in managed agent configuration files.
