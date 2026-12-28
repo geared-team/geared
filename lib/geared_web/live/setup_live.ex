@@ -148,6 +148,7 @@ defmodule GearedWeb.SetupLive do
 
     assign(socket,
       seen: Activity.last_seen(),
+      latest_session: Geared.Analytics.Sessions.latest_personal_id(filters),
       devices: Geared.Activity.SessionDevices.health(filters, 3)
     )
   end
@@ -253,29 +254,8 @@ defmodule GearedWeb.SetupLive do
         </.card>
 
         <.card
-          :if={@current_scope.role == "admin"}
-          id="setup-rollout"
-          title="Set up OpenTelemetry for your organization"
-        >
-          <p class="max-w-3xl text-sm">
-            Use the Claude Code and Codex admin consoles to collect logs and metrics without the Geared client. Users can see the org or team token. Never share a personal token.
-          </p>
-          <.link
-            id="setup-rollout-link"
-            navigate={~p"/admin/rollout#rollout"}
-            class="mt-2 inline-block text-sm font-medium underline"
-          >
-            Start guided setup
-          </.link>
-        </.card>
-
-        <.card
           id="step-token"
-          title={
-            if @cli_version,
-              do: "1. Make a token and install the client",
-              else: "1. Make an ingest token"
-          }
+          title="1. Make an ingest token"
         >
           <details
             :if={
@@ -346,74 +326,40 @@ defmodule GearedWeb.SetupLive do
             </p>
           <% end %>
 
-          <.form for={@form} id="token-paste-form" phx-change="change" class="mt-3 max-w-md">
-            <.input
-              field={@form[:token]}
-              label={
-                if @tokens?, do: "Paste a token for manual setup", else: "Or paste a token (optional)"
-              }
-              type="password"
-              placeholder="gt_..."
-              autocomplete="off"
-              phx-debounce="200"
-            />
-          </.form>
-          <p class="text-sm text-muted-foreground">
-            <%= if @tokens? do %>
-              Paste a token here to fill in the telemetry settings on the other tab.
-            <% else %>
-              Create a token before you connect an agent.
-            <% end %>
-          </p>
-
-          <div :if={@cli_version} id="install-client" class="mt-4">
-            <p class="text-sm">
-              Run this command on your laptop. The Geared client configures hooks and OpenTelemetry logs and metrics for Claude Code. If
-              <code>~/.codex</code>
-              exists, it also configures Codex. Both agents send data to {@url}.
-              <span :if={@auth?}>Paste your token at the terminal prompt. The terminal hides your input.</span>
-            </p>
-            <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code>{install_command(@cfg.download, @auth?)}</code></pre>
-            <p class="mt-2 text-sm text-muted-foreground">
-              Restart each agent. In Codex, open <code>/hooks</code>. Trust the Geared hooks. Send a prompt to each agent. Skip the session commands below. <a
-                href="#first-event"
-                class="underline"
-              >Check OpenTelemetry and hooks</a>.
-            </p>
-          </div>
+          <details id="manual-token" class="mt-3 text-sm">
+            <summary class="cursor-pointer">Use an existing token for manual setup</summary>
+            <.form for={@form} id="token-paste-form" phx-change="change" class="mt-3 max-w-md">
+              <.input
+                field={@form[:token]}
+                label="Token for the manual settings on the other tab"
+                type="password"
+                placeholder="gt_..."
+                autocomplete="off"
+                phx-debounce="200"
+              />
+            </.form>
+          </details>
         </.card>
 
-        <.snippet
-          id="claude-session"
-          title="2. Try Claude Code for one session"
-          code={claude_env(@cfg, @auth?)}
-        >
-          <:help>
-            Run this command without the installer.
-            <span :if={@auth?}>Enter your token at the terminal prompt.</span>
-            Send a prompt to Claude Code. This command enables OpenTelemetry for this session only.
-          </:help>
-        </.snippet>
-
-        <.snippet
-          id="codex-session"
-          title="Or start Codex with telemetry"
-          code={if @auth?, do: "codex", else: AgentConfig.codex_flags(@cfg)}
-        >
-          <:help>
-            <%= if @auth? do %>
-              If the client did not configure Codex, merge the
-              <.link patch={~p"/setup/more#codex-config"} class="underline">Codex settings</.link>
-              into <code>~/.codex/config.toml</code>. Restart Codex. Send a prompt.
-            <% else %>
-              Run this command for one session. Send a prompt to Codex.
-            <% end %>
-          </:help>
-        </.snippet>
+        <.card id="install-client" title="2. Install the Geared CLI">
+          <p class="text-sm">
+            <span :if={!@cli_version}>Use Homebrew on macOS or Linux.</span>
+            Run this command on your laptop to connect Claude Code to {@url}.
+            The CLI also connects Codex if <code>~/.codex</code>
+            exists.
+            <span :if={@auth?}>Paste your token at the terminal prompt. The terminal hides your input.</span>
+          </p>
+          <pre class="mt-2 select-all overflow-x-auto rounded-xl border border-border bg-background p-4 font-mono text-xs"><code id="install-command">{if @cli_version, do: install_command(@cfg.download, @auth?), else: client_install(@url, @auth?)}</code></pre>
+          <div class="mt-2"><GearedWeb.Table.copy id="copy-install" text="install-command" /></div>
+          <p class="mt-2 text-sm text-muted-foreground">
+            Restart your agent. In Codex, open <code>/hooks</code>
+            and trust the Geared hooks. Send a prompt.
+          </p>
+        </.card>
 
         <.card id="first-event" title="3. Check OpenTelemetry and hooks">
           <p class="mb-2 text-sm">
-            Check the Claude Code and Codex rows after each prompt. With the full installation, both the OpenTelemetry and Hook times should update. A session command alone only tests OpenTelemetry.
+            After a prompt, check both timestamps for your agent. A trial without the CLI sends only OpenTelemetry data.
           </p>
           <%= if @seen == %{} do %>
             <p id="waiting" class="flex items-center gap-2 text-sm">
@@ -424,9 +370,18 @@ defmodule GearedWeb.SetupLive do
             </p>
           <% else %>
             <p id="received" class="text-sm">
-              Geared received data from at least one agent.
-              <.link navigate={~p"/"} class="font-medium underline">Open the home page</.link>
-              to see sessions.
+              <%= if @latest_session do %>
+                <.button
+                  id="open-session"
+                  navigate={~p"/sessions/#{@latest_session}"}
+                  variant="primary"
+                >
+                  Open your latest session
+                </.button>
+              <% else %>
+                Geared received agent data.
+                <.link navigate={~p"/sessions"} class="font-medium underline">View sessions</.link>
+              <% end %>
             </p>
             <a
               :if={@show_star?}
@@ -461,6 +416,56 @@ defmodule GearedWeb.SetupLive do
               </tr>
             </tbody>
           </table>
+        </.card>
+
+        <details id="single-session" class="space-y-4">
+          <summary class="cursor-pointer text-sm font-medium">
+            Try one session without installing the client
+          </summary>
+          <.snippet
+            id="claude-session"
+            title="Try Claude Code for one session"
+            code={claude_env(@cfg, @auth?)}
+          >
+            <:help>
+              Run this command without the installer.
+              <span :if={@auth?}>Enter your token at the terminal prompt.</span>
+              Send a prompt to Claude Code. This command enables OpenTelemetry for this session only.
+            </:help>
+          </.snippet>
+
+          <.snippet
+            id="codex-session"
+            title="Or start Codex with telemetry"
+            code={if @auth?, do: "codex", else: AgentConfig.codex_flags(@cfg)}
+          >
+            <:help>
+              <%= if @auth? do %>
+                If the client did not configure Codex, merge the
+                <.link patch={~p"/setup/more#codex-config"} class="underline">Codex settings</.link>
+                into <code>~/.codex/config.toml</code>. Restart Codex. Send a prompt.
+              <% else %>
+                Run this command for one session. Send a prompt to Codex.
+              <% end %>
+            </:help>
+          </.snippet>
+        </details>
+
+        <.card
+          :if={@current_scope.role == "admin"}
+          id="setup-rollout"
+          title="Set up OpenTelemetry for your organization"
+        >
+          <p class="max-w-3xl text-sm">
+            Use the Claude Code and Codex admin consoles to collect logs and metrics without the Geared client. Users can see the org or team token. Never share a personal token.
+          </p>
+          <.link
+            id="setup-rollout-link"
+            navigate={~p"/admin/rollout#rollout"}
+            class="mt-2 inline-block text-sm font-medium underline"
+          >
+            Start guided setup
+          </.link>
         </.card>
 
         <GearedWeb.DeviceDiagnostics.panel

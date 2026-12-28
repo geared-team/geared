@@ -119,7 +119,10 @@ defmodule GearedWeb.AnswersTest do
     assert imported.ratio.caveat =~ "GitHub sync is off"
 
     none = numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil)
-    assert Answers.answers(none, nil, context(:no_token)).ratio.sentence =~ "GEARED_GITHUB_TOKEN"
+
+    assert Answers.answers(none, nil, context(:no_token)).ratio.sentence =~
+             "Settings > Integrations"
+
     assert Answers.answers(none, nil, context(:no_links)).ratio.sentence =~ "Install the hook"
 
     no_merge =
@@ -200,7 +203,7 @@ defmodule GearedWeb.AnswersTest do
       assert no_token.tone == :none
 
       assert no_token.text ==
-               "Agents used $400.00 and 4.0 h of your people. Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged."
+               "Agents used $400.00 and 4.0 h of your people. An admin can connect GitHub in Settings > Integrations to track merged pull requests."
 
       assert overall.(:no_links).text =~
                "of your people. No agent pull request is linked yet. Install the hook"

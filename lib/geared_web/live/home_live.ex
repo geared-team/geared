@@ -95,6 +95,9 @@ defmodule GearedWeb.HomeLive do
     |> assign(
       no_data?: first.no_data?,
       connect_me?: not first.no_data? and not first.me_seen?,
+      connect_github?:
+        period.context.github == :no_token and overview.total.deliveries == 0 and
+          match?(%{role: "admin"}, socket.assigns.current_scope.user),
       synced: if(period.context.github != :no_token, do: first.synced),
       outcomes: first.outcomes,
       review: review,
@@ -244,7 +247,13 @@ defmodule GearedWeb.HomeLive do
           data-tone={@overall.tone}
           class="text-base font-medium leading-snug empty:hidden"
         >
-          <GearedWeb.PageAnswer.no_data_since range={@range} /> {@overall.summary}
+          <GearedWeb.PageAnswer.no_data_since range={@range} />
+          <%= if @connect_github? do %>
+            <.link id="connect-github" navigate={~p"/settings/integrations"} class="underline">Connect GitHub</.link>
+            to track merged pull requests.
+          <% else %>
+            {@overall.summary}
+          <% end %>
         </p>
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <.total

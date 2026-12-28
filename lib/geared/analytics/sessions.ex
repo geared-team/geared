@@ -6,6 +6,29 @@ defmodule Geared.Analytics.Sessions do
   alias Geared.{Analytics, Repo}
   alias Geared.Activity.{Event, MetricPoint, Prices, SessionFacts}
 
+  def latest_personal_id(%{person: nil}), do: nil
+
+  def latest_personal_id(filters) do
+    latest =
+      Event
+      |> scope(filters)
+      |> where([e], not is_nil(e.kind) and not is_nil(e.session_id))
+      |> order_by([e], desc: e.time, desc: e.id)
+      |> limit(1)
+      |> select([e], e.session_id)
+
+    id =
+      Repo.one(
+        from e in subquery(latest),
+          left_join: f in SessionFacts,
+          on: f.session_id == e.session_id,
+          group_by: e.session_id,
+          select: coalesce(max(f.root), e.session_id)
+      )
+
+    if id && !conflicting_person?(id, filters.person), do: id
+  end
+
   @doc """
   One session: its normalized events in time order, a summary and its
   measures. The person and the team of the summary follow the rule of the

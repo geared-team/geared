@@ -61,8 +61,7 @@ defmodule GearedWeb.Answers do
   the window, and the two answers of `answers/3`. It leads with the
   three totals, Delivered, Spend and Human time, then gives the cost of
   each change. Without a delivery, it names the next step: the sentence of
-  the answer of the changes per human hour, such as "Set
-  GEARED_GITHUB_TOKEN". Then it says
+  the answer of the changes per human hour, such as how to connect GitHub. Then it says
   which ratios changed against the period before. The tone, from the
   change verdicts of the two answers, is:
 
@@ -203,7 +202,7 @@ defmodule GearedWeb.Answers do
   end
 
   def github_setup(nil),
-    do: "Set GEARED_GITHUB_TOKEN, so Geared can see which agent pull requests merged."
+    do: "An admin can connect GitHub in Settings > Integrations to track merged pull requests."
 
   def github_setup(_organization),
     do: "An admin can check the GitHub connection in Settings > Integrations."

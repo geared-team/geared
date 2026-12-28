@@ -33,7 +33,7 @@ defmodule GearedWeb.HealthLive do
     scope = socket.assigns.current_scope
     admin = @cloud and scope.role == "admin" and not is_nil(Geared.Tenant.id())
     if connected?(socket) and admin, do: subscribe()
-    {:ok, assign(socket, cloud: @cloud, tenant_admin: admin)}
+    {:ok, assign(socket, tenant_admin: admin)}
   end
 
   if @cloud do
@@ -189,7 +189,7 @@ defmodule GearedWeb.HealthLive do
               <span :if={@github == :no_token}>
                 Automatic sync is off.
                 <%= cond do %>
-                  <% !@cloud -> %>
+                  <% !@current_scope.user -> %>
                     Set GEARED_GITHUB_TOKEN to enable it.
                   <% @current_scope.role == "admin" -> %>
                     Connect GitHub in <.link navigate={~p"/settings/integrations"} class="underline">Settings → Integrations</.link>.

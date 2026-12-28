@@ -106,8 +106,21 @@ defmodule GearedWeb.IntegrationsLive do
     >
       <.page_header :if={@setup}>
         Set up login email
-        <:line>Test your email before you log out. You need a login link to sign in again.</:line>
       </.page_header>
+      <div
+        :if={@setup}
+        id="login-email-warning"
+        role="alert"
+        class="flex max-w-xl items-start gap-3 rounded-xl border border-warning/50 bg-warning/10 p-4 text-sm"
+      >
+        <.icon name="hero-exclamation-triangle" class="size-5 shrink-0 text-warning" />
+        <div>
+          <p class="font-semibold">Keep this window open until you receive a test email.</p>
+          <p>
+            Geared sends a link each time you sign in. Without email, you need server access to recover your account.
+          </p>
+        </div>
+      </div>
       <.page_header :if={!@setup}>
         Integrations
         <:line>
@@ -256,7 +269,9 @@ defmodule GearedWeb.IntegrationsLive do
             navigate={~p"/setup"}
             class="text-sm font-semibold underline"
           >
-            {if @smtp in [:saved, :environment], do: "Connect a laptop", else: "Skip for now"}
+            {if @smtp in [:saved, :environment],
+              do: "Connect a laptop",
+              else: "Continue without login email"}
           </.link>
         </div>
       </div>

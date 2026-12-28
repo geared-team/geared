@@ -17,6 +17,10 @@ defmodule GearedWeb.InstanceLiveTest do
     conn = log_in_user(conn, user_fixture(role: "admin"))
     {:ok, view, _} = live(conn, ~p"/settings/instance?setup=1")
 
+    unless Application.fetch_env!(:geared, :cloud) do
+      assert has_element?(view, ~s(#instance_base_url[value="#{GearedWeb.Endpoint.url()}"]))
+    end
+
     submit = fn days, url ->
       view
       |> form("#instance-form", instance: %{name: "Team", raw_days: days, base_url: url})
@@ -38,6 +42,7 @@ defmodule GearedWeb.InstanceLiveTest do
     assert Geared.Retention.raw_days() == 60
     {:ok, again, _} = live(conn, ~p"/settings/instance?setup=1")
     refute has_element?(again, "#instance_raw_days")
+    assert has_element?(again, ~s(#instance_base_url[value="https://example.org"]))
   end
 
   test "invalid addresses and zones do not overwrite the workspace", %{conn: conn} do

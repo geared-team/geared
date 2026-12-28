@@ -40,9 +40,15 @@ defmodule GearedWeb.InstanceLive do
     managed = Instance.overrides()
     values = for {key, value} <- managed, into: %{}, do: {key, value || Map.fetch!(row, key)}
 
+    values =
+      if @community and params["setup"] == "1" and is_nil(values.base_url),
+        do: %{values | base_url: GearedWeb.Endpoint.url()},
+        else: values
+
     assign(socket,
       overview: if(socket.assigns.sections != [], do: Operations.overview()),
       setup: params["setup"] == "1",
+      require_url: @community and params["setup"] == "1",
       initial_retention: params["setup"] == "1" and is_nil(Geared.Retention.setting().id),
       managed: managed,
       form: to_form(Instance.change(struct(row, values), %{}), as: :instance),
@@ -283,6 +289,7 @@ defmodule GearedWeb.InstanceLive do
                 label={label}
                 type={if key in [:base_url, :ingest_url], do: "url", else: "text"}
                 disabled={!!@managed[key]}
+                required={@require_url and key == :base_url and !@managed[key]}
                 placeholder={hint}
                 maxlength="255"
               />

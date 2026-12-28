@@ -19,6 +19,9 @@ defmodule GearedWeb.SetupLiveTest do
 
     lv |> form("#token-paste-form", %{"token" => "gt_abc"}) |> render_change()
 
+    assert has_element?(lv, "#install-client", "brew install geared-team/tap/geared-cli")
+    assert has_element?(lv, "#install-client", "--token-stdin")
+    refute has_element?(lv, "#install-client", "gt_abc")
     assert has_element?(lv, "#claude-session", "read -rs")
     refute has_element?(lv, "#claude-session", "gt_abc")
     refute has_element?(lv, "#codex-session", "gt_abc")
@@ -210,6 +213,25 @@ defmodule GearedWeb.SetupLiveTest do
     assert has_element?(lv, "#own-tokens-link", "1 active token.")
   end
 
+  test "the session shortcut follows personal events and excludes shared sessions", %{conn: conn} do
+    user = user_fixture(role: "admin")
+    {:ok, token, _} = Accounts.create_ingest_token(user, %{name: "Laptop"})
+    {:ok, view, _} = live(log_in_user(conn, user), ~p"/setup")
+    assert post_logs(token).status == 200
+    send(view.pid, {:ingested, "otel"})
+    assert has_element?(view, ~s(#open-session[href="/sessions/s1"]))
+
+    other = user_fixture(role: "member")
+    {:ok, second, _} = Accounts.create_ingest_token(other, %{name: "Other"})
+    assert post_logs(second, "s2").status == 200
+    send(view.pid, {:ingested, "otel"})
+    assert has_element?(view, ~s(#open-session[href="/sessions/s1"]))
+
+    assert post_logs(second, "s1").status == 200
+    send(view.pid, {:ingested, "otel"})
+    refute has_element?(view, "#open-session")
+  end
+
   defp snippet_json(lv, id) do
     lv
     |> element("#{id} pre code")
@@ -219,7 +241,7 @@ defmodule GearedWeb.SetupLiveTest do
     |> JSON.decode!()
   end
 
-  defp post_logs(token) do
+  defp post_logs(token, id \\ "s1") do
     conn = put_req_header(build_conn(), "content-type", "application/json")
     conn = if token, do: put_req_header(conn, "authorization", "Bearer #{token}"), else: conn
 
@@ -233,11 +255,14 @@ defmodule GearedWeb.SetupLiveTest do
               %{
                 "logRecords" => [
                   %{
-                    "timeUnixNano" => "1795611950000000000",
+                    "timeUnixNano" => "#{System.os_time(:nanosecond)}",
                     "body" => %{"stringValue" => "claude_code.api_request"},
                     "attributes" => [
-                      %{"key" => "session.id", "value" => %{"stringValue" => "s1"}},
-                      %{"key" => "request_id", "value" => %{"stringValue" => "r1"}}
+                      %{"key" => "session.id", "value" => %{"stringValue" => id}},
+                      %{
+                        "key" => "request_id",
+                        "value" => %{"stringValue" => Ecto.UUID.generate()}
+                      }
                     ]
                   }
                 ]
