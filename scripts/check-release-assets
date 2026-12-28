@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Check the complete file set, even if a checksum file omits an entry.
 image=${1:?Specify the expected image digest reference}
-[[ $image =~ ^(ghcr\.io/)?[a-z0-9][a-z0-9_-]*/geared@sha256:[a-f0-9]{64}$ ]]
+[[ $image =~ ^ghcr\.io/geared-team/geared@sha256:[a-f0-9]{64}$ ]]
 boms=(amd64.cdx.json arm64.cdx.json hex.cdx.json)
 sha256sum SHA256SUMS "${boms[@]}" | sort | diff -u <(sort RELEASE-SHA256SUMS) -
 sha256sum compose.yaml compose.caddy.yaml Caddyfile postgres-tls.sh client.json CHANGELOG.md releases.md |

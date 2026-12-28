@@ -1,16 +1,36 @@
 # Publication review
 
-Keep the existing Git history private until the owner approves the material below. A source release without Git history excludes the earlier files and commit records.
+Keep the existing repository private. The current source still needs an owner review. Removing history alone leaves recorded telemetry, Cloud code and release workflows in the export.
 
-## Scope
+## History cleanup
 
-The local review on 2026-12-27 covered the tracked working files and all 843 reachable commits. At revision `a2278de`, 792 commits belonged to the history of `main`. The checkout had 142 local branches, seven remote references and no tags. Fourteen local branches contained 51 additional commits in total.
+The 27 December 2026 rewrite preserved the parent relationships of all 855 local commits. The seven remote branches kept their commit counts. The main tree stayed identical across the rewrite. GitHub now uses the author’s no-reply email in these commits. The original signatures no longer apply.
 
-The review used pattern searches across reachable files and commit messages, plus targeted checks of samples, documents and workflow definitions. It excluded untracked files, unreachable objects and remote changes absent from the checkout. Repeat the checks on the final release files and references.
+The rewrite removed historical hook captures, transcripts and obsolete GitHub samples. It replaced earlier personal filters, production observations and selected recorded samples with the reviewed versions. The scan of the rewritten history reported only the development and test keys.
+
+Keep older clones and backups private. Review retained CI logs and artifacts separately. The current telemetry samples still need review.
+
+## Local evidence before the rewrite
+
+On 2026-12-27, the local checkout before the rewrite contained 726 tracked files. The checkout had 142 local branches, 8 remote references and no tags. Of 855 reachable commits, 803 belonged to `main`. Fourteen local branches contained 52 additional commits in total. The checkout was not shallow.
+
+The history contained 861 distinct file paths, including 135 absent from the reviewed tree. Those paths included four hook captures and three transcript files. A scan of the current files alone cannot cover those records or earlier versions of files that remain.
+
+Gitleaks 8.30.1 ran with full redaction. Each scan reported two generic API key matches in the development and test configurations. Production uses a separate key. No scan reported another match.
+
+| Scan | Scope |
+| --- | --- |
+| Git history | All local references with `--all --full-history --diff-merges=separate`. Gitleaks reported 853 commits scanned. Git counted 855 reachable commits. |
+| Committed source | All 726 files from the reviewed Git tree. |
+| Working source | A copy of that tree with tracked local edits at scan time. Other sessions continued editing after the scan. |
+| Community candidate | The 619 files from the exclusion trial below. |
+
+The scans excluded unreachable objects, untracked files and remote changes absent from the checkout. The history scan count differs from the Git count by two. Do not treat the scan as proof of complete coverage. Secret detection cannot establish consent to publish telemetry or personal information.
 
 ## Current source
 
-- Gitleaks scanned the tracked source and Git history, including merge diffs. It flagged only the development and test keys. Production uses a separate key.
+The following observations come from the earlier source review.
+
 - The [analytics study](spikes/analytics-study.md) now reports only local tests with generated data. The two prototype author filters use `GEARED_GIT_AUTHOR`. Keep prototype output private because the scripts read local sessions and repositories.
 - The GitHub samples use synthetic identifiers. The [Claude tool study](spikes/mcp-context-cost.md) describes the scratch project and test tools. The capture now uses example identifiers and shifted timestamps.
 - The Codex shell example runs `git status --short` in `/workspace/example`. The OpenTelemetry library confirmed that all four binary samples match their source and decoded JSON files.
@@ -18,19 +38,22 @@ The review used pattern searches across reachable files and commit messages, plu
 
 ## Decisions before a source release
 
-1. Approve the remaining recorded telemetry in `test/support/fixtures/claude*` and `test/support/fixtures/codex*`, or replace it with generated samples. Exact times, usage, platform versions and tool sequences can identify a session in other logs. Some ingestion tests check exact times and costs.
+1. Review the 17 Claude Code and Codex fixture files. Approve the remaining recorded telemetry in `test/support/fixtures/claude*` and `test/support/fixtures/codex*`, or replace it with generated samples. Exact times, usage, platform versions and tool sequences can identify a session in other logs. Some ingestion tests check exact times and costs.
 2. Confirm the deployment names in `fly.toml`, the image owner in `compose.yaml` and the reporting address in `SECURITY.md`. Confirm that the product and commercial plans in `docs/plan.md`, `docs/vision.md` and `docs/editions.md` can become public.
-3. Keep `LICENSE`, `cloud/LICENSE`, `NOTICE` and the license files in `priv/static` with the source.
+3. Decide whether to publish any Cloud code. The 95 files under `cloud/` include a separate license. A Community build does not remove those files from a source archive.
+4. Keep `LICENSE`, `NOTICE` and the six license files under `priv/static`. Keep `cloud/LICENSE` with any approved Cloud source.
+5. Review internal agent instructions, prototype scripts and this review document before distributing them.
 
 The Heroicons notice matches the [v2.2.0 license](https://github.com/tailwindlabs/heroicons/blob/0435d4ca364a608cc75e2f8683d374e55abbae26/LICENSE). The Tailwind plugin in `assets/vendor/heroicons.js` matches the [Phoenix 1.8.17 template](https://github.com/phoenixframework/phoenix/blob/v1.8.17/installer/templates/phx_assets/heroicons.js.eex) for a project outside an umbrella. `NOTICE` includes the [Phoenix MIT license](https://github.com/phoenixframework/phoenix/blob/v1.8.17/LICENSE.md).
 
 ## Additional checks before publishing the existing repository
 
 - Approve the author and committer identity, contact details, time zones and personal references in commit messages. The local history has one distinct name and email pair.
-- Earlier commits on `main` retain production observations in the analytics study, original telemetry identifiers, personal prototype filters and deployment addresses. Older GitHub samples include contributor profiles and commit metadata. Review the embedded prompts, commands and output in `client/tests/fixtures/*_hooks.jsonl` and `test/support/fixtures/transcripts/**/*.jsonl`.
-- The histories of `clickhouse`, `clickhouse-foundation`, `clickhouse-overview` and `parallel-overview` include `docs/design/clickhouse.md`. This document contains personal references and operational measurements. Versions of `docs/design/ux-fixes.md` outside `main` also contain personal references.
+- Check the historical workflow files and deployment addresses before publishing any branch. Review remaining measurements in design documents.
 
-## GitHub review
+## Earlier GitHub review
+
+The local follow-up did not query GitHub. The following figures describe the earlier hosted snapshot.
 
 On 2026-12-27, the GitHub API reported that `geared-team/geared` was private. Hosted `main` ended at `9624f5e6`, two commits behind the local review.
 
@@ -43,6 +66,29 @@ On 2026-12-27, the GitHub API reported that `geared-team/geared` was private. Ho
 
 ## Recommended publication path
 
-Keep the existing repository private. After the source decisions above, export only the approved files to a new repository without Git history. Scan the exact export before publication. Check the initial commit identity and the repository permissions.
+1. Freeze the approved revision after all edits. Record its full object ID privately. Review the complete path list.
+2. Export the Git tree into a new empty directory outside the private repository. Use the tree ID to omit the private commit ID from the tar header.
+3. Review the candidate against an explicit list of approved paths. Exclude additional private files, including this review, before publication.
+4. Replace or approve the recorded samples. Check binary samples and their JSON counterparts together. Check links to excluded files.
+5. Adjust the public build and checks for Community. Run `MIX_ENV=test mix test.community` and build the Community release from the exact candidate.
+6. Scan the final directory with `gitleaks dir --redact=100`. Investigate every match privately. Compare the final file list and checksums with the approved copy.
+7. Keep the reviewed commit history. Use the export for inspection only. Review access and workflow permissions before publication.
 
-Keep Actions disabled during import. A push to `main` triggers a Fly.io deployment. A `v*` tag triggers image and release publication. Review these triggers, destinations and environment protections before enabling workflows or adding credentials.
+The local trial used the following selection. It removed 107 files and produced 619 files without a commit ID in the tar header. This selection is a starting point. The trial did not build or publish the candidate.
+
+```sh
+set -eu
+tree=$(git rev-parse --verify "${APPROVED_REVISION:?}^{tree}")
+export_dir=$(mktemp -d)
+git archive --format=tar --output="$export_dir/source.tar" "$tree" -- . \
+  ':(exclude)cloud' ':(exclude).agents' ':(exclude).claude' \
+  ':(exclude)prototype' ':(exclude)AGENTS.md'
+mkdir "$export_dir/source"
+tar -xf "$export_dir/source.tar" -C "$export_dir/source"
+```
+
+Do not publish the intermediate tar file. Do not copy the working directory, Git references, GitHub logs, artifacts, caches or deployment settings.
+
+The CI matrix, default `mix test` alias and `scripts/test-editions.sh` expect both editions. The Dockerfile has a separate Cloud stage. Check the Community build without the excluded paths. Review Cloud references in the README, notices and edition guide.
+
+A push to `main` starts the deployment workflow. A `v*` tag starts image and release publication. The manual preview workflow can publish a container package. Review triggers, destinations, credentials and environment protections before enabling Actions.

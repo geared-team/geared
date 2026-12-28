@@ -3,9 +3,8 @@ set -euo pipefail
 
 tag=${1:?Specify the release tag}
 dest=${2:?Specify a new directory}
-image=${IMAGE:?Set IMAGE to the expected image repository}
+image=ghcr.io/geared-team/geared
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-[[ $image =~ ^(ghcr\.io/)?[a-z0-9][a-z0-9_-]*/geared$ ]]
 scripts=$(cd "$(dirname "$0")" && pwd)
 mkdir "$dest"
 cd "$dest"

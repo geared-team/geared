@@ -18,6 +18,10 @@ defaults:
 
 permissions:
   contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/geared-team/geared
 
 jobs:
   build:
@@ -31,7 +35,10 @@ jobs:
           persist-credentials: false
       - run: .github/scripts/download-client.sh
       - run: |
-          docker build --provenance=false --label "org.opencontainers.image.revision=$GITHUB_SHA" -t geared:local .
+          docker build --build-arg GEARED_EDITION=community --provenance=false \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t geared:local .
+          docker run --rm --entrypoint sh geared:local -ec 'test -z "$(find /app -name "Elixir.GearedCloud*.beam")"'
           scripts/ci-assets "$RUNNER_TEMP/current" geared:local
           scripts/ci-smoke "$RUNNER_TEMP/current"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -41,7 +48,6 @@ jobs:
       - name: Upgrade the previous public release and restore its backup
         if: inputs.previous != ''
         env:
-          IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/geared
           PREVIOUS: ${{ inputs.previous }}
         run: |
           old="$RUNNER_TEMP/previous"
@@ -54,11 +60,9 @@ jobs:
         run: scripts/scan-vulnerabilities image --image-src docker geared:local
       - id: stage
         env:
-          IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/geared
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           tag="$IMAGE:stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$RUNNER_ARCH"
           docker tag geared:local "$tag"
           docker push "$tag"

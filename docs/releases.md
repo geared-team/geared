@@ -2,9 +2,10 @@
 
 ## Try a public release locally
 
-Use Docker Compose v2.23 or later. Start in an empty directory. These commands require a public release and image.
+Use Docker Compose v2.23 or later. Choose a location for the new `geared` directory. These commands require a public release and image.
 
 ```sh
+mkdir geared && cd geared
 curl -fsSLO https://geared.team/compose.yaml
 docker compose up -d --wait
 docker compose exec geared bin/setup
@@ -18,7 +19,7 @@ The file includes PostgreSQL and pins the application image by digest. The serve
 
 Use a Linux AMD64 or ARM64 host with Docker Engine and Docker Compose that supports `!reset`. Install Bash, curl, GNU sha256sum and Cosign 3. Start in an empty directory.
 
-Get the release tag and Docker Hub organization from a trusted source. Set `TAG` to the exact tag, including the initial `v`. Set `DOCKERHUB_NAMESPACE` to the organization name. Run these commands in Bash.
+Get the release tag from a trusted source. Set `TAG` to the exact tag, including the initial `v`. Run these commands in Bash.
 
 ```bash
 set -euo pipefail
@@ -34,7 +35,7 @@ cosign verify-blob "${verify[@]}" --bundle release.sigstore.json RELEASE-SHA256S
 sha256sum -c RELEASE-SHA256SUMS
 sha256sum -c SHA256SUMS
 image=$(sed -n 's/^    image: \(.*@sha256:.*\)$/\1/p' compose.yaml | sort -u)
-test "${image%@*}" = "${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/geared"
+test "${image%@*}" = ghcr.io/geared-team/geared
 [[ ${image##*@} =~ ^sha256:[a-f0-9]{64}$ ]]
 cosign verify "${verify[@]}" "$image"
 cat CHANGELOG.md
@@ -71,17 +72,17 @@ An older image can fail against a newer schema. A snapshot restore loses writes 
 
 ## Release checks for maintainers
 
-Create the Docker Hub organization and its Geared repository before you enable publication. Set the GitHub variable `DOCKERHUB_NAMESPACE` to the organization name. Set `DOCKERHUB_USERNAME` to the account that owns the publishing token. See [release verification](supply-chain.md).
+The official Community image is `ghcr.io/geared-team/geared`. Follow the [package setup and verification instructions](supply-chain.md) before the first release.
 
 - Protect `main` and the `v*` tags. Require the pull request checks `test (community)`, `test (cloud)` and `checkout` on main. Block force pushes and branch deletion. Restrict tag creation to release maintainers. Prevent tag changes and deletion.
-- Require review for the `production` and `release` environments. Restrict production to `main` and release to version tags. Store the app-specific `FLY_API_TOKEN` only in production. Store the repository-specific `DOCKERHUB_TOKEN` only in release. Make numeric version tags immutable on Docker Hub.
+- Require review for the `production` and `release` environments. Restrict production to `main` and release to version tags. Store the app-specific `FLY_API_TOKEN` only in production. Limit package writes to the release workflow. It uses the temporary GitHub token.
 - Review the compatible CLI build and its four binaries. Record its full version and the SHA-256 of `latest.json` in `.github/client.json`. A null checksum blocks deployment and release. The downloader selects the exact CLI tag and checks all four files.
 - Private deployments require a normal push, a verified signature on the current main commit and successful CI checks. These checks run inside the workflow. Anyone who can change the workflow can remove them. Set `FLY_DEPLOY_ENABLED=false` to stop automatic deployments. Public deployments require a protected main branch and `FLY_DEPLOY_ENABLED=true`. Set `RELEASE_ENABLED=true` only after you configure the public release environment. Private repositories cannot publish a server release through this workflow.
 - Add a changelog heading such as `## v1.2.3`. Include the CLI build, migration impact and recovery requirements. Match the application version in `mix.exs`. Release only a reviewed commit from main.
 - Public CI tests a clean source build without a client and runs the restore script on a disposable Linux runner. The main workflow requires CI and vulnerability scans before a Fly deployment.
 - Both native release runners test a fresh installation, a synthetic event, token revocation, restart and recovery. After the first release, each runner also upgrades the previous public bundle and restores its stopped volumes.
 - Each runner pushes a staging tag after its checks pass. The final job combines the two digests and checks the Linux platforms. It publishes the numeric version and attaches the bundle to GitHub. It leaves `latest` unchanged.
-- After publication, wait for both `public` jobs before you announce the release. Each job downloads the GitHub assets and pulls the native Docker Hub image without release credentials.
+- After publication, wait for both `public` jobs before you announce the release. Each job downloads the GitHub assets and pulls the native GHCR image without release credentials.
 - The jobs check the signatures, both Linux architectures, the numeric image tag and the CLI manifest. They compare all asset checksums with the signed list from the publish job.
 - Each job installs the public bundle and tests the native CLI, ingestion, restart and recovery. From the second release, it also verifies the previous bundle, upgrades it and restores its backup.
 - A failed public check leaves the release online. For a temporary download failure, rerun only the failed jobs. For a defective release, warn operators and publish a corrected version with a new tag.

@@ -56,7 +56,8 @@ defmodule GearedCloud.ProductAnalytics do
 
   defp populated?(GearedWeb.HomeLive, %{
          review: %{columns: [%{cells: %{sessions: %{raw: n}}} | _]}
-       }), do: is_number(n) and n > 0
+       }),
+       do: is_number(n) and n > 0
 
   defp populated?(GearedWeb.DashboardLive, %{priced: %{sessions: n}}), do: n > 0
   defp populated?(GearedWeb.DeliveryLive, %{top: n}), do: n > 0

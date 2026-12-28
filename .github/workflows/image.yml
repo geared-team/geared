@@ -13,8 +13,7 @@ permissions:
 concurrency: geared-release
 
 env:
-  IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/geared
-  DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+  IMAGE: ghcr.io/geared-team/geared
 
 jobs:
   check:
@@ -32,8 +31,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ $IMAGE =~ ^[a-z0-9][a-z0-9_-]*/geared$ ]] || { echo "Set DOCKERHUB_NAMESPACE"; exit 1; }
-          test -n "${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}"
           [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           test "$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha)" = "$GITHUB_SHA"
           grep -Fx "## $GITHUB_REF_NAME" CHANGELOG.md
@@ -56,6 +53,9 @@ jobs:
 
   amd64:
     needs: [ci, check, security]
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/platform.yml
     with:
       runner: ubuntu-24.04
@@ -63,6 +63,9 @@ jobs:
 
   arm64:
     needs: [ci, check, security]
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/platform.yml
     with:
       runner: ubuntu-24.04-arm
@@ -76,6 +79,7 @@ jobs:
       checksum: ${{ steps.sign.outputs.checksum }}
     permissions:
       contents: write
+      packages: write
       id-token: write
     env:
       AMD: ${{ needs.amd64.outputs.digest }}
@@ -91,10 +95,15 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.5
-      - name: Log in to Docker Hub
+      - name: Check package visibility and log in to GHCR
         env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api orgs/geared-team/packages/container/geared --jq .visibility)" = public || {
+            echo "Make the geared package public before publishing a version." >&2
+            exit 1
+          }
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Verify and sign the staged index and release files before tagging the version
         id: sign
         run: |
@@ -126,7 +135,18 @@ jobs:
           cosign verify "${verify[@]}" "$IMAGE@$digest"
           cosign sign-blob --yes --bundle release.sigstore.json RELEASE-SHA256SUMS
           cosign verify-blob "${verify[@]}" --bundle release.sigstore.json RELEASE-SHA256SUMS
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Publish a new numeric tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          digest: ${{ steps.sign.outputs.digest }}
+        run: |
           version="$IMAGE:${GITHUB_REF_NAME#v}"
+          gh api --paginate --slurp 'orgs/geared-team/packages/container/geared/versions?per_page=100' |
+            jq -e --arg tag "${GITHUB_REF_NAME#v}" '
+              flatten(1) | length > 0 and all(.[];
+                .metadata.container.tags | type == "array" and index($tag) == null
+              )' || { echo "Cannot confirm $version is unused." >&2; exit 1; }
           docker buildx imagetools create -t "$version" "$IMAGE@$digest"
           test "$(docker buildx imagetools inspect "$version" | awk '/^Digest:/ {print $2}')" = "$digest"
       - name: Attach the verified Compose bundle

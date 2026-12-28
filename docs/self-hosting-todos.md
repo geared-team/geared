@@ -24,7 +24,7 @@ See [GitHub licensing](https://docs.github.com/en/repositories/managing-your-rep
 
 ### Distribution and setup
 
-- [ ] **B1. Repair the public install path.** Create the Docker Hub organization. Follow the [release checks](releases.md) and verify anonymous downloads on both architectures.
+- [ ] **B1. Repair the public install path.** Make `ghcr.io/geared-team/geared` public. Follow the [release checks](releases.md) and verify anonymous downloads on both architectures.
 - [ ] **B2. Pin each release.** The workflow pins the image digest and CLI manifest. Verify the signed release bundle after the first publication.
 - [x] **B3. Separate local and team setup.** Only development and tests allow anonymous use before setup. In team mode, block dashboard access and ingestion until each has its own credentials. Test first boot, restart, removal of the last user and revocation of the last token.
 - [x] **B4. Make first setup repeatable.** Create the first admin once. Replace reusable setup links in logs with an expiring, single-use code. Support unattended setup from mounted secrets. Restarting must not restore a revoked role or token.

@@ -1,6 +1,6 @@
 # Verify a Geared release
 
-Use Bash, the GitHub CLI, Cosign 3 and GNU sha256sum. Start in an empty directory. Set `TAG` to the expected GitHub tag, including the initial `v`. Set `DOCKERHUB_NAMESPACE` to the expected Docker Hub organization. Get both values from a trusted source.
+Use Bash, the GitHub CLI, Cosign 3 and GNU sha256sum. Start in an empty directory. Set `TAG` to the expected GitHub tag, including the initial `v`. Get the tag from a trusted source.
 
 ```bash
 set -euo pipefail
@@ -12,7 +12,7 @@ cosign verify-blob "${verify[@]}" --bundle release.sigstore.json RELEASE-SHA256S
 sha256sum -c RELEASE-SHA256SUMS
 sha256sum -c SHA256SUMS
 image=$(sed -n 's/^    image: \(.*@sha256:.*\)$/\1/p' compose.yaml | sort -u)
-test "${image%@*}" = "${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/geared"
+test "${image%@*}" = ghcr.io/geared-team/geared
 [[ ${image##*@} =~ ^sha256:[a-f0-9]{64}$ ]]
 cosign verify "${verify[@]}" "$image"
 ```
@@ -26,14 +26,17 @@ The signed checksum file covers the Compose bundle checksums and three CycloneDX
 
 ## Configure publication
 
-Keep `RELEASE_ENABLED` off until the [release controls](releases.md) and Docker Hub organization are ready.
+The official Community image is `ghcr.io/geared-team/geared`. Only protected version tags in the public `geared-team/geared` repository can start publication.
 
-1. Create the public `geared` repository in the Docker Hub organization.
-2. Set the GitHub repository variable `DOCKERHUB_NAMESPACE` to the organization name only.
-3. Set the GitHub repository variable `DOCKERHUB_USERNAME` to the login name for the token.
-4. Store `DOCKERHUB_TOKEN` in the GitHub `release` environment. Grant read and write access to the organization's `geared` repository.
+1. Keep `RELEASE_ENABLED` off until you configure the [release controls](releases.md).
+2. Allow the repository to create container packages in the organization. For an existing `geared` package, grant the repository write access under **Manage Actions access**.
+3. Set `RELEASE_ENABLED=true` and create the reviewed version tag. Both staging jobs and the publish job use `GITHUB_TOKEN` with `packages: write`.
+4. After the first staging push, check the visibility of the `geared` package. Review its contents before you make it public. Keep `geared-community-preview` private.
+5. If the visibility check stopped publication, rerun only the failed jobs after you make the package public.
 
-The release check requires both variables. It has no default account. Only protected version tags in the public `geared-team/geared` repository can start publication. The publish job uses GitHub OpenID Connect to sign the index and checksums through Sigstore. It verifies both signatures before it creates the numeric Docker Hub tag. Sigstore records the signing events in a public transparency log.
+The publish job uses GitHub OpenID Connect to sign the index and checksums through Sigstore. It verifies both signatures before it creates the numeric tag. Sigstore records the signing events in a public transparency log.
+
+The workflow serializes releases and checks all package versions before tagging. It stops if the version exists or the lookup fails. Another writer could still change the tag between the check and the push. Restrict package writers and install by digest. If a run stops after tagging, inspect the published digest before recovery. Do not reuse the version.
 
 ## Vulnerability checks
 
