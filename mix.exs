@@ -2,6 +2,8 @@ defmodule Geared.MixProject do
   use Mix.Project
 
   def project do
+    check_otp!()
+
     cloud? =
       case System.get_env("GEARED_EDITION", "community") do
         "community" ->
@@ -17,7 +19,7 @@ defmodule Geared.MixProject do
     [
       app: :geared,
       version: "0.1.0",
-      elixir: "~> 1.18",
+      elixir: "~> 1.20",
       geared_cloud: cloud?,
       build_path: if(cloud?, do: "_build/cloud", else: "_build"),
       releases: [
@@ -34,6 +36,18 @@ defmodule Geared.MixProject do
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader]
     ]
+  end
+
+  defp check_otp! do
+    file = "#{:code.root_dir()}/releases/#{System.otp_release()}/OTP_VERSION"
+
+    with {:ok, version} <- File.read(file),
+         [release] <- Regex.run(~r/^\d+(?:\.\d+)*/, version),
+         true <- Enum.map(String.split(release, "."), &String.to_integer/1) >= [29, 2, 1] do
+      :ok
+    else
+      _ -> Mix.raise("Geared requires Erlang/OTP 29.2.1 or later. Check #{file}.")
+    end
   end
 
   defp migration_aliases(false), do: []

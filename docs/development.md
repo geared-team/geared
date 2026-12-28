@@ -2,7 +2,7 @@
 
 ## Run Geared with Elixir
 
-You need Elixir 1.18 or later and PostgreSQL 15 or later.
+You need Elixir 1.20 or later, Erlang/OTP 29.2.1 or later and PostgreSQL 15 or later. CI and Docker use Elixir 1.20.5 with Erlang/OTP 29.2.1.
 
 1. Run `mix setup` to install dependencies and create the database.
 2. Run `mix phx.server`.
