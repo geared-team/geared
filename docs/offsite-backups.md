@@ -74,6 +74,8 @@ The job uses SSH without a terminal to run the backup as `nobody` in `/app`. It 
 
 ## Verify a restore
 
+See the [isolated recovery rehearsal](offsite-rehearsal.md) for a measured example with synthetic data.
+
 Use an isolated recovery machine and a trusted backup. For a release installation, download the [verification script](https://raw.githubusercontent.com/geared-team/geared/v0.1.0/scripts/verify-offsite-backup.sh) to `scripts/verify-offsite-backup.sh` and make it executable. Anyone with the public key can encrypt a replacement archive. PostgreSQL can execute code from a dump during restore.
 
 Use a matching Geared release and PostgreSQL 17 tools on the search path. Run as a non-root user. Set `backup` to the path of the retrieved encrypted file. For an external application key, set `SECRET_KEY_BASE_FILE` to the original private key file. For a bundled key, unset both `SECRET_KEY_BASE` and `SECRET_KEY_BASE_FILE`.

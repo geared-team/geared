@@ -87,3 +87,9 @@ done
 ```
 
 Each request line shows the request number, event count, body size in bytes, pending count and interval in seconds. The final line shows the initial saved ID count, request count, distinct ID count and distinct accepted ID count. The initial count excludes hooks added after the worker lock opens.
+
+## Input limit in CLI 0.6.4
+
+The CLI now reports oversized input as `input_too_large` in `geared status` and `geared doctor`. The hook still lets the agent continue. The CLI cannot retry this input because it never entered the queue.
+
+The boundary test used valid JSON at 4,194,303 bytes, 4,194,304 bytes and 4,194,305 bytes. The CLI accepted the first two inputs and reported the third. It accepted the next valid event.

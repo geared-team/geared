@@ -16,7 +16,7 @@ Keep the data until Geared acknowledges it.
 - For HTTP 413, reduce the batch size before you send it again. Geared limits both the received and decompressed bodies to 64,000,000 bytes.
 - CLI 0.6.3 splits oversized batches. If one event still exceeds the limit, the CLI keeps it for manual retry. Check `geared retry --dry-run --json` before you run `geared retry`.
 
-The sender determines how long retries continue. The [Python OpenTelemetry exporters](exporter-retries.md) discarded a batch after HTTP 413 or a sustained outage. The [Geared CLI](cli-retries.md) retained queued hooks across outages. Version 0.6.3 can silently discard input over 4 MiB before it reaches the queue.
+The sender determines how long retries continue. The [Python OpenTelemetry exporters](exporter-retries.md) discarded a batch after HTTP 413 or a sustained outage. The [Geared CLI](cli-retries.md) retained queued hooks across outages. Version 0.6.3 can silently discard input over 4 MiB before it reaches the queue. Version 0.6.4 reports this loss in `geared status` and `geared doctor`.
 
 By default, Geared groups OTLP requests and single hooks for up to 1 second before a write. A batch can start sooner when 1,000 rows are ready. A busy database can delay the write. Geared returns HTTP 503 if the buffer is full, the write fails permanently or the caller waits 5 seconds without confirmation.
 
