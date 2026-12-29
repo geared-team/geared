@@ -2,6 +2,8 @@
 
 ## Run Geared
 
+After you create the first administrator, select **Explore demo** in **Setup**. Community v0.2.0 and later include [sample reports](demo.md). Select **Exit demo** to return to your installation.
+
 ### With Docker Compose
 
 For a public release, use the [single Compose file](releases.md#try-a-public-release-locally). The following steps build Geared from source.

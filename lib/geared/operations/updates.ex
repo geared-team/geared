@@ -8,11 +8,34 @@ defmodule Geared.Operations.Updates do
 
   def approved, do: System.get_env("GEARED_AVAILABLE_VERSION", "") |> String.trim()
 
+  def available do
+    target =
+      case approved() do
+        "" -> :persistent_term.get({__MODULE__, :latest}, "")
+        version -> version
+      end
+
+    case compare(current(), target) do
+      %{order: :lt, tag: tag} -> tag
+      _ -> nil
+    end
+  end
+
   def check do
     result =
       case approved() do
-        "" -> latest()
-        version -> compare(current(), version)
+        "" ->
+          release = latest()
+
+          :persistent_term.put(
+            {__MODULE__, :latest},
+            if(is_map(release), do: release.tag, else: "")
+          )
+
+          release
+
+        version ->
+          compare(current(), version)
       end
 
     backup = Local.last_backup(Geared.Operations.Backups.directory())

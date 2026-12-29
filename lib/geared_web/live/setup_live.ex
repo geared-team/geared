@@ -13,10 +13,8 @@ defmodule GearedWeb.SetupLive do
 
   use GearedWeb, :live_view
 
-  import Ecto.Query, only: [from: 2]
-
-  alias Geared.{Accounts, Activity, Integrations, Repo}
-  alias Geared.Accounts.{IngestToken, User}
+  alias Geared.{Accounts, Activity, Integrations}
+  alias Geared.Accounts.User
   alias GearedWeb.{AgentConfig, ClientController}
 
   @community not Application.compile_env(:geared, :cloud)
@@ -38,8 +36,7 @@ defmodule GearedWeb.SetupLive do
      |> assign(
        checklist?: checklist?,
        demo: :idle,
-       demo_form: to_form(%{}, as: :demo),
-       show_star?: @community and System.get_env("GEARED_PUBLIC_RELEASE") == "true"
+       demo_form: to_form(%{}, as: :demo)
      )
      |> assign(form: to_form(%{"token" => ""}), new_token: nil, own_form: own_form())
      |> assign(opencode_plugin: @opencode_plugin, tokens?: Accounts.ingest_tokens?())
@@ -154,8 +151,8 @@ defmodule GearedWeb.SetupLive do
           Geared.Operations.Local.last_backup(Geared.Operations.Backups.directory())
         ) or
           match?(%DateTime{}, Geared.Operations.Backups.external_reports().offsite),
-      active_token?: Repo.exists?(from t in IngestToken, where: is_nil(t.revoked_at)),
-      invited?: Repo.exists?(from u in User, where: u.id != ^admin.id),
+      active_token?: Accounts.active_ingest_token?(),
+      teammates: Accounts.teammate_progress(admin),
       smtp: Integrations.status(:smtp),
       github: Integrations.status(:github)
     )
@@ -280,13 +277,6 @@ defmodule GearedWeb.SetupLive do
               optional_for={@current_scope.user.id}
             />
             <.step
-              id="invite"
-              label="Invite another person"
-              href={~p"/admin#people"}
-              done={@invited?}
-              optional_for={@current_scope.user.id}
-            />
-            <.step
               id="github"
               label="Set up GitHub access for pull requests"
               href={~p"/settings/integrations#github"}
@@ -301,6 +291,37 @@ defmodule GearedWeb.SetupLive do
               optional_for={@current_scope.user.id}
             />
           </ol>
+          <h3 class="mt-5 font-semibold">Roll out to your team</h3>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Counts exclude your account. Geared matches agent data to each teammate’s email address.
+          </p>
+          <ol id="team-rollout" class="divide-y divide-border text-sm">
+            <.step
+              id="invite"
+              label="Invite another person"
+              href={~p"/admin#people"}
+              done={@teammates.total > 0}
+              optional_for={@current_scope.user.id}
+            />
+            <.step
+              id="sign-in"
+              label="Have a teammate sign in"
+              href={~p"/admin#people"}
+              done={@teammates.signed_in > 0}
+              optional_for={@current_scope.user.id}
+            />
+            <.step
+              id="teammate-event"
+              label="Receive agent data from a teammate"
+              href={~p"/admin/rollout#rollout"}
+              done={@teammates.connected > 0}
+              optional_for={@current_scope.user.id}
+            />
+          </ol>
+          <p :if={@teammates.total > 0} id="team-progress" class="mt-2 text-sm tabular-nums">
+            {@teammates.signed_in} of {@teammates.total} signed in. {@teammates.connected} of {@teammates.total} sent agent data in the last 30 days.
+            <.link navigate={~p"/adoption"} class="underline">View adoption</.link>
+          </p>
           <p class="mt-2 text-xs text-muted-foreground">
             This checklist covers all laptops. Your browser remembers which optional steps you skip.
           </p>
@@ -436,15 +457,6 @@ defmodule GearedWeb.SetupLive do
                 <.link navigate={~p"/sessions"} class="font-medium underline">View sessions</.link>
               <% end %>
             </p>
-            <a
-              :if={@show_star?}
-              id="setup-github-star"
-              href="https://github.com/geared-team/geared"
-              rel="noreferrer"
-              class="mt-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
-            >
-              <.icon name="hero-star" class="size-4" /> Star Geared on GitHub
-            </a>
           <% end %>
 
           <table class="mt-3 w-full text-sm">

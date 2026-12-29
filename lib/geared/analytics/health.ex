@@ -164,10 +164,35 @@ defmodule Geared.Analytics.Health do
         sessions |> Enum.map(& &1.agent) |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort(),
       teams:
         sessions |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort(),
+      channels:
+        sessions
+        |> Enum.group_by(& &1.agent)
+        |> Enum.map(fn {agent, group} ->
+          otel = latest(Enum.map(group, & &1.otel_at))
+          hook = latest(Enum.map(group, & &1.hook_at))
+          {agent, [otel: otel, hook: hook]}
+        end)
+        |> Enum.sort(),
       versions: versions(sessions),
       last_seen: latest(Enum.flat_map(sessions, &[&1.otel_at, &1.hook_at])),
       signals: Map.new(@signals, fn {key, _, _, _} -> {key, signal(key, counted)} end)
     }
+  end
+
+  @doc """
+  Channels with no event in the window or no event for at least a week
+  before the requested end. The reporting window can end at the last event.
+  """
+  def quiet_channels(rows, until) do
+    cutoff = DateTime.add(until, -7, :day)
+
+    for row <- rows,
+        {agent, channels} <- row.channels,
+        {signal, at} <- channels,
+        supports?(agent, signal),
+        is_nil(at) or DateTime.compare(at, cutoff) != :gt do
+      %{person: row.person, agent: agent, signal: signal, at: at}
+    end
   end
 
   defp gaps?(row), do: Enum.any?(row.signals, fn {_, s} -> s.state == :missing end)

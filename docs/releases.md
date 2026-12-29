@@ -1,5 +1,9 @@
 # Geared releases
 
+Choose a version from [GitHub Releases](https://github.com/geared-team/geared/releases). The [container registry](https://github.com/geared-team/geared/pkgs/container/geared/versions) lists image tags without the initial `v`. For example, release `v0.2.0` uses `ghcr.io/geared-team/geared:0.2.0`. Use the digest in the release bundle for deployments. Skip technical tags that start with `stage-` or `sha256-`.
+
+In Community v0.2.0 or later, open **Settings > Instance > Updates**. Select **Check for updates** to contact GitHub. The overview shows a newer release and its changelog until the server restarts or you check again. Set `GEARED_AVAILABLE_VERSION` to compare with an approved version offline.
+
 ## Try a public release locally
 
 Use Docker Compose v2.23 or later. Choose a location for the new `geared` directory. These commands require a public release and image.

@@ -7,6 +7,7 @@ defmodule Geared.Accounts do
   """
 
   import Ecto.Query, warn: false
+  import Geared.Analytics.Query, only: [person_sql: 1]
   alias Geared.{Instance, Repo}
   alias Geared.Activity.{Event, SessionFacts}
 
@@ -96,6 +97,26 @@ defmodule Geared.Accounts do
   def get_user_by_email(email) when is_binary(email), do: Repo.get_by(User, email: email)
 
   def get_user!(id), do: Repo.get!(User, id) |> Repo.preload(:teams)
+
+  def teammate_progress(%User{role: "admin"} = admin) do
+    now = DateTime.utc_now()
+    since = DateTime.add(now, -30, :day)
+
+    events =
+      from e in Event,
+        where: e.time >= ^since and e.time < ^now,
+        select: fragment("lower(?)", person_sql(e.attributes))
+
+    Repo.one!(
+      from u in User,
+        where: u.id != ^admin.id,
+        select: %{
+          total: count(u.id),
+          signed_in: count(u.confirmed_at),
+          connected: filter(count(u.id), fragment("lower(?)", u.email) in subquery(events))
+        }
+    )
+  end
 
   def list_users, do: Repo.all(from u in User, order_by: u.email, preload: :teams)
 
@@ -475,6 +496,8 @@ defmodule Geared.Accounts do
         order_by: [desc: t.inserted_at, desc: t.id]
     )
   end
+
+  def active_ingest_token?, do: Repo.exists?(from t in IngestToken, where: is_nil(t.revoked_at))
 
   @doc "Whether an ingest token was ever made. Revoked tokens count."
   def ingest_tokens?, do: Repo.exists?(IngestToken)

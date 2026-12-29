@@ -37,7 +37,16 @@ const liveSocket = new LiveSocket("/live", Socket, {
 // Show progress bar on live navigation and form submits
 topbar.config({barColors: {0: "#29d"}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
-window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
+window.addEventListener("phx:page-loading-stop", ({detail}) => {
+  topbar.hide()
+  if (detail?.kind === "element" || !location.hash) return
+  const target = document.getElementById(location.hash.slice(1))
+  const details = target?.closest("details:not([open])")
+  if (details) {
+    details.open = true
+    target.scrollIntoView()
+  }
+})
 
 // The date range follows the tab. A range that the person picks in the
 // range row stays for the tab: a preset here, the calendar in

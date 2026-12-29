@@ -17,6 +17,7 @@ defmodule GearedWeb.HomeLive do
   alias Geared.Analytics.{Allocation, CostFlow, Timing, Trim}
   alias GearedWeb.{Answers, CostViz, Leverage, Metrics, PeopleViz, Review, Table}
 
+  @community not Application.compile_env(:geared, :cloud)
   @weekly ~w(deliveries spend human_hours)a
   @totals [
     {:deliveries, [:lines_merged, :leverage], :ratio, "Merged PRs"},
@@ -28,7 +29,12 @@ defmodule GearedWeb.HomeLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
-    {:ok, socket}
+
+    star? =
+      @community and not socket.assigns.current_scope.demo? and
+        System.get_env("GEARED_PUBLIC_RELEASE") == "true"
+
+    {:ok, assign(socket, :star?, star?)}
   end
 
   @impl true
@@ -449,6 +455,46 @@ defmodule GearedWeb.HomeLive do
           <p>Spend includes unmerged work. Unassigned sessions have no team.</p>
         </.how>
       </.card>
+
+      <aside
+        :if={@star? and not @no_data? and @cells.sessions.raw > 0}
+        id="home-github-star"
+        phx-hook=".StarRequest"
+        phx-update="ignore"
+        data-user={if(@current_scope.user, do: @current_scope.user.id, else: "local")}
+        hidden
+        class="text-sm text-muted-foreground"
+      >
+        <div class="flex flex-wrap items-center gap-3">
+          <a
+            href="https://github.com/geared-team/geared"
+            rel="noreferrer"
+            class="inline-flex items-center gap-1.5 hover:text-foreground hover:underline"
+          >
+            <.icon name="hero-star" class="size-4" /> Star Geared on GitHub
+          </a>
+          <button
+            id="dismiss-star"
+            type="button"
+            class="rounded-md px-2 py-1 text-xs hover:bg-muted"
+          >
+            Dismiss
+          </button>
+        </div>
+      </aside>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".StarRequest">
+        export default {
+          mounted() {
+            const key = `geared:star:${this.el.dataset.user}`
+            try { if (localStorage.getItem(key)) return } catch {}
+            this.el.hidden = false
+            this.el.querySelector("button").onclick = () => {
+              this.el.hidden = true
+              try { localStorage.setItem(key, "1") } catch {}
+            }
+          }
+        }
+      </script>
     </Layouts.app>
     """
   end

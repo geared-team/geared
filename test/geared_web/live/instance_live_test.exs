@@ -119,6 +119,38 @@ defmodule GearedWeb.InstanceLiveTest do
       end
     end
   else
+    test "the download reflects the release settings and disappears after edits", %{conn: conn} do
+      admin = log_in_user(conn, user_fixture(role: "admin"))
+      {:ok, view, _} = live(admin, ~p"/settings/instance/backups")
+      refute has_element?(view, "#download-cron")
+
+      attrs = %{
+        source: "release",
+        directory: "/srv/geared",
+        script: "/opt/backup.sh",
+        mount: "/media/site",
+        destination: "/media/site/archive",
+        recipients: "/etc/age.pub",
+        time: "00:09"
+      }
+
+      view |> form("#offsite-form", cron: attrs) |> render_submit()
+
+      entry =
+        "9 0 * * * export PATH=/usr/local/bin:/usr/bin:/bin && mountpoint -q /media/site && " <>
+          "flock -n /opt/backup.sh /opt/backup.sh /media/site/archive /etc/age.pub /srv/geared\n"
+
+      href = "data:text/plain;base64," <> Base.encode64(entry)
+      assert has_element?(view, "#download-cron[href='#{href}'][download='geared-offsite.cron']")
+
+      view |> form("#offsite-form", cron: %{time: "23:59"}) |> render_change()
+      refute has_element?(view, "#download-cron")
+
+      view |> form("#offsite-form", cron: %{destination: "/media/site-old"}) |> render_submit()
+      assert has_element?(view, "#offsite-form", "Choose a directory under the mount point.")
+      refute has_element?(view, "#download-cron")
+    end
+
     test "only admins can inspect the server", %{conn: conn} do
       admin = log_in_user(conn, user_fixture(role: "admin"))
       member = log_in_user(conn, user_fixture(role: "member"))

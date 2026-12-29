@@ -94,6 +94,32 @@ defmodule GearedWeb.SetupLiveTest do
       assert has_element?(view, "#check-event[data-done=true]")
     end
 
+    test "rollout counts teammates separately from the admin and counts each sender once", %{
+      conn: conn
+    } do
+      admin = user_fixture(role: "admin")
+      member = user_fixture(role: "member")
+      unconfirmed_user_fixture()
+      {:ok, token, _} = Accounts.create_ingest_token(admin, %{name: "Admin"})
+      assert post_logs(token).status == 200
+      {:ok, view, _} = live(log_in_user(conn, admin), ~p"/setup")
+      assert has_element?(view, "#team-progress", "1 of 2 signed in")
+      assert has_element?(view, "#check-teammate-event[data-done=false]")
+
+      {:ok, token, _} = Accounts.create_ingest_token(member, %{name: "Laptop"})
+      assert post_logs(token, "s2").status == 200
+      assert post_logs(token, "s3").status == 200
+      Repo.update!(Ecto.Changeset.change(member, email: String.upcase(member.email)))
+      send(view.pid, :refresh_checklist)
+      assert has_element?(view, "#check-teammate-event[data-done=true]")
+      assert has_element?(view, "#team-progress", "1 of 2 sent agent data")
+
+      Repo.update_all(Event, set: [time: DateTime.add(DateTime.utc_now(), -31, :day)])
+      send(view.pid, :refresh_checklist)
+      assert has_element?(view, "#team-progress", "0 of 2 sent agent data")
+      assert has_element?(view, "#check-sign-in[data-done=true]")
+    end
+
     test "optional steps follow changes from another tab", %{conn: conn} do
       admin = user_fixture(role: "admin")
       {:ok, view, _} = live(log_in_user(conn, admin), ~p"/setup")
@@ -114,6 +140,7 @@ defmodule GearedWeb.SetupLiveTest do
 
       send(view.pid, :refresh_checklist)
       assert has_element?(view, "#check-invite[data-done=true]")
+      assert has_element?(view, "#check-sign-in[data-done=false]")
       assert has_element?(view, "#check-smtp[data-done=true]")
       refute has_element?(view, "#skip-smtp")
       refute has_element?(view, "#setup-checklist", "private-password")
@@ -172,10 +199,7 @@ defmodule GearedWeb.SetupLiveTest do
 
     send(lv.pid, {:ingested, "otel"})
     assert has_element?(lv, "#received")
-
-    assert has_element?(lv, "#setup-github-star") ==
-             (not Application.fetch_env!(:geared, :cloud) and
-                System.get_env("GEARED_PUBLIC_RELEASE") == "true")
+    refute has_element?(lv, "#setup-github-star")
   end
 
   test "a member cannot make the first token, and an admin can", %{conn: conn} do

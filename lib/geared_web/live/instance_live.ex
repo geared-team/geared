@@ -1,6 +1,7 @@
 defmodule GearedWeb.InstanceLive do
   use GearedWeb, :live_view
   alias Geared.{Instance, Operations}
+  alias Geared.Operations.OffsiteBackup
   alias Geared.Operations.{Backups, History, Updates}
 
   @community not Application.compile_env(:geared, :cloud)
@@ -46,6 +47,7 @@ defmodule GearedWeb.InstanceLive do
         else: values
 
     assign(socket,
+      newer: if(socket.assigns.sections != [], do: Updates.available()),
       overview: if(socket.assigns.sections != [], do: Operations.overview()),
       setup: params["setup"] == "1",
       require_url: @community and params["setup"] == "1",
@@ -79,6 +81,8 @@ defmodule GearedWeb.InstanceLive do
 
     socket
     |> assign(
+      cron_form: to_form(OffsiteBackup.defaults(), as: :cron),
+      cron: nil,
       count: length(files),
       unavailable: rows == :unavailable,
       offsite: offsite,
@@ -107,6 +111,20 @@ defmodule GearedWeb.InstanceLive do
   end
 
   @impl true
+  def handle_event(event, %{"cron" => attrs}, %{assigns: %{live_action: :backups}} = socket)
+      when event in ["edit-cron", "generate-cron"] and is_map(attrs) do
+    params = OffsiteBackup.params(attrs)
+
+    {cron, errors} =
+      case OffsiteBackup.generate(params) do
+        {:ok, entry} -> {if(event == "generate-cron", do: entry), []}
+        {:error, errors} -> {nil, errors}
+      end
+
+    form = to_form(params, as: :cron, errors: errors)
+    {:noreply, assign(socket, cron_form: form, cron: cron)}
+  end
+
   def handle_event("check-updates", _, %{assigns: %{live_action: :updates}} = socket) do
     {:noreply, assign(socket, update: Updates.check())}
   end
@@ -230,6 +248,84 @@ defmodule GearedWeb.InstanceLive do
             An integrity check reads the dump. Only a restore test loads it into another database. External jobs must supply their own reports.
           </p>
         </.card>
+        <.card id="offsite-backup" title="Schedule encrypted off-site backups">
+          <p class="text-sm text-muted-foreground">
+            Create a daily cron entry for the Linux backup host. Geared does not save these settings or run the job.
+            Enter local paths only. Keep credentials and private keys off this form.
+          </p>
+          <.form
+            for={@cron_form}
+            id="offsite-form"
+            phx-change="edit-cron"
+            phx-submit="generate-cron"
+            class="mt-4 space-y-3"
+          >
+            <div class="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+              <.input
+                field={@cron_form[:source]}
+                type="select"
+                label="Installation"
+                options={[{"Docker Compose", "compose"}, {"Local release", "release"}]}
+              />
+              <.input field={@cron_form[:time]} type="time" label="Daily time on the host" required />
+              <.input
+                field={@cron_form[:directory]}
+                label={
+                  if @cron_form[:source].value == "compose",
+                    do: "Compose project directory",
+                    else: "Release directory"
+                }
+                required
+              />
+              <.input field={@cron_form[:script]} label="Backup script" required />
+              <.input field={@cron_form[:mount]} label="Off-site mount point" required />
+              <.input field={@cron_form[:destination]} label="Directory under the mount" required />
+              <.input field={@cron_form[:recipients]} label="Public age recipients file" required />
+            </div>
+            <p class="text-xs text-muted-foreground">
+              Use absolute paths with letters, numbers, slashes, dots, underscores and hyphens.
+            </p>
+            <.button type="submit" id="generate-cron" variant="primary">Generate cron entry</.button>
+          </.form>
+          <div :if={@cron} id="offsite-result" class="mt-4 space-y-3 text-sm" aria-live="polite">
+            <pre class="whitespace-pre-wrap break-all rounded-lg bg-muted p-3"><code>{@cron}</code></pre>
+            <a
+              id="download-cron"
+              href={"data:text/plain;base64," <> Base.encode64(@cron)}
+              download="geared-offsite.cron"
+              class="font-medium text-accent-ink underline"
+            >Download cron entry</a>
+            <ol class="list-decimal space-y-2 pl-5">
+              <li>
+                Install
+                <a
+                  id="offsite-script"
+                  href="https://raw.githubusercontent.com/geared-team/geared/v0.1.0/scripts/offsite-backup.sh"
+                  class="underline"
+                  target="_blank"
+                  rel="noreferrer"
+                >offsite-backup.sh</a>
+                at <code class="break-all">{@cron_form[:script].value}</code>.
+                Check the SHA-256 checksum before you make it executable.
+                <code class="block break-all text-xs">27128768df8c9510a6f700fb9491aa67c95717ac9c0edefb10cb2fca890afc11</code>
+              </li>
+              <li>
+                Follow the
+                <a
+                  href="https://github.com/geared-team/geared/blob/v0.1.0/docs/offsite-backups.md"
+                  class="underline"
+                  target="_blank"
+                  rel="noreferrer"
+                >backup guide</a>
+                to prepare storage and keys. Test the command without the first five schedule fields. Verify a restore.
+              </li>
+              <li>
+                Run <code>crontab -e</code>
+                as the backup user on the host. Append the downloaded line and save it.
+              </li>
+            </ol>
+          </div>
+        </.card>
         <.card id="backup-files" title="Latest local backups">
           <p :if={@count == 0} class="text-sm">No local archives to show.</p>
           <p :if={@count > 30} class="text-sm">Showing the 30 most recent files.</p>
@@ -269,6 +365,10 @@ defmodule GearedWeb.InstanceLive do
         id="instance-overview"
         title="Server overview"
       >
+        <p :if={@newer} id="available-update" class="mb-3 text-sm">
+          Geared {@newer} is available. <GearedWeb.InstanceUpdates.changelog tag={@newer} />
+          <.link navigate={elem(@sections[:updates], 1)} class="ml-2 text-accent-ink underline">Upgrade steps</.link>
+        </p>
         <.readings rows={[
           {"Geared", @overview.app_version},
           {"Approved version",

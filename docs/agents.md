@@ -22,6 +22,20 @@ To send 1 to 100 hooks, use `POST /v1/hooks/batch`. Send the bearer token only i
 
 The server returns HTTP 200 with `{"accepted":["a"],"rejected":[]}` after the database commits the rows. Keep the original ID, data and time on retries. The server returns the ID again without adding duplicate rows. The server rejects events without rows or with times more than 30 days old or 5 minutes ahead. An invalid list or a missing, empty, or duplicate ID gives HTTP 400. Retry the same batch after HTTP 503.
 
+### When an agent stops sending data
+
+Open **Data health** at `/data-health`. Check the date range, team and agent filters. A quiet agent can mean that nobody used it.
+
+Geared checks each agent for each visible person over the last 30 days of the selected period or the full period if shorter. It lists a channel if it has no event or its last event precedes the requested end by at least 7 days. An older event still counts as **Present** in the coverage table. If an agent has no events at all, extend the period to include its last session.
+
+- **OpenTelemetry**. Check the exporter address and ingest token in the agent settings. The Geared client cannot replay these events. Cursor requires Enterprise for OpenTelemetry. OpenCode uses only the plugin.
+- **Hook or plugin**. Run `geared doctor` on the affected machine to check the destination and local writes. Run `geared status` to see the current queue and last error. After you correct the cause, run `geared sync` for pending events or `geared retry` for failed events.
+- **Both channels**. Check the connection and the ingest token. Keep the original credentials until the queue drains.
+
+Compare **Last event** with **Last received** in **Machine diagnostics**. A recent delivery can contain older events. Cloud administrators can see the last reported queue here. Community administrators can also check **System health** for server and queue details.
+
+Restart the agent. Send a prompt in a new session. Refresh **Data health** and check for new events on each supported channel.
+
 ### What the Geared client adds
 
 OpenTelemetry alone is enough to see a Claude Code session on the overview. A test from empty volumes with a captured Claude Code session (OpenTelemetry only, 3 prompts over 11 minutes) showed:

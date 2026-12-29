@@ -3,6 +3,17 @@ defmodule GearedWeb.InstanceUpdates do
 
   alias Geared.Operations.Updates
 
+  attr :tag, :string, required: true
+
+  def changelog(assigns) do
+    ~H"""
+    <a
+      class="text-accent-ink underline"
+      href={"https://github.com/geared-team/geared/blob/#{@tag}/CHANGELOG.md"}
+    >View changelog</a>
+    """
+  end
+
   attr :update, :map, default: nil
 
   def updates(assigns) do
@@ -51,6 +62,7 @@ defmodule GearedWeb.InstanceUpdates do
                   >
                     {release.tag} release notes and downloads
                   </a>
+                  <.changelog tag={release.tag} />
                 </p>
                 <p>
                   Current client: {@update.cli || "not bundled"}.

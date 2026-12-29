@@ -63,6 +63,36 @@ defmodule GearedWeb.HomeLiveTest do
     refute has_element?(view, "#by-team")
   end
 
+  test "only public Community releases ask for a star on a populated report", %{conn: conn} do
+    admin = Geared.AccountsFixtures.user_fixture(role: "admin")
+    {:ok, view, _} = live(log_in_user(conn, admin), ~p"/")
+
+    if not Application.fetch_env!(:geared, :cloud) and
+         System.get_env("GEARED_PUBLIC_RELEASE") == "true" do
+      assert has_element?(view, "#home-github-star[data-user='#{admin.id}'] #dismiss-star")
+
+      assert has_element?(
+               view,
+               "#home-github-star a[href='https://github.com/geared-team/geared']"
+             )
+    else
+      refute has_element?(view, "#home-github-star")
+    end
+  end
+
+  unless Application.compile_env(:geared, :cloud) do
+    @tag timeout: 240_000
+    test "the sample report never asks for a star", %{conn: conn} do
+      assert {:ok, :ready} = Geared.Demo.prepare()
+      admin = Geared.AccountsFixtures.user_fixture(role: "admin")
+      demo = conn |> log_in_user(admin) |> put_session(:demo, true)
+      {:ok, view, _} = live(demo, ~p"/")
+      assert has_element?(view, "#demo-banner")
+      refute has_element?(view, "#connect-first")
+      refute has_element?(view, "#home-github-star")
+    end
+  end
+
   test "the weeks add the edge day of both periods and show only whole weeks" do
     day = fn d, deliveries ->
       %{
@@ -302,6 +332,7 @@ defmodule GearedWeb.HomeLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/?#{%{from: yesterday, to: yesterday, team: "platform"}}")
     refute has_element?(view, "#total-spend-value", "$2.50")
+    refute has_element?(view, "#home-github-star")
     assert has_element?(view, ~s(#date-range[data-custom="true"]))
     refute has_element?(view, ~s(#range-30d[aria-current]))
 
@@ -374,6 +405,7 @@ defmodule GearedWeb.HomeLiveTest do
   test "without agent data, home points to the setup page", %{conn: conn} do
     Geared.Repo.delete_all(Geared.Activity.Event)
     {:ok, view, _html} = live(conn, ~p"/")
+    refute has_element?(view, "#home-github-star")
     assert has_element?(view, ~s(#connect-first a[href="/setup"]))
     assert has_element?(view, ~s(#home-rollout[href="/admin/rollout#rollout"]))
 

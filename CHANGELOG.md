@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.2.0
+
+- Explore 28 days of sample activity for 10 developers in Setup. Geared keeps demo data separate from team reports.
+- Track invitations, sign-ins and the first data from teammates in Setup.
+- Check Data health for missing hooks and OpenTelemetry activity.
+- Open Settings > Instance to check for updates or prepare a daily backup schedule. Install the schedule on the backup host.
+- The bundled CLI 0.6.3+bc243075642e reports delivery failures and respects server retry delays.
+
+### Upgrade from v0.1.0
+
+Pause ingestion and take a snapshot before the upgrade. Keep the old release bundle. Migrations add queue diagnostics and rebuild indexes to prevent duplicate events on retry. The index rebuild blocks writes and keeps historical rows. Community reserves the `geared_demo` schema for sample data. Check for a schema name conflict before you upgrade. For an external database, apply the [runtime grants](https://github.com/geared-team/geared/blob/v0.2.0/docs/database-roles.md) after migration.
+
+Check the administrator account and historical reports before you resume ingestion. To roll back, restore the snapshot with the previous release. Do not run the old image on the new schema.
+
 ## v0.1.0
 
 Geared Community is a self-hosted dashboard for teams that use AI coding agents. It links sessions to GitHub pull requests and tracks token costs, developer time and agent time.

@@ -56,6 +56,8 @@ defmodule GearedWeb.HealthLiveTest do
     member = user_fixture(email: "mia@example.com", teams: ["platform"])
     {:ok, view, _html} = live(log_in_user(conn, member), ~p"/data-health")
 
+    refute has_element?(view, "#health-delivery li")
+    refute has_element?(view, ~s(#health-delivery a[href="/settings/system"]))
     assert has_element?(view, "#health-pricing", "No requests in the sample")
     refute has_element?(view, "#health-pricing", "missing-bo-model")
     assert has_element?(view, "#health-identity", "only sessions for the selected person")
@@ -98,6 +100,44 @@ defmodule GearedWeb.HealthLiveTest do
     assert has_element?(view, "#summary-otel", "1 of 2 people")
     assert has_element?(view, "#summary-skills", "0 of 1 people")
     assert has_element?(view, "#answer-text", "1 of 2 people send OpenTelemetry and")
+  end
+
+  test "an old hook remains in coverage while another agent still sends events", %{conn: conn} do
+    for {agent, age} <- [{"claude_code", 8}, {"codex", 1}, {"cursor", 1}] do
+      at = DateTime.add(DateTime.utc_now(), -age, :day)
+
+      Ingest.hook(
+        %{"session_id" => agent, "hook_event_name" => "Stop"},
+        %{
+          "x-geared-agent" => agent,
+          "x-geared-time" => to_string(DateTime.to_unix(at, :millisecond))
+        },
+        %{"user.email" => "bo@example.com", "team.name" => "billing"}
+      )
+    end
+
+    admin = user_fixture(role: "admin")
+    {:ok, view, _} = live(log_in_user(conn, admin), ~p"/data-health")
+    hook = ~s(#health-delivery [data-channel="hook"])
+    otel = ~s(#health-delivery [data-channel="otel"])
+
+    assert has_element?(
+             view,
+             row("bo@example.com") <> ~s( [data-signal="hook"][data-state="present"])
+           )
+
+    assert has_element?(view, hook, "Last event")
+    assert has_element?(view, hook <> ~s( a[href="/setup/more#claude-hooks"]))
+    refute has_element?(view, hook, "Codex")
+    assert has_element?(view, otel <> ~s( a[href="/setup/more#codex-config"]))
+    assert has_element?(view, otel <> ~s( a[href="/admin/rollout#cursor"]))
+    refute has_element?(view, otel, "OpenCode")
+
+    assert has_element?(view, ~s(#health-delivery a[href="/settings/system"])) ==
+             (Application.fetch_env!(:geared, :cloud) == false)
+
+    render_patch(view, ~p"/data-health?team=platform")
+    refute has_element?(view, "#health-delivery li")
   end
 
   test "a pending update keeps the last completed summary time", %{conn: conn} do

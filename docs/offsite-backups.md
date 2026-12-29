@@ -1,6 +1,6 @@
 # Encrypted off-site backups
 
-The optional Linux cron job runs daily at 02:15 in the host time zone. It calls the online backup command on `geared`. The backup host checks the archive and encrypts it with [age](https://github.com/FiloSottile/age). It compares the encrypted copy on the mount with the local copy before it publishes the final filename.
+The optional Linux cron job runs daily in the host time zone. The default time is 02:15. It calls the online backup command on `geared`. The backup host checks the archive and encrypts it with [age](https://github.com/FiloSottile/age). It compares the encrypted copy on the mount with the local copy before it publishes the final filename.
 
 ## Prepare the keys and storage
 
@@ -21,21 +21,45 @@ The optional Linux cron job runs daily at 02:15 in the host time zone. It calls 
 
 Use private local temporary storage on the source and backup host. The source needs space for the dump and archive. The host needs space for the archive and its encrypted copy. A forced shutdown can leave temporary files behind.
 
-## Run and schedule the job
+## Install the script on the backup host
 
-Install Bash, age, OpenSSL, gzip, tar, cmp, util-linux and Docker Compose on the Linux backup host. Use the deployment directory and the same Compose project settings as the running service. Treat access to the Docker socket as administrator access.
+Install Bash, age, OpenSSL, gzip, tar, cmp, util-linux and cron on the Linux backup host. For Compose, install Docker Compose and use the same project settings as the running service. Treat access to the Docker socket as administrator access. For a local release, supply the same database and key settings as the server through the host environment.
+
+Release installations do not need a source checkout. Download the [v0.1.0 backup script](https://raw.githubusercontent.com/geared-team/geared/v0.1.0/scripts/offsite-backup.sh) into a private directory. Check its SHA-256 checksum before installation.
 
 ```sh
-cd /opt/geared
-mountpoint -q /mnt/vault && scripts/offsite-backup.sh /mnt/vault/geared /etc/geared-backup/recipients compose
+(
+  set -eu
+  curl -fsSLo offsite-backup.sh https://raw.githubusercontent.com/geared-team/geared/v0.1.0/scripts/offsite-backup.sh
+  echo '27128768df8c9510a6f700fb9491aa67c95717ac9c0edefb10cb2fca890afc11  offsite-backup.sh' | sha256sum -c -
+  sudo install -o root -g root -m 0755 offsite-backup.sh /usr/local/bin/offsite-backup.sh
+)
 ```
 
-The command prints the final path on success. For a local release, replace `compose` with the absolute release directory. The release needs the same database and key settings as the server.
+## Generate and install the schedule
+
+1. As a Community administrator, open **Settings > Instance > Backups**.
+2. Select Docker Compose or a local release. Set the daily time on the backup host.
+3. Enter the Compose project directory or the release directory that contains `bin/geared-server`.
+4. Enter the script path, mount point, destination directory and public age recipients file on the host.
+5. Select **Generate cron entry**. Review the command and select **Download cron entry**.
+6. Transfer `geared-offsite.cron` to the backup host. Run the command after the first five schedule fields as the backup user.
+
+For example, the default job runs this command.
+
+```sh
+export PATH=/usr/local/bin:/usr/bin:/bin && cd /opt/geared && mountpoint -q /mnt/vault && flock -n /usr/local/bin/offsite-backup.sh /usr/local/bin/offsite-backup.sh /mnt/vault/geared /etc/geared-backup/recipients compose
+```
+
+The mount check prevents a local copy if the mount is absent. The lock prevents overlapping jobs that use the same script. The command prints the final path on success.
 
 1. Verify the first backup on the recovery machine.
-2. Add the contents of [the cron file](../scripts/offsite-backup.cron) to the job account's crontab with `crontab -e`. Adjust the paths first.
-3. Alert on a nonzero exit or no new `.tar.gz.age` file in 26 hours. Ignore unfinished `.partial.*` files.
-4. Repeat the restore check monthly and after key changes. Keep old keys until all corresponding backups expire.
+2. Run `crontab -e` as the backup user. Append the downloaded line and save it. Keep the other jobs.
+3. Check the installed schedule with `crontab -l`. Replace the old line when you change the schedule.
+4. Alert on a nonzero exit or no new `.tar.gz.age` file in 26 hours. Ignore unfinished `.partial.*` files.
+5. Repeat the restore check monthly and after key changes. Keep old keys until all corresponding backups expire.
+
+Geared does not save the form, inspect host files or schedule jobs. Use absolute paths of up to 140 characters. Use only ASCII letters, digits, dots, underscores, hyphens and slash separators. Avoid symbolic links and directories that other users can change. Keep all credentials and private keys outside the form and crontab.
 
 ## Back up a Fly app
 
@@ -43,14 +67,14 @@ Run the job on a separate host with the Fly CLI and SSH access to a running Mach
 
 ```sh
 export FLY_APP=your-app
-mountpoint -q /mnt/vault && scripts/offsite-backup.sh /mnt/vault/geared /etc/geared-backup/recipients fly
+mountpoint -q /mnt/vault && /usr/local/bin/offsite-backup.sh /mnt/vault/geared /etc/geared-backup/recipients fly
 ```
 
-The job uses SSH without a terminal to run the backup as `nobody` in `/app`. It copies the archive over SSH before encryption. Test the command and verify the result before scheduling it. Set `FLY_APP` in the job environment and replace `compose` with `fly` in the cron entry.
+The job uses SSH without a terminal to run the backup as `nobody` in `/app`. It copies the archive over SSH before encryption. Test the command and verify the result before scheduling it. Set `FLY_APP` in the job environment. Schedule the Fly command manually. The form supports Compose and local releases.
 
 ## Verify a restore
 
-Use an isolated recovery machine and a trusted backup. Anyone with the public key can encrypt a replacement archive. PostgreSQL can execute code from a dump during restore.
+Use an isolated recovery machine and a trusted backup. For a release installation, download the [verification script](https://raw.githubusercontent.com/geared-team/geared/v0.1.0/scripts/verify-offsite-backup.sh) to `scripts/verify-offsite-backup.sh` and make it executable. Anyone with the public key can encrypt a replacement archive. PostgreSQL can execute code from a dump during restore.
 
 Use a matching Geared release and PostgreSQL 17 tools on the search path. Run as a non-root user. Set `backup` to the path of the retrieved encrypted file. For an external application key, set `SECRET_KEY_BASE_FILE` to the original private key file. For a bundled key, unset both `SECRET_KEY_BASE` and `SECRET_KEY_BASE_FILE`.
 

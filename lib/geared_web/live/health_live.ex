@@ -33,7 +33,7 @@ defmodule GearedWeb.HealthLive do
     scope = socket.assigns.current_scope
     admin = @cloud and scope.role == "admin" and not is_nil(Geared.Tenant.id())
     if connected?(socket) and admin, do: subscribe()
-    {:ok, assign(socket, tenant_admin: admin)}
+    {:ok, assign(socket, tenant_admin: admin, cloud?: @cloud)}
   end
 
   if @cloud do
@@ -62,10 +62,12 @@ defmodule GearedWeb.HealthLive do
   defp load(socket) do
     filters = DateRange.filters(socket.assigns.range, socket.assigns.access)
     rows = Health.rows(filters)
+    until = DateRange.asked_until(socket.assigns.range, DateTime.utc_now())
     summary = Health.summary(rows)
     coverage = hook_coverage(filters)
 
     assign(socket,
+      quiet_channels: Health.quiet_channels(rows, until),
       cli_version: Operations.cli_version(),
       devices: Geared.Activity.SessionDevices.health(filters),
       pricing: Readiness.pricing(filters),
@@ -296,6 +298,80 @@ defmodule GearedWeb.HealthLive do
         </.card>
       </div>
 
+      <.card
+        :if={!@current_scope.demo?}
+        id="health-delivery"
+        title="Did an agent stop sending data?"
+      >
+        <p class="text-sm text-muted-foreground">
+          Check the period and filters first. An idle agent also sends no data.
+          Geared checks up to the last 30 days of the view for each observed agent.
+          It lists channels with no event or a last event at least 7 days before the requested end date.
+        </p>
+        <p :if={@quiet_channels == []} class="mt-3 text-sm">
+          {if Enum.any?(@rows, & &1.last_seen),
+            do: "No gaps found for these agents.",
+            else: "No agent events in this view. Check the date range or start a new session."}
+        </p>
+        <ul :if={@quiet_channels != []} class="mt-3 divide-y divide-border text-sm">
+          <li
+            :for={channel <- @quiet_channels}
+            data-channel={channel.signal}
+            class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2"
+          >
+            <span class="wrap-anywhere">
+              {channel.person || "Person unknown"} · {agent_label(channel.agent)} ·
+              <strong>{if channel.signal == :hook, do: "Hook", else: "OpenTelemetry"}</strong>
+              <span class="text-muted-foreground">
+                {if channel.at,
+                  do: Calendar.strftime(channel.at, "Last event %Y-%m-%d %H:%M UTC"),
+                  else: "No event in this window"}
+              </span>
+            </span>
+            <.link
+              navigate={setup_path(channel.signal, channel.agent, @current_scope.role)}
+              class="underline hover:text-foreground"
+            >
+              {if channel.signal == :hook,
+                do: "Check hook setup",
+                else: "Check exporter settings"}
+            </.link>
+          </li>
+        </ul>
+        <div class="mt-3 grid gap-4 text-sm sm:grid-cols-2">
+          <div>
+            <h3 class="font-medium">OpenTelemetry</h3>
+            <p class="text-muted-foreground">
+              Check the server address and token in the agent exporter.
+              The Geared queue cannot resend these events. Cursor requires Enterprise for this channel.
+            </p>
+          </div>
+          <div>
+            <h3 class="font-medium">Hook or plugin</h3>
+            <p class="text-muted-foreground">
+              Run <code>geared doctor</code> on the machine to check the destination.
+              Run <code>geared status</code> for the current queue and last error.
+              Fix the cause before you run <code>geared retry</code> for failed events.
+            </p>
+          </div>
+        </div>
+        <p class="mt-3 text-sm">
+          If both channels stopped, check the connection and ingest token.
+          Restart the agent and send a prompt in a new session.
+          Refresh this page and check the last receipt in <a
+            href="#health-devices"
+            class="underline"
+          >Machine diagnostics</a>.
+          <.link
+            :if={!@cloud? and @current_scope.role == "admin"}
+            navigate={~p"/settings/system"}
+            class="underline"
+          >
+            Check server health and delivery queues
+          </.link>
+        </p>
+      </.card>
+
       <GearedWeb.DeviceDiagnostics.panel
         id="health-devices"
         show_queue={@current_scope.role == "admin"}
@@ -345,7 +421,7 @@ defmodule GearedWeb.HealthLive do
                   data-signal={key}
                   data-state={row.signals[key].state}
                 >
-                  <.state key={key} signal={row.signals[key]} fix={fix} />
+                  <.state key={key} signal={row.signals[key]} fix={fix} role={@current_scope.role} />
                 </td>
                 <td
                   class="py-2.5 pr-4"
@@ -353,7 +429,12 @@ defmodule GearedWeb.HealthLive do
                   data-state={row.signals.version.state}
                 >
                   <%= if row.versions == [] do %>
-                    <.state key={:version} signal={row.signals.version} fix="" />
+                    <.state
+                      key={:version}
+                      signal={row.signals.version}
+                      fix=""
+                      role={@current_scope.role}
+                    />
                   <% else %>
                     <span :for={{agent, version} <- row.versions} class="block whitespace-nowrap">
                       {agent_label(agent)} {version}
@@ -404,18 +485,22 @@ defmodule GearedWeb.HealthLive do
     """
   end
 
+  defp setup_path(:otel, "cursor", "admin"), do: "/admin/rollout#cursor"
+
+  defp setup_path(signal, agent, _role), do: "/setup/more##{Health.section(signal, agent)}"
+
   attr :key, :atom, required: true
   attr :signal, :map, required: true
   attr :fix, :string, required: true
+
+  attr :role, :any, required: true
 
   # A missing cell links the setup section of the first agent that misses
   # the signal, and names the agents.
   defp state(%{signal: %{state: :missing}} = assigns) do
     ~H"""
     <.link
-      navigate={
-        Geared.Tenant.id() != :demo && "/setup/more##{Health.section(@key, hd(@signal.missing))}"
-      }
+      navigate={Geared.Tenant.id() != :demo && setup_path(@key, hd(@signal.missing), @role)}
       title={@fix}
       class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-warning hover:underline"
     >

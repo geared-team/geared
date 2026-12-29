@@ -38,7 +38,7 @@ Geared links AI coding sessions to GitHub pull requests. Compare merged pull req
 
 ## Run Geared Community
 
-Use Docker Compose v2.23 or later. The demo is not in v0.1.0. To try it, [build from source](docs/installation.md#with-docker-compose).
+Use Docker Compose v2.23 or later. See [releases](https://github.com/geared-team/geared/releases) and [image tags](https://github.com/geared-team/geared/pkgs/container/geared/versions).
 
 These commands download the published release and start Geared and PostgreSQL locally.
 

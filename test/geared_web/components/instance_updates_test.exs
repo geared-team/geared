@@ -33,5 +33,6 @@ defmodule GearedWeb.InstanceUpdatesTest do
     assert html =~ "client builds differ"
     assert html =~ "2026-10-10 10:20 UTC"
     assert html =~ "/releases/tag/v0.2.0"
+    assert html =~ "/blob/v0.2.0/CHANGELOG.md"
   end
 end

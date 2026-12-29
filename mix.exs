@@ -18,7 +18,7 @@ defmodule Geared.MixProject do
 
     [
       app: :geared,
-      version: "0.1.0",
+      version: "0.2.0",
       elixir: "~> 1.20",
       geared_cloud: cloud?,
       build_path: if(cloud?, do: "_build/cloud", else: "_build"),

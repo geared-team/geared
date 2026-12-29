@@ -11,12 +11,24 @@ For a public release, use the [single Compose file](releases.md#try-a-public-rel
 7. Install the client with `brew install geared-team/tap/geared-cli`. Follow the instructions under Setup for secure token input.
 8. Restart the agents. Run `geared doctor` and start a session.
 9. Check Setup for the receipt. Check `geared status` on the device for pending events.
+10. Open **Home** to review the session totals.
 
 Run `docker compose down` to stop the trial. Keep the volumes for the next start.
 
 ## Before you invite the team
 
 Configure [HTTPS](installation.md#https-with-caddy), [email](installation.md#login-emails), [backups](offsite-backups.md) and [monitoring](monitoring.md). Review [access](access.md), [data removal](person-data.md) and [capacity](capacity.md). Run one application replica.
+
+## Roll out to your team
+
+1. Open **Setup** as an administrator. Under **Roll out to your team**, select **Invite another person**.
+2. Ask each teammate to sign in and connect a laptop from **Setup**. Each person must use their own personal token.
+3. For a managed installation, open **Admin** and select **Rollout**. Use a team or organization token. Never share a personal token.
+4. Return to **Setup**. Check how many teammates signed in and how many sent agent data in the last 30 days.
+
+The counts exclude your account. Geared matches agent data to account email addresses. The checklist refreshes every 30 seconds. Select **View adoption** to review activity.
+
+On public Community releases, **Home** shows a GitHub star link below reports with sessions. Select **Dismiss** to hide the link for your account in this browser.
 
 ## Network access
 

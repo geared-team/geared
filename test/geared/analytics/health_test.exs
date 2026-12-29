@@ -140,6 +140,11 @@ defmodule Geared.Analytics.HealthTest do
     assert ana.signals.prompt_features.at == filters.since
     assert ana.signals.permission_mode.state == :missing
     assert ana.last_seen == stop
+
+    week = DateTime.add(middle, 7, :day)
+    assert Health.quiet_channels([ana], DateTime.add(week, -1)) == []
+    assert [%{signal: :hook, at: ^middle}] = Health.quiet_channels([ana], week)
+
     assert [] = Health.rows(%{filters | agent: "codex"})
 
     assert [%{versions: [{"claude_code", "2.1"}]}] =
