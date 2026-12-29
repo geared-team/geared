@@ -103,7 +103,7 @@ Agents ran for 801.3 hours. Developers spent an estimated 299.5 hours working wi
 Both editions include the same reports.
 
 - **Community** runs on your infrastructure. Each installation supports one organization with any number of teams.
-- **Cloud** runs on infrastructure that Geared manages for you. [Join the Cloud waitlist](https://geared.team/pricing#cloud).
+- **Cloud** is invite only. Geared runs the server for your team. [Join the Cloud waitlist](https://geared.team/pricing#cloud).
 
 ## Documentation
 
