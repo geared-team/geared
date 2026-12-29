@@ -163,7 +163,7 @@ defmodule Geared.Analytics do
         SELECT date_trunc($9, (hour AT TIME ZONE 'UTC') AT TIME ZONE $10) AS bucket, agent,
           count(DISTINCT root) AS sessions,
           coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
-          sum(cost) AS cost
+          CASE WHEN sum(priced) > 0 THEN sum(cost) END AS cost
         FROM rows WHERE events > 0 GROUP BY 1, 2
         """,
         [bucket, timezone()],

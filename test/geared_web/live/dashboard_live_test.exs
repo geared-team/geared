@@ -335,6 +335,12 @@ defmodule GearedWeb.DashboardLiveTest do
     assert member_conn |> get("/export/spend?range=7d&split=model") |> response(200)
   end
 
+  test "a reported zero cost remains a price", %{conn: conn} do
+    claude_request("free-request", nil, 0.0)
+    {:ok, view, _} = live(conn, ~p"/spend?range=7d")
+    assert has_element?(view, "#spend-headline", "$0.00")
+  end
+
   test "the cost tables end with Unassigned, and unpriced usage is never $0", %{conn: conn} do
     claude_request("c1", "platform", 3.0)
     claude_request("c2", nil, 1.0)
@@ -388,6 +394,13 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(view, "#spend-priced-codex", "Codex: 1 session without a cost")
     assert has_element?(view, "#spend-priced-cursor", "Cursor: 1 session without a cost")
     refute has_element?(view, "#spend-priced-claude_code")
+
+    assert has_element?(view, "#chart-cost td[data-csv='']", "Not priced")
+    assert has_element?(view, "#chart-cost title", "Cursor: Not priced")
+
+    {:ok, cursor, _} = live(conn, ~p"/spend?range=7d&agent=cursor")
+    assert has_element?(cursor, "#spend-headline", "Not priced")
+    refute has_element?(cursor, "#answer-forecast")
 
     # By month shows no cost for a month with requests but no priced one.
     {:ok, view, _html} = live(conn, ~p"/spend?range=7d&agent=codex&view=months&split=model")

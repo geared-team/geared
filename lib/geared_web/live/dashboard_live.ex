@@ -403,7 +403,9 @@ defmodule GearedWeb.DashboardLive do
       buckets: series.buckets,
       markers: Geared.Annotations.markers(filters, bucket),
       agent_series: Enum.map(agents, &{&1, agent_label(&1), agent_color(&1)}),
-      cost_by: Map.new(series.rows, &{{&1.bucket, &1.agent}, &1[:cost] || 0}),
+      cost_by: Map.new(series.rows, &{{&1.bucket, &1.agent}, &1.cost}),
+      missing_cost?:
+        priced.sessions > 0 and cost == 0 and Enum.all?(series.rows, &is_nil(&1.cost)),
       priced: priced,
       splits: splits(socket.assigns.teams?),
       empty?: agents == []
@@ -552,14 +554,18 @@ defmodule GearedWeb.DashboardLive do
 
       <div data-metric="spend" class="metric-summary grid items-center gap-2 md:grid-cols-2 md:gap-6">
         <PageAnswer.answer range={@range} compared={@compared}>
-          <strong id="spend-headline" class="metric-value">{if @priced.at_least?, do: "At least "}{Metrics.format(
-            :spend,
-            @priced.cost
-          )}</strong>
-          {Metrics.short(:spend)} {PageAnswer.window_words(@range)}{@spend_change}.
-          <.async_result :let={burn} assign={@burn}>
-            <span id="answer-forecast">{Answers.spend_forecast(burn)}</span>
-          </.async_result>
+          <%= if @missing_cost? do %>
+            <strong id="spend-headline" class="metric-value">Not priced</strong>
+          <% else %>
+            <strong id="spend-headline" class="metric-value">{if @priced.at_least?, do: "At least "}{Metrics.format(
+              :spend,
+              @priced.cost
+            )}</strong>
+            {Metrics.short(:spend)} {PageAnswer.window_words(@range)}{@spend_change}.
+            <.async_result :let={burn} assign={@burn}>
+              <span id="answer-forecast">{Answers.spend_forecast(burn)}</span>
+            </.async_result>
+          <% end %>
         </PageAnswer.answer>
 
         <CostViz.priced id="spend-priced" priced={@priced} class="sm:text-sm" />
@@ -567,7 +573,11 @@ defmodule GearedWeb.DashboardLive do
 
       <div class="grid gap-3 lg:grid-cols-2">
         <.card id="trend-cost" title={"Spend by #{@bucket}, USD"}>
-          <.empty :if={!@average} range={@range}>No spend in this range.</.empty>
+          <.empty :if={!@average} range={@range}>
+            {if @missing_cost?,
+              do: "No session has a price in this range.",
+              else: "No spend in this range."}
+          </.empty>
           <Charts.stacked_columns
             :if={@average}
             id="chart-cost"

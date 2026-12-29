@@ -62,7 +62,7 @@ defmodule GearedWeb.Charts do
 
   def stacked_columns(assigns) do
     totals = Enum.map(assigns.buckets, fn b -> total(assigns.values, b, assigns.series) end)
-    {max, ticks} = scale(Enum.max([0 | totals]), assigns.integer)
+    {max, ticks} = scale(Enum.max([0 | Enum.reject(totals, &is_nil/1)]), assigns.integer)
     width = assigns.width
     plot_w = width - @left - @right
     plot_h = @height - @top - @bottom
@@ -208,14 +208,14 @@ defmodule GearedWeb.Charts do
               <.td csv={col.bucket}>{@bucket_label.(col.bucket)}</.td>
               <.td
                 :for={{key, _, _} <- @series}
-                csv={@values[{col.bucket, key}] || 0}
+                csv={Map.get(@values, {col.bucket, key}, 0)}
                 places={@places}
                 right
               >
-                {(@table_format || @format).(@values[{col.bucket, key}] || 0)}
+                {display_value(Map.get(@values, {col.bucket, key}, 0), @table_format || @format)}
               </.td>
               <.td csv={col.total} places={@places} right>
-                {(@table_format || @format).(col.total)}
+                {display_value(col.total, @table_format || @format)}
               </.td>
             </tr>
           </tbody>
@@ -653,8 +653,18 @@ defmodule GearedWeb.Charts do
     Enum.join(["#{bucket_label.(col.bucket)}: #{col.total} #{noun}" | lines] ++ marks, "\n")
   end
 
-  defp total(values, bucket, series),
-    do: Enum.reduce(series, 0, fn {key, _, _}, acc -> acc + (values[{bucket, key}] || 0) end)
+  defp display_value(nil, _format), do: "Not priced"
+  defp display_value(value, format), do: format.(value)
+
+  defp total(values, bucket, series) do
+    present =
+      for {key, _, _} <- series, Map.has_key?(values, {bucket, key}), do: values[{bucket, key}]
+
+    case Enum.reject(present, &is_nil/1) do
+      [] when present != [] -> nil
+      numbers -> Enum.sum(numbers)
+    end
+  end
 
   # Segments from the baseline up. A 2px gap separates touching segments.
   defp segments(bucket, series, values, max, plot_h) do
@@ -693,7 +703,8 @@ defmodule GearedWeb.Charts do
 
   defp tooltip(col, series, values, format, bucket_label) do
     lines =
-      for {key, label, _} <- series, do: "#{label}: #{format.(values[{col.bucket, key}] || 0)}"
+      for {key, label, _} <- series,
+          do: "#{label}: #{display_value(Map.get(values, {col.bucket, key}, 0), format)}"
 
     marks = for title <- col.marks, do: "Change: #{title}"
     Enum.join([bucket_label.(col.bucket) | lines] ++ marks, "\n")

@@ -227,3 +227,11 @@ Rules of the metrics:
 - The cost of a session is split evenly across the pull requests that it is linked to. Cost per merged pull request is an estimate.
 - A merged pull request is not read again. A closed pull request is read again, because it can be reopened.
 - Review load: reviews per pull request, the time to the first review, pull requests with changes requested, and the share that the busiest reviewer reviewed.
+
+## First session checks
+
+The [Linux ARM64 rehearsal](first-session-arm64.md) and [emulated Linux AMD64 rehearsal](first-session-amd64.md) used Geared Community v0.2.0. Each test sent synthetic events for all five agents. Both tests checked Setup, System health and session links. They did not check live provider accounts.
+
+On macOS ARM64, the published CLI 0.6.4 configured Claude Code and Codex in an isolated home. A local receiver accepted a synthetic hook for each of the five agents. The CLI reported an oversized event and delivered the next valid hook.
+
+A hook can confirm a session before the agent sends usage. In Spend, **Not priced** means that no request in the selection has a price. The chart leaves the corresponding CSV cell empty. A reported cost of $0.00 is a known price.
