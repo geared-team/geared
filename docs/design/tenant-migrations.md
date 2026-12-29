@@ -14,7 +14,9 @@ Run `GEARED_EDITION=cloud mix ecto.migrate` with the migration role. The release
 
 ## Registration
 
-Insert the approved organization through `Storage.provision!/1` in the approval transaction. The PostgreSQL trigger copies the current shared tables from public. It creates a local `schema_migrations` table and records the shared versions that the copy includes. Existing tenants start with an empty version table at the baseline. Ecto never runs earlier migrations on a tenant.
+Call `Organizations.reserve/1` with an approved request. One Ecto transaction creates the organization, provisions storage, creates the database login and adds the owner. A failure rolls back all four steps.
+
+`Storage.provision!/1` calls a restricted PostgreSQL function that copies the current shared tables from public. It creates a local `schema_migrations` table and records the shared versions that the copy includes. Existing tenants start with an empty version table at the baseline. Ecto never runs earlier migrations on a tenant.
 
 The copy uses an explicit table list to exclude control data. For a new, renamed or removed table, update the provisioning function in a new Cloud migration. Include any required initial rows or objects that PostgreSQL does not copy with `LIKE INCLUDING ALL`. Test an existing organization and a new organization.
 
@@ -34,4 +36,8 @@ Correct the cause of a failure. Run the same migration command again. Ecto skips
 
 Use a dedicated Cloud runtime role. The bundled Compose grant check rejects existing grants outside the public schema. It cannot manage these Cloud permissions.
 
-For existing schemas, the grant migration finds roles with a direct insert grant on `public.organization_storage`. For new schemas, the registration trigger grants read access to the login that runs the insert. If you change the runtime login, grant schema usage and version table reads on existing schemas to the new login. Restrict writes to `public.tenant_schema_versions` and all `schema_migrations` tables to the migration role.
+Migration `20261229103434` replaces direct insert grants on the two registry tables with execute grants on the corresponding functions. First deploy the compatibility version from commit `94918f2e` to every Cloud node. Then deploy the migration. The compatibility version holds a read lock on the registry while it selects and uses the correct provisioning method. The migration publishes its version in the same transaction. Roll back the application only to the compatibility version or later.
+
+Cloud uses a PostgreSQL advisory lock to serialize Ecto migrations. Use a direct connection for migrations. A transaction pool cannot keep the session lock across transactions.
+
+For a new runtime role, grant `EXECUTE` on `public.provision_geared_storage(bigint)` and `public.create_organization_role(bigint, text, text)`. Keep these grants off tenant logins. The storage function grants the calling login read access to the new version table. If you change the runtime login, grant schema usage and version table reads on existing schemas to the new login. Restrict writes to `public.tenant_schema_versions` and all `schema_migrations` tables to the migration role.

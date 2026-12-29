@@ -44,19 +44,22 @@ defmodule GearedCloud.StorageTest do
     other = Storage.prefix(second) <> ".users"
     versions = Storage.prefix(first) <> ".schema_migrations"
 
-    assert {nil, true, false, false, false} =
+    assert {true, false, false, false, false} =
              Repo.one!(
                from r in "organization_database_roles",
                  where: r.org_id == ^first,
                  select:
-                   {r.initial_password,
-                    fragment("has_table_privilege(?, ?, 'SELECT')", r.username, ^own),
+                   {fragment("has_table_privilege(?, ?, 'SELECT')", r.username, ^own),
                     fragment("has_table_privilege(?, ?, 'SELECT')", r.username, ^other),
                     fragment("has_table_privilege(?, 'public.users', 'SELECT')", r.username),
                     fragment(
                       "has_table_privilege(?, ?, 'INSERT, UPDATE, DELETE')",
                       r.username,
                       ^versions
+                    ),
+                    fragment(
+                      "has_function_privilege(?, 'public.create_organization_role(bigint,text,text)', 'EXECUTE')",
+                      r.username
                     )}
              )
   end

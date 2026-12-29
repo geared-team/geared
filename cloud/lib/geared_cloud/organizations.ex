@@ -3,7 +3,7 @@ defmodule GearedCloud.Organizations do
   alias Geared.{Repo, Tenant}
   alias Geared.Accounts.{Team, User}
   alias Geared.Activity.SessionFacts
-  alias GearedCloud.{AccessRequest, Membership, Organization, Storage}
+  alias GearedCloud.{AccessRequest, DatabaseRoles, Membership, Organization, Storage}
 
   def reserve(%AccessRequest{id: id}) do
     Repo.transact(fn ->
@@ -22,8 +22,9 @@ defmodule GearedCloud.Organizations do
         request_id: request.id
       })
 
-    Repo.insert!(%Membership{org_id: org.id, role: "owner", email: request.email})
     Storage.provision!(org.id)
+    DatabaseRoles.create_login!(org.id)
+    Repo.insert!(%Membership{org_id: org.id, role: "owner", email: request.email})
 
     Repo.insert!(
       %User{email: request.email, role: "admin", confirmed_at: DateTime.utc_now(:second)},

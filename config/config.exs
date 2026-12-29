@@ -24,6 +24,11 @@ config :geared,
 # time and searches the list for each row (docs/research/rollups.md, section 10).
 config :geared, Geared.Repo, parameters: [work_mem: "64MB"], prepare: :unnamed
 
+# Registration locks the version table while it copies a tenant schema.
+if Mix.Project.config()[:geared_cloud] do
+  config :geared, Geared.Repo, migration_lock: :pg_advisory_lock
+end
+
 # Configure the endpoint
 config :geared, GearedWeb.Endpoint,
   url: [host: "localhost"],

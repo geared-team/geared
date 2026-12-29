@@ -7,11 +7,7 @@ defmodule GearedCloud.TenantMigrationsTest do
   @version 20_990_101_000_000
 
   test "the provisioning login can read tenant versions without write access" do
-    role = "reader_" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
-    Repo.query!("CREATE ROLE #{role}")
-    Repo.query!("GRANT USAGE ON SCHEMA public TO #{role}")
-    Repo.query!("GRANT SELECT ON ALL TABLES IN SCHEMA public TO #{role}")
-    Repo.query!("GRANT INSERT ON public.organization_storage TO #{role}")
+    role = provisioning_role()
 
     owner = %{email: "reader@example.invalid"}
     {:ok, request} = GearedCloud.request(Map.put(owner, :organization, "Reader"), owner)
@@ -19,7 +15,8 @@ defmodule GearedCloud.TenantMigrationsTest do
     org = Repo.insert!(%Organization{name: "Reader", slug: "reader", request_id: request.id})
 
     Repo.query!("SET LOCAL SESSION AUTHORIZATION #{role}")
-    Repo.insert_all("organization_storage", [%{org_id: org.id}], prefix: "public")
+    Storage.provision!(org.id)
+    GearedCloud.DatabaseRoles.create_login!(org.id)
     assert Operations.ready?()
     table = Storage.prefix(org.id) <> ".schema_migrations"
 
@@ -28,6 +25,51 @@ defmodule GearedCloud.TenantMigrationsTest do
                where: s.org_id == ^org.id,
                select: fragment("has_table_privilege(?, 'INSERT, UPDATE, DELETE')", ^table)
            )
+  end
+
+  test "a failed owner insert rolls back the organization, schema and login" do
+    role = provisioning_role()
+    Repo.query!("GRANT INSERT ON public.organizations TO #{role}")
+    Repo.query!("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO #{role}")
+    owner = %{email: "rollback@example.invalid"}
+    {:ok, request} = GearedCloud.request(Map.put(owner, :organization, "Rollback"), owner)
+    :ok = GearedCloud.decide(request.id, "approved", owner)
+    Repo.query!("SET LOCAL SESSION AUTHORIZATION #{role}")
+
+    before = logins()
+    error = assert_raise Postgrex.Error, fn -> Organizations.reserve(request) end
+    assert error.postgres.code == :insufficient_privilege
+    assert error.postgres.message =~ "memberships"
+
+    [[id]] =
+      Repo.query!("SELECT currval(pg_get_serial_sequence('public.organizations', 'id'))").rows
+
+    refute Repo.get(Organization, id)
+    refute Repo.exists?(from s in "pg_namespace", where: s.nspname == ^Storage.prefix(id))
+    assert logins() == before
+  end
+
+  defp logins do
+    Repo.all(
+      from r in "pg_roles",
+        where: like(r.rolname, "geared_org_%"),
+        order_by: r.rolname,
+        select: r.rolname
+    )
+  end
+
+  defp provisioning_role do
+    role = "reader_" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+    Repo.query!("CREATE ROLE #{role}")
+    Repo.query!("GRANT USAGE ON SCHEMA public TO #{role}")
+    Repo.query!("GRANT SELECT ON ALL TABLES IN SCHEMA public TO #{role}")
+    Repo.query!("GRANT EXECUTE ON FUNCTION public.provision_geared_storage(bigint) TO #{role}")
+
+    Repo.query!(
+      "GRANT EXECUTE ON FUNCTION public.create_organization_role(bigint, text, text) TO #{role}"
+    )
+
+    role
   end
 
   @tag :tmp_dir

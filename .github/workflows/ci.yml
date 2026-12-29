@@ -49,6 +49,9 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: mix run --no-start scripts/test/structure.exs
+      - name: Upgrade active and suspended Cloud organizations and register a new one
+        if: matrix.edition == 'cloud'
+        run: mix run --no-start scripts/test/structure.exs --upgrade
       - run: mix test.${{ matrix.edition }}
 
   checkout:

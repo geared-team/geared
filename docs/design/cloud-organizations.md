@@ -39,7 +39,7 @@ The original organization keeps its tables and data in `public`. This schema als
 
 ### Access and resource limits
 
-The migration role needs `CREATEROLE`. Keep this permission off the runtime role. Use a dedicated PostgreSQL cluster with password authentication. Restrict public grants and access to other databases. The provisioning trigger creates a login for each organization. It clears the initial password before PostgreSQL stores the row.
+The migration role needs `CREATEROLE`. Keep this permission off the runtime role. Use a dedicated PostgreSQL cluster with password authentication. Restrict public grants and access to other databases. The application calls a restricted PostgreSQL function to create each login. The organization database registry stores only the organization ID and login name.
 
 The application derives each password from the login name and the endpoint secret. Keep the same secret on all nodes. Restore the cluster roles and the secret with the database. A database dump alone does not include PostgreSQL roles. A secret change requires new passwords for existing logins. The public application role still manages accounts across schemas. This design does not isolate a compromised application.
 
