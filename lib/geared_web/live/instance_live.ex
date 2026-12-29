@@ -562,8 +562,8 @@ defmodule GearedWeb.InstanceLive do
           </div>
         </.card>
       </div>
-      <.card :if={@live_action == :audit} id="audit" title="Last 50 administrative changes">
-        <p :if={@empty} class="text-sm text-muted-foreground">No changes recorded yet.</p>
+      <.card :if={@live_action == :audit} id="audit" title="Last 50 audit events">
+        <p :if={@empty} class="text-sm text-muted-foreground">No events recorded yet.</p>
         <div id="audit-entries" phx-update="stream" class="divide-y divide-border">
           <div
             :for={{id, row} <- @streams.entries}

@@ -122,17 +122,22 @@ defmodule GearedCloud.MembersTest do
     assert get_session(opened, :tenant_id) == org.id
     user = local(org, member.email)
 
-    {session, token, shared} =
+    {session, token, shared, token_id} =
       Tenant.run(org.id, fn ->
-        {:ok, token, _} = Accounts.create_ingest_token(user, %{name: "Laptop"})
+        {:ok, token, personal} = Accounts.create_ingest_token(user, %{name: "Laptop"})
         {:ok, shared, _} = Accounts.create_ingest_token(nil, %{name: "Shared"})
-        {Accounts.generate_user_session_token(user), token, shared}
+        {Accounts.generate_user_session_token(user), token, shared, personal.id}
       end)
 
     assert {:ok, _} = Accounts.ingest_stamp(token)
 
     assert redirected_to(delete(conn, ~p"/o/#{org.slug}/members/#{member.id}")) ==
              ~p"/o/#{org.slug}"
+
+    assert [%{email: actor, action: action} | _] = Tenant.run(org.id, &Geared.Instance.recent/0)
+    assert actor == owner.user.email
+    assert action == "Revoked ingestion token #{token_id}"
+    assert [] == Tenant.run(other.id, &Geared.Instance.recent/0)
 
     refute Repo.reload(member)
     refute Repo.get(User, user.id, prefix: Storage.prefix(org.id))

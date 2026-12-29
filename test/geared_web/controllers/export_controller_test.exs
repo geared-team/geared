@@ -240,6 +240,11 @@ defmodule GearedWeb.ExportControllerTest do
     assert member_conn |> get(~p"/export/sessions?person=eli@export.test") |> response(403)
     assert member_conn |> get(~p"/export/people") |> response(403)
 
+    assert [%{email: email, action: "Started CSV export for sessions", time: %DateTime{}}] =
+             Geared.Instance.recent()
+
+    assert email == member.email
+
     # A lead gets every team and every person.
     lead_conn = log_in_user(build_conn(), lead)
     {_header, rows} = csv(lead_conn, ~p"/export/sessions")

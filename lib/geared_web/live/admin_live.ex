@@ -142,9 +142,8 @@ defmodule GearedWeb.AdminLive do
   end
 
   def handle_event("delete_user", %{"id" => id}, socket) do
-    case Accounts.delete_user(Accounts.get_user!(id)) do
+    case Accounts.delete_user(Accounts.get_user!(id), socket.assigns.current_scope.user) do
       {:ok, _} ->
-        Geared.Instance.audit(socket.assigns.current_scope.user, "Removed user #{id}")
         {:noreply, load(socket)}
 
       {:error, :last_admin} ->
@@ -160,13 +159,8 @@ defmodule GearedWeb.AdminLive do
   def handle_event("create_token", %{"token" => params}, %{assigns: %{new_token: nil}} = socket) do
     team = if params["team_id"] in [nil, ""], do: nil, else: Accounts.get_team!(params["team_id"])
 
-    case Accounts.create_ingest_token(team, params) do
+    case Accounts.create_ingest_token(team, params, socket.assigns.current_scope.user) do
       {:ok, token, record} ->
-        Geared.Instance.audit(
-          socket.assigns.current_scope.user,
-          "Created ingestion token #{record.id}"
-        )
-
         Phoenix.PubSub.subscribe(Geared.PubSub, Ingest.rollout_topic(record.token_hash))
 
         {:noreply,
@@ -186,8 +180,7 @@ defmodule GearedWeb.AdminLive do
   def handle_event("create_token", _, socket), do: {:noreply, socket}
 
   def handle_event("revoke_token", %{"id" => id}, socket) do
-    Accounts.revoke_ingest_token(id)
-    Geared.Instance.audit(socket.assigns.current_scope.user, "Revoked ingestion token #{id}")
+    Accounts.revoke_ingest_token(id, socket.assigns.current_scope.user)
 
     socket =
       case socket.assigns.new_token do

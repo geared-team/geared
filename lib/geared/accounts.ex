@@ -177,16 +177,14 @@ defmodule Geared.Accounts do
   would become a token of the org. The lock on the person makes a new token
   of the person wait, and then fail on the foreign key.
   """
-  def delete_user(%User{} = user) do
+  def delete_user(%User{} = user, actor \\ nil) do
     Repo.transact(fn ->
       protect_last_admin(user)
+      unless lock_actor(actor, []), do: Repo.rollback(:forbidden)
       Repo.all(from u in User, where: u.id == ^user.id, lock: "FOR UPDATE", select: u.id)
 
-      Repo.update_all(
-        from(t in IngestToken, where: t.user_id == ^user.id and is_nil(t.revoked_at)),
-        set: [revoked_at: DateTime.utc_now(:second)]
-      )
-
+      revoke_user_tokens(user, actor)
+      Instance.audit(actor, "Removed user #{user.id}")
       Repo.delete(user)
     end)
   end
@@ -464,10 +462,18 @@ defmodule Geared.Accounts do
   Returns `{:ok, token, record}`: the clear text token exists only in this
   return value.
   """
-  def create_ingest_token(owner, attrs) do
+  def create_ingest_token(owner, attrs, actor \\ nil) do
     {token, changeset} = IngestToken.build(owner, attrs)
 
-    with {:ok, record} <- Repo.insert(changeset) do
+    result =
+      Repo.transact(fn ->
+        with {:ok, record} <- Repo.insert(changeset) do
+          Instance.audit(actor, "Created ingestion token #{record.id}")
+          {:ok, record}
+        end
+      end)
+
+    with {:ok, record} <- result do
       {:ok, token, Repo.preload(record, [:team, :user])}
     end
   end
@@ -482,7 +488,7 @@ defmodule Geared.Accounts do
 
   def create_own_ingest_token(%Scope{user: %User{} = user}, attrs) do
     if user.role == "admin" or ingest_tokens?(),
-      do: create_ingest_token(user, attrs),
+      do: create_ingest_token(user, attrs, user),
       else: {:error, :no_tokens}
   end
 
@@ -502,26 +508,63 @@ defmodule Geared.Accounts do
   @doc "Whether an ingest token was ever made. Revoked tokens count."
   def ingest_tokens?, do: Repo.exists?(IngestToken)
 
-  def revoke_ingest_token(id) do
-    Repo.get!(IngestToken, id)
-    |> Ecto.Changeset.change(revoked_at: DateTime.utc_now(:second))
-    |> Repo.update!()
+  def revoke_ingest_token(id, actor \\ nil) do
+    revoke_tokens(from(t in IngestToken, where: t.id == ^id), actor)
   end
 
-  @doc """
-  Revokes a token of the person of `scope`. A token of another person stays
-  as it is. Returns the number of revoked tokens.
-  """
-  def revoke_own_ingest_token(%Scope{user: %User{id: user_id}}, id) do
-    {count, _} =
-      Repo.update_all(
-        from(t in IngestToken,
-          where: t.id == ^id and t.user_id == ^user_id and is_nil(t.revoked_at)
-        ),
-        set: [revoked_at: DateTime.utc_now(:second)]
-      )
+  def revoke_user_tokens(%User{} = user, actor) do
+    revoke_tokens(from(t in IngestToken, where: t.user_id == ^user.id), actor,
+      prefix: Ecto.get_meta(user, :prefix)
+    )
+  end
+
+  @doc "Returns the number of active tokens that the person revoked."
+  def revoke_own_ingest_token(%Scope{user: %User{} = user}, id) do
+    revoke_tokens(from(t in IngestToken, where: t.id == ^id and t.user_id == ^user.id), user)
+  end
+
+  defp revoke_tokens(query, actor, opts \\ []) do
+    {:ok, count} =
+      Repo.transact(fn ->
+        if lock_actor(actor, opts) do
+          active = from t in query, where: is_nil(t.revoked_at), select: t.id
+
+          {count, ids} =
+            Repo.update_all(active, [set: [revoked_at: DateTime.utc_now(:second)]], opts)
+
+          Enum.each(ids, &Instance.audit(actor, "Revoked ingestion token #{&1}", opts))
+          {:ok, count}
+        else
+          {:ok, 0}
+        end
+      end)
 
     count
+  end
+
+  def record_export(%Scope{demo?: true}, _name), do: {:ok, :sample}
+
+  def record_export(%Scope{user: actor}, name) do
+    Repo.transact(fn ->
+      if lock_actor(actor, []) do
+        {:ok, Instance.audit(actor, "Started CSV export for #{name}")}
+      else
+        {:error, :forbidden}
+      end
+    end)
+  end
+
+  defp lock_actor(nil, _opts), do: true
+
+  defp lock_actor(actor, opts) do
+    Repo.one(
+      from(u in User,
+        where: u.id == ^actor.id and u.role == ^actor.role,
+        select: true,
+        lock: "FOR SHARE"
+      ),
+      opts
+    )
   end
 
   @doc """

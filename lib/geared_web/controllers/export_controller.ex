@@ -56,7 +56,9 @@ defmodule GearedWeb.ExportController do
          {:access, {:ok, access}} <-
            {:access, Geared.Accounts.analytics_filters(conn.assigns.current_scope, params, level)},
          range = DateRange.parse(params, default),
-         {:access, {:ok, file, columns, rows}} <- {:access, page.export(range, access, params)} do
+         {:access, {:ok, file, columns, rows}} <- {:access, page.export(range, access, params)},
+         {:access, {:ok, _}} <-
+           {:access, Geared.Accounts.record_export(conn.assigns.current_scope, name)} do
       conn =
         conn
         |> put_resp_content_type("text/csv")

@@ -1,7 +1,7 @@
 defmodule GearedCloud.Members do
   @moduledoc "Manages Cloud memberships and their local accounts in one transaction."
   import Ecto.Query
-  alias Geared.Accounts.{IngestToken, User}
+  alias Geared.Accounts.User
   alias Geared.Repo
   alias GearedCloud.{AuditEvent, MemberInvitation, Membership, Organizations, Storage}
 
@@ -56,11 +56,7 @@ defmodule GearedCloud.Members do
   def remove(identity, slug, id) do
     with_member(identity, slug, id, fn org, member, user ->
       # Deleting the user clears the token owner. Revoke first while the user is locked.
-      tokens = from t in IngestToken, where: t.user_id == ^user.id and is_nil(t.revoked_at)
-
-      Repo.update_all(tokens, [set: [revoked_at: DateTime.utc_now(:second)]],
-        prefix: Storage.prefix(org.id)
-      )
+      Geared.Accounts.revoke_user_tokens(user, lock_user(org.id, org.email))
 
       AuditEvent.record!(org, :removed, member, nil)
       Repo.delete!(user)

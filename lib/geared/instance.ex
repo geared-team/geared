@@ -142,10 +142,14 @@ defmodule Geared.Instance do
 
   defp initial_retention(changeset, _), do: {:ok, changeset}
 
-  def audit(actor, action) do
-    Repo.insert_all("instance_audit", [
-      %{actor_id: actor && actor.id, action: action, inserted_at: DateTime.utc_now(:second)}
-    ])
+  def audit(actor, action, opts \\ []) do
+    Repo.insert_all(
+      "instance_audit",
+      [
+        %{actor_id: actor && actor.id, action: action, inserted_at: DateTime.utc_now(:second)}
+      ],
+      opts
+    )
 
     :ok
   end

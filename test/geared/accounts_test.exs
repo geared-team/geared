@@ -38,6 +38,16 @@ defmodule Geared.AccountsTest do
     end
   end
 
+  test "removing an admin records the action and blocks a pending export" do
+    admin = user_fixture(role: "admin")
+    user_fixture(role: "admin")
+    scope = Accounts.scope_for(admin)
+    assert {:ok, _} = Accounts.delete_user(admin, admin)
+    assert {:error, :forbidden} = Accounts.record_export(scope, "sessions")
+    assert [%{email: nil, action: action}] = Geared.Instance.recent()
+    assert action == "Removed user #{admin.id}"
+  end
+
   describe "ensure_admin/1" do
     test "the configured email cannot restore admin access or add another person" do
       assert {:ok, admin} = Accounts.ensure_admin(" boss@example.com ")

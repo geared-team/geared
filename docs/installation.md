@@ -50,7 +50,7 @@ Leave `HOST` unset. Run `PHX_HOST=geared.company.com docker compose up -d --buil
 - **Settings > Instance** controls the workspace name, public addresses and time zone.
 - **Settings > Integrations** stores encrypted SMTP credentials and the GitHub token. Configure email before inviting people.
 - **Settings > System health** shows versions, database size, active tokens and rollup progress.
-- **Settings > Audit log** shows the last 50 recorded administrative changes.
+- **Settings > Audit log** shows the last 50 [audit events](access.md#audit-log).
 
 In Community, open **Settings > Instance** for [storage, backups, updates and network settings](operations.md#inspect-the-instance). Use the checklist in **Setup** to verify the first connection.
 

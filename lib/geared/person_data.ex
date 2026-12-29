@@ -155,6 +155,7 @@ defmodule Geared.PersonData do
         {table, Repo.all(from(r in source, select: fragment("to_jsonb(?)", r)), @opts)}
       end)
 
+    Geared.Instance.audit(nil, "Server command prepared a person export")
     %{email: email, tables: tables}
   end
 

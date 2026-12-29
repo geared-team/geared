@@ -56,6 +56,10 @@ defmodule Geared.PersonDataTest do
     assert counts["session_hours"] > 0
     assert counts["rollup_queue"] > 0
     assert {:ok, %{tables: tables}} = PersonData.export(@email)
+
+    assert [%{email: nil, action: "Server command prepared a person export"} | _] =
+             Geared.Instance.recent()
+
     assert [%{"device_key" => "thread"}] = tables["session_devices"]
     refute JSON.encode!(tables) =~ @other
     assert Map.new(tables, fn {table, rows} -> {table, length(rows)} end) == counts

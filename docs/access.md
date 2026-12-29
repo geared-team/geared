@@ -39,3 +39,13 @@ See [ingest tokens](agents.md#ingest-tokens) for the identity rules. Personal to
 The default Spend export groups rows by person. A member must select an aggregate breakdown, such as `/export/spend?split=model`. The pull request file omits person names and session IDs for all roles.
 
 Geared returns HTTP 403 for a restricted export or a request for another person on a personal export. Aggregate exports ignore the `person` parameter.
+
+## Audit log
+
+Admins can open **Settings > Audit log** to see the last 50 events. Each entry shows the action, UTC time and current email of the linked account.
+
+- Geared records the numeric token ID when someone creates or revokes an ingestion token. Removing a member also records each active token that Geared revokes.
+- A CSV entry identifies the report when Geared starts a permitted export. It cannot confirm that the browser received the file. Geared skips denied requests and sample data.
+- The server records when it prepares a person export. The command has no linked Geared account. Use host logs to identify the operator.
+
+These entries omit token names, credentials, filters and exported data. An open installation has no signed-in actor. Deleting an account removes its link to past entries.

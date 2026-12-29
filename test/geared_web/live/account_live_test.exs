@@ -35,6 +35,17 @@ defmodule GearedWeb.AccountLiveTest do
 
     render_click(lv, "revoke", %{"id" => to_string(bo_record.id)})
     assert {:ok, _stamp} = Accounts.ingest_stamp(bo_token)
+    assert 0 == Accounts.revoke_own_ingest_token(Scope.for_user(ana), work.id)
+
+    assert for(
+             %{email: email, action: action, time: %DateTime{}} <- Geared.Instance.recent(),
+             email == ana.email,
+             do: action
+           ) == [
+             "Revoked ingestion token #{work.id}",
+             "Created ingestion token #{home.id}",
+             "Created ingestion token #{work.id}"
+           ]
   end
 
   test "the sidebar email and the account icon open the account page", %{conn: conn} do
