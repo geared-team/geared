@@ -86,6 +86,7 @@ defmodule Geared.MixProject do
       Enum.join(File.ls!("cloud/priv/repo/migrations"), "\n")
     )
 
+    File.cp!("cloud/priv/repo/baseline.sql", Path.join(Path.dirname(path), "baseline.sql"))
     File.cp_r!("cloud/priv/repo/migrations", path)
     release
   end

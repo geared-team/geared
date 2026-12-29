@@ -76,6 +76,23 @@ Stop ingestion and the new stack. Preserve its volumes separately for recovery. 
 
 An older image can fail against a newer schema. A snapshot restore loses writes after the snapshot. Reconcile later events before you discard the failed installation.
 
+## Database baseline
+
+A full installation on an empty database loads the v0.2.0 schema in one Ecto migration transaction. Community uses `priv/repo/baseline.sql`. Cloud uses `cloud/priv/repo/baseline.sql`. Ecto then runs later migrations. Existing databases, tenant schemas and partial migrations use the original migration files. Keep the published migrations for upgrades and rollback.
+
+Use `mix ecto.migrate` or the release migration command. Do not load the SQL files directly. Ecto creates the version table and records the last baseline version. Cloud also publishes the shared versions for new organizations.
+
+Add new migrations after the baseline. Keep the baseline fixed until the next consolidation. CI compares the resulting schemas, permissions, initial rows and migration versions with a full replay.
+
+Run the comparison with PostgreSQL 17 and its command line tools. The script creates and removes two temporary test databases per edition.
+
+```sh
+MIX_ENV=test GEARED_EDITION=community mix run --no-start scripts/test/structure.exs
+MIX_ENV=test GEARED_EDITION=cloud mix run --no-start scripts/test/structure.exs
+```
+
+To rebuild a baseline, append `--write` to the corresponding command. Run the comparison again before committing.
+
 ## Release checks for maintainers
 
 The official Community image is `ghcr.io/geared-team/geared`. Follow the [package setup and verification instructions](supply-chain.md) before the first release.

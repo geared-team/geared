@@ -20,6 +20,11 @@ check_release() {
   set -- "$tmp/$name"/lib/geared-*/ebin
   dir=$1
   test -f "$dir/Elixir.Geared.Application.beam"
+  if [ "$name" = cloud ]; then
+    cmp cloud/priv/repo/baseline.sql "$dir/../priv/repo/baseline.sql"
+  else
+    cmp priv/repo/baseline.sql "$dir/../priv/repo/baseline.sql"
+  fi
   for file in cloud/priv/repo/migrations/*.exs; do
     packaged="$dir/../priv/repo/migrations/${file##*/}"
     if [ "$name" = cloud ]; then
@@ -41,5 +46,10 @@ check_release community
 diff -u "$tmp/default.modules" "$tmp/community.modules"
 grep -Fx 'Elixir.GearedCloud.beam' "$tmp/cloud.modules"
 grep -vE '[.]GearedCloud[.]' "$tmp/cloud.modules" > "$tmp/shared.modules"
-diff -u "$tmp/community.modules" "$tmp/shared.modules"
+# These modules compile only in Community.
+for module in Geared.Accounts.TeamConfig Geared.Demo GearedWeb.DemoController; do
+  echo "Elixir.$module.beam"
+done > "$tmp/community-only.modules"
+cat "$tmp/shared.modules" "$tmp/community-only.modules" | LC_ALL=C sort > "$tmp/expected.modules"
+diff -u "$tmp/community.modules" "$tmp/expected.modules"
 echo "Only the Cloud release contains GearedCloud."

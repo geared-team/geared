@@ -45,6 +45,10 @@ jobs:
       - run: mix deps.unlock --check-unused
       - run: mix compile --warnings-as-errors
       - run: mix format --check-formatted
+      - name: Compare the consolidated schema with the full migration history
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: mix run --no-start scripts/test/structure.exs
       - run: mix test.${{ matrix.edition }}
 
   checkout:

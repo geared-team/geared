@@ -2,7 +2,7 @@
 
 The original organization uses the public schema. Each row in `public.organization_storage` identifies a tenant schema. The migration includes suspended organizations.
 
-Run `GEARED_EDITION=cloud mix ecto.migrate` with the migration role. The release uses the same upgrade through `Geared.Release.migrate/0`. Community still uses the standard Ecto migration path.
+Run `GEARED_EDITION=cloud mix ecto.migrate` with the migration role. The release uses the same upgrade through `Geared.Release.migrate/0`. Both editions use the [installation baseline](../releases.md#database-baseline) only for new databases.
 
 ## Where to put a migration
 
@@ -24,7 +24,9 @@ The migration role owns the schemas and tables. The runtime role needs read acce
 
 Ecto upgrades public first. The runner records the public versions and their scope in `public.tenant_schema_versions`. Registration takes a shared lock on the public migration table. Registration fails if the recorded versions differ from the public versions. Retry registration after the upgrade.
 
-The runner applies pending shared versions to each registered prefix. Each successful migration records its version in the same transaction as its changes. Readiness stays false while any registered schema lacks a required version.
+The runner applies pending shared versions to each registered prefix. Transactional migrations record their version in the same transaction as their changes. Readiness stays false while any registered schema lacks a required version.
+
+Migration `20261228225354` is an exception. It drops old indexes concurrently to avoid blocking writers. A stop after a drop can leave the version unrecorded. Run the migration again to finish the remaining drops and record the version. The migration skips indexes that no longer exist.
 
 Correct the cause of a failure. Run the same migration command again. Ecto skips completed versions, even when public has no pending migrations. Use a new forward migration for corrections to applied changes. The rollback command only affects public.
 

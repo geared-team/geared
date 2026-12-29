@@ -14,17 +14,22 @@ defmodule Geared.Repo do
     end
   end
 
+  def migrate(__MODULE__, paths, :up, opts) do
+    Geared.Repo.Baseline.install(paths, opts)
+    migrate_pending(paths, opts)
+  end
+
   if Application.compile_env(:geared, :cloud) do
-    def migrate(__MODULE__, paths, :up, opts) do
+    defp migrate_pending(paths, opts) do
       GearedCloud.TenantMigrations.migrate(paths, opts)
     end
   else
-    def migrate(repo, paths, :up, opts) do
-      migrated = Ecto.Migrator.run(repo, paths, :up, opts)
+    defp migrate_pending(paths, opts) do
+      migrated = Ecto.Migrator.run(__MODULE__, paths, :up, opts)
 
       # The first migration builds the sample tables. Rebuild them once after later upgrades.
       if is_nil(opts[:prefix]) and Enum.any?(migrated, &(&1 > 20_261_228_201_111)) do
-        repo.query!("SELECT public.refresh_geared_demo()", [], timeout: :infinity)
+        query!("SELECT public.refresh_geared_demo()", [], timeout: :infinity)
       end
 
       migrated
