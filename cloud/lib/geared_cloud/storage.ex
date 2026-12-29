@@ -20,8 +20,20 @@ defmodule GearedCloud.Storage do
   end
 
   def provision!(id) do
-    {1, _} = Repo.insert_all("organization_storage", [%{org_id: id}], prefix: "public")
-    GearedCloud.DatabaseRoles.provision!(id)
+    # Keep the registry stable until the invitation transaction commits.
+    Repo.query!("LOCK TABLE public.organization_storage IN ACCESS SHARE MODE")
+
+    case Repo.query!(
+           "SELECT to_regprocedure('public.provision_geared_storage(bigint)') IS NOT NULL"
+         ).rows do
+      [[true]] ->
+        Repo.query!("SELECT public.provision_geared_storage($1)", [id])
+        GearedCloud.DatabaseRoles.create_login!(id)
+
+      [[false]] ->
+        {1, _} = Repo.insert_all("organization_storage", [%{org_id: id}], prefix: "public")
+        GearedCloud.DatabaseRoles.provision!(id)
+    end
   end
 
   def prefix(id) when is_integer(id) and id > 0, do: "geared_org_#{id}"

@@ -3,8 +3,23 @@ defmodule GearedCloud.DatabaseRoles do
   import Ecto.Query
   alias Geared.Repo
 
+  def create_login!(id) do
+    user = username()
+
+    case Repo.query(
+           "SELECT public.create_organization_role($1, $2, $3)",
+           [id, user, password(user)],
+           log: false
+         ) do
+      {:ok, _} -> :ok
+      {:error, _} -> raise "Could not create the database login for organization #{id}"
+    end
+  end
+
+  # Migration 20261227174823 backfills logins before the explicit functions exist.
+  @doc false
   def provision!(id) do
-    user = "geared_org_" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
+    user = username()
     row = %{org_id: id, username: user, initial_password: password(user)}
     {1, _} = Repo.insert_all("organization_database_roles", [row], prefix: "public", log: false)
     :ok
@@ -34,6 +49,8 @@ defmodule GearedCloud.DatabaseRoles do
       pool_count: 1
     )
   end
+
+  defp username, do: "geared_org_" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
 
   defp password(user) do
     key = Application.fetch_env!(:geared, GearedWeb.Endpoint) |> Keyword.fetch!(:secret_key_base)
