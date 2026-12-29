@@ -205,7 +205,10 @@ defmodule GearedWeb.SessionLiveTest do
     end
 
     records = [
-      record.(1, "claude_code.api_request", [{"request_id", "r1"}, {"cost_usd", "0.5"}]),
+      record.(1, "claude_code.api_request", [
+        {"request_id", "session-drill-before"},
+        {"cost_usd", "0.5"}
+      ]),
       record.(2, "claude_code.tool_result", [{"tool_name", "Read"}, {"success", "true"}]),
       record.(3, "claude_code.tool_result", [
         {"tool_name", "WebFetch"},
@@ -229,7 +232,10 @@ defmodule GearedWeb.SessionLiveTest do
         {"decision", "accept"},
         {"source", "config"}
       ]),
-      record.(6, "claude_code.api_request", [{"request_id", "r2"}, {"cost_usd", "0.25"}])
+      record.(6, "claude_code.api_request", [
+        {"request_id", "session-drill-after"},
+        {"cost_usd", "0.25"}
+      ])
     ]
 
     Geared.Ingest.ingest("logs", %{

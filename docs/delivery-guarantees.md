@@ -10,7 +10,13 @@ Geared waits for PostgreSQL to confirm a commit before it acknowledges data. Kee
 
 ## When to retry
 
-Keep the data until Geared acknowledges it. Retry after a connection failure, a timeout or HTTP 503. For `Retry-After: 2`, wait at least 2 seconds. Use increasing delays for repeated failures. Check the server logs if the same payload fails repeatedly.
+Keep the data until Geared acknowledges it.
+
+- Retry after a connection failure, a timeout, HTTP 429 or HTTP 503. Wait at least the number of seconds in `Retry-After`. Increase the delay for repeated failures without that header.
+- For HTTP 413, reduce the batch size before you send it again. Geared limits both the received and decompressed bodies to 64,000,000 bytes.
+- CLI 0.6.3 splits oversized batches. If one event still exceeds the limit, the CLI keeps it for manual retry. Check `geared retry --dry-run --json` before you run `geared retry`.
+
+The sender determines how long retries continue. The [Python OpenTelemetry exporters](exporter-retries.md) discarded a batch after HTTP 413 or a sustained outage. The [Geared CLI](cli-retries.md) retained queued hooks across outages. Version 0.6.3 can silently discard input over 4 MiB before it reaches the queue.
 
 By default, Geared groups OTLP requests and single hooks for up to 1 second before a write. A batch can start sooner when 1,000 rows are ready. A busy database can delay the write. Geared returns HTTP 503 if the buffer is full, the write fails permanently or the caller waits 5 seconds without confirmation.
 
@@ -44,3 +50,13 @@ Delivery can include duplicates. Acknowledgement does not guarantee that a dashb
 7. Revoke the old token after all devices switch.
 
 CLI 0.6.1 keeps the saved server on reinstall. A new installation without an explicit server uses Geared Cloud. Queued events stay with their original credentials. Restore those credentials to drain an old queue before revocation. If a token leaks, revoke it immediately and preserve the queue for review.
+
+## Server checks on 29 December 2026
+
+The Community and Cloud tests used synthetic data and a local PostgreSQL database.
+
+- A full one-row buffer returned HTTP 503 and `Retry-After: 2` for logs and metrics. Neither request added a payload. After the flush, two sends of each body produced five payloads including the original. The database held two events and eight metric points.
+- Both editions rejected 64,000,001 bytes with HTTP 413 on the logs, metrics and hook batch endpoints. The loopback tests used both plain and gzip bodies. No payload reached the database.
+- A zero request quota returned HTTP 429 and `Retry-After: 11` during the test. The delay depends on the remaining time in the quota window. After the test restored the quota, two identical log requests returned HTTP 200. They produced two payloads and one event.
+
+Run the [buffer and size regression tests](../test/geared_web/controllers/ingest_recovery_test.exs) with `mix test test/geared_web/controllers/ingest_recovery_test.exs`.
